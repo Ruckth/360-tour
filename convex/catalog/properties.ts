@@ -11,6 +11,7 @@ import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from '../shared/imageUrls';
 import { propertyImageUrl, propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
 import { assertUncertifiedRoomGrowth, certifyOrdinaryRoom, MAX_TOUR_ROOMS, propertyRooms, roomEditByteGrowth, roomEditWithCertificate, sortTourRooms } from './private/tourRooms';
 import { deliverVillaCacheInvalidation } from './private/villaInvalidation';
+import { refuse } from '../shared/refuse';
 
 const otaPlatform = v.union(v.literal('booking_com'), v.literal('agoda'), v.literal('airbnb'), v.literal('expedia'));
 const MAX_NIGHTLY_RATE = 1_000_000_000;
@@ -101,11 +102,11 @@ export const upsertOtaRate = adminMutation({
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
-		if (!(await ctx.db.get(args.propertyId))) throw new Error('Property not found');
+		if (!(await ctx.db.get(args.propertyId))) refuse('not_found', 'Property not found');
 		if (!Number.isSafeInteger(args.nightlyRate) || args.nightlyRate <= 0 || args.nightlyRate > MAX_NIGHTLY_RATE) {
-			throw new Error('Nightly rate must be a positive amount');
+			refuse('refused', 'Nightly rate must be a positive amount');
 		}
-		if (args.urlChange && args.url !== undefined) throw new Error('Provide either urlChange or url, but not both.');
+		if (args.urlChange && args.url !== undefined) refuse('refused', 'Provide either urlChange or url, but not both.');
 		const nextUrl = args.urlChange?.kind === 'set' ? args.urlChange.url : args.url?.trim();
 		const existing = await ctx.db
 			.query('otaRates')
@@ -145,10 +146,10 @@ function publicHttpsUrl(value: string): string {
 	try {
 		url = new URL(value);
 	} catch {
-		throw new Error('Listing URL must be a valid HTTPS link');
+		refuse('refused', 'Listing URL must be a valid HTTPS link');
 	}
 	if (url.protocol !== 'https:' || url.username || url.password || value.length > 500) {
-		throw new Error('Listing URL must be a valid HTTPS link');
+		refuse('refused', 'Listing URL must be a valid HTTPS link');
 	}
 	return url.toString();
 }
@@ -159,7 +160,7 @@ function publicHttpsUrl(value: string): string {
 const propertyStatus = v.union(v.literal('active'), v.literal('draft'), v.literal('archived'));
 function textList(values: string[], label: string, maxItems: number): string[] {
 	const trimmed = values.map((value) => value.trim()).filter(Boolean);
-	if (trimmed.length > maxItems) throw new Error(`${label}: at most ${maxItems} items`);
+	if (trimmed.length > maxItems) refuse('refused', `${label}: at most ${maxItems} items`);
 	return trimmed;
 }
 
@@ -192,14 +193,14 @@ export const update = adminMutation({
 	handler: async (ctx, { propertyId, expectedRevision, ...args }) => {
 		const admin = ctx.admin;
 		const existing = await ctx.db.get(propertyId);
-		if (!existing) throw new Error('Property not found');
+		if (!existing) refuse('not_found', 'Property not found');
 		const changes: Partial<Doc<'properties'>> = {};
 		if (args.name !== undefined) changes.name = required(args.name, 'Name');
 		if (args.tagline !== undefined) changes.tagline = args.tagline.trim();
 		if (args.description !== undefined) changes.description = args.description.trim();
 		if (args.rangedPrice) {
 			assertRangedPrice(args.rangedPrice);
-			if (args.rangedPrice.maximum > MAX_NIGHTLY_RATE) throw new Error('Nightly rate exceeds the limit.');
+			if (args.rangedPrice.maximum > MAX_NIGHTLY_RATE) refuse('refused', 'Nightly rate exceeds the limit.');
 			const { minimum, maximum, deposit, conditions } = args.rangedPrice;
 			changes.rangedPrice = { minimum, maximum, deposit, conditions: conditions.trim() };
 			changes.pricePerNight = minimum;
@@ -209,7 +210,7 @@ export const update = adminMutation({
 		}
 		if (args.currency !== undefined) {
 			changes.currency = args.currency.trim().toUpperCase();
-			if (!/^[A-Z]{3}$/.test(changes.currency)) throw new Error('Currency must be a 3-letter code');
+			if (!/^[A-Z]{3}$/.test(changes.currency)) refuse('refused', 'Currency must be a 3-letter code');
 		}
 		if (args.maxGuests !== undefined) changes.maxGuests = amount(args.maxGuests, 'Max guests', { integer: true, min: 1 });
 		if (args.bedrooms !== undefined) changes.bedrooms = amount(args.bedrooms, 'Bedrooms', { integer: true });
@@ -229,7 +230,7 @@ export const appendUploadedPhotos = adminMutation({
 	args: { propertyId: v.id('properties'), urls: v.array(v.string()) },
 	handler: async (ctx, { propertyId, urls }) => {
 		const property = await ctx.db.get(propertyId);
-		if (!property) throw new Error('Property not found');
+		if (!property) refuse('not_found', 'Property not found');
 		const additions: string[] = [];
 		for (const url of new Set(textList(urls, 'Images', 30).map(propertyImageUrl))) {
 			if ([PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST].some(host => url.startsWith(`https://${host}/`))) {
@@ -237,7 +238,7 @@ export const appendUploadedPhotos = adminMutation({
 				const receiptId = ctx.db.normalizeId('propertyMediaUploads', filename.split('.')[0]);
 				const receipt = receiptId && await ctx.db.get(receiptId);
 				if (!receipt || receipt.url !== url || receipt.kind !== 'photo' || receipt.propertyId !== propertyId ||
-					receipt.owner !== ctx.operationsAccess.tokenIdentifier) throw new Error('Gallery upload unavailable');
+					receipt.owner !== ctx.operationsAccess.tokenIdentifier) refuse('refused', 'Gallery upload unavailable');
 				if (receipt.galleryAppended) continue;
 				// Commit receipt consumption and the gallery revision in the same transaction.
 				await ctx.db.patch(receipt._id, { galleryAppended: true });
@@ -256,7 +257,7 @@ export const updateRoom = adminMutation({
 		const admin = ctx.admin;
 		const history = configurationWriter(ctx, admin.email);
 		const room = await ctx.db.get(args.roomId);
-		if (!room) throw new Error('Room not found');
+		if (!room) refuse('not_found', 'Room not found');
 		const patch = {
 			...(args.name !== undefined ? { name: required(args.name, 'Room name') } : {}),
 			...(args.imagePath !== undefined ? { imagePath: propertyImageUrl(required(args.imagePath, 'Room image')) } : {})

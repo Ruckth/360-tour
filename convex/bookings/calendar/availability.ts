@@ -7,6 +7,7 @@ import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { findBlockingNight, findOverlappingBookings, MAX_ROWS_PER_NIGHT } from '../private/stayOverlap';
 import { blocksNewBookings } from '../../shared/overlap';
 import { assertValidIsoDate } from '../../shared/validation';
+import { refuse } from '../../shared/refuse';
 
 /** Longest date window one read may cover: today plus a year (366 dates). */
 export const MAX_RANGE_DAYS = 366;
@@ -22,9 +23,9 @@ export { MAX_PROPERTY_DAYS } from '../../shared/calendar';
 function rangeDays(startDate: string, endDate: string): number {
 	assertValidIsoDate(startDate, 'Start date');
 	assertValidIsoDate(endDate, 'End date');
-	if (endDate < startDate) throw new Error('End date must be on or after start date');
+	if (endDate < startDate) refuse('refused', 'End date must be on or after start date');
 	const days = nightsBetween(startDate, endDate) + 1;
-	if (days > MAX_RANGE_DAYS) throw new Error(`Choose at most ${MAX_RANGE_DAYS} days`);
+	if (days > MAX_RANGE_DAYS) refuse('refused', `Choose at most ${MAX_RANGE_DAYS} days`);
 	return days;
 }
 
@@ -49,7 +50,7 @@ async function* availabilityRows(
 			q.eq('propertyId', propertyId).gte('date', startDate).lte('date', endDate)
 		)) {
 		if (++read > days * MAX_ROWS_PER_NIGHT) {
-			throw new Error('Too many availability rows in this range. Choose a shorter range.');
+			refuse('refused', 'Too many availability rows in this range. Choose a shorter range.');
 		}
 		if (!budget.document(row)) throw new ReadBudgetExceeded();
 		yield row;
@@ -136,9 +137,9 @@ export const getBlockedDatesByProperty = publicQuery({
 		let propertyIds: Id<'properties'>[];
 		if (args.propertyIds) {
 			propertyIds = [...new Set(args.propertyIds)];
-			if (propertyIds.length > MAX_PROPERTY_IDS) throw new Error(`Ask for at most ${MAX_PROPERTY_IDS} villas`);
+			if (propertyIds.length > MAX_PROPERTY_IDS) refuse('refused', `Ask for at most ${MAX_PROPERTY_IDS} villas`);
 			if (propertyIds.length * days > MAX_PROPERTY_DAYS) {
-				throw new Error('Too many villa nights at once. Choose fewer villas or a shorter range.');
+				refuse('refused', 'Too many villa nights at once. Choose fewer villas or a shorter range.');
 			}
 			const budget = readBudget(ctx);
 			for (let index = 0; index < propertyIds.length; index++) budget.range();
@@ -156,7 +157,7 @@ export const getBlockedDatesByProperty = publicQuery({
 			for (const property of properties) budget.document(property);
 			budget.assert();
 			// Never answer for only part of the catalog.
-			if (properties.length > MAX_PROPERTY_IDS) throw new Error('Too many villas; ask for specific villas.');
+			if (properties.length > MAX_PROPERTY_IDS) refuse('refused', 'Too many villas; ask for specific villas.');
 			propertyIds = properties.map((property) => property._id);
 		}
 

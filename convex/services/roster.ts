@@ -13,6 +13,7 @@ import { type DayPlan, type RosterBreak } from '../shared/serviceScheduleTypes';
 import { resortLocalParts } from '../shared/time';
 import { assertValidIsoDate } from '../shared/validation';
 import { RosterConflict, STALE_ROSTER } from './private/administration';
+import { refuse } from '../shared/refuse';
 
 /**
  * Staff roster: the weekly pattern on `staff` plus per-date overrides in `staffDays`.
@@ -70,29 +71,29 @@ function assertWeekStart(date: string, label = 'Week start') {
 
 /** Sorted, non-overlapping shifts; breaks inside a shift. Off (no shifts) drops breaks. */
 function normalizePlan(input: { shifts: DayPlan['shifts']; breaks: DayPlan['breaks']; note?: string }): DayPlan {
-	if (input.shifts.length > 4 || input.breaks.length > 4) throw new Error('At most 4 shifts and 4 breaks per day');
+	if (input.shifts.length > 4 || input.breaks.length > 4) refuse('refused', 'At most 4 shifts and 4 breaks per day');
 	const range = (row: { start: string; end: string }) => {
 		assertValidTime(row.start);
 		assertValidTime(row.end);
-		if (row.start >= row.end) throw new Error('Start must be before end');
+		if (row.start >= row.end) refuse('refused', 'Start must be before end');
 	};
 	const shifts = input.shifts.map(({ start, end }) => ({ start, end })).sort((a, b) => a.start.localeCompare(b.start));
 	shifts.forEach(range);
 	for (let i = 1; i < shifts.length; i++) {
-		if (shifts[i].start < shifts[i - 1].end) throw new Error('Shifts cannot overlap');
+		if (shifts[i].start < shifts[i - 1].end) refuse('refused', 'Shifts cannot overlap');
 	}
 	const breaks = shifts.length
 		? input.breaks.map(({ start, end, label }) => ({ start, end, label: label.trim() || 'Break' })).sort((a, b) => a.start.localeCompare(b.start))
 		: [];
 	breaks.forEach(range);
 	for (const b of breaks) {
-		if (!shifts.some((s) => s.start <= b.start && b.end <= s.end)) throw new Error('Breaks must fall inside a shift');
+		if (!shifts.some((s) => s.start <= b.start && b.end <= s.end)) refuse('refused', 'Breaks must fall inside a shift');
 	}
 	for (let i = 1; i < breaks.length; i++) {
-		if (breaks[i].start < breaks[i - 1].end) throw new Error('Breaks cannot overlap');
+		if (breaks[i].start < breaks[i - 1].end) refuse('refused', 'Breaks cannot overlap');
 	}
 	const note = input.note?.trim();
-	if (note && note.length > 200) throw new Error('Note must be at most 200 characters');
+	if (note && note.length > 200) refuse('refused', 'Note must be at most 200 characters');
 	return { shifts, breaks, ...(note ? { note } : {}) };
 }
 
@@ -180,7 +181,7 @@ async function newBatch(ctx: MutationCtx, email: string, label: string, extra: P
 async function assertRosterIdle(ctx: MutationCtx) {
 	const latest = await ctx.db.query('rosterBatches').order('desc').first();
 	if (latest?.status === 'running' || latest?.status === 'undoing') {
-		throw new Error('A roster copy is still running — try again in a moment');
+		refuse('refused', 'A roster copy is still running — try again in a moment');
 	}
 }
 
@@ -208,16 +209,16 @@ async function writeCell(
 
 /** Staff by id for the cells, rejecting unknown or archived people and bad dates. */
 async function cellStaff(ctx: ReadCtx, cells: Array<{ staffId: Id<'staff'>; date: string }>) {
-	if (!cells.length) throw new Error('Select at least one cell');
-	if (cells.length > MAX_CELLS) throw new Error(`Select at most ${MAX_CELLS} cells at once`);
-	if (new Set(cells.map((c) => cellKey(c.staffId, c.date))).size !== cells.length) throw new Error('Cells must be distinct');
+	if (!cells.length) refuse('refused', 'Select at least one cell');
+	if (cells.length > MAX_CELLS) refuse('refused', `Select at most ${MAX_CELLS} cells at once`);
+	if (new Set(cells.map((c) => cellKey(c.staffId, c.date))).size !== cells.length) refuse('refused', 'Cells must be distinct');
 	const staff = new Map<Id<'staff'>, Staff>();
 	for (const cell of cells) {
 		assertValidIsoDate(cell.date, 'Date');
 		if (staff.has(cell.staffId)) continue;
 		const person = await ctx.db.get(cell.staffId);
-		if (!person) throw new Error('Staff member not found');
-		if (person.status !== 'active') throw new Error(`${person.name} is archived`);
+		if (!person) refuse('not_found', 'Staff member not found');
+		if (person.status !== 'active') refuse('refused', `${person.name} is archived`);
 		staff.set(person._id, person);
 	}
 	return staff;
@@ -250,7 +251,7 @@ async function setCells(
 		const key = cellKey(cell.staffId, cell.date);
 		const existing = overrides.get(key);
 		const pattern = patternDay(patterns.get(person._id)!(cell.date).pattern, cell.date);
-		if (cell.expectedPlan && !samePlan(existing ? snapshot(existing)! : pattern, cell.expectedPlan)) throw new Error(STALE_ROSTER);
+		if (cell.expectedPlan && !samePlan(existing ? snapshot(existing)! : pattern, cell.expectedPlan)) refuse('refused', STALE_ROSTER);
 		const target = plan ?? pattern;
 		const next = samePlan(target, pattern) ? null : target;
 		if (existing ? next && samePlan(next, snapshot(existing)!) : !next) continue; // no change
@@ -401,7 +402,7 @@ export const copyWeek = adminMutation({
 		const admin = ctx.admin;
 		await assertRosterIdle(ctx);
 		assertWeekStart(args.sourceWeekStart);
-		if (!Number.isInteger(args.weeks) || args.weeks < 1 || args.weeks > MAX_WEEKS) throw new Error(`Weeks must be 1–${MAX_WEEKS}`);
+		if (!Number.isInteger(args.weeks) || args.weeks < 1 || args.weeks > MAX_WEEKS) refuse('refused', `Weeks must be 1–${MAX_WEEKS}`);
 		const plan = await planCopy(ctx, args.sourceWeekStart, 1, args.weeks, args.conflict);
 		const summary = {
 			created: plan.created,
@@ -535,14 +536,14 @@ export const undo = adminMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const batch = await ctx.db.get(args.batchId);
-		if (!batch) throw new Error('Nothing to undo');
+		if (!batch) refuse('refused', 'Nothing to undo');
 		const latest = await ctx.db.query('rosterBatches').order('desc').first();
-		if (latest?.status === 'running' || latest?.status === 'undoing') throw new Error('A roster copy is still running — try again in a moment');
-		if (latest?._id !== batch._id) throw new Error('Only the most recent roster change can be undone');
-		if (batch.status === 'undone') throw new Error('Already undone');
+		if (latest?.status === 'running' || latest?.status === 'undoing') refuse('refused', 'A roster copy is still running — try again in a moment');
+		if (latest?._id !== batch._id) refuse('refused', 'Only the most recent roster change can be undone');
+		if (batch.status === 'undone') refuse('refused', 'Already undone');
 		for (const saved of batch.patternVersionIds ?? []) {
 		 const latestVersion = await ctx.db.query('staffPatternVersions').withIndex('by_staffId_and_effectiveFrom', q => q.eq('staffId', saved.staffId)).order('desc').first();
-		 if (latestVersion?._id !== saved.versionId) throw new Error('The weekly default changed after this action. Review the current pattern instead of undoing it.');
+		 if (latestVersion?._id !== saved.versionId) refuse('refused', 'The weekly default changed after this action. Review the current pattern instead of undoing it.');
 		}
 		const items = await ctx.db.query('rosterBatchItems').withIndex('by_batch', (q) => q.eq('batchId', batch._id)).take(CELLS_PER_TX);
 		const staff = new Map<Id<'staff'>, Staff>();
@@ -696,15 +697,15 @@ const sameBreak = (a: RosterBreak, b: RosterBreak) => a.start === b.start && a.e
 async function planBreakChange(ctx: ReadCtx, input: BreakChange) {
 	assertValidIsoDate(input.date, 'Date');
 	const person = await ctx.db.get(input.staffId);
-	if (!person) throw new Error('Staff member not found');
-	if (person.status !== 'active') throw new Error(`${person.name} is archived`);
+	if (!person) refuse('not_found', 'Staff member not found');
+	if (person.status !== 'active') refuse('refused', `${person.name} is archived`);
 	const override = await ctx.db.query('staffDays').withIndex('by_staff_date', (q) => q.eq('staffId', person._id).eq('date', input.date)).unique();
 	const evidence = await patternForDate(ctx, person, input.date);
 	const current = effectivePlan(evidence.pattern, input.date, override);
-	if (!samePlan(current, input.expectedPlan)) throw new Error(STALE_ROSTER);
+	if (!samePlan(current, input.expectedPlan)) refuse('refused', STALE_ROSTER);
 	const index = current.breaks.findIndex((b) => sameBreak(b, input.original));
-	if (index < 0) throw new Error(STALE_ROSTER);
-	if (input.next && sameBreak(input.next, input.original)) throw new Error('Nothing to change: move, resize or rename the break');
+	if (index < 0) refuse('refused', STALE_ROSTER);
+	if (input.next && sameBreak(input.next, input.original)) refuse('refused', 'Nothing to change: move, resize or rename the break');
 	const breaks = current.breaks.flatMap((b, i) => (i !== index ? [b] : input.next ? [input.next] : []));
 	// Checks the edited break against the day's shifts and its other breaks.
 	const plan = normalizePlan({ ...current, breaks });
@@ -714,8 +715,8 @@ async function planBreakChange(ctx: ReadCtx, input: BreakChange) {
 		const conflicts = await describeConflicts(ctx, orphaned.length ? [{ staff: person, date: input.date, appointments: orphaned }] : []);
 		return { scope: 'day' as const, person, override, plan, conflicts, keptDates: [], affectedDates: [input.date], previewThrough: input.date };
 	}
-	if (input.date < rosterDate()) throw new Error('Change this day only for a past date. Weekly defaults start today.');
-	if (override) throw new Error("This date has its own roster plan, so the weekly default doesn't show here. Change this day only, or reset the day in Roster first");
+	if (input.date < rosterDate()) refuse('refused', 'Change this day only for a past date. Weekly defaults start today.');
+	if (override) refuse("refused", "This date has its own roster plan, so the weekly default doesn't show here. Change this day only, or reset the day in Roster first");
 	const weekday = weekdayOf(input.date);
 	const pattern: Pattern = {
 		workingHours: person.workingHours,

@@ -24,15 +24,12 @@ import {
 } from "@/components/admin/business-facts-form";
 import { STATUS_LABELS } from "@/components/admin/labels";
 import { statusMeta } from "@/components/admin/status-tones";
+import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 25;
 type FactStatusFilter = BusinessFactStatus | "all";
 const FACT_FILTERS: readonly FactStatusFilter[] = [...BUSINESS_FACT_STATUSES, "all"];
-
-function errorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
 
 export function BusinessFactsPanel({ properties }: { properties: readonly AdminFactProperty[] }) {
   const confirm = useConfirm();
@@ -62,7 +59,7 @@ export function BusinessFactsPanel({ properties }: { properties: readonly AdminF
     try {
       await setStatus({ factId: fact._id, status, expectedRevision: fact.revision });
     } catch (error) {
-      setActionError(errorMessage(error, "Unable to update the fact."));
+      setActionError(errorText(error, "Unable to update the fact."));
     } finally {
       setPendingAction("");
     }

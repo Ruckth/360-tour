@@ -8,6 +8,7 @@ import { MAX_ORDER_REFUNDS, bookingBalance, lineNet, roundMoney } from '../share
 import { excludesAffiliateCredit, projectTender } from '../shared/tenderProjection';
 import { isCouponEligibleLine } from '../shared/posCoupons';
 import { ATTRIBUTION_WINDOW_MS, MAX_SESSIONS_READ, isVisitorKey, type MarketingCapture } from '../shared/marketingAttribution';
+import { refuse } from '../shared/refuse';
 
 export type AffiliateSnapshot = Infer<typeof affiliateSnapshot>;
 
@@ -29,7 +30,7 @@ async function creditRows<T>(ctx: CreditCtx, query: AsyncIterable<T>, limit: num
   const rows: T[] = [];
   for await (const row of query) {
     if (!budget.document(row)) throw new ReadBudgetExceeded();
-    if (rows.length === limit) throw new Error("Sale history exceeds the credit review limit");
+    if (rows.length === limit) refuse("refused", "Sale history exceeds the credit review limit");
     rows.push(row);
   }
   return rows;

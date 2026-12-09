@@ -5,6 +5,7 @@ import { writeBooking } from '../private/money';
 import { manualPaymentMethod } from '../../shared/financeValidators';
 import { paymentAmendBlocker } from '../private/stayCorrections';
 import { loadBooking } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 /**
  * Corrects how or when a hand-entered payment was received (wrong method, wrong date, note). The
@@ -25,14 +26,14 @@ export const amendPayment = adminMutation({
 		const booking = await loadBooking(ctx, args.bookingId);
 		assertBookingRevision(booking, args.expectedRevision);
 		const payment = await ctx.db.get(args.paymentId);
-		if (!payment || payment.bookingId !== booking._id) throw new Error('That payment belongs to another booking.');
+		if (!payment || payment.bookingId !== booking._id) refuse('refused', 'That payment belongs to another booking.');
 		const blocked = paymentAmendBlocker(payment);
-		if (blocked) throw new Error(blocked);
+		if (blocked) refuse('refused', blocked);
 		const reason = cleanReason(args.reason, 'Reason for the correction')!;
 		const method = args.method ?? payment.method;
 		const effectiveAt = args.effectiveAt === undefined ? payment.effectiveAt : effectiveTime(args.effectiveAt);
 		const note = args.note === undefined ? payment.note : cleanReason(args.note, 'Note', false);
-		if (method === payment.method && effectiveAt === payment.effectiveAt && note === payment.note) throw new Error('Nothing changed.');
+		if (method === payment.method && effectiveAt === payment.effectiveAt && note === payment.note) refuse('refused', 'Nothing changed.');
 		const now = Date.now();
 		await ctx.db.patch(payment._id, { method, effectiveAt, note, amendedAt: now, amendedBy: admin.email });
 		const patch: BookingPatch = booking.paidAt === payment.effectiveAt && effectiveAt !== payment.effectiveAt ? { paidAt: effectiveAt } : {};

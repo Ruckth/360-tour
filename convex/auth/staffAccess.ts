@@ -10,6 +10,7 @@ import { appendRecordHistory, cashierRules } from '../settings/model';
 import { boundStaffGrant, findStaffGrantByEmail, resolveStaffAccess, staffAccess, staffInvitationExpiry, validStaffEmail } from './private/staffAccess';
 import { RESORT_BRANCH_KEY } from '../shared/resortBranch';
 import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
+import { refuse } from '../shared/refuse';
 
 export const currentInternal = internalQuery({ args: {}, handler: staffAccess });
 
@@ -46,7 +47,7 @@ export const syncMyDisplayName = authenticatedMutation({
 export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx => {
   const identity = ctx.identity;
   const email = identity?.email?.trim().toLowerCase();
-  if (!identity || !email) throw new Error('Not authenticated');
+  if (!identity || !email) refuse('not_authenticated', 'Not authenticated');
   if (identity.emailVerified !== true) throw new ConvexError('Verify your email before claiming a staff invitation');
   const [existing, invite] = await Promise.all([boundStaffGrant(ctx, identity), findStaffGrantByEmail(ctx, email)]);
   const displayName = staffDisplayName(identity.name);

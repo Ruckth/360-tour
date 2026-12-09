@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are provider API failures and channel configuration. User-facing refusals use shared/refuse.
 // Twilio SMS channel: signed webhook verification, sender capabilities, Thailand full-URL policy,
 // per-resort E.164 consent enforcement and outbound delivery.
 // Plain functions only (no ctx); Convex registrations live in ../smsPilot.ts and ../staffInbox.ts.

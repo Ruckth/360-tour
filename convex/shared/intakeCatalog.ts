@@ -1,5 +1,6 @@
 import { v, type Infer } from "convex/values";
 import { intakeDocumentTypeValidator, type IntakeField } from "./intakeRules";
+import { refuse } from "./refuse";
 
 const PROFILES_VERSION = "v2";
 export const intakeCatalogVersion = PROFILES_VERSION;
@@ -136,6 +137,6 @@ export function effectiveIntakeFields(catalog: IntakeField[], baseline: IntakePr
 
 export function changedIntakePreferences(catalog: IntakeField[], baseline: IntakePreferences, preferences: IntakePreferences) {
   const allowed = new Set(catalog.map((field) => field.key));
-  if (Object.keys(preferences).some((key) => !allowed.has(key))) throw new Error("Choose questions from the approved catalog.");
+  if (Object.keys(preferences).some((key) => !allowed.has(key))) refuse("refused", "Choose questions from the approved catalog.");
   return Object.fromEntries(Object.entries(preferences).filter(([key, value]) => baseline[key] !== value));
 }

@@ -14,6 +14,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { adminAction } from '../auth/model';
 import { uploadProblem } from '../shared/imageUploads';
 import { allowedImageUrl, propertyMediaHost } from '../shared/imageUrls';
+import { refuse } from '../shared/refuse';
 
 const PRESIGN_MAX_SECONDS = 300;
 const MAGIC_BYTE_LIMIT = 32;
@@ -47,7 +48,7 @@ interface R2Config {
 
 function requiredEnv(name: string): string {
   const value = process.env[name]?.trim();
-  if (!value) throw new Error(`Missing required R2 configuration: ${name}`);
+  if (!value) throw new Error(`Missing required R2 configuration: ${name}`); // invariant-only: configuration
   return value;
 }
 
@@ -63,7 +64,7 @@ function readR2Config(): R2Config {
   try {
     parsedEndpoint = new URL(endpoint);
   } catch {
-    throw new Error('R2_ENDPOINT must be a valid URL');
+    throw new Error('R2_ENDPOINT must be a valid URL'); // invariant-only: configuration
   }
   const loopbackHttp =
     parsedEndpoint.protocol === 'http:' &&
@@ -75,18 +76,18 @@ function readR2Config(): R2Config {
     parsedEndpoint.search ||
     parsedEndpoint.hash
   ) {
-    throw new Error('R2_ENDPOINT must be an HTTPS origin without credentials or query parameters');
+    throw new Error('R2_ENDPOINT must be an HTTPS origin without credentials or query parameters'); // invariant-only: configuration
   }
 
   if (stagingBucket === publicBucket) {
-    throw new Error('R2 staging and public buckets must be distinct');
+    throw new Error('R2 staging and public buckets must be distinct'); // invariant-only: configuration
   }
 
   let parsedPublicBase: URL;
   try {
     parsedPublicBase = new URL(publicBaseUrl);
   } catch {
-    throw new Error('R2_PUBLIC_BASE_URL must be an allowed HTTPS media origin');
+    throw new Error('R2_PUBLIC_BASE_URL must be an allowed HTTPS media origin'); // invariant-only: configuration
   }
   const expectedHost = propertyMediaHost(publicBaseUrl);
   if (
@@ -95,7 +96,7 @@ function readR2Config(): R2Config {
     parsedPublicBase.hostname !== expectedHost ||
     !allowedImageUrl(`${publicBaseUrl}/probe.jpg`, expectedHost)
   ) {
-    throw new Error('R2_PUBLIC_BASE_URL must be an allowed HTTPS media origin');
+    throw new Error('R2_PUBLIC_BASE_URL must be an allowed HTTPS media origin'); // invariant-only: configuration
   }
 
   return {
@@ -124,7 +125,7 @@ function createR2Client(config: R2Config): S3Client {
 
 function safeKeySegment(value: string, label: string): string {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) {
-    throw new Error(`Invalid ${label}`);
+    throw new Error(`Invalid ${label}`); // invariant-only: configuration
   }
   return value;
 }
@@ -133,7 +134,7 @@ function extensionForContentType(contentType: string): (typeof MEDIA_EXTENSIONS)
   if (Object.prototype.hasOwnProperty.call(MEDIA_EXTENSIONS, contentType)) {
     return MEDIA_EXTENSIONS[contentType as SupportedImageType];
   }
-  throw new Error('Images must be JPEG, PNG or WebP');
+  refuse('refused', 'Images must be JPEG, PNG or WebP');
 }
 
 export function deriveMediaKeys(receipt: ReceiptKeyInput): { stagingKey: string; publicKey: string } {
@@ -150,7 +151,7 @@ export function deriveMediaKeys(receipt: ReceiptKeyInput): { stagingKey: string;
 function publicMediaUrl(publicBaseUrl: string, publicKey: string): string {
   const url = `${publicBaseUrl}/${publicKey}`;
   if (!allowedImageUrl(url, propertyMediaHost(publicBaseUrl))) {
-    throw new Error('Published media URL is not allowed');
+    throw new Error('Published media URL is not allowed'); // invariant-only: configuration
   }
   return url;
 }
@@ -169,7 +170,7 @@ export function detectImageContentType(bytes: Uint8Array): SupportedImageType | 
 export function assertSignedPutUrl(uploadUrl: string): void {
   const parsed = new URL(uploadUrl);
   if (parsed.searchParams.get('X-Amz-Algorithm') !== 'AWS4-HMAC-SHA256') {
-    throw new Error('Upload signing produced an invalid signature algorithm');
+    throw new Error('Upload signing produced an invalid signature algorithm'); // invariant-only: configuration
   }
   const signedHeaders = (parsed.searchParams.get('X-Amz-SignedHeaders') ?? '')
     .split(';')
@@ -178,12 +179,12 @@ export function assertSignedPutUrl(uploadUrl: string): void {
     signedHeaders.length !== REQUIRED_SIGNED_HEADERS.length ||
     REQUIRED_SIGNED_HEADERS.some((header, index) => signedHeaders[index] !== header)
   ) {
-    throw new Error('Upload signing did not bind the required HTTP headers');
+    throw new Error('Upload signing did not bind the required HTTP headers'); // invariant-only: configuration
   }
   for (const key of parsed.searchParams.keys()) {
     const lower = key.toLowerCase();
     if (FORBIDDEN_SIGNED_QUERY_PARAMS.has(lower) || lower.startsWith('x-amz-checksum-')) {
-      throw new Error('Upload signing included unsupported query parameters');
+      throw new Error('Upload signing included unsupported query parameters'); // invariant-only: configuration
     }
   }
 }
@@ -195,14 +196,14 @@ function normalizeContentType(raw: string | undefined): string {
 function normalizeEtag(raw: string | undefined): string {
   const trimmed = raw?.trim();
   if (!trimmed || trimmed.startsWith('W/') || trimmed.startsWith('w/')) {
-    throw new Error('Upload verification failed: missing object version');
+    throw new Error('Upload verification failed: missing object version'); // invariant-only: provider data
   }
   const unquoted =
     trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2
       ? trimmed.slice(1, -1)
       : trimmed;
   if (!unquoted || /["\r\n]/.test(unquoted)) {
-    throw new Error('Upload verification failed: invalid object version');
+    throw new Error('Upload verification failed: invalid object version'); // invariant-only: provider data
   }
   return `"${unquoted}"`;
 }
@@ -274,7 +275,7 @@ async function headObjectOrNull(client: S3Client, bucket: string, key: string) {
     return await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
   } catch (error) {
     if (isNotFoundError(error)) return null;
-    throw new Error('Could not verify uploaded image. Please retry.');
+    throw new Error('Could not verify uploaded image. Please retry.'); // invariant-only: transient: the client retries plain errors once
   }
 }
 
@@ -286,7 +287,7 @@ function formatCopySource(bucket: string, key: string): string {
 async function verifyStagedImage(client: S3Client, bucket: string, stagingKey: string, receipt: MediaReceipt) {
   const stagedHead = await headObjectOrNull(client, bucket, stagingKey);
   if (!stagedHead) {
-    throw new Error('Uploaded image not found. Please retry.');
+    throw new Error('Uploaded image not found. Please retry.'); // invariant-only: transient: the client retries plain errors once
   }
 
   if (
@@ -294,7 +295,7 @@ async function verifyStagedImage(client: S3Client, bucket: string, stagingKey: s
     !Number.isSafeInteger(stagedHead.ContentLength) ||
     stagedHead.ContentLength <= 0
   ) {
-    throw new Error('Select a nonempty image');
+    refuse('refused', 'Select a nonempty image');
   }
   if (stagedHead.ContentLength !== receipt.size) {
     throw new ConvexError('Uploaded image size does not match');
@@ -304,7 +305,7 @@ async function verifyStagedImage(client: S3Client, bucket: string, stagingKey: s
     receipt.contentType,
     stagedHead.ContentLength,
   );
-  if (actualProblem) throw new Error(actualProblem);
+  if (actualProblem) refuse('refused', actualProblem);
 
   if (normalizeContentType(stagedHead.ContentType) !== receipt.contentType) {
     throw new ConvexError('Uploaded image type does not match');
@@ -324,19 +325,19 @@ async function verifyStagedImage(client: S3Client, bucket: string, stagingKey: s
     );
   } catch (error) {
     if (isPreconditionFailedError(error)) {
-      throw new Error('Upload changed during verification');
+      throw new Error('Upload changed during verification'); // invariant-only: transient: the client retries plain errors once
     }
     if (isNotFoundError(error)) {
-      throw new Error('Uploaded image not found. Please retry.');
+      throw new Error('Uploaded image not found. Please retry.'); // invariant-only: transient: the client retries plain errors once
     }
     if (isInvalidRangeError(error)) {
-      throw new Error('Select a nonempty image');
+      refuse('refused', 'Select a nonempty image');
     }
-    throw new Error('Could not verify uploaded image. Please retry.');
+    throw new Error('Could not verify uploaded image. Please retry.'); // invariant-only: transient: the client retries plain errors once
   }
 
   if (rangeResponse.ETag && normalizeEtag(rangeResponse.ETag) !== etag) {
-    throw new Error('Upload changed during verification');
+    throw new Error('Upload changed during verification'); // invariant-only: transient: the client retries plain errors once
   }
   const prefixLength = Math.min(receipt.size, MAGIC_BYTE_LIMIT);
   if (rangeResponse.ContentLength !== prefixLength ||
@@ -399,10 +400,10 @@ export const start = adminAction({
     if (process.env.R2_PROPERTY_UPLOADS !== '1') return null;
 
     if (!Number.isSafeInteger(args.size) || args.size <= 0) {
-      throw new Error('Select a nonempty image');
+      refuse('refused', 'Select a nonempty image');
     }
     const problem = uploadProblem(args.kind, args.contentType, args.size);
-    if (problem) throw new Error(problem);
+    if (problem) refuse('refused', problem);
 
     const config = readR2Config();
     const owner = ctx.operationsAccess.tokenIdentifier;
@@ -458,10 +459,10 @@ export const finish = adminAction({
     if (receipt.url) return receipt.url;
 
     if (!Number.isSafeInteger(receipt.size) || receipt.size <= 0) {
-      throw new Error('Select a nonempty image');
+      refuse('refused', 'Select a nonempty image');
     }
     const receiptProblem = uploadProblem(receipt.kind, receipt.contentType, receipt.size);
-    if (receiptProblem) throw new Error(receiptProblem);
+    if (receiptProblem) refuse('refused', receiptProblem);
 
     const config = readR2Config();
     const { stagingKey, publicKey } = deriveMediaKeys(receipt);
@@ -473,7 +474,7 @@ export const finish = adminAction({
       async function alreadyPublished(version: string) {
         const destination = await headObjectOrNull(client, config.publicBucket, publicKey);
         if (!destination) return false;
-        if (!destinationMatchesReceipt(destination, receipt, version)) throw new Error('Published image does not match this upload');
+        if (!destinationMatchesReceipt(destination, receipt, version)) throw new Error('Published image does not match this upload'); // invariant-only: transient: the client retries plain errors once
         return true;
       }
       let published = false;
@@ -502,13 +503,13 @@ export const finish = adminAction({
           await copyValidatedObject(client, config, stagingKey, publicKey, etag, receipt);
         } catch (error) {
           if (!isNotFoundError(error) && !isPreconditionFailedError(error)) {
-            throw new Error('Could not publish uploaded image. Please retry.');
+            throw new Error('Could not publish uploaded image. Please retry.'); // invariant-only: transient: the client retries plain errors once
           }
           if (!await alreadyPublished(etag)) {
             if (isNotFoundError(error) && receipt.expiresAt <= Date.now()) {
               throw new ConvexError({ code: 'UPLOAD_EXPIRED', message: 'Upload expired. Select the image again.' });
             }
-            throw new Error(isPreconditionFailedError(error) ? 'Upload changed during verification' : 'Uploaded image not found. Please retry.');
+            throw new Error(isPreconditionFailedError(error) ? 'Upload changed during verification' : 'Uploaded image not found. Please retry.'); // invariant-only: transient: the client retries plain errors once
           }
         }
       }

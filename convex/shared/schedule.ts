@@ -3,13 +3,14 @@ import type { Doc } from '../_generated/dataModel';
 import type { DayPlan } from './serviceScheduleTypes';
 import { assertValidIsoDate } from './validation';
 import { resortDateTime } from './time';
+import { refuse } from './refuse';
 
 
 export type Range = [start: number, end: number];
 
 /** Local "HH:mm"; "24:00" is allowed so shifts and breaks can end at midnight. */
 export function assertValidTime(time: string): void {
-	if (!/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/.test(time)) throw new Error('Time must be HH:mm');
+	if (!/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/.test(time)) refuse('refused', 'Time must be HH:mm');
 }
 
 export function localDateTimeUtc(date: string, time: string): number {

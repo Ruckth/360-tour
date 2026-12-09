@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are webhook ingress invariants. User-facing refusals use shared/refuse.
 import { parseLineIntentFromPostback } from '../shared/conciergeCopy';
 import { initialInboxProjection, patchChannelEvent, insertChannelEvent } from './inboxProjection';
 import { internalMutation, httpAction, type ActionCtx, type MutationCtx } from '../auth/model';

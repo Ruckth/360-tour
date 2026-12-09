@@ -10,6 +10,7 @@ import { readBranch } from '../branches/model';
 import type { CouponRow, LinkRow, SlugCheck } from '../shared/marketingTypes';
 import { couponItemKind, MAX_COUPON_BRANCHES, normalizeCouponTargets, sameCouponCoverage, usesExpandedTargets, type CouponTargetProblem } from '../shared/guestCouponScope';
 import { admitsNewUses, expandedCouponScopesEnabled } from './couponRedemptions';
+import { refuse } from '../shared/refuse';
 
 export const publishStatus = v.union(v.literal('draft'), v.literal('active'), v.literal('paused'), v.literal('archived'));
 
@@ -178,7 +179,7 @@ export async function validateRuleProperties(ctx: QueryCtx, { propertySlugs, bra
 export async function currentRules(ctx: QueryCtx, coupon: Doc<'coupons'>): Promise<Doc<'couponVersions'>> {
 	const rules = await ctx.db.query('couponVersions').withIndex('by_coupon_and_version', q =>
 		q.eq('couponId', coupon._id).eq('version', coupon.currentVersion)).unique();
-	if (!rules) throw new Error('Coupon version not found');
+	if (!rules) refuse('not_found', 'Coupon version not found');
 	return rules;
 }
 

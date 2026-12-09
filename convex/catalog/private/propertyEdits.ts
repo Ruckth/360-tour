@@ -6,6 +6,7 @@ import { logConfiguration } from '../../settings/model';
 import { allowedImageUrl, propertyMediaHost } from '../../shared/imageUrls';
 import { amount, imageUrl } from '../../shared/validation';
 import { scheduleVillaInvalidation } from './villaInvalidation';
+import { refuse } from '../../shared/refuse';
 
 export function propertyImageUrl(value: string) {
   return allowedImageUrl(value, propertyMediaHost(process.env.R2_PUBLIC_BASE_URL)) ? value : imageUrl(value);
@@ -46,7 +47,7 @@ export function propertyNightlyPrice(price: number) {
 }
 
 export function preparePropertyPriceEdit(ctx: MutationCtx, before: Property, price: number, actor: string) {
-  if (before.rangedPrice) throw new Error('Edit the nightly range in villa details.');
+  if (before.rangedPrice) refuse('refused', 'Edit the nightly range in villa details.');
   return preparePropertyEdit(ctx, before, { pricePerNight: propertyNightlyPrice(price) }, actor);
 }
 

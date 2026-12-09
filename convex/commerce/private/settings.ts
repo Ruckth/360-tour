@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are invariants: callers treat ConvexError as a refusal and must not swallow these. User-facing refusals use shared/refuse.
 import { ConvexError, convexToJson, v } from 'convex/values';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';

@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are operator tooling and configuration invariants. User-facing refusals use shared/refuse.
 import { bahtToSatang } from '../../shared/money';
 import type { MutationCtx } from '../../_generated/server';
 import type { Id } from '../../_generated/dataModel';

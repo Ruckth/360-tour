@@ -14,6 +14,7 @@ import { syncAffiliateCredit } from '../../marketing/model';
 import { assertFresh, recordAppointmentChange, type AppointmentPatch } from './appointmentChanges';
 import { currentServiceDepositOffer } from './serviceCatalog';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
+import { refuse } from '../../shared/refuse';
 
 type Appointment = Doc<'appointments'>;
 
@@ -67,7 +68,7 @@ async function rows(ctx: ReadCtx, a: Appointment) {
     ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', a._id)).take(LIMIT + 1),
     ctx.db.query('orderLines').withIndex('by_appointmentId', q => q.eq('appointmentId', a._id)).take(LIMIT + 1)
   ]);
-  if ([payments, refunds, lines].some(r => r.length > LIMIT)) throw new Error('Too many financial entries to safely correct this appointment. Ask support to review it.');
+  if ([payments, refunds, lines].some(r => r.length > LIMIT)) refuse('refused', 'Too many financial entries to safely correct this appointment. Ask support to review it.');
   // Money an order took for it: a row charged at checkout, or a paid service row linked later (pos.linkPaidLine).
   const charges: Array<{ orderId: Id<'orders'>; charged: number }> = lines
     .filter(line => !line.coverage?.useId || line.coverage.useId === a.coverage?.useId)
@@ -109,16 +110,16 @@ async function write(ctx: MutationCtx, a: Appointment, patch: AppointmentPatch, 
 export async function recordAppointmentPayment(ctx: MutationCtx, a: Appointment, input: {
   expectedRevision?: number; effectiveAt?: number; method?: Doc<'appointmentPayments'>['method']; idempotencyKey?: string;
 }, actor: string) {
-  if ((input.method !== undefined || input.idempotencyKey !== undefined) && (input.expectedRevision === undefined || !input.idempotencyKey || !input.method)) throw new Error('Payment requires a reviewed revision, method and attempt key');
+  if ((input.method !== undefined || input.idempotencyKey !== undefined) && (input.expectedRevision === undefined || !input.idempotencyKey || !input.method)) refuse('refused', 'Payment requires a reviewed revision, method and attempt key');
   const key = attemptKey(input.idempotencyKey ?? `manual-payment:${a._id}:${a.revision ?? 0}`);
   const replay = await ctx.db.query('appointmentPayments').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
   if (replay) {
-    if ((replay.kind ?? 'full') !== (a.rangeOffer ? 'balance' : 'full') || replay.appointmentId !== a._id || replay.method !== (input.method ?? 'unrecorded') || (input.effectiveAt !== undefined && replay.effectiveAt !== input.effectiveAt)) throw new Error('Payment attempt key was already used for different details');
+    if ((replay.kind ?? 'full') !== (a.rangeOffer ? 'balance' : 'full') || replay.appointmentId !== a._id || replay.method !== (input.method ?? 'unrecorded') || (input.effectiveAt !== undefined && replay.effectiveAt !== input.effectiveAt)) refuse('refused', 'Payment attempt key was already used for different details');
     return { paymentId: replay._id, replayed: true };
   }
   assertVisitReturnAvailable(a);
   if (input.expectedRevision !== undefined) assertFresh(a, input.expectedRevision);
-  if (a.status === 'cancelled') throw new Error('Cancelled appointment cannot be paid');
+  if (a.status === 'cancelled') refuse('refused', 'Cancelled appointment cannot be paid');
   if (serviceCheckoutExpiresAt(a) > Date.now()) {
     throw new ConvexError('Online checkout is in progress. Wait for it to finish or expire before taking payment at the desk.');
   }
@@ -128,17 +129,17 @@ export async function recordAppointmentPayment(ctx: MutationCtx, a: Appointment,
       throw new ConvexError('Set the final price within the agreed range before taking the balance.');
     }
     if (a.paymentStatus !== 'unpaid' || money.refunded > 0) {
-      throw new Error('Only unpaid balances can be settled; refunded payments require the payment correction workflow');
+      refuse('refused', 'Only unpaid balances can be settled; refunded payments require the payment correction workflow');
     }
     if (money.owed <= 0) {
       throw new ConvexError('No balance remains on this appointment.');
     }
   } else if (a.paymentStatus !== 'unpaid' || money.refunded > 0) {
-    throw new Error('Only unpaid appointments can be marked paid; refunded payments require the payment correction workflow');
+    refuse('refused', 'Only unpaid appointments can be marked paid; refunded payments require the payment correction workflow');
   }
   await assertNotOnOpenOrder(ctx, { appointmentId: a._id }, 'This appointment');
   // A paid POS source must never be relabelled as a manual entry after a mistaken status write.
-  if ((await rows(ctx, a)).orders.length) throw new Error('This appointment has receipt-owned money. Correct its receipt first.');
+  if ((await rows(ctx, a)).orders.length) refuse('refused', 'This appointment has receipt-owned money. Correct its receipt first.');
   const amount = a.rangeOffer ? money.owed : a.price;
   assertMoney(amount);
   const effectiveAt = effectiveTime(input.effectiveAt);
@@ -174,12 +175,12 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
   effectiveAt?: number; idempotencyKey?: string; paymentId?: Id<'appointmentPayments'>; orderId?: Id<'orders'>; pendingProvider?: boolean;
 }, actor: string) {
   const modern = [input.amount, input.currency, input.method, input.reason, input.idempotencyKey, input.paymentId, input.orderId].some(value => value !== undefined);
-  if (modern && (input.amount === undefined || input.expectedRevision === undefined || !input.idempotencyKey || !input.method || !input.reason || !input.currency)) throw new Error('Refund requires revision, attempt key, currency, method and reason');
+  if (modern && (input.amount === undefined || input.expectedRevision === undefined || !input.idempotencyKey || !input.method || !input.reason || !input.currency)) refuse('refused', 'Refund requires revision, attempt key, currency, method and reason');
   const key = attemptKey(input.idempotencyKey ?? `manual-refund:${a._id}`);
   const replay = await ctx.db.query('appointmentRefunds').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
   if (replay) {
-    if (!modern && !input.idempotencyKey) throw new Error('Only paid appointments can be refunded');
-    if (replay.appointmentId !== a._id || (modern && (replay.amount !== input.amount || replay.currency !== input.currency || replay.method !== input.method || replay.reason !== input.reason?.trim() || replay.paymentId !== input.paymentId || replay.orderId !== input.orderId || (input.effectiveAt !== undefined && replay.effectiveAt !== input.effectiveAt)))) throw new Error('Refund attempt key was already used for different details');
+    if (!modern && !input.idempotencyKey) refuse('refused', 'Only paid appointments can be refunded');
+    if (replay.appointmentId !== a._id || (modern && (replay.amount !== input.amount || replay.currency !== input.currency || replay.method !== input.method || replay.reason !== input.reason?.trim() || replay.paymentId !== input.paymentId || replay.orderId !== input.orderId || (input.effectiveAt !== undefined && replay.effectiveAt !== input.effectiveAt)))) refuse('refused', 'Refund attempt key was already used for different details');
     return { refundId: replay._id, replayed: true };
   }
   assertVisitReturnAvailable(a);
@@ -187,11 +188,11 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
   const money = appointmentMoney(a);
   const amount = input.amount ?? money.net;
   const hasRefundableDeposit = Boolean(a.rangeOffer && money.net > 0);
-  if (a.paymentStatus !== 'paid' && !hasRefundableDeposit) throw new Error('Only paid appointments can be refunded');
+  if (a.paymentStatus !== 'paid' && !hasRefundableDeposit) refuse('refused', 'Only paid appointments can be refunded');
   assertMoney(amount, 'Refund');
-  if (amount > money.net) throw new Error(`At most ${money.net / 100} is left to refund`);
-  if (input.currency !== undefined && input.currency !== a.currency) throw new Error(`Refund currency must be ${a.currency}`);
-  if (input.paymentId && input.orderId) throw new Error('Choose one source payment or receipt');
+  if (amount > money.net) refuse('refused', `At most ${money.net / 100} is left to refund`);
+  if (input.currency !== undefined && input.currency !== a.currency) refuse('refused', `Refund currency must be ${a.currency}`);
+  if (input.paymentId && input.orderId) refuse('refused', 'Choose one source payment or receipt');
   const data = await rows(ctx, a);
   let orderId = input.orderId;
   let paymentId = input.paymentId;
@@ -201,22 +202,22 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
     else if (data.payments.filter(p => p.status === 'recorded').length === 1) paymentId = data.payments.find(p => p.status === 'recorded')!._id;
   }
   if (orderId) {
-    if (input.pendingProvider) throw new Error('Pending provider refunds require an online Stripe source payment');
+    if (input.pendingProvider) refuse('refused', 'Pending provider refunds require an online Stripe source payment');
     const source = data.orders.find(o => o.orderId === orderId);
-    if (!source || amount > source.refundable) throw new Error('Refund exceeds the actual money remaining on this receipt');
+    if (!source || amount > source.refundable) refuse('refused', 'Refund exceeds the actual money remaining on this receipt');
     // A commerce receipt's money goes back only through Return items; an open return blocks any refund (v27 Returns).
     const order = await ctx.db.get(orderId);
     if (order) await assertExistingMoneyFlow(ctx, order);
   } else if (paymentId) {
     const p = data.payments.find(p => p._id === paymentId);
-    if (!p || p.status !== 'recorded' || amount > roundMoney(p.amount - p.refunded)) throw new Error('Refund exceeds the actual money remaining on this payment');
+    if (!p || p.status !== 'recorded' || amount > roundMoney(p.amount - p.refunded)) refuse('refused', 'Refund exceeds the actual money remaining on this payment');
     if (input.pendingProvider && (input.method !== 'stripe' || p.origin !== 'online')) {
-      throw new Error('Pending provider refunds require an online Stripe source payment');
+      refuse('refused', 'Pending provider refunds require an online Stripe source payment');
     }
     await ctx.db.patch(p._id, { refunded: roundMoney(p.refunded + amount) });
   } else {
-    if (data.orders.length || data.payments.some(p => p.status === 'recorded')) throw new Error('Choose the payment or receipt this refund came from');
-    throw new Error('Choose the payment or receipt this refund came from');
+    if (data.orders.length || data.payments.some(p => p.status === 'recorded')) refuse('refused', 'Choose the payment or receipt this refund came from');
+    refuse('refused', 'Choose the payment or receipt this refund came from');
   }
   const reason = cleanReason(input.reason ?? 'Full refund recorded at the desk', 'Refund reason')!;
   const effectiveAt = effectiveTime(input.effectiveAt);
@@ -245,28 +246,28 @@ export async function correctAppointmentPayment(ctx: MutationCtx, a: Appointment
   const requestFingerprint = JSON.stringify({ appointmentId: a._id, paymentId: input.paymentId, action: input.action, reason, method: input.method ?? null, effectiveAt: input.effectiveAt ?? null });
   const replay = await ctx.db.query('appointmentPaymentCorrections').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
   if (replay) {
-    if (replay.actor !== actor || replay.requestFingerprint !== requestFingerprint) throw new Error('Correction attempt key was already used for different details');
+    if (replay.actor !== actor || replay.requestFingerprint !== requestFingerprint) refuse('refused', 'Correction attempt key was already used for different details');
     return { replayed: true };
   }
   assertVisitReturnAvailable(a);
   assertFresh(a, input.expectedRevision);
   const data = await rows(ctx, a);
-  if (data.orders.length) throw new Error('Correct the tender/date or void an unreceived payment from the original order receipt');
+  if (data.orders.length) refuse('refused', 'Correct the tender/date or void an unreceived payment from the original order receipt');
   const payment = data.payments.find(p => p._id === input.paymentId);
-  if (!payment || payment.status !== 'recorded') throw new Error('Choose an active manual payment entry');
+  if (!payment || payment.status !== 'recorded') refuse('refused', 'Choose an active manual payment entry');
   if (payment.origin === 'online' || (payment.method !== 'unrecorded' && !MANUAL_PAYMENT_METHODS.some(method => method === payment.method))) {
-    throw new Error('Provider or receipt-owned money cannot be corrected as a manual payment');
+    refuse('refused', 'Provider or receipt-owned money cannot be corrected as a manual payment');
   }
   const money = appointmentMoney(a);
   if (input.action === 'cancel') {
-    if (payment.refunded > 0 || money.refunded > 0 || data.refunds.length || a.refundedAt !== undefined) throw new Error('Refunded money cannot be cancelled as unreceived');
+    if (payment.refunded > 0 || money.refunded > 0 || data.refunds.length || a.refundedAt !== undefined) refuse('refused', 'Refunded money cannot be cancelled as unreceived');
     await assertNotOnOpenOrder(ctx, { appointmentId: a._id }, 'This appointment');
-    if (serviceCheckoutExpiresAt(a) > Date.now()) throw new Error('Wait for the online checkout to finish or expire before correcting this payment');
+    if (serviceCheckoutExpiresAt(a) > Date.now()) refuse('refused', 'Wait for the online checkout to finish or expire before correcting this payment');
     const remaining = money.gross - payment.amount;
     const otherPayments = data.payments.filter(entry => entry.status === 'recorded' && entry._id !== payment._id);
     const depositLeft = otherPayments.reduce((sum, entry) => sum + (entry.kind === 'deposit' ? entry.amount : 0), 0);
     if (remaining !== 0 && !(a.rangeOffer && payment.kind === 'balance' && remaining === depositLeft)) {
-      throw new Error('Other payments need review before reversing this entry');
+      refuse('refused', 'Other payments need review before reversing this entry');
     }
     const now = Date.now();
     const reopenedOffer = payment.kind === 'deposit' && a.status !== 'cancelled' && a.status !== 'no_show' ? a.rangeOffer : undefined;

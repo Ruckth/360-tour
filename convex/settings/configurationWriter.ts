@@ -3,6 +3,7 @@ import type { MutationCtx } from '../_generated/server';
 import { BUSINESS_FIELDS, type EffectiveSettings } from '../shared/siteSettings';
 import { appendRecordHistory } from './recordWriter';
 import { boundedRoomAudit, roomAuditLabel } from './roomAudit';
+import { refuse } from '../shared/refuse';
 
 /** Allow lists, never a spread of a database row: tokens and future provider fields stay out. */
 export function settingsSnapshot(settings: EffectiveSettings) {
@@ -62,7 +63,7 @@ export async function logConfiguration(
 	type: 'property' | 'room'
 ) {
 	const row = after ?? before;
-	if (!row) throw new Error('Missing configuration record');
+	if (!row) refuse('refused', 'Missing configuration record');
 	const entityId = row._id;
 	const propertyId = type === 'property' ? (row._id as Id<'properties'>) : (row as Doc<'tourScenes'>).propertyId;
 	const snapshot = (value: typeof row) =>
@@ -132,7 +133,7 @@ export async function logOtaRate(
 	after: Doc<'otaRates'> | null
 ) {
 	const row = after ?? before;
-	if (!row) throw new Error('Missing OTA rate');
+	if (!row) refuse('refused', 'Missing OTA rate');
 	const safe = (value: Doc<'otaRates'>) => ({
 		platform: value.platform,
 		nightlyRate: value.nightlyRate,

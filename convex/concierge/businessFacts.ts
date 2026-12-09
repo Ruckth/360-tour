@@ -3,6 +3,7 @@ import { isRetiredPolicyFixture, RETIRED_POLICY_FACTS } from '../shared/retiredP
 import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { adminMutation, adminQuery, internalQuery, type MutationCtx, type QueryCtx } from '../auth/model';
+import { refuse } from '../shared/refuse';
 
 const status = v.union(v.literal('draft'), v.literal('approved'), v.literal('archived'));
 
@@ -29,7 +30,7 @@ function unresolvedReports(ctx: MutationCtx, key: string, propertyId?: Id<'prope
 
 function text(value: string, label: string, limit: number) {
   const clean = value.trim();
-  if (!clean || clean.length > limit) throw new Error(`${label} must contain 1–${limit} characters`);
+  if (!clean || clean.length > limit) refuse('refused', `${label} must contain 1–${limit} characters`);
   return clean;
 }
 
@@ -54,11 +55,11 @@ export const adminSave = adminMutation({
   handler: async (ctx, args) => {
     const admin = ctx.admin;
     const existing = args.factId ? await ctx.db.get(args.factId) : null;
-    if (args.factId && !existing) throw new Error('Fact not found');
-    if (existing && args.expectedRevision !== existing.revision) throw new Error('This fact changed. Reload before saving.');
+    if (args.factId && !existing) refuse('not_found', 'Fact not found');
+    if (existing && args.expectedRevision !== existing.revision) refuse('refused', 'This fact changed. Reload before saving.');
     if (args.propertyId) {
       const property = await ctx.db.get(args.propertyId);
-      if (!property || (args.status !== 'archived' && property.status !== 'active')) throw new Error('Choose an active property');
+      if (!property || (args.status !== 'archived' && property.status !== 'active')) refuse('refused', 'Choose an active property');
     }
     const fields = {
       title: text(args.title, 'Title', 160), body: text(args.body, 'Fact', 2400),
@@ -72,9 +73,9 @@ export const adminSave = adminMutation({
       : await ctx.db.insert('businessFacts', { ...fields, createdAt: Date.now(), createdByAdminEmail: admin.email });
     if (args.unknownQuestionId) {
       const unknown = await ctx.db.get(args.unknownQuestionId);
-      if (!unknown) throw new Error('Missing-information report not found');
-      if (args.status !== 'approved') throw new Error('Approve the fact before resolving missing information');
-      if (args.propertyId && unknown.propertyId !== args.propertyId) throw new Error('The fact must apply to the reported property');
+      if (!unknown) refuse('not_found', 'Missing-information report not found');
+      if (args.status !== 'approved') refuse('refused', 'Approve the fact before resolving missing information');
+      if (args.propertyId && unknown.propertyId !== args.propertyId) refuse('refused', 'The fact must apply to the reported property');
       await ctx.db.patch(unknown._id, {
         status: 'resolved', resolvedFactId: factId, resolvedSource: undefined, resolvedAt: Date.now(), updatedAt: Date.now(), ignoredAt: undefined
       });
@@ -88,7 +89,7 @@ export const search = internalQuery({
   args: { sessionId: v.id('conversations'), query: v.string(), propertySlug: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const session = await ctx.db.get(args.sessionId);
-    if (!session || session.aiPaused) throw new Error('No active AI session');
+    if (!session || session.aiPaused) refuse('refused', 'No active AI session');
     return await searchApprovedFacts(ctx, { query: args.query, propertySlug: args.propertySlug ?? session.propertySlug });
   }
 });
@@ -100,7 +101,7 @@ export async function searchApprovedFacts(ctx: QueryCtx, args: { query: string; 
     if (!terms) return { facts: [], noMatch: true };
     const slug = args.propertySlug;
     const property = slug ? await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique() : null;
-    if (slug && (!property || property.status !== 'active')) throw new Error('Unknown active property');
+    if (slug && (!property || property.status !== 'active')) refuse('refused', 'Unknown active property');
     // A few extra rows, so retired fixtures still stored on a deployment never take a real fact's place.
     const candidates = 6 + RETIRED_POLICY_FACTS.length;
     const scoped = property ? await ctx.db.query('businessFacts').withSearchIndex('search_text', q =>
@@ -133,8 +134,8 @@ export const adminSetStatus = adminMutation({
   handler: async (ctx, args) => {
     const admin = ctx.admin;
     const existing = await ctx.db.get(args.factId);
-    if (!existing) throw new Error('Fact not found');
-    if (args.expectedRevision !== existing.revision) throw new Error('This fact changed. Reload before saving.');
+    if (!existing) refuse('not_found', 'Fact not found');
+    if (args.expectedRevision !== existing.revision) refuse('refused', 'This fact changed. Reload before saving.');
     await ctx.db.patch(existing._id, {
       status: args.status,
       revision: existing.revision + 1,
@@ -159,18 +160,18 @@ export const adminResolveUnknownGroups = adminMutation({
   },
   handler: async (ctx, args) => {
     if ((args.factId === undefined) === (args.structuredSource === undefined)) {
-      throw new Error('Provide exactly one of a fact or a structured source');
+      refuse('refused', 'Provide exactly one of a fact or a structured source');
     }
 
     let fact: Doc<'businessFacts'> | null = null;
     if (args.factId) {
       fact = await ctx.db.get(args.factId);
-      if (!fact) throw new Error('Fact not found');
-      if (fact.status !== 'approved') throw new Error('Approve the fact before resolving missing information');
+      if (!fact) refuse('not_found', 'Fact not found');
+      if (fact.status !== 'approved') refuse('refused', 'Approve the fact before resolving missing information');
     }
 
     const keys = [...new Set(args.normalizedQuestions.map(key => key.trim()).filter(Boolean))];
-    if (keys.length > RESOLVE_GROUP_LIMIT) throw new Error(`Select ${RESOLVE_GROUP_LIMIT} or fewer groups at a time`);
+    if (keys.length > RESOLVE_GROUP_LIMIT) refuse('refused', `Select ${RESOLVE_GROUP_LIMIT} or fewer groups at a time`);
 
     const now = Date.now();
     const unknownQuestionIds: Id<'chatUnknownQuestions'>[] = [];

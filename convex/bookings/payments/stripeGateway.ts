@@ -4,6 +4,7 @@ import type {
   AttemptRef, CancelOutcome, Capabilities, CreateOutcome, FrozenCreateInput, GuestPaymentGateway,
   LookupOutcome, ProviderRef, RefundOp, RefundOutcome, SettlementLine, VerifiedWebhook,
 } from './gateway';
+import { refuse } from '../../shared/refuse';
 
 /**
  * W1b-2: Stripe behind the gateway contract (gateway.ts). Hosted card and hosted Thai QR are Checkout
@@ -277,14 +278,14 @@ export async function stripeGateway(): Promise<GuestPaymentGateway | null> {
       let after: string | undefined;
       for (let page = 0; ; page++) {
         // Never a silently short list: a range this busy is asked for in smaller ranges.
-        if (page === SETTLEMENT_PAGES) throw new Error('Too many Stripe settlements in this range. Ask for a shorter range.');
+        if (page === SETTLEMENT_PAGES) refuse('refused', 'Too many Stripe settlements in this range. Ask for a shorter range.');
         const params = new URLSearchParams({
           'created[gte]': String(Math.floor(range.from / 1000)), 'created[lte]': String(Math.floor(range.to / 1000)), limit: '100', 'expand[]': 'data.source',
         });
         if (after) params.set('starting_after', after);
         const reply = await stripeCall(key, 'GET', '/balance_transactions', params);
         const rows = Array.isArray(reply.body.data) ? reply.body.data : null;
-        if (reply.status !== 200 || !rows) throw new Error('Stripe settlements are unavailable.');
+        if (reply.status !== 200 || !rows) refuse('refused', 'Stripe settlements are unavailable.');
         for (const row of rows) {
           // Money in (a charge or payment) or back out (a refund, negative); fees, payouts and adjustments are not a capture's.
           const kind = SETTLEMENT_KINDS[row.type ?? ''];

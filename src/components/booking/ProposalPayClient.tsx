@@ -1,6 +1,7 @@
 "use client";
 
 import { satangToBaht } from 'convex/shared/money';
+import { readRefusalMessage } from 'convex/shared/refuse';
 
 import { useCouponCopy } from "./coupon-copy";
 import { BookingTermsAgreement } from "./BookingTermsAgreement";
@@ -130,7 +131,7 @@ export function ProposalPayClient({ token }: { token: string }) {
       });
       window.location.assign(checkout.url);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "";
+      const message = readRefusalMessage(err) ?? (err instanceof Error ? err.message : "");
       // The mutation refuses every unusable link alike; ask why before naming expiry.
       if (err instanceof ConvexError && err.data?.code === "PROPOSAL_UNAVAILABLE") await explainRefusal();
       else if (err instanceof ConvexError && err.data?.code === "terms_changed") await reloadTerms();

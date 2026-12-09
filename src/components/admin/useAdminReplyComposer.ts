@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DISCARD_CHANGES } from "@/hooks/use-unsaved-guard";
 import { sourceLabel } from "@/components/admin/labels";
+import { errorText } from "@/lib/staff-bookings";
 
 type SessionId = Id<"conversations">;
 type ReplyEntry = {
@@ -206,7 +207,7 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
     } catch (error) {
       update(id, (current) => ({
         ...current,
-        error: error instanceof Error ? error.message : "Unable to send reply",
+        error: errorText(error, "Unable to send reply"),
       }));
     } finally {
       sending.delete(sendKey);

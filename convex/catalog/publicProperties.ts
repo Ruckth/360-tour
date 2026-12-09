@@ -3,6 +3,7 @@ import { publicQuery } from '../auth/model';
 import { v, type Infer } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import type { Doc } from '../_generated/dataModel';
+import { refuse } from '../shared/refuse';
 
 // Guest-facing villa content for the public site. Only active villas are returned, and
 // internal fields (tenant, iCal export token, status) are never exposed.
@@ -64,7 +65,7 @@ export const listSlugs = publicQuery({
 	handler: async (ctx, { paginationOpts }) => {
 		const { numItems } = paginationOpts;
 		if (!Number.isInteger(numItems) || numItems < 1 || numItems > MAX_VILLAS) {
-			throw new Error(`Villa page size must be 1–${MAX_VILLAS}`);
+			refuse('refused', `Villa page size must be 1–${MAX_VILLAS}`);
 		}
 		const page = await ctx.db.query('properties')
 			.withIndex('by_status', (q) => q.eq('status', 'active'))

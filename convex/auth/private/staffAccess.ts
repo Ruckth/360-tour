@@ -12,6 +12,7 @@ import { type PricedLine } from '../../shared/orderMath';
 import { STAFF_INVITATION_TTL_MS, staffCapabilities, type CashierAction, type StaffRole } from '../../shared/staffTypes';
 import { cashierRules } from '../../settings/model';
 import { percentageOf } from '../../shared/money';
+import { refuse } from '../../shared/refuse';
 
 export { staffCapabilities, type StaffRole } from '../../shared/staffTypes';
 
@@ -152,8 +153,8 @@ export async function requireStaff(ctx: QueryCtx | MutationCtx | ActionCtx, capa
   const { access, accessReads, grantId } = 'db' in ctx
     ? await resolveStaffAccess(ctx, await ctx.auth.getUserIdentity(), scope)
     : { access: await staffAccess(ctx), accessReads: 0, grantId: undefined };
-  if (!access.email || !access.tokenIdentifier) throw new Error('Not authenticated');
-  if (!access.capabilities[capability]) throw new Error('Not authorized');
+  if (!access.email || !access.tokenIdentifier) refuse('not_authenticated', 'Not authenticated');
+  if (!access.capabilities[capability]) refuse('not_authorized', 'Not authorized');
   return { ...access, email: access.email, tokenIdentifier: access.tokenIdentifier, accessReads: 'db' in ctx ? accessReads : 0, ...(grantId ? { grantId } : {}) };
 }
 

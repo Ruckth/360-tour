@@ -12,6 +12,7 @@ import { appointmentLookupFields } from './serviceSlots';
 import { assertBeforeServiceComplete } from './intake';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
 import { markCustomerValueStale, schedulePointsSource } from '../../pos/model';
+import { refuse } from '../../shared/refuse';
 
 /**
  * Shared recording for calendar edits and guest cancellations. Each tracked change
@@ -56,7 +57,7 @@ export type ChangeEntry = { actor: string; kind: ChangeKind; reason?: string; ef
 
 /** Refuses a change confirmed against an older version of the appointment. */
 export function assertFresh(appointment: Appointment, expectedRevision: number): void {
-	if (appointmentRevision(appointment) !== expectedRevision) throw new Error(STALE_APPOINTMENT);
+	if (appointmentRevision(appointment) !== expectedRevision) refuse('refused', STALE_APPOINTMENT);
 }
 
 export function assertAppointmentStatusPayment(appointment: Appointment, status: Appointment['status']): void {
@@ -75,7 +76,7 @@ export function assertAppointmentStatusPayment(appointment: Appointment, status:
 
 export function cleanReason(reason: string | undefined): string | undefined {
 	const trimmed = reason?.trim();
-	if (trimmed && trimmed.length > REASON_MAX) throw new Error(`Reason must be at most ${REASON_MAX} characters`);
+	if (trimmed && trimmed.length > REASON_MAX) refuse('refused', `Reason must be at most ${REASON_MAX} characters`);
 	return trimmed || undefined;
 }
 
@@ -91,7 +92,7 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		await assertBeforeServiceComplete(ctx, appointment);
 	}
 	const effectiveAt = entry.effectiveAt ?? Date.now();
-	if (!Number.isSafeInteger(effectiveAt)) throw new Error('Invalid effective time');
+	if (!Number.isSafeInteger(effectiveAt)) refuse('refused', 'Invalid effective time');
 	// Keeps the exact-lookup fields in step with the guest's phone and email (and fills them on a
 	// row saved before they existed). A removed email clears its lookup form.
 	const lookup = appointmentLookupFields({

@@ -7,6 +7,7 @@ import { couponForNewUse, couponVersion } from '../../marketing/model';
 import { quoteBookableStay, type StayInput } from './bookingWrites';
 
 import type { ChatCouponSnapshot } from '../../shared/chatCouponTypes';
+import { refuse } from '../../shared/refuse';
 
 /** Latest explicit guest choice, with withdrawals and replacements applied in transcript order. */
 export async function activeGuestCoupon(ctx: QueryCtx | MutationCtx, sessionId: Id<'conversations'>) {
@@ -16,16 +17,16 @@ export async function activeGuestCoupon(ctx: QueryCtx | MutationCtx, sessionId: 
 
 /** A model may repeat the guest's current code, never choose one from the catalog or stale history. */
 export async function assertGuestSuppliedCoupon(ctx: QueryCtx | MutationCtx, sessionId: Id<'conversations'>, code: string) {
-  if (!/^[A-Z0-9-]{3,32}$/.test(code)) throw new Error('Ask the guest for a valid coupon code.');
+  if (!/^[A-Z0-9-]{3,32}$/.test(code)) refuse('refused', 'Ask the guest for a valid coupon code.');
   if (await activeGuestCoupon(ctx, sessionId) !== code) {
-    throw new Error('Only a coupon code supplied by this guest can be quoted. Ask the guest for their code.');
+    refuse('refused', 'Only a coupon code supplied by this guest can be quoted. Ask the guest for their code.');
   }
 }
 
 /** Uses the same offer engine, live rules, counters and accommodation basis as checkout. */
 export async function quoteChatStay(ctx: QueryCtx | MutationCtx, input: StayInput & { couponCode?: string }) {
   const stay = await quoteBookableStay(ctx, input);
-  if (stay.property.rangedPrice) throw new Error('Share the villa booking link so the guest can review the price range and deposit. Coupons are evaluated when the final price is set.');
+  if (stay.property.rangedPrice) refuse('refused', 'Share the villa booking link so the guest can review the price range and deposit. Coupons are evaluated when the final price is set.');
   const code = normalizeCouponCode(input.couponCode ?? '');
   const coupon = code ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
   const rules = coupon ? await couponVersion(ctx, coupon._id, coupon.currentVersion) : null;

@@ -7,6 +7,7 @@ import { evaluateOffer, type CouponProblem, type CouponRules } from '../shared/o
 import { roundMoney } from '../shared/orderMath';
 import { stayMoney } from '../shared/stayMoney';
 import { usesExpandedTargets } from '../shared/guestCouponScope';
+import { refuse } from '../shared/refuse';
 
 export type HoldInput = { coupon: Doc<'coupons'>; couponVersion: number; discount: number; bookingId: Id<'bookings'> };
 
@@ -50,7 +51,7 @@ export function couponForNewUse(coupon: Doc<'coupons'>, rules: Doc<'couponVersio
 
 export async function couponVersion(ctx: QueryCtx | MutationCtx, couponId: Id<'coupons'>, version: number) {
 	const rules = await ctx.db.query('couponVersions').withIndex('by_coupon_and_version', q => q.eq('couponId', couponId).eq('version', version)).unique();
-	if (!rules) throw new Error('Coupon version not found');
+	if (!rules) refuse('not_found', 'Coupon version not found');
 	return rules;
 }
 
@@ -81,9 +82,9 @@ export async function holdCouponRedemption(ctx: MutationCtx, input: HoldInput): 
 export async function syncCouponRedemption(ctx: MutationCtx, booking: Doc<'bookings'>): Promise<void> {
 	if (!booking.promotion) return;
 	const redemption = await ctx.db.get(booking.promotion.redemptionId);
-	if (!redemption) throw new Error('Booking redemption not found');
+	if (!redemption) refuse('not_found', 'Booking redemption not found');
 	const coupon = await ctx.db.get(redemption.couponId);
-	if (!coupon) throw new Error('Redemption coupon not found');
+	if (!coupon) refuse('not_found', 'Redemption coupon not found');
 	const money = stayMoney(booking);
 	const paid = money.gross > 0;
 	// Real refunds retain gross money and never restore capacity. A void of money never
@@ -139,7 +140,7 @@ export async function quoteCouponBooking(ctx: QueryCtx | MutationCtx, booking: D
 	if (!promotion) return null;
 	const coupon = await ctx.db.get(promotion.couponId);
 	const redemption = await ctx.db.get(promotion.redemptionId);
-	if (!coupon || !redemption) throw new Error('Booking redemption not found');
+	if (!coupon || !redemption) refuse('not_found', 'Booking redemption not found');
 	const rules = await couponVersion(ctx, coupon._id, promotion.couponVersion);
 	const counted = redemption.state !== 'released';
 	const result = evaluateOffer({
@@ -183,7 +184,7 @@ export async function consumeOrderCoupon(ctx: MutationCtx, orderId: Id<'orders'>
 	let redemptionId = existing?._id;
 	if (!existing) {
 		const coupon = await ctx.db.get(promotion.couponId);
-		if (!coupon) throw new Error('Redemption coupon not found');
+		if (!coupon) refuse('not_found', 'Redemption coupon not found');
 		const now = Date.now();
 		redemptionId = await ctx.db.insert('couponRedemptions', {
 			couponId: coupon._id, couponVersion: promotion.couponVersion, code: coupon.code, orderId,
@@ -202,7 +203,7 @@ export async function syncOrderCouponRedemption(ctx: MutationCtx, orderId: Id<'o
 	if (!redemption || (redemption.state !== 'consumed' && redemption.state !== 'reversed') || redemption.state === state) return;
 	if (state === 'released') {
 		const coupon = await ctx.db.get(redemption.couponId);
-		if (!coupon) throw new Error('Redemption coupon not found');
+		if (!coupon) refuse('not_found', 'Redemption coupon not found');
 		await ctx.db.patch(coupon._id, { used: Math.max(0, coupon.used - 1), discountGranted: Math.max(0, roundMoney(coupon.discountGranted - redemption.discount)) });
 	}
 	await ctx.db.patch(redemption._id, { state, updatedAt: Date.now() });

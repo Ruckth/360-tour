@@ -13,6 +13,7 @@ import { resortTodayIso } from '../../shared/time';
 import { requestStayStripeRefund } from '../private/rangeRefunds';
 import { writeBooking } from '../private/money';
 import { loadBooking, queueBookingEmails } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 export const finalizeStayRange = adminMutation({
   args: { bookingId: v.id('bookings'), expectedRevision: v.number(), offerVersion: v.string(), rate: v.number(), condition: v.string() },
@@ -64,7 +65,7 @@ export const finalizeStayRange = adminMutation({
     if (netPaid > total) {
       let credit = netPaid - total;
       const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).order('desc').take(201);
-      if (payments.length > 200) throw new Error('Review the payment history before finalizing the price.');
+      if (payments.length > 200) refuse('refused', 'Review the payment history before finalizing the price.');
       for (const payment of payments) {
         if (credit === 0) break;
         const refundable = Math.min(credit, payment.amount - payment.refunded);

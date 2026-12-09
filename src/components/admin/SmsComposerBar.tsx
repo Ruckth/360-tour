@@ -21,6 +21,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { AdminSession } from "@/components/admin/admin-chat-types";
 import { TONES } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
+import { errorText } from "@/lib/staff-bookings";
 
 export function useSmsComposerGuard(session: AdminSession | null, draft: string) {
   const isSms = session?.channel === "sms";
@@ -156,7 +157,7 @@ export function SmsComposerBar({
         sessionId: session._id,
       });
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Could not record opt-out.");
+      setActionError(errorText(err, "Could not record opt-out."));
     } finally {
       setBusy(false);
     }
@@ -179,7 +180,7 @@ export function SmsComposerBar({
       setShowConsentForm(false);
       setConfirmed(false);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Could not record SMS consent.");
+      setActionError(errorText(err, "Could not record SMS consent."));
     } finally {
       setBusy(false);
     }

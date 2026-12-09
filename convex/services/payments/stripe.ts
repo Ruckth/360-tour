@@ -23,6 +23,7 @@ import { appointmentMoney, fullyRefundedAppointment } from '../private/appointme
 import { currentServiceDepositOffer } from '../private/serviceCatalog';
 import { assertStaffFree, SLOT_CONFLICT } from '../private/serviceSlots';
 import { publicAppointmentPayResult, serviceStripeCheckoutResult } from '../validators';
+import { refuse } from '../../shared/refuse';
 
 const CHECKOUT_LIFETIME_SECONDS = 60 * 60;
 
@@ -313,7 +314,7 @@ export const saveCheckoutSession = internalMutation({
 	handler: async (ctx, args) => {
 		const appointment = await ctx.db.get(args.appointmentId);
 		if (!appointment || appointment.accessToken !== args.accessToken || appointment.status === 'cancelled' || appointment.status === 'no_show' || appointment.paymentStatus === 'paid' || appointment.paymentStatus === 'refunded') {
-			throw new Error('Appointment is no longer payable');
+			refuse('refused', 'Appointment is no longer payable');
 		}
 		if (
 			appointment.checkoutAttempt !== args.attempt
@@ -321,13 +322,13 @@ export const saveCheckoutSession = internalMutation({
 			|| appointment.rangeOffer?.version !== args.offerVersion
 			|| (args.kind === 'balance' && args.expectedRevision !== undefined && appointmentRevision(appointment) !== args.expectedRevision)
 		) {
-			throw new Error('Appointment changed during checkout. Please start a new checkout.');
+			refuse('refused', 'Appointment changed during checkout. Please start a new checkout.');
 		}
 		const currentDue = args.kind === 'deposit'
 			? (appointment.amountPaid === 0 ? appointment.rangeOffer.dueNow : 0)
 			: appointmentMoney(appointment).owed;
 		if (currentDue !== args.amount || !Number.isSafeInteger(args.amount) || args.amount <= 0 || !Number.isSafeInteger(args.expiresAt) || args.expiresAt <= Date.now()) {
-			throw new Error('Invalid checkout amount or expiry');
+			refuse('refused', 'Invalid checkout amount or expiry');
 		}
 		if (appointment.stripeCheckoutSessionId === args.sessionId) return;
 		if (
@@ -337,10 +338,10 @@ export const saveCheckoutSession = internalMutation({
 			|| appointment.checkoutRequest.currency !== args.currency
 			|| appointment.checkoutRequest.offerVersion !== args.offerVersion
 		) {
-			throw new Error('Appointment changed during checkout. Please start a new checkout.');
+			refuse('refused', 'Appointment changed during checkout. Please start a new checkout.');
 		}
 		if (appointment.stripeCheckoutSessionId && appointment.stripeCheckoutSessionId !== args.sessionId) {
-			throw new Error('A different checkout already exists');
+			refuse('refused', 'A different checkout already exists');
 		}
 		const attempt = await ctx.db
 			.query('serviceStripeCheckoutAttempts')
@@ -435,15 +436,15 @@ export const createCheckout = publicAction({
 		const key = process.env.STRIPE_SECRET_KEY;
 		const siteUrl = process.env.SITE_URL?.replace(/\/+$/, '');
 		if (!key || !siteUrl || (!/^https:\/\//.test(siteUrl) && !/^http:\/\/localhost(?::\d+)?$/.test(siteUrl))) {
-			throw new Error('Payments are not configured');
+			refuse('refused', 'Payments are not configured');
 		}
 		const { checkoutUrl, request } = await ctx.runMutation(internal.services.payments.stripe.beginCheckout, { ...args, siteUrl });
 		if (checkoutUrl) return { url: checkoutUrl };
-		if (!request) throw new Error('Could not start checkout');
+		if (!request) refuse('refused', 'Could not start checkout');
 		const amount = request.amount;
-		if (!Number.isSafeInteger(amount) || amount < 1) throw new Error('Invalid payment amount');
+		if (!Number.isSafeInteger(amount) || amount < 1) refuse('refused', 'Invalid payment amount');
 		const currency = request.currency.toLowerCase();
-		if (!/^[a-z]{3}$/.test(currency)) throw new Error('Invalid currency');
+		if (!/^[a-z]{3}$/.test(currency)) refuse('refused', 'Invalid currency');
 		const returnUrl = new URL('/booking/pay', request.siteUrl);
 		returnUrl.searchParams.set('appointmentId', args.appointmentId);
 		returnUrl.searchParams.set('token', args.accessToken);
@@ -482,7 +483,7 @@ export const createCheckout = publicAction({
 		});
 		const session = await response.json() as { id?: string; url?: string; expires_at?: number; error?: { message?: string } };
 		if (!response.ok || !session.id || !session.url || !session.expires_at) {
-			throw new Error(session.error?.message ?? 'Could not start checkout');
+			throw new Error(session.error?.message ?? 'Could not start checkout'); // invariant-only: provider data
 		}
 		await ctx.runMutation(internal.services.payments.stripe.saveCheckoutSession, {
 			appointmentId: args.appointmentId,
@@ -514,13 +515,13 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
 	const id = ctx.db.normalizeId('appointments', args.appointmentId);
 	let appointment = id ? await ctx.db.get(id) : null;
 	if (!appointment) {
-		if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch');
+		if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch'); // invariant-only: Stripe webhook reconciliation
 		await recordOrphan(ctx, `service-checkout:${args.sessionId}`, {
 			appointmentId: args.appointmentId, type: 'checkout', amount: args.amountTotal, currency: args.currency, paymentIntentId: args.paymentIntentId,
 		});
 		return { orphaned: true as const };
 	}
-	if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch');
+	if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch'); // invariant-only: Stripe webhook reconciliation
 	if (appointment.currency.toLowerCase() !== args.currency.toLowerCase()) needsCaptureReview('Checkout currency mismatch');
 	const key = `stripe-checkout:${args.sessionId}`;
 	const replay = await ctx.db.query('appointmentPayments').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
@@ -704,7 +705,7 @@ export const receiveCheckout = internalMutation({
 				|| previous.paymentIntentId !== args.paymentIntentId
 				|| previous.appointmentReference !== args.appointmentId
 			) {
-				throw new Error('Checkout review evidence mismatch');
+				throw new Error('Checkout review evidence mismatch'); // invariant-only: Stripe webhook reconciliation
 			}
 			return previous.reason === 'Appointment missing' && previous.status === 'open' ? { orphaned: true } : null;
 		}
@@ -765,7 +766,7 @@ export const recordRefund = internalMutation({
 			|| args.amountRefunded < 0
 			|| args.amountRefunded > args.amount
 		) {
-			throw new Error('Invalid provider refund amount or identifiers');
+			throw new Error('Invalid provider refund amount or identifiers'); // invariant-only: Stripe webhook reconciliation
 		}
 		const source = await ctx.db.query('appointmentPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', args.paymentIntentId)).unique();
 		const appointment = source
@@ -775,40 +776,40 @@ export const recordRefund = internalMutation({
 			await recordOrphan(ctx, args.eventId, { paymentIntentId: args.paymentIntentId, type: 'service_refund', amount: args.amountRefunded, currency: args.currency });
 			return { orphaned: true as const };
 		}
-		if (appointment.currency.toLowerCase() !== args.currency.toLowerCase()) throw new Error('Refund currency mismatch');
+		if (appointment.currency.toLowerCase() !== args.currency.toLowerCase()) throw new Error('Refund currency mismatch'); // invariant-only: Stripe webhook reconciliation
 		const checkpoint = await ctx.db.query('serviceStripeRefundCharges').withIndex('by_chargeId', q => q.eq('chargeId', args.chargeId)).unique();
 		if (checkpoint && (checkpoint.appointmentId !== appointment._id || checkpoint.amount !== args.amount || checkpoint.paymentIntentId !== args.paymentIntentId || checkpoint.currency !== args.currency.toLowerCase())) {
-			throw new Error('Charge identity mismatch');
+			throw new Error('Charge identity mismatch'); // invariant-only: Stripe webhook reconciliation
 		}
 		if (checkpoint && checkpoint.cumulative >= args.amountRefunded) return;
 		const payments = await ctx.db.query('appointmentPayments').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', appointment._id)).take(201);
 		const refunds = await ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', appointment._id)).take(201);
-		if (payments.length > 200 || refunds.length > 200) throw new Error('Financial entries need a complete reconciliation');
+		if (payments.length > 200 || refunds.length > 200) throw new Error('Financial entries need a complete reconciliation'); // invariant-only: Stripe webhook reconciliation
 		const payment = payments.find(p => p.providerPaymentIntentId === args.paymentIntentId && p.origin === 'online' && p.status === 'recorded');
-		if (!payment || payment.amount !== args.amount) throw new Error('Provider charge does not match recorded provider money');
+		if (!payment || payment.amount !== args.amount) throw new Error('Provider charge does not match recorded provider money'); // invariant-only: Stripe webhook reconciliation
 
 		const manual = refunds.filter(r => r.method === 'stripe' && !r.providerEventId && (!r.paymentId || r.paymentId === payment._id));
 		if (manual.some(r => !r.providerChargeId || !r.providerRefundId)) {
-			throw new Error('Link manually recorded Stripe refunds to their actual charge/refund IDs before replaying this event');
+			throw new Error('Link manually recorded Stripe refunds to their actual charge/refund IDs before replaying this event'); // invariant-only: Stripe webhook reconciliation
 		}
 		const linked = manual.filter(r => r.providerChargeId === args.chargeId);
 		const newlyConfirmed = linked.filter(r => r.status !== 'confirmed');
 		for (const recorded of newlyConfirmed) {
 			const evidence = args.refunds.find(r => r.id === recorded.providerRefundId);
-			if (!evidence) throw new Error('Snapshot lacks the linked manual refund ID; reconcile using a complete later charge snapshot');
+			if (!evidence) throw new Error('Snapshot lacks the linked manual refund ID; reconcile using a complete later charge snapshot'); // invariant-only: Stripe webhook reconciliation
 			if (!Number.isSafeInteger(evidence.amount) || evidence.amount !== recorded.amount || evidence.currency.toLowerCase() !== recorded.currency.toLowerCase() || (evidence.status && evidence.status !== 'succeeded')) {
-				throw new Error('Linked manual refund differs from actual provider refund evidence');
+				throw new Error('Linked manual refund differs from actual provider refund evidence'); // invariant-only: Stripe webhook reconciliation
 			}
 		}
 		const linkedAmount = checkpoint ? 0 : linked.reduce((sum, r) => sum + r.amount, 0);
 		const delta = args.amountRefunded - (checkpoint?.cumulative ?? 0) - linkedAmount;
-		if (delta < 0) throw new Error('Provider cumulative amount is less than explicitly linked manual refunds');
+		if (delta < 0) throw new Error('Provider cumulative amount is less than explicitly linked manual refunds'); // invariant-only: Stripe webhook reconciliation
 		const money = appointmentMoney(appointment);
 		const linkedUnappliedOnPayment = checkpoint ? 0 : roundMoney(linked.filter(r => r.paymentId !== payment._id).reduce((sum, r) => sum + r.amount, 0));
 		if (roundMoney(payment.refunded + delta + linkedUnappliedOnPayment) > payment.amount) {
-			throw new Error('Provider refund exceeds remaining source payment money');
+			throw new Error('Provider refund exceeds remaining source payment money'); // invariant-only: Stripe webhook reconciliation
 		}
-		if (delta > money.net) throw new Error('Provider refund exceeds remaining recorded money');
+		if (delta > money.net) throw new Error('Provider refund exceeds remaining recorded money'); // invariant-only: Stripe webhook reconciliation
 
 		const effectiveAt = args.eventCreated * 1000;
 		for (const recorded of newlyConfirmed) {
@@ -879,27 +880,27 @@ export const linkRecordedStripeRefund = adminMutation({
 	},
 	handler: async (ctx, args) => {
 		const appointment = await ctx.db.get(args.appointmentId);
-		if (!appointment) throw new Error('Appointment not found');
+		if (!appointment) refuse('not_found', 'Appointment not found');
 		const refund = await ctx.db.get(args.refundId);
 		if (!refund || refund.appointmentId !== appointment._id || refund.method !== 'stripe' || refund.providerEventId) {
-			throw new Error('Choose a manually recorded Stripe refund');
+			refuse('refused', 'Choose a manually recorded Stripe refund');
 		}
 		if (!/^ch_[A-Za-z0-9]+$/.test(args.chargeId) || !/^re_[A-Za-z0-9]+$/.test(args.providerRefundId)) {
-			throw new Error('Use actual Stripe charge and refund identifiers');
+			refuse('refused', 'Use actual Stripe charge and refund identifiers');
 		}
 		if (refund.providerChargeId === args.chargeId && refund.providerRefundId === args.providerRefundId) return;
 		assertFresh(appointment, args.expectedRevision);
-		if (refund.providerRefundId) throw new Error('This refund is already linked');
-		if (refund.orderId) throw new Error('This refund references POS money; review its source before linking a Stripe refund');
+		if (refund.providerRefundId) refuse('refused', 'This refund is already linked');
+		if (refund.orderId) refuse('refused', 'This refund references POS money; review its source before linking a Stripe refund');
 		if (refund.paymentId) {
 			const payment = await ctx.db.get(refund.paymentId);
-			if (!payment || payment.origin !== 'online') throw new Error('This refund references a manual payment, not an online Stripe payment');
+			if (!payment || payment.origin !== 'online') refuse('refused', 'This refund references a manual payment, not an online Stripe payment');
 		}
 		if (await ctx.db.query('serviceStripeRefundCharges').withIndex('by_chargeId', q => q.eq('chargeId', args.chargeId)).first()) {
-			throw new Error('This charge was already reconciled; ask support to reconcile its manual entries');
+			refuse('refused', 'This charge was already reconciled; ask support to reconcile its manual entries');
 		}
 		const duplicateId = await ctx.db.query('appointmentRefunds').withIndex('by_providerRefundId', q => q.eq('providerRefundId', args.providerRefundId)).first();
-		if (duplicateId) throw new Error('Refund identifier already linked');
+		if (duplicateId) refuse('refused', 'Refund identifier already linked');
 		await ctx.db.patch(refund._id, { providerChargeId: args.chargeId, providerRefundId: args.providerRefundId });
 		await recordAppointmentChange(ctx, appointment, { financialRevision: (appointment.financialRevision ?? 0) + 1 }, {
 			actor: ctx.admin.email,

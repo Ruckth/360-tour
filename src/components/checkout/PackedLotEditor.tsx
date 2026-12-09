@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OrderLine } from "./backend";
+import { errorText } from "@/lib/staff-bookings";
 
 type PackingOptions = FunctionReturnType<typeof api.pos.orders.packedLotOptions>;
 type PackedParts = FunctionArgs<typeof api.pos.orders.savePackedLots>["parts"];
@@ -50,7 +51,7 @@ export function PackedLotEditor({ line, disabled }: { line: Pick<OrderLine, "_id
       setBaseline(null);
       setEdits({});
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not confirm packed lots.");
+      setMessage(errorText(error, "Could not confirm packed lots."));
     } finally {
       setPending(false);
     }

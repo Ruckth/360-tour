@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
+import { errorText } from "@/lib/staff-bookings";
 
 const unassigned = "unassigned";
 
@@ -46,7 +47,7 @@ export function StockBinPanel({ branchId, variantId, label, onClose, pendingRelo
       await action();
       setMessage(success);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not save. Try again.");
+      setMessage(errorText(error, "Could not save. Try again."));
     } finally {
       setPending(false);
     }

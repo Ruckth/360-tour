@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are invariants: callers treat ConvexError as a refusal and must not swallow these. User-facing refusals use shared/refuse.
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { refreshMemberShares } from './membershipModel';
 import { ConvexError, v, type Infer } from 'convex/values';

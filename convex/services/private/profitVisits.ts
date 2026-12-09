@@ -7,6 +7,7 @@ import { includedServiceVat, revenueRemaining } from '../../shared/serviceVat';
 import { profitReceiptReader } from '../../pos/model';
 import type { CustomerHistory, DirectCosts, ProfitLine } from '../../shared/profitability';
 import { resortTodayIso } from '../../shared/time';
+import { refuse } from '../../shared/refuse';
 
 type Visit = Doc<'appointments'>;
 const zeroCosts = { staff: 0, materials: 0, tools: 0 };
@@ -210,7 +211,7 @@ async function projectVisitFinance(
     const cached = people.get(id);
     if (cached) return cached;
     const doc = await get(id);
-    if (!doc) throw new Error('A linked attendee is missing. Review the customer record.');
+    if (!doc) refuse('refused', 'A linked attendee is missing. Review the customer record.');
     people.set(id, doc);
     return doc;
   }
@@ -234,7 +235,7 @@ async function projectVisitFinance(
     const seen = new Set<Id<'customers'>>();
     let doc = await person(id);
     while (doc.mergedInto && (await mergedBy(doc))) {
-      if (seen.has(doc._id)) throw new Error('Review the customer merge history.');
+      if (seen.has(doc._id)) refuse('refused', 'Review the customer merge history.');
       seen.add(doc._id);
       doc = await person(doc.mergedInto);
     }
@@ -263,7 +264,7 @@ async function projectVisitFinance(
       };
     if (visit.costScheduleId) {
       const rule = frozen.get(visit.costScheduleId) ?? (await get(visit.costScheduleId));
-      if (!rule) throw new Error('A recorded service cost version is missing.');
+      if (!rule) refuse('refused', 'A recorded service cost version is missing.');
       frozen.set(rule._id, rule);
       return { staff: rule.staff, materials: rule.materials, tools: rule.tools };
     }

@@ -5,6 +5,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
+import { errorText } from "@/lib/staff-bookings";
 
 function waitMinutes(ms: number | null) {
   return ms === null ? "—" : `${Math.round(ms / 60000)} min`;
@@ -40,7 +41,7 @@ function ReviewButtons({messageId}: {messageId: Id<"messages">}) {
   async function review(supported: boolean) {
     setBusy(true);
     try { await save({messageId, supported}); setStatus(supported ? "Recorded as supported." : "Recorded as unsupported."); }
-    catch (error) { setStatus(error instanceof Error ? error.message : "Could not save the review."); }
+    catch (error) { setStatus(errorText(error, "Could not save the review.")); }
     finally { setBusy(false); }
   }
   return <><p className="text-xs">Does the available evidence support the most recent automated answer?</p><div className="flex gap-2">{[true,false].map(supported => <Button type="button" variant="outline" size="sm" key={String(supported)} disabled={busy} onClick={() => void review(supported)}>{supported ? "Supported" : "Unsupported"}</Button>)}</div><p role="status" className="text-xs">{status}</p></>;

@@ -1,4 +1,5 @@
 import { DAY_MS, resortDateTime, resortMidnight, resortTime24, resortTodayIso as resortIsoDate } from './time';
+import { refuse } from './refuse';
 
 /** Time off as entered: dates plus optional times. Blank times mean whole days. */
 export type TimeOffInput = { from: string; to: string; startTime: string; endTime: string };
@@ -45,5 +46,5 @@ export function timeOffInput(range: { start: number; end: number }): TimeOffInpu
 
 /** Backend's throwing adapter retains the existing public refusal text. */
 export function assertTimeOffRange(start: number, end: number) {
-  if (timeOffRangeProblem({ start, end })) throw new Error('Time off must be positive and at most 60 days');
+  if (timeOffRangeProblem({ start, end })) refuse('refused', 'Time off must be positive and at most 60 days');
 }

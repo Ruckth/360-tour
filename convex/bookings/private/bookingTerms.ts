@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { locales } from '../../shared/conciergeCopy';
 import { getEffectiveSettings } from '../../settings/model';
 import type { acceptedTermsInput, termsAcceptanceValidator } from '../validators';
+import { refuse } from '../../shared/refuse';
 
 export type TermsAcceptance = Infer<typeof termsAcceptanceValidator>;
 
@@ -93,7 +94,7 @@ export async function recordFirstTermsAcceptance(ctx: MutationCtx, booking: Doc<
 export function cleanExceptionReason(reason: string | undefined) {
 	if (reason === undefined) return undefined;
 	const trimmed = reason.trim();
-	if (!trimmed) throw new Error('Give the reason for the cancellation policy exception.');
-	if (trimmed.length > 500) throw new Error('Keep the exception reason to 500 characters.');
+	if (!trimmed) refuse('refused', 'Give the reason for the cancellation policy exception.');
+	if (trimmed.length > 500) refuse('refused', 'Keep the exception reason to 500 characters.');
 	return trimmed;
 }

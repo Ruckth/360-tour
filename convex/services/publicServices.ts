@@ -3,6 +3,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internalQuery, publicQuery } from '../auth/model';
 import { catalogCategory, catalogFilter, publicService, serviceCategories, serviceQuery } from './private/serviceCatalog';
+import { refuse } from "../shared/refuse";
 
 export const categories = publicQuery({
   returns: publicServicesCategoriesResult,
@@ -58,7 +59,7 @@ export const browseForChat = internalQuery({
     }
     const limit = args.limit ?? 5;
     if (!Number.isInteger(limit) || limit < 1 || limit > 5)
-      throw new Error("Choose a limit from 1 to 5");
+      refuse("refused", "Choose a limit from 1 to 5");
     const services = await serviceQuery(ctx, { category, query }).take(
       limit + 1,
     );

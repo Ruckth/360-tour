@@ -3,6 +3,7 @@ import { bookingRevision } from '../../shared/bookingMoney';
 import type { Id } from '../../_generated/dataModel';
 import { adminMutation } from '../../auth/model';
 import { DAY_MS, deleteBlocker, deleteBookingRecord, MAX_BATCH_DELETE, recordsBlocker } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 /** Batch delete with the same rules as `deleteBooking`; bookings that can't go are skipped with a reason. */
 export const deleteBookings = adminMutation({
@@ -16,12 +17,12 @@ export const deleteBookings = adminMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		if (args.bookingIds.length > MAX_BATCH_DELETE) {
-			throw new Error(`Delete at most ${MAX_BATCH_DELETE} bookings at a time.`);
+			refuse('refused', `Delete at most ${MAX_BATCH_DELETE} bookings at a time.`);
 		}
 		const now = Date.now();
 		const review = args.review;
 		if (review && (!Number.isSafeInteger(review.olderThanDays) || review.olderThanDays < 0 || review.revisions.length > MAX_BATCH_DELETE)) {
-			throw new Error('Invalid cleanup review.');
+			refuse('refused', 'Invalid cleanup review.');
 		}
 		const revisions = new Map(review?.revisions.map(({ bookingId, revision }) => [bookingId, revision]));
 		let deleted = 0;

@@ -3,6 +3,7 @@ import type { Id } from '../../_generated/dataModel';
 import { marketingMutation } from '../../auth/model';
 import { requireEditableDraft } from '../accessPolicy';
 import { auditFields, getOrThrow, recordChanges, validateRange } from '../catalogModel';
+import { refuse } from '../../shared/refuse';
 
 // ---------- Admin mutations ----------
 
@@ -21,7 +22,7 @@ export const saveCampaign = marketingMutation({
 	handler: async (ctx, args): Promise<Id<'marketingCampaigns'>> => {
 		const admin = ctx.marketing;
 		const { campaignId, ...fields } = args;
-		if (admin.role === 'marketer' && fields.budget !== undefined) throw new Error('Marketers cannot set budgets');
+		if (admin.role === 'marketer' && fields.budget !== undefined) refuse('refused', 'Marketers cannot set budgets');
 		if (!fields.name.trim() || !fields.source.trim() || !fields.medium.trim()) throw new ConvexError({ code: 'missing_campaign_fields', message: 'Name, source and medium are required. Fill in all three fields.' });
 		validateRange(fields.startsOn, fields.endsOn);
 		if (fields.budget !== undefined && (!Number.isSafeInteger(fields.budget) || fields.budget < 0)) throw new ConvexError({ code: 'invalid_budget', message: 'Invalid budget. Enter a finite, non-negative amount.' });

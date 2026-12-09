@@ -3,6 +3,7 @@ import { adminMutation, canAccessResortDesk } from '../../auth/model';
 import { assertCustomerCanLink } from '../../pos/model';
 import { assertFresh, cleanReason, recordAppointmentChange } from '../private/appointmentChanges';
 import { loadAppointment } from '../private/administration';
+import { refuse } from '../../shared/refuse';
 
 const ORDER_LINE_LIMIT = 50;
 
@@ -16,20 +17,20 @@ export const setAppointmentAttendee = adminMutation({
 	},
 	returns: v.null(),
 	handler: async (ctx, args) => {
-		if (!ctx.operationsAccess.capabilities.checkout || !await canAccessResortDesk(ctx, 'bookings')) throw new Error('Not authorized');
+		if (!ctx.operationsAccess.capabilities.checkout || !await canAccessResortDesk(ctx, 'bookings')) refuse('not_authorized', 'Not authorized');
 		const appointment = await loadAppointment(ctx, args.appointmentId);
 		assertFresh(appointment, args.expectedRevision);
 		const attendeeId = args.customerId ?? undefined;
 		if (appointment.attendeeId === attendeeId) return null;
 		const reason = cleanReason(args.reason);
-		if (!reason) throw new Error('Record how you verified the attendee or why the link should be removed.');
+		if (!reason) refuse('refused', 'Record how you verified the attendee or why the link should be removed.');
 		const lines = await ctx.db.query('orderLines')
 			.withIndex('by_appointmentId', q => q.eq('appointmentId', appointment._id))
 			.take(ORDER_LINE_LIMIT + 1);
-		if (lines.length > ORDER_LINE_LIMIT) throw new Error('This appointment has too much order history to safely change the attendee.');
+		if (lines.length > ORDER_LINE_LIMIT) refuse('refused', 'This appointment has too much order history to safely change the attendee.');
 		if (appointment.coverage || appointment.restoredCoverageAt !== undefined || lines.some(line => line.coverage) ||
 			await ctx.db.query('sessionUses').withIndex('by_activeAppointmentId', q => q.eq('activeAppointmentId', appointment._id)).first()) {
-			throw new Error('Review this appointment’s package session in Checkout before changing the attendee.');
+			refuse('refused', 'Review this appointment’s package session in Checkout before changing the attendee.');
 		}
 		if (attendeeId) assertCustomerCanLink(await ctx.db.get(attendeeId));
 		await recordAppointmentChange(ctx, appointment, { attendeeId }, { actor: ctx.admin.email, kind: 'details', reason });

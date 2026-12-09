@@ -23,18 +23,19 @@ import { DEFAULT_RANGE_CANCELLATION, sameRangedPrice } from '../shared/rangedPri
 import { appointmentHoldExpiresAt, buildServiceRangeOffer } from '../shared/serviceRange';
 import { resolveServiceOption } from './private/serviceCatalog';
 import { confirmServiceAttendee } from '../pos/model';
+import { refuse } from '../shared/refuse';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
 async function sessionFor(ctx: ReadCtx, sessionId: Id<'conversations'>) {
 	const session = await ctx.db.get(sessionId);
-	if (!session) throw new Error('Session not found');
+	if (!session) refuse('not_found', 'Session not found');
 	return session;
 }
 
 async function activeService(ctx: ReadCtx, slug: string) {
 	const service = await ctx.db.query('services').withIndex('by_slug', (q) => q.eq('slug', slug.trim())).unique();
-	if (!service || service.status !== 'active') throw new Error('Service unavailable');
+	if (!service || service.status !== 'active') refuse('refused', 'Service unavailable');
 	return service;
 }
 
@@ -129,16 +130,16 @@ async function prepareQuote(
 	}
 	const { option } = choice;
 	const guestName = args.guestName.trim() || session.visitorName?.trim();
-	if (!guestName) throw new Error('Ask the guest for their name before preparing the booking.');
+	if (!guestName) refuse('refused', 'Ask the guest for their name before preparing the booking.');
 	const recent = session.channel !== 'whatsapp' && args.guestPhone === undefined &&
 		(session.confirmedServiceContact || session.pendingServiceQuote?.appointmentId)
 		? recentServiceContact(session, Date.now(), (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes) : undefined;
 	const reusePhone = recent?.guestName === guestName ? recent.guestPhone : undefined;
 	const guestPhone = (session.channel === 'whatsapp' ? session.visitorPhone : args.guestPhone ?? reusePhone ?? session.visitorPhone)?.trim();
-	if (!guestPhone) throw new Error('Ask the guest for their phone number before preparing the booking.');
+	if (!guestPhone) refuse('refused', 'Ask the guest for their phone number before preparing the booking.');
 	const start = localDateTimeUtc(args.date, args.time);
 	if (resortLocalParts(start).date !== args.date || resortLocalParts(start).time !== args.time) {
-		throw new Error('Choose a future local date and time in HH:mm format.');
+		refuse('refused', 'Choose a future local date and time in HH:mm format.');
 	}
 	assertAppointmentStart(start);
 	const staff = await activeServiceStaff(ctx, service);
@@ -215,10 +216,10 @@ export const confirmChatServiceBooking = internalMutation({
 		assertChatWriteAllowed(session, args.deadlineAt);
 		const quote = session.pendingServiceQuote;
 		assertSameProposal(quote, args.expectedProposal);
-		if (!quote) throw new Error('No prepared service booking. Call prepare_service_booking first.');
+		if (!quote) refuse('refused', 'No prepared service booking. Call prepare_service_booking first.');
 		const existing = quote.appointmentId ? await ctx.db.get(quote.appointmentId) : null;
 		if (existing) {
-			if (existing.status === 'cancelled') throw new Error('That appointment has been cancelled. Prepare a new booking if the guest requests one.');
+			if (existing.status === 'cancelled') refuse('refused', 'That appointment has been cancelled. Prepare a new booking if the guest requests one.');
 			return {
 				appointmentId: existing._id, confirmationCode: existing.confirmationCode,
 				accessToken: existing.accessToken,
@@ -239,7 +240,7 @@ export const confirmChatServiceBooking = internalMutation({
 			};
 		}
 		if (Date.now() - quote.createdAt >= (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes * 60_000) {
-			throw new Error('The prepared service booking expired. Call prepare_service_booking again.');
+			refuse('refused', 'The prepared service booking expired. Call prepare_service_booking again.');
 		}
 		const service = await activeService(ctx, quote.serviceSlug);
 		const stale = { error: 'The service details changed. Call prepare_service_booking again.', alternatives: [] };
@@ -357,10 +358,10 @@ export const cancelChatServiceBooking = internalMutation({
 		const session = await sessionFor(ctx, args.sessionId);
 		assertChatWriteAllowed(session, args.deadlineAt);
 		const appointment = (await guestAppointments(ctx, session)).find((row) => row.confirmationCode.toUpperCase() === args.reference.trim().toUpperCase());
-		if (!appointment) throw new Error('No service booking with that reference was found for this guest.');
+		if (!appointment) refuse('refused', 'No service booking with that reference was found for this guest.');
 		if (appointment.status === 'cancelled') return { state: 'already_cancelled' as const, reference: appointment.confirmationCode };
-		if (appointment.status !== 'booked' || appointment.start <= Date.now()) throw new Error('Only future booked services can be cancelled in chat.');
-		if (appointment.paymentStatus === 'paid' || appointment.amountPaid > 0) throw new Error('Paid services and appointments with a deposit cannot be cancelled in chat; offer to connect the guest with the host.');
+		if (appointment.status !== 'booked' || appointment.start <= Date.now()) refuse('refused', 'Only future booked services can be cancelled in chat.');
+		if (appointment.paymentStatus === 'paid' || appointment.amountPaid > 0) refuse('refused', 'Paid services and appointments with a deposit cannot be cancelled in chat; offer to connect the guest with the host.');
 		const summary = {
 			reference: appointment.confirmationCode,
 			service: (await ctx.db.get(appointment.serviceId))?.name ?? 'Unknown service',

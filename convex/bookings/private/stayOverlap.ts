@@ -3,6 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { nightsBetween } from '../../shared/dates';
 import { readBudget, ReadBudget, ReadBudgetExceeded } from '../../lib/readBudget';
+import { refuse } from '../../shared/refuse';
 
 /** Rows read from each side of an overlap scan before refusing to answer. */
 export const OVERLAP_SCAN_LIMIT = 1000;
@@ -120,7 +121,7 @@ export async function assertNoBookingOverlap(
 ): Promise<void> {
 	const conflicts = (booking: Doc<'bookings'>) => booking._id !== excludeBookingId && blocksNewBookings(booking);
 	const overlapping = await findOverlappingBookings(ctx, propertyId, checkIn, checkOut, conflicts);
-	if (overlapping.some(conflicts)) throw new Error(STAY_TAKEN_ERROR);
+	if (overlapping.some(conflicts)) refuse('refused', STAY_TAKEN_ERROR);
 }
 
 /**
@@ -144,7 +145,7 @@ export async function findBlockingNight(
 		.withIndex('by_property_date', (q) =>
 			q.eq('propertyId', propertyId).gte('date', checkIn).lt('date', checkOut)
 		)) {
-		if (++read > maxRows) throw new Error(NIGHT_ROWS_ERROR);
+		if (++read > maxRows) refuse('refused', NIGHT_ROWS_ERROR);
 		if (!budget.document(row)) throw new ReadBudgetExceeded();
 		if (row.status === 'available') continue;
 		if (ignoreBookingId && row.bookingId === ignoreBookingId) continue;
@@ -165,7 +166,7 @@ export async function nightRows(
 		.query('availability')
 		.withIndex('by_property_date', (q) => q.eq('propertyId', propertyId).eq('date', date))
 		.take(MAX_ROWS_PER_NIGHT + 1);
-	if (rows.length > MAX_ROWS_PER_NIGHT) throw new Error(NIGHT_ROWS_ERROR);
+	if (rows.length > MAX_ROWS_PER_NIGHT) refuse('refused', NIGHT_ROWS_ERROR);
 	for (const row of rows) if (!budget.document(row)) throw new ReadBudgetExceeded();
 	return rows;
 }

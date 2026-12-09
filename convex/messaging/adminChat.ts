@@ -14,6 +14,7 @@ import { getAdminChatMessageCount, getAdminChatSortAt, normalizeAdminSearchText 
 import { getChannelReplyWindow } from './channelReplyWindow';
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
 import { answerAccepted, assertNoPendingStaffSend, changeStaffOwnership, finishWithoutReply, inboxNeedsStaff, latestGuestId } from './inboxState';
+import { refuse } from '../shared/refuse';
 
 const PAGE_SIZE = 10;
 
@@ -601,7 +602,7 @@ async function listFilteredSessions(
 }
 
 async function assertChatDesk(ctx: QueryCtx) {
-	if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+	if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
 }
 
 const QUEUE_COUNT_CAP = 100;
@@ -645,13 +646,13 @@ export const assignSession = adminMutation({
 	handler: async (ctx, args) => {
 		await assertChatDesk(ctx);
 		const session = await ctx.db.get(args.sessionId);
-		if (!session || session.adminStatus === 'archived') throw new Error('Chat is unavailable');
-		if ((session.assignedAdminEmail ?? null) !== args.expectedEmail) throw new Error('Assignment changed. Review the current assignee.');
+		if (!session || session.adminStatus === 'archived') refuse('refused', 'Chat is unavailable');
+		if ((session.assignedAdminEmail ?? null) !== args.expectedEmail) refuse('refused', 'Assignment changed. Review the current assignee.');
 		await assertNoPendingStaffSend(ctx, session);
 		const email = validStaffEmail(args.email);
 		const [grant, branch] = await Promise.all([findStaffGrantByEmail(ctx, email), readBranchByKey(ctx, PRIMARY_BRANCH.key)]);
 		if (!eligibleChatAssignee(grant, branch && branch.state !== 'archived' ? branch._id : null)) {
-			throw new Error('This teammate does not have access to the chat desk');
+			refuse('refused', 'This teammate does not have access to the chat desk');
 		}
 		await ctx.db.patch(session._id, { assignedAdminEmail: email });
 	}
@@ -808,14 +809,14 @@ export const settleGuestMessage = adminMutation({
 
 		const message = await ctx.db.get(args.messageId);
 		if (!message || message.sessionId !== args.sessionId || message.role !== 'user') {
-			throw new Error('Guest message not found');
+			refuse('not_found', 'Guest message not found');
 		}
 
 		const session = await ctx.db.get(args.sessionId);
 		if (!session || (session.adminStatus && session.adminStatus !== 'open') ||
-			await latestGuestId(ctx, session) !== args.messageId) throw new Error('The chat changed. Review the latest message.');
+			await latestGuestId(ctx, session) !== args.messageId) refuse('refused', 'The chat changed. Review the latest message.');
 		if (args.expectedAssignedEmail !== undefined && args.expectedAssignedEmail !== (session.assignedAdminEmail ?? null)) {
-			throw new Error('Assignment changed. Review the current assignee.');
+			refuse('refused', 'Assignment changed. Review the current assignee.');
 		}
 		await assertNoPendingStaffSend(ctx, session);
 		await finishWithoutReply(ctx, args.sessionId);
@@ -848,14 +849,14 @@ export const setSessionStatus = adminMutation({
 	handler: async (ctx, args) => {
 		await assertChatDesk(ctx);
 		const session = await ctx.db.get(args.sessionId);
-		if (!session) throw new Error('Session not found');
+		if (!session) refuse('not_found', 'Session not found');
 
 		if (args.status === 'open') await assertNoPendingStaffSend(ctx, session);
 		const now = Date.now();
 		if (args.status === 'resolved') {
 			if (args.expectedGuestMessageId !== undefined &&
 				(await latestGuestId(ctx, session) ?? null) !== args.expectedGuestMessageId) {
-				throw new Error('A new guest message arrived. Read it before marking No reply needed.');
+				refuse('refused', 'A new guest message arrived. Read it before marking No reply needed.');
 			}
 			await finishWithoutReply(ctx, args.sessionId);
 			return null;
@@ -883,10 +884,10 @@ export const setAiPaused = adminMutation({
 		await assertChatDesk(ctx);
 		const { email } = ctx.admin;
 		const session = await ctx.db.get(args.sessionId);
-		if (!session) throw new Error('Session not found');
+		if (!session) refuse('not_found', 'Session not found');
 
 		if (args.expectedPaused !== undefined && args.expectedPaused !== Boolean(session.aiPaused)) {
-			throw new Error('AI state changed. Review the current state.');
+			refuse('refused', 'AI state changed. Review the current state.');
 		}
 		if (args.expectedPaused !== undefined && args.paused) await assertNoPendingStaffSend(ctx, session);
 		await changeStaffOwnership(ctx, args.sessionId, email, { paused: args.paused });
@@ -900,17 +901,17 @@ export const setStaffTask = adminMutation({
 		await assertChatDesk(ctx);
 		const { email } = ctx.admin;
 		const session = await ctx.db.get(args.sessionId);
-		if (!session) throw new Error('Session not found');
+		if (!session) refuse('not_found', 'Session not found');
 		if (args.expectedRevision !== undefined && args.expectedRevision !== (session.staffTaskRevision ?? 0)) {
-			throw new Error('The follow-up changed. Reopen it and try again.');
+			refuse('refused', 'The follow-up changed. Reopen it and try again.');
 		}
 		const staffTaskRevision = (session.staffTaskRevision ?? 0) + 1;
 		if (typeof args.dueAt === 'number' && (!Number.isSafeInteger(args.dueAt) || args.dueAt <= 0 || args.dueAt > 253402300799999)) {
-			throw new Error('Enter a valid follow-up due time');
+			refuse('refused', 'Enter a valid follow-up due time');
 		}
 		if (args.task !== null) {
 			const task = args.task.trim();
-			if (!task || task.length > 300) throw new Error('Enter a follow-up of 1–300 characters');
+			if (!task || task.length > 300) refuse('refused', 'Enter a follow-up of 1–300 characters');
 			await ctx.db.patch(args.sessionId, { staffTask: task, staffTaskRevision, staffTaskDueAt: args.dueAt === null ? undefined : args.dueAt ?? session.staffTaskDueAt,
 				inboxState: session.inboxSendError ? 'needs_staff' : 'processing',
 				inboxReason: session.inboxSendError ? 'send_failed' : session.inboxReason === 'sending' ? 'sending' : 'follow_up',
@@ -937,7 +938,7 @@ export const setKeepWithStaff = adminMutation({
 		await assertChatDesk(ctx);
 		const { email } = ctx.admin;
 		const session = await ctx.db.get(args.sessionId);
-		if (!session) throw new Error('Session not found');
+		if (!session) refuse('not_found', 'Session not found');
 		await changeStaffOwnership(ctx, args.sessionId, email, { keep: args.keep });
 		return null;
 	}
@@ -959,8 +960,8 @@ export const deleteArchivedSession = adminMutation({
 	handler: async (ctx, args) => {
 		await assertChatDesk(ctx);
 		const session = await ctx.db.get(args.sessionId);
-		if (!session) throw new Error('Session not found');
-		if (session.adminStatus !== 'archived') throw new Error('Archive the chat before deleting it');
+		if (!session) refuse('not_found', 'Session not found');
+		if (session.adminStatus !== 'archived') refuse('refused', 'Archive the chat before deleting it');
 
 		await ctx.db.delete(args.sessionId);
 		if (!(await deleteSessionChildrenBatch(ctx, args.sessionId))) {
@@ -974,7 +975,7 @@ export const deleteArchivedSession = adminMutation({
 export const chatQuality = adminQuery({
   args: {},
   handler: async ctx => {
-    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
     return readChatQuality(ctx);
   },
 });
@@ -982,9 +983,9 @@ export const chatQuality = adminQuery({
 export const reviewAnswerEvidence = adminMutation({
   args: { messageId: v.id('messages'), supported: v.boolean() },
   handler: async (ctx, args) => {
-    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
     const event = await ctx.db.query('channelEvents').withIndex('by_assistantMessageId', q => q.eq('assistantMessageId', args.messageId)).unique();
-    if (!event || event.status !== 'replied' || event.responseOutcome !== 'answered') throw new Error('This answer has no completed automation record to review.');
+    if (!event || event.status !== 'replied' || event.responseOutcome !== 'answered') refuse('refused', 'This answer has no completed automation record to review.');
     await ctx.db.patch(event._id, { evidenceReview: args.supported });
   },
 });

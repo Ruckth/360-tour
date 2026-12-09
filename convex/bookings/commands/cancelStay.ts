@@ -6,6 +6,7 @@ import { loadBooking, refundInput } from '../private/stays';
 import { stayMoney } from '../../shared/stayMoney';
 import { requestStayStripeRefund } from '../private/rangeRefunds';
 import { cleanExceptionReason } from '../private/bookingTerms';
+import { refuse } from '../../shared/refuse';
 
 /**
  * Cancels a stay and optionally records an already-issued refund. For ranged stays that require a
@@ -38,14 +39,14 @@ export const cancelStay = adminMutation({
 		}
 		const booking = await loadBooking(ctx, args.bookingId);
 		assertBookingRevision(booking, args.expectedRevision);
-		if (booking.status === 'cancelled') throw new Error('This booking is already cancelled.');
+		if (booking.status === 'cancelled') refuse('refused', 'This booking is already cancelled.');
 		const money = stayMoney(booking);
 		const fullRefund = booking.rangeOffer && money.net > 0 && (args.rangeCancellation === 'resort' || !booking.rangeOffer.cancellationPolicy.trim());
-		if (booking.rangeOffer && money.net > 0 && !args.rangeCancellation) throw new Error('Choose whether the guest or resort cancelled the stay.');
-		if (fullRefund && refund) throw new Error('Start the full refund from the original payment sources. Record any manual refund on the cancelled stay.');
+		if (booking.rangeOffer && money.net > 0 && !args.rangeCancellation) refuse('refused', 'Choose whether the guest or resort cancelled the stay.');
+		if (fullRefund && refund) refuse('refused', 'Start the full refund from the original payment sources. Record any manual refund on the cancelled stay.');
 		if (fullRefund) {
 			const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
-			if (payments.length > 200) throw new Error('Review the complete payment history before cancelling.');
+			if (payments.length > 200) refuse('refused', 'Review the complete payment history before cancelling.');
 			for (const payment of payments) {
 				const amount = payment.amount - payment.refunded;
 				if (payment.origin === 'online' && payment.status === 'recorded' && amount > 0) {
@@ -57,7 +58,7 @@ export const cancelStay = adminMutation({
 		if (booking.rangeOffer && refund?.method === 'stripe') {
 			const source = refund.paymentId ? await ctx.db.get(refund.paymentId) : null;
 			if (!source || source.bookingId !== booking._id || source.currency !== refund.currency ||
-				refund.amount > money.net || !refund.reason.trim()) throw new Error('Select the original Stripe payment and give the refund reason.');
+				refund.amount > money.net || !refund.reason.trim()) refuse('refused', 'Select the original Stripe payment and give the refund reason.');
 			await requestStayStripeRefund(ctx, source, refund.amount, refund.reason.trim());
 			recordedRefund = undefined;
 		}

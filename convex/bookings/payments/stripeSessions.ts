@@ -18,6 +18,7 @@ import {
   checkoutLocale, closesByItself, hostedSessionExpiry, localizedUrl, promptPayBlocker, stripeLocale, type HostedMethod,
 } from '../private/stripeHostedEvents';
 import { yieldTransferToCard } from '../private/transferCheck';
+import { refuse } from '../../shared/refuse';
 
 export function checkoutProcessing(): never {
   throw new ConvexError({ code: 'checkout_processing', message: 'We are checking your payment. This page updates when it is done.' });
@@ -45,17 +46,17 @@ export async function runBeginCheckout(
 ): Promise<{ checkoutUrl: string | null; request: Doc<'bookings'>['checkoutRequest'] | null; expireSessionId?: string }> {
   let booking = await ctx.db.get(args.bookingId);
   if (!booking || !booking.accessToken || booking.accessToken !== args.accessToken) {
-    throw new Error('Booking access denied');
+    refuse('not_authorized', 'Booking access denied');
   }
   // W1a, before the hold rule (as `guestPayState` does): a sent guest transfer keeps the stay until
   // staff decide, past the date hold too, so the guest hears it is being checked, not that the booking
   // expired. An unsent one gives way to the card; closing it re-runs hold expiry, so read the stay again.
   booking = await yieldTransferToCard(ctx, booking);
   const reviewOnly = booking.status === 'confirmed' && booking.rangeOffer?.previousVersion && !booking.rangeReview && checkoutBalance(booking) === 0;
-  if (!isPayable(booking) && !reviewOnly) throw new Error('Booking is no longer payable');
+  if (!isPayable(booking) && !reviewOnly) refuse('refused', 'Booking is no longer payable');
   const now = Date.now();
   if (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking)) {
-    throw new Error('Booking expired. Please create a new booking.');
+    refuse('refused', 'Booking expired. Please create a new booking.');
   }
   const method: HostedMethod = args.method ?? 'card';
   // W1a-2: a payment Stripe is still confirming keeps the stay; nothing new starts on it.
@@ -67,7 +68,7 @@ export async function runBeginCheckout(
   }
   await assertDeskStayReleased(ctx, booking);
   const property = await ctx.db.get(booking.propertyId);
-  if (!property) throw new Error('Property not found');
+  if (!property) refuse('not_found', 'Property not found');
   if (booking.rangeOffer) {
     if (booking.rangeFinal) {
       assertBookingRevision(booking, args.rangeRevision);
@@ -108,7 +109,7 @@ export async function runBeginCheckout(
     if ((booking.stripeCheckoutMethod ?? 'card') !== method && booking.stripeCheckoutSessionId) {
       return { checkoutUrl: null, request: null, expireSessionId: booking.stripeCheckoutSessionId };
     }
-    if ((booking.stripeCheckoutAmount ?? booking.total) !== checkoutBalance(booking)) throw new Error('Checkout balance changed. Wait for the current checkout to expire.');
+    if ((booking.stripeCheckoutAmount ?? booking.total) !== checkoutBalance(booking)) refuse('refused', 'Checkout balance changed. Wait for the current checkout to expire.');
     return { checkoutUrl: booking.stripeCheckoutUrl, request: null };
   }
   const locale = checkoutLocale(args.locale, booking);
@@ -165,9 +166,9 @@ export async function createStripeCheckoutSession(
   request: NonNullable<Doc<'bookings'>['checkoutRequest']>,
 ): Promise<{ id: string; url: string; expiresAt: number; successUrl: string }> {
   const amount = request.total;
-  if (!Number.isSafeInteger(amount) || amount < 1) throw new Error('Invalid booking amount');
+  if (!Number.isSafeInteger(amount) || amount < 1) refuse('refused', 'Invalid booking amount');
   const currency = request.currency.toLowerCase();
-  if (!/^[a-z]{3}$/.test(currency)) throw new Error('Invalid booking currency');
+  if (!/^[a-z]{3}$/.test(currency)) refuse('refused', 'Invalid booking currency');
   // A request reserved before W1a-2 has no method: it replays its original body, key and API version.
   const preW1a2Request = request.method === undefined;
   const successUrl = localizedUrl(request.siteUrl, request.locale, '/booking/success');
@@ -208,7 +209,7 @@ export async function createStripeCheckoutSession(
   });
   const session = await response.json() as { id?: string; url?: string; expires_at?: number; error?: { message?: string } };
   if (!response.ok || !session.id || !session.url || !session.expires_at) {
-    throw new Error(session.error?.message ?? 'Could not start checkout');
+    throw new Error(session.error?.message ?? 'Could not start checkout'); // invariant-only: provider data
   }
   return { id: session.id, url: session.url, expiresAt: session.expires_at * 1000, successUrl: successUrl.toString() };
 }
@@ -320,12 +321,12 @@ export async function settleProcessing(ctx: MutationCtx, sessionId: string, outc
 
 /** Expires an open session (W1a-2 switch). A completed one means the guest paid or is paying on it. */
 export async function expireAtStripe(key: string, sessionId: string) {
-  if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) throw new Error('Could not start checkout');
+  if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) refuse('refused', 'Could not start checkout');
   const headers = { Authorization: `Bearer ${key}`, 'Stripe-Version': STRIPE_API_VERSION };
   const response = await fetch(`https://api.stripe.com/v1/checkout/sessions/${sessionId}/expire`, { method: 'POST', headers: { ...headers, 'Idempotency-Key': `expire-${sessionId}` } });
   let state = (await response.json() as { status?: string }).status;
   // Expiring an already expired or completed session is an error: read what it is now.
   if (!response.ok) state = (await (await fetch(`https://api.stripe.com/v1/checkout/sessions/${sessionId}`, { method: 'GET', headers })).json() as { status?: string }).status;
   if (state === 'complete') checkoutProcessing();
-  if (state !== 'expired') throw new Error('Could not start checkout');
+  if (state !== 'expired') refuse('refused', 'Could not start checkout');
 }

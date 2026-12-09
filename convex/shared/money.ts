@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are money-math invariants. User-facing refusals use shared/refuse.
 import { ConvexError } from 'convex/values';
 
 /** All persisted amounts are integer satang; all percentages are integer basis points. */

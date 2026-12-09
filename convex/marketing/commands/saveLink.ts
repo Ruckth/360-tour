@@ -4,6 +4,7 @@ import { marketingMutation, requireMarketingPermission } from '../../auth/model'
 import { isMarketingLocale } from '../../shared/marketingSlugs';
 import { requireEditableDraft } from '../accessPolicy';
 import { auditFields, destination, getOrThrow, recordChanges, slugCheck, validateLinkDestination } from '../catalogModel';
+import { refuse } from '../../shared/refuse';
 
 export const saveLink = marketingMutation({
   permission: 'draft',
@@ -22,7 +23,7 @@ export const saveLink = marketingMutation({
 	handler: async (ctx, args): Promise<Id<'marketingLinks'>> => {
 		const admin = ctx.marketing;
 		const { linkId, ...fields } = args;
-		if (fields.affiliateId) { await requireMarketingPermission(ctx, 'partners'); const affiliate = await ctx.db.get(fields.affiliateId); if (!affiliate || affiliate.status === 'archived') throw new Error('Partner unavailable'); }
+		if (fields.affiliateId) { await requireMarketingPermission(ctx, 'partners'); const affiliate = await ctx.db.get(fields.affiliateId); if (!affiliate || affiliate.status === 'archived') refuse('refused', 'Partner unavailable'); }
 		const checked = await slugCheck(ctx, args.slug, linkId);
 		if (!checked.ok) throw new ConvexError({ code: `slug_${checked.reason}`, message: `Slug ${checked.reason}. Choose a different short URL.` });
 		await getOrThrow(ctx, 'marketingCampaigns', fields.campaignId);
@@ -30,7 +31,7 @@ export const saveLink = marketingMutation({
 		if (fields.locale !== undefined && !isMarketingLocale(fields.locale)) throw new ConvexError({ code: 'invalid_locale', message: 'Invalid locale. Choose a supported language.' });
 		const existing = linkId ? await getOrThrow(ctx, 'marketingLinks', linkId) : null;
 		requireEditableDraft(admin, existing);
-		if (existing?.affiliateId && existing.slug.startsWith('r/')) throw new Error('Edit canonical partner aliases from Partners');
+		if (existing?.affiliateId && existing.slug.startsWith('r/')) refuse('refused', 'Edit canonical partner aliases from Partners');
 		if (existing?.affiliateId && existing.affiliateId !== fields.affiliateId) await requireMarketingPermission(ctx, 'partners');
 		await validateLinkDestination(ctx, fields.destination, existing?.status === 'active');
 		const values = { ...fields, placement: fields.placement, locale: fields.locale, couponId: fields.couponId, affiliateId: fields.affiliateId, slug: checked.slug, ...auditFields(admin) };

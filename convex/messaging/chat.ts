@@ -18,6 +18,7 @@ import { handoffAccepted } from './inboxState';
 import { enforceRateLimit } from './rateLimit';
 import { serviceAttendeeForTurn } from '../pos/model';
 import { propertyStaffReplyHours } from '../catalog/model';
+import { refuse } from '../shared/refuse';
 
 const BROWSER_HANDOFF_TTL_MS = 5 * 60 * 1000;
 
@@ -44,7 +45,7 @@ async function resolvePropertyId(
 /** Guest-facing session metadata; internal staff state stays on the server. */
 function publicSession(session: Doc<'conversations'>, staffReplyHours: number) {
 	// Guest builders admit only web conversations; staff-owned channels have no guest projection.
-	if (session.channel === 'email' || session.channel === 'sms') throw new Error('Guest chat is not available for this conversation');
+	if (session.channel === 'email' || session.channel === 'sms') refuse('refused', 'Guest chat is not available for this conversation');
 	return {
 		_id: session._id,
 		_creationTime: session._creationTime,
@@ -402,9 +403,9 @@ export const sendMessage = guestMutation({
   },
   returns: v.object({ eventId: v.id('channelEvents'), userMessageId: v.id('messages'), duplicate: v.boolean() }),
   handler: async (ctx, args) => {
-    if (!/^[a-zA-Z0-9_-]{16,100}$/.test(args.clientMessageId)) throw new Error('Invalid client message identifier');
+    if (!/^[a-zA-Z0-9_-]{16,100}$/.test(args.clientMessageId)) refuse('refused', 'Invalid client message identifier');
     const content = args.content.trim();
-    if (!content || content.length > 2000) throw new Error('Message must be between 1 and 2000 characters');
+    if (!content || content.length > 2000) refuse('refused', 'Message must be between 1 and 2000 characters');
     const eventKey = `${args.sessionId}:${args.clientMessageId}`;
     const prior = await ctx.db.query('channelEvents').withIndex('by_channel_and_eventKey', q => q.eq('channel', 'web').eq('eventKey', eventKey)).unique();
     if (prior?.userMessageId) {
@@ -434,7 +435,7 @@ export const requestCallback = guestMutation({
   args: { requestId: v.string(), locale: v.string() },
   returns: v.object({ messageId: v.id('messages') }),
   handler: async (ctx, args) => {
-    if (ctx.guestSession.channel !== 'web' || !/^[a-zA-Z0-9_-]{16,100}$/.test(args.requestId)) throw new Error('Invalid callback request');
+    if (ctx.guestSession.channel !== 'web' || !/^[a-zA-Z0-9_-]{16,100}$/.test(args.requestId)) refuse('refused', 'Invalid callback request');
     const session = ctx.guestSession;
     const eventKey = `${session._id}:callback:${args.requestId}`;
     const previous = await ctx.db.query('channelEvents').withIndex('by_channel_and_eventKey', q => q.eq('channel', 'web').eq('eventKey', eventKey)).unique();

@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are webhook ingress invariants. User-facing refusals use shared/refuse.
 // Plain ingress for staff-owned channels (email, SMS). No registrations: http.ts reaches this through messaging/model.ts.
 // Inbound messages only reach staff; no channelEvents are written, so the AI worker can never answer them.
 import { internal } from '../_generated/api';

@@ -8,6 +8,7 @@ import { demoCode } from '../../shared/codes';
 import { resortTodayIso } from '../../shared/time';
 import { normalizeCouponCode } from '../../shared/offers';
 import { cleanPriceOverride, priceOverrideInput, queueBookingEmails } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 /**
  * Manual / phone booking entered by the host. Pending ones are exempt from the 24h expiry.
@@ -41,14 +42,14 @@ export const createBooking = adminMutation({
 		if (key) {
 			const previous = await ctx.db.query('bookingCreateAttempts').withIndex('by_key', q => q.eq('key', key)).unique();
 			if (previous) {
-				if (previous.actor !== admin.email || previous.fingerprint !== fingerprint) throw new Error('This booking was already created with different details. Open it from the calendar to edit it.');
-				if (!(await ctx.db.get(previous.bookingId))) throw new Error('This booking was already created and later removed. Start a new booking if needed.');
+				if (previous.actor !== admin.email || previous.fingerprint !== fingerprint) refuse('refused', 'This booking was already created with different details. Open it from the calendar to edit it.');
+				if (!(await ctx.db.get(previous.bookingId))) refuse('refused', 'This booking was already created and later removed. Start a new booking if needed.');
 				return previous.bookingId;
 			}
 		}
 		const notify = resolveNotify(notifyGuest, args);
 		const archived = archivedVillaReason?.trim() ? archivedVillaReason : undefined;
-		if (archived && args.checkIn >= resortTodayIso()) throw new Error('Archived villas can only be used to record stays that started in the past.');
+		if (archived && args.checkIn >= resortTodayIso()) refuse('refused', 'Archived villas can only be used to record stays that started in the past.');
 		const custom = priceOverride ? cleanPriceOverride(priceOverride) : null;
 		const { bookingId } = await createBookingRecord(
 			ctx,
@@ -57,7 +58,7 @@ export const createBooking = adminMutation({
 		);
 		await ctx.db.patch(bookingId, { confirmationCode: demoCode('CONF', bookingId as string) });
 		let booking = (await ctx.db.get(bookingId))!;
-		if (booking.rangeOffer && (custom || confirmed)) throw new Error('Create the ranged stay pending and collect its disclosed deposit before confirming.');
+		if (booking.rangeOffer && (custom || confirmed)) refuse('refused', 'Create the ranged stay pending and collect its disclosed deposit before confirming.');
 		if (custom) {
 			booking = await writeBooking(ctx, booking, {
 				total: custom.total,

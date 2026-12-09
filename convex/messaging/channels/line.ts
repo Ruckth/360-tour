@@ -13,6 +13,7 @@ import {
   resolveLineWebhookSecret,
   type EnvMap,
 } from '../../shared/socialAccounts';
+import { refuse } from '../../shared/refuse';
 
 const LINE_LOADING_URL = 'https://api.line.me/v2/bot/chat/loading/start';
 const LINE_QUOTA_URL = 'https://api.line.me/v2/bot/message/quota';
@@ -104,7 +105,7 @@ export async function fetchLinePushQuota(
     const account = resolveLineAccount(options.accountId, options.env ?? process.env);
     if (!account.ok) {
       if (account.code === 'unconfigured') return { state: 'unconfigured' };
-      throw new Error(account.reason);
+      throw new Error(account.reason); // invariant-only: provider API failure or channel configuration
     }
     token = account.token;
   }
@@ -115,7 +116,7 @@ export async function fetchLinePushQuota(
     transport(LINE_QUOTA_CONSUMPTION_URL, { method: 'GET', headers, signal: AbortSignal.timeout(8_000) }),
   ]);
   if (!quotaResponse.ok || !consumptionResponse.ok) {
-    throw new Error(`LINE push quota lookup failed (${!quotaResponse.ok ? quotaResponse.status : consumptionResponse.status})`);
+    throw new Error(`LINE push quota lookup failed (${!quotaResponse.ok ? quotaResponse.status : consumptionResponse.status})`); // invariant-only: provider API failure or channel configuration
   }
   const [quotaBody, consumptionBody] = await Promise.all([
     quotaResponse.json() as Promise<unknown>,
@@ -126,7 +127,7 @@ export async function fetchLinePushQuota(
     object(consumptionBody),
     options.now ?? Date.now(),
   );
-  if (!parsed) throw new Error('LINE returned an unexpected push quota response');
+  if (!parsed) throw new Error('LINE returned an unexpected push quota response'); // invariant-only: provider API failure or channel configuration
   return parsed;
 }
 
@@ -152,7 +153,7 @@ export const getPushQuota = adminAction({
       internal.messaging.channels.line.canReadLinePushQuota,
       args.sessionId ? { sessionId: args.sessionId } : {},
     );
-    if (!access.allowed) throw new Error('Chat desk access required');
+    if (!access.allowed) refuse('not_authorized', 'Chat desk access required');
     if (args.sessionId && (!access.sessionFound || !access.isLine)) return { state: 'unconfigured' };
     return await fetchLinePushQuota({ accountId: access.accountId });
   },

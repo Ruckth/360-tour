@@ -69,6 +69,7 @@ import type {
 } from "@/components/admin/admin-chat-types";
 import { shortcutKey } from "@/lib/keyboard";
 import { cn } from "@/lib/utils";
+import { errorText } from "@/lib/staff-bookings";
 
 const PRESENCE_CLOCK_MS = 10_000;
 
@@ -363,7 +364,7 @@ export function ChatsView() {
       discard?.();
       onSettled?.();
     } catch (error) {
-      setSettleError(error instanceof Error ? error.message : "Unable to mark the message as settled.");
+      setSettleError(errorText(error, "Unable to mark the message as settled."));
     } finally {
       settlingRef.current.delete(messageId);
       setSettlingMessageIds(new Set(settlingRef.current));

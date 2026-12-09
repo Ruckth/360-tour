@@ -21,6 +21,7 @@ import { assertNoBookingOverlap, findBlockingNight, STAY_BLOCKED_ERROR, STAY_TAK
 import { currentStayRangeOffer } from './stayRange';
 import { applyGuestRule } from './guestLinks';
 import { MESSAGE_LANGUAGES } from '../../shared/guestProfileOptions';
+import { refuse } from '../../shared/refuse';
 
 /** A supported site language, or nothing (pages then fall back to English). */
 export function guestLocaleOf(locale: string | undefined) {
@@ -112,7 +113,7 @@ export async function loadProperty(
 		.first();
 
 	if (!property) {
-		throw new Error('Property not found');
+		refuse('not_found', 'Property not found');
 	}
 	assertBookableProperty(property, policy);
 
@@ -129,7 +130,7 @@ export async function assertStayFree(
 ): Promise<void> {
 	await assertNoBookingOverlap(ctx, propertyId, checkIn, checkOut, excludeBookingId);
 	if (await findBlockingNight(ctx, propertyId, checkIn, checkOut, excludeBookingId)) {
-		throw new Error(STAY_BLOCKED_ERROR);
+		refuse('refused', STAY_BLOCKED_ERROR);
 	}
 }
 
@@ -142,20 +143,20 @@ export function assertStayDates(checkIn: string, checkOut: string, { allowPastCh
 		throw new StayRefusal('Check-in date cannot be in the past', { code: 'dates_unavailable' });
 	}
 	if (checkOut <= checkIn) {
-		throw new Error('Check-out must be after check-in');
+		refuse('refused', 'Check-out must be after check-in');
 	}
 	const nights = nightsBetween(checkIn, checkOut);
 	if (!Number.isFinite(nights) || nights <= 0) {
-		throw new Error('Check-out must be after check-in');
+		refuse('refused', 'Check-out must be after check-in');
 	}
-	if (nights > MAX_STAY_NIGHTS) throw new Error(`A stay cannot exceed ${MAX_STAY_NIGHTS} nights`);
+	if (nights > MAX_STAY_NIGHTS) refuse('refused', `A stay cannot exceed ${MAX_STAY_NIGHTS} nights`);
 	return nights;
 }
 
 export function assertCapacity(property: Doc<'properties'>, guests: number): void {
 	assertPositiveInt(guests, 'Guest count');
 	if (guests > property.maxGuests) {
-		throw new Error(`Guest count exceeds max capacity (${property.maxGuests})`);
+		refuse('refused', `Guest count exceeds max capacity (${property.maxGuests})`);
 	}
 }
 
@@ -164,8 +165,8 @@ export function cleanGuestDetails(input: { guestName: string; guestPhone: string
 	const guestName = input.guestName.trim();
 	const guestPhone = input.guestPhone.trim();
 	const guestEmail = input.guestEmail?.trim() || undefined;
-	if (!guestName) throw new Error('Guest name is required');
-	if (!guestPhone) throw new Error('Guest phone is required');
+	if (!guestName) refuse('refused', 'Guest name is required');
+	if (!guestPhone) refuse('refused', 'Guest phone is required');
 	if (guestEmail) assertValidEmail(guestEmail);
 	return { guestName, guestPhone, guestEmail };
 }

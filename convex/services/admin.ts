@@ -13,6 +13,7 @@ import { resortLocalParts } from '../shared/time';
 import { addDays } from '../shared/dates';
 import { MAX_ACTIVE_CALENDAR_STAFF, MAX_ARCHIVED_CALENDAR_STAFF } from '../shared/calendarColors';
 import { DAY, MINUTE, SELECTED_STAFF_READ_LIMIT, ScheduleBlock, adminStarts, assertPageSize, boundedStaff, countUpcoming, loadAppointment } from './private/administration';
+import { refuse } from '../shared/refuse';
 
 export const listStaff = adminQuery({
 	args: { includeArchived: v.optional(v.boolean()) },
@@ -20,7 +21,7 @@ export const listStaff = adminQuery({
 		const rows = args.includeArchived
 			? await ctx.db.query('staff').take(201)
 			: await ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'active')).take(201);
-		if (rows.length > 200) throw new Error('Too many staff to show safely. Narrow the list or contact support.');
+		if (rows.length > 200) refuse('refused', 'Too many staff to show safely. Narrow the list or contact support.');
 		return rows;
 	}
 });
@@ -31,7 +32,7 @@ export const countUpcomingAppointments = adminQuery({
 	handler: async (ctx, args) => {
 		if (args.staffId) return await countUpcoming(ctx, { staffId: args.staffId });
 		if (args.serviceId) return await countUpcoming(ctx, { serviceId: args.serviceId });
-		throw new Error('Choose a staff member or service');
+		refuse('refused', 'Choose a staff member or service');
 	}
 });
 
@@ -120,8 +121,8 @@ export const nextAppointment = adminQuery({
 	},
 	handler: async (ctx, args) => {
 		const { from } = args;
-		if (!Number.isSafeInteger(from)) throw new Error('Invalid start');
-		if ((args.hiddenStaffIds?.length ?? 0) > 200 || (args.hiddenServiceIds?.length ?? 0) > 200 || (args.hiddenStatuses?.length ?? 0) > 20) throw new Error('Too many filters');
+		if (!Number.isSafeInteger(from)) refuse('refused', 'Invalid start');
+		if ((args.hiddenStaffIds?.length ?? 0) > 200 || (args.hiddenServiceIds?.length ?? 0) > 200 || (args.hiddenStatuses?.length ?? 0) > 20) refuse('refused', 'Too many filters');
 		const until = from + NEXT_WINDOW_DAYS * DAY;
 		const hiddenStaff = new Set<string>(args.hiddenStaffIds);
 		const hiddenServices = new Set<string>(args.hiddenServiceIds);
@@ -169,7 +170,7 @@ export const listServices = adminQuery({
 		const rows = args.includeArchived
 			? await ctx.db.query('services').take(201)
 			: await ctx.db.query('services').withIndex('by_status', q => q.eq('status', 'active')).take(201);
-		if (rows.length > 200) throw new Error('Too many services to show safely. Narrow the list or contact support.');
+		if (rows.length > 200) refuse('refused', 'Too many services to show safely. Narrow the list or contact support.');
 		return rows.map(service => ({ ...service, options: serviceOptions(service) }));
 	}
 });
@@ -181,7 +182,7 @@ export const listSchedule = adminQuery({
 		appointmentsOnly: v.optional(v.boolean())
 	},
 	handler: async (ctx, args) => {
-		if (!Number.isSafeInteger(args.from) || !Number.isSafeInteger(args.to) || args.to <= args.from || args.to - args.from > 14 * DAY) throw new Error('Schedule range must be at most 14 days');
+		if (!Number.isSafeInteger(args.from) || !Number.isSafeInteger(args.to) || args.to <= args.from || args.to - args.from > 14 * DAY) refuse('refused', 'Schedule range must be at most 14 days');
 		const selected = args.staffIds ? new Set(args.staffIds) : undefined;
 		const inRange: Doc<'appointments'>[] = [];
 		// A few selected people: read only their appointments. Otherwise one scan of the range.
@@ -196,18 +197,18 @@ export const listSchedule = adminQuery({
 			for await (const appointment of boundedIntegrityRows(range)) {
 				const occupiedUntil = blocksTime(appointment) ? appointment.blockedUntil : appointment.end;
 				if (occupiedUntil > args.from && (!selected || selected.has(appointment.staffId))) inRange.push(appointment);
-				if (inRange.length > 2000) throw new Error('Too many appointments to show safely. Narrow the calendar range.');
+				if (inRange.length > 2000) refuse('refused', 'Too many appointments to show safely. Narrow the calendar range.');
 			}
 		}
 		inRange.sort((a, b) => a.start - b.start);
 		const activeRows = await ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'active')).take(MAX_ACTIVE_CALENDAR_STAFF + 1);
-		if (activeRows.length > MAX_ACTIVE_CALENDAR_STAFF) throw new Error('Too many staff to show safely. Contact support.');
+		if (activeRows.length > MAX_ACTIVE_CALENDAR_STAFF) refuse('refused', 'Too many staff to show safely. Contact support.');
 		const active = activeRows.filter(person => !selected || selected.has(person._id));
 		// Archived staff appear only when they have appointments in range, so their history stays visible.
 		const activeIds = new Set(active.map((person) => person._id));
 		const archivedIds = [...new Set(inRange.map((appointment) => appointment.staffId))].filter((id) => !activeIds.has(id));
 		// Bounded so every column the calendar shows fits a saved column order (shared/calendarColors).
-		if (archivedIds.length > MAX_ARCHIVED_CALENDAR_STAFF) throw new Error('Too many archived staff with appointments in this range. Narrow the calendar range.');
+		if (archivedIds.length > MAX_ARCHIVED_CALENDAR_STAFF) refuse('refused', 'Too many archived staff with appointments in this range. Narrow the calendar range.');
 		const archived = (await Promise.all(archivedIds.map((id) => ctx.db.get(id)))).filter((person): person is Doc<'staff'> => !!person);
 		const staff = [...active, ...archived];
 		const staffSet = new Set(staff.map((person) => person._id));
@@ -216,7 +217,7 @@ export const listSchedule = adminQuery({
 			return { staff: [], services: [], appointments, blocks: [], shifts: [], patternHistory: [] };
 		}
 		const services = await ctx.db.query('services').take(201);
-		if (services.length > 200) throw new Error('Too many services to show safely. Contact support.');
+		if (services.length > 200) refuse('refused', 'Too many services to show safely. Contact support.');
 		const blocks: ScheduleBlock[] = [];
 		// Working time from the roster (override or weekly pattern), so calendars can shade off-hours.
 		const patternHistory: Array<{ staffId: Id<'staff'>; date: string; known: boolean; knownFrom: string }> = [];
@@ -331,7 +332,7 @@ export const previewAppointmentTime = adminQuery({
 		catch (error) { return { warnings: [], needsReason: false, problem: error instanceof Error ? error.message : 'Choose a valid service time' }; }
 		const service = await ctx.db.get(args.serviceId);
 		const person = await ctx.db.get(args.staffId);
-		if (!service || !person) throw new Error('Staff or service not found');
+		if (!service || !person) refuse('not_found', 'Staff or service not found');
 		const appointment = args.appointmentId ? await loadAppointment(ctx, args.appointmentId) : null;
 		let occupied;
 		if (appointment?.serviceId === args.serviceId && args.durationMin === undefined) {
@@ -387,7 +388,7 @@ export const listTimeOffPage = adminQuery({
 	args: { staffId: v.id('staff'), range: v.union(v.literal('upcoming'), v.literal('past'), v.literal('all')), from: v.optional(v.number()), to: v.optional(v.number()), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		assertPageSize(args.paginationOpts.numItems);
-		if ((args.from !== undefined && !Number.isSafeInteger(args.from)) || (args.to !== undefined && !Number.isSafeInteger(args.to)) || (args.from !== undefined && args.to !== undefined && args.to <= args.from)) throw new Error('Invalid time-off range');
+		if ((args.from !== undefined && !Number.isSafeInteger(args.from)) || (args.to !== undefined && !Number.isSafeInteger(args.to)) || (args.from !== undefined && args.to !== undefined && args.to <= args.from)) refuse('refused', 'Invalid time-off range');
 		const result = await ctx.db.query('staffTimeOff').withIndex('by_staff_start', q => {
 			const staff = q.eq('staffId', args.staffId);
 			return args.from !== undefined ? (args.to !== undefined ? staff.gte('start', args.from).lt('start', args.to) : staff.gte('start', args.from)) : args.to !== undefined ? staff.lt('start', args.to) : staff;

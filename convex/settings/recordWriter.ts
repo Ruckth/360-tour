@@ -1,6 +1,7 @@
 import type { Infer } from 'convex/values';
 import type { appointmentAudit } from '../shared/appointmentAudit';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { refuse } from '../shared/refuse';
 
 /** Call only with explicitly selected non-secret business fields, in the owning transaction. */
 export async function appendRecordHistory(ctx: MutationCtx, event: {
@@ -10,7 +11,7 @@ export async function appendRecordHistory(ctx: MutationCtx, event: {
 }) {
  const recordedAt = Date.now();
  const effectiveAt = event.effectiveAt ?? recordedAt;
- if (!Number.isFinite(effectiveAt)) throw new Error('Invalid effective time');
+ if (!Number.isFinite(effectiveAt)) refuse('refused', 'Invalid effective time');
  return await ctx.db.insert('recordChanges', { ...event, recordedAt, effectiveAt, ...(event.appointmentAudit ? { appointmentId: event.appointmentAudit.appointmentId, at: event.appointmentAudit.at } : {}) });
 }
 

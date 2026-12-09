@@ -10,6 +10,7 @@ import { assertSafeIcalUrl, blockedDatesFromIcal } from '../../shared/ical';
 import { readBudget } from '../../lib/readBudget';
 import { nightRows } from '../private/stayOverlap';
 import { assertValidIsoDate } from '../../shared/validation';
+import { refuse } from '../../shared/refuse';
 
 const DAY_MS = 86_400_000;
 
@@ -20,7 +21,7 @@ const platformValidator = v.union(v.literal('airbnb'), v.literal('booking_com'),
 export const addSource = adminMutation({
   args: { propertyId: v.id('properties'), platform: platformValidator, icalUrl: v.string() },
   handler: async (ctx, args) => {
-    if (!await ctx.db.get(args.propertyId)) throw new Error('Property not found');
+    if (!await ctx.db.get(args.propertyId)) refuse('not_found', 'Property not found');
     return await ctx.db.insert('icalSources', { ...args, icalUrl: assertSafeIcalUrl(args.icalUrl) });
   },
 });
@@ -67,7 +68,7 @@ export const updateSource = adminMutation({
   args: { sourceId: v.id('icalSources'), platform: platformValidator, icalUrl: v.string() },
   handler: async (ctx, args) => {
     const source = await liveSource(ctx, args.sourceId);
-    if (!source) throw new Error('Calendar not found');
+    if (!source) refuse('not_found', 'Calendar not found');
     const icalUrl = assertSafeIcalUrl(args.icalUrl);
     await ctx.db.patch(args.sourceId, {
       platform: args.platform,
@@ -117,7 +118,7 @@ export const removeSource = adminMutation({
 export const rotateExportToken = adminMutation({
   args: { propertyId: v.id('properties') },
   handler: async (ctx, args) => {
-    if (!await ctx.db.get(args.propertyId)) throw new Error('Property not found');
+    if (!await ctx.db.get(args.propertyId)) refuse('not_found', 'Property not found');
     const token = crypto.randomUUID();
     await ctx.db.patch(args.propertyId, { icalExportToken: token });
     return token;
@@ -146,7 +147,7 @@ export const getExport = internalQuery({
     const budget = readBudget(ctx);
     let read = 0;
     const count = (doc: unknown) => {
-      if (++read > EXPORT_ROW_LIMIT || !budget.document(doc)) throw new Error('Too many records to export this calendar');
+      if (++read > EXPORT_ROW_LIMIT || !budget.document(doc)) refuse('refused', 'Too many records to export this calendar');
     };
     for await (const b of ctx.db.query('bookings').withIndex('by_property_checkOut', q => q.eq('propertyId', property._id).gte('checkOut', from))) {
       count(b);
@@ -211,7 +212,7 @@ export const applySource = internalMutation({
     const source = await sourceForTicket(ctx, args.sourceId, args.ticket);
     if (!source) return null;
     const wanted = [...new Set(args.dates)].sort();
-    if (wanted.length > MAX_FEED_NIGHTS) throw new Error(`A calendar feed can block at most ${MAX_FEED_NIGHTS} nights`);
+    if (wanted.length > MAX_FEED_NIGHTS) refuse('refused', `A calendar feed can block at most ${MAX_FEED_NIGHTS} nights`);
     for (const date of wanted) assertValidIsoDate(date, 'Feed date');
     const platform = source.platform as OtaPlatform;
     let conflicts = 0;
@@ -258,9 +259,9 @@ async function syncSourceFeed(ctx: ActionCtx, sourceId: Id<'icalSources'>): Prom
   if (!started) return { ok: false, error: 'Calendar not found' };
   try {
     const response = await fetch(assertSafeIcalUrl(started.icalUrl), { redirect: 'error', headers: { Accept: 'text/calendar' }, signal: AbortSignal.timeout(10_000) });
-    if (!response.ok || Number(response.headers.get('content-length')) > MAX_FEED_BYTES) throw new Error(`Feed returned ${response.status}`);
+    if (!response.ok || Number(response.headers.get('content-length')) > MAX_FEED_BYTES) throw new Error(`Feed returned ${response.status}`); // invariant-only: provider data
     const text = await response.text();
-    if (text.length > MAX_FEED_BYTES || !text.includes('BEGIN:VCALENDAR')) throw new Error('Invalid or oversized calendar');
+    if (text.length > MAX_FEED_BYTES || !text.includes('BEGIN:VCALENDAR')) refuse('refused', 'Invalid or oversized calendar');
     const from = resortTodayIso();
     const to = new Date(Date.parse(`${from}T00:00:00Z`) + 366 * DAY_MS).toISOString().slice(0, 10);
     const dates = blockedDatesFromIcal(text, from, to);
@@ -279,7 +280,7 @@ export const syncSource = adminAction({
   args: { sourceId: v.id('icalSources') },
   handler: async (ctx, args): Promise<SyncResult> => {
     const result = await syncSourceFeed(ctx, args.sourceId);
-    if (!result.ok && result.error === 'Calendar not found') throw new Error('Calendar not found');
+    if (!result.ok && result.error === 'Calendar not found') refuse('not_found', 'Calendar not found');
     return result;
   },
 });

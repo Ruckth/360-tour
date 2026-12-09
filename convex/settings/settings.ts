@@ -7,6 +7,7 @@ import { guestPolicyFrom, policyChanged } from '../shared/guestPolicy';
 import { getEffectiveSettings, getSiteSettingsRow } from './model';
 import { appendRecordHistory } from './recordWriter';
 import { CHAT_REPLY_LIMIT_RANGES, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
+import { refuse } from '../shared/refuse';
 
 const text = v.optional(v.string());
 
@@ -105,10 +106,10 @@ export const update = staffMutation({
 		const admin = ctx.staff;
 		const { business, ai, email, bookingRules, chatReplyLimits, errors } = validateSettingsInput(args);
 		const firstError = Object.values(errors)[0];
-		if (firstError) throw new Error(firstError);
+		if (firstError) refuse('refused', firstError);
 
 		const row = await getSiteSettingsRow(ctx);
-		if (args.expectedRevision !== undefined && args.expectedRevision !== (row?.revision ?? 0)) throw new Error('Settings changed. Review the latest configuration and try again.');
+		if (args.expectedRevision !== undefined && args.expectedRevision !== (row?.revision ?? 0)) refuse('refused', 'Settings changed. Review the latest configuration and try again.');
 		const before = mergeSiteSettings(row);
 		if (args.switches?.siteMode !== undefined || business?.cancellationPolicy !== undefined)
 			assertLivePolicy(args.switches?.siteMode ?? before.siteMode, business?.cancellationPolicy ?? before.cancellationPolicy);
@@ -144,16 +145,16 @@ export const restore = staffMutation({
 		const admin = ctx.staff;
 		const row = await getSiteSettingsRow(ctx);
 		if (args.expectedRevision !== (row?.revision ?? 0))
-			throw new Error('Settings changed. Review the latest configuration and try again.');
+			refuse('refused', 'Settings changed. Review the latest configuration and try again.');
 		const event = await ctx.db.get(args.historyId);
 		if (!event || event.entityType !== 'settings' || event.entityId !== 'default')
-			throw new Error('Settings history not found');
+			refuse('not_found', 'Settings history not found');
 		const saved: unknown = event[args.side];
-		if (!saved || typeof saved !== 'object') throw new Error('This entry has no restorable configuration');
+		if (!saved || typeof saved !== 'object') refuse('refused', 'This entry has no restorable configuration');
 		const source = saved as Record<string, unknown>;
 		const business: Record<string, string> = {};
 		for (const field of BUSINESS_FIELDS) {
-			if (typeof source[field] !== 'string') throw new Error('Incomplete settings snapshot');
+			if (typeof source[field] !== 'string') refuse('refused', 'Incomplete settings snapshot');
 			business[field] = source[field];
 		}
 
@@ -166,23 +167,23 @@ export const restore = staffMutation({
 			!email ||
 			['fromName', 'ownerNotificationEmail', 'footer'].some((key) => typeof email[key] !== 'string')
 		)
-			throw new Error('Incomplete settings snapshot');
+			refuse('refused', 'Incomplete settings snapshot');
 		const rules: Partial<BookingRules> = {};
 		if (source.bookingRules && typeof source.bookingRules === 'object') {
 			const savedRules = source.bookingRules as Record<string, unknown>;
 			for (const key of Object.keys(BOOKING_RULE_RANGES) as (keyof typeof BOOKING_RULE_RANGES)[]) {
-				if (typeof savedRules[key] !== 'number') throw new Error('Incomplete booking rules snapshot');
+				if (typeof savedRules[key] !== 'number') refuse('refused', 'Incomplete booking rules snapshot');
 				rules[key] = savedRules[key];
 			}
-			if (typeof savedRules.sameDayCutoff !== 'string') throw new Error('Incomplete booking rules snapshot');
+			if (typeof savedRules.sameDayCutoff !== 'string') refuse('refused', 'Incomplete booking rules snapshot');
 			rules.sameDayCutoff = savedRules.sameDayCutoff;
 		}
 		const limits = resolveChatReplyLimits(null);
 		if (source.chatReplyLimits !== undefined) {
-			if (!source.chatReplyLimits || typeof source.chatReplyLimits !== 'object') throw new Error('Incomplete reply limits snapshot');
+			if (!source.chatReplyLimits || typeof source.chatReplyLimits !== 'object') refuse('refused', 'Incomplete reply limits snapshot');
 			const savedLimits = source.chatReplyLimits as Record<string, unknown>;
 			for (const key of Object.keys(CHAT_REPLY_LIMIT_RANGES) as (keyof ChatReplyLimits)[]) {
-				if (typeof savedLimits[key] !== 'number') throw new Error('Incomplete reply limits snapshot');
+				if (typeof savedLimits[key] !== 'number') refuse('refused', 'Incomplete reply limits snapshot');
 				limits[key] = savedLimits[key];
 			}
 		}
@@ -201,7 +202,7 @@ export const restore = staffMutation({
 		};
 		const clean = validateSettingsInput(input);
 		const problem = Object.values(clean.errors)[0];
-		if (problem) throw new Error(problem);
+		if (problem) refuse('refused', problem);
 		const current = mergeSiteSettings(row);
 		assertLivePolicy(savedSwitches(source).siteMode ?? current.siteMode, clean.business?.cancellationPolicy ?? current.cancellationPolicy);
 		const before = settingsSnapshot(current);

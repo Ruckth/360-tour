@@ -6,6 +6,7 @@ import { guestDetails } from '../private/serviceSlots';
 import { resolveAppointmentIntake } from '../../settings/model';
 import { appointmentIntake } from '../private/intake';
 import { MINUTE, loadAppointment, serviceChange } from '../private/administration';
+import { refuse } from '../../shared/refuse';
 
 /** Guest details, notes and optionally the service, validated together and saved in one write. */
 export const updateAppointmentDetails = adminMutation({
@@ -27,7 +28,7 @@ export const updateAppointmentDetails = adminMutation({
 			const target = await ctx.db.get(serviceId);
 			const intake = target ? await resolveAppointmentIntake(ctx, target) : null;
 			if (intake?.fields.length || await appointmentIntake(ctx, appointment._id)) {
-				throw new Error('This service requires its own intake details. Cancel this appointment and book the new service.');
+				refuse('refused', 'This service requires its own intake details. Cancel this appointment and book the new service.');
 			}
 			// A contact-only service change has no answers to migrate.
 			intakePatch = { intakeRevision: appointment.intakeRevision ? intake?.revision : undefined };

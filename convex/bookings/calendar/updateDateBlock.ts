@@ -5,13 +5,14 @@ import { releaseDateBlockRows, writeDateBlockRows } from '../private/availabilit
 import { stayDates } from '../../shared/dates';
 import { appendRecordHistory } from '../../settings/model';
 import { assertDateBlockUnchanged, dateBlockArgs, dateBlockSnapshot, validateDateBlock } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 export const updateDateBlock = adminMutation({
 	args: { blockId: v.id('dateBlocks'), ...dateBlockArgs, expected: v.optional(v.object(dateBlockArgs)) },
 	handler: async (ctx, { blockId, expected, ...args }) => {
 		const admin = ctx.admin;
 		const before = await ctx.db.get(blockId);
-		if (!before) throw new Error('Block not found');
+		if (!before) refuse('not_found', 'Block not found');
 		assertDateBlockUnchanged(before, expected);
 		const heldNights = new Set(args.propertyId === before.propertyId ? stayDates(before.start, before.end) : []);
 		await releaseDateBlockRows(ctx, blockId);

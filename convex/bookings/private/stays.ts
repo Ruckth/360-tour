@@ -1,5 +1,6 @@
 import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { queueBookingEmails, removeBookingDeliveries } from './confirmationDelivery';
+import { refuse } from '../../shared/refuse';
 export { queueBookingEmails };
 import { stayDepositDue } from '../../shared/stayRange';
 import { currentStayRangeOffer, reviseStayRangeOffer } from './stayRange';
@@ -25,7 +26,7 @@ import { assertNoBookingOverlap } from './stayOverlap';
 
 function assertNotCancelled(booking: Doc<'bookings'>): void {
 	if (booking.status === 'cancelled') {
-		throw new Error('This booking was cancelled.');
+		refuse('refused', 'This booking was cancelled.');
 	}
 }
 
@@ -76,14 +77,14 @@ export type StayPaymentInput = {
 export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'bookings'>, input: StayPaymentInput) {
 	const booking = await ctx.db.get(bookingId);
 	if (!booking) {
-		throw new Error('Booking not found');
+		refuse('not_found', 'Booking not found');
 	}
 	assertNotCancelled(booking);
 	if (booking.paymentStatus === 'failed' || (booking.paymentStatus === 'refunded' && !isDocumentedLiveRefund(booking))) {
-		throw new Error('Reopen this booking before recording a payment on it.');
+		refuse('refused', 'Reopen this booking before recording a payment on it.');
 	}
 	if (input.origin !== 'online' && checkoutExpiresAt(booking) > Date.now()) {
-		throw new Error('An active Stripe checkout must expire before changing this booking manually.');
+		refuse('refused', 'An active Stripe checkout must expire before changing this booking manually.');
 	}
 	// The staff transfer confirmation releases its own check in the same transaction before posting.
 	if (booking.activeTransferCheckId) throw new ConvexError(TRANSFER_CHECK_OPEN);
@@ -91,19 +92,19 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 	const unpriced = Boolean(booking.rangeOffer && !booking.rangeFinal);
 	const due = unpriced ? stayDepositDue(booking.rangeOffer!, money.net, booking.providerRefundWaived) : money.owed;
 	if (unpriced && (!booking.rangeReview || !input.rangeDeposit || input.rangeDeposit !== due)) {
-		throw new Error('Collect the reviewed stay deposit before setting the final price.');
+		refuse('refused', 'Collect the reviewed stay deposit before setting the final price.');
 	}
 	if (input.expectedAmount !== undefined && roundMoney(input.expectedAmount) !== due) {
-		throw new Error(`This stay now owes ${satangToBaht(due)}, not ${satangToBaht(roundMoney(input.expectedAmount))}. Review the balance and try again.`);
+		refuse('refused', `This stay now owes ${satangToBaht(due)}, not ${satangToBaht(roundMoney(input.expectedAmount))}. Review the balance and try again.`);
 	}
 	if (due <= 0) return { booking, paymentId: null };
 	const amount = input.amount ?? due;
 	if (input.amount !== undefined) {
 		assertMoney(amount);
-		if (amount > due) throw new Error(`This stay owes ${satangToBaht(due)}, less than ${satangToBaht(amount)}.`);
+		if (amount > due) refuse('refused', `This stay owes ${satangToBaht(due)}, less than ${satangToBaht(amount)}.`);
 		// `refunded` counts all money as returned and `failed` needs a reopen, so a part payment needs a live status.
 		if (amount < due && booking.paymentStatus !== 'pending' && booking.paymentStatus !== 'paid') {
-			throw new Error('Record what the stay owes in full, or reopen it first.');
+			refuse('refused', 'Record what the stay owes in full, or reopen it first.');
 		}
 	}
 	const full = !unpriced && amount === due;
@@ -235,14 +236,14 @@ export const refundInput = {
 
 export async function loadBooking(ctx: QueryCtx | MutationCtx, bookingId: Id<'bookings'>) {
 	const booking = await ctx.db.get(bookingId);
-	if (!booking) throw new Error('Booking not found');
+	if (!booking) refuse('not_found', 'Booking not found');
 	return booking;
 }
 
 /** Confirms a pending stay without payment (pay later / on arrival) and holds its nights. */
 export async function confirmStay(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string, notifyGuest: boolean | undefined) {
 	if (booking.status !== 'pending') return;
-	if (booking.rangeOffer) throw new Error('Collect the reviewed stay deposit before confirming.');
+	if (booking.rangeOffer) refuse('refused', 'Collect the reviewed stay deposit before confirming.');
 	await blockBookingDates(ctx, booking, booking._id);
 	const notify = resolveNotify(notifyGuest, booking);
 	await writeBooking(ctx, booking, {
@@ -265,10 +266,10 @@ export function archivedVillaBlocker(property: Pick<Doc<'properties'>, 'status'>
 export function archivedVillaPolicy(property: Doc<'properties'>, checkIn: string, archivedVillaReason: string | undefined, requireReason = true) {
 	if (property.status === 'active') return undefined;
 	const blocker = archivedVillaBlocker(property, checkIn);
-	if (blocker === 'unavailable') throw new Error(PROPERTY_UNAVAILABLE);
-	if (blocker === 'archived') throw new Error('Archived villas can only be used to record stays that started in the past.');
+	if (blocker === 'unavailable') refuse('refused', PROPERTY_UNAVAILABLE);
+	if (blocker === 'archived') refuse('refused', 'Archived villas can only be used to record stays that started in the past.');
 	const reason = cleanReason(archivedVillaReason, 'Reason for using an archived villa', false);
-	if (!reason && requireReason) throw new Error('This villa is archived. Give a reason to record a past stay in it.');
+	if (!reason && requireReason) refuse('refused', 'This villa is archived. Give a reason to record a past stay in it.');
 	assertBookableProperty(property, { allowArchivedProperty: true });
 	return reason;
 }
@@ -279,9 +280,9 @@ export function cleanPriceOverride(input: { total: number; reason: string }) {
 }
 
 export function assertBookingEditable(booking: Doc<'bookings'>) {
-	if (booking.status === 'cancelled') throw new Error('Cancelled bookings are read-only. Reopen it first.');
+	if (booking.status === 'cancelled') refuse('refused', 'Cancelled bookings are read-only. Reopen it first.');
 	if (checkoutExpiresAt(booking) > Date.now()) {
-		throw new Error('The guest has a Stripe checkout open. Wait for it to finish or expire before editing.');
+		refuse('refused', 'The guest has a Stripe checkout open. Wait for it to finish or expire before editing.');
 	}
 	if (booking.activeTransferCheckId) throw new ConvexError(TRANSFER_CHECK_OPEN);
 }
@@ -321,7 +322,7 @@ export async function planBookingEditPricing(
 	const existing = booking.priceOverride;
 	if (priceOverride === undefined || (priceOverride === null && !existing)) {
 		if (stayChanged && existing) {
-			throw new Error('This booking has a custom price. Enter the price for the new stay, or go back to the villa rate.');
+			refuse('refused', 'This booking has a custom price. Enter the price for the new stay, or go back to the villa rate.');
 		}
 		if (stayChanged) {
 			const quote = calculateDirectQuote(property, nights);
@@ -350,7 +351,7 @@ export async function planBookingEditPricing(
 	if (couponQuote) pricing = { ...pricing, ...couponQuote.pricing };
 	// Guard the currency actually being written, including custom prices and override resets.
 	if (pricing.currency !== undefined && pricing.currency !== booking.currency && (booking.paymentStatus === 'paid' || stayMoney(booking).gross > 0)) {
-		throw new Error('Paid bookings cannot move to a villa with a different currency.');
+		refuse('refused', 'Paid bookings cannot move to a villa with a different currency.');
 	}
 	return { pricing, priceReason, couponQuote };
 }
@@ -359,7 +360,7 @@ export async function planBookingEditPricing(
 export function assertReviewedPrice(expected: { total: number; currency: string }, saved: { total: number; currency: string }) {
 	if (expected.total === saved.total && expected.currency === saved.currency) return;
 	const money = (p: { total: number; currency: string }) => `${p.currency} ${satangToBaht(p.total).toLocaleString('en-US')}`;
-	throw new Error(`The price changed to ${money(saved)} since you reviewed ${money(expected)}. Check the new price and save again.`);
+	refuse('refused', `The price changed to ${money(saved)} since you reviewed ${money(expected)}. Check the new price and save again.`);
 }
 
 /** Why a booking can't be deleted, or null. Anything that involved money must be cancelled instead. */
@@ -421,7 +422,7 @@ export async function deleteBookingRecord(ctx: MutationCtx, booking: Doc<'bookin
 		.query('appointments')
 		.withIndex('by_booking', (q) => q.eq('bookingId', booking._id))
 		.take(51);
-	if (appointments.length > 50) throw new Error('This booking has more than 50 service appointments. Remove some before deleting it.');
+	if (appointments.length > 50) refuse('refused', 'This booking has more than 50 service appointments. Remove some before deleting it.');
 	for (const appointment of appointments) {
 		await ctx.db.patch(appointment._id, { bookingId: undefined });
 		await appendRecordHistory(ctx, {
@@ -462,13 +463,13 @@ export function dateBlockSnapshot(row: { propertyId: Id<'properties'>; start: st
 
 export function assertDateBlockUnchanged(row: ReturnType<typeof dateBlockSnapshot>, expected?: ReturnType<typeof dateBlockSnapshot>) {
 	if (expected && Object.keys(expected).some(key => row[key as keyof typeof row] !== expected[key as keyof typeof expected]))
-		throw new Error('This block changed. Reopen it and review the latest dates before saving.');
+		refuse('refused', 'This block changed. Reopen it and review the latest dates before saving.');
 }
 
 export function blockReason(value: string) {
 	const reason = value.trim();
-	if (!reason) throw new Error('Add a reason for the block.');
-	if (reason.length > 200) throw new Error('Keep the reason under 200 characters.');
+	if (!reason) refuse('refused', 'Add a reason for the block.');
+	if (reason.length > 200) refuse('refused', 'Keep the reason under 200 characters.');
 	return reason;
 }
 
@@ -477,7 +478,7 @@ export async function validateDateBlock(
 	args: { propertyId: Id<'properties'>; start: string; end: string; reason: string },
 	{ rowsCheckedOnWrite = false } = {}
 ) {
-	if (!(await ctx.db.get(args.propertyId))) throw new Error('Property not found');
+	if (!(await ctx.db.get(args.propertyId))) refuse('not_found', 'Property not found');
 	assertStayDates(args.start, args.end, { allowPastCheckIn: true });
 	const reason = blockReason(args.reason);
 	// An edit leaves the night check to writeDateBlockRows, which lets it keep nights it held.

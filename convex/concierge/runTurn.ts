@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
 import { propertyStaffReplyHours } from '../catalog/model';
 import { handoffAcceptedReply } from '../shared/handoffCopy';
 import { internalQuery, type ActionCtx } from '../auth/model';

@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are provider API failures and channel configuration. User-facing refusals use shared/refuse.
 import { richCardsEnabled } from './richCardsEnabled';
 import { array, eventDigest, graphVersion, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
 import { detectReplyLocale } from '../../shared/conciergeCopy';

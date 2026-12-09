@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are provider HTTP failures; adminReply curates what staff see. User-facing refusals use shared/refuse.
 import { graphVersion } from './channels/adapter';
 import { INSTAGRAM_TEXT_BYTE_LIMIT, utf8ByteLength, whatsappAddressFields } from '../shared/richMessages';
 import { MAX_ADMIN_REPLY_LENGTH } from '../shared/adminReply';

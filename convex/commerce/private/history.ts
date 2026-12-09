@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are invariants: callers treat ConvexError as a refusal and must not swallow these. User-facing refusals use shared/refuse.
 import type { PaginationOptions, PaginationResult, Query } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import type { DataModel, Doc } from '../../_generated/dataModel';

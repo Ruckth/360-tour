@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
 import { HOUR, RateLimiter, type RateLimitConfig } from '@convex-dev/rate-limiter';
 import { components } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';

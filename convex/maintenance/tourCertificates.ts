@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are operator tooling and configuration invariants. User-facing refusals use shared/refuse.
 import { v } from 'convex/values';
 import { env } from '../_generated/server';
 import { internalMutation, maintenancePaused } from '../auth/model';

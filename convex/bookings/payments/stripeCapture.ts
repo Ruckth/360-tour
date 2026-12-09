@@ -13,6 +13,7 @@ import {
 } from '../private/stripeHostedEvents';
 import { adoptEarlyRefunds } from './stripeRefundLedger';
 import { adoptInFlightSession, recordOrphan, settleProcessing } from './stripeSessions';
+import { refuse } from '../../shared/refuse';
 
 export type Capture = {
   bookingId: string;
@@ -32,11 +33,11 @@ export async function applyCapture(ctx: MutationCtx, args: Capture) {
   const bookingId = ctx.db.normalizeId('bookings', args.bookingId);
   let booking = bookingId ? await ctx.db.get(bookingId) : null;
   if (!booking) {
-    if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch');
+    if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch'); // invariant-only: Stripe webhook reconciliation
     await recordOrphan(ctx, `checkout:${args.sessionId}`, { bookingId: args.bookingId, type: 'checkout', amount: args.amountTotal, currency: args.currency, paymentIntentId: args.paymentIntentId });
     return { orphaned: true as const };
   }
-  if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch');
+  if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch'); // invariant-only: Stripe webhook reconciliation
   if (booking.currency.toLowerCase() !== args.currency.toLowerCase()) needsCaptureReview('Checkout amount mismatch');
   const key = `stripe-checkout:${args.sessionId}`;
   const replay = await ctx.db.query('bookingPayments').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
@@ -86,7 +87,7 @@ export async function applyCapture(ctx: MutationCtx, args: Capture) {
   // The payment writer checks the reviewed deposit or finalized balance again before booking money.
   if (!isPayable(booking) || expected !== args.amountTotal || checkoutBalance(booking) !== args.amountTotal) needsCaptureReview('Checkout amount mismatch');
   const { paymentId } = await recordStayPayment(ctx, booking._id, { origin: 'online', method: 'stripe', actor: 'system:stripe', paymentLabel: 'stripe', expectedAmount: args.amountTotal, idempotencyKey: key, rangeDeposit: booking.rangeOffer && !booking.rangeFinal ? expected : undefined });
-  if (!paymentId) throw new Error('No checkout balance remaining');
+  if (!paymentId) refuse('refused', 'No checkout balance remaining');
   await ctx.db.patch(paymentId, { providerPaymentIntentId: args.paymentIntentId, provider: 'stripe', tender });
   await ctx.db.patch(booking._id, { stripePaymentIntentId: args.paymentIntentId, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, stripeCheckoutProcessingAt: undefined, checkoutRequest: undefined });
 }
@@ -110,7 +111,7 @@ export async function receiveCapture(ctx: MutationCtx, priorToCutover: boolean, 
   const previous = await ctx.db.query('stripeCaptureReviews').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
   if (previous) {
     if (previous.amount !== args.amountTotal || previous.currency !== args.currency || previous.paymentIntentId !== args.paymentIntentId
-      || previous.bookingReference !== args.bookingId) throw new Error('Checkout review evidence mismatch');
+      || previous.bookingReference !== args.bookingId) throw new Error('Checkout review evidence mismatch'); // invariant-only: Stripe webhook reconciliation
     return { review: previous.reason, ...(previous.reason === 'Booking missing' && previous.status === 'open' ? { orphaned: true } : {}) };
   }
   let reason: string;

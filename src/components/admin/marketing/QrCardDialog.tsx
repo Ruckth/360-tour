@@ -10,6 +10,7 @@ import { Callout, CouponChip } from "./MarketingBits";
 import { COUPON_STATE, couponState, generatedTerms, offerExpiry, offerHeadline, qrDirectPercent, shortUrl } from "./marketing-format";
 import { QR_CARD_FORMATS, buildQrCard, documentFonts, drawQrCard, qrCardSvg, type QrCardContent, type QrCardFormat } from "./qr-card";
 import type { CouponRow, LinkRow, MarketingProperty } from "./types";
+import { errorText } from "@/lib/staff-bookings";
 
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -177,7 +178,7 @@ export function QrCardBody({
       if (!blob) throw new Error("Couldn’t make the PNG.");
       download(blob, `${filename}.png`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn’t make the PNG.");
+      setError(errorText(err, "Couldn’t make the PNG."));
     } finally {
       setBusy(null);
     }
