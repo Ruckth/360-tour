@@ -11,6 +11,7 @@ import { assertCatalogueCollection } from './catalogueCollection';
 import { assertCustomerReviewed } from './customerModel';
 import { ATTACHED_PRICE, isSourceRow, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
 import { assertNoPendingApprovals } from './staffApprovalState';
+import { assertNoOnlinePayment } from './orderPaymentClaim';
 import { checkMembershipPayment } from './membershipModel';
 import { paymentError, paymentGet, paymentRange, type Attempt, type PaymentCtx } from './paymentAttempt';
 
@@ -73,6 +74,8 @@ export async function checkPaymentCart(
   ctx: MutationCtx, order: Doc<'orders'>, expected: Pick<Attempt['reviewedRequest'], 'revision' | 'due' | 'customers'>,
   options: { lines?: Doc<'orderLines'>[]; catalogueInstructed?: boolean } = {},
 ) {
+  // Till attempt start, settlement and recovery: a guest's online payment holds the bill (W1b-1).
+  assertNoOnlinePayment(order);
   await assertNoPendingApprovals(ctx, order._id);
   const lines = options.lines ?? await readPaymentLines(ctx, order);
   if (!lines.length) paymentError('empty_order', 'Add an item first');

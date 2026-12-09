@@ -1,27 +1,22 @@
 import { releaseCheckoutHolds } from '../../commerce/model';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { ConvexError, v } from 'convex/values';
-import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffMutation, type StaffActor } from '../../auth/model';
-import { completeTransferSettlement, markBookingPaid, prepareTransferSettlement } from '../../bookings/model';
-import { captureAffiliateSnapshot, syncAffiliateCredit } from '../../marketing/model';
-import { assertVisitReturnAvailable, recordAppointmentChange } from '../../services/model';
-import { serviceReceiptShares } from '../../shared/serviceVat';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffMutation } from '../../auth/model';
+import { completeTransferSettlement, prepareTransferSettlement } from '../../bookings/model';
+import { syncAffiliateCredit } from '../../marketing/model';
+import { assertVisitReturnAvailable } from '../../services/model';
 import { effectiveTime } from '../../shared/bookingMoney';
-import { consumeOrderCoupon } from '../../marketing/model';
 import { DISCARDED_ORDER } from '../private/orderLifecycle';
 import { orderLines } from '../private/orderLines';
-import { RECEIPT_COUNTER, nextCounter } from '../private/orderLinks';
 import { isOpenOrder } from '../private/orderLinks';
-import { assertTenders, lineNet, roundMoney, type Tender } from '../../shared/orderMath';
-import { appendRecordHistory } from '../../settings/model';
-import { assertOrderCouponAdmitted, isSourceRow, sourceIssue, tenderValidator } from '../private/orderModel';
+import { assertTenders, roundMoney } from '../../shared/orderMath';
+import { assertOrderCouponAdmitted, tenderValidator } from '../private/orderModel';
 import { assertNoPendingApprovals } from '../private/staffApprovalState';
 import { assertCustomerReviewed, CUSTOMER_POS_INTEGRATION_ENABLED } from '../private/customerModel';
-import { markCustomerValueStale } from '../private/customerValueQueue';
 import { assertDeskStayReleased, closeSettledDirectPanel } from '../private/directPanels';
 import { openSourceOrder } from '../private/sourceModel';
 import { isRoomPaymentLine, splitRoomCharge } from '../private/stayPaymentRouting';
-import { assertCurrentPaymentSource, checkPaymentCart, checkPaymentTotals, isCommerceLine } from '../private/paymentReview';
+import { checkPaymentTotals, isCommerceLine } from '../private/paymentReview';
 import { assertCatalogueCollection } from '../private/catalogueCollection';
 import { paymentEvidence } from '../private/paymentRecovery';
 import { preflightAttempt } from '../private/attemptPreflight';
@@ -35,8 +30,8 @@ import { assertDirectPaymentAdmission, cutoverStarted } from '../../commerce/mod
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import type { Doc } from '../../_generated/dataModel';
 import { fundedAmounts } from '../private/creditSpend';
-import { issueMemberships } from '../private/membershipModel';
-import type { MutationCtx } from '../../_generated/server';
+import { assertNoOnlinePayment } from '../private/orderPaymentClaim';
+import { writeOrderPayment } from '../private/finalizeOrderPayment';
 
 /**
  * Pays the order. `idempotencyKey` identifies one payment attempt: retrying it after a dropped
@@ -85,6 +80,7 @@ export const settleOrder = staffMutation({
 		if (!isOpenOrder(order)) {
 			throw new ConvexError(order.status === 'void' ? 'This order was voided' : order.status === 'discarded' ? DISCARDED_ORDER : 'This order is already paid');
 		}
+    assertNoOnlinePayment(order);
     const settings = await checkoutPaymentSettings(ctx);
     if (settings.paymentsMode === 'attempts') paymentError('attempt_required', 'Reload checkout before taking payment.');
     const panel = await assertDirectPaymentAdmission(ctx, {
@@ -123,69 +119,6 @@ export const settleOrder = staffMutation({
     return result;
   }
 });
-
-type SaleTender = Tender | { method: 'voucher'; voucherId: Doc<'vouchers'>['_id']; amount: number };
-
-async function writeOrderPayment(
-  ctx: MutationCtx, order: Doc<'orders'>, cart: Pick<Awaited<ReturnType<typeof checkPaymentCart>>, 'lines' | 'totals' | 'customer' | 'appointment'>,
-  tenders: SaleTender[], admin: StaffActor, options: { key: string; now: number; effectiveAt: number; notifyGuest?: boolean; paidShares?: number[]; vatBases?: number[]; settledRevision?: number },
-) {
-    const { key, now, effectiveAt, notifyGuest, paidShares, settledRevision } = options;
-    const { lines, totals, customer } = cart;
-    const receiptTax = serviceReceiptShares(options.vatBases ?? lines.map(lineNet));
-		if (order.promotion) await consumeOrderCoupon(ctx, order._id, order.promotion);
-		for (const [index, line] of lines.entries()) {
-			if (!paidShares && isSourceRow(line)) assertCurrentPaymentSource(await sourceIssue(ctx, line), line);
-			if (line.bookingId) {
-				// Charged at the booked price, so what the stay still owed is what this order collected for it.
-				await markBookingPaid(ctx, line.bookingId, 'pos', { actor: admin.email, effectiveAt, orderId: order._id, notifyGuest });
-			}
-			if (line.appointmentId && !line.coverage) {
-				const appointment = (await cart.appointment(line.appointmentId))!;
-				// The appointment keeps what was charged for it, after any discount or price change here.
-				const amount = paidShares?.[index] ?? lineNet(line);
-				await recordAppointmentChange(ctx, appointment, { paymentStatus: 'paid', receiptVatShare: receiptTax[index], price: amount, amountPaid: amount, amountRefunded: 0, paidAt: effectiveAt, paidBy: admin.email }, { actor: admin.email, kind: 'payment', reason: 'Paid at checkout', effectiveAt });
-			}
-		}
-		// The receipt prints each therapist's name as it is now; a later rename doesn't rewrite it.
-		for (const line of lines) {
-			if (!line.staffId) continue;
-			const person = await ctx.db.get(line.staffId);
-			await ctx.db.patch(line._id, { staffName: person?.name ?? 'Former staff member' });
-		}
-		for (const tender of tenders) {
-			await ctx.db.insert('orderPayments', { orderId: order._id, ...tender, idempotencyKey: key, createdBy: admin.email, createdAt: now, effectiveAt });
-		}
-		const collected = paidShares?.reduce((sum, amount) => sum + amount, 0) ?? totals.due;
-		const receiptNumber = await nextCounter(ctx, RECEIPT_COUNTER);
-		const linkedBooking = order.bookingId ? await ctx.db.get(order.bookingId) : null;
-		const affiliateProperty = linkedBooking ? await ctx.db.get(linkedBooking.propertyId) : null;
-		const affiliateSnapshot = await captureAffiliateSnapshot(ctx, {linkId: order.promotion?.viaLinkId, couponId: order.promotion?.couponId, propertySlug: affiliateProperty?.slug, guestEmail: customer?.email, staff: true});
-		// The receipt names who it was issued to as they were then; later profile edits don't change it.
-		const customerSnapshot = customer
-			? { name: customer.name, phone: customer.phone, email: customer.email }
-			: undefined;
-		// A membership sold here starts now, for the payer (Customers Phase 4d).
-		await issueMemberships(ctx, order, lines, admin, now);
-		await ctx.db.patch(order._id, {
-			status: 'paid', affiliateSnapshot, receiptNumber, settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
-			paymentEffectiveAt: effectiveAt, ...(settledRevision !== undefined ? { settledRevision } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})
-		});
-		if (!paidShares) await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
-		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'paid', toPrice: collected });
-		// The payer's value is recomputed after this transaction; each stay's guest was queued by its stay payment (writeBooking).
-		await markCustomerValueStale(ctx, [order.customerId]);
-		// A fee is noted on its appointment's history; the appointment itself (status, payment) is unchanged.
-		for (const line of lines) {
-			if (!line.fee || !line.feeAppointmentId) continue;
-			await appendRecordHistory(ctx, {
-				entityType: 'appointment', entityId: line.feeAppointmentId, actor: admin.email, kind: 'fee_charged', effectiveAt,
-				...(line.fee.reason ? { reason: line.fee.reason } : {}),
-				after: { feeKind: line.fee.kind, amount: lineNet(line), currency: line.currency, orderId: order._id, receiptNumber }
-			});
-		}
-		return { receiptNumber, replayed: false };
-}
 
 /**
  * The verified legs, customer review and date all come from the durable attempt. `notifyGuest` is the
@@ -281,6 +214,7 @@ export const settleTransferCheck = staffMutation({
     let order = await ctx.db.get(opened.orderId);
     if (!order || order.status !== 'draft' || !canAccessCheckoutOrderBranch(ctx.staff, order)) paymentError('order_unavailable', 'Open this stay in checkout and try again.');
     if (order.activeAttemptId) paymentError('payment_in_progress', 'A till is taking payment for this stay. Resolve that payment first.');
+    assertNoOnlinePayment(order);
     await assertNoPendingApprovals(ctx, order._id);
     let lines = await orderLines(ctx, order._id);
     const rooms = lines.filter(isRoomPaymentLine);

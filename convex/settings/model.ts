@@ -29,6 +29,8 @@ export type GuestPaymentSettings = {
   revision: number;
   /** Guests may pay a stay by bank transfer (needs the account). */
   stayGuestTransfer: boolean;
+  /** W1b-1: guests may pay an order online (pos/private/onlinePayment.ts). Off stops new attempts only. */
+  guestOrderPay: boolean;
   /** The booking form may offer to remember the guest's details on their device. */
   rememberGuestDetails: boolean;
   transferAccount: TransferAccount | null;
@@ -138,6 +140,7 @@ export function resolveGuestPayments(row: Pick<Doc<'siteSettings'>, 'guestPaymen
   return {
     revision: config?.revision ?? 0,
     stayGuestTransfer: config?.stayGuestTransfer === true,
+    guestOrderPay: config?.guestOrderPay === true,
     rememberGuestDetails: config?.rememberGuestDetails === true,
     transferAccount: config?.transferAccount ?? null,
     transferCheckHours: typeof hours === 'number' && Number.isInteger(hours) && hours >= TRANSFER_CHECK_HOURS.min && hours <= TRANSFER_CHECK_HOURS.max

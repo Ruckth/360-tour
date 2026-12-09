@@ -9,6 +9,7 @@ import { sha256 } from '../../shared/displayTokens';
 import { bookingBalance, MAX_TENDERS } from '../../shared/orderMath';
 import { findDevicePaymentTill, findPaymentTill, patchPaymentTill, paymentEvidence, paymentGet, readPaymentRows, validPaymentDeviceKey } from './tillPayments';
 import { markOrderChaseStale } from './customerChaseQueue';
+import { assertNoOnlinePayment } from './orderPaymentClaim';
 
 /*
  * The direct panel's registry during the payments rollout (v27 Rollout gate). A registration
@@ -308,6 +309,7 @@ export async function reserveAttemptStays(ctx: MutationCtx, attempt: Doc<'paymen
 
 /** A direct till must save the booking claim before displaying an external collection instruction. */
 export async function reserveDirectStayCollection(ctx: MutationCtx, order: Doc<'orders'>, instruction: { revision: number; due: number }, { catalogueInstructed = false } = {}) {
+  assertNoOnlinePayment(order);
   if (order.revision !== instruction.revision || order.due !== instruction.due) throw new ConvexError('Review the current order before taking payment.');
   const lines = await readPaymentRows(ctx, () => ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(101));
   if (lines.length > 100) throw new ConvexError('Split this order into smaller payments.');

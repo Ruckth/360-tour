@@ -6,6 +6,7 @@ import type { MutationCtx } from '../../_generated/server';
 import { quoteMemberShares } from './membershipModel';
 import { orderLines } from './orderLines';
 import { isOpenOrder } from './orderLinks';
+import { assertNoOnlinePayment } from './orderPaymentClaim';
 import { assertDiscount, assertOrderSize, assertPrice, assertPriceOverride, orderTotals, roundMoney } from '../../shared/orderMath';
 import { executeOrderRefund, refundState } from './orderRefunds';
 import { manualReduction, type StaffActor } from '../../auth/model';
@@ -32,6 +33,8 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
  let percent: number | undefined;
  if (payload.kind === 'discount' || payload.kind === 'customPrice') {
   if (!isOpenOrder(order)) throw new ConvexError('Only an unpaid order can be changed');
+  // A pending draft change would refund the guest's payment at settlement (finishPaidOrder), so none opens meanwhile.
+  assertNoOnlinePayment(order);
   if ('lineId' in payload) {
    const line = lines.find(row => row._id === payload.lineId);
    if (!line) throw new ConvexError('Item not found on this order');

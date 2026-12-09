@@ -51,3 +51,38 @@ export const bookingPriceOverride = v.object({
 	by: v.string(),
 	at: v.number()
 });
+
+/**
+ * W1b-1: where a sale started, set only by the server entry point that admitted it. Older orders
+ * have none, which reports as unknown (staff till sales before this field).
+ */
+export const SALE_ORIGINS = ['guest_web', 'guest_trip', 'guest_villa_menu', 'guest_chat', 'staff'] as const;
+export type SaleOrigin = (typeof SALE_ORIGINS)[number];
+export const saleOrigin = v.union(...SALE_ORIGINS.map(origin => v.literal(origin)));
+
+/** W1b-1: how a guest pays a bill online. Transfer is the staff-confirmed rail, not a gateway. */
+export const guestPayMethod = v.union(v.literal('transfer'), v.literal('promptpay'), v.literal('card'));
+export const payMode = v.union(v.literal('hosted'), v.literal('embedded'), v.literal('desk_display'));
+
+/**
+ * W1b-1: what a guest sale is for. `tripBookingId` is the guest's related stay (My trip), never a
+ * charge on that stay. Later sales add their own kinds here with their tables (massage hold W3-1,
+ * stay add-on W4-1).
+ */
+export const guestSaleSource = v.union(
+	v.object({ kind: v.literal('desk_bill') }),
+	v.object({ kind: v.literal('villa_menu'), tripBookingId: v.id('bookings') }),
+	v.object({ kind: v.literal('gift'), offerVersion: v.number(), giftOrderKey: v.string() }),
+);
+
+/**
+ * W1b-1: who took an online tender. `attemptKey` is our stable reference; a gateway capture also
+ * keeps its own capture id, which the ledger accepts only once.
+ */
+export const tenderProvider = v.object({
+	providerId: v.string(),
+	attemptKey: v.string(),
+	providerObjectId: v.optional(v.string()),
+	providerCaptureId: v.optional(v.string()),
+	transferCheckId: v.optional(v.id('guestTransferChecks')),
+});

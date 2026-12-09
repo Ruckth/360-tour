@@ -7,6 +7,7 @@ import { writeStockMovement, type AdjustmentChange } from '../../commerce/model'
 import { reserveWrites } from '../../lib/readBudget';
 import { COMMERCE_LIMITS, incrementalShare } from '../../shared/commerce';
 import { refreshOrder } from './orderModel';
+import { paymentLocked } from './orderPaymentClaim';
 import { readOrderProjection } from './orderLifecycle';
 import { MAX_RETURN_LOTS, readReturnMovementLots, remainingReturnLots, selectReturnLots, type LotAllocation } from './returnLots';
 
@@ -71,7 +72,7 @@ export async function readTakeBackLots(ctx: QueryCtx, actor: StaffActor, handove
   const handover = await readOrderProjection(ctx, () => ctx.db.get(handoverId));
   if (handover?.kind !== 'recollect') takeBackError('Recollection charge not found.');
   const { order, part, movement } = await readRecollectionTarget(ctx, actor, handover, contentKey);
-  if (order.status !== 'draft' || order.activeAttemptId || handover.status !== 'open' || handover.pendingReturnId ||
+  if (order.status !== 'draft' || paymentLocked(order) || handover.status !== 'open' || handover.pendingReturnId ||
       !part?.withGuest || !part.unpaid || !movement || movement.delta >= 0 || movement.variantId !== part.variantId) {
     takeBackError('This charge is no longer available to take back.');
   }
@@ -93,7 +94,7 @@ export async function prepareRecollectionTakeBack(
   ]);
   const snapshot = line?.saleSnapshot;
   const { contents } = handover;
-  if (!order || order.status !== 'draft' || order.activeAttemptId || line?.orderId !== order._id || !snapshot || !contents ||
+  if (!order || order.status !== 'draft' || paymentLocked(order) || line?.orderId !== order._id || !snapshot || !contents ||
       !part || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > part.unpaid || quantity > part.withGuest) {
     return takeBackError('Review the items still with the guest before taking one back.');
   }

@@ -4,7 +4,7 @@ import type { QueryCtx } from '../_generated/server';
 import { canReadCheckoutOrder, staffMutation, staffQuery } from '../auth/model';
 import { reserveWrites } from '../lib/readBudget';
 import {
-  DIRECT_PANEL_STALE_MS, assertInstruction, deleteDirectPanel, directInstructionArgs, directPanelPage, directPanelSettled, directPanelsHold,
+  DIRECT_PANEL_STALE_MS, assertInstruction, assertNoOnlinePayment, deleteDirectPanel, directInstructionArgs, directPanelPage, directPanelSettled, directPanelsHold,
   directPanelTill, ensurePaymentTill, findDevicePaymentTill, findDirectPanel, findPaymentTill, isOpenOrder, matchesInstruction,
   openPaymentAttempts, orderDirectPanels, ownsPanel, stayCollectionPanel, panelInstanceId, panelOwner, panelRevision, patchDirectPanel, patchPaymentTill, paymentTillLabel,
   paymentTillsAtRevision, readDirectPanels, readPaymentOrder, receiptRecordsPanel, receiptUsed, registerDirectPanel, reserveDirectStayCollection, retirePaymentTill,
@@ -134,6 +134,8 @@ export const openDirectPanel = staffMutation({
     if (!order || !isOpenOrder(order) || !canReadCheckoutOrder(ctx.staff, order)) {
       throw new ConvexError({ code: 'PAY_PANEL_ORDER_UNAVAILABLE', message: 'This order is unavailable for payment.' });
     }
+    // A guest paying online holds the bill: no panel opens on it, instructed or not (onlinePayment.ts openDeskInstruction).
+    assertNoOnlinePayment(order);
     const settings = await readCommerceSettings(ctx);
     if (settings.paymentsMode !== 'direct') refuseReload();
     const till = deviceKey ? await findDevicePaymentTill(ctx, deviceKey) : await findPaymentTill(ctx, tillId);
@@ -246,11 +248,13 @@ export const instructDirectPanel = staffMutation({
     const panel = await ownRegistration(ctx, ctx.staff.tokenIdentifier, registration);
     const changed = instruction !== undefined && !sameInstruction(panel?.instruction, instruction);
     if (panel && changed && panel.checking) throw new ConvexError({ code: 'PAY_PANEL_CHECK_FIRST', message: 'Check the previous payment first.' });
+    const order = await readPaymentOrder(ctx, registration.orderId);
+    // A panel never shows or keeps an instruction while a guest pays the bill online.
+    if (order) assertNoOnlinePayment(order);
     let stays: Id<'bookings'>[] = [];
     let admittedCoupon: { couponId: Id<'coupons'>; couponVersion: number } | undefined;
     let expandedCoupon = false;
     if (instruction) {
-      const order = await readPaymentOrder(ctx, registration.orderId);
       if (!order || !isOpenOrder(order) || !canReadCheckoutOrder(ctx.staff, order)) throw new ConvexError('This order is unavailable for payment.');
       if (order.revision !== instruction.revision || order.due !== instruction.due) {
         throw new ConvexError('Review the current order before taking payment.');

@@ -15,6 +15,7 @@ import { termsOf } from './pos/private/paymentCommerce';
 import { receiptVat } from './shared/commerce';
 import { normalizeVoucherCode, voucherCodeMask } from './shared/voucherCode';
 import { resortTodayIso } from './shared/time';
+import { closeOnlineAttemptUnpaid, reserveOnlineAttempt } from './pos/private/onlinePayment';
 
 const modules = import.meta.glob('./**/*.ts');
 const start = api.pos.commands.startPaymentAttempt.startPaymentAttempt;
@@ -97,6 +98,31 @@ it('keeps the attempt path dormant in direct mode', async () => {
   await expect(owner.mutation(start, request)).resolves.toMatchObject({ status: 'refused', code: 'payments_direct' });
   expect(await t.run(ctx => ctx.db.query('paymentAttempts').first())).toBeNull();
 });
+
+/** W1b-1: a guest's online payment of the same bill (the switch on, card on the gateway's page). */
+async function guestPays(t: Awaited<ReturnType<typeof fixture>>['t'], orderId: Id<'orders'>) {
+  return await t.run(async ctx => {
+    await ctx.db.insert('siteSettings', { key: 'default', guestPaymentConfig: { revision: 1, guestOrderPay: true, updatedAt: 1, updatedByEmail: 'owner@example.com' }, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+    return await reserveOnlineAttempt(ctx, {
+      orderId, attemptKey: 'guest-online-attempt', choice: { method: 'card', providerId: 'stripe', mode: 'hosted' }, saleOrigin: 'guest_web',
+      locale: 'en', source: { kind: 'desk_bill' }, holdUntil: Date.now() + 60_000,
+    });
+  });
+}
+
+it('keeps one payment claim per bill across a till attempt and a guest paying online', async () => {
+  const online = await fixture();
+  await guestPays(online.t, online.request.orderId);
+  await expect(online.owner.mutation(start, online.request)).resolves.toMatchObject({ status: 'refused', code: 'online_payment_in_progress' });
+  expect(await online.t.run(ctx => ctx.db.query('paymentAttempts').first())).toBeNull();
+  await online.t.run(ctx => closeOnlineAttemptUnpaid(ctx, 'guest-online-attempt', 'closed_unpaid'));
+  await expect(online.owner.mutation(start, online.request)).resolves.toMatchObject({ status: 'ready', replayed: false });
+
+  const till = await fixture();
+  await expect(till.owner.mutation(start, till.request)).resolves.toMatchObject({ status: 'ready' });
+  await expect(guestPays(till.t, till.request.orderId)).rejects.toThrow(/front desk is taking payment/);
+  expect(await till.t.run(ctx => ctx.db.query('onlinePaymentAttempts').first())).toBeNull();
+}, 30000);
 
 const arm = api.pos.commands.armPaymentLeg.armPaymentLeg;
 const record = api.pos.commands.recordPaymentLeg.recordPaymentLeg;
@@ -734,6 +760,22 @@ it('keeps a top-up at its selling branch when staff split and rejoin the stay bi
   expect((await t.run(ctx => ctx.db.get(lineId)))?.orderId).toBe(room._id);
   expect((await t.run(ctx => ctx.db.get(room._id)))?.creditBranchId).toBe(branchId);
 });
+
+it('refuses to split a room bill a guest is paying online (one claim per bill)', async () => {
+  const { t, owner, room } = await stayFixture();
+  await t.run(async ctx => {
+    const attemptId = await ctx.db.insert('onlinePaymentAttempts', {
+      orderId: room._id, attemptKey: 'guest-room-attempt', method: 'card', providerId: 'stripe', mode: 'hosted', state: 'reserved',
+      saleOrigin: 'guest_web', guestLocale: 'en', source: { kind: 'desk_bill' }, quote: { revision: room.revision, amountMinor: room.due, currency: 'THB' },
+      holdUntil: Date.now() + 60_000, createdAt: Date.now(), updatedAt: Date.now(),
+    });
+    await ctx.db.patch(room._id, { activeOnlineAttemptId: attemptId });
+  });
+  await expect(owner.mutation(api.pos.commands.splitStayPayment.splitStayPayment, { orderId: room._id, expectedRevision: room.revision, clientKey: 'split-online' }))
+    .resolves.toMatchObject({ status: 'refused', code: 'payment_in_progress' });
+  expect(await t.run(ctx => ctx.db.get(room._id))).toMatchObject({ status: 'draft', revision: room.revision });
+  expect(await t.run(ctx => ctx.db.query('orders').collect())).toHaveLength(1);
+}, 30000);
 
 it('joins the split back when both draft revisions still match', async () => {
   const { t, owner, room } = await stayFixture();

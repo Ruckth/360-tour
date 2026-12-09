@@ -11,6 +11,7 @@ import { readPaymentLines } from '../private/paymentReview';
 import { insertOrder } from '../private/orderLinks';
 import { refreshOrder } from '../private/orderModel';
 import { assertNoPendingApprovals } from '../private/staffApprovalState';
+import { paymentLocked } from '../private/orderPaymentClaim';
 import {
   isRoomPaymentLine, logRoomRoutingRequest, moveRoomHandovers, readRoomHandovers, readRoomRoute, replayRoomRoutingRequest, updateRoomRoute,
 } from '../private/stayPaymentRouting';
@@ -32,7 +33,7 @@ export const splitStayPayment = staffMutation({
       if (replay) return { status: join ? 'joined' as const : 'split' as const, ...replay, replayed: true };
       assertNewPayments(await checkoutPaymentSettings(ctx));
       if (order.revision !== args.expectedRevision || order.status !== 'draft') paymentError('order_changed', 'Review the current room order.');
-      if (order.activeAttemptId) paymentError('payment_in_progress', 'Resolve the payment in progress before splitting the bill.');
+      if (paymentLocked(order)) paymentError('payment_in_progress', 'Resolve the payment in progress before splitting the bill.');
       await assertNoPendingApprovals(ctx, order._id);
       const lines = await readPaymentLines(ctx, order);
       const roomLines = lines.filter(isRoomPaymentLine);
@@ -47,7 +48,7 @@ export const splitStayPayment = staffMutation({
       if (join) {
         if (existing?.roomOrderId !== order._id || existing.shopOrderId !== join.shopOrderId) paymentError('split_changed', 'Review the linked Shop & spa order.');
         shop = await paymentGet(ctx, join.shopOrderId);
-        if (!shop || !canReadCheckoutOrder(ctx.staff, shop) || shop.revision !== join.expectedRevision || shop.status !== 'draft' || shop.activeAttemptId) {
+        if (!shop || !canReadCheckoutOrder(ctx.staff, shop) || shop.revision !== join.expectedRevision || shop.status !== 'draft' || paymentLocked(shop)) {
           paymentError('split_changed', 'Both bills must be unchanged, unpaid and free of active attempts.');
         }
         const roomBranch = orderSellingBranch(order);

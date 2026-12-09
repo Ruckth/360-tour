@@ -11,6 +11,7 @@ import { assertStayRowsRemovable } from './directPanels';
 import { refreshOrder } from './orderModel';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { pendingApproval } from './staffApprovalState';
+import { paymentLocked } from './orderPaymentClaim';
 
 const ROUTING = 'checkoutRoomRouting';
 const SPLIT_REQUEST = 'checkoutRoomSplitRequest';
@@ -87,7 +88,7 @@ export async function moveRoomHandovers(ctx: MutationCtx, handovers: Doc<'handov
 async function joinableShopOrder(ctx: MutationCtx, order: Doc<'orders'>, moved: Doc<'orderLines'>[], bookingId: Id<'bookings'>, actor: StaffActor) {
   const route = await readRoomRoute(ctx, bookingId);
   const shop = route && route.shopOrderId !== order._id ? await paymentGet(ctx, route.shopOrderId) : null;
-  if (!shop || !canReadCheckoutOrder(actor, shop) || shop.status !== 'draft' || shop.activeAttemptId || order.promotion || shop.customerId !== order.customerId) return null;
+  if (!shop || !canReadCheckoutOrder(actor, shop) || shop.status !== 'draft' || paymentLocked(shop) || order.promotion || shop.customerId !== order.customerId) return null;
   const roomBranch = orderSellingBranch(order);
   const shopBranch = orderSellingBranch(shop);
   if (roomBranch && shopBranch && roomBranch !== shopBranch) return null;
