@@ -41,7 +41,7 @@ export type ResolvedFaqItem = {
   plainText: string;
 };
 
-type FaqTranslator = (key: string, values?: Record<string, string | number>) => string;
+type FaqTranslator = ReturnType<typeof useTranslations<"Faq">>;
 
 /**
  * Resolves the 12 approved FAQ entries from live Settings facts (`GuestPolicy`, `allInRates`,
@@ -160,7 +160,7 @@ export function FaqView({
   const paymentMethods = switches?.paymentMethods ?? initialPaymentMethods;
 
   const items = buildApprovedFaqItems({
-    t: (key, values) => t(key as never, values as never),
+    t,
     locale,
     policy,
     allInRates,
