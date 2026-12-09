@@ -12,7 +12,7 @@ import { assertCatalogueCollection } from './catalogueCollection';
 import { orderDirectPanels } from './directPanels';
 import { MAX_LINES } from './orderLines';
 import { isOpenOrder } from './orderLinks';
-import { isSourceRow, sourceIssue } from './orderModel';
+import { assertOrderCouponAdmitted, isSourceRow, sourceIssue } from './orderModel';
 import { claimOrderOnline, releaseOrderClaim } from './orderPaymentClaim';
 import { assertCurrentPaymentSource, checkPaymentTotals, isCommerceLine } from './paymentReview';
 import { findPaymentTill } from './tillPayments';
@@ -121,6 +121,7 @@ export async function reserveOnlineAttempt(ctx: MutationCtx, input: {
   if (order.activeOnlineAttemptId) refuse('payment_in_progress', 'A payment for this bill is already in progress.');
   if (order.activeAttemptId || await openDeskInstruction(ctx, order._id)) refuse('desk_collecting', 'The front desk is taking payment for this bill.');
   if (await pendingApproval(ctx, order._id)) refuse('order_unavailable', 'This bill is being changed. Try again shortly.');
+  await assertOrderCouponAdmitted(ctx, order);
   const lines = await guestPayableLines(ctx, order);
   const { due } = await checkPaymentTotals(ctx, order, lines, { revision: order.revision, due: orderTotals(lines).due }, true);
   if (!Number.isSafeInteger(due) || due <= 0) refuse('nothing_due', 'This bill has nothing to pay.');

@@ -168,7 +168,7 @@ export async function finishPaidOrder(ctx: MutationCtx, input: {
   const actorEmail = actorFor(attempt, input.actor);
   if (!sameSource(attempt.source, input.source)) throw new ConvexError({ code: 'payment_source_mismatch', message: 'This payment is for another sale.' });
   const order = (await ctx.db.get(attempt.orderId))!;
-  const captureId = input.capture?.providerCaptureId;
+  const captureId = input.capture?.providerCaptureId?.trim() || undefined;
   // The same money again: this attempt's own capture, or a capture id the ledger already holds.
   if (order.settleKey === attempt.attemptKey && order.receiptNumber !== undefined && order.status !== 'draft' &&
     (!captureId || captureId === attempt.providerCaptureId)) {
