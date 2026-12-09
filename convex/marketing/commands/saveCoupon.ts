@@ -15,7 +15,7 @@ export const saveCoupon = marketingMutation({
 		const { couponId, code: rawCode, campaignId, ...input } = args;
 		const code = validatedCouponCode(rawCode);
 		validateRules(input);
-		// Item kinds and branches as stored: services alone is the legacy version, branches sorted.
+		// Item kinds and branches as stored: services alone is the services-only version, branches sorted.
 		const rules = normalizeRuleTargets(input);
 		if (campaignId) await getOrThrow(ctx, 'marketingCampaigns', campaignId);
 		const coupon = couponId ? await getOrThrow(ctx, 'coupons', couponId) : null;

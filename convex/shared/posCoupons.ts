@@ -1,5 +1,5 @@
 // POS coupons (marketing release 2b). Pure, no I/O: Convex (pos.ts) and the checkout UI's fixture
-// backend share it, as they share orderMath. One coupon per order. A legacy version discounts service
+// backend share it, as they share orderMath. One coupon per order. A services-only version discounts service
 // and appointment rows only; a version with shop W12a item kinds also covers add-on and product rows
 // (guestCouponScope.ts). Stays, rooms, gift vouchers, packages, fees and hand-typed charges are never
 // discounted, and an attached stay keeps the price its own booking promotion gave it.
@@ -92,7 +92,7 @@ export type OrderCouponResult =
 	  }
 	| { ok: false; problem: PosCouponProblem };
 
-/** What a legacy services coupon discounts: desk services and attached appointments, never fee rows. */
+/** What a services-only coupon discounts: desk services and attached appointments, never fee rows. */
 export function isCouponEligibleLine(line: { kind: LineKind; fee?: unknown }): boolean {
 	return (line.kind === 'service' || line.kind === 'appointment') && !line.fee;
 }

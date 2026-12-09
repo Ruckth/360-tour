@@ -28,12 +28,12 @@ export type CouponTargets = {
 	branchIds?: readonly string[];
 };
 
-const LEGACY_ITEMS: readonly CouponItemKind[] = ['service'];
+const SERVICES_ONLY_ITEMS: readonly CouponItemKind[] = ['service'];
 
 /** The item kinds a version discounts. Stays-only versions cover none. */
 export function coveredItemKinds({ scope, eligibleKinds }: Pick<CouponTargets, 'scope' | 'eligibleKinds'>): readonly CouponItemKind[] {
 	if (scope === 'accommodation') return [];
-	return eligibleKinds ?? LEGACY_ITEMS;
+	return eligibleKinds ?? SERVICES_ONLY_ITEMS;
 }
 
 export function couponCovers(targets: Pick<CouponTargets, 'scope' | 'eligibleKinds'>): CouponCover[] {
@@ -47,7 +47,7 @@ export type CouponTargetLine = { kind: LineKind; fee?: unknown; addOn?: unknown;
  * The one kind a row could be discounted as, or null when no code may ever discount it: stays and
  * room nights (their own booking prices them), gift vouchers and packages (face value), fees and
  * other charges staff typed in by hand. A product or add-on whose price staff typed over is such a
- * charge too; a service row keeps the legacy rule, where its overridden price is still covered.
+ * charge too; a service row keeps the original services rule, where its overridden price is still covered.
  */
 export function couponLineTarget(line: CouponTargetLine): CouponItemKind | null {
 	if (line.fee) return null;
@@ -76,7 +76,7 @@ export type CouponTargetProblem = 'no_items' | 'items_without_scope' | 'branches
 
 /**
  * The targets to store, or why they can't be. Kinds are de-duplicated into COUPON_ITEM_KINDS order,
- * and services alone are stored as absent, so a version that changes nothing stays a legacy version
+ * and services alone are stored as absent, so a version that changes nothing stays a services-only version
  * every reader understands.
  */
 export function normalizeCouponTargets(targets: CouponTargets):
@@ -88,8 +88,8 @@ export function normalizeCouponTargets(targets: CouponTargets):
 	if (kinds && !kinds.length) return { ok: false, problem: 'no_items' };
 	if (branches?.length && targets.scope !== 'services') return { ok: false, problem: 'branches_with_stays' };
 	if (branches && branches.length > MAX_COUPON_BRANCHES) return { ok: false, problem: 'too_many_branches' };
-	const legacy = !kinds || (kinds.length === 1 && kinds[0] === 'service');
-	return { ok: true, ...(legacy ? {} : { eligibleKinds: kinds }), ...(branches?.length ? { branchIds: branches } : {}) };
+	const servicesOnly = !kinds || (kinds.length === 1 && kinds[0] === 'service');
+	return { ok: true, ...(servicesOnly ? {} : { eligibleKinds: kinds }), ...(branches?.length ? { branchIds: branches } : {}) };
 }
 
 /** True when a version uses anything the expandedCouponScopes switch admits. */

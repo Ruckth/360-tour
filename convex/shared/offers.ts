@@ -49,7 +49,7 @@ export type OfferInput = {
 	coupon?: CouponRules;
 	/**
 	 * The quote's currency (the villa's). A version with shop W12a targets is THB satang only, so in
-	 * another currency it doesn't apply to the villa. Legacy versions and frozen bookings ignore it.
+	 * another currency it doesn't apply to the villa. Services-only versions and frozen bookings ignore it.
 	 */
 	currency?: string;
 };

@@ -128,7 +128,7 @@ const SCOPES_OFF = 'Add-on, product and branch limits are switched off. Keep the
 /**
  * Switch expandedCouponScopes on saving: with it off, a version with item kinds or branches must
  * cover exactly what the current one does (same scope, kinds and branches), so a marketer can still
- * lower limits or change dates. Dropping them returns the coupon to a legacy version.
+ * lower limits or change dates. Dropping them returns the coupon to a services-only version.
  */
 export function assertCouponTargetsAdmitted(rules: RuleFields, current: RuleFields | null) {
 	if (!usesExpandedTargets(rules) || expandedCouponScopesEnabled() || (current && usesExpandedTargets(current) && sameCouponCoverage(rules, current))) return;
