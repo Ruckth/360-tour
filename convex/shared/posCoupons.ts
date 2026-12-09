@@ -60,6 +60,8 @@ export type OrderPromotionView = {
 	problem: PosCouponProblem | null;
 	/** Customer terms of the frozen version, if any. */
 	terms: string | null;
+	/** True when the frozen version uses shop W12a item kinds or branch limits. */
+	expandedScope?: boolean;
 };
 
 export type PosCouponLine = PricedLine & { id: string; kind: LineKind; fee?: unknown; addOn?: unknown; currency?: string };

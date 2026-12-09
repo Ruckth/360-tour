@@ -22,6 +22,7 @@ import { MAX_ORDER_REFUNDS, lineDepositSurplus, lineNet, orderTitle, roundMoney 
 import { isWalkInLine, orderRefundTotal, orderRefundView, orderRefunds } from './private/orderRefunds';
 import { COMMERCE_LIMITS } from '../shared/commerce/caps';
 import { type OrderPromotionView } from '../shared/posCoupons';
+import { usesExpandedTargets } from '../shared/guestCouponScope';
 import { MAX_STAY_ROWS } from '../bookings/model';
 import { customerCard } from './private/customerModel';
 import { discardedInfo, restoreConflicts } from './private/lifecycleModel';
@@ -289,10 +290,12 @@ export const getOrder = staffQuery({
 			posRefunds: posRefunds.slice(-RECEIPT_REFUNDS).reverse().map(orderRefundView), refundedAmountSatang,
 			fullyRefunded: !refundHistoryTruncated && order.status === 'paid' && totals.total > 0 && (commerce ? returnedAmountSatang === totals.total : refundedAmountSatang === totals.total),
 		};
-		const promotion: OrderPromotionView | null = order.promotion ? {
+		const promotionVersion = order.promotion ? await couponVersion(ctx, order.promotion.couponId, order.promotion.couponVersion) : null;
+		const promotion: OrderPromotionView | null = order.promotion && promotionVersion ? {
 			code: order.promotion.code, couponVersion: order.promotion.couponVersion, discount: order.promotion.discount,
 			problem: order.promotion.problem ?? null,
-			terms: (await couponVersion(ctx, order.promotion.couponId, order.promotion.couponVersion)).terms ?? null
+			terms: promotionVersion.terms ?? null,
+			...(usesExpandedTargets(promotionVersion) ? { expandedScope: true } : {}),
 		} : null;
 		return {
 			order: { ...order, title: orderTitle(order.orderNumber), state: orderState(order) },

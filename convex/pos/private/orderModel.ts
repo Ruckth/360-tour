@@ -205,7 +205,8 @@ export async function quoteOrderCoupon(ctx: ReadCtx, order: Pick<Doc<'orders'>, 
 
 /**
  * Shop W12a switch: starting a payment is a new use of the order's coupon version, so a version the
- * switch closes is refused here. A payment already started (an open attempt) still completes.
+ * switch closes is refused here. A payment already started (an open attempt or an admitted direct
+ * instruction) still completes.
  */
 export async function assertOrderCouponAdmitted(ctx: ReadCtx, order: Doc<'orders'>) {
 	if (!order.promotion) return;

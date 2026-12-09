@@ -431,6 +431,7 @@ describe("change history in the marketing editors", () => {
       actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
     }));
     await click(button("Items"));
+    expect(document.body.textContent).toContain("Excludes gift vouchers, packages, fees, custom charges, and manually priced products or add-ons.");
     await click(button("Choose branches"));
     expect(document.body.textContent).toContain("Koh Samui");
 
@@ -471,16 +472,52 @@ describe("change history in the marketing editors", () => {
     expect(saveCoupon).toHaveBeenCalledWith(expect.objectContaining({ couponId: "k1", scope: "services", eligibleKinds: undefined, branchIds: undefined }));
   });
 
-  it("leaves a coupon the switch closed off the QR offer card", async () => {
+  it("leaves a coupon the switch closed off the QR offer card and warns staff", async () => {
     const link = { _id: "l2" as Id<"marketingLinks">, _creationTime: 0, slug: "shop1", name: "Shop post", campaignId: campaign._id, couponId: coupon._id,
       destination: { kind: "booking" }, entry: "qr", status: "active", opens: 0, createdAt: 0, updatedAt: 0, updatedByEmail: "a@example.com",
       campaignName: campaign.name, shortUrlPath: "/shop1" } as LinkRow;
     const live = { ...coupon, status: "active", rules: { ...rules, eligibleKinds: ["product"], scope: "accommodation_and_services" } } as CouponDetail;
     const card = (row: CouponDetail) => createElement(QrCardDialog, { link, coupons: [row], properties: [], origin: "https://book.example", brand: "Auralis", today: "2026-11-08", onClose: vi.fn() });
     await render(card(live));
-    expect(document.body.textContent).toContain("DCNT-F1-10");
+    expect(document.querySelector("svg")?.textContent).toContain("DCNT-F1-10");
+    expect(document.body.textContent).not.toContain("Scope switched off");
     await render(card({ ...live, scopesOff: true }));
-    expect(document.body.textContent).not.toContain("DCNT-F1-10");
+    expect(document.querySelector("svg")?.textContent).not.toContain("DCNT-F1-10");
+    expect(document.body.textContent).toContain("None, the direct offer needs no code");
+    expect(document.body.textContent).toContain("DCNT-F1-10: Scope switched off");
+  });
+
+  it("flags an active switched-off coupon on Links list, offer-issues filter, and Link editor while keeping edit controls enabled", async () => {
+    const liveCoupon = { ...coupon, _id: "k-live" as Id<"coupons">, code: "LIVE-10", status: "active" } as CouponDetail;
+    const offCoupon = { ...coupon, _id: "k-off" as Id<"coupons">, code: "SHOP-OFF", status: "active", scopesOff: true, rules: { ...rules, scope: "services", eligibleKinds: ["product"] } } as CouponDetail;
+    const liveLink = { _id: "l-live" as Id<"marketingLinks">, _creationTime: 0, slug: "stay-post", name: "Stay post", campaignId: campaign._id, couponId: liveCoupon._id, couponCode: liveCoupon.code,
+      destination: { kind: "booking" }, entry: "link", status: "active", opens: 5, createdAt: 0, updatedAt: 0, updatedByEmail: "a@example.com",
+      campaignName: campaign.name, shortUrlPath: "/stay-post" } as LinkRow;
+    const offLink = { _id: "l-off" as Id<"marketingLinks">, _creationTime: 0, slug: "shop-post", name: "Shop post", campaignId: campaign._id, couponId: offCoupon._id, couponCode: offCoupon.code,
+      destination: { kind: "booking" }, entry: "link", status: "active", opens: 3, createdAt: 0, updatedAt: 0, updatedByEmail: "a@example.com",
+      campaignName: campaign.name, shortUrlPath: "/shop-post" } as LinkRow;
+    await render(createElement(LinksView, {
+      links: [liveLink, offLink],
+      campaigns: [campaign],
+      coupons: [liveCoupon, offCoupon],
+      properties: [],
+      origin: "https://book.example",
+      brand: "Auralis",
+      today: "2026-11-08",
+      campaignsHref: "/admin/marketing/campaigns",
+      actions: { saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn() },
+    }));
+    // Alert callout flags the switched-off link, and its cell displays "Scope switched off" instead of the live benefit.
+    expect(document.body.textContent).toContain("1 live link suggests an offer guests can’t use");
+    expect(document.body.textContent).toContain("Scope switched off, guests see no discount");
+    // Filtering to offer issues keeps only the switched-off link and drops the live link.
+    await click(button("Show it"));
+    expect(document.body.textContent).toContain("Shop post");
+    expect(document.body.textContent).not.toContain("Stay post");
+    // Opening the Link editor shows the switched-off warning while keeping the link editable (stored status is still active).
+    await click(button("Shop post"));
+    expect(document.body.textContent).toContain("SHOP-OFF: Scope switched off");
+    expect(button("Save")?.disabled).toBe(false);
   });
 
   it("names the items and branches a coupon version covers in its history", () => {

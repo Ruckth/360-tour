@@ -111,7 +111,7 @@ export function CouponScopeFields({
             ))}
           </div>
           <FieldHint id={`${id}-items-hint`}>
-            {expanded ? "Never gift vouchers, packages, fees or prices typed in by hand" : "Item choices are switched off. Saving keeps the items it covers."}
+            {expanded ? "Excludes gift vouchers, packages, fees, custom charges, and manually priced products or add-ons." : "Item choices are switched off. Saving keeps the items it covers."}
           </FieldHint>
           {err("items")}
         </fieldset>

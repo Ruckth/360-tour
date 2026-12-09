@@ -96,8 +96,11 @@ export const settleOrder = staffMutation({
     if (!lines.length) throw new ConvexError('Add an item first');
     if (lines.some(isCommerceLine)) paymentError('sale_disabled', 'Commerce rows require the new payments panel.');
     if (!panel.catalogueInstructed) await assertCatalogueCollection(ctx, lines);
-    // Direct settlement is one new payment (a replay returned above): the shop W12a switch applies.
-    await assertOrderCouponAdmitted(ctx, order);
+    // An owned direct instruction admitted before switch-off finishes; fresh settlement still checks the switch.
+    const couponAdmitted = order.promotion !== undefined &&
+      panel.admittedCoupon?.couponId === order.promotion.couponId &&
+      panel.admittedCoupon.couponVersion === order.promotion.couponVersion;
+    if (!couponAdmitted) await assertOrderCouponAdmitted(ctx, order);
     const totals = await checkPaymentTotals(ctx, order, lines, { revision: args.expectedRevision, due: roundMoney(args.expectedDue) }, false);
     assertTenders(args.tenders, totals.due);
     const customer = order.customerId ? await ctx.db.get(order.customerId) : null;
