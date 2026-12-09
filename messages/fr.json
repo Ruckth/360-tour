@@ -1412,5 +1412,89 @@
     "processing": "Nous vérifions votre paiement. Cette page se met à jour une fois terminé.",
     "unavailable": "Le QR thaïlandais n'est pas disponible pour cette réservation. Payez par carte ou par virement bancaire.",
     "error": "Impossible d'ouvrir le QR thaïlandais. Réessayez ou payez par carte ou par virement bancaire."
+  },
+  "GoodToKnow": {
+    "title": "Bon à savoir",
+    "checkInOut": "Arrivée dès {checkIn} · Départ avant {checkOut}",
+    "payBy": "Paiement par {methods}",
+    "maxGuests": "Jusqu’à {count} voyageurs",
+    "readAllFaqs": "Lire toute la FAQ",
+    "methods": {
+      "transfer": "virement bancaire",
+      "promptpay": "QR thaïlandais (PromptPay)",
+      "card": "carte bancaire"
+    }
+  },
+  "Faq": {
+    "pageTitle": "Questions fréquentes — Auralis Cove Retreat",
+    "metaDescription": "Réponses sur les horaires d’arrivée et de départ, les conditions d’annulation, les paiements, les transferts aéroport, le spa et les réservations directes à Koh Samui.",
+    "eyebrow": "Questions et réponses",
+    "title": "Questions fréquentes",
+    "intro": "Les informations essentielles sur votre séjour, votre arrivée, les paiements et les services du resort. Horaires et conditions proviennent directement de nos paramètres en vigueur.",
+    "listLabel": "Liste des questions fréquentes",
+    "stillUnsure": "Un doute ? Posez-nous la question",
+    "helpTitle": "Vous avez une autre question ?",
+    "helpCopy": "Écrivez à notre conciergerie à tout moment : notre équipe vous aide à organiser votre séjour.",
+    "askUs": "Nous écrire dans le chat",
+    "methods": {
+      "transfer": "virement bancaire",
+      "promptpay": "QR thaïlandais (PromptPay)",
+      "card": "carte bancaire"
+    },
+    "items": {
+      "checkInOut": {
+        "question": "Quels sont les horaires d’arrivée et de départ ?",
+        "answer": "L’arrivée s’effectue à partir de {checkIn} et le départ avant {checkOut}, heure de Thaïlande (Koh Samui).",
+        "lateCheckout": "Les réservations directes incluent un départ tardif offert jusqu’à {time}."
+      },
+      "cancellation": {
+        "question": "Puis-je modifier ou annuler mon séjour ?",
+        "answerNone": "Demandez à notre équipe les conditions d’annulation en vigueur avant de payer.",
+        "requestNote": "Pour modifier les dates ou annuler une réservation payée, envoyez-nous une demande et notre équipe confirmera tout remboursement. Si nous ne pouvons pas fournir une prestation déjà payée, nous lançons nous-mêmes le remboursement."
+      },
+      "payment": {
+        "question": "Comment régler mon séjour ?",
+        "answerMethods": "Vous pouvez régler en ligne lors de la réservation par {methods}. Le total affiché avant paiement correspond exactement au montant débité, sans frais ajoutés.",
+        "answerNone": "Contactez notre équipe avant de payer afin que nous vous communiquions les moyens de paiement disponibles pour votre séjour."
+      },
+      "directBooking": {
+        "question": "Quels sont les avantages d’une réservation directe ?",
+        "answerBase": "Réserver sur notre site vous offre notre tarif direct, un panier de bienvenue, une assistance directe sur WhatsApp et le transfert aéroport offert à l’arrivée pour tout séjour de {nights} nuits ou plus.",
+        "answerLateCheckout": "Les séjours directs incluent également un départ tardif jusqu’à {time}.",
+        "answerAllIn": "Nos tarifs directs par nuit incluent la TVA et les frais de service."
+      },
+      "holdWindow": {
+        "question": "Combien de temps les dates sont-elles bloquées pendant le paiement ?",
+        "answer": "Lorsque vous confirmez une réservation, vos dates sont bloquées pendant {minutes} minutes le temps de régler. La page de paiement indique l’heure exacte d’expiration."
+      },
+      "airportPickup": {
+        "question": "Le transfert depuis l’aéroport est-il inclus ?",
+        "answer": "Les séjours de {nights} nuits ou plus réservés directement sur notre site incluent l’accueil gratuit à l’aéroport à l’arrivée. Les autres transferts peuvent être organisés en supplément."
+      },
+      "lateFlight": {
+        "question": "Que faire si mon vol arrive tard ?",
+        "answer": "Transmettez votre numéro de vol et votre heure d’arrivée prévue à notre conciergerie à l’avance afin que notre équipe organise votre transfert et votre entrée en villa."
+      },
+      "spaServices": {
+        "question": "Puis-je réserver un massage ou un dîner privé ?",
+        "answer": "Oui. Consultez nos services et expériences en ligne pour voir les options et tarifs en cours, puis contactez notre conciergerie pour choisir une date et un horaire."
+      },
+      "villas360": {
+        "question": "Puis-je visiter les villas avant de réserver ?",
+        "answer": "Oui. Chaque page de villa propose une visite virtuelle interactive à 360° pour découvrir les pièces, la terrasse et la piscine avant de réserver."
+      },
+      "guestsCapacity": {
+        "question": "Combien de voyageurs une villa peut-elle accueillir ?",
+        "answer": "Chaque page de villa indique sa capacité maximale. Indiquez le nombre d’adultes et d’enfants sur la page de réservation pour afficher les villas disponibles adaptées."
+      },
+      "location": {
+        "question": "Où se situe le resort ?",
+        "answer": "Nous sommes à Bophut sur Koh Samui, à environ 5 minutes de la plage de Bophut, 10 minutes de Fisherman's Village et 15 minutes de l’aéroport de Samui."
+      },
+      "contactHelp": {
+        "question": "Comment joindre le resort avant ou pendant mon séjour ?",
+        "answer": "Vous pouvez nous écrire à tout moment via le chat du site, WhatsApp, LINE ou par e-mail ; notre équipe vous accompagne avant et pendant votre séjour."
+      }
+    }
   }
 }

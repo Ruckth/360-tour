@@ -1,5 +1,9 @@
+"use client";
+
 import Image from "@/platform/image";
-import { ArrowRight, Car, Check, ChevronRight, Heart, Mail, Utensils, Waves, X } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, Car, Check, ChevronRight, Heart, MessageCircle, Utensils, Waves, X } from "lucide-react";
+import { DurationChoice } from "@/components/services/DurationChoice";
 import { ButtonLink } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,7 +15,16 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { localizeHref, type Locale } from "@/i18n/routing";
-import { experienceHeroImage, experienceItems, experienceSteps } from "@/lib/data/experiences";
+import { experienceHeroImage, experienceItems, experienceSteps, type ExperienceItem } from "@/lib/data/experiences";
+import {
+  experienceAskHref,
+  experienceOptionPrice,
+  experiencePriceSummary,
+  formatExperienceMoney,
+  resolveExperienceService,
+  type ExperienceServicesMap,
+  type ResolvedExperienceService,
+} from "@/lib/data/experience-services";
 import { getLocalizedResort, type PublicMessages } from "@/lib/i18n/public-content";
 
 const experienceIcons = {
@@ -21,16 +34,82 @@ const experienceIcons = {
   waves: Waves,
 };
 
-/** Localized experience listings and concierge entry points. */
+function ExperienceServiceAction({
+  item,
+  resolved,
+  locale,
+  publicMessages,
+  returnTo,
+  compact = false,
+}: {
+  item: ExperienceItem;
+  resolved: ResolvedExperienceService | null;
+  locale: Locale;
+  publicMessages: PublicMessages;
+  returnTo: string;
+  compact?: boolean;
+}) {
+  const [selectedDuration, setSelectedDuration] = useState<number | undefined>(resolved?.defaultDurationMin);
+  const serviceT = publicMessages.ServiceCatalog;
+  const fallbackCta = publicMessages.Experiences.secondaryCta;
+  const activeDuration =
+    resolved && resolved.options.some((option) => option.durationMin === selectedDuration)
+      ? selectedDuration
+      : resolved?.defaultDurationMin;
+  const hasMultipleLengths = Boolean(resolved && resolved.options.length > 1);
+  const askHref = experienceAskHref(locale, resolved, activeDuration, returnTo);
+  const askLabel = resolved ? serviceT.ask : fallbackCta;
+
+  return (
+    <div className={compact ? "space-y-3" : "mt-5 space-y-4 border-t border-border pt-5"}>
+      {resolved ? (
+        hasMultipleLengths ? (
+          <DurationChoice
+            legend={serviceT.chooseDuration}
+            options={resolved.options}
+            value={activeDuration}
+            onChange={setSelectedDuration}
+            formatPrice={(amount) => formatExperienceMoney(amount, resolved.service.currency, locale)}
+            unit={serviceT.minutes}
+          />
+        ) : (
+          <p className="flex items-baseline justify-between gap-3 text-sm" data-testid={`experience-price-${item.id}`}>
+            <span className="text-muted-foreground">
+              {resolved.defaultDurationMin} {serviceT.minutes}
+            </span>
+            <span className="text-lg font-semibold tabular-nums text-foreground">
+              {experienceOptionPrice(resolved, locale, activeDuration)}
+            </span>
+          </p>
+        )
+      ) : null}
+      <ButtonLink
+        href={askHref}
+        variant={resolved ? "primary" : "outline"}
+        className="min-h-11 w-full whitespace-normal sm:w-auto"
+        data-testid={`experience-action-${item.id}`}
+      >
+        <MessageCircle className="size-4 shrink-0" aria-hidden="true" />
+        {askLabel}
+      </ButtonLink>
+    </div>
+  );
+}
+
+/** Localized experience listings, live catalog service pricing, and concierge entry points. */
 export function ExperiencesView({
   locale,
   publicMessages,
+  services,
 }: {
   locale: Locale;
   publicMessages: PublicMessages;
+  services?: ExperienceServicesMap | null;
 }) {
   const messages = publicMessages.Experiences;
+  const serviceT = publicMessages.ServiceCatalog;
   const resort = getLocalizedResort(publicMessages);
+  const experiencesPath = localizeHref("/experiences", locale);
 
   return (
     <>
@@ -98,9 +177,12 @@ export function ExperiencesView({
           <ul className="mt-2 divide-y divide-border md:hidden">
             {experienceItems.map((item) => {
               const content = messages.items[item.id];
+              const resolved = resolveExperienceService(item, services);
+              const priceLabel = resolved ? experiencePriceSummary(resolved, locale, serviceT.fromPrice) : null;
               const inquiryHint = `experience-${item.id}-inquiry`;
+              const returnTo = `${experiencesPath}#experience-${item.id}`;
               return (
-                <li key={item.id}>
+                <li key={item.id} id={`experience-mobile-${item.id}`}>
                   <Dialog>
                     <DialogTrigger asChild>
                       <button
@@ -114,7 +196,9 @@ export function ExperiencesView({
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-semibold leading-tight text-foreground">{content.title}</span>
-                          <span id={inquiryHint} className="mt-1 block text-xs text-muted-foreground">{messages.secondaryCta}</span>
+                          <span id={inquiryHint} className="mt-1 block text-xs tabular-nums text-muted-foreground">
+                            {priceLabel ?? messages.secondaryCta}
+                          </span>
                         </span>
                         <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       </button>
@@ -148,13 +232,14 @@ export function ExperiencesView({
                           </li>
                         ))}
                       </ul>
-                      <ButtonLink
-                        href={`mailto:${resort.contactEmail}?subject=${encodeURIComponent(content.title)}`}
-                        className="min-h-11 whitespace-normal"
-                      >
-                        <Mail className="size-4" aria-hidden="true" />
-                        {messages.secondaryCta}
-                      </ButtonLink>
+                      <ExperienceServiceAction
+                        item={item}
+                        resolved={resolved}
+                        locale={locale}
+                        publicMessages={publicMessages}
+                        returnTo={returnTo}
+                        compact
+                      />
                     </DialogContent>
                   </Dialog>
                 </li>
@@ -164,18 +249,22 @@ export function ExperiencesView({
           <div className="mt-3 text-left md:mt-8 md:text-center">
             <ButtonLink href={localizeHref("/services", locale)} variant="outline" className="min-h-11 md:min-h-10">
               <span className="md:hidden">{publicMessages.Nav.services}</span>
-              <span className="hidden md:inline">{publicMessages.ServiceCatalog.all}</span>
+              <span className="hidden md:inline">{serviceT.all}</span>
             </ButtonLink>
           </div>
           <div className="mt-16 hidden gap-6 md:grid lg:grid-cols-2 lg:gap-8">
             {experienceItems.map((item) => {
               const Icon = experienceIcons[item.icon];
               const content = messages.items[item.id];
+              const resolved = resolveExperienceService(item, services);
+              const priceLabel = resolved ? experiencePriceSummary(resolved, locale, serviceT.fromPrice) : null;
+              const returnTo = `${experiencesPath}#experience-${item.id}`;
 
               return (
                 <article
                   key={item.id}
-                  className="overflow-hidden rounded-lg border border-border bg-card shadow-sm transition hover:shadow-md"
+                  id={`experience-${item.id}`}
+                  className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm transition hover:shadow-md"
                 >
                   <div className="relative aspect-[16/10] bg-muted">
                     <Image
@@ -186,9 +275,19 @@ export function ExperiencesView({
                       className="object-cover"
                     />
                   </div>
-                  <div className="p-5 md:p-7">
-                    <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-gold/10 text-gold">
-                      <Icon className="h-5 w-5" />
+                  <div className="flex flex-1 flex-col p-5 md:p-7">
+                    <div className="mb-4 flex items-center justify-between gap-3">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-full bg-gold/10 text-gold">
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      {priceLabel ? (
+                        <span
+                          data-testid={`experience-badge-${item.id}`}
+                          className="rounded-full bg-muted px-3 py-1 text-sm font-semibold tabular-nums text-foreground"
+                        >
+                          {priceLabel}
+                        </span>
+                      ) : null}
                     </div>
                     <h3 className="font-serif text-2xl font-semibold text-foreground md:text-3xl">
                       {content.title}
@@ -196,17 +295,24 @@ export function ExperiencesView({
                     <p className="mt-3 text-sm leading-relaxed text-muted-foreground md:text-base">
                       {content.description}
                     </p>
-                    <ul className="mt-5 space-y-3">
+                    <ul className="mt-5 flex-1 space-y-3">
                       {content.features.map((feature) => (
                         <li
                           key={feature}
                           className="flex gap-3 text-sm text-foreground"
                         >
-                          <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-gold" />
+                          <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-gold" aria-hidden="true" />
                           <span>{feature}</span>
                         </li>
                       ))}
                     </ul>
+                    <ExperienceServiceAction
+                      item={item}
+                      resolved={resolved}
+                      locale={locale}
+                      publicMessages={publicMessages}
+                      returnTo={returnTo}
+                    />
                   </div>
                 </article>
               );

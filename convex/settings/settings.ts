@@ -1,7 +1,7 @@
 import { settingsPublicProfileResult } from './validators';
 import { ConvexError, v } from 'convex/values';
 import { adminQuery, internalQuery, publicQuery, staffAccess, staffMutation, type MutationCtx, type QueryCtx } from '../auth/model';
-import { BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LIVE_POLICY_ERROR, mergeSiteSettings, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
+import { BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LIVE_POLICY_ERROR, mergeSiteSettings, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestInfoSwitches, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
 import { settingsSnapshot } from './configurationWriter';
 import { guestPolicyFrom, policyChanged } from '../shared/guestPolicy';
 import { getEffectiveSettings, getSiteSettingsRow } from './model';
@@ -61,7 +61,9 @@ export const publicProfile = publicQuery({
 			bookingRules: s.bookingRules,
 			guestPolicy: guestPolicyFrom(s),
 			siteMode: s.siteMode,
-			allInRates: s.allInRates
+			allInRates: s.allInRates,
+			guestFaq: s.guestFaq,
+			guestPolicyPanels: s.guestPolicyPanels
 		};
 	}
 });
@@ -91,8 +93,13 @@ export const update = staffMutation({
 		),
 		ai: v.optional(v.object({ tone: text, extraInstructions: text, maxWords: v.optional(v.number()), fastReplies: v.optional(v.boolean()) })),
 		email: v.optional(v.object({ fromName: text, ownerNotificationEmail: text, footer: text })),
-		/** W11 guest switches (shared/siteSettings GuestSwitches); omitted fields stay as they are. */
-		switches: v.optional(v.object({ siteMode: v.optional(siteModeValidator), allInRates: v.optional(v.boolean()) }))
+		/** W11 + W10a guest switches (shared/siteSettings); omitted fields stay as they are. */
+		switches: v.optional(v.object({
+			siteMode: v.optional(siteModeValidator),
+			allInRates: v.optional(v.boolean()),
+			guestFaq: v.optional(v.boolean()),
+			guestPolicyPanels: v.optional(v.boolean())
+		}))
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.staff;
@@ -231,16 +238,20 @@ function assertLivePolicy(siteMode: SiteMode, policy: string) {
 	if (siteMode === 'live' && !hasOwnCancellationPolicy(policy)) throw new ConvexError(LIVE_POLICY_ERROR);
 }
 
+type AllGuestSwitches = GuestSwitches & GuestInfoSwitches;
+
 /** Only the switches given; an omitted one keeps its saved value. */
-function definedSwitches(input: Partial<GuestSwitches> | undefined): Partial<GuestSwitches> {
+function definedSwitches(input: Partial<AllGuestSwitches> | undefined): Partial<AllGuestSwitches> {
 	return Object.fromEntries(Object.entries(input ?? {}).filter(([, value]) => value !== undefined));
 }
 
 /** The switches a history snapshot recorded, when it has them. */
-function savedSwitches(source: Record<string, unknown>): Partial<GuestSwitches> {
+function savedSwitches(source: Record<string, unknown>): Partial<AllGuestSwitches> {
 	return {
 		...(source.siteMode === 'demo' || source.siteMode === 'live' ? { siteMode: source.siteMode } : {}),
 		...(typeof source.allInRates === 'boolean' ? { allInRates: source.allInRates } : {}),
+		...(typeof source.guestFaq === 'boolean' ? { guestFaq: source.guestFaq } : {}),
+		...(typeof source.guestPolicyPanels === 'boolean' ? { guestPolicyPanels: source.guestPolicyPanels } : {}),
 	};
 }
 

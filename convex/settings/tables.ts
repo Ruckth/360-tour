@@ -85,6 +85,9 @@ export const settingsTables = {
 		/** W11 guest switches (shared/siteSettings GuestSwitches); missing means the default (off / demo). */
 		siteMode: v.optional(siteModeValidator),
 		allInRates: v.optional(v.boolean()),
+		/** W10a guest information switches (shared/siteSettings GuestInfoSwitches); missing means off. */
+		guestFaq: v.optional(v.boolean()),
+		guestPolicyPanels: v.optional(v.boolean()),
 		/** W1a: transfer account, switches and check window (settings/guestPayments.ts); missing means everything off. */
 		guestPaymentConfig: v.optional(guestPaymentConfigValidator),
 		ai: v.optional(

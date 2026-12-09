@@ -1412,5 +1412,89 @@
     "processing": "We're checking your payment. This page updates when it's done.",
     "unavailable": "Thai QR isn't available for this booking. Pay by card or bank transfer.",
     "error": "We couldn't open Thai QR. Try again, or pay by card or bank transfer."
+  },
+  "GoodToKnow": {
+    "title": "Good to know",
+    "checkInOut": "Check-in from {checkIn} · Check-out by {checkOut}",
+    "payBy": "Pay by {methods}",
+    "maxGuests": "Up to {count} guests",
+    "readAllFaqs": "Read all FAQs",
+    "methods": {
+      "transfer": "bank transfer",
+      "promptpay": "Thai QR (PromptPay)",
+      "card": "card"
+    }
+  },
+  "Faq": {
+    "pageTitle": "Frequently asked questions — Auralis Cove Retreat",
+    "metaDescription": "Answers about check-in times, cancellation rules, payments, airport transfers, spa services, and direct villa stays in Koh Samui.",
+    "eyebrow": "Questions & answers",
+    "title": "Frequently asked questions",
+    "intro": "Key details about your stay, arrival, payments, and resort services. Policies and times come straight from our live settings.",
+    "listLabel": "Frequently asked questions list",
+    "stillUnsure": "Still unsure? Ask us",
+    "helpTitle": "Still have a question?",
+    "helpCopy": "Message our concierge team any time and we will help plan your stay.",
+    "askUs": "Ask us in chat",
+    "methods": {
+      "transfer": "bank transfer",
+      "promptpay": "Thai QR (PromptPay)",
+      "card": "card"
+    },
+    "items": {
+      "checkInOut": {
+        "question": "What are the check-in and check-out times?",
+        "answer": "Check-in is from {checkIn} and check-out is by {checkOut}, Thailand time (Koh Samui).",
+        "lateCheckout": "Direct bookings include complimentary late check-out until {time}."
+      },
+      "cancellation": {
+        "question": "Can I change or cancel my stay?",
+        "answerNone": "Ask our team for the current cancellation terms before you pay.",
+        "requestNote": "To change dates or cancel a paid booking, send us a request and our team will confirm any refund. If we cannot provide something you have paid for, we start the refund ourselves."
+      },
+      "payment": {
+        "question": "How do I pay for my stay?",
+        "answerMethods": "You can pay online when you book by {methods}. The total shown before you pay is the amount charged, with nothing added at checkout.",
+        "answerNone": "Contact our team before you pay and we will share the current payment options for your stay."
+      },
+      "directBooking": {
+        "question": "What do I get when I book direct?",
+        "answerBase": "Booking directly on our website gives you our direct villa rate, a welcome basket, direct WhatsApp support, and complimentary arrival airport pickup for stays of {nights} nights or more.",
+        "answerLateCheckout": "Direct stays also include late check-out until {time}.",
+        "answerAllIn": "Our direct nightly rates include VAT and service charge."
+      },
+      "holdWindow": {
+        "question": "How long are dates held while I pay?",
+        "answer": "When you confirm a booking, we hold your dates for {minutes} minutes while you complete payment. Your payment page shows the exact time the hold ends."
+      },
+      "airportPickup": {
+        "question": "Is airport pickup included?",
+        "answer": "Stays of {nights} nights or more booked directly on our website include complimentary arrival airport pickup. Other airport transfers can be arranged as a paid service."
+      },
+      "lateFlight": {
+        "question": "What if my flight arrives late?",
+        "answer": "Share your flight number and expected arrival time with our concierge in advance so our team can coordinate your transfer and villa check-in."
+      },
+      "spaServices": {
+        "question": "Can I book a massage or private dining?",
+        "answer": "Yes. Browse our services and experiences online to see current options and prices, then message our concierge to arrange a date and time for your stay."
+      },
+      "villas360": {
+        "question": "Can I see inside the villas before booking?",
+        "answer": "Yes. Every villa page includes an interactive 360° virtual tour so you can explore the rooms, terrace, and pool before you reserve."
+      },
+      "guestsCapacity": {
+        "question": "How many guests can stay in a villa?",
+        "answer": "Each villa page lists its maximum guest capacity. Choose your number of adults and children on the booking page to see suitable available villas."
+      },
+      "location": {
+        "question": "Where is the resort located?",
+        "answer": "We are in Bophut on Koh Samui, about 5 minutes from Bophut Beach, 10 minutes from Fisherman's Village, and 15 minutes from Samui Airport."
+      },
+      "contactHelp": {
+        "question": "How can I reach the resort before or during my stay?",
+        "answer": "You can message us through website chat, WhatsApp, LINE, or email at any time, and our team will assist with planning or requests during your stay."
+      }
+    }
   }
 }

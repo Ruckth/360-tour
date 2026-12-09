@@ -43,6 +43,8 @@ export const ROUTE_SCOPED_NAMESPACES = {
   services: ["ServiceCatalog", "ServicePayment"],
   chat: ["ServiceCatalog"],
   legal: ["Legal"],
+  faq: ["Faq"],
+  goodToKnow: ["GoodToKnow"],
 } as const satisfies Record<string, readonly MessageNamespace[]>;
 
 export type RouteMessageGroup = keyof typeof ROUTE_SCOPED_NAMESPACES;

@@ -42,15 +42,17 @@ const intl = (node: React.ReactElement, messages = en, locale = "en") =>
   renderToStaticMarkup(React.createElement(IntlProvider, { locale, messages, timeZone: "Asia/Bangkok" } as unknown as React.ComponentProps<typeof IntlProvider>, node));
 
 describe("shared guest views", () => {
-  it("renders localized experiences with locale-prefixed navigation", () => {
+  it("renders localized experiences with locale-prefixed navigation and chat fallbacks (no mailto-only actions)", () => {
     const html = renderToStaticMarkup(React.createElement(ExperiencesView, { locale: "th", publicMessages: th }));
     expect(html).toContain(th.Experiences.title);
     expect(html).toContain('href="/th/booking"');
     expect(html).toContain('href="/th/services"');
-    // G21: both Contact Concierge actions open localized chat directly, not the Home contact anchor.
+    // G21: Concierge actions open localized chat directly, never the Home contact anchor or mailto-only links.
     expect(html).not.toContain("#contact");
-    const chatLinks = [...html.matchAll(/<a[^>]*href="\/th\/chat"[^>]*>([^<]*)</g)].map((match) => match[1]);
-    expect(chatLinks).toEqual([th.Experiences.secondaryCta, th.Experiences.secondaryCta]);
+    expect(html).not.toContain("mailto:");
+    // Hero CTA + 4 desktop cards + bottom CTA all open localized chat when no live services are available.
+    const chatLinks = [...html.matchAll(/<a[^>]*href="\/th\/chat"[^>]*>/g)];
+    expect(chatLinks).toHaveLength(6);
     expect(html).toContain(th.ServiceCatalog.all);
     document.body.innerHTML = html;
     const triggers = [...document.querySelectorAll('button[aria-haspopup="dialog"]')];
@@ -60,6 +62,38 @@ describe("shared guest views", () => {
       expect(document.getElementById(trigger.getAttribute("aria-describedby")!)?.textContent)
         .toBe(th.Experiences.secondaryCta);
     }
+  });
+
+  it("renders live experience prices and falls back cleanly for unmapped or disabled services", () => {
+    const html = renderToStaticMarkup(React.createElement(ExperiencesView, {
+      locale: "th",
+      publicMessages: th,
+      services: {
+        "private-chef-dinner": {
+          slug: "private-chef-dinner", name: "Private Chef Dinner", description: "Dinner", category: "Dining",
+          durationMin: 180, price: 850000, currency: "THB", options: [{ durationMin: 180, price: 850000 }],
+        },
+        "thai-massage": {
+          slug: "thai-massage", name: "Traditional Thai Massage", description: "Massage", category: "Wellness",
+          durationMin: 60, price: 240000, currency: "THB",
+          options: [{ durationMin: 60, price: 240000 }, { durationMin: 90, price: 320000 }],
+        },
+        // Archived / missing airport-transfer falls back to Ask us with no price.
+        "airport-transfer": null,
+      },
+    }));
+    document.body.innerHTML = html;
+    expect(document.querySelector('[data-testid="experience-badge-privateChef"]')?.textContent).toBe("฿8,500");
+    expect(document.querySelector('[data-testid="experience-badge-wellness"]')?.textContent)
+      .toBe(th.ServiceCatalog.fromPrice.replace("{price}", "฿2,400"));
+    expect(document.querySelector('[data-testid="experience-badge-beachWater"]')).toBeNull();
+    expect(document.querySelector('[data-testid="experience-badge-arrivalConcierge"]')).toBeNull();
+    expect(document.querySelector('[data-testid="experience-action-wellness"]')?.getAttribute("href"))
+      .toContain("/th/chat?service=thai-massage&duration=60");
+    expect(document.querySelector('[data-testid="experience-action-beachWater"]')?.getAttribute("href"))
+      .toBe("/th/chat");
+    expect(document.querySelector('[data-testid="experience-action-arrivalConcierge"]')?.getAttribute("href"))
+      .toBe("/th/chat");
   });
 
   it("renders the service catalog's unavailable, empty and paged states", () => {

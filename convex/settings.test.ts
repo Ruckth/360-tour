@@ -7,6 +7,7 @@ import type { FunctionArgs } from 'convex/server';
 import { fixtureGuestToken, fixtureGuestTokenHash } from "./testing/fixtures.test-support";
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
+import { PRIMARY_BRANCH } from './branches/model';
 import schema from './schema';
 import { LIVE_POLICY_ERROR, RETIRED_EMAIL_FOOTER, SITE_DEFAULTS } from './shared/siteSettings';
 
@@ -447,5 +448,100 @@ describe('Fast replies setting', () => {
 	it('rejects a non-boolean value', async () => {
 		const { admin } = await setup();
 		await expect(admin.mutation(api.settings.settings.update, { ai: { fastReplies: 'yes' as unknown as boolean } })).rejects.toThrow();
+	});
+});
+
+describe('W10a guest info switches and public payment methods', () => {
+	it('keeps guestFaq and guestPolicyPanels off by default, updates them with history, and restores cleanly', async () => {
+		const { t, admin } = await setup();
+		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({
+			guestFaq: false,
+			guestPolicyPanels: false,
+		});
+		expect(await admin.query(api.settings.settings.get, {})).toMatchObject({
+			guestFaq: false,
+			guestPolicyPanels: false,
+		});
+
+		await admin.mutation(api.settings.settings.update, {
+			switches: { guestFaq: true, guestPolicyPanels: true },
+		});
+		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({
+			guestFaq: true,
+			guestPolicyPanels: true,
+		});
+
+		const latest = await t.run(ctx =>
+			ctx.db.query('recordChanges')
+				.withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'settings').eq('entityId', 'default'))
+				.order('desc')
+				.first(),
+		);
+		if (!latest) throw new Error('Expected settings history row');
+		expect(latest.before).toMatchObject({ guestFaq: false, guestPolicyPanels: false });
+		expect(latest.after).toMatchObject({ guestFaq: true, guestPolicyPanels: true });
+
+		await admin.mutation(api.settings.settings.restore, { historyId: latest._id, expectedRevision: 1, side: 'before' });
+		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({
+			guestFaq: false,
+			guestPolicyPanels: false,
+		});
+	});
+
+	it('reports only switched-on and ready public payment methods from publicSwitches without leaking secrets', async () => {
+		const { t, admin } = await setup();
+		vi.stubEnv('STRIPE_SECRET_KEY', '');
+		vi.stubEnv('STRIPE_WEBHOOK_SECRET', '');
+		expect(await t.query(api.settings.guestPayments.publicSwitches, {})).toEqual({
+			rememberGuestDetails: false,
+			paymentMethods: [],
+		});
+
+		vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_w10a');
+		vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_w10a');
+		expect(await t.query(api.settings.guestPayments.publicSwitches, {})).toEqual({
+			rememberGuestDetails: false,
+			paymentMethods: ['card'],
+		});
+
+		// Adding the primary resort branch and enabling bank transfer with a saved account adds 'transfer'.
+		await t.run(async (ctx) => {
+			await ctx.db.insert('branches', {
+				key: PRIMARY_BRANCH.key,
+				name: PRIMARY_BRANCH.name,
+				slug: PRIMARY_BRANCH.slug,
+				state: 'active',
+				issuer: { legalName: 'Co', taxId: '0105560000000', branchCode: '00000', address: 'Addr' },
+				stateChangedAt: Date.now(),
+				stateChangedByEmail: 'admin@example.com',
+				revision: 1,
+				createdAt: Date.now(),
+				updatedAt: Date.now(),
+			});
+		});
+		await admin.mutation(api.settings.guestPayments.update, {
+			expectedRevision: 0,
+			stayGuestTransfer: true,
+			transferAccount: { bankName: 'Kasikornbank', accountName: 'Auralis Co', accountNumber: '123-4-56789-0' },
+			stripeHostedPromptPay: true,
+		});
+		// PromptPay is still in trial (unproven), so only transfer and card are public.
+		const withTransfer = await t.query(api.settings.guestPayments.publicSwitches, {});
+		expect(withTransfer).toEqual({
+			rememberGuestDetails: false,
+			paymentMethods: ['transfer', 'card'],
+		});
+		expect(JSON.stringify(withTransfer)).not.toContain('123-4-56789-0');
+		expect(JSON.stringify(withTransfer)).not.toContain('Kasikornbank');
+
+		// Switching transfer off immediately removes 'transfer' from publicMethods.
+		await admin.mutation(api.settings.guestPayments.update, {
+			expectedRevision: 1,
+			stayGuestTransfer: false,
+		});
+		expect(await t.query(api.settings.guestPayments.publicSwitches, {})).toEqual({
+			rememberGuestDetails: false,
+			paymentMethods: ['card'],
+		});
 	});
 });

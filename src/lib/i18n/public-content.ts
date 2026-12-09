@@ -103,13 +103,19 @@ function fillStrings(value: unknown, fallback: unknown): unknown {
 }
 
 /**
- * The locale's dictionary with English for any missing or blank guest policy string (W11): Terms,
- * perks, the pay page and the home pitch are never blank or a raw key. Applied once where the server
- * loads a dictionary, so the browser receives one resolved dictionary.
+ * The locale's dictionary with English for any missing or blank guest policy, FAQ, or GoodToKnow
+ * string (W11 / W10a): Terms, perks, FAQ, policy panels, the pay page and the home pitch are never
+ * blank or a raw key. Applied once where the server loads a dictionary, so the browser receives one
+ * resolved dictionary.
  */
 export function withGuestPolicyFallback(messages: PublicMessages, english: PublicMessages): PublicMessages {
   if (messages === english) return messages;
-  return { ...messages, GuestPolicy: fillStrings(messages.GuestPolicy, english.GuestPolicy) as PublicMessages["GuestPolicy"] };
+  return {
+    ...messages,
+    GuestPolicy: fillStrings(messages.GuestPolicy, english.GuestPolicy) as PublicMessages["GuestPolicy"],
+    Faq: fillStrings(messages.Faq, english.Faq) as PublicMessages["Faq"],
+    GoodToKnow: fillStrings(messages.GoodToKnow, english.GoodToKnow) as PublicMessages["GoodToKnow"],
+  };
 }
 
 export function getLocationImageAlt(messages: PublicMessages) {
