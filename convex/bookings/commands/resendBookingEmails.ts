@@ -9,6 +9,6 @@ export const resendBookingEmails = adminMutation({
 		if (!await canAccessResortDesk(ctx, 'bookings')) throw new Error('Booking is unavailable.');
 		const booking = await ctx.db.get(args.bookingId);
 		if (!booking || booking.status !== 'confirmed') throw new Error('Only confirmed bookings can be emailed');
-		await retryConfirmation(ctx, booking, args);
+		await retryConfirmation(ctx, booking, ctx.admin.email, args);
 	}
 });

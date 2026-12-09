@@ -88,6 +88,26 @@ it('prints the booking-updated total in baht', async () => {
 	expect(html[0]).toContain('<li>Total: ฿12,345.67</li>');
 });
 
+it('prints the same baht total in the outbox update email (localizedGuestDelivery on)', async () => {
+	vi.useFakeTimers();
+	try {
+		vi.stubEnv('RESEND_API_KEY', 're_test_only');
+		vi.stubEnv('EMAIL_FROM', 'booking@example.com');
+		vi.stubEnv('GUEST_LOCALIZED_DELIVERY_ENABLED', 'true');
+		const html: string[] = [];
+		vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+			html.push(JSON.parse(String(init?.body)).html);
+			return new Response(JSON.stringify({ id: 'test-email' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+		}));
+		const { t, bookingId } = await bookingTest();
+		await t.run(async ctx => await ctx.db.patch(bookingId, { total: 1_234_567 }));
+		expect(await t.action(internal.bookings.emails.sendBookingUpdated, { bookingId })).toEqual({ sent: false, reason: 'queued' });
+		await t.finishAllScheduledFunctions(vi.runAllTimers);
+		expect(html).toHaveLength(1);
+		expect(html[0]).toMatch(/>Total<\/td><td[^>]*>฿12,345\.67<\/td>/);
+	} finally { vi.useRealTimers(); }
+});
+
 async function bookingTest(checkInOffset = 2, checkOutOffset = 5) {
 	const t = convexTest(schema, modules);
 	const bookingId = await t.run(async (ctx) => {

@@ -11,10 +11,12 @@ import { policySnapshotValidator } from '../shared/guestPolicyValidators';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { transferTables } from './transferTables';
 import { tripTables } from './tripTables';
+import { lifecycleEmailTables } from './lifecycleEmailTables';
 
 // Owned by bookings; assembled only by convex/schema.ts.
 export const bookingsTables = {
   ...tripTables,
+  ...lifecycleEmailTables,
   ...transferTables,
   bookingConfirmationDeliveries: defineTable({
     bookingId: v.id('bookings'), recipient: confirmationRecipient,
@@ -24,6 +26,8 @@ export const bookingsTables = {
     guestPhone: v.optional(v.string()),
     envelope: v.optional(v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string() })),
     firstSendAt: v.optional(v.number()), providerId: v.optional(v.string()), issue: v.optional(v.string()),
+    /** When this generation was queued; compared with the outbox job (W5a-1) to show and retry the latest send. */
+    queuedAt: v.optional(v.number()),
   }).index('by_bookingId_and_recipient', ['bookingId', 'recipient']),
 
   stayingGuests: defineTable({

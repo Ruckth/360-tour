@@ -714,6 +714,29 @@ it('follows configured pre-arrival and review windows, with catch-up and one-tim
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'review', today: day(0) })).toBe(0);
 });
 
+it('with localizedGuestDelivery on, each claimed pre-arrival and review email goes into the outbox once, never to a stay marked for no guest email', async () => {
+	const { t, propertyId } = await setup({ preArrivalDaysBefore: 5, reviewDaysAfter: 3 });
+	vi.stubEnv('RESEND_API_KEY', 'test');
+	vi.stubEnv('EMAIL_FROM', 'test@example.com');
+	vi.stubEnv('GUEST_LOCALIZED_DELIVERY_ENABLED', 'true');
+	vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'email' }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+	await t.run(async (ctx) => {
+		const base = {
+			propertyId, guestName: 'Guest', guestPhone: '123', guestEmail: 'guest@example.com', guests: 1, nights: 1, subtotal: 10000,
+			discountAmount: 0, total: 10000, currency: 'THB', paymentStatus: 'paid' as const, status: 'confirmed' as const, createdAt: now,
+		};
+		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(2), checkOut: day(3) });
+		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(3), checkOut: day(4), guestEmailsOff: true });
+		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(-5), checkOut: day(-4) });
+	});
+	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'preArrival', today: day(0) })).toBe(2);
+	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'review', today: day(0) })).toBe(1);
+	await t.finishAllScheduledFunctions(vi.runAllTimers);
+	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'preArrival', today: day(0) })).toBe(0);
+	const jobs = await t.run((ctx) => ctx.db.query('guestEmailDeliveries').collect());
+	expect(jobs.map((job) => [job.kind, job.state]).sort()).toEqual([['post_stay', 'sent'], ['pre_arrival', 'sent']]);
+});
+
 describe('guest booking recovery', () => {
   it('resumes the same payable hold after reload and validates retries before checking availability', async () => {
     const { t } = await setup({ unpaidHoldMinutes: 10 });

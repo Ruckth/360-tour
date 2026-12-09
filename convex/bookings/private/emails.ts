@@ -3,15 +3,11 @@ import { internal } from '../../_generated/api';
 import type { Id } from '../../_generated/dataModel';
 import { type ActionCtx } from '../../auth/model';
 import { escapeHtml, footerHtml, fromHeader, loadSettings } from '../../settings/model';
-import { satangToBaht } from '../../shared/money';
+import { formatMoney } from './guestEmailLayout';
+import { localizedGuestDeliveryEnabled } from './deliveryJobs';
 
 export function escapedFields<T extends { guestName: string; propertyName: string; checkIn: string; checkOut: string; currency: string }>(args: T) {
 	return { ...args, guestName: escapeHtml(args.guestName), propertyName: escapeHtml(args.propertyName), checkIn: escapeHtml(args.checkIn), checkOut: escapeHtml(args.checkOut), currency: escapeHtml(args.currency), ...('guestEmail' in args ? { guestEmail: escapeHtml(String(args.guestEmail)) } : {}), ...('guestPhone' in args ? { guestPhone: escapeHtml(String(args.guestPhone)) } : {}) };
-}
-
-/** Integer satang (minor units) printed the way the guest booking pages print it: "฿12,345", "USD 300". */
-export function formatMoney(amount: number, currency: string) {
-	return `${currency === 'THB' ? '฿' : `${currency} `}${satangToBaht(amount).toLocaleString('en-US')}`;
 }
 
 type LifecycleKind = 'cancellation' | 'preArrival' | 'review' | 'updated';
@@ -26,7 +22,12 @@ async function retryLifecycleEmail(ctx: ActionCtx, bookingId: Id<'bookings'>, ki
 	else await ctx.scheduler.runAfter(delay, internal.bookings.emails.sendReviewRequest, args);
 }
 
-export async function sendLifecycleEmail(ctx: ActionCtx, bookingId: Id<'bookings'>, kind: LifecycleKind, attempt = 0) {
+export async function sendLifecycleEmail(ctx: ActionCtx, bookingId: Id<'bookings'>, kind: LifecycleKind, attempt = 0): Promise<{ sent: boolean; reason?: string }> {
+	// `localizedGuestDelivery` on: the outbox sends it once, in the stay's language and the common layout.
+	if (localizedGuestDeliveryEnabled()) {
+		const queued: boolean = await ctx.runMutation(internal.bookings.guestEmailDelivery.queueLifecycle, { bookingId, kind });
+		return { sent: false, reason: queued ? 'queued' : 'booking_not_eligible' };
+	}
 	const details = await ctx.runQuery(internal.bookings.bookings.getLifecycleEmailDetails, { bookingId, kind });
 	if (!details) return { sent: false, reason: 'booking_not_eligible' };
 	const apiKey = process.env.RESEND_API_KEY;
