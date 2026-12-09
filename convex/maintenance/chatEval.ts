@@ -48,26 +48,6 @@ export const writeMessage = internalMutation({
   }
 });
 
-/** Explicit-model comparison using the same concierge pipeline, with no channel delivery. */
-export const comparisonTurn = internalAction({
-	args: {
-		sessionId: v.id('conversations'), userMessage: v.string(), siteUrl: v.optional(v.string()),
-		model: v.union(v.literal('openai/gpt-6-luna'), v.literal('z-ai/glm-5.3-flash'))
-	},
-	handler: async (ctx, args) => {
-		const session: Doc<'conversations'> | null = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId: args.sessionId });
-		if (!session || !session.visitorId?.startsWith('eval:') || session.channel === 'email' || session.channel === 'sms') throw new Error('Comparison requires an eval session');
-		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'user', content: args.userMessage });
-		const toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']> = [];
-		const llmTrace: NonNullable<GenerateConciergeReplyArgs['llmTrace']> = [];
-		const result = await generateConciergeReply(ctx, {
-			...args, channel: session.channel, bookingFlow: session.channel !== 'web', evalModel: args.model, toolTrace, llmTrace
-		}, session);
-		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'assistant', content: result.response });
-		return { ...result, requestedModel: args.model, toolTrace, llmTrace };
-	}
-});
-
 /** One messaging turn like the webhooks' AI path: store the guest message, reply, store the reply. */
 export const messagingTurn = internalAction({
 	args: { sessionId: v.id('conversations'), userMessage: v.string(), siteUrl: v.optional(v.string()) },

@@ -720,17 +720,14 @@ it('exposes acceptable holds on the amended original order and a linked replacem
   expect(await code(ann.mutation(p.declineHeldGoods, { holdId: declined._id, expectedRevision: declined.revision + 1, reason: 'Again', operationKey: key() }))).toBe('HOLD_NOT_OPEN');
 });
 
-it('pages printable revisions and receipt adjustments', async () => {
+it('opens each printable revision and pages receipt adjustments', async () => {
   const { ann, directOrder, receive } = await setup();
   const orderId = await directOrder(10);
   for (const due of [9, 8]) {
     const detail = await ann.query(p.order, { orderId });
     await ann.mutation(p.amendPurchaseOrder, { orderId, expectedRevision: detail.order.revision, reason: `Due ${due}`, lines: [{ orderLineId: detail.lines[0]._id, due }], operationKey: key() });
   }
-  const first = await ann.query(p.orderRevisions, { orderId, paginationOpts: { numItems: 2, cursor: null } });
-  expect(first.page.map(row => row.revision)).toEqual([3, 2]);
-  const second = await ann.query(p.orderRevisions, { orderId, paginationOpts: { numItems: 2, cursor: first.continueCursor } });
-  expect(second.page.map(row => row.revision)).toEqual([1]);
+  for (const revision of [1, 2, 3]) expect((await ann.query(p.orderRevision, { orderId, revision })).revision).toBe(revision);
   const receipt = await receive(orderId, 5);
   const receiptLineId = (await ann.query(p.receipt, { receiptId: receipt.id as Id<'supplierReceipts'> })).lines[0]._id;
   for (let i = 0; i < 3; i++) await ann.mutation(p.supplierReturn, { receiptLineId, quantity: 1, outcome: 'credit_expected', reason: `Damaged ${i}`, operationKey: key() });

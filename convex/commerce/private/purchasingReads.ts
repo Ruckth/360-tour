@@ -404,9 +404,6 @@ async function returnsAwaitingCredit(ctx: QueryCtx, orderId: Id<'purchaseOrders'
   return { count: open.length, units: open.reduce((sum, row) => sum + row.quantity - row.reversedQuantity, 0) };
 }
 
-const revisionSummary = ({ revision, issuedAt, actorLabel, reason }: Doc<'purchaseOrderRevisions'>) =>
-  ({ revision, issuedAt, actorLabel: staffDisplayName(actorLabel), reason });
-
 /**
  * Open holds this order can accept now, each paired with the order line to receive it on: holds received on this order
  * (after an amend made units due again) and the hold a linked replacement order was raised for.
@@ -421,13 +418,6 @@ function acceptableHolds(order: Doc<'purchaseOrders'>, lines: Doc<'purchaseOrder
       link: hold.orderId === order._id ? 'own_order' as const : 'replacement' as const,
     }];
   });
-}
-
-/** Issued revisions of an order, newest first; each opens as a printable copy through `getOrderRevision`. */
-export async function listOrderRevisions(ctx: QueryCtx, staff: StaffActor, orderId: Id<'purchaseOrders'>, paginationOpts: PaginationOptions) {
-  const { order } = await readableOrder(ctx, staff, orderId);
-  return mapPage(ctx, ctx.db.query('purchaseOrderRevisions').withIndex('by_orderId_and_revision', q => q.eq('orderId', order._id))
-    .order('desc').paginate(page(paginationOpts)), revisionSummary);
 }
 
 /** Printable supplier-facing copy of any issued revision. */
