@@ -244,3 +244,34 @@ test("older inbox pages can retry while the open transcript and draft stay in pl
   await expect(reply).toHaveValue("Draft to keep during retry");
   await expect(page.getByText("Couldn’t load older chats.")).toHaveCount(0);
 });
+
+test("switching chats keeps an unsent reply as a draft without prompting", async ({ page }) => {
+  await page.setViewportSize(SIZES.desktop);
+  await open(page, "/tests/browser/chats.html?path=/admin/chats&session=chat-anna&view=needs_reply");
+  const list = page.getByRole("complementary", { name: "Chat list" });
+  await page.getByRole("textbox", { name: "Type an admin reply" }).fill("Unsent answer");
+  await list.getByRole("button", { name: /Somchai P/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Somchai P.", exact: true })).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Type an admin reply" })).toHaveValue("");
+  await expect(list.getByRole("button", { name: /Anna Müller/ }).first()).toContainText("Draft");
+  await list.getByRole("button", { name: /Anna Müller/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Anna Müller", exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Type an admin reply" })).toHaveValue("Unsent answer");
+});
+
+test("a question resolve failure stays with its row and succeeds on retry", async ({ page }) => {
+  await page.setViewportSize(SIZES.desktop);
+  await open(page, "/tests/browser/questions.html?path=/admin/questions&failResolve");
+  const row = page.locator("tbody tr").filter({ hasText: "Is breakfast included?" });
+  const otherRow = page.locator("tbody tr").filter({ hasText: "Do you have a baby cot?" });
+  await row.getByRole("combobox").click();
+  await page.getByRole("option", { name: /^Breakfast is included/ }).click();
+  await expect(row.getByRole("alert")).toContainText("Couldn’t resolve this question. Try again.");
+  await expect(otherRow.getByRole("alert")).toHaveCount(0);
+  await expect(row.getByRole("combobox")).toBeEnabled();
+  await row.getByRole("combobox").click();
+  await page.getByRole("option", { name: /^Breakfast is included/ }).click();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByTestId("toast")).toContainText("Resolved 2 reports");
+});

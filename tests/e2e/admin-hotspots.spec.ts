@@ -1,4 +1,3 @@
-import { clerk } from "@clerk/testing/playwright";
 import { api } from "../../convex/_generated/api";
 import { chooseBranchIfPrompted } from "../support/choose-branch.mjs";
 import { signedInBackend } from "./backend";
@@ -115,6 +114,5 @@ test("the visual editor opens from the keyboard, places and moves a hotspot, and
     await expect(trigger).toBeFocused();
   } finally {
     await owner.mutation(api.catalog.adminProperties.deleteDraft, { propertyId });
-    await clerk.signOut({ page });
   }
 });

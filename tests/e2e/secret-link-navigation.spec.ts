@@ -1,7 +1,7 @@
 import { clerk, setupClerkTestingToken } from "@clerk/testing/playwright";
 import type { Page, Request } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { signedInBackend } from "./backend";
+import { localBackendAs, signedInBackend } from "./backend";
 import { api } from "../../convex/_generated/api";
 import en from "../../messages/en.json" with { type: "json" };
 import th from "../../messages/th.json" with { type: "json" };
@@ -123,16 +123,25 @@ test("booking to pay to confirmation and back are separate documents, with no pr
   // The confirmation page is never prefetched from the pay page.
   expect((await requests.all()).filter(({ url }) => url.includes("/booking/success"))).toEqual([]);
 
-  const ownerContext = await browser.newContext();
-  try {
-    const owner = await signedInBackend(await ownerContext.newPage());
-    const stored = (await owner.query(api.bookings.admin.getForAdmin, { bookingId }))!;
-    await owner.mutation(api.bookings.commands.recordPayment.recordPayment, {
+  const adminOwner = localBackendAs("OWNER");
+  if (adminOwner) {
+    const stored = (await adminOwner.query(api.bookings.admin.getForAdmin, { bookingId }))!;
+    await adminOwner.mutation(api.bookings.commands.recordPayment.recordPayment, {
       bookingId: stored._id, expectedRevision: stored.revision, expectedAmount: stored.owed,
       method: "cash", idempotencyKey: `e2e-secret-link-${crypto.randomUUID()}`, notifyGuest: false,
     });
-  } finally {
-    await ownerContext.close();
+  } else {
+    const ownerContext = await browser.newContext();
+    try {
+      const owner = await signedInBackend(await ownerContext.newPage());
+      const stored = (await owner.query(api.bookings.admin.getForAdmin, { bookingId }))!;
+      await owner.mutation(api.bookings.commands.recordPayment.recordPayment, {
+        bookingId: stored._id, expectedRevision: stored.revision, expectedAmount: stored.owed,
+        method: "cash", idempotencyKey: `e2e-secret-link-${crypto.randomUUID()}`, notifyGuest: false,
+      });
+    } finally {
+      await ownerContext.close();
+    }
   }
 
   await page.reload();
@@ -150,7 +159,10 @@ test("booking to pay to confirmation and back are separate documents, with no pr
   expect(await requests.leaks(token)).toEqual([]);
 });
 
-test("Clerk never receives a secret link, fresh, signed in or with a stale session, and still guards staff pages and their server functions", async ({ page, baseURL, request }) => {
+test.describe("fresh browser secret-link transitions", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("Clerk never receives a secret link, fresh, signed in or with a stale session, and still guards staff pages and their server functions", async ({ page, baseURL, request }) => {
   test.setTimeout(150_000);
   const origin = new URL(baseURL!).origin;
   const token = "e2e-clerk-secret-link-token";
@@ -230,4 +242,5 @@ test("Clerk never receives a secret link, fresh, signed in or with a stale sessi
   expect(await anonymous.text()).not.toContain("Money taken · sale not saved");
 
   expect(await requests.leaks(token)).toEqual([]);
+  });
 });

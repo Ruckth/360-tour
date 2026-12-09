@@ -380,3 +380,69 @@ test("invite drafts guard tab changes and their own Cancel", async ({ page }) =>
   // The parent guard clears through passive effects after the form unmounts.
   await expect.poll(() => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))), { timeout: 1000 }).toBe(false);
 });
+
+test("Channels explains an unavailable setup check without hiding observed delivery health and retries", async ({ page }) => {
+  let setupReady = false;
+  await page.route("**/api/admin/config-status", (route) =>
+    route.fulfill(!setupReady
+      ? { status: 404, contentType: "application/json", body: JSON.stringify({ error: "Request failed (404)" }) }
+      : {
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          channels: {
+            line: { configured: true, vars: {} },
+            whatsapp: { configured: true, vars: {} },
+            facebook: { configured: true, vars: {} },
+            instagram: { configured: false, vars: { "INSTAGRAM_APP_SECRET or META_APP_SECRET": false } },
+          },
+        }),
+      }),
+  );
+  await open(page, "?view=settings&tab=channels&channelHealth=states");
+  await expect(page.getByText("Couldn't check channel setup. Recent message activity is still shown.", { exact: true })).toBeVisible();
+  const technical = page.getByText("Request failed (404)", { exact: true });
+  await expect(technical).not.toBeVisible();
+  await page.getByText("Technical details", { exact: true }).click();
+  await expect(technical).toBeVisible();
+  const rows = page.getByRole("region", { name: "Messaging channels", exact: true }).getByRole("listitem");
+  await expect(rows.nth(0)).toContainText("Receiving");
+  await expect(rows.nth(1)).toContainText("Needs attention");
+  await expect(rows.nth(2)).toContainText("Failing");
+  await expect(rows.nth(3)).toContainText("Not checked");
+  setupReady = true;
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByText("Technical details", { exact: true })).toHaveCount(0);
+  await expect(rows.nth(3)).toContainText("Not set up");
+  await expect(rows.nth(3)).not.toContainText("INSTAGRAM_APP_SECRET");
+});
+
+test("Team role saves return focus to Change, final removal moves focus, and expired invites renew", async ({ page }) => {
+  await open(page, "?view=settings&tab=team&teamInvite=expired");
+  const lek = page.getByTestId("team-person").filter({ hasText: "lek@auraliscove.co" });
+  await expect(lek).toContainText("Invite expired");
+  await lek.getByRole("button", { name: "Renew invitation for Lek", exact: true }).click();
+  await expect(lek.getByRole("status")).toHaveText("Invite renewed for Lek.");
+  await expect(lek).not.toContainText("Invite expired");
+
+  const mint = page.getByTestId("team-person").filter({ hasText: "mint@auraliscove.co" });
+  const change = mint.getByRole("button", { name: "Change roles for Mint", exact: true });
+  await change.click();
+  await mint.getByRole("combobox", { name: "Desk role for Mint", exact: true }).click();
+  await page.getByRole("option", { name: "Manager", exact: true }).click();
+  await expect(mint.getByTestId("team-roles")).toHaveText("Manager");
+  await expect(change).toBeFocused();
+
+  await change.click();
+  await mint.getByRole("combobox", { name: "Desk role for Mint", exact: true }).click();
+  await page.getByRole("option", { name: "None", exact: true }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Remove Mint from the desk?", exact: true });
+  await confirm.getByRole("button", { name: "Keep access", exact: true }).click();
+  await expect(mint.getByTestId("team-roles")).toHaveText("Manager");
+
+  await mint.getByRole("combobox", { name: "Desk role for Mint", exact: true }).click();
+  await page.getByRole("option", { name: "None", exact: true }).click();
+  await confirm.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(mint).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change roles for Ploy", exact: true })).toBeFocused();
+});

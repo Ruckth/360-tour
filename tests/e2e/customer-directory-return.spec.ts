@@ -1,11 +1,6 @@
-import { clerk } from "@clerk/testing/playwright";
 import { api } from "../../convex/_generated/api";
 import { signedInBackend } from "./backend";
 import { expect, test } from "./fixtures";
-
-test.afterEach(async ({ page }) => {
-  await clerk.signOut({ page }).catch(() => undefined);
-});
 
 test("staff can return to the searched guest after using the mobile profile section links", async ({ page }) => {
   const owner = await signedInBackend(page);

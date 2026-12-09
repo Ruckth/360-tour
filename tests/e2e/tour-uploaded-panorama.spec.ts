@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { clerk } from "@clerk/testing/playwright";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { signedInBackend } from "./backend";
+import { localBackendAs, signedInBackend } from "./backend";
 import { expect, test } from "./fixtures";
 
 for (const mediaOrigin of ["https://phase4-fixture.convex.cloud", "https://media.helpgueststay.com"]) {
   test(`an edited scene retries its uploaded panorama from ${new URL(mediaOrigin).hostname}`, async ({ page, browser }) => {
-    const ownerContext = await browser.newContext();
-    const ownerPage = await ownerContext.newPage();
-    const owner = await signedInBackend(ownerPage);
+    const adminOwner = localBackendAs("OWNER");
+    const ownerContext = adminOwner ? null : await browser.newContext();
+    const ownerPage = ownerContext ? await ownerContext.newPage() : null;
+    const owner = adminOwner ?? (await signedInBackend(ownerPage!));
     const admin = api.catalog.adminProperties;
     const slug = "upload-tour-" + randomUUID().slice(0, 8);
     const propertyId = await owner.mutation(admin.create, { name: "Guest panorama upload", slug });
@@ -64,14 +64,15 @@ for (const mediaOrigin of ["https://phase4-fixture.convex.cloud", "https://media
       await expect(viewer.getByRole("button", { name: "Show full detail" })).toHaveCount(0);
     } finally {
       try {
-        const token = await ownerPage.evaluate(() => window.Clerk.session!.getToken({ template: "convex" }));
-        if (!token) throw Error("The run-owned session is required for cleanup");
-        owner.setAuth(token);
+        if (ownerPage) {
+          const token = await ownerPage.evaluate(() => window.Clerk.session!.getToken({ template: "convex" }));
+          if (!token) throw Error("The run-owned session is required for cleanup");
+          owner.setAuth(token);
+        }
         await owner.mutation(admin.setStatus, { propertyId, status: "draft" });
         await owner.mutation(admin.deleteDraft, { propertyId });
       } finally {
-        await clerk.signOut({ page: ownerPage });
-        await ownerContext.close();
+        await ownerContext?.close();
       }
     }
   });

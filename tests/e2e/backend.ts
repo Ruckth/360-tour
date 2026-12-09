@@ -1,8 +1,23 @@
+import { existsSync, readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import { clerk } from "@clerk/testing/playwright";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+
+type E2ERole = "OWNER" | "CASHIER" | "NONSTAFF";
+
+interface AdminAuthClient extends ConvexHttpClient {
+  setAdminAuth(
+    adminKey: string,
+    actingAs?: {
+      issuer: string;
+      subject: string;
+      email?: string;
+      emailVerified?: boolean;
+    },
+  ): void;
+}
 
 export function localBackend() {
   const url = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -10,12 +25,90 @@ export function localBackend() {
     throw new Error("Only checkout-local Convex is permitted");
   return new ConvexHttpClient(url);
 }
+
+function resolveRoleSubject(role: E2ERole): string | undefined {
+  const fromEnv = process.env[`E2E_${role}_ID`] ?? process.env[`E2E_${role}_USER_ID`];
+  if (fromEnv) return fromEnv;
+  if (role !== "OWNER") return undefined;
+  const statePath = process.env.E2E_OWNER_STATE;
+  if (!statePath) return undefined;
+  const metaPath = `${statePath}.meta.json`;
+  if (!existsSync(metaPath)) return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(metaPath, "utf8")) as { subject?: unknown };
+    return typeof parsed.subject === "string" && parsed.subject ? parsed.subject : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Direct localhost Convex client authenticated as a run-owned test role using the local
+ * disposable backend's admin key. Returns null when E2E_CONVEX_ADMIN_KEY (or role identity)
+ * is unavailable so callers fall back cleanly to the browser Clerk flow.
+ */
+export function localBackendAs(role: E2ERole = "OWNER"): ConvexHttpClient | null {
+  const adminKey = process.env.E2E_CONVEX_ADMIN_KEY;
+  const issuer = process.env.CLERK_JWT_ISSUER_DOMAIN?.replace(/\/$/, "");
+  const email = process.env[`E2E_${role}_EMAIL`];
+  const subject = resolveRoleSubject(role);
+  if (!adminKey || !issuer || !email || !subject) return null;
+  const client = localBackend() as AdminAuthClient;
+  client.setAdminAuth(adminKey, { issuer, subject, email, emailVerified: true });
+  return client;
+}
+
+async function hasOwnerSessionCookie(page: Page): Promise<boolean> {
+  if (!process.env.E2E_OWNER_STATE) return false;
+  const cookies = await page.context().cookies();
+  return cookies.some(
+    ({ name, value }) =>
+      /^(__session|__client_uat)/.test(name) && value !== "" && value !== "0",
+  );
+}
+
+async function waitForClerkLoaded(page: Page) {
+  await page.waitForFunction(() => Boolean(window.Clerk?.loaded), {
+    timeout: 15_000,
+  });
+}
+
+/** Signs the browser page in as owner only if shared storageState is not already active. */
+export async function ensureOwnerSignedIn(page: Page) {
+  if (await hasOwnerSessionCookie(page)) {
+    await waitForClerkLoaded(page);
+    if (await page.evaluate(() => Boolean(window.Clerk?.session))) return;
+  }
+  await clerk.signIn({ page, emailAddress: process.env.E2E_OWNER_EMAIL! });
+}
+
 export async function signedInBackend(
   page: Page,
-  role: "OWNER" | "CASHIER" | "NONSTAFF" = "OWNER",
+  role: E2ERole = "OWNER",
 ) {
+  const reusedOwnerState = role === "OWNER" && (await hasOwnerSessionCookie(page));
+  if (reusedOwnerState) {
+    const adminClient = localBackendAs("OWNER");
+    if (adminClient) return adminClient;
+    await page.goto("/admin/chats");
+    await waitForClerkLoaded(page);
+    const hasSession = await page.evaluate(() => Boolean(window.Clerk?.session));
+    if (!hasSession) {
+      await clerk.signIn({ page, emailAddress: process.env.E2E_OWNER_EMAIL! });
+    }
+    const token = await page.evaluate(() =>
+      window.Clerk.session!.getToken({ template: "convex" }),
+    );
+    expect(Boolean(token)).toBe(true);
+    const client = localBackend();
+    client.setAuth(token!);
+    return client;
+  }
+
   await page.goto("/admin/chats");
   await clerk.signIn({ page, emailAddress: process.env[`E2E_${role}_EMAIL`]! });
+  const adminClient = localBackendAs(role);
+  if (adminClient) return adminClient;
   const token = await page.evaluate(() =>
     window.Clerk.session!.getToken({ template: "convex" }),
   );
@@ -24,53 +117,75 @@ export async function signedInBackend(
   client.setAuth(token!);
   return client;
 }
+
+async function writeSeededTranscript(
+  owner: ConvexHttpClient,
+  page: Page,
+  label: string,
+  messages: { role: "user" | "assistant"; content: string }[],
+) {
+  const guest = localBackend();
+  const credentials = await guest.mutation(api.messaging.chat.createSession, {
+    channel: "web",
+    visitorId: `e2e:${label}:${crypto.randomUUID()}`,
+  });
+  await owner.mutation(api.messaging.adminChat.setAiPaused, {
+    sessionId: credentials.sessionId,
+    paused: true,
+  });
+  for (const message of messages) {
+    if (message.role === "user")
+      await guest.mutation(api.messaging.chat.sendMessage, {
+        ...credentials,
+        content: message.content,
+        clientMessageId: crypto.randomUUID(),
+      });
+    else {
+      const requestId = crypto.randomUUID();
+      await owner.mutation(api.messaging.adminReply.claim, {
+        sessionId: credentials.sessionId,
+        requestId,
+        content: message.content,
+      });
+      await owner.mutation(api.messaging.adminReply.complete, { requestId });
+    }
+  }
+  await owner.mutation(api.messaging.adminChat.setAiPaused, {
+    sessionId: credentials.sessionId,
+    paused: false,
+  });
+  await page.addInitScript(({ sessionId, guestToken }) => {
+    localStorage.setItem("sv_chat_session_id", sessionId);
+    localStorage.setItem(`sv_chat_session_id:token:${sessionId}`, guestToken);
+  }, credentials);
+  return credentials.sessionId;
+}
+
 /** Actual persisted web transcript; staff replies stay on the web channel and never send externally. */
 export async function seedTranscript(
   page: Page,
   label: string,
   messages: { role: "user" | "assistant"; content: string }[],
 ) {
-  const ownerContext = await page.context().browser()!.newContext();
+  const adminOwner = localBackendAs("OWNER");
+  if (adminOwner) {
+    return writeSeededTranscript(adminOwner, page, label, messages);
+  }
+
+  const statePath = process.env.E2E_OWNER_STATE;
+  const useSharedState = Boolean(statePath && existsSync(statePath));
+  const ownerContext = await page
+    .context()
+    .browser()!
+    .newContext(useSharedState ? { storageState: statePath } : undefined);
   const ownerPage = await ownerContext.newPage();
   let clerkSessionId: string | undefined;
   try {
     const owner = await signedInBackend(ownerPage);
-    clerkSessionId = await ownerPage.evaluate(() => window.Clerk.session?.id);
-    const guest = localBackend();
-    const credentials = await guest.mutation(api.messaging.chat.createSession, {
-      channel: "web",
-      visitorId: `e2e:${label}:${crypto.randomUUID()}`,
-    });
-    await owner.mutation(api.messaging.adminChat.setAiPaused, {
-      sessionId: credentials.sessionId,
-      paused: true,
-    });
-    for (const message of messages) {
-      if (message.role === "user")
-        await guest.mutation(api.messaging.chat.sendMessage, {
-          ...credentials,
-          content: message.content,
-          clientMessageId: crypto.randomUUID(),
-        });
-      else {
-        const requestId = crypto.randomUUID();
-        await owner.mutation(api.messaging.adminReply.claim, {
-          sessionId: credentials.sessionId,
-          requestId,
-          content: message.content,
-        });
-        await owner.mutation(api.messaging.adminReply.complete, { requestId });
-      }
+    if (!useSharedState) {
+      clerkSessionId = await ownerPage.evaluate(() => window.Clerk.session?.id);
     }
-    await owner.mutation(api.messaging.adminChat.setAiPaused, {
-      sessionId: credentials.sessionId,
-      paused: false,
-    });
-    await page.addInitScript(({ sessionId, guestToken }) => {
-      localStorage.setItem("sv_chat_session_id", sessionId);
-      localStorage.setItem(`sv_chat_session_id:token:${sessionId}`, guestToken);
-    }, credentials);
-    return credentials.sessionId;
+    return await writeSeededTranscript(owner, page, label, messages);
   } finally {
     try {
       if (clerkSessionId) {
@@ -86,6 +201,7 @@ export async function seedTranscript(
     }
   }
 }
+
 export async function serverTranscript(page: Page) {
   const credentials = await storedGuestCredentials(page);
   return localBackend().query(api.messaging.chat.getMessages, credentials);

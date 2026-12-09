@@ -1,7 +1,10 @@
+import { existsSync } from "node:fs";
 import { expect, test } from "./fixtures";
-import { localBackend, signedInBackend } from "./backend";
+import { localBackend, localBackendAs, signedInBackend } from "./backend";
 import { api } from "../../convex/_generated/api";
 import { satangToBaht } from "../../convex/shared/money";
+
+test.use({ storageState: { cookies: [], origins: [] } });
 
 
 function isoDaysFromNow(days: number) {
@@ -15,8 +18,8 @@ function isoDaysFromNow(days: number) {
 }
 
 test("@smoke booking flow validates steps and persists the booking and reaches payment", async ({ page, browser }, testInfo) => {
-  // Each retry books its own stay, so a hold left by a failed attempt can't block the next one.
-  const offset = 45 + 3 * testInfo.retry;
+  // Each retry books its own stay, disjoint from guest-completion (47-48, 62-65, 126-128) and secret-link (75+).
+  const offset = 92 + 3 * testInfo.retry;
   const checkIn = isoDaysFromNow(offset);
   const checkOut = isoDaysFromNow(offset + 2);
   await page.goto(`/booking?checkin=${checkIn}&nights=2&adults=2&children=0&unit=garden-suite`);
@@ -81,9 +84,17 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
 
   // The stored booking carries exactly the stay, contact and amount shown, and no coupon.
   const bookingId = new URL(page.url()).searchParams.get("bookingId")!;
-  const ownerContext = await browser.newContext();
+  const adminOwner = localBackendAs("OWNER");
+  const ownerStatePath = process.env.E2E_OWNER_STATE;
+  const ownerContext = adminOwner
+    ? null
+    : await browser.newContext(
+        ownerStatePath && existsSync(ownerStatePath)
+          ? { storageState: ownerStatePath }
+          : undefined,
+      );
   try {
-    const owner = await signedInBackend(await ownerContext.newPage());
+    const owner = adminOwner ?? (await signedInBackend(await ownerContext!.newPage()));
     const stored = await owner.query(api.bookings.admin.getForAdmin, { bookingId });
     expect(stored).toMatchObject({
       guestName: "Test Guest", guestEmail: "guest@example.com", guestPhone: "+6677111222",
@@ -93,7 +104,7 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
     expect(stored!.owed).toBe(stored!.total);
     expect(`฿${satangToBaht(stored!.total).toLocaleString("en-US")}`).toBe(shownTotal);
   } finally {
-    await ownerContext.close();
+    await ownerContext?.close();
   }
 });
 
