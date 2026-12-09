@@ -40,7 +40,12 @@ export type GuestPaymentSettings = {
   stripeHostedPromptPay: boolean;
   stripePromptPayTrialEmail: string | null;
   stripePromptPayProof: PromptPayProof | null;
+  /** W1b-2: our own Thai QR screen for bills (embedded Stripe PromptPay). See embeddedPromptPayReadiness. */
+  stripeEmbeddedPromptPay: boolean;
+  stripeEmbeddedPromptPayTrialEmail: string | null;
+  stripeEmbeddedPromptPayProof: EmbeddedPromptPayProof | null;
 };
+export type EmbeddedPromptPayProof = NonNullable<NonNullable<Doc<'siteSettings'>['guestPaymentConfig']>['stripeEmbeddedPromptPayProof']>;
 export type PromptPayProof = NonNullable<NonNullable<Doc<'siteSettings'>['guestPaymentConfig']>['stripePromptPayProof']>;
 
 /**
@@ -132,6 +137,32 @@ export async function checkPromptPayEventVersion(ctx: MutationCtx, apiVersion: s
   return proof.apiVersion;
 }
 
+/**
+ * W1b-2: readiness of our own (embedded) Thai QR screen, apart from Stripe's hosted page: its own
+ * switch and its own proof (one real bank-app payment on this Stripe key, confirmed by the owner).
+ * `trial`: switched on, unproven; only the switching owner's own bills see it.
+ */
+export function embeddedPromptPayReadiness(settings: GuestPaymentSettings, configKey: string | null): PromptPayReadiness {
+  if (!configKey) return 'needs_stripe';
+  if (!settings.stripeEmbeddedPromptPay) return 'off';
+  return settings.stripeEmbeddedPromptPayProof?.configKey === configKey ? 'on' : 'trial';
+}
+
+/**
+ * W1b-2: the owner confirms the embedded Thai QR proof. POS checks the payment (pos/onlinePayments.ts);
+ * this keeps it for the current Stripe key, with history. Off or another key: refused by the caller.
+ */
+export async function recordEmbeddedPromptPayProof(ctx: MutationCtx, proof: Omit<EmbeddedPromptPayProof, 'configKey' | 'provedAt'>) {
+  const row = await getSiteSettingsRow(ctx);
+  const settings = resolveGuestPayments(row);
+  const configKey = await stripeConfigKey();
+  if (!row?.guestPaymentConfig || !configKey || embeddedPromptPayReadiness(settings, configKey) !== 'trial') return false;
+  const guestPaymentConfig = { ...row.guestPaymentConfig, revision: settings.revision + 1, stripeEmbeddedPromptPayProof: { ...proof, configKey, provedAt: Date.now() } };
+  await ctx.db.patch(row._id, { guestPaymentConfig });
+  await appendRecordHistory(ctx, { entityType: 'guestPayments', entityId: 'default', actor: proof.confirmedBy, kind: 'embedded_promptpay_proof_confirmed', before: settings, after: resolveGuestPayments({ guestPaymentConfig }) });
+  return true;
+}
+
 export const TRANSFER_CHECK_HOURS = { min: 1, max: 24, fallback: 24 } as const;
 
 export function resolveGuestPayments(row: Pick<Doc<'siteSettings'>, 'guestPaymentConfig'> | null): GuestPaymentSettings {
@@ -148,6 +179,9 @@ export function resolveGuestPayments(row: Pick<Doc<'siteSettings'>, 'guestPaymen
     stripeHostedPromptPay: config?.stripeHostedPromptPay === true,
     stripePromptPayTrialEmail: config?.stripePromptPayTrialEmail ?? null,
     stripePromptPayProof: config?.stripePromptPayProof ?? null,
+    stripeEmbeddedPromptPay: config?.stripeEmbeddedPromptPay === true,
+    stripeEmbeddedPromptPayTrialEmail: config?.stripeEmbeddedPromptPayTrialEmail ?? null,
+    stripeEmbeddedPromptPayProof: config?.stripeEmbeddedPromptPayProof ?? null,
   };
 }
 

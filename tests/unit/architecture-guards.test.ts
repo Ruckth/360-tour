@@ -199,6 +199,11 @@ it.each([
 const functionReferenceAllowlist: Record<string, string> = {
   "auth/owners:listOwners": "Deployment CLI enumerates company owner grants.",
   "auth/owners:revokeOwner": "Deployment CLI revokes an owner while retaining another owner grant.",
+  "pos/onlinePayments:closeRecovery": "Staged: WIRE-2 staff recovery screen closes an online bill payment after its hold.",
+  "pos/onlinePayments:confirmEmbeddedPromptPayProof": "Staged: WIRE-2 Guest payments settings confirm the embedded Thai QR proof.",
+  "pos/onlinePayments:issues": "Staged: WIRE-2 staff recovery screen lists online bill payments and refunds that need a person.",
+  "pos/onlinePayments:resolveRefund": "Staged: WIRE-2 staff recovery screen resolves a failed or manual online refund.",
+  "pos/onlinePayments:startGatewayPayment": "Staged: W1b-3 guest pay page starts a gateway payment after its grant check.",
   "branches/branches:setState": "Staged: Settings › Branches state actions return with the Phuket launch (plan step 7).",
   "pos/commands/adjust:approve": "Dormant D19 approval command for the W3+ desk approval panel.",
   "catalog/publicProperties:featuredReviews": "Previous site builds' root and home loaders read it; it returns an empty list since staff-typed reviews retired (W9). Remove once no previous build is live.",

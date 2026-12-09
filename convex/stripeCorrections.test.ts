@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import schema from './schema';
 import { stayPaymentReversalPatch } from './bookings/private/stayCorrections';
+import { reserveOnlineAttempt } from './pos/private/onlinePayment';
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.UTC(2026, 10, 1, 5);
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); });
@@ -135,6 +136,38 @@ it('accepts an actual signed charge.refunded snapshot through the HTTP handler',
   expect((await read())!.amountRefunded).toBe(5000);
   expect((await t.fetch('/stripe/webhook', { method: 'POST', headers: { 'stripe-signature': `t=${now / 1000},v1=${signature}` }, body })).status).toBe(200);
   expect((await read())!.amountRefunded).toBe(5000);
+});
+it('sends a refund event for a guest bill payment to the bill, never to a stay, and stays still take theirs', async () => {
+  const { t, admin, bookingId, start, complete, read } = await setup(); await start(); await complete();
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_order');
+  vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'local-test-secret');
+  const { orderId } = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Sunset dinner', price: 60000 } });
+  await t.run(async ctx => {
+    const guestPaymentConfig = { revision: 1, guestOrderPay: true, updatedAt: 1, updatedByEmail: 'admin@example.com' };
+    const row = await ctx.db.query('siteSettings').withIndex('by_key', q => q.eq('key', 'default')).unique();
+    if (row) await ctx.db.patch(row._id, { guestPaymentConfig });
+    else await ctx.db.insert('siteSettings', { key: 'default', guestPaymentConfig, updatedAt: 1, updatedByEmail: 'admin@example.com' });
+    const { attempt } = await reserveOnlineAttempt(ctx, {
+      orderId, attemptKey: 'guest-attempt-order', choice: { method: 'card', providerId: 'stripe', mode: 'hosted' }, saleOrigin: 'guest_web', locale: 'en',
+      source: { kind: 'gift', offerVersion: 1, giftOrderKey: 'gift-order-1' }, holdUntil: now + 60 * 60_000,
+    });
+    await ctx.db.patch(attempt._id, { providerObjectId: 'cs_order', providerCaptureId: 'pi_order' });
+  });
+  const signed = async (event: unknown) => {
+    const body = JSON.stringify(event);
+    const encoder = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', encoder.encode('local-test-secret'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const signature = Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(`${now / 1000}.${body}`)))).map(n => n.toString(16).padStart(2, '0')).join('');
+    return (await t.fetch('/stripe/webhook', { method: 'POST', headers: { 'stripe-signature': `t=${now / 1000},v1=${signature}` }, body })).status;
+  };
+  const refunded = (id: string, paymentIntent: string, charge: string) => ({ id, created: now / 1000, type: 'charge.refunded', data: { object: { id: charge, object: 'charge', payment_intent: paymentIntent, amount: 20000, amount_refunded: 5000, currency: 'thb', refunds: { data: [{ id: `re_${id}`, amount: 5000, currency: 'thb', status: 'succeeded' }] } } } });
+  expect(await signed(refunded('evt_order_refund', 'pi_order', 'ch_order'))).toBe(200);
+  expect(await t.run(ctx => ctx.db.query('onlinePaymentEvents').collect())).toMatchObject([{ eventKey: 'evt_order_refund', attemptKey: 'guest-attempt-order', providerObjectId: 'pi_order', state: 'pending' }]);
+  expect(await read()).toMatchObject({ amountRefunded: 0 });
+  expect(await t.run(ctx => ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).take(10))).toEqual([]);
+  expect(await signed(refunded('evt_stay_refund', 'pi_checkout', 'ch_checkout'))).toBe(200);
+  expect(await read()).toMatchObject({ amountRefunded: 5000 });
+  expect(await t.run(ctx => ctx.db.query('onlinePaymentEvents').collect())).toHaveLength(1);
 });
 it('preserves a non-provider deposit after a full provider refund and refuses later hand-entered duplicate Stripe refunds', async () => {
   const { admin, bookingId, start, complete, refund, read } = await setup(5000);

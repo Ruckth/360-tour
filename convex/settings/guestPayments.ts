@@ -4,7 +4,7 @@ import { transferSetup } from '../bookings/model';
 import { PROMPTPAY_MIN_STAY_HOLD_MINUTES } from '../shared/siteSettings';
 import { normalizeEmail } from '../shared/validation';
 import {
-  currentPromptPayProof, getEffectiveSettings, getSiteSettingsRow, promptPayReadiness, readGuestPayments, resolveGuestPayments, stripeConfigKey, stripeConfigured,
+  currentPromptPayProof, embeddedPromptPayReadiness, getEffectiveSettings, getSiteSettingsRow, promptPayReadiness, readGuestPayments, resolveGuestPayments, stripeConfigKey, stripeConfigured,
   TRANSFER_CHECK_HOURS, type TransferAccount,
 } from './model';
 import { appendRecordHistory } from './recordWriter';
@@ -78,6 +78,8 @@ export const get = staffQuery({
         transfer,
         card: stripeConfigured(),
         promptpay: promptPayReadiness(settings, configKey),
+        /** W1b-2: our own Thai QR screen for bills, with its own switch and proof. */
+        embeddedPromptpay: embeddedPromptPayReadiness(settings, configKey),
         /**
          * The trial payment and full refund on this Stripe key. `apiVersion` is the webhook version its
          * events came with; `staleVersion` a different one a later stay event came with (back to trial).
@@ -116,6 +118,11 @@ export const update = staffMutation({
     stripeHostedPromptPay: v.optional(v.boolean()),
     /** W1a-2: the owner checked the recorded trial payment (paid in a real bank app, browser closed) and its refund. */
     confirmPromptPayProof: v.optional(v.literal(true)),
+    /**
+     * W1b-2: our own Thai QR screen for bills. Turning it on starts a trial for the owner's own bills;
+     * guests see it after the owner confirms a real payment (pos/onlinePayments confirmEmbeddedPromptPayProof).
+     */
+    stripeEmbeddedPromptPay: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const row = await getSiteSettingsRow(ctx);
@@ -140,6 +147,10 @@ export const update = staffMutation({
     // Turning the switch on starts a trial for the owner's own stays; turning it off ends the trial.
     const trialEmail = !stripeHostedPromptPay ? undefined
       : before.stripeHostedPromptPay ? before.stripePromptPayTrialEmail ?? undefined : normalizeEmail(ctx.staff.email);
+    const stripeEmbeddedPromptPay = args.stripeEmbeddedPromptPay ?? before.stripeEmbeddedPromptPay;
+    if (stripeEmbeddedPromptPay && !before.stripeEmbeddedPromptPay && !configKey) throw new ConvexError('Connect Stripe before turning on Thai QR.');
+    const embeddedTrialEmail = !stripeEmbeddedPromptPay ? undefined
+      : before.stripeEmbeddedPromptPay ? before.stripeEmbeddedPromptPayTrialEmail ?? undefined : normalizeEmail(ctx.staff.email);
     let proof = before.stripePromptPayProof ?? undefined;
     if (args.confirmPromptPayProof) {
       const current = currentPromptPayProof(before, configKey);
@@ -157,6 +168,9 @@ export const update = staffMutation({
       stripeHostedPromptPay,
       ...(trialEmail ? { stripePromptPayTrialEmail: trialEmail } : {}),
       ...(proof ? { stripePromptPayProof: proof } : {}),
+      stripeEmbeddedPromptPay,
+      ...(embeddedTrialEmail ? { stripeEmbeddedPromptPayTrialEmail: embeddedTrialEmail } : {}),
+      ...(before.stripeEmbeddedPromptPayProof ? { stripeEmbeddedPromptPayProof: before.stripeEmbeddedPromptPayProof } : {}),
       updatedAt: now,
       updatedByEmail: ctx.staff.email,
     };

@@ -1,8 +1,10 @@
 import { ConvexError, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { guestCheckView, MAX_ORDER_TRANSFER_MINOR, reserveOrderTransferCheck, submitOrderTransferCheck, transferSetup, transferSubjectOf } from '../../bookings/model';
 import { assertVisitReturnAvailable } from '../../services/model';
-import { readGuestPayments } from '../../settings/model';
+import { embeddedPromptPayReadiness, promptPayReadiness, readGuestPayments, stripeConfigKey } from '../../settings/model';
+import { onlineRangeMinimum } from '../../shared/rangedPrice';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { attemptKey as cleanAttemptKey } from '../../shared/bookingMoney';
 import type { guestPayMethod, guestSaleSource, payMode, SaleOrigin } from '../../shared/financeValidators';
@@ -186,4 +188,102 @@ export async function closeOnlineAttemptUnpaid(ctx: MutationCtx, attemptKey: str
   await ctx.db.patch(attempt._id, { state: 'closed_unpaid', closedReason: reason, updatedAt: Date.now() });
   await releaseOrderClaim(ctx, attempt.orderId, attempt._id);
   return true;
+}
+
+// --- W1b-2: which ways to pay a bill offers, and the transfer rail for bills ---
+
+/** Stripe's limits on a Thai account: Thai QR ฿10 to ฿999,999.99; card from the currency minimum to the same ceiling. */
+const PROMPTPAY_MIN_MINOR = 1_000;
+const GATEWAY_MAX_MINOR = 99_999_999;
+
+/** The payer's verified contact: the bill's own customer, never a typed or matched one. */
+async function billPayer(ctx: QueryCtx, order: Doc<'orders'>) {
+  const payer = order.customerId ? await ctx.db.get(order.customerId) : null;
+  return payer && !payer.mergedInto && (payer.emailNormalized || payer.phoneDigits) ? payer : null;
+}
+
+/**
+ * The ways this bill can be paid online now, decided on the server per method and mode: transfer
+ * with the account saved and its switch on (and a payer to hold one transfer per guest), card and
+ * hosted Thai QR when Stripe is set up (Thai QR only once proven, or on the switching owner's own
+ * bill during its trial), and our own Thai QR screen with its own switch and proof. Nothing shows
+ * while `guestOrderPay` is off.
+ */
+export async function orderPayChoices(ctx: QueryCtx, order: Doc<'orders'>, amountMinor: number): Promise<GuestPayChoice[]> {
+  const settings = await readGuestPayments(ctx);
+  if (!settings.guestOrderPay || !Number.isSafeInteger(amountMinor) || amountMinor < 1) return [];
+  const choices: GuestPayChoice[] = [];
+  const thb = order.currency === 'THB';
+  const payer = await billPayer(ctx, order);
+  const email = payer?.emailNormalized ?? null;
+  if (thb && payer && amountMinor <= MAX_ORDER_TRANSFER_MINOR) {
+    // The saved account is the default branch's (Wave 1): another branch's bill is not offered transfer.
+    const setup = await transferSetup(ctx, { forOrder: true });
+    const branchId = orderSellingBranch(order);
+    if (!('blocker' in setup) && (!branchId || branchId === setup.branchId)) choices.push({ method: 'transfer', providerId: null, mode: 'embedded' });
+  }
+  const configKey = await stripeConfigKey();
+  if (!configKey) return choices;
+  const cardMinimum = onlineRangeMinimum(order.currency);
+  if (cardMinimum !== undefined && amountMinor >= cardMinimum && amountMinor <= GATEWAY_MAX_MINOR) choices.push({ method: 'card', providerId: 'stripe', mode: 'hosted' });
+  if (thb && amountMinor >= PROMPTPAY_MIN_MINOR && amountMinor <= GATEWAY_MAX_MINOR) {
+    const hosted = promptPayReadiness(settings, configKey);
+    if (hosted === 'on' || hosted === 'trial' && email && email === settings.stripePromptPayTrialEmail) choices.push({ method: 'promptpay', providerId: 'stripe', mode: 'hosted' });
+    const embedded = embeddedPromptPayReadiness(settings, configKey);
+    if (email && (embedded === 'on' || embedded === 'trial' && email === settings.stripeEmbeddedPromptPayTrialEmail)) {
+      choices.push({ method: 'promptpay', providerId: 'stripe', mode: 'embedded' });
+    }
+  }
+  return choices;
+}
+
+/** A new attempt's way to pay must be one the bill offers now; a replay keeps what it started with. */
+export async function assertChoiceOffered(ctx: QueryCtx, attempt: Attempt, choice: GuestPayChoice) {
+  const order = (await ctx.db.get(attempt.orderId))!;
+  const offered = await orderPayChoices(ctx, order, attempt.quote.amountMinor);
+  if (!offered.some(entry => entry.method === choice.method && entry.providerId === choice.providerId && entry.mode === choice.mode)) {
+    refuse('method_unavailable', 'This way to pay is not available for this bill. Choose another.');
+  }
+}
+
+/** The payer's email for a provider that needs one (embedded Thai QR), from the bill's own customer. */
+export async function payerEmail(ctx: QueryCtx, orderId: Id<'orders'>) {
+  const order = await ctx.db.get(orderId);
+  return order ? (await billPayer(ctx, order))?.emailNormalized ?? undefined : undefined;
+}
+
+/** An unsent transfer holds the bill this long; "I've sent it" then holds it for the staff check window. */
+export const ORDER_TRANSFER_CLAIM_MS = 60 * 60_000;
+
+/**
+ * W1b-2: a guest pays a bill by bank transfer. No gateway: the attempt's claim holds the bill and a
+ * transfer check carries the exact amount and a reference; staff confirm the credit in the till
+ * (pos/commands/settleOrder settleTransferCheck), which posts it through finishPaidOrder. The same
+ * attempt key returns the same check. Callers authorize the guest (W1b-3 pay grants).
+ */
+export async function startOrderTransfer(ctx: MutationCtx, input: {
+  orderId: Id<'orders'>; attemptKey: string; saleOrigin: Exclude<SaleOrigin, 'staff'>; locale: string | undefined; source: Infer<typeof guestSaleSource>;
+}) {
+  const choice: GuestPayChoice = { method: 'transfer', providerId: null, mode: 'embedded' };
+  const { attempt, replayed } = await reserveOnlineAttempt(ctx, { ...input, choice, holdUntil: Date.now() + ORDER_TRANSFER_CLAIM_MS });
+  if (!replayed) await assertChoiceOffered(ctx, attempt, choice);
+  if (attempt.transferCheckId) return await guestCheckView(ctx, (await ctx.db.get(attempt.transferCheckId))!);
+  if (attempt.state !== 'reserved') refuse('attempt_closed', 'This payment has ended. Start again.');
+  const payer = await billPayer(ctx, (await ctx.db.get(attempt.orderId))!);
+  if (!payer) refuse('payer_missing', 'Bank transfer is not available for this bill.');
+  const check = await reserveOrderTransferCheck(ctx, {
+    orderId: attempt.orderId, attemptKey: attempt.attemptKey, amountMinor: attempt.quote.amountMinor, currency: attempt.quote.currency,
+    revision: attempt.quote.revision, dueAt: attempt.holdUntil, branchId: attempt.branchId,
+    subjectHash: await transferSubjectOf({ email: payer.emailNormalized, phoneDigits: payer.phoneDigits }),
+  });
+  await noteOnlineAttemptPresented(ctx, attempt.attemptKey, { transferCheckId: check._id });
+  return await guestCheckView(ctx, check);
+}
+
+/** "I've sent it" on a bill's transfer: the check window starts once and holds the bill until staff decide. */
+export async function markOrderTransferSent(ctx: MutationCtx, attemptKey: string) {
+  const attempt = await readOnlineAttempt(ctx, cleanAttemptKey(attemptKey));
+  const check = attempt?.transferCheckId ? await ctx.db.get(attempt.transferCheckId) : null;
+  if (!attempt || !check) refuse('attempt_missing', 'This payment was not found.');
+  return await guestCheckView(ctx, await submitOrderTransferCheck(ctx, check));
 }

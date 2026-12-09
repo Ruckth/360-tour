@@ -1,13 +1,15 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { Doc, Id } from '../_generated/dataModel';
-import { api } from '../_generated/api';
+import { api, internal } from '../_generated/api';
 import schema from '../schema';
 import { resortTodayIso } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { holdForTransferCheck } from '../testing/transferCheck.test-support';
-import { closeOnlineAttemptUnpaid, reserveOnlineAttempt, type GuestPayChoice } from './private/onlinePayment';
+import {
+  closeOnlineAttemptUnpaid, markOrderTransferSent, orderPayChoices, reserveOnlineAttempt, startOrderTransfer, type GuestPayChoice,
+} from './private/onlinePayment';
 import { finishPaidOrder, type PaymentActor } from './private/finalizeOrderPayment';
 
 const modules = import.meta.glob('/convex/**/*.ts');
@@ -350,4 +352,112 @@ it('refuses an oversized bill or a row in another currency instead of quoting pa
   await copyLine(100);
   await expect(reserve(t, orderId)).rejects.toThrow(/only be paid at the front desk/);
   expect(await t.run(ctx => ctx.db.query('onlinePaymentAttempts').first())).toBeNull();
+});
+
+const ACCOUNT = { bankName: 'Kasikornbank', accountName: 'Resort Co., Ltd.', accountNumber: '123-4-56789-0', promptPayId: '0105555123450' };
+
+/** A bill with a payer, guest bank transfer set up, and the guest online pay switch on. */
+async function transferFixture() {
+  const f = await fixture();
+  await f.t.run(async ctx => {
+    await seedTestBranch(ctx);
+    const customerId = await ctx.db.insert('customers', {
+      name: 'Mia', email: 'mia@example.com', emailNormalized: 'mia@example.com', phoneDigits: '0812345678', revision: 0, createdBy: 'owner', createdAt: 1, updatedAt: 1,
+    });
+    await ctx.db.patch(f.orderId, { customerId });
+  });
+  const { revision } = await f.owner.query(api.settings.guestPayments.get, {});
+  await f.owner.mutation(api.settings.guestPayments.update, { expectedRevision: revision, transferAccount: ACCOUNT, stayGuestTransfer: true });
+  const choices = async () => await f.t.run(async ctx => orderPayChoices(ctx, (await ctx.db.get(f.orderId))!, 60000));
+  const begin = (attemptKey = 'guest-transfer-1') => f.t.run(ctx => startOrderTransfer(ctx, { orderId: f.orderId, attemptKey, saleOrigin: 'guest_web', locale: 'th', source: GIFT }));
+  const sent = (attemptKey = 'guest-transfer-1') => f.t.run(ctx => markOrderTransferSent(ctx, attemptKey));
+  const check = (checkId: Id<'guestTransferChecks'>) => f.t.run(ctx => ctx.db.get(checkId)).then(row => row!);
+  return { ...f, choices, begin, sent, check };
+}
+
+it('offers a bill\'s transfer only with both switches on and a payer, and posts it through staff "Money found" once', async () => {
+  vi.useFakeTimers();
+  try {
+    const f = await transferFixture();
+    expect(await f.choices()).toEqual([{ method: 'transfer', providerId: null, mode: 'embedded' }]);
+    const orderPay = (guestOrderPay: boolean) => f.t.run(async ctx => {
+      const row = (await ctx.db.query('siteSettings').withIndex('by_key', q => q.eq('key', 'default')).unique())!;
+      await ctx.db.patch(row._id, { guestPaymentConfig: { ...row.guestPaymentConfig!, guestOrderPay } });
+    });
+    await orderPay(false);
+    expect(await f.choices()).toEqual([]);
+    await expect(f.begin()).rejects.toThrow(/switched off/);
+    await orderPay(true);
+
+    const view = await f.begin();
+    expect(view).toMatchObject({ amountMinor: 60000, currency: 'THB', state: 'reserved' });
+    await expect(f.begin()).resolves.toMatchObject({ checkId: view.checkId, reference: view.reference });
+    const reserved = await f.check(view.checkId);
+    expect(reserved).toMatchObject({ orderId: f.orderId, attemptKey: 'guest-transfer-1', amountMinor: 60000, state: 'reserved' });
+    expect(reserved.bookingId).toBeUndefined();
+    const confirm = (extra: Record<string, unknown> = {}) => f.owner.mutation(api.pos.commands.settleOrder.settleTransferCheck, {
+      checkId: view.checkId, expectedBookingRevision: reserved.bookingRevision, amountMinor: 60000, creditReference: 'FT 2612-0105-0001', receivedAt: Date.now(), ...extra,
+    });
+    await expect(confirm()).rejects.toThrow(/has not said this transfer was sent/);
+    await expect(f.sent()).resolves.toMatchObject({ state: 'submitted' });
+    await expect(confirm({ amountMinor: 59000 })).rejects.toThrow(/exact amount/);
+    await expect(confirm({ expectedBookingRevision: reserved.bookingRevision + 1 })).rejects.toThrow(/bill changed/);
+    await expect(confirm()).resolves.toMatchObject({ status: 'confirmed', orderId: f.orderId, receiptNumber: 1, replayed: false });
+    await expect(confirm()).resolves.toMatchObject({ status: 'confirmed', receiptNumber: 1, replayed: true });
+    expect(await f.t.run(ctx => ctx.db.get(f.orderId))).toMatchObject({ status: 'paid', due: 0 });
+    expect(await f.t.run(ctx => ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', f.orderId)).collect()))
+      .toMatchObject([{ method: 'transfer', amount: 60000, createdBy: 'owner@example.com', provider: { providerId: 'transfer', transferCheckId: view.checkId } }]);
+    expect(await f.check(view.checkId)).toMatchObject({ state: 'confirmed', credit: { amountMinor: 60000 } });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('releases the bill when staff close its transfer check', async () => {
+  vi.useFakeTimers();
+  try {
+    const f = await transferFixture();
+    const view = await f.begin();
+    await f.sent();
+    await f.owner.mutation(api.bookings.transferChecks.release, { checkId: view.checkId, note: 'No money arrived' });
+    expect(await f.check(view.checkId)).toMatchObject({ state: 'closed' });
+    await f.t.mutation(internal.pos.onlinePayments.releaseClosedTransfer, { checkId: view.checkId });
+    const attempt = await f.t.run(ctx => ctx.db.query('onlinePaymentAttempts').withIndex('by_attemptKey', q => q.eq('attemptKey', 'guest-transfer-1')).unique());
+    expect(attempt).toMatchObject({ state: 'closed_unpaid' });
+    expect(attempt?.closedReason).toMatch(/^transfer_/);
+    expect((await f.t.run(ctx => ctx.db.get(f.orderId)))?.activeOnlineAttemptId).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps a bill\'s transfer on its own branch: another branch\'s bill is not offered it, and staff outside the bill\'s branch cannot settle or close it (MINOR-6)', async () => {
+  vi.useFakeTimers();
+  try {
+    const f = await transferFixture();
+    const { defaultBranch, otherBranch } = await f.t.run(async ctx => ({ defaultBranch: await seedTestBranch(ctx), otherBranch: await seedTestBranch(ctx, 'branch-b') }));
+    await f.t.run(ctx => ctx.db.patch(f.orderId, { stockBranchId: otherBranch }));
+    expect(await f.choices()).toEqual([]);
+    await expect(f.begin()).rejects.toThrow(/not available for this bill/);
+
+    await f.t.run(ctx => ctx.db.patch(f.orderId, { stockBranchId: defaultBranch }));
+    const view = await f.begin();
+    expect(await f.check(view.checkId)).toMatchObject({ branchId: defaultBranch });
+    await f.sent();
+    await f.owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'cashier@example.com', role: 'cashier', branchIds: [defaultBranch] });
+    const cashier = f.t.withIdentity({ emailVerified: true, email: 'cashier@example.com', tokenIdentifier: 'cashier' });
+    await cashier.mutation(api.auth.staffAccess.claimInvite, {});
+    // The bill moved to a branch this cashier does not serve: its check is not theirs to settle or close.
+    await f.t.run(ctx => ctx.db.patch(f.orderId, { stockBranchId: otherBranch }));
+    const reserved = await f.check(view.checkId);
+    const settle = (as: typeof cashier) => as.mutation(api.pos.commands.settleOrder.settleTransferCheck, {
+      checkId: view.checkId, expectedBookingRevision: reserved.bookingRevision, amountMinor: 60000, creditReference: 'FT 2612-0105-0009', receivedAt: Date.now(),
+    });
+    await expect(settle(cashier)).rejects.toThrow(/not found/);
+    await expect(cashier.mutation(api.bookings.transferChecks.release, { checkId: view.checkId })).rejects.toThrow(/not found/);
+    expect(await f.check(view.checkId)).toMatchObject({ state: 'submitted' });
+    await expect(settle(f.owner)).resolves.toMatchObject({ status: 'confirmed' });
+  } finally {
+    vi.useRealTimers();
+  }
 });

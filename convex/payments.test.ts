@@ -289,3 +289,29 @@ it('replays a legacy card request reserved before Thai QR with its original body
     attempt: 1, total: 20000, currency: 'THB', checkIn: request!.checkIn, checkOut: request!.checkOut, method: 'promptpay',
   })).rejects.toThrow();
 });
+
+it('confirms a stay from its signed session through the shared webhook, and never from a session that names a guest bill payment', async () => {
+  const { t, pay, replies, session, read, bookingId } = await hostedSetup();
+  replies.push(session('cs_stay_webhook'));
+  await pay();
+  const booking = await read();
+  const signed = async (id: string, object: Record<string, unknown>) => {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const body = JSON.stringify({ id, created: timestamp, type: 'checkout.session.completed', api_version: STRIPE_VERSION, data: { object } });
+    const encoder = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', encoder.encode('whsec_test_hosted'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const signature = Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(`${timestamp}.${body}`))), n => n.toString(16).padStart(2, '0')).join('');
+    return (await t.fetch('/stripe/webhook', { method: 'POST', headers: { 'stripe-signature': `t=${timestamp},v1=${signature}` }, body })).status;
+  };
+  const paid = {
+    id: 'cs_stay_webhook', object: 'checkout.session', client_reference_id: bookingId, amount_total: booking.stripeCheckoutAmount, currency: 'thb', payment_intent: 'pi_stay_webhook',
+    payment_method_types: ['card'], payment_status: 'paid', metadata: { bookingId, attempt: String(booking.checkoutAttempt), method: 'card' },
+  };
+  // Our online-attempt metadata sends an event to the bill path; an attempt we do not have never settles the stay.
+  expect(await signed('evt_bill', { ...paid, metadata: { ...paid.metadata, onlineAttemptKey: 'guest-attempt-unknown' } })).toBe(200);
+  expect(await read()).toMatchObject({ paymentStatus: 'pending' });
+  expect(await t.run(ctx => ctx.db.query('onlinePaymentEvents').collect())).toMatchObject([{ eventKey: 'evt_bill', state: 'failed', outcome: 'unknown_attempt' }]);
+  expect(await signed('evt_stay', paid)).toBe(200);
+  expect(await read()).toMatchObject({ status: 'confirmed', paymentStatus: 'paid' });
+  expect(await t.run(ctx => ctx.db.query('onlinePaymentEvents').collect())).toHaveLength(1);
+});
