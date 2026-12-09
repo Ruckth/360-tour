@@ -7,7 +7,7 @@ import { paginationOptsValidator, paginationResultValidator } from 'convex/serve
 import { v } from 'convex/values';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import {
-  approverCoverage, findPurchaseReference, getOrder, getOrderRevision, getReceipt, getRequest, listHistory, myRequestCounts, listHolds, countOpenHolds, supplierRejections, supplierRow, listOrderReceipts, listOrderRevisions,
+  approverCoverage, findPurchaseReference, getOrder, getOrderRevision, getReceipt, getRequest, listHistory, myRequestCounts, listHolds, countOpenHolds, supplierRejections, supplierRow, listOrderReceipts,
   listOrders, listReceiptAdjustments, listReceipts, listRequests, listSuppliers, previewCorrection, readIncomingFor, resolveQueueFilter,
 } from './private/purchasingReads';
 import { purchasingAccess } from './private/purchasingCore';
@@ -221,7 +221,6 @@ export const orders = staffQuery({
   handler: (ctx, args) => listOrders(ctx, ctx.staff, args),
 });
 
-export const revisionSummaryValidator = v.object({ revision: v.number(), issuedAt: v.number(), actorLabel: v.string(), reason: v.optional(v.string()) });
 /** An open hold this order can accept now, on `orderLineId`: received on this order, or the hold a replacement was raised for. */
 export const acceptableHoldValidator = v.object({
   holdId: v.id('purchaseHolds'), holdRevision: v.number(), orderLineId: v.id('purchaseOrderLines'), variantId: v.id('productVariants'),
@@ -246,14 +245,6 @@ export const order = staffQuery({
     returnsAwaitingCredit: v.object({ count: v.number(), units: v.number() }),
   }),
   handler: (ctx, { orderId }) => getOrder(ctx, ctx.staff, orderId),
-});
-
-/** Every issued revision, newest first; open one with `orderRevision` to print it. */
-export const orderRevisions = staffQuery({
-  capability: 'checkout', scope: 'selectedBranch',
-  args: { orderId: v.id('purchaseOrders'), ...paged },
-  returns: paginationResultValidator(revisionSummaryValidator),
-  handler: (ctx, { orderId, paginationOpts }) => listOrderRevisions(ctx, ctx.staff, orderId, paginationOpts),
 });
 
 /** Supplier-facing copy of one issued revision, for print or download. */

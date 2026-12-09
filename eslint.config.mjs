@@ -44,6 +44,13 @@ const config = [
     },
   },
   {
+    // Operator tooling under maintenance/ may throw plain Errors; tests and test harnesses never reach users.
+    files: ["convex/**/*.ts"],
+    ignores: ["convex/**/*.test.ts", "convex/testing/**", "convex/_generated/**", "convex/maintenance/**"],
+    plugins: { architecture },
+    rules: { "architecture/no-plain-convex-error": "error" },
+  },
+  {
     files: ["src/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],
     plugins: { forms: formControls, navigation, "convex-react": convexReact },
     rules: {

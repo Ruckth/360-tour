@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import ts from 'typescript';
-import { Linter } from 'eslint';
+import { ESLint, Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import architecture from '../../scripts/eslint-architecture.mjs';
 import { inspectArchitecture, SOURCE_EXTENSION, isConvexEntryFile, isTestSource, modulePath } from '../../scripts/lib/architecture.mjs';
@@ -99,6 +99,48 @@ it.each([
   '// nosemgrep: raw-html-sink -- escaped upstream\nconst a = <div dangerouslySetInnerHTML={{ __html: html }} />;',
 ])('allows static HTML and reviewed sinks: %s', code => {
   expect(rawHtml(code)).toEqual([]);
+});
+
+const plainError = (code: string) => new Linter().verify(code, {
+  files: ['**/*.ts'],
+  plugins: { architecture },
+  languageOptions: { parser: tseslint.parser },
+  rules: { 'architecture/no-plain-convex-error': 'error' },
+}, 'convex/pos/orders.ts').map(message => message.ruleId);
+
+it.each([
+  "throw new Error('Order not found');",
+  "throw Error('Order not found');",
+  "if (!order) {\n  throw new Error(`Order ${id} not found`);\n}",
+  "// invariant-only\nthrow new Error('no reason given');",
+  "const id = 1;\n// invariant-only: a marker two lines up covers nothing\n\nthrow new Error(`Order ${id} not found`);",
+  "import { v } from 'convex/values';\n// invariant-only: a marker below the first statement is not a header\n\nexport const f = () => { throw new Error('Order not found'); };",
+  "throw new Error('one'); // invariant-only: covers this line\nthrow new Error('two');",
+])('rejects a plain Error that production would redact: %s', code => {
+  expect(plainError(code)).toEqual(['architecture/no-plain-convex-error']);
+});
+
+it.each([
+  "throw new ConvexError({ code: 'NOT_FOUND', message: 'Order not found.' });",
+  "refuse('NOT_FOUND', 'Order not found.');",
+  "throw new TypeError('not an Error identifier');",
+  "throw error;",
+  "throw new Error('Charge identity mismatch'); // invariant-only: Stripe webhook reconciliation",
+  "const id = 1;\n// invariant-only — the scheduler passed a deleted id\nthrow new Error(`Missing job ${id}`);",
+  "throw new Error(\n  'Provider refund exceeds recorded money',\n); // invariant-only: provider data",
+  "// invariant-only: operator tooling only.\nimport { v } from 'convex/values';\nexport const f = () => { throw new Error('Requires an eval session'); };",
+  "/* invariant-only: provider plumbing */\nexport const f = () => { throw new Error('LINE returned 500'); };",
+])('allows ConvexError, refuse() and marked invariants: %s', code => {
+  expect(plainError(code)).toEqual([]);
+});
+
+it('bans plain Errors in deployed Convex code, not in tests, harnesses, maintenance or generated code', async () => {
+  const eslint = new ESLint();
+  const rule = async (path: string) => (await eslint.calculateConfigForFile(path))?.rules?.['architecture/no-plain-convex-error'];
+  expect(await rule('convex/pos/orders.ts')).toEqual([2]);
+  for (const path of ['convex/pos/orders.test.ts', 'convex/testing/staff.test-support.ts', 'convex/maintenance/seed.ts', 'convex/_generated/api.d.ts', 'src/lib/x.ts']) {
+    expect(await rule(path), path).toBeUndefined();
+  }
 });
 
 it('limits raw public builders to the exact auth model and preserves internal builder reexports', () => {
@@ -249,12 +291,9 @@ const functionReferenceAllowlist: Record<string, string> = {
   "maintenance/aiEval:cancelTestBookings": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:cleanup": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:seed": "Operator command: convex/maintenance/aiEval.ts usage comments.",
-  "maintenance/chatEval:comparisonTurn": "Model-comparison eval turn; its CLI (ai-accuracy-eval) was removed in D0. Delete with the next convex/ cleanup.",
   "maintenance/tourCertificates:page": "Operator command: docs/architecture/tour-certificate-recovery.md marker audit and clear.",
   "messaging/staffInbox:resumePendingEmail": "Deployment operator resumes pending inbound mail after maintenance using the DEPLOYMENT.md recovery runbook.",
   "messaging/projectionMaintenance:initializeInbox": "Operator command: bounded inbox projection initialization on a populated deployment (removed with the D2 schema purge).",
-  "pos/staffApprovals:pending": "Pre-paging response read by admin tabs still on the previous bundle; ApprovalsPanel reads pendingPage. Remove one deploy later.",
-  "commerce/purchasing:orderRevisions": "The previous purchasing bundle pages issued revisions through this endpoint during a guarded application rollback. The current order history links individual revisions.",
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "commerce/purchasing:backfillPurchasingLegacy": "Operator migration reconstructs historical PO line values and indexes existing documents during rollout.",
   "commerce/purchasing:rebuildPurchaseLineValuation": "Operator migration: exact chunked valuation of one long-history PO line reported pending by backfillPurchasingLegacy (stock-dashboard-rollout.md).",

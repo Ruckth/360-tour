@@ -104,19 +104,13 @@ it('keeps eval writers guarded, bounded, paused and separate from production adm
   expect(await t.run(ctx => ctx.db.system.query('_scheduled_functions').take(1))).toEqual([]);
 });
 
-it('retains explicit model flags, tool/LLM traces and messaging channel behavior without calling a model', async () => {
+it('retains tool traces and messaging channel behavior without calling a model', async () => {
   const t = createHarness(convexTest);
   const sessionId = await t.mutation(internal.maintenance.chatEval.createSession, { channel: 'web' });
-  const result = await t.action(internal.maintenance.chatEval.comparisonTurn, { sessionId, userMessage: 'quote', model: 'z-ai/glm-5.3-flash', siteUrl: 'https://example.test' });
-  expect(generateConciergeReply).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ channel: 'web', bookingFlow: false, evalModel: 'z-ai/glm-5.3-flash', toolTrace: [], llmTrace: [] }), expect.objectContaining({ _id: sessionId }));
-  expect(result).toMatchObject({ requestedModel: 'z-ai/glm-5.3-flash', response: 'Fixture reply', toolTrace: [], llmTrace: [] });
-  await t.action(internal.maintenance.chatEval.messagingTurn, { sessionId, userMessage: 'book' });
-  const calls = vi.mocked(generateConciergeReply).mock.calls;
-  const args = calls[calls.length - 1][1];
-  expect(args).toMatchObject({ channel: 'whatsapp', bookingFlow: true, toolTrace: [] });
-  expect(args).not.toHaveProperty('evalModel');
+  const result = await t.action(internal.maintenance.chatEval.messagingTurn, { sessionId, userMessage: 'book', siteUrl: 'https://example.test' });
+  expect(generateConciergeReply).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ channel: 'whatsapp', bookingFlow: true, toolTrace: [] }), expect.objectContaining({ _id: sessionId }));
+  expect(result).toMatchObject({ response: 'Fixture reply', toolTrace: [] });
   expect(await t.run(ctx => ctx.db.query('messages').collect())).toMatchObject([
-    { role: 'user', content: 'quote' }, { role: 'assistant', content: 'Fixture reply' },
     { role: 'user', content: 'book' }, { role: 'assistant', content: 'Fixture reply' },
   ]);
 });

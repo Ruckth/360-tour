@@ -35,9 +35,6 @@ export type GenerateConciergeReplyArgs = {
   turnId?: string;
   /** Collects each tool call of this turn (used by the booking eval). */
   toolTrace?: Array<{ name: string; args: Record<string, unknown>; result: string }>;
-  /** Internal eval only; deliberately absent from the public action validator. */
-  evalModel?: 'openai/gpt-6-luna' | 'z-ai/glm-5.3-flash';
-  llmTrace?: LlmCallTrace[];
   durableTurn?: Pick<DurableTool, 'eventId' | 'claimToken'>;
 };
 
@@ -192,7 +189,7 @@ export async function generateConciergeReply(
     return await recordUnknownFallback(ctx, args, session, staffReplyHoursFor(properties, session.propertySlug));
   }
 
-  const selectedModel = args.evalModel ?? (complexity === 'simple' ? simpleModel : complexModel);
+  const selectedModel = complexity === 'simple' ? simpleModel : complexModel;
   let answerPropertySlug = args.propertySlug ?? session.propertySlug;
   const calls: LlmCallTrace[] = [];
   const toolsUsed: string[] = [];
@@ -204,7 +201,7 @@ export async function generateConciergeReply(
     messages: apiMessages,
     tools,
     deadlineAt,
-    request: (messages, requestTools, timeoutMs) => callAI(apiBase, apiKey, selectedModel, messages, requestTools, trace => { calls.push(trace); args.llmTrace?.push(trace); }, { timeoutMs, fast: settings.ai.fastReplies }),
+    request: (messages, requestTools, timeoutMs) => callAI(apiBase, apiKey, selectedModel, messages, requestTools, trace => { calls.push(trace); }, { timeoutMs, fast: settings.ai.fastReplies }),
     invalidateProposal: async (name, key) => { await ctx.runMutation(internal.bookings.bookings.invalidateChatProposal, { sessionId: args.sessionId, kind: name === 'prepare_booking' ? 'villa' : 'service', deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}) }); },
     execute: (name, toolArgs, key) => executeTool(ctx, name, toolArgs, properties, { sessionId: args.sessionId, siteUrl: args.siteUrl, turnStartedAt, deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}), bookingProposal: proposalIdentity(session.pendingBookingQuote), serviceProposal: proposalIdentity(session.pendingServiceQuote) }),
     metrics: {

@@ -251,7 +251,7 @@ describe('atomic manager approvals', () => {
     const { requestId } = await cashier.mutation(api.pos.staffApprovals.create, {
       orderId, reason: 'Guest recovery', payload: { kind: 'discount', lineId, discount: { type: 'amount', value: 10001 } },
     });
-    expect(await s.manager.query(api.pos.staffApprovals.pending, {})).toMatchObject({ count: 1, list: [{ requesterEmail: 'cashier.new@example.com' }] });
+    expect((await s.manager.query(api.pos.staffApprovals.pendingPage, { paginationOpts: { numItems: 20, cursor: null } })).page).toMatchObject([{ requesterEmail: 'cashier.new@example.com', actionable: true }]);
     expect(await s.manager.mutation(api.pos.staffApprovals.approve, { requestId })).toEqual({ status: 'applied', replayed: false });
     expect((await cashier.query(api.pos.orders.getOrder, { orderId }))!.totals.total).toBe(89999);
     expect(await s.manager.mutation(api.pos.staffApprovals.approve, { requestId })).toEqual({ status: 'applied', replayed: true });
@@ -266,7 +266,7 @@ describe('atomic manager approvals', () => {
     expect((await s.view(orderId)).order.revision).toBe(before.order.revision);
     expect((await s.view(orderId)).totals.total).toBe(100000);
     await expect(s.pay(orderId)).rejects.toMatchObject({ data: expect.objectContaining({ code: 'PENDING_APPROVAL' }) });
-    expect(await s.manager.query(api.pos.staffApprovals.pending, {})).toMatchObject({ count: 1, list: [{ requesterEmail: 'cashier@example.com', reason: 'Guest recovery', amount: 10001 }] });
+    expect((await s.manager.query(api.pos.staffApprovals.pendingPage, { paginationOpts: { numItems: 20, cursor: null } })).page).toMatchObject([{ requesterEmail: 'cashier@example.com', actionable: true, summary: { amount: 10001 } }]);
     expect((await s.cashier.query(api.pos.staffApprovals.forOrder, { orderId }))[0]).not.toHaveProperty('orderFingerprint');
     await expect(s.cashier.mutation(api.pos.staffApprovals.approve, { requestId: result.requestId })).rejects.toThrow('Not authorized');
     expect(await s.manager.mutation(api.pos.staffApprovals.approve, { requestId: result.requestId })).toEqual({ status: 'applied', replayed: false });
@@ -308,7 +308,6 @@ describe('atomic manager approvals', () => {
       await s.owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'cashier@example.com', role: 'cashier', branchIds: [await s.owner.run(ctx => seedTestBranch(ctx))] });
       await s.cashier.mutation(api.auth.staffAccess.claimInvite, {});
     }
-    expect(await s.manager.query(api.pos.staffApprovals.pending, {})).toEqual({ count: 0, list: [] });
     const before = (await s.owner.query(api.pos.orders.getOrder, { orderId }))!.totals.total;
     expect(await s.manager.mutation(api.pos.staffApprovals.approve, { requestId })).toMatchObject({ status: 'stale' });
     expect((await s.owner.query(api.pos.orders.getOrder, { orderId }))!.totals.total).toBe(before);

@@ -106,8 +106,7 @@ it('P01: shows short staff names, never a login email, on lists, history, receip
   const receipt = await receive(ben, orderId, 1);
   const detail = await ann.query(p.receipt, { receiptId: receipt.id as Id<'supplierReceipts'> });
   expect(detail.receipt.actorLabel).toBe('Ben');
-  const revisions = await ann.query(p.orderRevisions, { orderId, ...page });
-  expect(revisions.page[0].actorLabel).toBe('Ann Lee');
+  expect((await ann.query(p.orderRevision, { orderId, revision: 1 })).actorLabel).toBe('Ann Lee');
 });
 
 it('P02: the supplier copy names the buying business, delivery address and receiving contact, not a login', async () => {

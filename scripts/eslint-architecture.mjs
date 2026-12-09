@@ -12,6 +12,9 @@ const isStaticHtml = node => isStaticString(node) || node?.type === 'ObjectExpre
   && node.properties[0].type === 'Property' && keyName(node.properties[0].key, node.properties[0].computed) === '__html'
   && isStaticString(node.properties[0].value);
 
+/** `invariant-only` plus a reason, e.g. `// invariant-only: Stripe webhook reconciliation`. @param {any} comment */
+const isInvariantMarker = comment => /^\s*invariant-only\b\s*[:—–-]+\s*\S/.test(comment.value);
+
 // One source-aware rule supplements no-restricted-imports for relative paths,
 // namespace/reexports, dynamic imports and ownership of registration/ctx code.
 const plugin = {
@@ -64,6 +67,31 @@ const plugin = {
             const method = keyName(callee.property, callee.computed);
             if (method === 'insertAdjacentHTML' && !isStaticString(node.arguments[1])) report(node);
             if ((method === 'write' || method === 'writeln') && callee.object.type === 'Identifier' && callee.object.name === 'document' && !node.arguments.every(isStaticString)) report(node);
+          },
+        };
+      },
+    },
+    // Production redacts a plain Error to "Server Error"; a ConvexError keeps its message. A file whose header
+    // carries `// invariant-only: <reason>` is exempt, as is a throw marked on its first or last line, or by a
+    // comment on its own line directly above.
+    /** @type {import('eslint').Rule.RuleModule} */
+    'no-plain-convex-error': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        const { sourceCode } = context;
+        const markers = sourceCode.getAllComments().filter(isInvariantMarker);
+        const headerEnd = sourceCode.ast.body[0]?.range?.[0] ?? Infinity;
+        if (markers.some(c => (c.range?.[1] ?? Infinity) <= headerEnd)) return {};
+        const onLine = new Set(markers.flatMap(c => c.loc ? [c.loc.start.line, c.loc.end.line] : []));
+        const above = new Set(markers.filter(c => sourceCode.getTokenBefore(c)?.loc.end.line !== c.loc?.start.line).map(c => c.loc?.end.line));
+        return {
+          /** @param {any} node */
+          ThrowStatement(node) {
+            const thrown = node.argument;
+            if (!['NewExpression', 'CallExpression'].includes(thrown?.type) || thrown.callee.type !== 'Identifier' || thrown.callee.name !== 'Error') return;
+            const { start, end } = node.loc;
+            if (onLine.has(start.line) || onLine.has(end.line) || above.has(start.line - 1)) return;
+            context.report({ node, message: 'Production shows a plain Error as "Server Error". Use refuse(code, message) or ConvexError for user-facing errors, or annotate genuine internal invariants with // invariant-only — <reason>.' });
           },
         };
       },
