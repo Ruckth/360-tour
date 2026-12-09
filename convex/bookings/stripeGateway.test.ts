@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import schema from '../schema';
-import { asTestOwner } from '../testing/staff.test-support';
+import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { stripeGateway } from './payments/stripeGateway';
 
 /**
@@ -37,6 +37,8 @@ function fakeStripe() {
   const lost = new Set<string>();
   /** Routes whose next call gets this reply instead. */
   const replies = new Map<string, { status: number; body: unknown }>();
+  /** Runs once just before the route's next call reaches Stripe (the world moved on meanwhile). */
+  const before = new Map<string, () => void>();
   let next = 0;
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const fail = (message: string) => reply({ error: { type: 'invalid_request_error', message } }, 400);
@@ -75,7 +77,7 @@ function fakeStripe() {
       const intent = objects.get(id);
       if (!intent) return reply({ error: { type: 'invalid_request_error' } }, 404);
       if (method === 'GET') return reply(intent);
-      if (intent.status !== 'requires_action') return fail('This PaymentIntent cannot be canceled.');
+      if (intent.status !== 'requires_action' && intent.status !== 'requires_payment_method') return fail('This PaymentIntent cannot be canceled.');
       intent.status = 'canceled';
       return reply(intent);
     }
@@ -94,6 +96,8 @@ function fakeStripe() {
     const idempotencyKey = new Headers(init?.headers).get('Idempotency-Key');
     const route = `${method} ${path}`;
     calls.push({ route, key: idempotencyKey, body });
+    before.get(route)?.();
+    before.delete(route);
     if (down.delete(route)) throw new TypeError('fetch failed');
     const override = replies.get(route);
     if (override) { replies.delete(route); return reply(override.body, override.status); }
@@ -106,11 +110,13 @@ function fakeStripe() {
   const paySession = (sessionId: string, amount?: number) => {
     const session = object(sessionId);
     const intent = `pi_paid_${++next}`;
-    objects.set(intent, { id: intent, object: 'payment_intent', status: 'succeeded', amount_received: amount ?? session.amount_total, currency: session.currency });
+    objects.set(intent, {
+      id: intent, object: 'payment_intent', status: 'succeeded', amount_received: amount ?? session.amount_total, currency: session.currency, metadata: session.metadata,
+    });
     Object.assign(session, { status: 'complete', payment_status: 'paid', payment_intent: intent, ...(amount ? { amount_total: amount } : {}) });
     return intent;
   };
-  return { fetch, calls, objects, object, down, lost, replies, paySession, routeCalls: (route: string) => calls.filter(call => call.route === route) };
+  return { fetch, calls, objects, object, down, lost, replies, before, paySession, routeCalls: (route: string) => calls.filter(call => call.route === route) };
 }
 
 async function setup({ embedded = false } = {}) {
@@ -149,7 +155,14 @@ async function setup({ embedded = false } = {}) {
   };
   const drainRefund = (refundId: Id<'onlineRefunds'>) => t.action(internal.pos.onlinePayments.drainRefund, { refundId });
   const check = () => t.action(internal.pos.onlinePayments.checkAttempt, { attemptKey: KEY });
-  return { t, owner, orderId, stripe, start, attempt, order, events, refunds, payments, drainEvents, drainRefund, check };
+  /** Functions waiting in the scheduler, by name. */
+  const scheduled = (name: string) => t.run(ctx => ctx.db.system.query('_scheduled_functions').collect())
+    .then(rows => rows.filter(row => row.name.includes(name) && row.state.kind === 'pending'));
+  const switches = (patch: { guestOrderPay?: boolean; stripeEmbeddedPromptPay?: boolean }) => t.run(async ctx => {
+    const row = (await ctx.db.query('siteSettings').withIndex('by_key', q => q.eq('key', 'default')).unique())!;
+    await ctx.db.patch(row._id, { guestPaymentConfig: { ...row.guestPaymentConfig!, ...patch } });
+  });
+  return { t, owner, orderId, stripe, start, attempt, order, events, refunds, payments, drainEvents, drainRefund, check, scheduled, switches };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -334,4 +347,335 @@ it('reports no gateway without Stripe keys and gives Stripe\'s capabilities per 
   expect(gateway.identity()).toMatchObject({ providerId: 'stripe', channel: 'web' });
   expect(gateway.capabilities().map(entry => [entry.method, entry.mode, entry.lookupByAttemptRef, entry.idempotencyWindowMs, entry.sessionExpiry !== null]))
     .toEqual([['card', 'hosted', false, 24 * HOUR, true], ['promptpay', 'hosted', false, 24 * HOUR, true], ['promptpay', 'embedded', false, 24 * HOUR, false]]);
+});
+
+// --- W1b-2 round 2: regressions for the audit's findings ---
+
+const MINUTE = 60_000;
+
+it('scopes staff recovery, refunds and failed events to the branches they serve (MAJOR-1)', async () => {
+  const h = await setup();
+  const [branchA, branchB] = await h.t.run(async ctx => [await seedTestBranch(ctx, 'branch-a'), await seedTestBranch(ctx, 'branch-b')]);
+  await h.t.run(ctx => ctx.db.patch(h.orderId, { stockBranchId: branchB }));
+  h.stripe.down.add('POST /checkout/sessions');
+  await h.start();
+  vi.setSystemTime(NOW + 25 * HOUR);
+  await h.check();
+  const attempt = await h.attempt();
+  expect(attempt).toMatchObject({ state: 'recovery', branchId: branchB });
+  const refundId = await h.t.run(async ctx => {
+    await ctx.db.insert('onlinePaymentEvents', {
+      providerId: 'stripe', eventKey: 'evt_mismatch', attemptId: attempt._id, attemptKey: KEY, state: 'failed', stage: 'read', outcome: 'object_mismatch', tries: 0, receivedAt: Date.now(), updatedAt: Date.now(),
+    });
+    return await ctx.db.insert('onlineRefunds', {
+      refundKey: 'refund-branch-b', orderId: h.orderId, attemptId: attempt._id, method: 'card', providerId: 'stripe', amountMinor: 100, currency: 'THB',
+      reason: 'amount_mismatch', state: 'manual_required', createdAt: Date.now(), updatedAt: Date.now(),
+    });
+  });
+  expect(await deliver(h.t, 'checkout.session.completed', { id: 'cs_other', object: 'checkout.session', metadata: { onlineAttemptKey: 'guest-attempt-unknown' } })).toBe(200);
+  const cashier = async (email: string, branchIds: Id<'branches'>[]) => {
+    await h.owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email, role: 'cashier', branchIds });
+    const as = h.t.withIdentity({ emailVerified: true, email, tokenIdentifier: email });
+    await as.mutation(api.auth.staffAccess.claimInvite, {});
+    return as;
+  };
+  const cashierA = await cashier('cashier-a@example.com', [branchA]);
+  const cashierB = await cashier('cashier-b@example.com', [branchB]);
+
+  expect(await cashierA.query(api.pos.onlinePayments.issues, {})).toMatchObject({ recovery: [], refundsNeedStaff: [], failedEvents: [] });
+  const seenByB = await cashierB.query(api.pos.onlinePayments.issues, {});
+  expect(seenByB).toMatchObject({ recovery: [{ attemptKey: KEY }], refundsNeedStaff: [{ refundId }] });
+  // An event naming no attempt of ours belongs to no branch: company-wide staff only.
+  expect(seenByB.failedEvents.map(event => event.outcome)).toEqual(['object_mismatch']);
+  expect((await h.owner.query(api.pos.onlinePayments.issues, {})).failedEvents.map(event => event.outcome).sort()).toEqual(['object_mismatch', 'unknown_attempt']);
+
+  await expect(cashierA.mutation(api.pos.onlinePayments.closeRecovery, { attemptKey: KEY, note: 'Checked Stripe' })).rejects.toThrow(/not found/);
+  await expect(cashierA.mutation(api.pos.onlinePayments.resolveRefund, { refundId, note: 'Paid back in cash' })).rejects.toThrow(/not found/);
+  expect(await h.attempt()).toMatchObject({ state: 'recovery' });
+  await expect(cashierB.mutation(api.pos.onlinePayments.resolveRefund, { refundId, note: 'Paid back in cash' })).resolves.toEqual({ resolved: true });
+  await expect(cashierB.mutation(api.pos.onlinePayments.closeRecovery, { attemptKey: KEY, note: 'Checked Stripe' })).resolves.toEqual({ closed: true });
+});
+
+it('takes the embedded Thai QR proof only from a capture on the current Stripe key (MAJOR-2)', async () => {
+  const h = await setup({ embedded: true });
+  await h.start({ method: 'promptpay', mode: 'embedded' });
+  const intent = (await h.attempt()).providerObjectId!;
+  Object.assign(h.stripe.object(intent), { status: 'succeeded', amount_received: 60000 });
+  await h.check();
+  expect(await h.attempt()).toMatchObject({ state: 'captured', providerCaptureId: intent });
+  const readiness = async () => (await h.owner.query(api.settings.guestPayments.get, {})).readiness.embeddedPromptpay;
+  const confirm = () => h.owner.mutation(api.pos.onlinePayments.confirmEmbeddedPromptPayProof, { paymentIntentId: intent });
+
+  // Another Stripe key (a live key after a sandbox trial): the old capture proves nothing on it.
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_live_other');
+  expect(await readiness()).toBe('trial');
+  await expect(confirm()).rejects.toThrow(/on this Stripe key/);
+  expect(await readiness()).toBe('trial');
+
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_gateway');
+  await expect(confirm()).resolves.toEqual({ confirmed: true });
+  expect(await readiness()).toBe('on');
+});
+
+it('adopts the object a signed processing event names when the create reply was lost, recovers the reply and watches it to capture (MAJOR-3)', async () => {
+  const h = await setup({ embedded: true });
+  h.stripe.lost.add('POST /payment_intents');
+  await expect(h.start({ method: 'promptpay', mode: 'embedded' })).resolves.toMatchObject({ state: 'reserved', presentation: null });
+  const [intent] = [...h.stripe.objects.keys()];
+  h.stripe.object(intent).status = 'processing';
+  expect(await deliver(h.t, 'payment_intent.processing', h.stripe.object(intent))).toBe(200);
+  await h.drainEvents();
+  // Never a blind processing attempt: it keeps the object it can be checked by (the hold's own check is still due, so no second watch starts).
+  expect(await h.attempt()).toMatchObject({ state: 'processing', providerObjectId: intent, nextCheckAt: NOW + HOUR });
+
+  // The create's own answer is still recovered with the same key; the payment stays processing.
+  await h.t.action(internal.pos.onlinePayments.retryCreate, { attemptKey: KEY });
+  expect(await h.attempt()).toMatchObject({ state: 'processing', providerObjectId: intent, providerResponse: { kind: 'created' }, presentation: { kind: 'qr' } });
+  expect(h.stripe.routeCalls('POST /payment_intents')).toHaveLength(2);
+  expect([...h.stripe.objects.keys()]).toEqual([intent]);
+
+  Object.assign(h.stripe.object(intent), { status: 'succeeded', amount_received: 60000 });
+  await h.check();
+  expect(await h.attempt()).toMatchObject({ state: 'captured', providerCaptureId: intent });
+  expect(await h.order()).toMatchObject({ status: 'paid' });
+});
+
+it('settles a hosted payment whose PaymentIntent event races the recovered session, without a false mismatch (MAJOR-3)', async () => {
+  const h = await setup();
+  h.stripe.lost.add('POST /checkout/sessions');
+  await h.start();
+  const intent = h.stripe.paySession('cs_test_1');
+  // Stripe's PaymentIntent event names our attempt (payment_intent_data metadata) before the create reply is recovered.
+  await deliver(h.t, 'payment_intent.succeeded', h.stripe.object(intent), { id: 'evt_pi' });
+  const [event] = await h.events();
+  // The drain reads the PaymentIntent the event named...
+  expect(await h.t.query(internal.pos.onlinePayments.providerEventWork, { eventId: event._id })).toMatchObject({ providerObjectId: intent });
+  const lookup = await (await stripeGateway())!.lookup({ providerObjectId: intent });
+  // ...while the create retry saves the session as the attempt's own object.
+  await h.t.action(internal.pos.onlinePayments.retryCreate, { attemptKey: KEY });
+  expect(await h.attempt()).toMatchObject({ providerObjectId: 'cs_test_1', state: 'presented' });
+  await expect(h.t.mutation(internal.pos.onlinePayments.saveEventRead, { eventId: event._id, lookup })).resolves.toBe(true);
+  await h.t.mutation(internal.pos.onlinePayments.postProviderEvent, { eventId: event._id });
+  expect(await h.events()).toMatchObject([{ state: 'confirmed', outcome: 'settled' }]);
+  expect(await h.attempt()).toMatchObject({ state: 'captured', providerObjectId: 'cs_test_1', providerCaptureId: intent });
+});
+
+it('lets a recovered hosted session replace a PaymentIntent adopted from an earlier event, without a reference conflict (MAJOR-3)', async () => {
+  const h = await setup();
+  h.stripe.lost.add('POST /checkout/sessions');
+  await h.start();
+  const intent = 'pi_processing_1';
+  h.stripe.objects.set(intent, { id: intent, object: 'payment_intent', status: 'processing', amount: 60000, currency: 'thb', metadata: { onlineAttemptKey: KEY } });
+  await deliver(h.t, 'payment_intent.processing', h.stripe.object(intent));
+  await h.drainEvents();
+  expect(await h.attempt()).toMatchObject({ state: 'processing', providerObjectId: intent });
+
+  await h.t.action(internal.pos.onlinePayments.retryCreate, { attemptKey: KEY });
+  expect(await h.attempt()).toMatchObject({ state: 'processing', providerObjectId: 'cs_test_1', presentation: { kind: 'redirect' } });
+  Object.assign(h.stripe.object(intent), { status: 'succeeded', amount_received: 60000 });
+  Object.assign(h.stripe.object('cs_test_1'), { status: 'complete', payment_status: 'paid', payment_intent: intent });
+  await h.check();
+  expect(await h.attempt()).toMatchObject({ state: 'captured', providerObjectId: 'cs_test_1', providerCaptureId: intent });
+});
+
+it('sends a payment still processing a day past the hold to staff, checks it every 6 hours, and keeps it there (MAJOR-4)', async () => {
+  const h = await setup({ embedded: true });
+  await h.start({ method: 'promptpay', mode: 'embedded' });
+  const intent = (await h.attempt()).providerObjectId!;
+  h.stripe.object(intent).status = 'processing';
+  vi.setSystemTime(NOW + HOUR);
+  await h.check();
+  expect(await h.attempt()).toMatchObject({ state: 'processing', nextCheckAt: NOW + HOUR + 15 * MINUTE });
+  const late = NOW + 25 * HOUR;
+  vi.setSystemTime(late);
+  await h.check();
+  expect(await h.attempt()).toMatchObject({ state: 'recovery', nextCheckAt: late + 6 * HOUR });
+  expect((await h.owner.query(api.pos.onlinePayments.issues, {})).recovery).toMatchObject([{ attemptKey: KEY, state: 'recovery' }]);
+  // A later processing event or check never takes it back from staff.
+  expect(await deliver(h.t, 'payment_intent.processing', h.stripe.object(intent))).toBe(200);
+  await h.drainEvents();
+  await h.check();
+  expect(await h.attempt()).toMatchObject({ state: 'recovery' });
+  expect((await h.owner.query(api.pos.onlinePayments.issues, {})).recovery).toHaveLength(1);
+});
+
+it('starts a webhook refund once and never undoes an accepted refund on a racing unknown answer (MINOR-1)', async () => {
+  const h = await setup();
+  await h.start();
+  h.stripe.paySession('cs_test_1', 59000);
+  await deliver(h.t, 'checkout.session.completed', h.stripe.object('cs_test_1'));
+  await h.drainEvents();
+  const [refund] = await h.refunds();
+  expect(refund).toMatchObject({ state: 'requested', reason: 'amount_mismatch' });
+  expect(await h.scheduled('drainRefund')).toHaveLength(1);
+  await h.drainRefund(refund._id);
+  const [accepted] = await h.refunds();
+  expect(accepted).toMatchObject({ state: 'accepted_by_provider', providerRefundId: expect.stringMatching(/^re_/) });
+  // A second drain's late answer (Stripe's 409 for the same key in flight) arrives after the first.
+  await h.t.mutation(internal.pos.onlinePayments.saveRefundOutcome, { refundId: refund._id, outcome: { kind: 'unknown' }, mayRequest: true });
+  expect(await h.refunds()).toMatchObject([{ state: 'accepted_by_provider', providerRefundId: accepted.providerRefundId, nextCheckAt: NOW + 6 * HOUR }]);
+  expect(h.stripe.routeCalls('POST /refunds')).toHaveLength(1);
+});
+
+it('treats a timeout, a rate limit or a proxy\'s error page as unknown, never as Stripe refusing (MINOR-2)', async () => {
+  for (const reply of [
+    { status: 408, body: { error: { type: 'invalid_request_error', message: 'Timeout' } } },
+    { status: 403, body: {} },
+    { status: 429, body: { error: { type: 'rate_limit_error' } } },
+  ]) {
+    const h = await setup();
+    h.stripe.replies.set('POST /checkout/sessions', reply);
+    await expect(h.start()).resolves.toMatchObject({ state: 'reserved' });
+    expect(await h.attempt()).toMatchObject({ providerResponse: { kind: 'unknown' } });
+    expect((await h.order()).activeOnlineAttemptId).toBeDefined();
+  }
+  const h = await setup();
+  const gateway = (await stripeGateway())!;
+  const refund = () => gateway.refund({ refundKey: 'refund-1', capture: { providerCaptureId: 'pi_1' }, amountMinor: 100, currency: 'THB' });
+  h.stripe.replies.set('POST /refunds', { status: 408, body: {} });
+  await expect(refund()).resolves.toEqual({ kind: 'unknown' });
+  h.stripe.replies.set('POST /refunds', { status: 400, body: {} });
+  await expect(refund()).resolves.toEqual({ kind: 'unknown' });
+  h.stripe.replies.set('POST /refunds', { status: 400, body: { error: { type: 'invalid_request_error', message: 'Already refunded' } } });
+  await expect(refund()).resolves.toEqual({ kind: 'failed' });
+});
+
+it('checks and cancels at once when a lost create reply is recovered after the hold ended (MINOR-3)', async () => {
+  const h = await setup();
+  h.stripe.lost.add('POST /checkout/sessions');
+  await h.start();
+  vi.setSystemTime(NOW + HOUR);
+  const before = (await h.scheduled('checkAttempt')).length;
+  // The hold's own check sends the create again (inside the window) and recovers the page.
+  await h.check();
+  expect(await h.attempt()).toMatchObject({ state: 'presented', providerObjectId: 'cs_test_1', nextCheckAt: NOW + HOUR });
+  const due = await h.scheduled('checkAttempt');
+  expect(due).toHaveLength(before + 1);
+  expect(due[due.length - 1].scheduledTime).toBeLessThanOrEqual(NOW + HOUR);
+  await h.check();
+  expect(h.stripe.routeCalls('POST /checkout/sessions/cs_test_1/expire')).toHaveLength(1);
+  expect(await h.attempt()).toMatchObject({ state: 'closed_unpaid', closedReason: 'hold_ended' });
+});
+
+it('cancels a failed embedded Thai QR at once so the guest can pay again (MINOR-4)', async () => {
+  const h = await setup({ embedded: true });
+  await h.start({ method: 'promptpay', mode: 'embedded' });
+  const intent = (await h.attempt()).providerObjectId!;
+  Object.assign(h.stripe.object(intent), { status: 'requires_payment_method', next_action: null, last_payment_error: { code: 'payment_intent_payment_attempt_failed' } });
+  expect(await deliver(h.t, 'payment_intent.payment_failed', h.stripe.object(intent))).toBe(200);
+  const before = (await h.scheduled('checkAttempt')).length;
+  await h.drainEvents();
+  expect(await h.events()).toMatchObject([{ state: 'confirmed', outcome: 'open_failed_try' }]);
+  expect(await h.scheduled('checkAttempt')).toHaveLength(before + 1);
+  await h.check();
+  expect(h.stripe.routeCalls(`POST /payment_intents/${intent}/cancel`)).toHaveLength(1);
+  expect(await h.attempt()).toMatchObject({ state: 'closed_unpaid', closedReason: 'payment_failed' });
+  expect((await h.order()).activeOnlineAttemptId).toBeUndefined();
+});
+
+it('posts money taken while our hold-end cancel was on its way', async () => {
+  const h = await setup();
+  await h.start();
+  vi.setSystemTime(NOW + HOUR);
+  let intent = '';
+  h.stripe.before.set('POST /checkout/sessions/cs_test_1/expire', () => { intent = h.stripe.paySession('cs_test_1'); });
+  await h.check();
+  expect(h.stripe.routeCalls('POST /checkout/sessions/cs_test_1/expire')).toHaveLength(1);
+  expect(await h.attempt()).toMatchObject({ state: 'captured', providerCaptureId: intent });
+  expect(await h.order()).toMatchObject({ status: 'paid' });
+  expect(await h.refunds()).toEqual([]);
+});
+
+it('keeps draining events and refunds after the switches are turned off mid-payment, then leaves the paid-after-hold list once refunded', async () => {
+  const h = await setup({ embedded: true });
+  const view = await h.start({ method: 'promptpay', mode: 'embedded' });
+  const intent = (await h.attempt()).providerObjectId!;
+  await h.switches({ guestOrderPay: false, stripeEmbeddedPromptPay: false });
+  expect((await h.owner.query(api.settings.guestPayments.get, {})).readiness.embeddedPromptpay).toBe('off');
+  // A reload still shows the same QR; nothing new is sent.
+  await expect(h.start({ method: 'promptpay', mode: 'embedded' })).resolves.toEqual(view);
+  expect(h.stripe.routeCalls('POST /payment_intents')).toHaveLength(1);
+
+  Object.assign(h.stripe.object(intent), { status: 'succeeded', amount_received: 59000 });
+  await deliver(h.t, 'payment_intent.succeeded', h.stripe.object(intent));
+  await h.drainEvents();
+  expect(await h.attempt()).toMatchObject({ state: 'paid_after_hold' });
+  const [refund] = await h.refunds();
+  await h.drainRefund(refund._id);
+  const [accepted] = await h.refunds();
+  expect(accepted).toMatchObject({ state: 'accepted_by_provider' });
+  expect((await h.owner.query(api.pos.onlinePayments.issues, {})).paidAfterHold).toMatchObject([{ attemptKey: KEY }]);
+  h.stripe.object(accepted.providerRefundId!).status = 'succeeded';
+  await h.drainRefund(refund._id);
+  expect(await h.refunds()).toMatchObject([{ state: 'settled' }]);
+  expect((await h.owner.query(api.pos.onlinePayments.issues, {})).paidAfterHold).toEqual([]);
+});
+
+it('never lets resolved refunds crowd unresolved ones out of staff\'s list (NIT-2)', async () => {
+  const h = await setup();
+  await h.start();
+  const attempt = await h.attempt();
+  await h.t.run(async ctx => {
+    const row = { orderId: h.orderId, attemptId: attempt._id, method: 'card' as const, providerId: 'stripe', amountMinor: 100, currency: 'THB', reason: 'amount_mismatch' };
+    await ctx.db.insert('onlineRefunds', { ...row, refundKey: 'refund-open', state: 'failed', createdAt: NOW - HOUR, updatedAt: NOW - HOUR });
+    for (let i = 0; i < 60; i++) {
+      await ctx.db.insert('onlineRefunds', { ...row, refundKey: `refund-done-${i}`, state: 'failed', resolution: { note: 'Paid back', by: 'owner@example.com', at: NOW }, createdAt: NOW, updatedAt: NOW + i });
+    }
+  });
+  expect((await h.owner.query(api.pos.onlinePayments.issues, {})).refundsNeedStaff.map(row => row.refundId))
+    .toEqual([(await h.refunds()).find(row => row.refundKey === 'refund-open')!._id]);
+});
+
+it('sweeps lost work in bounded batches, leases what it schedules and continues itself', async () => {
+  const h = await setup();
+  await h.start();
+  const attempt = await h.attempt();
+  await h.t.run(async ctx => {
+    for (let i = 0; i < 26; i++) {
+      await ctx.db.insert('onlinePaymentEvents', {
+        providerId: 'stripe', eventKey: `evt_sweep_${i}`, attemptId: attempt._id, attemptKey: KEY, state: 'pending', stage: 'read', tries: 0, nextCheckAt: NOW - 1, receivedAt: NOW, updatedAt: NOW,
+      });
+    }
+    await ctx.db.patch(attempt._id, { nextCheckAt: NOW - 1 });
+    await ctx.db.insert('onlineRefunds', {
+      refundKey: 'refund-sweep', orderId: h.orderId, attemptId: attempt._id, method: 'card', providerId: 'stripe', amountMinor: 100, currency: 'THB',
+      reason: 'amount_mismatch', state: 'unknown', nextCheckAt: NOW - 1, createdAt: NOW, updatedAt: NOW,
+    });
+  });
+  const sweep = () => h.t.mutation(internal.pos.onlinePayments.sweep, {});
+  await expect(sweep()).resolves.toEqual({ scheduled: 27 });
+  const lease = NOW + 5 * MINUTE;
+  expect((await h.events()).filter(event => event.nextCheckAt === lease)).toHaveLength(25);
+  expect(await h.attempt()).toMatchObject({ nextCheckAt: lease });
+  expect(await h.refunds()).toMatchObject([{ nextCheckAt: lease }]);
+  expect(await h.scheduled('drainProviderEvent')).toHaveLength(25);
+  expect(await h.scheduled('drainRefund')).toHaveLength(1);
+  expect(await h.scheduled('onlinePayments:sweep')).toHaveLength(1);
+  // The continuation takes the rest and stops; leased work is not scheduled twice.
+  await expect(sweep()).resolves.toEqual({ scheduled: 1 });
+  expect(await h.scheduled('onlinePayments:sweep')).toHaveLength(1);
+});
+
+it('lists settlement lines for charges and refunds only, and refuses to cut a busy range short (NIT-4)', async () => {
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_gateway');
+  vi.stubEnv('STRIPE_WEBHOOK_SECRET', SECRET);
+  const page = (data: unknown[], hasMore: boolean) => new Response(JSON.stringify({ object: 'list', data, has_more: hasMore }), { status: 200 });
+  const day = 1_765_000_000;
+  const charge = {
+    id: 'txn_1', type: 'charge', amount: 60000, fee: 2190, net: 57810, currency: 'thb', available_on: day,
+    fee_details: [{ amount: 190, type: 'tax' }, { amount: 2000, type: 'stripe_fee' }], source: { id: 'ch_1', object: 'charge', payment_intent: 'pi_1', metadata: { onlineAttemptKey: KEY } },
+  };
+  const payout = { id: 'txn_2', type: 'payout', amount: -100, fee: 0, net: -100, currency: 'thb', available_on: day, source: { id: 'po_1', object: 'payout', payment_intent: 'pi_1' } };
+  const refund = { id: 'txn_3', type: 'refund', amount: -60000, fee: 0, net: -60000, currency: 'thb', available_on: day, source: { id: 're_1', object: 'refund', payment_intent: 'pi_1' } };
+  const fetch = vi.fn().mockResolvedValueOnce(page([charge, payout], true)).mockResolvedValueOnce(page([refund], false));
+  vi.stubGlobal('fetch', fetch);
+  const gateway = (await stripeGateway())!;
+  await expect(gateway.listSettlements({ from: NOW - HOUR, to: NOW })).resolves.toEqual([
+    { kind: 'charge', capture: { providerCaptureId: 'pi_1' }, grossMinor: 60000, feeMinor: 2190, feeTaxMinor: 190, netMinor: 57810, currency: 'THB', attemptKey: KEY, settledAt: day * 1000 },
+    { kind: 'refund', capture: { providerCaptureId: 'pi_1' }, grossMinor: -60000, feeMinor: 0, feeTaxMinor: 0, netMinor: -60000, currency: 'THB', settledAt: day * 1000 },
+  ]);
+  expect(new URL(String(fetch.mock.calls[1][0])).searchParams.get('starting_after')).toBe('txn_2');
+
+  vi.stubGlobal('fetch', vi.fn(async () => page([charge], true)));
+  await expect(gateway.listSettlements({ from: NOW - HOUR, to: NOW })).rejects.toThrow(/shorter range/);
 });

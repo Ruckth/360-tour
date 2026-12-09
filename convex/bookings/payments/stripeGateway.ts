@@ -1,8 +1,8 @@
 import { STRIPE_API_VERSION, stripeConfigKey } from '../../settings/model';
 import { stripeLocale } from '../private/stripeHostedEvents';
-import {
-  type AttemptRef, type CancelOutcome, type Capabilities, type CreateOutcome, type FrozenCreateInput, type GuestPaymentGateway,
-  type LookupOutcome, type ProviderRef, type RefundOp, type RefundOutcome, type SettlementLine, type VerifiedWebhook,
+import type {
+  AttemptRef, CancelOutcome, Capabilities, CreateOutcome, FrozenCreateInput, GuestPaymentGateway,
+  LookupOutcome, ProviderRef, RefundOp, RefundOutcome, SettlementLine, VerifiedWebhook,
 } from './gateway';
 
 /**
@@ -50,6 +50,7 @@ type StripeObject = {
   payment_intent?: string | StripeObject | null; source?: string | StripeObject | null;
   metadata?: Record<string, string | undefined>;
   next_action?: { promptpay_display_qr_code?: { data?: string; image_url_png?: string } } | null;
+  last_payment_error?: { code?: string; message?: string } | null;
   fee_details?: { amount?: number; type?: string }[];
   data?: StripeObject[] | { object?: StripeObject }; has_more?: boolean;
   error?: { type?: string; message?: string };
@@ -77,15 +78,25 @@ async function stripeCall(key: string, method: 'GET' | 'POST', path: string, par
   }
 }
 
-/** A reply that proves the request created nothing: a plain client error, never a retry or key conflict. */
+/** Stripe's own error types that mean the request was rejected and nothing was made or moved. */
+const REFUSAL_TYPES: ReadonlySet<string> = new Set(['invalid_request_error', 'card_error']);
+
+/**
+ * A reply that proves the request created nothing: Stripe's own parsed client error. A timeout (408),
+ * a key conflict (409), a rate limit (429), an idempotency error or a proxy's 4xx without Stripe's
+ * error body proves nothing, so the outcome stays unknown.
+ */
 function refused(reply: StripeReply) {
-  return reply.status >= 400 && reply.status < 500 && reply.status !== 409 && reply.status !== 429 && reply.body.error?.type !== 'idempotency_error';
+  if (reply.status < 400 || reply.status >= 500 || reply.status === 408 || reply.status === 409 || reply.status === 429) return false;
+  return REFUSAL_TYPES.has(reply.body.error?.type ?? '');
 }
 
 const OBJECT_ID = /^(cs|pi)_[A-Za-z0-9_]+$/;
 const REFUND_ID = /^(re|pyr)_[A-Za-z0-9_]+$/;
 const upper = (currency: string | undefined) => currency?.toUpperCase() ?? '';
 const objectId = (value: StripeReply['body']['payment_intent']) => typeof value === 'string' ? value : value?.id;
+const SETTLEMENT_PAGES = 10;
+const SETTLEMENT_KINDS: Partial<Record<string, SettlementLine['kind']>> = { charge: 'charge', payment: 'charge', refund: 'refund', payment_refund: 'refund' };
 
 function metadata(params: URLSearchParams, prefix: string, input: Pick<FrozenCreateInput, 'attemptKey' | 'obligation'>) {
   params.set(`${prefix}[onlineAttemptKey]`, input.attemptKey);
@@ -106,7 +117,7 @@ function statusOf(body: StripeObject): LookupOutcome {
     const intent = typeof body.payment_intent === 'object' ? body.payment_intent : null;
     const captureId = objectId(body.payment_intent);
     if (body.payment_status === 'paid') {
-      if (!captureId || !Number.isSafeInteger(body.amount_total)) return { kind: 'unknown' };
+      if (!captureId || !Number.isSafeInteger(body.amount_total) || !body.currency) return { kind: 'unknown' };
       return { kind: 'found', ref, status: { kind: 'captured', capture: { providerCaptureId: captureId }, amountMinor: body.amount_total!, currency: upper(body.currency) } };
     }
     // A completed session can never be paid again: a failed or cancelled payment behind it closes it.
@@ -115,11 +126,14 @@ function statusOf(body: StripeObject): LookupOutcome {
   }
   if (body.object === 'payment_intent') {
     if (body.status === 'succeeded') {
-      if (!Number.isSafeInteger(body.amount_received)) return { kind: 'unknown' };
+      if (!Number.isSafeInteger(body.amount_received) || !body.currency) return { kind: 'unknown' };
       return { kind: 'found', ref, status: { kind: 'captured', capture: { providerCaptureId: id }, amountMinor: body.amount_received!, currency: upper(body.currency) } };
     }
     if (body.status === 'processing') return { kind: 'found', ref, status: { kind: 'processing' } };
     if (body.status === 'canceled') return { kind: 'found', ref, status: { kind: 'closed_unpaid' } };
+    // A confirmed Thai QR whose payment failed falls back here with its QR gone: nothing is in flight,
+    // so the attempt check cancels it now instead of holding the guest on a dead QR.
+    if (body.status === 'requires_payment_method' && body.last_payment_error) return { kind: 'found', ref, status: { kind: 'open', lastTryFailed: true } };
     return { kind: 'found', ref, status: { kind: 'open' } };
   }
   return { kind: 'unknown' };
@@ -261,7 +275,9 @@ export async function stripeGateway(): Promise<GuestPaymentGateway | null> {
     async listSettlements(range): Promise<readonly SettlementLine[]> {
       const lines: SettlementLine[] = [];
       let after: string | undefined;
-      for (let page = 0; page < 10; page++) {
+      for (let page = 0; ; page++) {
+        // Never a silently short list: a range this busy is asked for in smaller ranges.
+        if (page === SETTLEMENT_PAGES) throw new Error('Too many Stripe settlements in this range. Ask for a shorter range.');
         const params = new URLSearchParams({
           'created[gte]': String(Math.floor(range.from / 1000)), 'created[lte]': String(Math.floor(range.to / 1000)), limit: '100', 'expand[]': 'data.source',
         });
@@ -270,12 +286,15 @@ export async function stripeGateway(): Promise<GuestPaymentGateway | null> {
         const rows = Array.isArray(reply.body.data) ? reply.body.data : null;
         if (reply.status !== 200 || !rows) throw new Error('Stripe settlements are unavailable.');
         for (const row of rows) {
+          // Money in (a charge or payment) or back out (a refund, negative); fees, payouts and adjustments are not a capture's.
+          const kind = SETTLEMENT_KINDS[row.type ?? ''];
+          if (!kind) continue;
           const source = typeof row.source === 'object' ? row.source : null;
           const captureId = objectId(source?.payment_intent);
           if (!captureId || !Number.isSafeInteger(row.amount) || !Number.isSafeInteger(row.fee) || !Number.isSafeInteger(row.net)) continue;
           const attemptKey = source?.metadata?.onlineAttemptKey;
           lines.push({
-            capture: { providerCaptureId: captureId }, grossMinor: row.amount!, feeMinor: row.fee!,
+            kind, capture: { providerCaptureId: captureId }, grossMinor: row.amount!, feeMinor: row.fee!,
             feeTaxMinor: (row.fee_details ?? []).filter(fee => fee.type === 'tax').reduce((sum, fee) => sum + (fee.amount ?? 0), 0),
             netMinor: row.net!, currency: upper(row.currency), ...(attemptKey ? { attemptKey } : {}), settledAt: (row.available_on ?? 0) * 1000,
           });

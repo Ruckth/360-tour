@@ -2,12 +2,12 @@ import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import type { StaffActor } from '../../auth/model';
+import { canAccessCheckoutOrderBranch, type StaffActor } from '../../auth/model';
 import {
   completeOrderTransferSettlement, gatewayFor, prepareOrderTransferSettlement, type CreateOutcome, type FrozenCreateInput, type LookupOutcome,
   type ProviderStatus, type RefundOutcome, type TransferSettlementInput,
 } from '../../bookings/model';
-import { appendRecordHistory, recordEmbeddedPromptPayProof } from '../../settings/model';
+import { appendRecordHistory, recordEmbeddedPromptPayProof, stripeConfigKey } from '../../settings/model';
 import { finishPaidOrder } from './finalizeOrderPayment';
 import { closeOnlineAttemptUnpaid, noteOnlineAttemptPending, noteOnlineAttemptPresented, readOnlineAttempt } from './onlinePayment';
 
@@ -39,6 +39,7 @@ const LEASE_MS = 5 * MINUTE;
 const SWEEP_BATCH = 25;
 const OPEN_STATES: ReadonlySet<Attempt['state']> = new Set(['reserved', 'presented', 'processing', 'recovery']);
 const OPEN_REFUNDS = ['requested', 'unknown', 'accepted_by_provider'] as const;
+const CREATE_RETRY_STATES: ReadonlySet<Attempt['state']> = new Set(['reserved', 'presented', 'processing']);
 
 const backoff = (tries: number, cap = 6 * HOUR) => Math.min(MINUTE * 2 ** Math.max(0, tries - 1), cap);
 
@@ -74,10 +75,14 @@ export async function freezeGatewayRequest(ctx: MutationCtx, attempt: Attempt, i
   await ctx.scheduler.runAt(attempt.holdUntil, internal.pos.onlinePayments.checkAttempt, { attemptKey: attempt.attemptKey });
 }
 
-/** The frozen input to send (again), or null: answered already, closed, or outside the window. */
+/**
+ * The frozen input to send (again), or null: answered already, closed, with staff (recovery), or
+ * outside the window. An object adopted from a signed event does not stop it: the create's own answer
+ * (the page or QR to show again) is still recovered with the same key.
+ */
 export function createDue(attempt: Attempt, now: number) {
   const request = attempt.providerRequest;
-  if (!request || attempt.state !== 'reserved' || attempt.providerResponse?.kind === 'created' || attempt.providerObjectId) return null;
+  if (!request || !CREATE_RETRY_STATES.has(attempt.state) || attempt.providerResponse?.kind === 'created' || attempt.providerResponse?.kind === 'refused') return null;
   return now < request.windowEndsAt ? request.input : null;
 }
 
@@ -89,6 +94,8 @@ export async function saveCreateOutcome(ctx: MutationCtx, attemptKey: string, ou
   const now = Date.now();
   const tries = request.tries + 1;
   const open = OPEN_STATES.has(attempt.state);
+  // A create already answered keeps that answer: a late duplicate reply never rewrites it.
+  if (attempt.providerResponse?.kind === 'created' || attempt.providerResponse?.kind === 'refused') return attemptView(attempt);
   await ctx.db.patch(attempt._id, {
     providerRequest: { ...request, tries },
     providerResponse: { kind: outcome.kind, at: now, ...(outcome.kind === 'refused' ? { detail: outcome.detail.slice(0, 200) } : {}) },
@@ -96,17 +103,30 @@ export async function saveCreateOutcome(ctx: MutationCtx, attemptKey: string, ou
   });
   if (outcome.kind === 'created') {
     if (open) {
+      // The create's own object is the attempt's reference. One adopted earlier from a signed event (a
+      // hosted page's payment, before this reply arrived) gives way to it; the capture keeps its own id.
+      if (attempt.providerObjectId && attempt.providerObjectId !== outcome.ref.providerObjectId) {
+        await ctx.db.patch(attempt._id, { providerObjectId: outcome.ref.providerObjectId });
+      }
       await noteOnlineAttemptPresented(ctx, attemptKey, { providerObjectId: outcome.ref.providerObjectId });
       await ctx.db.patch(attempt._id, { presentation: outcome.presentation });
+      // Recovered at or after our hold: the hold's own check already ran, so check (and cancel) it now.
+      if (attempt.holdUntil <= now) {
+        await ctx.db.patch(attempt._id, { nextCheckAt: now });
+        await ctx.scheduler.runAfter(0, internal.pos.onlinePayments.checkAttempt, { attemptKey });
+      }
     }
   } else if (outcome.kind === 'refused') {
-    await closeOnlineAttemptUnpaid(ctx, attemptKey, 'provider_refused');
+    // Proven: nothing was made. A signed event that already named an object for this attempt says otherwise.
+    if (attempt.providerObjectId) await noteOnlineAttemptPending(ctx, attemptKey, 'recovery', now + WATCH_MS);
+    else await closeOnlineAttemptUnpaid(ctx, attemptKey, 'provider_refused');
   } else if (open) {
     const wait = CREATE_RETRY_MS[tries - 1];
     if (attempt.state === 'reserved' && wait !== undefined && now + wait < request.windowEndsAt) {
       await ctx.scheduler.runAfter(wait, internal.pos.onlinePayments.retryCreate, { attemptKey });
-    } else {
-      // Retries are spent or the window ended: the bill stays locked and staff see it.
+    } else if (!attempt.providerObjectId) {
+      // Retries are spent or the window ended: the bill stays locked and staff see it. (When a signed
+      // event already named the provider's object, the attempt check keeps watching that object instead.)
       await noteOnlineAttemptPending(ctx, attemptKey, 'recovery', now + WATCH_MS);
       await ctx.scheduler.runAfter(WATCH_MS, internal.pos.onlinePayments.checkAttempt, { attemptKey });
     }
@@ -152,7 +172,7 @@ export async function eventWork(ctx: QueryCtx, eventId: Id<'onlinePaymentEvents'
   const event = await ctx.db.get(eventId);
   const attempt = event?.attemptId ? await ctx.db.get(event.attemptId) : null;
   if (!event || event.state !== 'pending' || !attempt) return null;
-  // The attempt's own object; a lost create reply is adopted from the signed event.
+  // The attempt's own object; before a lost create reply is recovered, the signed event's object.
   const providerObjectId = attempt.providerObjectId ?? event.providerObjectId;
   return {
     eventId, providerId: event.providerId, stage: event.stage, accountId: attempt.providerRequest?.input.accountId ?? null,
@@ -182,9 +202,12 @@ export async function saveEventRead(ctx: MutationCtx, eventId: Id<'onlinePayment
     await retryEvent(ctx, event, `read_${lookup.kind}`);
     return false;
   }
-  // The provider object must be this attempt's; an unrelated object never settles it.
-  const ownObject = attempt.providerObjectId ?? (event.attemptKey === attempt.attemptKey ? event.providerObjectId : undefined);
-  if (lookup.ref.providerObjectId !== ownObject) {
+  // The provider object must be this attempt's: its own object or capture, or the object a signed event
+  // named with this attempt's key (a hosted page's payment may arrive before or while the create reply
+  // is saved). An unrelated object never settles it.
+  const read = lookup.ref.providerObjectId;
+  const signedForAttempt = event.attemptKey === attempt.attemptKey && event.providerObjectId === read;
+  if (read !== attempt.providerObjectId && read !== attempt.providerCaptureId && !signedForAttempt) {
     await ctx.db.patch(eventId, { state: 'failed', outcome: 'object_mismatch', nextCheckAt: undefined, updatedAt: Date.now() });
     return false;
   }
@@ -203,9 +226,9 @@ export async function postEvent(ctx: MutationCtx, eventId: Id<'onlinePaymentEven
   const event = await ctx.db.get(eventId);
   const attempt = event?.attemptId ? await ctx.db.get(event.attemptId) : null;
   if (!event || event.state !== 'pending' || event.stage !== 'post' || !event.status || !event.providerObjectId || !attempt) return;
-  const result = await applyProviderStatus(ctx, attempt, event.providerObjectId, event.status);
+  const result = await applyProviderStatus(ctx, attempt, event.providerObjectId, event.status, 'event');
   await ctx.db.patch(eventId, { state: result.ok ? 'confirmed' : 'failed', outcome: result.outcome, nextCheckAt: undefined, updatedAt: Date.now() });
-  // A refund event: its open refunds read their own state again.
+  // Once per event: a new refund starts, and a refund event's open refunds read their own state again.
   await scheduleRefunds(ctx, attempt._id);
 }
 
@@ -215,21 +238,28 @@ export async function postEvent(ctx: MutationCtx, eventId: Id<'onlinePaymentEven
  * can no longer take it (a different amount, a second capture, a changed bill). It never edits money
  * by hand. Processing and an unknown outcome keep the bill locked.
  */
-export async function applyProviderStatus(ctx: MutationCtx, attempt: Attempt, providerObjectId: string, status: ProviderStatus): Promise<{ ok: boolean; outcome: string }> {
+export async function applyProviderStatus(
+  ctx: MutationCtx, attempt: Attempt, providerObjectId: string, status: ProviderStatus, from: 'event' | 'check',
+): Promise<{ ok: boolean; outcome: string }> {
   const now = Date.now();
   const open = OPEN_STATES.has(attempt.state);
   const providerId = attempt.providerId;
   if (!providerId) return { ok: false, outcome: 'not_a_gateway_attempt' };
+  // A lost create reply: the object this proven status is about becomes the attempt's, so the attempt
+  // check can watch it. The create's own answer still replaces it when it is recovered.
+  const ownObject = attempt.providerObjectId ?? providerObjectId;
+  if (open && !attempt.providerObjectId) await noteOnlineAttemptPresented(ctx, attempt.attemptKey, { providerObjectId });
   if (status.kind === 'captured') {
-    if (open && !attempt.providerObjectId) await noteOnlineAttemptPresented(ctx, attempt.attemptKey, { providerObjectId });
     try {
       const result = await finishPaidOrder(ctx, {
         orderId: attempt.orderId, claimKey: attempt.attemptKey, source: attempt.source, actor: { kind: 'gateway', providerId, attemptKey: attempt.attemptKey },
         amountMinor: status.amountMinor, currency: status.currency, collectedAt: now,
-        capture: { providerObjectId, providerCaptureId: status.capture.providerCaptureId },
+        capture: { providerObjectId: ownObject, providerCaptureId: status.capture.providerCaptureId },
       });
       if (result.kind === 'refund_required') {
-        await scheduleRefunds(ctx, attempt._id);
+        // Staff see it under "paid after hold" until its refund settles or is resolved (callers start the refund).
+        const after = await ctx.db.get(attempt._id);
+        if (after?.state === 'paid_after_hold' && after.nextCheckAt === undefined) await ctx.db.patch(attempt._id, { nextCheckAt: now });
         return { ok: true, outcome: `refund_required:${result.reason}` };
       }
       return { ok: true, outcome: result.replayed ? 'settled_replay' : 'settled' };
@@ -244,17 +274,26 @@ export async function applyProviderStatus(ctx: MutationCtx, attempt: Attempt, pr
   }
   if (!open) return { ok: true, outcome: `ignored_${status.kind}` };
   if (status.kind === 'processing') {
-    await noteOnlineAttemptPending(ctx, attempt.attemptKey, 'processing', now + WATCH_MS);
-    await ctx.scheduler.runAfter(WATCH_MS, internal.pos.onlinePayments.checkAttempt, { attemptKey: attempt.attemptKey });
-    return { ok: true, outcome: 'processing' };
+    // Watched every 15 minutes; a day past our hold it goes to staff (recovery, then every 6 hours) and stays there.
+    const late = now >= attempt.holdUntil + RECOVERY_AFTER_HOLD_MS;
+    const state = late || attempt.state === 'recovery' ? 'recovery' : 'processing';
+    // An event never starts a second watch while one is already due; a check always schedules its next one.
+    const watching = from === 'event' && attempt.nextCheckAt !== undefined && attempt.nextCheckAt > now;
+    const nextCheckAt = watching ? attempt.nextCheckAt : now + (late ? 6 * HOUR : WATCH_MS);
+    await noteOnlineAttemptPending(ctx, attempt.attemptKey, state, nextCheckAt);
+    if (!watching && nextCheckAt !== undefined) await ctx.scheduler.runAt(nextCheckAt, internal.pos.onlinePayments.checkAttempt, { attemptKey: attempt.attemptKey });
+    return { ok: true, outcome: state };
   }
   if (status.kind === 'closed_unpaid') {
     await closeOnlineAttemptUnpaid(ctx, attempt.attemptKey, 'provider_closed');
     return { ok: true, outcome: 'closed_unpaid' };
   }
-  // Still open: past our hold, the attempt check tries to cancel it.
-  if (attempt.holdUntil <= now) await ctx.scheduler.runAfter(0, internal.pos.onlinePayments.checkAttempt, { attemptKey: attempt.attemptKey });
-  return { ok: true, outcome: 'open' };
+  // Still open: past our hold, or after a failed try (a dead QR), the attempt check cancels it now.
+  if (from === 'event' && (attempt.holdUntil <= now || status.lastTryFailed)) {
+    await ctx.db.patch(attempt._id, { nextCheckAt: now, updatedAt: now });
+    await ctx.scheduler.runAfter(0, internal.pos.onlinePayments.checkAttempt, { attemptKey: attempt.attemptKey });
+  }
+  return { ok: true, outcome: status.lastTryFailed ? 'open_failed_try' : 'open' };
 }
 
 // --- 3–4. Holds and recovery: our hold ending is not the provider closing ---
@@ -291,11 +330,12 @@ export async function applyAttemptCheck(ctx: MutationCtx, attemptKey: string, lo
   const attempt = await readOnlineAttempt(ctx, attemptKey);
   if (!attempt || !OPEN_STATES.has(attempt.state)) return;
   if (lookup.kind === 'found' && lookup.status.kind !== 'open' && (!attempt.providerObjectId || attempt.providerObjectId === lookup.ref.providerObjectId)) {
-    await applyProviderStatus(ctx, attempt, lookup.ref.providerObjectId, lookup.status);
+    const result = await applyProviderStatus(ctx, attempt, lookup.ref.providerObjectId, lookup.status, 'check');
+    if (result.outcome.startsWith('refund_required')) await scheduleRefunds(ctx, attempt._id);
     return;
   }
   if (canceled) {
-    await closeOnlineAttemptUnpaid(ctx, attemptKey, 'hold_ended');
+    await closeOnlineAttemptUnpaid(ctx, attemptKey, attempt.holdUntil <= Date.now() ? 'hold_ended' : 'payment_failed');
     return;
   }
   await watch(ctx, attempt);
@@ -308,6 +348,8 @@ async function scheduleRefunds(ctx: MutationCtx, attemptId: Id<'onlinePaymentAtt
   const rows = await ctx.db.query('onlineRefunds').withIndex('by_attemptId', q => q.eq('attemptId', attemptId)).take(10);
   for (const row of rows) {
     if (!(OPEN_REFUNDS as readonly string[]).includes(row.state) || row.method === 'transfer') continue;
+    // A keyed request already scheduled or on its way is never sent a second time at once; reads may repeat.
+    if (!row.providerRefundId && row.nextCheckAt !== undefined && row.nextCheckAt > now) continue;
     await ctx.db.patch(row._id, { nextCheckAt: now + LEASE_MS });
     await ctx.scheduler.runAfter(0, internal.pos.onlinePayments.drainRefund, { refundId: row._id });
   }
@@ -346,12 +388,23 @@ export async function saveRefundOutcome(ctx: MutationCtx, refundId: Id<'onlineRe
   }
   const tries = (row.tries ?? 0) + 1;
   let state: Refund['state'] = outcome.kind === 'requested' ? 'unknown' : outcome.kind;
+  // A provider that already accepted this refund keeps it accepted: a stale or racing unknown answer never undoes that.
+  if (state === 'unknown' && row.state === 'accepted_by_provider' && providerRefundId) state = 'accepted_by_provider';
   // No provider id and no window left to replay the keyed request: a person checks it, never a second refund.
   if (state === 'unknown' && !providerRefundId && !mayRequest) state = 'manual_required';
   const final = state === 'settled' || state === 'failed' || state === 'manual_required';
   const nextCheckAt = final ? undefined : now + (state === 'accepted_by_provider' ? 6 * HOUR : backoff(tries));
   await ctx.db.patch(row._id, { state, ...(providerRefundId ? { providerRefundId } : {}), tries, nextCheckAt, updatedAt: now });
   if (nextCheckAt !== undefined) await ctx.scheduler.runAt(nextCheckAt, internal.pos.onlinePayments.drainRefund, { refundId });
+  if (state === 'settled') await clearPaidAfterHold(ctx, row.attemptId);
+}
+
+/** A "paid after hold" attempt leaves staff's list once every refund it opened settled or was resolved. */
+async function clearPaidAfterHold(ctx: MutationCtx, attemptId: Id<'onlinePaymentAttempts'>) {
+  const attempt = await ctx.db.get(attemptId);
+  if (attempt?.state !== 'paid_after_hold' || attempt.nextCheckAt === undefined) return;
+  const rows = await ctx.db.query('onlineRefunds').withIndex('by_attemptId', q => q.eq('attemptId', attemptId)).take(10);
+  if (rows.every(row => row.state === 'settled' || row.resolution)) await ctx.db.patch(attemptId, { nextCheckAt: undefined, updatedAt: Date.now() });
 }
 
 // --- The sweep (WIRE-2 schedules it): restarts work whose own schedule was lost ---
@@ -406,6 +459,9 @@ export async function releaseClosedTransfer(ctx: MutationCtx, checkId: Id<'guest
  * take the money is refused whole, as for a stay: close the check and record the money as an exception.
  */
 export async function settleOrderTransferCheck(ctx: MutationCtx, staff: StaffActor, input: TransferSettlementInput) {
+  const target = await ctx.db.get(input.checkId);
+  const order = target?.orderId ? await ctx.db.get(target.orderId) : null;
+  if (!order || !canAccessCheckoutOrderBranch(staff, order)) refuse('check_missing', 'Transfer check not found.');
   const prepared = await prepareOrderTransferSettlement(ctx, staff, input);
   if (prepared.kind === 'replay') return { status: 'confirmed' as const, orderId: prepared.orderId, receiptNumber: prepared.receiptNumber, replayed: true };
   const attempt = await readOnlineAttempt(ctx, prepared.check.attemptKey);
@@ -425,32 +481,69 @@ export async function settleOrderTransferCheck(ctx: MutationCtx, staff: StaffAct
 // --- Staff ---
 
 const ISSUE_LIMIT = 50;
+/** Rows read per list before the branch filter, so other branches' rows rarely crowd out this one's. */
+const ISSUE_SCAN = 200;
 
-/** Attempts and refunds that need a person, and refunds still on their way. No guest contact details. */
-export async function onlinePaymentIssues(ctx: QueryCtx) {
-  const attempts = async (state: 'recovery' | 'paid_after_hold') =>
-    (await ctx.db.query('onlinePaymentAttempts').withIndex('by_state_and_nextCheckAt', q => q.eq('state', state)).order('desc').take(ISSUE_LIMIT)).map(attempt => ({
-      attemptKey: attempt.attemptKey, orderId: attempt.orderId, state: attempt.state, method: attempt.method, mode: attempt.mode,
-      providerId: attempt.providerId ?? null, amountMinor: attempt.quote.amountMinor, currency: attempt.quote.currency,
-      holdUntil: attempt.holdUntil, closedReason: attempt.closedReason ?? null, updatedAt: attempt.updatedAt,
-    }));
-  const refunds = async (state: Refund['state']) =>
-    (await ctx.db.query('onlineRefunds').withIndex('by_state_and_updatedAt', q => q.eq('state', state)).order('desc').take(ISSUE_LIMIT))
-      .filter(row => !row.resolution).map(row => ({
-        refundId: row._id, orderId: row.orderId, state: row.state, method: row.method, providerId: row.providerId ?? null,
-        amountMinor: row.amountMinor, currency: row.currency, reason: row.reason, nextCheckAt: row.nextCheckAt ?? null, updatedAt: row.updatedAt,
-      }));
-  const failedEvents = await ctx.db.query('onlinePaymentEvents').withIndex('by_state_and_nextCheckAt', q => q.eq('state', 'failed')).order('desc').take(ISSUE_LIMIT);
+/** Staff see online payments of the branches they serve; a row with no branch is everyone's (one branch in Wave 1). */
+function servesBranch(staff: StaffActor, branchId: Id<'branches'> | undefined) {
+  return !branchId || staff.companyScope || staff.branchIds.includes(branchId);
+}
+
+/** Attempts and refunds that need a person, and refunds still on their way, for the staff member's branches. No guest contact details. */
+export async function onlinePaymentIssues(ctx: QueryCtx, staff: StaffActor) {
+  const branchOf = async (attemptId: Id<'onlinePaymentAttempts'> | undefined) => (attemptId ? await ctx.db.get(attemptId) : null)?.branchId;
+  const visible = async <Row>(rows: Row[], branch: (row: Row) => Promise<Id<'branches'> | undefined>) => {
+    const out: Row[] = [];
+    for (const row of rows) {
+      if (out.length === ISSUE_LIMIT) break;
+      if (servesBranch(staff, await branch(row))) out.push(row);
+    }
+    return out;
+  };
+  const attemptRow = (attempt: Attempt) => ({
+    attemptKey: attempt.attemptKey, orderId: attempt.orderId, state: attempt.state, method: attempt.method, mode: attempt.mode,
+    providerId: attempt.providerId ?? null, amountMinor: attempt.quote.amountMinor, currency: attempt.quote.currency,
+    holdUntil: attempt.holdUntil, closedReason: attempt.closedReason ?? null, updatedAt: attempt.updatedAt,
+  });
+  // Recovery: all of them. Paid after hold: only while a refund it opened is still open or unresolved (it has a nextCheckAt).
+  const attempts = async (state: 'recovery' | 'paid_after_hold') => (await visible(
+    await ctx.db.query('onlinePaymentAttempts').withIndex('by_state_and_nextCheckAt', q => state === 'recovery' ? q.eq('state', state) : q.eq('state', state).gte('nextCheckAt', 0))
+      .order('desc').take(ISSUE_SCAN),
+    async attempt => attempt.branchId,
+  )).map(attemptRow);
+  const refundRow = (row: Refund) => ({
+    refundId: row._id, orderId: row.orderId, state: row.state, method: row.method, providerId: row.providerId ?? null,
+    amountMinor: row.amountMinor, currency: row.currency, reason: row.reason, nextCheckAt: row.nextCheckAt ?? null, updatedAt: row.updatedAt,
+  });
+  // Waiting refunds are never resolved by staff; failed and manual ones are read unresolved only, so resolved ones never crowd them out.
+  const refunds = async (state: Refund['state']) => (await visible(
+    state === 'failed' || state === 'manual_required'
+      ? await ctx.db.query('onlineRefunds').withIndex('by_state_and_resolutionAt', q => q.eq('state', state).eq('resolution.at', undefined)).order('desc').take(ISSUE_SCAN)
+      : await ctx.db.query('onlineRefunds').withIndex('by_state_and_updatedAt', q => q.eq('state', state)).order('desc').take(ISSUE_SCAN),
+    async row => await branchOf(row.attemptId),
+  )).map(refundRow);
+  // An event that names no attempt of ours belongs to no branch: company-wide staff only.
+  const failedEvents = (await ctx.db.query('onlinePaymentEvents').withIndex('by_state_and_nextCheckAt', q => q.eq('state', 'failed')).order('desc').take(ISSUE_SCAN))
+    .filter(event => event.attemptId || staff.companyScope);
   return {
     recovery: await attempts('recovery'),
     paidAfterHold: await attempts('paid_after_hold'),
     /** Sales totals change only when a refund settles; these are still on their way. */
     refundsWaiting: [...await refunds('requested'), ...await refunds('unknown'), ...await refunds('accepted_by_provider')],
     refundsNeedStaff: [...await refunds('failed'), ...await refunds('manual_required')],
-    failedEvents: failedEvents.map(event => ({
+    failedEvents: (await visible(failedEvents, async event => await branchOf(event.attemptId))).map(event => ({
       eventId: event._id, providerId: event.providerId, attemptKey: event.attemptKey ?? null, outcome: event.outcome ?? null, receivedAt: event.receivedAt,
     })),
   };
+}
+
+/** The attempt (and its bill) must be one of the staff member's branches; otherwise it is not found. */
+async function staffAttempt(ctx: QueryCtx, staff: StaffActor, attempt: Attempt | null): Promise<Attempt> {
+  const order = attempt ? await ctx.db.get(attempt.orderId) : null;
+  if (!attempt || !servesBranch(staff, attempt.branchId) || (order && !canAccessCheckoutOrderBranch(staff, order))) {
+    refuse('attempt_missing', 'This payment was not found.');
+  }
+  return attempt;
 }
 
 function staffNote(note: string) {
@@ -465,7 +558,7 @@ function staffNote(note: string) {
  */
 export async function closeRecoveryAttempt(ctx: MutationCtx, staff: StaffActor, attemptKey: string, note: string) {
   const text = staffNote(note);
-  const attempt = await attemptOrRefuse(ctx, attemptKey);
+  const attempt = await staffAttempt(ctx, staff, await readOnlineAttempt(ctx, attemptKey));
   if (!attempt.providerId || !OPEN_STATES.has(attempt.state)) return { closed: false };
   if (attempt.holdUntil > Date.now()) refuse('hold_open', 'The guest may still be paying. Wait until the hold ends.');
   await closeOnlineAttemptUnpaid(ctx, attemptKey, 'staff_closed');
@@ -477,11 +570,14 @@ export async function closeRecoveryAttempt(ctx: MutationCtx, staff: StaffActor, 
 export async function resolveOnlineRefund(ctx: MutationCtx, staff: StaffActor, refundId: Id<'onlineRefunds'>, note: string) {
   const text = staffNote(note);
   const row = await ctx.db.get(refundId);
-  if (!row) refuse('refund_missing', 'Refund not found.');
+  const attempt = row ? await ctx.db.get(row.attemptId) : null;
+  const order = row ? await ctx.db.get(row.orderId) : null;
+  if (!row || !servesBranch(staff, attempt?.branchId) || (order && !canAccessCheckoutOrderBranch(staff, order))) refuse('refund_missing', 'Refund not found.');
   if (row.state !== 'failed' && row.state !== 'manual_required') refuse('refund_open', 'The provider is still working on this refund.');
   if (row.resolution) return { resolved: false };
   await ctx.db.patch(row._id, { resolution: { note: text, by: staff.email, at: Date.now() }, updatedAt: Date.now() });
   await appendRecordHistory(ctx, { entityType: 'onlineRefund', entityId: row._id, actor: staff.email, kind: 'resolved', after: { state: row.state }, reason: text });
+  await clearPaidAfterHold(ctx, row.attemptId);
   return { resolved: true };
 }
 
@@ -491,8 +587,12 @@ export async function resolveOnlineRefund(ctx: MutationCtx, staff: StaffActor, r
  */
 export async function confirmEmbeddedProof(ctx: MutationCtx, staff: StaffActor, paymentIntentId: string) {
   const attempt = await ctx.db.query('onlinePaymentAttempts').withIndex('by_providerId_and_providerCaptureId', q => q.eq('providerId', 'stripe').eq('providerCaptureId', paymentIntentId.trim())).first();
-  if (!attempt || attempt.method !== 'promptpay' || attempt.mode !== 'embedded' || attempt.state !== 'captured') {
-    refuse('proof_missing', 'Pay a bill with our own Thai QR screen first, then enter its Stripe payment id.');
+  // Only a capture made on the current Stripe key, as our own Thai QR screen, proves it (as hosted Thai QR proof is pinned to its key).
+  const configKey = await stripeConfigKey();
+  const input = attempt?.providerRequest?.input;
+  if (!attempt || attempt.method !== 'promptpay' || attempt.mode !== 'embedded' || attempt.state !== 'captured' || !configKey ||
+    input?.accountId !== configKey || input.method !== 'promptpay' || input.mode !== 'embedded') {
+    refuse('proof_missing', 'Pay a bill with our own Thai QR screen on this Stripe key first, then enter its Stripe payment id.');
   }
   const recorded = await recordEmbeddedPromptPayProof(ctx, { paymentIntentId: attempt.providerCaptureId!, amountMinor: attempt.quote.amountMinor, confirmedBy: staff.email });
   if (!recorded) refuse('proof_unavailable', 'Turn on our own Thai QR screen (trial) with Stripe connected first.');

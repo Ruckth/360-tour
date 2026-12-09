@@ -42,8 +42,9 @@ export type AttemptRef = { attemptKey: string };
 export type ProviderRef = { providerObjectId: string };
 export type CaptureRef = Infer<typeof captureRef>;
 export type Presentation = Infer<typeof presentation>;
+/** One balance line: money in for a capture (`charge`) or back out of it (`refund`, negative amounts). */
 export type SettlementLine = {
-  capture: CaptureRef; grossMinor: number; feeMinor: number; feeTaxMinor: number; netMinor: number;
+  kind: 'charge' | 'refund'; capture: CaptureRef; grossMinor: number; feeMinor: number; feeTaxMinor: number; netMinor: number;
   currency: string; attemptKey?: string; settledAt: number;
 };
 export type FrozenCreateInput = Infer<typeof frozenCreateInput>;

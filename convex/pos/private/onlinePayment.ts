@@ -216,8 +216,11 @@ export async function orderPayChoices(ctx: QueryCtx, order: Doc<'orders'>, amoun
   const thb = order.currency === 'THB';
   const payer = await billPayer(ctx, order);
   const email = payer?.emailNormalized ?? null;
-  if (thb && payer && amountMinor <= MAX_ORDER_TRANSFER_MINOR && !('blocker' in await transferSetup(ctx, { forOrder: true }))) {
-    choices.push({ method: 'transfer', providerId: null, mode: 'embedded' });
+  if (thb && payer && amountMinor <= MAX_ORDER_TRANSFER_MINOR) {
+    // The saved account is the default branch's (Wave 1): another branch's bill is not offered transfer.
+    const setup = await transferSetup(ctx, { forOrder: true });
+    const branchId = orderSellingBranch(order);
+    if (!('blocker' in setup) && (!branchId || branchId === setup.branchId)) choices.push({ method: 'transfer', providerId: null, mode: 'embedded' });
   }
   const configKey = await stripeConfigKey();
   if (!configKey) return choices;
@@ -270,7 +273,7 @@ export async function startOrderTransfer(ctx: MutationCtx, input: {
   if (!payer) refuse('payer_missing', 'Bank transfer is not available for this bill.');
   const check = await reserveOrderTransferCheck(ctx, {
     orderId: attempt.orderId, attemptKey: attempt.attemptKey, amountMinor: attempt.quote.amountMinor, currency: attempt.quote.currency,
-    revision: attempt.quote.revision, dueAt: attempt.holdUntil,
+    revision: attempt.quote.revision, dueAt: attempt.holdUntil, branchId: attempt.branchId,
     subjectHash: await transferSubjectOf({ email: payer.emailNormalized, phoneDigits: payer.phoneDigits }),
   });
   await noteOnlineAttemptPresented(ctx, attempt.attemptKey, { transferCheckId: check._id });

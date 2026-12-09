@@ -10,7 +10,7 @@ import { formatReceiptNumber } from '../shared/orderMath';
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from './private/bookingTerms';
 import { checkoutBalance, isPayable } from './private/stays';
 import {
-  accountKeyOf, activeCheck, assertCreditTime, assertCreditUnused, canUseTransferCheck, closeTransferCheck, CONFIRMED_STAY_CLAIM_MS,
+  accountKeyOf, activeCheck, assertCreditTime, assertCreditUnused, canUseCheck, canUseTransferCheck, closeTransferCheck, CONFIRMED_STAY_CLAIM_MS,
   creditUse, guestCheckView, logCheck, MAX_CHECKS_PER_STAY, newTransferReference, normalizeCreditKey, scheduleClose, stayChecks,
   stayTransferBlocker, TRANSFER_CREDIT_HISTORY, transferAccountForCredits, transferError, transferSetup, transferSubject, transferTillReady, type TransferCheck,
 } from './private/transferCheck';
@@ -287,7 +287,7 @@ export const release = staffMutation({
   args: { checkId: v.id('guestTransferChecks'), note: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const check = await ctx.db.get(args.checkId);
-    if (!check || !canUseTransferCheck(ctx.staff, check)) throw new ConvexError('Transfer check not found.');
+    if (!check || !await canUseCheck(ctx, ctx.staff, check)) throw new ConvexError('Transfer check not found.');
     const note = args.note?.trim().slice(0, 500) || undefined;
     const before = check.bookingId ? await ctx.db.get(check.bookingId) : null;
     // An unsent check keeps "not sent" (it tells a guest who paid anyway to contact us); a sent one whose
@@ -313,7 +313,7 @@ export const recordException = staffMutation({
   },
   handler: async (ctx, args) => {
     const check = args.checkId ? await ctx.db.get(args.checkId) : null;
-    if (args.checkId && (!check || !canUseTransferCheck(ctx.staff, check))) throw new ConvexError('Transfer check not found.');
+    if (args.checkId && (!check || !await canUseCheck(ctx, ctx.staff, check))) throw new ConvexError('Transfer check not found.');
     if (check?.state === 'reserved' || check?.state === 'submitted') {
       transferError('check_open', 'This transfer is still open. Confirm it in the till, or close it first.');
     }

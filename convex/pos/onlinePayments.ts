@@ -170,7 +170,7 @@ export const applyAttemptStatus = internalMutation({
 });
 
 /**
- * At our hold's end and while watching: look the payment up; past the hold, try to cancel it. A
+ * At our hold's end and while watching: look the payment up; past the hold (or after a failed try), try to cancel it. A
  * cancel that finds money already taken reads it again and posts it. A create reply lost inside the
  * window is sent again first.
  */
@@ -192,7 +192,8 @@ export const checkAttempt = internalAction({
     const ref = { providerObjectId: work.providerObjectId };
     let lookup = await gateway.lookup(ref);
     let cancel: CancelOutcome | undefined;
-    if (lookup.kind === 'found' && lookup.status.kind === 'open' && work.holdUntil <= Date.now()) {
+    // Past our hold, or after a failed try (nothing in flight, a dead QR): cancel it so the bill is freed.
+    if (lookup.kind === 'found' && lookup.status.kind === 'open' && (work.holdUntil <= Date.now() || lookup.status.lastTryFailed)) {
       cancel = await gateway.cancel(ref, work.cancelKey);
       if (cancel.kind === 'already_captured' || cancel.kind === 'processing') lookup = await gateway.lookup(ref);
     }
@@ -247,11 +248,11 @@ export const releaseClosedTransfer = internalMutation({
 
 // --- Staff ---
 
-/** Online bill payments that need a person, and refunds still on their way. */
+/** Online bill payments that need a person, and refunds still on their way, for the branches this staff member serves. */
 export const issues = staffQuery({
   capability: 'checkout',
   args: {},
-  handler: async (ctx) => await onlinePaymentIssues(ctx),
+  handler: async (ctx) => await onlinePaymentIssues(ctx, ctx.staff),
 });
 
 /** Late-money policy: close an unproven attempt after checking the provider. Money that still arrives completes or is refunded once. */

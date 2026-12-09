@@ -51,7 +51,8 @@ export const captureRef = v.object({ providerCaptureId: v.string() });
 const providerRef = v.object({ providerObjectId: v.string() });
 
 export const providerStatus = v.union(
-  v.object({ kind: v.literal('open') }),
+  /** `lastTryFailed`: the provider says the last payment try failed and nothing is in flight, so it may be cancelled now. */
+  v.object({ kind: v.literal('open'), lastTryFailed: v.optional(v.boolean()) }),
   v.object({ kind: v.literal('processing') }),
   v.object({ kind: v.literal('captured'), capture: captureRef, amountMinor: v.number(), currency: v.string() }),
   /** The provider proves no money can arrive any more. */

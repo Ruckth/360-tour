@@ -9,6 +9,7 @@ import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { guestLocaleOf } from './private/bookingWrites';
 import { resolveCommerceSettings } from '../commerce/model';
 import { writeBooking } from './private/money';
+import { markOrderTransferSent, startOrderTransfer } from '../pos/private/onlinePayment';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const start = Date.parse('2026-11-14T03:00:00Z');
@@ -567,5 +568,56 @@ describe('transfer clocks and exceptions', () => {
     await expect(confirm(checkId)).resolves.toMatchObject({ status: 'confirmed' });
     await expect(begin(await stay({ guestPhoneDigits: '0811111111', guestPhone: '0811111111' }))).rejects.toThrow('not available');
     expect((await get(bookingId)).paymentStatus).toBe('paid');
+  });
+});
+
+describe('guest bank transfer for bills next to stays (W1b-2)', () => {
+  const GIFT = { kind: 'gift' as const, offerVersion: 1, giftOrderKey: 'gift-order-1' };
+  /** A guest's bill with a payer (phone only, as a stay's guest), and online bill payment switched on. */
+  async function bill(s: Awaited<ReturnType<typeof setup>>, phoneDigits: string) {
+    await s.settings({ transferAccount: ACCOUNT, stayGuestTransfer: true, guestOrderPay: true });
+    const { orderId } = await s.owner.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Sunset dinner', price: 60_000 } });
+    await s.t.run(async ctx => {
+      const customerId = await ctx.db.insert('customers', { name: 'Mia', phone: phoneDigits, phoneDigits, revision: 0, createdBy: 'owner', createdAt: 1, updatedAt: 1 });
+      await ctx.db.patch(orderId, { customerId });
+    });
+    const begin = (attemptKey = 'guest-bill-1') => s.t.run(ctx => startOrderTransfer(ctx, { orderId, attemptKey, saleOrigin: 'guest_web', locale: 'th', source: GIFT }));
+    const sent = (attemptKey = 'guest-bill-1') => s.t.run(ctx => markOrderTransferSent(ctx, attemptKey));
+    const settle = async (checkId: Id<'guestTransferChecks'>, creditReference: string) => s.owner.mutation(api.pos.commands.settleOrder.settleTransferCheck, {
+      checkId, expectedBookingRevision: (await s.get(checkId)).bookingRevision, amountMinor: 60_000, creditReference, receivedAt: now,
+    });
+    return { orderId, begin, sent, settle };
+  }
+
+  it('shows no account for a bill while the same guest has a stay transfer waiting for staff (MINOR-5)', async () => {
+    const s = await setup();
+    await s.turnOn();
+    const stayCheck = await s.sentCheck(await s.stay());
+    const b = await bill(s, '0812345678');
+    await expect(b.begin()).rejects.toThrow('still checking another bank transfer');
+    // Nothing was kept: no check, no held bill.
+    expect(await s.t.run(ctx => ctx.db.query('guestTransferChecks').collect())).toHaveLength(1);
+    expect((await s.get(b.orderId)).activeOnlineAttemptId).toBeUndefined();
+    await s.confirm(stayCheck);
+    await expect(b.begin()).resolves.toMatchObject({ state: 'reserved', amountMinor: 60_000 });
+  });
+
+  it('lets one bank credit pay only one stay or bill within the account, whichever came first', async () => {
+    const s = await setup();
+    await s.turnOn();
+    const firstStay = await s.sentCheck(await s.stay());
+    const b = await bill(s, '0899999999');
+    const { checkId } = await b.begin();
+    await b.sent();
+    await s.confirm(firstStay, { creditReference: 'FT 2611-1403-0001' });
+    // A stay's credit never pays a bill...
+    await expect(b.settle(checkId, 'ft-2611-1403-0001')).rejects.toThrow('already matched');
+    await expect(b.settle(checkId, 'FT 2611-1403-0002')).resolves.toMatchObject({ status: 'confirmed', orderId: b.orderId });
+    // ...and a bill's credit never pays a stay, nor is it recorded again as an exception.
+    const secondStay = await s.sentCheck(await s.stay({ guestPhone: '0877777777', guestPhoneDigits: '0877777777', guestName: 'Noah', checkIn: '2026-12-05', checkOut: '2026-12-07' }));
+    await expect(s.confirm(secondStay, { creditReference: 'FT 2611-1403-0002' })).rejects.toThrow('already matched');
+    await expect(s.owner.mutation(api.bookings.transferChecks.recordException, {
+      creditReference: 'FT 2611-1403-0002', amountMinor: 60_000, receivedAt: now, note: 'Extra money',
+    })).rejects.toThrow('already matched');
   });
 });

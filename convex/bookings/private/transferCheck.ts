@@ -9,7 +9,7 @@ import { formatReceiptNumber } from '../../shared/orderMath';
 import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
 import { expireHold } from './maintenance';
 import { checkoutBalance, isPayable } from './stays';
-import type { StaffActor } from '../../auth/model';
+import { canAccessCheckoutOrderBranch, type StaffActor } from '../../auth/model';
 import { bookingRevision } from '../../shared/bookingMoney';
 
 export type TransferCheck = Doc<'guestTransferChecks'>;
@@ -211,6 +211,14 @@ export function canUseTransferCheck(actor: StaffActor, check: Pick<TransferCheck
   return actor.companyScope || actor.branchIds.includes(check.branchId);
 }
 
+/** The check's branch, and for a bill's check (W1b-2) also the bill's own selling branch. */
+export async function canUseCheck(ctx: QueryCtx, actor: StaffActor, check: TransferCheck) {
+  if (!canUseTransferCheck(actor, check)) return false;
+  if (check.bookingId || !check.orderId) return true;
+  const order = await ctx.db.get(check.orderId);
+  return !!order && canAccessCheckoutOrderBranch(actor, order);
+}
+
 export type TransferSettlementInput = {
   checkId: Id<'guestTransferChecks'>; expectedBookingRevision: number; amountMinor: number;
   creditReference: string; receivedAt: number; note?: string;
@@ -297,11 +305,19 @@ export const MAX_ORDER_TRANSFER_MINOR = MAX_TRANSFER_MINOR;
  */
 export async function reserveOrderTransferCheck(ctx: MutationCtx, input: {
   orderId: Id<'orders'>; attemptKey: string; amountMinor: number; currency: string; revision: number; subjectHash: string; dueAt: number;
+  /** The bill's selling branch (orderSellingBranch), when it has one. */
+  branchId: Id<'branches'> | undefined;
 }) {
   const existing = await ctx.db.query('guestTransferChecks').withIndex('by_orderId_and_attemptKey', q => q.eq('orderId', input.orderId).eq('attemptKey', input.attemptKey)).unique();
   if (existing) return existing;
   const setup = await transferSetup(ctx, { forOrder: true });
   if ('blocker' in setup) transferError('transfer_off', 'Bank transfer is not available for this bill.');
+  // One saved account for the default branch (Wave 1): another branch's bill waits for its own account mapping.
+  if (input.branchId && input.branchId !== setup.branchId) transferError('transfer_off', 'Bank transfer is not available for this bill.');
+  // Before our account is shown: a guest with another transfer waiting for staff pays another way.
+  if (await otherTransferWaiting(ctx, input.subjectHash)) {
+    transferError('another_waiting', 'We are still checking another bank transfer from you. Pay by card, or wait until that check finishes.');
+  }
   if (input.currency !== 'THB' || !Number.isSafeInteger(input.amountMinor) || input.amountMinor < 1 || input.amountMinor > MAX_TRANSFER_MINOR) {
     transferError('amount', 'Bank transfer is not available for this bill.');
   }
@@ -317,7 +333,7 @@ export async function reserveOrderTransferCheck(ctx: MutationCtx, input: {
 }
 
 /** Another obligation of the same guest already has a transfer waiting for staff. */
-export async function otherTransferWaiting(ctx: QueryCtx, subjectHash: string, checkId: Id<'guestTransferChecks'>) {
+export async function otherTransferWaiting(ctx: QueryCtx, subjectHash: string, checkId?: Id<'guestTransferChecks'>) {
   const rows = await ctx.db.query('guestTransferChecks').withIndex('by_subjectHash_and_state', q => q.eq('subjectHash', subjectHash).eq('state', 'submitted')).take(2);
   return rows.some(row => row._id !== checkId);
 }
@@ -349,7 +365,7 @@ export type PreparedOrderTransfer =
  */
 export async function prepareOrderTransferSettlement(ctx: MutationCtx, actor: StaffActor, input: TransferSettlementInput): Promise<PreparedOrderTransfer> {
   const check = await ctx.db.get(input.checkId);
-  if (!check || !canUseTransferCheck(actor, check) || check.bookingId || !check.orderId) transferError('check_missing', 'Transfer check not found.');
+  if (!check || check.bookingId || !check.orderId || !await canUseCheck(ctx, actor, check)) transferError('check_missing', 'Transfer check not found.');
   const creditKey = normalizeCreditKey(input.creditReference);
   if (check.state === 'confirmed') {
     const order = await ctx.db.get(check.orderId);

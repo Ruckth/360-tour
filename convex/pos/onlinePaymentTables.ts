@@ -110,6 +110,8 @@ export const onlinePaymentTables = {
     .index('by_providerId_and_providerRefundId', ['providerId', 'providerRefundId'])
     .index('by_state_and_updatedAt', ['state', 'updatedAt'])
     .index('by_state_and_nextCheckAt', ['state', 'nextCheckAt'])
+    /** Staff's list: failed and manual refunds not yet resolved (no `resolution`). */
+    .index('by_state_and_resolutionAt', ['state', 'resolution.at'])
     .index('by_attemptId', ['attemptId']),
 
   /**

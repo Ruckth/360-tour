@@ -430,3 +430,34 @@ it('releases the bill when staff close its transfer check', async () => {
     vi.useRealTimers();
   }
 });
+
+it('keeps a bill\'s transfer on its own branch: another branch\'s bill is not offered it, and staff outside the bill\'s branch cannot settle or close it (MINOR-6)', async () => {
+  vi.useFakeTimers();
+  try {
+    const f = await transferFixture();
+    const { defaultBranch, otherBranch } = await f.t.run(async ctx => ({ defaultBranch: await seedTestBranch(ctx), otherBranch: await seedTestBranch(ctx, 'branch-b') }));
+    await f.t.run(ctx => ctx.db.patch(f.orderId, { stockBranchId: otherBranch }));
+    expect(await f.choices()).toEqual([]);
+    await expect(f.begin()).rejects.toThrow(/not available for this bill/);
+
+    await f.t.run(ctx => ctx.db.patch(f.orderId, { stockBranchId: defaultBranch }));
+    const view = await f.begin();
+    expect(await f.check(view.checkId)).toMatchObject({ branchId: defaultBranch });
+    await f.sent();
+    await f.owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'cashier@example.com', role: 'cashier', branchIds: [defaultBranch] });
+    const cashier = f.t.withIdentity({ emailVerified: true, email: 'cashier@example.com', tokenIdentifier: 'cashier' });
+    await cashier.mutation(api.auth.staffAccess.claimInvite, {});
+    // The bill moved to a branch this cashier does not serve: its check is not theirs to settle or close.
+    await f.t.run(ctx => ctx.db.patch(f.orderId, { stockBranchId: otherBranch }));
+    const reserved = await f.check(view.checkId);
+    const settle = (as: typeof cashier) => as.mutation(api.pos.commands.settleOrder.settleTransferCheck, {
+      checkId: view.checkId, expectedBookingRevision: reserved.bookingRevision, amountMinor: 60000, creditReference: 'FT 2612-0105-0009', receivedAt: Date.now(),
+    });
+    await expect(settle(cashier)).rejects.toThrow(/not found/);
+    await expect(cashier.mutation(api.bookings.transferChecks.release, { checkId: view.checkId })).rejects.toThrow(/not found/);
+    expect(await f.check(view.checkId)).toMatchObject({ state: 'submitted' });
+    await expect(settle(f.owner)).resolves.toMatchObject({ status: 'confirmed' });
+  } finally {
+    vi.useRealTimers();
+  }
+});
