@@ -1,4 +1,6 @@
 import { percentageOf } from './money';
+import type { Id } from '../_generated/dataModel';
+import { COUPON_CURRENCY, coveredItemKinds, usesExpandedTargets, type CouponItemKind } from './guestCouponScope';
 // Shared offer engine (pure, no I/O). Used by the guest quote, admin "test a quote" and, later, POS.
 // CONTRACT — implementation owned by the backend work package. Keep these exported types stable.
 
@@ -22,6 +24,10 @@ export type CouponRules = {
 	maxSaving?: number;
 	usageLimit?: number;
 	discountBudget?: number;
+	/** Shop W12a: item kinds a services scope covers (guestCouponScope.ts). Absent = services, as before. */
+	eligibleKinds?: CouponItemKind[];
+	/** Shop W12a: branches item lines must belong to. Absent = every branch. */
+	branchIds?: Id<'branches'>[];
 	used: number;
 	discountGranted: number;
 	/** Release 2: slots / discount held by unpaid bookings; count toward usageLimit / discountBudget. */
@@ -41,6 +47,11 @@ export type OfferInput = {
 	/** Booking date, YYYY-MM-DD in Asia/Bangkok. */
 	today: string;
 	coupon?: CouponRules;
+	/**
+	 * The quote's currency (the villa's). A version with shop W12a targets is THB satang only, so in
+	 * another currency it doesn't apply to the villa. Services-only versions and frozen bookings ignore it.
+	 */
+	currency?: string;
 };
 
 export type CouponProblem =
@@ -101,12 +112,13 @@ function allocate(eligible: QuoteLine[], discount: number): Map<QuoteLine, numbe
 }
 
 /** First failing rule wins; keep this order stable for guest-facing explanations. */
-function couponProblem(coupon: CouponRules, accommodation: Extract<QuoteLine, { kind: 'accommodation' }>[], today: string, eligibleSubtotal: number): CouponProblem | undefined {
+function couponProblem(coupon: CouponRules, accommodation: Extract<QuoteLine, { kind: 'accommodation' }>[], today: string, eligibleSubtotal: number, currency?: string): CouponProblem | undefined {
 	if (coupon.status !== 'active') return { code: 'not_active' };
 	if (coupon.bookFrom && today < coupon.bookFrom) return { code: 'not_started', startsOn: coupon.bookFrom };
 	if (coupon.bookTo && today > coupon.bookTo) return { code: 'expired', endedOn: coupon.bookTo };
 	if (coupon.usageLimit !== undefined && coupon.used + (coupon.held ?? 0) >= coupon.usageLimit) return { code: 'sold_out' };
 	if (coupon.discountBudget !== undefined && coupon.discountGranted + (coupon.heldDiscount ?? 0) >= coupon.discountBudget) return { code: 'budget_used' };
+	if (currency !== undefined && currency !== COUPON_CURRENCY && usesExpandedTargets(coupon)) return { code: 'wrong_property' };
 	if (coupon.propertySlugs?.length && accommodation.some((line) => !coupon.propertySlugs!.includes(line.propertySlug))) return { code: 'wrong_property' };
 	if (accommodation.some((line) => {
 		// Checkout is exclusive; the final occupied night may equal stayTo.
@@ -128,12 +140,14 @@ export function evaluateOffer(input: OfferInput): OfferResult {
 	const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
 	if (subtotal > MAX_QUOTE_SUBTOTAL) throw new Error(`Quote subtotal must be at most ${MAX_QUOTE_SUBTOTAL}`);
 	const accommodation = lines.filter((line) => line.kind === 'accommodation');
+	// A services scope covers service lines unless the version names item kinds without services. Quote
+	// lines carry no branch, so a code limited to branches covers none of them (the till checks branches).
+	const servicesCovered = !!coupon && coveredItemKinds(coupon).includes('service') && !coupon.branchIds?.length;
 	const eligible = coupon ? lines.filter((line) => line.kind !== 'extra' && (
-		coupon.scope === 'accommodation_and_services' ||
-		(coupon.scope === 'accommodation' ? line.kind === 'accommodation' : line.kind === 'service')
+		line.kind === 'accommodation' ? coupon.scope !== 'services' : servicesCovered
 	)) : [];
 	const eligibleSubtotal = eligible.reduce((sum, line) => sum + line.amount, 0);
-	const problem = coupon ? couponProblem(coupon, accommodation, today, eligibleSubtotal) : undefined;
+	const problem = coupon ? couponProblem(coupon, accommodation, today, eligibleSubtotal, input.currency) : undefined;
 
 	const accommodationSubtotal = accommodation.reduce((sum, line) => sum + line.amount, 0);
 	const directDiscount = Math.min(accommodationSubtotal, Math.max(0,

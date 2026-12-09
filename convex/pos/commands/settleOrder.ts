@@ -14,7 +14,7 @@ import { RECEIPT_COUNTER, nextCounter } from '../private/orderLinks';
 import { isOpenOrder } from '../private/orderLinks';
 import { assertTenders, lineNet, roundMoney, type Tender } from '../../shared/orderMath';
 import { appendRecordHistory } from '../../settings/model';
-import { isSourceRow, sourceIssue, tenderValidator } from '../private/orderModel';
+import { assertOrderCouponAdmitted, isSourceRow, sourceIssue, tenderValidator } from '../private/orderModel';
 import { assertNoPendingApprovals } from '../private/staffApprovalState';
 import { assertCustomerReviewed, CUSTOMER_POS_INTEGRATION_ENABLED } from '../private/customerModel';
 import { markCustomerValueStale } from '../private/customerValueQueue';
@@ -96,6 +96,11 @@ export const settleOrder = staffMutation({
     if (!lines.length) throw new ConvexError('Add an item first');
     if (lines.some(isCommerceLine)) paymentError('sale_disabled', 'Commerce rows require the new payments panel.');
     if (!panel.catalogueInstructed) await assertCatalogueCollection(ctx, lines);
+    // An owned direct instruction admitted before switch-off finishes; fresh settlement still checks the switch.
+    const couponAdmitted = order.promotion !== undefined &&
+      panel.admittedCoupon?.couponId === order.promotion.couponId &&
+      panel.admittedCoupon.couponVersion === order.promotion.couponVersion;
+    if (!couponAdmitted) await assertOrderCouponAdmitted(ctx, order);
     const totals = await checkPaymentTotals(ctx, order, lines, { revision: args.expectedRevision, due: roundMoney(args.expectedDue) }, false);
     assertTenders(args.tenders, totals.due);
     const customer = order.customerId ? await ctx.db.get(order.customerId) : null;

@@ -15,7 +15,7 @@ import { COUPON_STATE, benefitLabel, couponState, formatRange, scopeLabel, thb, 
 import type { CampaignOption, CouponRow, MarketingProperty } from "./types";
 
 type Tab = "all" | CouponState;
-const TAB_ORDER: CouponState[] = ["active", "scheduled", "sold_out", "budget_used", "expired", "paused", "draft", "archived"];
+const TAB_ORDER: CouponState[] = ["active", "scheduled", "scopes_off", "sold_out", "budget_used", "expired", "paused", "draft", "archived"];
 const ALL = "all";
 const NONE = "none";
 
@@ -182,7 +182,7 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                                   <span className="block text-xs text-muted-foreground">up to {thb(coupon.rules.maxSaving)}</span>
                                 ) : null}
                               </td>
-                              <td className="hidden px-4 py-3 text-muted-foreground lg:table-cell">{scopeLabel(coupon.rules.scope, coupon.rules.propertySlugs, villaName)}</td>
+                              <td className="hidden px-4 py-3 text-muted-foreground lg:table-cell">{scopeLabel(coupon.rules.scope, coupon.rules.propertySlugs, villaName, coupon.rules.eligibleKinds)}</td>
                               <td className="hidden whitespace-nowrap px-4 py-3 text-muted-foreground xl:table-cell">{formatRange(coupon.rules.bookFrom, coupon.rules.bookTo)}</td>
                               <td className="px-4 py-3">
                                 <div className="grid gap-1.5">
@@ -223,7 +223,7 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                               <span className="min-w-0 flex-1">
                                 <span className="block break-all font-mono text-sm font-semibold text-foreground">{coupon.code}</span>
                                 <span className="block text-xs text-muted-foreground">
-                                  {benefitLabel(coupon.rules.benefit)} · {scopeLabel(coupon.rules.scope, coupon.rules.propertySlugs, villaName)}
+                                  {benefitLabel(coupon.rules.benefit)} · {scopeLabel(coupon.rules.scope, coupon.rules.propertySlugs, villaName, coupon.rules.eligibleKinds)}
                                 </span>
                               </span>
                               <StatusBadge {...COUPON_STATE[state]} />

@@ -1,5 +1,6 @@
 import { CAMPAIGN_PAGE_SIZE } from "convex/shared/marketingTypes";
 import type { CouponProblem } from "convex/shared/offers";
+import type { CouponItemKind } from "convex/shared/guestCouponScope";
 import { staffDateTime } from "@/lib/staff-time";
 import { ConvexError } from "convex/values";
 import { localeLabels, type Locale } from "@/i18n/routing";
@@ -111,13 +112,14 @@ export const LINK_STATUS: Record<LinkStatus, StatusMeta> = {
   archived: { label: "Archived", tone: "muted" },
 };
 
-/** What a coupon does today: the stored status, refined by its dates and limits. */
-export type CouponState = CouponStatus | "scheduled" | "sold_out" | "budget_used" | "expired";
+/** What a coupon does today: the stored status, refined by its scope switch, dates and limits. */
+export type CouponState = CouponStatus | "scheduled" | "sold_out" | "budget_used" | "expired" | "scopes_off";
 
 export const COUPON_STATE: Record<CouponState, StatusMeta> = {
   draft: { label: "Draft", tone: "neutral" },
   active: { label: "Active", tone: "success" },
   scheduled: { label: "Scheduled", tone: "info" },
+  scopes_off: { label: "Scope switched off", tone: "warning" },
   sold_out: { label: "Sold out", tone: "warning" },
   budget_used: { label: "Budget used", tone: "warning" },
   expired: { label: "Expired", tone: "muted" },
@@ -125,8 +127,9 @@ export const COUPON_STATE: Record<CouponState, StatusMeta> = {
   archived: { label: "Archived", tone: "muted" },
 };
 
-export function couponState(coupon: Pick<CouponRow, "status" | "used" | "discountGranted" | "held" | "heldDiscount" | "rules">, today: string): CouponState {
+export function couponState(coupon: Pick<CouponRow, "status" | "used" | "discountGranted" | "held" | "heldDiscount" | "rules" | "scopesOff">, today: string): CouponState {
   if (coupon.status !== "active") return coupon.status;
+  if (coupon.scopesOff) return "scopes_off";
   const { rules } = coupon;
   // Uses held by unpaid bookings count, as they do at checkout.
   if (rules.usageLimit !== undefined && coupon.used + (coupon.held ?? 0) >= rules.usageLimit) return "sold_out";
@@ -144,11 +147,26 @@ export function benefitLabel(benefit: CouponBenefit) {
 }
 
 /** Consistent guest-facing scope names for selectors, summaries and lists. */
-export function scopeLabel(scope: CouponScope, propertySlugs: readonly string[] | undefined, villaName: (slug: string) => string) {
+const ITEM_LABEL: Record<CouponItemKind, string> = { service: "Spa", addon: "Add-ons", product: "Products" };
+
+/** What a Spa or Both coupon covers besides stays: "Spa", "Spa & products", "Spa, add-ons & products". */
+export function couponItemsLabel(eligibleKinds: readonly CouponItemKind[] | undefined) {
+  const words = (eligibleKinds?.length ? eligibleKinds : (["service"] as const)).map((kind) => ITEM_LABEL[kind]);
+  const text = words.length < 2 ? words[0] : `${words.slice(0, -1).join(", ")} & ${words[words.length - 1]}`;
+  return words.length < 2 ? text : text.charAt(0) + text.slice(1).toLowerCase();
+}
+
+/** "& spa" after stays, or ", spa & products" when the items already end in "&". */
+export function afterStays(eligibleKinds: readonly CouponItemKind[] | undefined) {
+  const items = couponItemsLabel(eligibleKinds).toLowerCase();
+  return items.includes(" & ") ? `, ${items}` : ` & ${items}`;
+}
+
+export function scopeLabel(scope: CouponScope, propertySlugs: readonly string[] | undefined, villaName: (slug: string) => string, eligibleKinds?: readonly CouponItemKind[]) {
   const villas = propertySlugs?.length ? propertySlugs.map(villaName).join(", ") : "all villas";
-  if (scope === "services") return "Spa";
+  if (scope === "services") return couponItemsLabel(eligibleKinds);
   if (scope === "accommodation") return `Stays, ${villas}`;
-  return `Stays (${villas}) & spa`;
+  return `Stays (${villas})${afterStays(eligibleKinds)}`;
 }
 
 type Rules = Pick<
@@ -201,7 +219,7 @@ export function usageLabel(used: number, limit?: number) {
 }
 
 /** Customer terms generated from the rules, used when the coupon has none of its own. */
-export function generatedTerms(rules: Rules & Pick<CouponVersion, "scope" | "usageLimit">) {
+export function generatedTerms(rules: Rules & Pick<CouponVersion, "scope" | "usageLimit" | "eligibleKinds">) {
   const items: string[] = [];
   if (rules.bookTo) items.push(`Book by ${formatDay(rules.bookTo)}`);
   else if (rules.bookFrom) items.push(`Book from ${formatDay(rules.bookFrom)}`);
@@ -209,21 +227,22 @@ export function generatedTerms(rules: Rules & Pick<CouponVersion, "scope" | "usa
   if (rules.minNights) items.push(`Min ${rules.minNights} ${rules.minNights === 1 ? "night" : "nights"}`);
   if (rules.minEligibleSubtotal) items.push(`Min spend ${thb(rules.minEligibleSubtotal)}`);
   if (rules.benefit.kind === "percent" && rules.maxSaving) items.push(`Max saving ${thb(rules.maxSaving)}`);
-  if (rules.scope === "services") items.push("Spa services only, extras excluded");
+  if (rules.scope === "services") items.push(rules.eligibleKinds ? `${couponItemsLabel(rules.eligibleKinds)} only, gift vouchers and fees excluded` : "Spa services only, extras excluded");
   if (rules.usageLimit) items.push("While codes last");
   items.push(rules.scope === "accommodation" ? "One code per booking" : "One code per booking or sale");
   return items.join(" · ");
 }
 
 /** Short lines for the QR offer card. */
-export function offerHeadline(benefit: CouponBenefit, scope: CouponScope) {
+export function offerHeadline(benefit: CouponBenefit, scope: CouponScope, eligibleKinds?: readonly CouponItemKind[]) {
   const head = benefit.kind === "percent" ? `Save ${benefit.percent / 100}%` : `${thb(benefit.amount)} off`;
+  const items = eligibleKinds ? couponItemsLabel(eligibleKinds).toLowerCase() : "spa treatments";
   const sub =
     scope === "accommodation"
       ? "on villa stays booked direct"
       : scope === "services"
-        ? "on spa treatments"
-        : "on villas and spa treatments";
+        ? `on ${items}`
+        : eligibleKinds && items.includes(" & ") ? `on villas, ${items}` : `on villas and ${items}`;
   return { head, sub };
 }
 

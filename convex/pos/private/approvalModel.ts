@@ -87,7 +87,7 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
    proposed = proposed.map(row => ({ ...row, memberDiscount: shares.get(row._id) }));
   }
   if (order.promotion) {
-   const quote = await quoteOrderCoupon(ctx, proposed, order.promotion.couponId, order.promotion.couponVersion);
+   const quote = await quoteOrderCoupon(ctx, order, proposed, order.promotion.couponId, order.promotion.couponVersion);
    if (!quote.ok) orderCouponUnavailable(quote.problem);
    const shares = new Map(quote.allocation.map(row => [row.lineId, row.discount]));
    proposed = proposed.map(row => ({ ...row, couponDiscount: shares.get(row._id) }));

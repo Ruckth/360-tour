@@ -6,6 +6,7 @@ import { resortTodayIso } from '../shared/time';
 import { evaluateOffer, type CouponProblem, type CouponRules } from '../shared/offers';
 import { roundMoney } from '../shared/orderMath';
 import { stayMoney } from '../shared/stayMoney';
+import { usesExpandedTargets } from '../shared/guestCouponScope';
 
 export type HoldInput = { coupon: Doc<'coupons'>; couponVersion: number; discount: number; bookingId: Id<'bookings'> };
 
@@ -20,6 +21,31 @@ export function couponUnavailable(problem: CouponProblem): never {
 		min_subtotal: 'Your stay does not meet the minimum spend for this coupon.', nothing_eligible: 'This coupon does not apply to accommodation.'
 	};
 	throw new ConvexError({ code: 'coupon_unavailable', message: messages[problem.code], problem });
+}
+
+/**
+ * Shop W12a switch expandedCouponScopes: admits add-on and product kinds and branch limits on new
+ * versions, publishing and new uses. Off unless the deployment sets EXPANDED_COUPON_SCOPES_ENABLED=true.
+ */
+export function expandedCouponScopesEnabled(): boolean {
+	return process.env.EXPANDED_COUPON_SCOPES_ENABLED === 'true';
+}
+
+/**
+ * Whether a version may start a new use (a quote shown to a guest, a booking hold, a code applied at
+ * the till). With the switch off, a version with item kinds or branches admits none; uses already
+ * started still reprice, complete, refund and print from their frozen version.
+ */
+export function admitsNewUses(rules: Pick<CouponRules, 'eligibleKinds' | 'branchIds'>): boolean {
+	return !usesExpandedTargets(rules) || expandedCouponScopesEnabled();
+}
+
+/** The coupon as the offer engine checks a new use: a version the switch closes reads as paused. */
+export function couponForNewUse(coupon: Doc<'coupons'>, rules: Doc<'couponVersions'>): CouponRules {
+	return {
+		...rules, code: coupon.code, version: coupon.currentVersion, status: admitsNewUses(rules) ? coupon.status : 'paused',
+		used: coupon.used, discountGranted: coupon.discountGranted, held: coupon.held, heldDiscount: coupon.heldDiscount,
+	};
 }
 
 export async function couponVersion(ctx: QueryCtx | MutationCtx, couponId: Id<'coupons'>, version: number) {
@@ -39,6 +65,7 @@ export async function holdCouponRedemption(ctx: MutationCtx, input: HoldInput): 
 	if (!coupon) couponUnavailable({ code: 'not_found' });
 	if (coupon.status !== 'active') couponUnavailable({ code: 'not_active' });
 	const rules = await couponVersion(ctx, coupon._id, input.couponVersion);
+	if (!admitsNewUses(rules)) couponUnavailable({ code: 'not_active' });
 	const problem = availability(coupon, rules, input.discount);
 	if (problem) couponUnavailable(problem);
 	const now = Date.now();
@@ -118,6 +145,8 @@ export async function quoteCouponBooking(ctx: QueryCtx | MutationCtx, booking: D
 	const result = evaluateOffer({
 		lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: property.slug, ...stay, amount: property.pricePerNight * stay.nights }],
 		directDiscountPercent: property.directDiscountPercent,
+		// Moving an unpaid stay can change its currency: an expanded THB version doesn't follow it (shop W12a).
+		currency: property.currency,
 		// Booking-window rules apply to the original booking date, not the date staff correct it.
 		today: resortTodayIso(booking.createdAt),
 		coupon: { ...rules, code: promotion.code, version: promotion.couponVersion, status: 'active', usageLimit: undefined,

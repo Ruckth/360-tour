@@ -9,6 +9,7 @@ import { enforceRateLimit, rateLimitReached } from '../messaging/model';
 import { cleanLandingPath, cleanReferrerHost, isVisitorKey, newVisitorKey } from '../shared/marketingAttribution';
 import type { ResolvedLink } from '../shared/marketingTypes';
 import { quote, quoteArgs } from './catalogModel';
+import { admitsNewUses, couponVersion } from './couponRedemptions';
 
 // ---------- Public ----------
 
@@ -27,7 +28,9 @@ export const resolveLink = publicQuery({
 		const villaUnavailable = propertySlug !== undefined && property?.status !== 'active';
 		const affiliate = link.affiliateId ? await ctx.db.get(link.affiliateId) : null;
 		const offerRemoved = link.status !== 'active' || villaUnavailable || (!!link.affiliateId && affiliate?.status !== 'active');
-		const couponCode = !offerRemoved && coupon?.status === 'active' ? coupon.code : undefined;
+		// A version the shop W12a switch closes isn't offered: the link still opens and attributes, without the code.
+		const couponCode = !offerRemoved && coupon?.status === 'active' && admitsNewUses(await couponVersion(ctx, coupon._id, coupon.currentVersion))
+			? coupon.code : undefined;
 		let path: string;
 		switch (link.destination.kind) {
 			case 'home': path = '/'; break;

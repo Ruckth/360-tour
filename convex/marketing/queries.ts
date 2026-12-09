@@ -10,6 +10,8 @@ import { type OfferResult } from '../shared/offers';
 import { formatReceiptNumber, orderTitle } from '../shared/orderMath';
 import { CAMPAIGN_PAGE_SIZE, type CampaignRow, type CouponDetail, type CouponRow, type LinkRow, type RedemptionRow, type SlugCheck } from '../shared/marketingTypes';
 import { campaignStatus, couponRules, currentRules, enrichCoupon, enrichLink, getOrThrow, publishStatus, quote, quoteArgs, slugCheck, validatedCouponCode, validateRuleProperties, validateRules } from './catalogModel';
+import { listBranchesForAccess } from '../branches/model';
+import { expandedCouponScopesEnabled } from './couponRedemptions';
 import { requireEditableDraft } from './accessPolicy';
 
 // ---------- Admin queries ----------
@@ -189,6 +191,21 @@ export const listQuoteServices = marketingQuery({
 	},
 });
 
+/**
+ * Shop W12a: whether the coupon builder offers add-on and product kinds and branch limits (switch
+ * expandedCouponScopes), and the open branches by name, so saved limits stay readable while it is off.
+ * Saving and publishing check the switch again.
+ */
+export const couponScopeOptions = marketingQuery({
+	permission: 'view',
+	args: {},
+	returns: v.object({ expanded: v.boolean(), branches: v.array(v.object({ _id: v.id('branches'), name: v.string() })) }),
+	handler: async (ctx) => {
+		const branches = await listBranchesForAccess(ctx, { companyScope: true, branchIds: [] });
+		return { expanded: expandedCouponScopesEnabled(), branches: branches.map(({ _id, name }) => ({ _id, name })).sort((a, b) => a.name.localeCompare(b.name)) };
+	},
+});
+
 /** Read-only scenario using the live offer engine. Editable proposed rules never reach guest quotes. */
 export const testQuote = marketingQuery({
   permission: 'view',
@@ -209,7 +226,7 @@ export const testQuote = marketingQuery({
 			if (coupon?.status === 'archived') throw new ConvexError({ code: 'coupon_archived', message: 'Archived coupons can only be tested with saved rules.' });
 			const code = validatedCouponCode(args.code);
 			validateRules(proposed.rules);
-			await validateRuleProperties(ctx, proposed.rules);
+			await validateRuleProperties(ctx, proposed.rules, coupon ? (await currentRules(ctx, coupon)).branchIds : undefined);
 			const existing = await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique();
 			if (existing && existing._id !== coupon?._id) throw new ConvexError({ code: 'coupon_code_taken', message: 'Coupon code taken. Choose a different code.' });
 			if (coupon && coupon.used > 0 && coupon.code !== code) throw new ConvexError({ code: 'coupon_code_locked', message: 'Cannot change a used coupon code.' });

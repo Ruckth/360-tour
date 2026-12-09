@@ -10,6 +10,7 @@ import { resetLoadedPayMode } from "@/components/checkout/pay-desk";
 import { resetTabKey } from "@/components/checkout/pay-desk-tab";
 import { resetPinnedAccess } from "@/components/checkout/pay-desk-backend";
 import { createPayDeskBackend } from "../support/paydesk-backend";
+import { asTestOwner } from "../../convex/testing/staff.test-support";
 
 /*
  * PR 92 round 4 · the direct panel through the payments cutover, on the registered functions.
@@ -108,6 +109,7 @@ afterEach(async () => {
   document.body.innerHTML = "";
   localStorage.clear();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -146,6 +148,54 @@ describe("before any pause", () => {
     await tap(/^Confirm cash · ฿1,200 received/);
     expect(onPaid).toHaveBeenCalledOnce();
     expect(desk.calls.filter((call) => call.name === SETTLE)).toHaveLength(1);
+  }, 30000);
+
+  it("waits for server admission on expanded-coupon orders before cutover, blocks switched-off instructions, and finishes an admitted card instruction", async () => {
+    vi.stubEnv("EXPANDED_COUPON_SCOPES_ENABLED", "true");
+    const desk = await createPayDeskBackend({ mode: "direct", liveAccess: true });
+    const serviceId = await desk.t.run((ctx) => ctx.db.insert("services", {
+      slug: "thai-massage", name: "Thai massage", description: "", category: "Massage", durationMin: 60, bufferMin: 15,
+      price: 120000, currency: "THB", staffIds: [], status: "active", createdAt: Date.now(), updatedAt: Date.now(),
+    }));
+    const owner = await asTestOwner(desk.t, { email: "owner@example.com", emailVerified: true, tokenIdentifier: "owner" });
+    const { couponId } = await owner.mutation(api.marketing.commands.saveCoupon.saveCoupon, {
+      code: "EXPAND-10", benefit: { kind: "percent", percent: 1000 }, scope: "services", eligibleKinds: ["service", "addon"],
+    });
+    await owner.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId, status: "active" });
+    const makeOrder = async () => {
+      const { orderId } = await desk.rawMutation(api.pos.commands.addItem.addItem, { item: { kind: "service", serviceId } });
+      await desk.rawMutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: "EXPAND-10" });
+      await act(() => desk.refresh());
+      return orderId;
+    };
+    const admittedOrder = await makeOrder();
+    const lateOrder = await makeOrder();
+
+    // Open Card before switch-off: server admits and persists the instruction with the coupon version.
+    const { onPaid } = await mount(desk, admittedOrder, "card");
+    expect(text()).toContain(CARD_HINT);
+    expect(await panels(desk)).toMatchObject([{ orderId: admittedOrder, instruction: { admittedCoupon: { couponId, couponVersion: 1 } } }]);
+
+    // Switch OFF while the panel is open: changing to Transfer is refused before showing Transfer's instruction/Confirm.
+    vi.stubEnv("EXPANDED_COUPON_SCOPES_ENABLED", undefined);
+    await tap("Transfer");
+    expect(document.querySelector('[data-testid="instruction-unsaved"]')?.textContent).toContain("switched off");
+    expect(button(/^Confirm ฿1,080 transfer/)).toBeUndefined();
+
+    // Switching back to the admitted Card instruction records the payment cleanly.
+    await tap("Card");
+    expect(text()).toContain(CARD_HINT);
+    await tap("Confirm ฿1,080 card");
+    expect(onPaid).toHaveBeenCalledOnce();
+    expect(await desk.payments()).toMatchObject([{ method: "card", amount: 108000 }]);
+
+    // Opening a fresh panel for another expanded-coupon order after switch-off never shows the card instruction.
+    await leave();
+    await mount(desk, lateOrder, "card");
+    expect(text()).not.toContain(CARD_HINT);
+    expect(button(/^Confirm ฿1,080/)).toBeUndefined();
+    expect(text()).toContain("switched off");
+    expect(await panels(desk)).toEqual([]);
   }, 30000);
 
   it("reports each tender the panel shows, so a later check names the right one", async () => {

@@ -86,14 +86,18 @@ export async function assertDirectPaymentAdmission(
   if (holder && (!ownsPanel(holder, owner) || holder.panelKey !== registration.panelKey)) refuseElsewhere();
   const recorded = (open: (typeof panels)[number]) =>
     payment !== undefined && matchesInstruction('instruction' in open ? open.instruction : undefined, payment);
-  const catalogueInstructed = panels.some(panel => panel.panelKey === registration.panelKey && ownsPanel(panel, owner) && recorded(panel));
-  if (!holder && !cutoverStarted(current)) return { owner, till, notifyGuest: undefined, catalogueInstructed };
+  const matched = panels.find(panel => panel.panelKey === registration.panelKey && ownsPanel(panel, owner) && recorded(panel));
+  const admittedCouponOf = (panel: (typeof panels)[number] | undefined) =>
+    panel && recorded(panel) && 'instruction' in panel ? panel.instruction?.admittedCoupon : undefined;
+  if (!holder && !cutoverStarted(current)) {
+    return { owner, till, notifyGuest: undefined, catalogueInstructed: Boolean(matched), admittedCoupon: admittedCouponOf(matched) };
+  }
   const mine = holder ? [holder] : panels.filter(panel => ownsPanel(panel, owner));
   if (!mine.length) {
     if (paused) refusePaused();
     // An instruction left open for this order (on any till) is reconciled before anyone else records a payment for it.
     if (panels.length) refuseElsewhere();
-    return { owner, till, notifyGuest: undefined, catalogueInstructed: false };
+    return { owner, till, notifyGuest: undefined, catalogueInstructed: false, admittedCoupon: undefined };
   }
   // From the first pause on, a registration records only the instruction it saved, which is what
   // its panel shows: a checked one's earlier instruction, or the one the panel saved before showing it.
@@ -102,7 +106,10 @@ export async function assertDirectPaymentAdmission(
   const panel = settlingPanel(mine, registration.panelKey)!;
   if (!('listed' in panel) && !recorded(panel)) refuseCheckMismatch();
   // The email choice the registration kept, for a request that doesn't state one.
-  return { owner, till, notifyGuest: 'notifyGuest' in panel ? panel.notifyGuest : undefined, catalogueInstructed: recorded(panel) };
+  return {
+    owner, till, notifyGuest: 'notifyGuest' in panel ? panel.notifyGuest : undefined,
+    catalogueInstructed: recorded(panel), admittedCoupon: admittedCouponOf(panel),
+  };
 }
 
 /** The caller pins loadedMode/loadedRevision to the initial page load. Never refresh them in place. */

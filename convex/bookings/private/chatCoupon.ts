@@ -3,7 +3,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { resortTodayIso } from '../../shared/time';
 import { guestCouponFromHistory } from '../../shared/guestCouponCode';
 import { evaluateOffer, normalizeCouponCode, type OfferResult } from '../../shared/offers';
-import { couponVersion } from '../../marketing/model';
+import { couponForNewUse, couponVersion } from '../../marketing/model';
 import { quoteBookableStay, type StayInput } from './bookingWrites';
 
 import type { ChatCouponSnapshot } from '../../shared/chatCouponTypes';
@@ -32,9 +32,8 @@ export async function quoteChatStay(ctx: QueryCtx | MutationCtx, input: StayInpu
   let offer: OfferResult = evaluateOffer({
     lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: stay.property.slug,
       checkIn: input.checkIn, checkOut: input.checkOut, nights: stay.nights, amount: stay.quote.subtotal }],
-    directDiscountPercent: stay.property.directDiscountPercent, today: resortTodayIso(),
-    ...(coupon && rules ? { coupon: { ...rules, code: coupon.code, version: coupon.currentVersion,
-      status: coupon.status, used: coupon.used, held: coupon.held, discountGranted: coupon.discountGranted, heldDiscount: coupon.heldDiscount } } : {})
+    directDiscountPercent: stay.property.directDiscountPercent, today: resortTodayIso(), currency: stay.property.currency,
+    ...(coupon && rules ? { coupon: couponForNewUse(coupon, rules) } : {})
   });
   if (code && !coupon) offer = { ...offer, couponStatus: 'invalid', problem: { code: 'not_found' } };
   return { ...stay, offer, coupon: code ? {

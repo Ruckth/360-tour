@@ -31,7 +31,12 @@ export const directInstructionArgs = v.object({
     method: v.union(v.literal('cash'), v.literal('promptpay'), v.literal('card'), v.literal('transfer')), amount: v.number(),
   })),
 });
-export const directInstruction = v.object({ ...directInstructionArgs.fields, at: v.number() });
+export const directInstruction = v.object({
+  ...directInstructionArgs.fields,
+  at: v.number(),
+  /** Coupon version admitted when this instruction was saved (shop W12a). */
+  admittedCoupon: v.optional(v.object({ couponId: v.id('coupons'), couponVersion: v.number() })),
+});
 export type DirectInstruction = Infer<typeof directInstruction>;
 type InstructionArgs = Infer<typeof directInstructionArgs>;
 

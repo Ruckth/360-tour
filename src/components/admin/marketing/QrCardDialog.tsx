@@ -80,7 +80,7 @@ export function qrCardContent({
   const url = shortUrl(origin, link.shortUrlPath);
   const base = { url: url.full, displayUrl: url.display, brand, place: "Book direct on our website" };
   if (coupon && couponLive) {
-    const { head, sub } = offerHeadline(coupon.rules.benefit, coupon.rules.scope);
+    const { head, sub } = offerHeadline(coupon.rules.benefit, coupon.rules.scope, coupon.rules.eligibleKinds);
     return {
       ...base,
       eyebrow: "Direct booking offer",
@@ -160,6 +160,7 @@ export function QrCardBody({
   const directPercent = qrDirectPercent(link.destination, properties);
   // A draft isn't resolved yet: scanning it shows "page not found", so it can't be downloaded.
   const draft = link.status === "draft";
+  // Effective coupon state includes the shop W12a switch: when off, the card shows the direct offer.
   const content = qrCardContent({ link, coupon, couponLive: state === "active", origin, brand, directPercent });
   const spec = buildQrCard(content, format);
   const svg = qrCardSvg(spec);
@@ -262,7 +263,7 @@ export function QrCardBody({
                 Scanning it opens {link.destination.kind === "home" ? "the home page" : "the page"} without the offer.
               </Callout>
             ) : coupon && state !== "active" && state ? (
-              <Callout tone="warning" title={`${coupon.code} is ${COUPON_STATE[state].label.toLowerCase()}`}>
+              <Callout tone="warning" title={state === "scopes_off" ? `${coupon.code}: ${COUPON_STATE[state].label}` : `${coupon.code} is ${COUPON_STATE[state].label.toLowerCase()}`}>
                 The card shows the direct offer instead. Attach a live coupon to advertise a different saving.
               </Callout>
             ) : null}

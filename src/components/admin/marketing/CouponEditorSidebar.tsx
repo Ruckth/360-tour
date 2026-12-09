@@ -45,6 +45,7 @@ export function CouponSummaryCard({
   state,
   detail,
   villaName,
+  branchCount = 0,
 }: {
   id: string;
   rules: ReturnType<typeof couponRulesFrom>;
@@ -52,6 +53,7 @@ export function CouponSummaryCard({
   state: ReturnType<typeof couponState> | null;
   detail?: CouponDetail;
   villaName: (slug: string) => string;
+  branchCount?: number;
 }) {
   return (
     <Card role="region" aria-labelledby={`${id}-summary`}>
@@ -70,7 +72,7 @@ export function CouponSummaryCard({
         <dl className="divide-y divide-border border-t border-border text-sm">
           {(
             [
-              ["Applies to", scopeLabel(rules.scope, rules.propertySlugs, villaName)],
+              ["Applies to", `${scopeLabel(rules.scope, rules.propertySlugs, villaName, rules.eligibleKinds)}${branchCount ? ` · ${branchCount} ${branchCount === 1 ? "branch" : "branches"}` : ""}`],
               ["Booking", formatRange(rules.bookFrom, rules.bookTo)],
               ["Stay", formatRange(rules.stayFrom, rules.stayTo)],
               ["Rules", couponRulesLine(rules, { includeDates: false })],

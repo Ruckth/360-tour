@@ -6,7 +6,10 @@ import { resortTodayIso } from '../shared/time';
 import { validateMarketingSlug } from '../shared/marketingSlugs';
 import { MAX_QUOTE_SUBTOTAL, evaluateOffer, normalizeCouponCode, type CouponRules, type OfferResult, type QuoteLine } from '../shared/offers';
 import { appendRecordHistory } from '../settings/model';
+import { readBranch } from '../branches/model';
 import type { CouponRow, LinkRow, SlugCheck } from '../shared/marketingTypes';
+import { couponItemKind, MAX_COUPON_BRANCHES, normalizeCouponTargets, sameCouponCoverage, usesExpandedTargets, type CouponTargetProblem } from '../shared/guestCouponScope';
+import { admitsNewUses, expandedCouponScopesEnabled } from './couponRedemptions';
 
 export const publishStatus = v.union(v.literal('draft'), v.literal('active'), v.literal('paused'), v.literal('archived'));
 
@@ -28,6 +31,8 @@ export const benefit = v.union(
 export const couponRules = {
 	benefit,
 	scope: v.union(v.literal('accommodation'), v.literal('services'), v.literal('accommodation_and_services')),
+	eligibleKinds: v.optional(v.array(couponItemKind)),
+	branchIds: v.optional(v.array(v.id('branches'))),
 	propertySlugs: v.optional(v.array(v.string())),
 	bookFrom: v.optional(v.string()),
 	bookTo: v.optional(v.string()),
@@ -99,7 +104,53 @@ export function validateRange(from?: string, to?: string) {
 	}
 }
 
+const TARGET_MESSAGES: Record<CouponTargetProblem, string> = {
+	no_items: 'Choose at least one kind of item the coupon covers.',
+	items_without_scope: 'A stays-only coupon covers no items. Choose Spa or Both to pick the items it covers.',
+	branches_with_stays: 'Branch limits are for coupons without stays. Limit stays by villa instead.',
+	too_many_branches: `Choose at most ${MAX_COUPON_BRANCHES} branches, or leave the coupon open to every branch.`,
+};
+
+/** The rules with item kinds and branches as they are stored (guestCouponScope.normalizeCouponTargets). */
+export function normalizeRuleTargets<T extends RuleFields>(rules: T): T {
+	const result = normalizeCouponTargets(rules);
+	if (!result.ok) throw new ConvexError({ code: 'invalid_coupon_targets', message: TARGET_MESSAGES[result.problem] });
+	const stored: RuleFields = { ...rules };
+	delete stored.eligibleKinds;
+	delete stored.branchIds;
+	if (result.eligibleKinds) stored.eligibleKinds = result.eligibleKinds;
+	if (result.branchIds) stored.branchIds = result.branchIds as Id<'branches'>[];
+	return stored as T;
+}
+
+const SCOPES_OFF = 'Add-on, product and branch limits are switched off. Keep the coupon to stays and services, or ask the owner to switch them on.';
+
+/**
+ * Switch expandedCouponScopes on saving: with it off, a version with item kinds or branches must
+ * cover exactly what the current one does (same scope, kinds and branches), so a marketer can still
+ * lower limits or change dates. Dropping them returns the coupon to a services-only version.
+ */
+export function assertCouponTargetsAdmitted(rules: RuleFields, current: RuleFields | null) {
+	if (!usesExpandedTargets(rules) || expandedCouponScopesEnabled() || (current && usesExpandedTargets(current) && sameCouponCoverage(rules, current))) return;
+	throw new ConvexError({ code: 'coupon_scopes_off', message: SCOPES_OFF });
+}
+
+/** Switch expandedCouponScopes on publishing or resuming: a version it closes can't go live. */
+export function assertCouponPublishable(rules: RuleFields) {
+	if (!admitsNewUses(rules)) throw new ConvexError({ code: 'coupon_scopes_off', message: SCOPES_OFF });
+}
+
+/** The version as change history shows it: branch names instead of ids (at most MAX_COUPON_BRANCHES reads). */
+export async function versionHistory(ctx: QueryCtx, rules: RuleFields): Promise<Record<string, unknown>> {
+	const { branchIds, ...rest } = rules;
+	if (!branchIds?.length) return rest;
+	const names = await Promise.all(branchIds.map(async id => (await readBranch(ctx, id))?.name ?? 'Closed branch'));
+	return { ...rest, branches: names };
+}
+
 export function validateRules(rules: RuleFields) {
+	const targets = normalizeCouponTargets(rules);
+	if (!targets.ok) throw new ConvexError({ code: 'invalid_coupon_targets', message: TARGET_MESSAGES[targets.problem] });
 	const value = rules.benefit.kind === 'percent' ? rules.benefit.percent : rules.benefit.amount;
 	if (!Number.isSafeInteger(value) || value <= 0 || (rules.benefit.kind === 'percent' && (value < 100 || value > 10000))) {
 		throw new ConvexError({ code: 'invalid_coupon_benefit', message: 'Invalid coupon benefit. Enter a positive amount or a percentage from 1 to 100.' });
@@ -111,10 +162,16 @@ export function validateRules(rules: RuleFields) {
 	}
 }
 
-export async function validateRuleProperties(ctx: QueryCtx, { propertySlugs }: Pick<RuleFields, 'propertySlugs'>) {
+export async function validateRuleProperties(ctx: QueryCtx, { propertySlugs, branchIds }: Pick<RuleFields, 'propertySlugs' | 'branchIds'>, keptBranchIds: readonly string[] = []) {
 	for (const slug of new Set(propertySlugs)) {
 		const property = await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique();
 		if (!property) throw new ConvexError({ code: 'property_not_found', message: 'Property not found. Choose an available villa.' });
+	}
+	// At most MAX_COUPON_BRANCHES after validateRules, so these reads stay small.
+	for (const branchId of new Set(branchIds)) {
+		if (keptBranchIds.includes(branchId)) continue;
+		const branch = await readBranch(ctx, branchId);
+		if (!branch || branch.state === 'archived') throw new ConvexError({ code: 'branch_not_found', message: 'Branch not found. Choose an open branch.' });
 	}
 }
 
@@ -133,7 +190,8 @@ export async function enrichLink(ctx: QueryCtx, link: Doc<'marketingLinks'>): Pr
 
 export async function enrichCoupon(ctx: QueryCtx, coupon: Doc<'coupons'>): Promise<CouponRow> {
 	const campaign = coupon.campaignId ? await ctx.db.get(coupon.campaignId) : null;
-	return { ...coupon, rules: await currentRules(ctx, coupon), ...(campaign && { campaignName: campaign.name }) };
+	const rules = await currentRules(ctx, coupon);
+	return { ...coupon, rules, ...(campaign && { campaignName: campaign.name }), ...(admitsNewUses(rules) ? {} : { scopesOff: true as const }) };
 }
 
 export async function slugCheck(ctx: QueryCtx, slug: string, linkId?: Id<'marketingLinks'>): Promise<SlugCheck> {
@@ -160,6 +218,7 @@ export async function quote(ctx: QueryCtx, args: TestQuoteArgs, adminTest: boole
 	const hasStay = !adminTest || checkIn !== undefined || checkOut !== undefined || propertySlug !== undefined;
 	const lines: QuoteLine[] = [];
 	let directDiscountPercent = 0;
+	let currency: string | undefined;
 	if (hasStay) {
 		if (!checkIn || !checkOut || !isIsoDate(checkIn) || !isIsoDate(checkOut) || checkOut <= checkIn) {
 			throw new ConvexError({ code: 'invalid_stay_dates', message: 'Invalid stay dates. Choose a valid check-out date after check-in.' });
@@ -174,6 +233,7 @@ export async function quote(ctx: QueryCtx, args: TestQuoteArgs, adminTest: boole
 		}
 		lines.push({ id: 'accommodation', kind: 'accommodation', propertySlug: property.slug, checkIn, checkOut, nights, amount });
 		directDiscountPercent = property.directDiscountPercent;
+		currency = property.currency;
 	}
 	if ((args.services?.length ?? 0) > 50) throw new ConvexError({ code: 'too_many_services', message: 'Use at most 50 services in a quote.' });
 	for (const [index, service] of (args.services ?? []).entries()) {
@@ -189,16 +249,20 @@ export async function quote(ctx: QueryCtx, args: TestQuoteArgs, adminTest: boole
 	if (!hasStay && rules && rules.scope !== 'services') {
 		throw new ConvexError({ code: 'stay_required', message: 'Choose a villa and stay dates for this coupon.' });
 	}
+	if (adminTest && rules?.branchIds?.length) {
+		throw new ConvexError({ code: 'coupon_branch_untested', message: "This code is limited to branches, and a test quote has no branch, so it can't show the saving. Try it on a checkout order at that branch." });
+	}
 	const status = coupon?.status ?? 'draft';
 	const testedRules: CouponRules | undefined = rules
 		? {
 			...rules, code, version: coupon?.currentVersion ?? 1,
-			status: adminTest && status !== 'archived' ? 'active' : status,
+			// A guest preview is a new use: a version the switch closes reads as paused. Staff test the rules as written.
+			status: adminTest ? (status !== 'archived' ? 'active' : status) : admitsNewUses(rules) ? status : 'paused',
 			used: coupon?.used ?? 0, discountGranted: coupon?.discountGranted ?? 0,
 			held: coupon?.held, heldDiscount: coupon?.heldDiscount,
 		}
 		: undefined;
-	const result = evaluateOffer({ lines, directDiscountPercent, today: resortTodayIso(), coupon: testedRules });
+	const result = evaluateOffer({ lines, directDiscountPercent, today: resortTodayIso(), coupon: testedRules, currency });
 	return code && !testedRules ? { ...result, couponStatus: 'invalid', problem: { code: 'not_found' } } : result;
 }
 

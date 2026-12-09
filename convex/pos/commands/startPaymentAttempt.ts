@@ -17,6 +17,7 @@ import {
 import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart } from '../private/paymentReview';
 import { isOpenOrder } from '../private/orderLinks';
+import { assertOrderCouponAdmitted } from '../private/orderModel';
 
 /**
  * The order's prepaid credit branch for this payment (Customers Phase 4c): spending credit or selling a
@@ -92,6 +93,8 @@ export const startPaymentAttempt = staffMutation({
         return { status: 'resume_required' as const, attempt: attemptView(active) };
       }
       if (!isOpenOrder(order)) paymentError('order_closed', 'This order is already closed.');
+      // A new payment, after replay and resume: an attempt already started keeps its coupon.
+      await assertOrderCouponAdmitted(ctx, order);
       assertBusinessDate(args.businessDate);
       assertPaymentPlan(args.legs, args.vouchers, args.expectedDue, args.credit?.amount);
       const reviewedRequest: Doc<'paymentAttempts'>['reviewedRequest'] = {
