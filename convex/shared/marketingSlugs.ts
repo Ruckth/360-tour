@@ -5,7 +5,7 @@ export const marketingLocales = ['en', 'th', 'zh-CN', 'ja', 'ko', 'fr', 'de', 'e
 // Top-level path segments of the Start routes in src/start-app/routes (with and without the
 // locale prefix), plus framework and system paths. marketing-slugs.test.ts checks newly added routes.
 export const reservedMarketingSlugs = new Set([
-	'rooms', 'booking', 'account', 'chat', 'experiences', 'faq', 'privacy', 'terms', 'services',
+	'rooms', 'booking', 'account', 'chat', 'experiences', 'faq', 'pay', 'privacy', 'terms', 'services',
 	'admin', 'api', 'dev', 'display', 'sign-in', 'sign-up', 'offers', 'r', 'trip',
 	'__clerk', 'trpc', '_next', 'service-fulfillment', 'guest-ocr-v1', 'favicon.ico', 'robots.txt', 'sitemap.xml', 'icon.png',
 	...marketingLocales.map((locale) => locale.toLowerCase())

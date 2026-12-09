@@ -70,6 +70,8 @@ export const guestPaymentConfigValidator = v.object({
   stayGuestTransfer: v.optional(v.boolean()),
   /** W1b-1: guests may pay an order (bill) online. Off when missing; off stops new attempts only. */
   guestOrderPay: v.optional(v.boolean()),
+  /** W1b-3: private guest pay pages (/pay/<token>). Off when missing; off stops new links/attempts only. */
+  guestPayPages: v.optional(v.boolean()),
   rememberGuestDetails: v.optional(v.boolean()),
   transferAccount: v.optional(transferAccountValidator),
   transferCheckHours: v.optional(v.number()),

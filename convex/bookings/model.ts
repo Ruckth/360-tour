@@ -14,7 +14,7 @@ export { applyGuestRule, moveGuestLinks } from './private/guestLinks';
 export {
   completeTransferSettlement, prepareTransferSettlement, transferSetup, type PreparedTransferSettlement, type TransferSettlementInput,
   // W1b-2: a guest's bill paid by transfer (the order obligation on the same staff-confirmed rail).
-  completeOrderTransferSettlement, guestCheckView, MAX_ORDER_TRANSFER_MINOR, prepareOrderTransferSettlement, reserveOrderTransferCheck, submitOrderTransferCheck,
+  cancelUnsentOrderTransferCheck, completeOrderTransferSettlement, guestCheckView, MAX_ORDER_TRANSFER_MINOR, prepareOrderTransferSettlement, reserveOrderTransferCheck, submitOrderTransferCheck,
   transferSubjectOf, type PreparedOrderTransfer,
 } from './private/transferCheck';
 // W1b-2: the gateway contract, its registry (Stripe now) and the shared webhook step.

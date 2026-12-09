@@ -311,6 +311,7 @@ import type * as pos_guestAccountTables from "../pos/guestAccountTables.js";
 import type * as pos_guestBookingActions from "../pos/guestBookingActions.js";
 import type * as pos_guestContacts from "../pos/guestContacts.js";
 import type * as pos_guestEnrollment from "../pos/guestEnrollment.js";
+import type * as pos_guestPay from "../pos/guestPay.js";
 import type * as pos_guestPrivacy from "../pos/guestPrivacy.js";
 import type * as pos_guestProfileOptions from "../pos/guestProfileOptions.js";
 import type * as pos_loyalty from "../pos/loyalty.js";
@@ -872,6 +873,7 @@ declare const fullApi: ApiFromModules<{
   "pos/guestBookingActions": typeof pos_guestBookingActions;
   "pos/guestContacts": typeof pos_guestContacts;
   "pos/guestEnrollment": typeof pos_guestEnrollment;
+  "pos/guestPay": typeof pos_guestPay;
   "pos/guestPrivacy": typeof pos_guestPrivacy;
   "pos/guestProfileOptions": typeof pos_guestProfileOptions;
   "pos/loyalty": typeof pos_loyalty;

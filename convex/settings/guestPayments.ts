@@ -108,6 +108,8 @@ export const update = staffMutation({
     stayGuestTransfer: v.optional(v.boolean()),
     /** W1b-1: guests may pay an order online. Turning it off stops new attempts; started ones still finish. */
     guestOrderPay: v.optional(v.boolean()),
+    /** W1b-3: private guest pay pages. Turning it off stops new pay links and attempts; existing grants keep showing status. */
+    guestPayPages: v.optional(v.boolean()),
     rememberGuestDetails: v.optional(v.boolean()),
     transferAccount: v.optional(v.union(v.null(), accountInput)),
     transferCheckHours: v.optional(v.number()),
@@ -162,6 +164,7 @@ export const update = staffMutation({
       revision: before.revision + 1,
       stayGuestTransfer,
       guestOrderPay: args.guestOrderPay ?? before.guestOrderPay,
+      guestPayPages: args.guestPayPages ?? before.guestPayPages,
       rememberGuestDetails: args.rememberGuestDetails ?? before.rememberGuestDetails,
       ...(transferAccount ? { transferAccount } : {}),
       transferCheckHours: args.transferCheckHours ?? before.transferCheckHours,

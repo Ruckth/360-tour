@@ -25,8 +25,8 @@ export const TRANSFER_CHECK_TABLES = [
   { name: 'guestTransferChecks', source: 'convex/bookings/transferTables.ts' },
   { name: 'guestTransferCredits', source: 'convex/bookings/transferTables.ts' },
 ];
-/** W1b-1 guest online order payments: attempts (one order claim each), the paid-order outbox and refunds; W1b-2 signed provider events (pos). */
-export const ONLINE_PAYMENT_TABLES = ['onlinePaymentAttempts', 'paidOrderEvents', 'onlineRefunds', 'onlinePaymentEvents']
+/** W1b-1 guest online order payments: attempts (one order claim each), the paid-order outbox and refunds; W1b-2 signed provider events; W1b-3 private pay-page grants (pos). */
+export const ONLINE_PAYMENT_TABLES = ['onlinePaymentAttempts', 'paidOrderEvents', 'onlineRefunds', 'onlinePaymentEvents', 'guestPayGrants']
   .map(name => ({ name, source: 'convex/pos/onlinePaymentTables.ts' }));
 export const SERVICE_PAYMENT_TABLES = ['serviceStripeCheckoutAttempts', 'serviceStripeCaptureReviews', 'serviceStripeRefundCharges']
   .map(name => ({ name, source: 'convex/services/tables.ts' }));
