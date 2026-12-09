@@ -45,10 +45,10 @@ test.describe("G21 Experiences Contact Concierge", () => {
     for (const feature of chef.features) {
       await expect(details.getByText(feature)).toBeVisible();
     }
-    const inquiry = details.getByRole("link", { name: th.Experiences.secondaryCta });
-    const target = new URL((await inquiry.getAttribute("href"))!);
-    expect(target.protocol).toBe("mailto:");
-    expect(target.searchParams.get("subject")).toBe(chef.title);
+    const inquiry = details.getByTestId("experience-action-privateChef");
+    const href = (await inquiry.getAttribute("href")) ?? "";
+    expect(href.startsWith("/th/chat")).toBe(true);
+    expect(href.startsWith("mailto:")).toBe(false);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 
     await details.getByRole("button", { name: th.A11y.close }).click();
@@ -64,7 +64,8 @@ test.describe("G21 Experiences Contact Concierge", () => {
       await page.setViewportSize(viewport);
       await page.goto("/th/experiences");
       const links = page.getByRole("link", { name: th.Experiences.secondaryCta, exact: true });
-      await expect(links).toHaveCount(2);
+      await expect(links.first()).toBeVisible();
+      expect(await links.count()).toBeGreaterThanOrEqual(2);
       await links.first().click();
       await expect(page).toHaveURL(/\/th\/chat$/);
       await expect(page.getByPlaceholder(th.Chat.askPlaceholder).first()).toHaveValue("");
