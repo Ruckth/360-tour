@@ -1,5 +1,6 @@
 "use client";
 
+import { PROMPTPAY_MIN_STAY_HOLD_MINUTES } from "convex/shared/siteSettings";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { useMutation, useQuery } from "convex/react";
@@ -119,7 +120,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
           <span className="text-sm font-medium">Offer Thai QR through Stripe</span>
           <Switch checked={promptPay} onCheckedChange={setPromptPay} disabled={settings.readiness.promptpay === "needs_stripe" && !promptPay} aria-label="Offer Thai QR through Stripe" />
         </label>
-        {promptPay && settings.readiness.newStayHoldMinutes < 60 && (
+        {promptPay && settings.readiness.newStayHoldMinutes < PROMPTPAY_MIN_STAY_HOLD_MINUTES && (
           <Alert variant="warning"><AlertDescription>
             New bookings hold their dates for {settings.readiness.newStayHoldMinutes} minutes. Thai QR needs at least 32 of them left when the guest opens it,
             so set the unpaid booking hold to 60 minutes or more under Booking rules. Card and bank transfer are not affected.

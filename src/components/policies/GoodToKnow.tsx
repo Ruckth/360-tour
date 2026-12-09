@@ -1,11 +1,12 @@
 "use client";
 
+import { useId } from "react";
 import { api } from "convex/_generated/api";
 import { useQuery } from "convex/react";
 import type { GuestPolicy, StayTerms } from "convex/shared/guestPolicy";
 import { CalendarX2, ChevronRight, Clock, CreditCard, Users } from "lucide-react";
 import { localizeHref, type Locale } from "@/i18n/routing";
-import type { PublicPayMethod } from "@/lib/booking/guest-switches";
+import { usePublicPaymentMethods, type PublicPayMethod } from "@/lib/booking/guest-switches";
 import { cn } from "@/lib/utils";
 import { useLocale, useTranslations } from "@/platform/intl";
 import Link from "@/platform/link";
@@ -80,12 +81,10 @@ export function GoodToKnow({
 }: GoodToKnowProps) {
   const t = useTranslations("GoodToKnow");
   const locale = useLocale() as Locale;
+  const headingId = useId();
   const needProfile = policyProp === undefined || enabledProp === undefined || showFaqLinkProp === undefined;
   const profile = useQuery(api.settings.settings.publicProfile, needProfile ? {} : "skip");
-  const switches = useQuery(
-    api.settings.guestPayments.publicSwitches,
-    paymentMethodsProp !== undefined ? "skip" : {},
-  );
+  const livePaymentMethods = usePublicPaymentMethods();
 
   const enabled = enabledProp ?? (profile?.guestPolicyPanels === true);
   if (!enabled) return null;
@@ -100,7 +99,7 @@ export function GoodToKnow({
       ? (cancellationTerms.saved ? cancellationTerms.cancellationText?.trim() || null : null)
       : activePolicy?.cancellationText?.trim() || null;
 
-  const rawMethods = paymentMethodsProp ?? switches?.paymentMethods ?? [];
+  const rawMethods = paymentMethodsProp ?? livePaymentMethods;
   const enabledMethods = orderedPublicPayMethods(rawMethods, locale);
   const methodsText = formatPayMethodList(
     enabledMethods.map((method) => t(`methods.${method}`)),
@@ -122,11 +121,11 @@ export function GoodToKnow({
 
   return (
     <section
-      aria-labelledby="good-to-know-heading"
+      aria-labelledby={headingId}
       data-testid="good-to-know"
       className={cn("rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm md:p-6", className)}
     >
-      <h2 id="good-to-know-heading" className="font-serif text-xl font-semibold text-foreground md:text-2xl">
+      <h2 id={headingId} className="font-serif text-xl font-semibold text-foreground md:text-2xl">
         {t("title")}
       </h2>
       <ul className="mt-4 space-y-3 text-sm leading-relaxed text-muted-foreground">

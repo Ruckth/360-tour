@@ -31,7 +31,8 @@ export const experienceItems = [
     id: "arrivalConcierge",
     image: "/experiences/arrival-concierge.png",
     icon: "car",
-    serviceSlug: "airport-transfer",
+    // Keep unmapped so a flat transfer price never contradicts the W11 free 3+-night arrival pickup rule.
+    serviceSlug: null,
   },
 ] as const;
 

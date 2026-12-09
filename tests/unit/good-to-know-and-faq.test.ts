@@ -12,16 +12,15 @@ import { loadStartFaqData } from "@/start-app/routes/{-$locale}.faq";
 
 const convexMock = vi.hoisted(() => ({
   profile: undefined as Record<string, unknown> | undefined,
-  switches: undefined as Record<string, unknown> | undefined,
+  switches: undefined as Record<string, unknown> | Error | undefined,
 }));
 
 vi.mock("convex/react", () => ({
   useQuery: (_ref: unknown, args: unknown) => {
     if (args === "skip") return undefined;
-    // Distinguish publicProfile vs publicSwitches by shape set in each test.
-    if (convexMock.profile !== undefined && convexMock.switches === undefined) return convexMock.profile;
-    return undefined;
+    return convexMock.profile;
   },
+  useQueries: () => ({ switches: convexMock.switches }),
 }));
 
 vi.mock("@/platform/link", () => ({
@@ -148,6 +147,29 @@ describe("GoodToKnow policy panel", () => {
     );
     document.body.innerHTML = legacyHtml;
     expect(document.querySelector('[data-testid="good-to-know-cancellation"]')).toBeNull();
+  });
+
+  it("never throws when publicSwitches fails, keeping host pages and FaqView rendering cleanly", () => {
+    convexMock.switches = new Error("network down");
+    const panelHtml = renderWithIntl(
+      React.createElement(GoodToKnow, {
+        enabled: true,
+        policy: samplePolicy,
+      }),
+    );
+    document.body.innerHTML = panelHtml;
+    expect(document.querySelector('[data-testid="good-to-know-times"]')?.textContent).toBe("Check-in from 15:00 · Check-out by 10:30");
+    expect(document.querySelector('[data-testid="good-to-know-payments"]')).toBeNull();
+
+    const faqHtml = renderWithIntl(
+      React.createElement(FaqView, {
+        initialPolicy: samplePolicy,
+        initialAllInRates: false,
+        initialPaymentMethods: ["card"],
+      }),
+    );
+    document.body.innerHTML = faqHtml;
+    expect(document.querySelector('[data-testid="faq-item-payment"]')?.textContent).toContain("card");
   });
 });
 

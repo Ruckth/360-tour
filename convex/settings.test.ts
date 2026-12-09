@@ -543,5 +543,39 @@ describe('W10a guest info switches and public payment methods', () => {
 			rememberGuestDetails: false,
 			paymentMethods: ['card'],
 		});
+
+		// Confirmed PromptPay is advertised only once the unpaid stay hold is >= 60 minutes.
+		const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('stripe-config:v1:sk_test_w10a'));
+		const configKey = Array.from(new Uint8Array(digest).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+		await t.run(async (ctx) => {
+			const row = await ctx.db.query('siteSettings').withIndex('by_key', (q) => q.eq('key', 'default')).unique();
+			if (!row?.guestPaymentConfig) throw new Error('expected siteSettings row');
+			await ctx.db.patch(row._id, {
+				guestPaymentConfig: {
+					...row.guestPaymentConfig,
+					stripeHostedPromptPay: true,
+					stripePromptPayProof: {
+						configKey,
+						paymentIntentId: 'pi_test_1',
+						apiVersion: '2026-11-18.endive',
+						amountMinor: 1000,
+						provedAt: Date.now(),
+						confirmedAt: Date.now(),
+						confirmedBy: 'admin@example.com',
+					},
+				},
+			});
+		});
+		// Default hold is 30 min (< 60), so promptpay stays omitted.
+		expect(await t.query(api.settings.guestPayments.publicSwitches, {})).toEqual({
+			rememberGuestDetails: false,
+			paymentMethods: ['card'],
+		});
+		// Raising unpaidHoldMinutes to 60 exposes promptpay.
+		await admin.mutation(api.settings.settings.update, { bookingRules: { unpaidHoldMinutes: 60 } });
+		expect(await t.query(api.settings.guestPayments.publicSwitches, {})).toEqual({
+			rememberGuestDetails: false,
+			paymentMethods: ['promptpay', 'card'],
+		});
 	});
 });

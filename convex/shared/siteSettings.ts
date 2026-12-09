@@ -54,6 +54,9 @@ export const BOOKING_RULE_DEFAULTS = {
 
 export type BookingRules = typeof BOOKING_RULE_DEFAULTS;
 
+/** Minimum unpaid stay hold (minutes) required before advertising Thai QR (PromptPay) on new stays. */
+export const PROMPTPAY_MIN_STAY_HOLD_MINUTES = 60;
+
 export const BOOKING_RULE_RANGES = {
 	unpaidHoldMinutes: [10, 1440],
 	chatQuoteValidityMinutes: [1, 1440],

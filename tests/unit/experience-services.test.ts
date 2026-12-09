@@ -49,11 +49,14 @@ const privateChef: ExperiencePublicService = {
 };
 
 describe("experience service resolution and pricing", () => {
-  it("lists only approved non-null service slugs and maps beachWater as unmapped", () => {
-    expect(EXPERIENCE_SERVICE_SLUGS).toEqual(["private-chef-dinner", "thai-massage", "airport-transfer"]);
+  it("lists only approved non-null service slugs and leaves beachWater and arrivalConcierge unmapped", () => {
+    expect(EXPERIENCE_SERVICE_SLUGS).toEqual(["private-chef-dinner", "thai-massage"]);
     const beach = experienceItems.find((item) => item.id === "beachWater")!;
+    const arrival = experienceItems.find((item) => item.id === "arrivalConcierge")!;
     expect(beach.serviceSlug).toBeNull();
+    expect(arrival.serviceSlug).toBeNull();
     expect(resolveExperienceService(beach, { "thai-massage": thaiMassage })).toBeNull();
+    expect(resolveExperienceService(arrival, { "thai-massage": thaiMassage })).toBeNull();
   });
 
   it("falls back to null for missing, archived (null), zero-price, negative, or non-integer services", () => {

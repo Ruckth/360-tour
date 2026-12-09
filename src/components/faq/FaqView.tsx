@@ -11,7 +11,7 @@ import { ChevronDown, MessageCircle } from "lucide-react";
 import { formatPayMethodList, orderedPublicPayMethods } from "@/components/policies/GoodToKnow";
 import { ButtonLink } from "@/components/ui/button";
 import { localizeHref, type Locale } from "@/i18n/routing";
-import type { PublicPayMethod } from "@/lib/booking/guest-switches";
+import { useGuestSwitches, type PublicPayMethod } from "@/lib/booking/guest-switches";
 import { useLocale, useTranslations } from "@/platform/intl";
 import Link from "@/platform/link";
 
@@ -150,7 +150,7 @@ export function FaqView({
   const t = useTranslations("Faq");
   const locale = useLocale() as Locale;
   const profile = useQuery(api.settings.settings.publicProfile, {});
-  const switches = useQuery(api.settings.guestPayments.publicSwitches, {});
+  const switches = useGuestSwitches();
 
   // If the owner switches FAQ off live while this page is open, hide its content cleanly.
   if (profile && !profile.guestFaq) return null;
