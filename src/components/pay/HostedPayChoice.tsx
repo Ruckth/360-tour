@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useAction } from "convex/react";
@@ -7,7 +5,7 @@ import { ConvexError } from "convex/values";
 import { QrCode } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 
 type Problem = "processing" | "unavailable" | "error";
 

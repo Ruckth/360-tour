@@ -1,9 +1,7 @@
-"use client";
-
 import Link from "@/platform/link";
 import { usePathname, useSearchParams } from "@/platform/navigation";
 import { CircleUserRound, Menu, X } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/global/LanguageSwitcher";

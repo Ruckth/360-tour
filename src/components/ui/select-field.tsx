@@ -1,5 +1,3 @@
-"use client";
-
 import { useRef, type ComponentPropsWithoutRef, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { PickerFormControl, usePickerValue, type PickerValueProps } from "./picker-field";

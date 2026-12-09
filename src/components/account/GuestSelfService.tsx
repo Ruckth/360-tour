@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { errorCode, formatBusinessDate, formatResortInstant } from "@/lib/account/account-format";
 import { resort } from "@/lib/data/resort-config";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { fieldClass, LoadingBlock, Notice, SectionTitle } from "./AccountParts";
 
 type Preferences = NonNullable<FunctionReturnType<typeof api.pos.guestProfileOptions.mine>>;

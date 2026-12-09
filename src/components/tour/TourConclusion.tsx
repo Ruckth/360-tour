@@ -1,8 +1,6 @@
-"use client";
-
 import { useRouter } from "@/platform/navigation";
 import { Check, X } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { Button } from "@/components/ui/button";
 import type { Property } from "@/lib/data/properties";

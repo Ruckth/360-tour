@@ -1,9 +1,8 @@
-"use client";
 import { CalendarPlus, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { stayCalendarFile } from "@/lib/calendar/ics";
 import { resort } from "@/lib/data/resort-config";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { tripDate, tripMoney } from "./format";
 import type { TripStay } from "./TripPage";
 

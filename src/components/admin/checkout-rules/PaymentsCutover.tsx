@@ -1,5 +1,3 @@
-"use client";
-
 import { CircleCheck, CircleDashed, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { formatMoney } from "@/components/admin/labels";

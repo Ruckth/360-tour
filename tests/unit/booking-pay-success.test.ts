@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { PayClient } from "@/components/booking/PayClient";
 import { BookingSuccessClient, SUCCESS_POLL_ATTEMPTS, SUCCESS_POLL_INTERVAL_MS } from "@/components/booking/BookingSuccessClient";
 import { hostedPayProblem } from "@/components/pay/HostedPayChoice";

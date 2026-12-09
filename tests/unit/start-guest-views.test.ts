@@ -9,7 +9,7 @@ import { HomeView } from "@/components/home/HomeView";
 import { TrustRow, type TrustRowMethod } from "@/components/pay/TrustRow";
 import { GoogleReviewLink } from "@/components/social/GoogleReviewLink";
 import { FindMyTrip } from "@/components/trip/FindMyTrip";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { ServicesView, type ServiceResults } from "@/components/services/ServicesView";
 import {
   getPublicMessages,
@@ -27,7 +27,7 @@ vi.mock("@/platform/image", () => ({
   default: ({ src, alt }: { src: string; alt: string }) => React.createElement("img", { src, alt }),
 }));
 
-vi.mock("@/platform/dynamic", () => ({ default: () => () => null }));
+vi.mock("@/components/booking/LazyBookingRangePicker", () => ({ default: () => null }));
 vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => "/",

@@ -5,7 +5,7 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { ComponentProps as ReceiptProps } from "react";
 import type { Id } from "convex/_generated/dataModel";
 import type { DisplayOrderState } from 'convex/shared/displayTypes';
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { createElement, useState, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

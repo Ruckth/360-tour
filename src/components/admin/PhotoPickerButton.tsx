@@ -1,5 +1,3 @@
-"use client";
-
 import { IMAGE_TYPES } from "convex/shared/imageUploads";
 import { Camera, ImageUp, Trash2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";

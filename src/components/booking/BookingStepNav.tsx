@@ -1,8 +1,6 @@
-"use client";
-
 import { useEffect, useRef } from "react";
 import { Check } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { bookingSteps, type BookingStep } from "@/lib/booking/booking";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";

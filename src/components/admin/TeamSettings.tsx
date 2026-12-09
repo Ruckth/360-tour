@@ -1,5 +1,3 @@
-"use client";
-
 import { basisPointsToPercent, percentToBasisPoints } from 'convex/shared/money';
 
 import { useMutation, useQuery } from "convex/react";

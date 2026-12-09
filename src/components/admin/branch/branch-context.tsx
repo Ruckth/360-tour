@@ -1,5 +1,3 @@
-"use client";
-
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { adminAccessRedirect } from "@/components/admin/admin-access";
 import { useConfirm } from "@/components/admin/ConfirmDialog";

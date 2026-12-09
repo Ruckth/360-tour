@@ -1,8 +1,6 @@
-"use client";
-
 import { Menu } from "@base-ui/react/menu";
 import { CalendarCheck, Landmark, LogOut } from "lucide-react";
-import { SignOutButton } from "@/platform/auth";
+import { SignOutButton } from "@clerk/tanstack-react-start";
 import Link from "@/platform/link";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Badge } from "@/components/ui/badge";

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { resort } from "@/lib/data/resort-config";
 import en from "../../messages/en.json";

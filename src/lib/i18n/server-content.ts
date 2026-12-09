@@ -7,7 +7,6 @@ import {
   pickPublicMessages,
 } from "@/lib/i18n/messages-loader";
 import {
-  getBookingDocumentMessages as getBookingDocumentMessagesPure,
   getLocalizedProperties as getLocalizedPropertiesPure,
   getLocalizedPropertyById as getLocalizedPropertyByIdPure,
   getLocalizedPropertyTagline as getLocalizedPropertyTaglinePure,
@@ -94,8 +93,4 @@ export function getLocalizedPricingByPropertyId(propertyId: string, locale?: str
 
 export function getLocalizedTourConclusion(propertyId: string, locale?: string) {
   return getLocalizedTourConclusionPure(propertyId, getPublicMessages(locale));
-}
-
-export function getBookingDocumentMessages(locale?: string) {
-  return getBookingDocumentMessagesPure(getPublicMessages(locale));
 }

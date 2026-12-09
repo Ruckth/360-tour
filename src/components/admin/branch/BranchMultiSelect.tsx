@@ -1,5 +1,3 @@
-"use client";
-
 import type { Id } from "convex/_generated/dataModel";
 import type { BranchState } from "convex/shared/branchTypes";
 import { Check, MapPin } from "lucide-react";

@@ -1,5 +1,3 @@
-"use client";
-
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 // The one icon import: swap for ReUI's information-circle once its registry key is set up.
 import { Info as InfoIcon } from "lucide-react";

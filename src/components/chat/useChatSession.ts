@@ -1,9 +1,8 @@
-"use client";
 import { resort } from "@/lib/data/resort-config";
 import { ConvexError } from 'convex/values';
 import type { Id } from 'convex/_generated/dataModel';
 import { getStoredGuestToken } from '@/components/chat/session/credentials';
-import { useLocale, useTranslations } from '@/platform/intl';
+import { useLocale, useTranslations } from 'use-intl';
 import { usePathname, useRouter, useSearchParams } from '@/platform/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from 'react';
 import { useConvex } from 'convex/react';

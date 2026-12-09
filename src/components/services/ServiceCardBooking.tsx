@@ -1,7 +1,5 @@
-"use client";
-
 import { useState } from "react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { ButtonLink } from "@/components/ui/button";
 import { localizeHref, type Locale } from "@/i18n/routing";
 import { CHAT_RETURN_TO_PARAM } from "@/lib/chat/navigation";

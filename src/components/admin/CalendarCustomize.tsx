@@ -1,11 +1,9 @@
-"use client";
-
 import { ArrowDown, ArrowUp, GripVertical, SlidersHorizontal } from "lucide-react";
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { CALENDAR_DENSITIES, type CalendarColorBy, type CalendarDensity } from "convex/shared/calendarColors";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { dropColumn, moveColumn } from "@/lib/admin/calendar-colors";
 import { cn } from "@/lib/utils";
 

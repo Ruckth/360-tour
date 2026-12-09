@@ -1,5 +1,3 @@
-"use client";
-
 import { staffDateTime } from "@/lib/staff-time";
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";

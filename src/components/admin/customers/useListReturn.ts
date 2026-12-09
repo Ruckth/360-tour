@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useResortBusinessDate } from "@/lib/staff-bookings";

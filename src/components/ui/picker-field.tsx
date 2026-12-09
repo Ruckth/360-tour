@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 function clearPickerError(trigger: HTMLButtonElement | null) {

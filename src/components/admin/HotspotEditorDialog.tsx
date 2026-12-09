@@ -1,5 +1,3 @@
-"use client";
-
 import { SelectField } from "@/components/ui/select-field";
 import { Html } from "@react-three/drei";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";

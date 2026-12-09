@@ -1,5 +1,3 @@
-"use client";
-
 import { House } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { EntityPicker, type PickerOption } from "@/components/ui/entity-picker";

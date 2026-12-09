@@ -1,5 +1,3 @@
-"use client";
-
 import { Bell, BellOff } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CheckoutStaffControls, type ApprovalsHandle } from "@/components/checkout/ApprovalsPanel";

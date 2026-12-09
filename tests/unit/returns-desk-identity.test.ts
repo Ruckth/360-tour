@@ -2,7 +2,7 @@ import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
 import { createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import commerceEn from "../../messages/commerce/en.json";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CheckoutBackendProvider, returnArgs, type CheckoutBackend, type OrderView, type ReturnLookup, type ReturnsDesk } from "@/components/checkout/backend";

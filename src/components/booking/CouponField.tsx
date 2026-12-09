@@ -1,5 +1,3 @@
-"use client";
-
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   CalendarX,
@@ -13,7 +11,7 @@ import {
   TicketX,
   Undo2,
 } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

@@ -1,5 +1,3 @@
-"use client";
-
 import { AnswerEvidenceReview } from "./ChatQualityPanel";
 import { ClosedWindowReply } from "./ClosedWindowReply";
 import { SmsComposerBar, useSmsComposerGuard } from "./SmsComposerBar";

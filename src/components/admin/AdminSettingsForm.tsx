@@ -1,5 +1,3 @@
-"use client";
-
 import { Switch } from "@/components/ui/switch";
 import { staffDateTime } from "@/lib/staff-time";
 import { useAction, useMutation } from "convex/react";

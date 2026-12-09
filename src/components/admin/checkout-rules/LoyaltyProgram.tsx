@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import { loyaltyRuleError } from "convex/shared/loyalty";
 import { useMutation, useQuery } from "convex/react";

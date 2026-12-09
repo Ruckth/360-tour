@@ -1,12 +1,10 @@
-"use client";
-
 import { RangePriceFields } from "@/components/pricing/RangePriceFields";
 import { assertRangedPrice } from "convex/shared/rangedPrice";
 import { satangToBaht, percentToBasisPoints, basisPointsToPercent } from 'convex/shared/money';
 
 import { useMutation, useQuery } from "convex/react";
 import { CalendarColorPicker } from "@/components/admin/CalendarColorPicker";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
 import { ChevronLeft, ExternalLink, Lock } from "lucide-react";

@@ -1,5 +1,3 @@
-"use client";
-
 import type { Id } from "convex/_generated/dataModel";
 import { useCallback, useEffect, useRef } from "react";
 import { useNavigationStayed, usePageSearchParams, useRouter } from "@/platform/navigation";

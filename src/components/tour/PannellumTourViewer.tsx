@@ -1,5 +1,3 @@
-"use client";
-
 import { PannellumTourCanvas } from "@/components/tour/PannellumTourCanvas";
 import { TourViewerContent, type TourViewerProps } from "@/components/tour/TourViewerContent";
 

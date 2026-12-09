@@ -1,5 +1,3 @@
-"use client";
-
 import { satangToBaht } from "convex/shared/money";
 import { MAX_PRICE } from "convex/shared/orderMath";
 import { sameRangedPrice, type RangedPrice } from "convex/shared/rangedPrice";

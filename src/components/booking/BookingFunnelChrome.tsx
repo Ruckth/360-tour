@@ -1,8 +1,6 @@
-"use client";
-
 import type { RefObject } from "react";
 import { ArrowLeft, CreditCard } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

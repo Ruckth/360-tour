@@ -39,7 +39,7 @@ vi.mock("convex/react", () => ({
     return backend.mutations.get(name);
   },
 }));
-vi.mock("@/platform/auth", () => ({
+vi.mock("@clerk/tanstack-react-start", () => ({
   useAuth: () => ({ isLoaded: true, signOut: backend.signOut }),
   useClerk: () => ({ openUserProfile: vi.fn() }),
   SignIn: (props: { forceRedirectUrl: string }) => createElement("div", { "data-testid": "clerk-sign-in", "data-redirect": props.forceRedirectUrl }),
@@ -50,7 +50,7 @@ vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: backend.replace, prefetch: vi.fn() }),
 }));
 
-const { IntlProvider } = await import("@/platform/intl");
+const { IntlProvider } = await import("use-intl");
 const { AccountShell } = await import("@/components/account/AccountShell");
 const { AccountOverview, VillaAccount } = await import("@/components/account/AccountOverview");
 const { AccountPoints } = await import("@/components/account/AccountPoints");

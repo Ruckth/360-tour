@@ -1,5 +1,3 @@
-"use client";
-
 import { Menu } from "@base-ui/react/menu";
 import { Check, MoreHorizontal } from "lucide-react";
 import { useCallback, useState, type RefObject } from "react";

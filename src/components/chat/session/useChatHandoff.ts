@@ -1,4 +1,3 @@
-"use client";
 import { getStoredGuestToken } from '@/components/chat/session/credentials';
 import { api } from 'convex/_generated/api';
 import { useCallback, useEffect, useRef, useState } from 'react';

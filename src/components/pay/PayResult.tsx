@@ -1,11 +1,9 @@
-"use client";
-
 import { AlertCircle, CheckCircle2, Clock, ExternalLink, HelpCircle, Mail, MessageCircle, Phone, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { buildLineHref, normalizeWhatsAppNumber } from "@/lib/contact-links";
 import { resort } from "@/lib/data/resort-config";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import type { PaySheetChoice } from "./PaySheet";
 import { formatMinorMoney } from "./PriceLines";
 

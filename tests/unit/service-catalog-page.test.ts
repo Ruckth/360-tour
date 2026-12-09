@@ -7,7 +7,7 @@ import { GuestChatPage } from "@/components/chat/GuestChatPage";
 import { ServicesView } from "@/components/services/ServicesView";
 import type { Locale } from "@/i18n/routing";
 import { getServiceCatalog, getPublicService } from "@/lib/server/services";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { getPublicMessages } from "@/lib/i18n/server-content";
 import type { PageSearch } from "@/lib/page-search";
 import { servicesQuery } from "@/lib/services-query";

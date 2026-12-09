@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { InfoTip } from "@/components/ui/info-tip";

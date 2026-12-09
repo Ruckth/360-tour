@@ -1,5 +1,3 @@
-"use client";
-
 import Image from "@/platform/image";
 import { useMemo, useState } from "react";
 import { ImageOff } from "lucide-react";

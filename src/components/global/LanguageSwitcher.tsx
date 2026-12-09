@@ -1,8 +1,6 @@
-"use client";
-
 import { Check, ChevronDown } from "lucide-react";
-import { useHydrated } from "@/platform/hydration";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useHydrated } from "@tanstack/react-router";
+import { useLocale, useTranslations } from "use-intl";
 import { usePathname, useSearchParams } from "@/platform/navigation";
 import { useSyncExternalStore, type MouseEvent } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";

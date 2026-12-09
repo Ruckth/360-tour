@@ -1,5 +1,3 @@
-"use client";
-
 /** Sheets opened from a purchase order: amendment (new revision), close remainder and a reason prompt. */
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";

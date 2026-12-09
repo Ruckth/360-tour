@@ -4,7 +4,7 @@ Read this before changing application code. The [plan](docs/plans/scalable-archi
 
 ## Frontend entry
 
-TanStack Start is the only frontend entry. It lives in `src/start-app`, with flat file routes in `src/start-app/routes`. Shared views live in `src/components` and import framework services (auth, image, intl, link, navigation, dynamic) through `@/platform`, which holds the Start adapters. The Start adapter caches raw anonymous villa data across locales. Fresh entries last 60 seconds, then can serve for an additional hour while a worker refreshes them. [Cache state and recovery](docs/plans/benchmarks/room-preview-cache.md). Guest and admin contract tests exercise redirects and access behavior.
+TanStack Start is the only frontend entry. It lives in `src/start-app`, with flat file routes in `src/start-app/routes`. Shared views live in `src/components`, import auth/intl/hydration directly from `@clerk/tanstack-react-start`, `use-intl`, and `@tanstack/react-router`, and import shared router/image infrastructure (`image`, `link`, `navigation`, `search`) through `@/platform`. The Start adapter caches raw anonymous villa data across locales. Fresh entries last 60 seconds, then can serve for an additional hour while a worker refreshes them. [Cache state and recovery](docs/plans/benchmarks/room-preview-cache.md). Guest and admin contract tests exercise redirects and access behavior.
 
 
 Use Bun 1.4.5 with Node 22. Run `bun check` to type-check the app, tests and Convex, then run lint. Run `bun run test:e2e` to build and exercise Start with the local seeded backend and Clerk test identities, then run `bun run bench:routes` against the resulting assets. The [route inventory](docs/plans/benchmarks/start-routes.md) records HTTP and rendering contracts. The [Preview QA instructions](tests/e2e/preview-qa.md) cover the authenticated workflows.
@@ -90,7 +90,6 @@ This example adds a bounded admin-only note list to **catalog**. It is documenta
 3. Build `src/components/admin/properties/PropertyNotes.tsx` and place it in the existing property detail screen, or add a thin `src/start-app/routes/admin.property-notes.tsx` route that renders its view. Register navigation only if the feature needs a new destination. In the client view use generated references directly:
 
    ```tsx
-   'use client';
    import { useState } from 'react';
    import { useMutation, useQuery } from 'convex/react';
    import { api } from 'convex/_generated/api';

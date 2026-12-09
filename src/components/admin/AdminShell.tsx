@@ -1,6 +1,4 @@
-"use client";
-
-import { SignInButton, SignOutButton, useUser } from "@/platform/auth";
+import { SignInButton, SignOutButton, useUser } from "@clerk/tanstack-react-start";
 import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
 import { Shield } from "lucide-react";

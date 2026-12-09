@@ -1,5 +1,3 @@
-"use client";
-
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
@@ -73,7 +71,7 @@ import { parseStaffCalendarLink, staffRosterHref } from "@/lib/staff-links";
 import { arrangeColumns, colorMap, eventColor, mergeColumnOrder } from "@/lib/admin/calendar-colors";
 import { DENSITY_CLASS, useCalendarPreferences } from "@/lib/admin/use-calendar-preferences";
 import { CalendarCustomize, CalendarLegend } from "@/components/admin/CalendarCustomize";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 type Appointment = Doc<"appointments">;

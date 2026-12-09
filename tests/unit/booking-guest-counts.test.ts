@@ -14,11 +14,13 @@ const fixture = vi.hoisted(() => ({
   months: { blockedDates: [] as string[], pendingMonths: [], failedMonths: [], retry: () => {} },
 }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }) }));
-vi.mock("@/platform/intl", () => ({ useLocale: () => "en", useTranslations: () => Object.assign((key: string) => key, { rich: (key: string) => key }) }));
-vi.mock("@/platform/dynamic", () => ({ default: () => (props: typeof fixture.dateProps) => {
-  fixture.dateProps = props;
-  return null;
-} }));
+vi.mock("use-intl", () => ({ useLocale: () => "en", useTranslations: () => Object.assign((key: string) => key, { rich: (key: string) => key }) }));
+vi.mock("@/components/booking/LazyBookingRangePicker", () => ({
+  default: (props: typeof fixture.dateProps) => {
+    fixture.dateProps = props;
+    return null;
+  },
+}));
 vi.mock('convex/react', () => ({
   useConvex: () => fixture.client,
   useMutation: () => async () => null,

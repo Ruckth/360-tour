@@ -1,10 +1,8 @@
-"use client";
-
 import { Check } from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
 import { CALENDAR_COLOR_KEYS, isCalendarColorKey, type CalendarColorKey } from "convex/shared/calendarColors";
 import { presetColor, storedColor } from "@/lib/admin/calendar-colors";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
 
 /**

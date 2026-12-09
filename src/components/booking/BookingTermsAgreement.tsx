@@ -1,8 +1,6 @@
-"use client";
-
 import type { ReactNode } from "react";
 import type { GuestPolicy } from "convex/shared/guestPolicy";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { localizeHref } from "@/i18n/routing";
 
 /**

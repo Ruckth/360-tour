@@ -11,7 +11,7 @@ import {
   directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS, guestPolicyFrom, maxDirectDiscount, policyChanged, policySnapshot, stayTerms,
 } from "convex/shared/guestPolicy";
 import { mergeSiteSettings, type EffectiveSettings } from "convex/shared/siteSettings";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { locales } from "@/i18n/routing";
 import type { GuestFacts } from "@/lib/booking/use-guest-facts";
 import { getLocalizedDirectBenefits } from "@/lib/i18n/direct-benefits";

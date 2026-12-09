@@ -1,5 +1,3 @@
-"use client";
-
 import { ConvexClientProvider } from "@/lib/react/convex";
 import type { ReactNode } from "react";
 import { AnalyticsConsent } from "@/components/global/AnalyticsConsent";

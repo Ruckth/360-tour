@@ -10,7 +10,7 @@ import { accountHref } from "@/lib/account/account-links";
 import { formatBusinessDate, formatResortInstant, formatSatang } from "@/lib/account/account-format";
 import { resort } from "@/lib/data/resort-config";
 import { cn } from "@/lib/utils";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
 import { AccountGate } from "./AccountGate";
 import { useAccountFrom } from "./AccountShell";

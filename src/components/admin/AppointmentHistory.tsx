@@ -1,5 +1,3 @@
-"use client";
-
 import { staffDateTime } from "@/lib/staff-time";
 import { Disclosure } from "@/components/ui/disclosure";
 import { usePaginatedQuery } from "convex/react";

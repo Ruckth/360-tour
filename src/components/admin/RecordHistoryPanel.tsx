@@ -1,5 +1,3 @@
-"use client";
-
 import { usePaginatedQuery } from "convex/react";
 import { makeFunctionReference, type PaginationOptions, type PaginationResult } from "convex/server";
 import type { Doc, Id } from "convex/_generated/dataModel";

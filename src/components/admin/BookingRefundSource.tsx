@@ -1,5 +1,3 @@
-"use client";
-
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import { Label } from "@/components/ui/label";

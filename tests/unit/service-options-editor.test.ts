@@ -6,7 +6,7 @@ import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AdminStaffServicesManager } from '@/components/admin/AdminStaffServicesManager';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
-import { IntlProvider } from '@/platform/intl';
+import { IntlProvider } from 'use-intl';
 import commerce from '../../messages/commerce/en.json';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { chooseOption } from '../support/select-field';

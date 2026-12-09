@@ -1,5 +1,3 @@
-"use client";
-
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { useMemo, useRef, useState } from "react";
 import {

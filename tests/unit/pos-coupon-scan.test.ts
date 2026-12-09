@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from '../support/checkout-act';
 import type { Id } from "convex/_generated/dataModel";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { createElement, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

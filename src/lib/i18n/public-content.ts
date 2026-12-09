@@ -240,7 +240,3 @@ export function getLocalizedTourConclusion(
     closingLine: content.closingLine,
   };
 }
-
-export function getBookingDocumentMessages(messages: PublicMessages) {
-  return messages.BookingDocuments;
-}

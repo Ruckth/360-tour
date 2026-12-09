@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { IntlProvider } from '@/platform/intl';
+import { IntlProvider } from 'use-intl';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import messages from '../../messages/en.json';
 import { evaluateOffer } from 'convex/shared/offers';

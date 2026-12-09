@@ -1,9 +1,7 @@
-"use client";
-
 import { Check, Clock, Copy, Download, QrCode } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import type { PaySheetChoice } from "./PaySheet";
 import { formatMinorMoney } from "./PriceLines";
 import { buildQrMatrix, saveQrPng } from "./TransferInstructions";

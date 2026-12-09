@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { errorCode, formatResortInstant } from "@/lib/account/account-format";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { LoadingBlock, Notice, SectionTitle } from "./AccountParts";
 import { useResortToday } from "./useResortToday";
 

@@ -47,8 +47,8 @@ vi.mock("convex/browser", () => ({
     }
   },
 }));
-vi.mock("@/platform/intl", () => ({ useTranslations: () => (key: string) => key }));
-vi.mock("@/platform/auth", () => ({ useAuth: () => ({ userId: env.userId }) }));
+vi.mock("use-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => ({ userId: env.userId }) }));
 vi.mock("convex/react", async (importOriginal) => ({
   ...await importOriginal<typeof import("convex/react")>(),
   useConvex: () => env.client,

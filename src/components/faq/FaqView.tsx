@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import { useQuery } from "convex/react";
 import {
@@ -12,7 +10,7 @@ import { formatPayMethodList, orderedPublicPayMethods } from "@/components/polic
 import { ButtonLink } from "@/components/ui/button";
 import { localizeHref, type Locale } from "@/i18n/routing";
 import { useGuestSwitches, type PublicPayMethod } from "@/lib/booking/guest-switches";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
 
 /** Fixed allowlist of 12 approved guest FAQ topics (never chat-helper notes or unpublished facts). */

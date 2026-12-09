@@ -25,7 +25,7 @@ vi.mock('convex/react', () => ({
 	useMutation: (ref: FunctionReference<'mutation'>) => getFunctionName(ref).endsWith('cancelBooking') ? calls.cancel : calls.request,
 }));
 
-const { IntlProvider } = await import('@/platform/intl');
+const { IntlProvider } = await import('use-intl');
 const { GuestBookingActions } = await import('@/components/account/GuestBookingActions');
 
 const base: Actions = { key: 'stay:abc', kind: 'stay', revision: 3, cancel: 'self', change: 'request', blocker: null, policy: 'Free cancellation up to 48 hours before check-in.', requests: { cancel: null, change: null } };

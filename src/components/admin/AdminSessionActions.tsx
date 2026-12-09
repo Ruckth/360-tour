@@ -1,5 +1,3 @@
-"use client";
-
 import { resortDateTime, resortLocalParts } from "convex/shared/time";
 import { api } from "convex/_generated/api";
 import { SelectField } from "@/components/ui/select-field";

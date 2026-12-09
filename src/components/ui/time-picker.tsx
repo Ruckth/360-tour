@@ -1,5 +1,3 @@
-"use client";
-
 import { Clock, ChevronDown } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { useRef } from "react";

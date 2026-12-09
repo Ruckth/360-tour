@@ -1,8 +1,6 @@
-"use client";
-
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useAuth } from "@/platform/auth";
-import { useTranslations } from "@/platform/intl";
+import { useAuth } from "@clerk/tanstack-react-start";
+import { useTranslations } from "use-intl";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { PropertyImage } from "@/components/property/PropertyImage";

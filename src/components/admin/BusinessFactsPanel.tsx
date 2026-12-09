@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import { useMutation, usePaginatedQuery } from "convex/react";
 import { Archive, Edit3, Plus, RotateCcw } from "lucide-react";

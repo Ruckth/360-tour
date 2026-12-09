@@ -1,5 +1,5 @@
 import Link from '@/platform/link';
-import { useLocale, useTranslations } from '@/platform/intl';
+import { useLocale, useTranslations } from 'use-intl';
 import type { ReactNode } from 'react';
 import { directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS, REMEMBER_ME_DAYS } from 'convex/shared/guestPolicy';
 import { localizeHref } from '@/i18n/routing';

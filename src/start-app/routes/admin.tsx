@@ -6,8 +6,8 @@ import { CommerceMessages } from "@/components/checkout/commerce-messages";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { Locale } from "@/i18n/routing";
-import { useAuth } from "@/platform/auth";
-import type { AbstractIntlMessages } from "@/platform/intl";
+import { useAuth } from "@clerk/tanstack-react-start";
+import type { AbstractIntlMessages } from "use-intl";
 import { pathLocale } from "../request-locale";
 import {
   AdminClerkSetupRequired,

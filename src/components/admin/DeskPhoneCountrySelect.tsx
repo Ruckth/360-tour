@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import { getCountryCallingCode, type Country } from "react-phone-number-input";
 import flags from "react-phone-number-input/flags";

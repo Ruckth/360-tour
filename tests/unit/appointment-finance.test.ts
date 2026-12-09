@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { getFunctionName } from 'convex/server';
 import type { Doc } from 'convex/_generated/dataModel';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { IntlProvider } from '@/platform/intl';
+import { IntlProvider } from 'use-intl';
 import messages from '../../messages/en.json';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
 import { AppointmentFinancials, AppointmentMoneyDialog, AppointmentMoneyBlock } from '@/components/admin/AppointmentFinancials';

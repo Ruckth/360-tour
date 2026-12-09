@@ -1,9 +1,7 @@
-"use client";
-
 import { type ComponentProps, type Ref, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
 import { CalendarDays, X } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import type { DateRange, DayPickerProps } from "react-day-picker";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";

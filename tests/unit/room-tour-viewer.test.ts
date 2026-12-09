@@ -8,7 +8,7 @@ const { mockLoadTourViewer, viewerRenders } = vi.hoisted(() => ({
   viewerRenders: vi.fn(),
 }));
 
-vi.mock("@/platform/intl", () => ({
+vi.mock("use-intl", () => ({
   useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}`,
 }));
 

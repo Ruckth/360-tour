@@ -1,7 +1,5 @@
-"use client";
-
 import { MARKETING_ROLE_LABELS } from "../staff-access";
-import { SignInButton, SignOutButton } from "@/platform/auth";
+import { SignInButton, SignOutButton } from "@clerk/tanstack-react-start";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { Component, createContext, useContext, useState, type ReactNode } from "react";

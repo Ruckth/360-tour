@@ -1,14 +1,12 @@
-"use client";
-
 import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
 import type { MouseEventHandler } from "react";
 import { satangToBaht } from 'convex/shared/money';
 
 import Link from "@/platform/link";
-import { useHydrated } from "@/platform/hydration";
+import { useHydrated } from "@tanstack/react-router";
 import { Check, Globe2, ShieldCheck } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { OtaRateComparison, useOtaComparison } from "@/components/pricing/OtaRateComparison";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";

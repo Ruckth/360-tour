@@ -1,5 +1,3 @@
-"use client";
-
 import { TONES } from "@/components/admin/status-tones";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useQuery } from "convex/react";

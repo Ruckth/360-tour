@@ -1,4 +1,3 @@
-"use client";
 import { api } from "convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import { Mail, MailCheck, MessageCircle } from "lucide-react";
@@ -9,8 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localizeHref } from "@/i18n/routing";
 import { resort } from "@/lib/data/resort-config";
-import { useHydrated } from "@/platform/hydration";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useHydrated } from "@tanstack/react-router";
+import { useLocale, useTranslations } from "use-intl";
 
 const SESSION_KEY = "find-my-trip:client";
 const CLIENT_KEY = /^[A-Za-z0-9-]{16,64}$/;

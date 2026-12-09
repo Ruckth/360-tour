@@ -38,8 +38,8 @@ const fixture = vi.hoisted(() => ({
   createBooking: null as unknown as Mock<(client: unknown, args: { marketing?: unknown }) => Promise<{ bookingId: string; accessToken: string }>>,
 }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }) }));
-vi.mock("@/platform/intl", () => ({ useLocale: () => "en", useTranslations: () => fixture.t }));
-vi.mock("@/platform/dynamic", () => ({ default: () => () => null }));
+vi.mock("use-intl", () => ({ useLocale: () => "en", useTranslations: () => fixture.t }));
+vi.mock("@/components/booking/LazyBookingRangePicker", () => ({ default: () => null }));
 vi.mock("@/platform/link", () => ({ default: "a" }));
 
 vi.mock("@/lib/i18n/use-public-messages", async () => {

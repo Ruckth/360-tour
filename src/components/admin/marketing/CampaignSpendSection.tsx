@@ -1,5 +1,3 @@
-"use client";
-
 import type { Id } from "convex/_generated/dataModel";
 import type { ReportSpend } from "convex/shared/marketingReport";
 import { Pencil, Plus, Trash2 } from "lucide-react";

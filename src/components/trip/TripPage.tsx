@@ -1,4 +1,3 @@
-"use client";
 import { api } from "convex/_generated/api";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -9,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localizeHref } from "@/i18n/routing";
 import { resort } from "@/lib/data/resort-config";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { tripDate, tripDay } from "./format";
 import { TripHelp } from "./TripHelp";
 import { TripReceipts } from "./TripReceipts";

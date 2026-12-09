@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, type RefObject } from "react";
 
 /** How long a row that should come back (after Undo) may take to appear before focus settles on the heading. */

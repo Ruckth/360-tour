@@ -71,7 +71,7 @@ vi.mock("@/platform/navigation", () => ({
   useSearchParams: () => mockSearch.current,
 }));
 
-vi.mock("@/platform/intl", () => ({
+vi.mock("use-intl", () => ({
   useLocale: () => "en",
   useMessages: () => enMessages,
   useTranslations: (namespace: keyof typeof enMessages) => {

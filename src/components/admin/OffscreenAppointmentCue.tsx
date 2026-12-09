@@ -1,5 +1,3 @@
-"use client";
-
 import type { Doc } from "convex/_generated/dataModel";
 import { useEffect, useRef, useState } from "react";
 import { useEventCalendar } from "@/components/reui/event-calendar/event-calendar";

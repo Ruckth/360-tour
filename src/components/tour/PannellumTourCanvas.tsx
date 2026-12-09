@@ -1,5 +1,3 @@
-"use client";
-
 import "pannellum/build/pannellum.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { TourCanvas, TourSceneStatus } from "@/components/tour/TourCanvas";

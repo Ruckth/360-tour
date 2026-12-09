@@ -20,7 +20,7 @@ const observed = vi.hoisted(() => ({
   /** This account's saved staff calendar layout (settings/calendarPreferences:get), and every write and next-appointment lookup. */
   prefs: null as Record<string, unknown> | null, writes: [] as unknown[], lookups: [] as Record<string, unknown>[],
 }));
-vi.mock("@/platform/auth", () => ({ useAuth: () => ({ userId: "user_test" }) }));
+vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => ({ userId: "user_test" }) }));
 const villa = { _id: "p1", name: "Garden Villa", slug: "garden-villa", status: "active", pricePerNight: 400000, currency: "THB", maxGuests: 4 };
 const villas = [villa, { ...villa, _id: "p2", name: "Pool Villa", slug: "pool-villa" }];
 const appointmentStart = Date.parse("2026-11-10T10:00:00+07:00");

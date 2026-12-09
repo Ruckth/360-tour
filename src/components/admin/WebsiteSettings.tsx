@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { hasOwnCancellationPolicy, LIVE_POLICY_ERROR, type GuestSwitches } from "convex/shared/siteSettings";

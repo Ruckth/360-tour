@@ -1,5 +1,3 @@
-"use client";
-
 import type { RangedPrice } from "convex/shared/rangedPrice";
 import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
@@ -8,7 +6,7 @@ import { calculateDirectQuote } from "convex/shared/pricing";
 import Link from "@/platform/link";
 import { MessageCircle } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { usePathname, useSearchParams } from "@/platform/navigation";
 import { useOtaComparison } from "@/components/pricing/OtaRateComparison";
 import { localizeHref } from "@/i18n/routing";

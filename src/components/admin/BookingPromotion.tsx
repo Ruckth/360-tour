@@ -1,5 +1,3 @@
-"use client";
-
 import { TicketPercent, TriangleAlert } from "lucide-react";
 import Link from "@/platform/link";
 import type { BookingPromotion } from "@/lib/booking/coupon";

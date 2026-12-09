@@ -21,7 +21,7 @@ const access = vi.hoisted(() => ({ branches: null as null | typeof KOH_SAMUI[] }
 /** Stock: whether this person receives goods, and the linked-item lookup (undefined while it loads). */
 const stock = vi.hoisted(() => ({ receiver: false, lookup: [] as unknown[] | undefined }));
 
-vi.mock('@/platform/auth', () => ({
+vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
   UserButton: () => null,
   SignInButton: () => null,

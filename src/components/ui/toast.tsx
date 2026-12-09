@@ -1,5 +1,3 @@
-"use client";
-
 import { Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";

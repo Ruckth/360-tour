@@ -1,5 +1,3 @@
-"use client";
-
 import * as ToggleGroupPrimitive from "@radix-ui/react-toggle-group";
 import type { ComponentPropsWithoutRef } from "react";
 import { cn } from "@/lib/utils";

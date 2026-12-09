@@ -1,5 +1,3 @@
-"use client";
-
 import { satangToBaht } from 'convex/shared/money';
 
 import { useMutation, useQuery } from "convex/react";

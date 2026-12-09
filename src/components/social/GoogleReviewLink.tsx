@@ -1,10 +1,8 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import { googleReviewUrl } from "convex/shared/googleReviews";
 import { useQuery } from "convex/react";
 import { ExternalLink } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
 
 /** The owner's Google review links while the `googleReviewLink` switch is on; null when off, undefined while loading. */

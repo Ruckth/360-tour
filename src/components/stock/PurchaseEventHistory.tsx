@@ -1,5 +1,3 @@
-"use client";
-
 import { Button } from "@/components/ui/button";
 import { staffDateTime } from "@/lib/staff-time";
 import { historyChangeText, historyRevision, visibleHistoryChanges } from "./purchasing-display";

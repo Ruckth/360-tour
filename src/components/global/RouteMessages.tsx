@@ -1,6 +1,4 @@
-"use client";
-
-import { IntlProvider, useLocale, useMessages, type AbstractIntlMessages } from "@/platform/intl";
+import { IntlProvider, useLocale, useMessages, type AbstractIntlMessages } from "use-intl";
 import type { ShellMessages } from "@/lib/i18n/route-messages";
 import { useMemo, type ReactNode } from "react";
 

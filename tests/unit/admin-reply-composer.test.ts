@@ -7,7 +7,7 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { useAdminReplyComposer, type AdminReplyComposer } from "@/components/admin/useAdminReplyComposer";
 
 const auth = vi.hoisted(() => ({ token: "test-token" as string | null, userId: "user_0" }));
-vi.mock("@/platform/auth", () => ({
+vi.mock("@clerk/tanstack-react-start", () => ({
   useAuth: () => ({ getToken: async () => auth.token, userId: auth.userId }),
 }));
 // Drafts live in one store for the tab, so each test signs in as a new staff member.

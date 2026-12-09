@@ -13,7 +13,7 @@ import type { StaffAccessView } from "@/components/admin/admin-access";
  */
 type Write = { name: string; args: Record<string, unknown>; resolve: () => void; reject: (error: Error) => void };
 const server = vi.hoisted(() => ({ row: undefined as unknown, writes: [] as Write[], listeners: new Set<() => void>(), userId: "user_alice" as string | null }));
-vi.mock("@/platform/auth", () => ({ useAuth: () => ({ userId: server.userId }) }));
+vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => ({ userId: server.userId }) }));
 vi.mock("convex/react", async () => {
   const { useSyncExternalStore } = await import("react");
   let version = 0;

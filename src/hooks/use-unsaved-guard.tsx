@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useConfirm, type ConfirmOptions } from "@/components/admin/ConfirmDialog";
 import { useNavigationBlocker, type LeaveAttempt } from "@/platform/navigation";

@@ -1,7 +1,5 @@
-"use client";
-
 import { useState, type ReactNode } from "react";
-import { useAuth } from "@/platform/auth";
+import { useAuth } from "@clerk/tanstack-react-start";
 import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 

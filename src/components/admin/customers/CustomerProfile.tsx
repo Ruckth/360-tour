@@ -1,5 +1,3 @@
-"use client";
-
 import { usePaginatedQuery, useQueries, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";

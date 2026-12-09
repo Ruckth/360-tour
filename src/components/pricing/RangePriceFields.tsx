@@ -1,6 +1,4 @@
-"use client";
-
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { useId, useState } from "react";
 import { parseMoneyInput } from "@/lib/money-input";
 import type { RangedPrice } from "convex/shared/rangedPrice";

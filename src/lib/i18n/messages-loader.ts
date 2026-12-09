@@ -21,12 +21,12 @@ import {
 } from "@/lib/i18n/route-messages";
 
 /**
- * The ONLY module that statically imports every locale dictionary. Nothing with a
- * `'use client'` directive (transitively) may import it — the `locale-payloads`
- * import-graph test fails the build if a client module reaches here or any
- * `messages/*.json`. Client components read the active locale's messages from the
- * intl provider (`useMessages()`) and pass that object into the pure helpers
- * in `public-content.ts`; server code uses `@/lib/i18n/server-content`.
+ * The ONLY module that statically imports every locale dictionary. No TanStack Start
+ * route or client component (transitively, outside `createServerFn` handlers) may
+ * import it — the `locale-payloads` import-graph test fails if a client module
+ * reaches here or any `messages/*.json`. Client components read the active locale's
+ * messages from the intl provider (`useMessages()`) and pass that object into the
+ * pure helpers in `public-content.ts`; server code uses `@/lib/i18n/server-content`.
  */
 const messagesByLocale = {
   de,

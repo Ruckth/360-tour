@@ -1,5 +1,3 @@
-"use client";
-
 import { needsServiceDeposit } from "convex/shared/serviceRange";
 import { AppointmentAttendeeDialog } from "@/components/admin/AppointmentAttendeeDialog";
 import { canOpenResortDesk } from "./admin-access";
@@ -17,7 +15,7 @@ import {
   turnaroundMinutes,
 } from "convex/shared/appointmentWindow";
 import { CalendarClock, ChevronRight, Pencil, Repeat, X } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { AppointmentCorrectionDialog } from "@/components/admin/AppointmentCorrectionDialog";
 import { AppointmentFeeAction } from "@/components/admin/AppointmentFeeAction";

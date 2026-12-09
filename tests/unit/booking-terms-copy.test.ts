@@ -8,7 +8,7 @@ import { BOOKING_TERMS_FINGERPRINT, BOOKING_TERMS_VERSION, textFingerprint } fro
 import { DIRECT_LATE_CHECKOUT_LOCAL, FREE_ARRIVAL_PICKUP_MIN_NIGHTS } from "../../convex/shared/guestPolicy";
 import { LegalPage } from "@/components/legal/LegalPage";
 import type { GuestFacts } from "@/lib/booking/use-guest-facts";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { resort } from "@/lib/data/resort-config";
 import en from "../../messages/en.json";
 

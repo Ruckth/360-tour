@@ -1,4 +1,4 @@
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { currencyPrefix } from "@/lib/villas";
 import { satangToBaht } from "convex/shared/money";
 

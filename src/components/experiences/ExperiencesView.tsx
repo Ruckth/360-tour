@@ -1,5 +1,3 @@
-"use client";
-
 import Image from "@/platform/image";
 import { useState } from "react";
 import { ArrowRight, Car, Check, ChevronRight, Heart, MessageCircle, Utensils, Waves, X } from "lucide-react";

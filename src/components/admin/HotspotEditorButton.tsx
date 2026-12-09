@@ -1,5 +1,3 @@
-"use client";
-
 import type { Doc } from "convex/_generated/dataModel";
 import { MapPin } from "lucide-react";
 import { useRef, useState } from "react";

@@ -1,5 +1,5 @@
 import { CreditCard, Landmark, LockKeyhole, QrCode } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import type { GuestPayMethod } from "@/lib/marketing/guest-events";
 import { cn } from "@/lib/utils";
 

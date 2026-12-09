@@ -1,4 +1,3 @@
-"use client";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from 'convex/_generated/api';
 import { ConvexError } from 'convex/values';

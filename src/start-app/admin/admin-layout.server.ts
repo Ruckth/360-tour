@@ -1,4 +1,4 @@
-import type { AbstractIntlMessages } from "@/platform/intl";
+import type { AbstractIntlMessages } from "use-intl";
 import type { Locale } from "@/i18n/routing";
 import { designFixturesEnabled } from "@/lib/design-fixtures";
 import { isServerFnRpcRequest } from "./admin-route";

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { chooseOption } from "../support/select-field";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import commerce from "../../messages/commerce/en.json";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";

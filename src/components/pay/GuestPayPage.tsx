@@ -1,12 +1,10 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Link2Off } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { PayHelpLinks, PayResult } from "./PayResult";
 import { choiceKey, orderPayChoices, PaySheet, type PaySheetChoice } from "./PaySheet";
 import { PriceLines } from "./PriceLines";

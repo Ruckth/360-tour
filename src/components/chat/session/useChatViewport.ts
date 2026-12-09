@@ -1,4 +1,3 @@
-"use client";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useBodyScrollLock } from "@/lib/interaction/use-body-scroll-lock";
 import {

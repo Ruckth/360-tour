@@ -1,5 +1,3 @@
-"use client";
-
 import { format } from "date-fns";
 import { ChevronDown, SearchIcon, X } from "lucide-react";
 import { useRef, type ReactNode } from "react";
@@ -31,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 
 /** Phones get date navigation and a compact view picker; tablets share the segmented header. */
 export function AdminCalendarHeader({

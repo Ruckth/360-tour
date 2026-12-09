@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import { useQueries, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";

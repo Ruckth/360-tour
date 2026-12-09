@@ -1,5 +1,3 @@
-"use client";
-
 import { Menu, Search, type LucideIcon } from "lucide-react";
 import type { ReactElement } from "react";
 import Link from "@/platform/link";

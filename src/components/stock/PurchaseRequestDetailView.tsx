@@ -1,5 +1,3 @@
-"use client";
-
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { resortTodayIso } from "convex/shared/time";

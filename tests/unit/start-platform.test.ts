@@ -1,8 +1,8 @@
-import { createElement } from "react";
+import { ClientOnly } from "@tanstack/react-router";
+import { createElement, lazy, Suspense } from "react";
 import { renderToString } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { localizeHref } from "@/i18n/routing";
-import dynamic from "@/platform/dynamic";
 import { canOptimizeImage, imageSources, vercelImageConfig } from "@/platform/image-config";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 
@@ -60,8 +60,15 @@ it("emits only supported Vercel image widths and scopes optimizer requests to al
 });
 
 it("does not fetch a client-only island when rendering the shell on the server", () => {
-  const load = vi.fn(async () => function ViewerContent() { return createElement("p", null, "Viewer"); });
-  const Viewer = dynamic(load, { ssr: false, loading: () => createElement("p", null, "Loading") });
-  expect(renderToString(createElement(Viewer))).toContain("Loading");
+  const load = vi.fn(async () => ({
+    default: function ViewerContent() { return createElement("p", null, "Viewer"); },
+  }));
+  const LazyViewer = lazy(load);
+  const fallback = createElement("p", null, "Loading");
+  const html = renderToString(
+    // eslint-disable-next-line react/no-children-prop -- ClientOnlyProps requires children in createElement props.
+    createElement(ClientOnly, { fallback, children: createElement(Suspense, { fallback }, createElement(LazyViewer)) }),
+  );
+  expect(html).toContain("Loading");
   expect(load).not.toHaveBeenCalled();
 });

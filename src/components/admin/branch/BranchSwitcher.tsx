@@ -1,5 +1,3 @@
-"use client";
-
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import { Menu } from "@base-ui/react/menu";
 import { Building2, Check, ChevronsUpDown, MapPin, Settings2 } from "lucide-react";

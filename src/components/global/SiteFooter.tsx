@@ -1,9 +1,7 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import { useQuery } from "convex/react";
 import Link from "@/platform/link";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { localizeHref } from "@/i18n/routing";
 import { usePathname } from "@/platform/navigation";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";

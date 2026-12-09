@@ -1,6 +1,4 @@
-"use client";
-
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";

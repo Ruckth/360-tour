@@ -1,8 +1,6 @@
-"use client";
-
 import Link from '@/platform/link';
 import { usePathname } from '@/platform/navigation';
-import { useLocale, useTranslations } from '@/platform/intl';
+import { useLocale, useTranslations } from 'use-intl';
 import { useEffect, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { localizeHref, stripLocalePrefix } from '@/i18n/routing';

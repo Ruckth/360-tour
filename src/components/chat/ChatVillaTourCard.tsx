@@ -1,9 +1,8 @@
-"use client";
 import { api } from 'convex/_generated/api';
 
 import { useRouter } from "@/platform/navigation";
 import { ChevronsRight, ExternalLink, Globe2, Users } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useId, useMemo, useState } from "react";
 import {
   getChatVillaBackground,

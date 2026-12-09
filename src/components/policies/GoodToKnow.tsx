@@ -1,5 +1,3 @@
-"use client";
-
 import { useId } from "react";
 import { api } from "convex/_generated/api";
 import { useQuery } from "convex/react";
@@ -8,7 +6,7 @@ import { CalendarX2, ChevronRight, Clock, CreditCard, Users } from "lucide-react
 import { localizeHref, type Locale } from "@/i18n/routing";
 import { usePublicPaymentMethods, type PublicPayMethod } from "@/lib/booking/guest-switches";
 import { cn } from "@/lib/utils";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
 
 const DEFAULT_METHOD_ORDER: readonly PublicPayMethod[] = ["card", "promptpay", "transfer"];

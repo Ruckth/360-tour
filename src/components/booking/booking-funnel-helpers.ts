@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, type RefObject } from "react";
 import { useConvex } from "convex/react";
 import { api } from "convex/_generated/api";

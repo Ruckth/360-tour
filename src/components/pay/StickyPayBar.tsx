@@ -1,8 +1,6 @@
-"use client";
-
 import { Loader2, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
 import { formatMinorMoney } from "./PriceLines";
 

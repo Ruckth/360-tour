@@ -1,5 +1,3 @@
-"use client";
-
 import { Info } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";

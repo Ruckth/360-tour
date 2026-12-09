@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
@@ -7,7 +5,7 @@ import { CreditCard, Landmark } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { HostedPayChoice, isTermsChangedError } from "./HostedPayChoice";
 import { releasedTransfer, ReleasedTransferNotice } from "./ReleasedTransfer";
 import { TrustRow } from "./TrustRow";

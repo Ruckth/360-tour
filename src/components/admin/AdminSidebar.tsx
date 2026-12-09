@@ -1,6 +1,4 @@
-"use client";
-
-import { UserButton } from "@/platform/auth";
+import { UserButton } from "@clerk/tanstack-react-start";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CalendarCheck, ChevronRight, PanelLeft, Search, Shield } from "lucide-react";
