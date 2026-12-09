@@ -11,6 +11,7 @@ import {
   closeOnlineAttemptUnpaid, markOrderTransferSent, orderPayChoices, reserveOnlineAttempt, startOrderTransfer, type GuestPayChoice,
 } from './private/onlinePayment';
 import { finishPaidOrder, type PaymentActor } from './private/finalizeOrderPayment';
+import { issueGuestPayGrant, payTokenHash } from './guestPay';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const CARD: GuestPayChoice = { method: 'card', providerId: 'stripe', mode: 'hosted' };
@@ -460,4 +461,304 @@ it('keeps a bill\'s transfer on its own branch: another branch\'s bill is not of
   } finally {
     vi.useRealTimers();
   }
+});
+
+// --- W1b-3: private guest pay page grants, low-information projection, switch-off drain, provider return & fallback ---
+
+async function payPageFixture() {
+  const f = await transferFixture();
+  await f.t.run(async ctx => {
+    const order = (await ctx.db.get(f.orderId))!;
+    if (order.customerId) await ctx.db.patch(order.customerId, { name: 'Maya Chen' });
+  });
+  const setPayPages = async (guestPayPages: boolean) => {
+    const { revision } = await f.owner.query(api.settings.guestPayments.get, {});
+    await f.owner.mutation(api.settings.guestPayments.update, { expectedRevision: revision, guestPayPages });
+  };
+  await setPayPages(true);
+  const issue = (orderId = f.orderId, expiresAt?: number) =>
+    f.t.run(ctx => issueGuestPayGrant(ctx, { orderId, saleOrigin: 'guest_web', source: GIFT, actor: 'system:test', expiresAt }));
+  return { ...f, setPayPages, issue };
+}
+
+it('W1b-3: gates pay grants behind guestPayPages, fails closed on invalid/revoked/expired tokens, and returns low-information pay-only view', async () => {
+  const f = await payPageFixture();
+  await f.setPayPages(false);
+  expect(await f.issue()).toBeNull();
+
+  await f.setPayPages(true);
+  const first = (await f.issue())!;
+  expect(first.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  // Raw secret is never stored in guestPayGrants; only its hash is persisted.
+  const stored = await f.t.run(ctx => ctx.db.get(first.grantId));
+  expect(stored?.tokenHash).toBeTruthy();
+  expect(stored?.tokenHash).not.toBe(first.token);
+
+  // Reissuing replaces the previous bill_pay grant in the same transaction.
+  const second = (await f.issue())!;
+  expect(second.version).toBe(2);
+  expect(await f.t.query(api.pos.guestPay.view, { token: first.token })).toEqual({ state: 'unavailable' });
+  expect(await f.t.query(api.pos.guestPay.view, { token: 'malformed-token' })).toEqual({ state: 'unavailable' });
+  expect(await f.t.query(api.pos.guestPay.view, { token: 'A'.repeat(43) })).toEqual({ state: 'unavailable' });
+
+  const view = await f.t.query(api.pos.guestPay.view, { token: second.token, locale: 'th' });
+  expect(view.state).toBe('ok');
+  if (view.state !== 'ok') throw new Error('expected ok view');
+  expect(view).toMatchObject({
+    scope: 'bill_pay',
+    dueMinor: 60000,
+    currency: 'THB',
+    locale: 'th',
+    payerFirstName: 'Maya',
+    phase: 'ready',
+    choices: [{ method: 'transfer', providerId: null, mode: 'embedded' }],
+  });
+  expect(view.lines).toEqual([{ key: 'line-0', kind: 'extra', label: 'Sunset dinner', qty: 1, amountMinor: 60000 }]);
+  // Payer/contact restricted: no full name, email, phone, orderId, or customerId leaks into the response.
+  const serialized = JSON.stringify(view);
+  expect(serialized).not.toContain('Chen');
+  expect(serialized).not.toContain('mia@example.com');
+  expect(serialized).not.toContain('0812345678');
+  expect(serialized).not.toContain(f.orderId);
+
+  // Revoking via operator lever closes live grants immediately.
+  expect(await f.t.mutation(internal.pos.guestPay.revokePayGrants, { orderId: f.orderId })).toEqual({ revoked: 1 });
+  expect(await f.t.query(api.pos.guestPay.view, { token: second.token })).toEqual({ state: 'unavailable' });
+
+  // Expired grants fail closed and are purged by purgeExpiredPayGrants.
+  const expired = (await f.issue(f.orderId, Date.now() + 1000))!;
+  await f.t.run(ctx => ctx.db.patch(expired.grantId, { expiresAt: Date.now() - 1 }));
+  expect(await f.t.query(api.pos.guestPay.view, { token: expired.token })).toEqual({ state: 'unavailable' });
+  expect(await f.t.mutation(internal.pos.guestPay.purgeExpiredPayGrants, {})).toEqual({ deleted: 1 });
+});
+
+it('W1b-3: switching guestPayPages off stops new attempts while keeping existing grants readable and started transfers finishable', async () => {
+  vi.useFakeTimers();
+  try {
+    const f = await payPageFixture();
+    const grant = (await f.issue())!;
+
+    // Start a transfer while the switch is on (no internal checkId exposed to guests).
+    const checkView = await f.t.mutation(api.pos.guestPay.startTransfer, { token: grant.token, attemptKey: 'gp-transfer-1', locale: 'en' });
+    expect(checkView).toMatchObject({ state: 'reserved', amountMinor: 60000 });
+    expect('checkId' in checkView).toBe(false);
+
+    // Switch off guestPayPages: existing grant still renders transfer instructions and can mark sent.
+    await f.setPayPages(false);
+    const waiting = await f.t.query(api.pos.guestPay.view, { token: grant.token });
+    expect(waiting).toMatchObject({ state: 'ok', phase: 'waiting_transfer', choices: [] });
+    const sent = await f.t.mutation(api.pos.guestPay.markTransferSent, { token: grant.token, attemptKey: 'gp-transfer-1' });
+    expect(sent.state).toBe('submitted');
+
+    // Cross-order isolation: another order's grant cannot touch this attempt.
+    await f.setPayPages(true);
+    const { orderId: otherOrderId } = await f.owner.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Tea', price: 20000 } });
+    const otherGrant = (await f.issue(otherOrderId))!;
+    await expect(f.t.mutation(api.pos.guestPay.markTransferSent, { token: otherGrant.token, attemptKey: 'gp-transfer-1' })).rejects.toThrow(/not found/);
+
+    // Switch off again: otherOrderId cannot start a NEW transfer.
+    await f.setPayPages(false);
+    await expect(f.t.mutation(api.pos.guestPay.startTransfer, { token: otherGrant.token, attemptKey: 'gp-transfer-2' })).rejects.toThrow(/paused/);
+
+    // Staff confirms the first transfer -> existing grant renders paid + receipt even with switch off.
+    const attemptDoc = await f.t.run(ctx => ctx.db.query('onlinePaymentAttempts').withIndex('by_attemptKey', q => q.eq('attemptKey', 'gp-transfer-1')).unique());
+    const storedCheck = await f.check(attemptDoc!.transferCheckId!);
+    await f.owner.mutation(api.pos.commands.settleOrder.settleTransferCheck, {
+      checkId: storedCheck._id, expectedBookingRevision: storedCheck.bookingRevision, amountMinor: 60000, creditReference: 'FT-W1B3-001', receivedAt: Date.now(),
+    });
+    const paidView = await f.t.query(api.pos.guestPay.view, { token: grant.token });
+    expect(paidView).toMatchObject({ state: 'ok', phase: 'paid', choices: [], paid: { receiptNumber: 'R-000001', method: 'transfer' } });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('W1b-3: startGateway issues a narrow read-only provider_return grant (never leaking bill_pay token) and recovers pre-save webhook + payment_failed + safe fallback', async () => {
+  vi.useFakeTimers();
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    vi.stubEnv('SITE_URL', 'https://resort.example');
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_gateway');
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_gateway');
+    const f = await payPageFixture();
+    const grant = (await f.issue())!;
+
+    // 1. Hosted card start: Stripe receives a narrow provider_return URL, never the bill_pay token.
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'cs_w1b3_1', object: 'checkout.session', url: 'https://checkout.stripe.com/c/pay/cs_w1b3_1' }), { status: 200 }));
+    const started = await f.t.action(api.pos.guestPay.startGateway, {
+      token: grant.token, attemptKey: 'gp-card-1', method: 'card', mode: 'hosted', locale: 'th',
+    });
+    expect(started).toMatchObject({ state: 'presented', presentation: { kind: 'redirect', href: 'https://checkout.stripe.com/c/pay/cs_w1b3_1' } });
+    // While hosted checkout is still presented, bill_pay link still offers fallback choices (e.g. bank transfer) so backing out doesn't lock the guest for 60m.
+    const hostedOpenView = await f.t.query(api.pos.guestPay.view, { token: grant.token });
+    if (hostedOpenView.state !== 'ok') throw new Error('expected ok hosted open view');
+    expect(hostedOpenView.phase).toBe('processing');
+    expect(hostedOpenView.choices.map(c => c.method).sort()).toEqual(['card', 'transfer']);
+    const attempt = await f.t.run(ctx => ctx.db.query('onlinePaymentAttempts').withIndex('by_attemptKey', q => q.eq('attemptKey', 'gp-card-1')).unique());
+    const returnUrl = attempt?.providerRequest?.input.returnUrl ?? '';
+    expect(returnUrl).toMatch(/^https:\/\/resort\.example\/th\/pay\/[A-Za-z0-9_-]{43}$/);
+    expect(returnUrl).not.toContain(grant.token);
+    const returnToken = returnUrl.split('/').pop()!;
+
+    // The narrow provider_return grant shows safe processing status and refuses mutations.
+    const returnView = await f.t.query(api.pos.guestPay.view, { token: returnToken });
+    expect(returnView).toMatchObject({ state: 'ok', scope: 'provider_return', phase: 'processing', choices: [] });
+    await expect(f.t.mutation(api.pos.guestPay.startTransfer, { token: returnToken, attemptKey: 'gp-blocked-1' })).rejects.toThrow(/no longer works/);
+    await expect(f.t.action(api.pos.guestPay.startGateway, { token: returnToken, attemptKey: 'gp-blocked-2', method: 'card', mode: 'hosted' })).rejects.toThrow(/no longer works/);
+
+    // 2. Webhook-before-create-reply recovery: simulate processing with no presentation yet.
+    await f.t.run(ctx => ctx.db.patch(attempt!._id, { state: 'processing', presentation: undefined }));
+    const recovering = await f.t.query(api.pos.guestPay.view, { token: grant.token });
+    expect(recovering).toMatchObject({
+      state: 'ok', phase: 'processing', activeAttempt: { attemptKey: 'gp-card-1', presentation: null, recoveringPresentation: true },
+    });
+
+    // Once create reply is recovered, view refreshes with the presentation.
+    await f.t.run(ctx => ctx.db.patch(attempt!._id, {
+      state: 'presented',
+      presentation: { kind: 'qr', data: '00020101021229370016A0000006770101110213010555512345053037645406600.005802TH6304ABCD', validUntil: Date.now() + 900_000 },
+      method: 'promptpay',
+      mode: 'embedded',
+      providerObjectId: 'pi_w1b3_qr',
+    }));
+    const qrView = await f.t.query(api.pos.guestPay.view, { token: grant.token });
+    expect(qrView).toMatchObject({
+      state: 'ok', phase: 'processing', activeAttempt: { recoveringPresentation: false, presentation: { kind: 'qr' } },
+    });
+    // Conditional fallback choices (card + transfer) are projected while open embedded QR is presented.
+    if (qrView.state !== 'ok') throw new Error('expected ok');
+    expect(qrView.choices.map(c => c.method).sort()).toEqual(['card', 'transfer']);
+
+    // 3. Safe fallback cancelOpenAttempt: cancels at Stripe and releases the bill (`switched_method` -> phase 'ready').
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'pi_w1b3_qr', object: 'payment_intent', status: 'requires_action' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'pi_w1b3_qr', object: 'payment_intent', status: 'canceled' }), { status: 200 }));
+    expect(await f.t.action(api.pos.guestPay.cancelOpenAttempt, { token: grant.token, attemptKey: 'gp-card-1' })).toEqual({ status: 'released' });
+    const afterSwitch = await f.t.query(api.pos.guestPay.view, { token: grant.token });
+    expect(afterSwitch).toMatchObject({ state: 'ok', phase: 'ready', activeAttempt: null });
+
+    // 4. Embedded Thai QR closed with payment_failed shows closed_unpaid + payment_failed reason + fresh choices.
+    await f.t.run(ctx => ctx.db.patch(attempt!._id, { state: 'closed_unpaid', closedReason: 'payment_failed' }));
+    const failedView = await f.t.query(api.pos.guestPay.view, { token: grant.token });
+    expect(failedView).toMatchObject({ state: 'ok', phase: 'closed_unpaid', closedReason: 'payment_failed' });
+    if (failedView.state === 'ok') expect(failedView.choices.length).toBeGreaterThan(0);
+
+    // 5. Unsent transfer can be cancelled via cancelOpenAttempt, while a submitted transfer stays locked ('busy').
+    await f.t.mutation(api.pos.guestPay.startTransfer, { token: grant.token, attemptKey: 'gp-tr-switch-1' });
+    expect(await f.t.action(api.pos.guestPay.cancelOpenAttempt, { token: grant.token, attemptKey: 'gp-tr-switch-1' })).toEqual({ status: 'released' });
+    await f.t.mutation(api.pos.guestPay.startTransfer, { token: grant.token, attemptKey: 'gp-tr-switch-2' });
+    await f.t.mutation(api.pos.guestPay.markTransferSent, { token: grant.token, attemptKey: 'gp-tr-switch-2' });
+    expect(await f.t.action(api.pos.guestPay.cancelOpenAttempt, { token: grant.token, attemptKey: 'gp-tr-switch-2' })).toEqual({ status: 'busy' });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  }
+});
+
+it('W1b-3: blocks stay/room bills, revokes >5 provider_return grants, re-enables payment after late-money refund, and clears paid.method for till settlement', async () => {
+  const f = await payPageFixture();
+
+  // 1. Stay/room line refused at issue time and hidden in view (defence in depth).
+  const { orderId: stayOrderId } = await f.owner.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Stay · Pool Villa', price: 150000 } });
+  await f.t.run(async ctx => {
+    const line = await ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', stayOrderId)).first();
+    await ctx.db.patch(line!._id, { kind: 'room' });
+  });
+  expect(await f.issue(stayOrderId)).toBeNull();
+
+  const grant = (await f.issue())!;
+  // If a stay line appears on an existing order with a live grant, view fails closed.
+  const firstLine = await f.t.run(ctx => ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', f.orderId)).first());
+  await f.t.run(ctx => ctx.db.patch(firstLine!._id, { kind: 'room', name: 'Stay · Tideglass Pool Residence' }));
+  expect(await f.t.query(api.pos.guestPay.view, { token: grant.token })).toEqual({ state: 'unavailable' });
+  await f.t.run(ctx => ctx.db.patch(firstLine!._id, { kind: 'extra', name: 'Sunset dinner' }));
+
+  // 2. Revoking all grants for an order closes >5 provider_return grants, and reissuing bill_pay revokes older return grants too.
+  const returnTokens: string[] = [];
+  for (let i = 0; i < 7; i += 1) {
+    const token = `R${String(i).padStart(42, 'a')}`;
+    returnTokens.push(token);
+    await f.t.run(async ctx => {
+      const hash = await payTokenHash(token);
+      await ctx.db.insert('guestPayGrants', {
+        tokenHash: hash,
+        scope: 'provider_return',
+        obligationKind: 'order',
+        orderId: f.orderId,
+        attemptKey: `gp-ret-${i}`,
+        saleOrigin: 'guest_web',
+        source: { kind: 'desk_bill' },
+        version: i + 1,
+        issuedAt: Date.now(),
+        issuedBy: `grant:v${grant.version}`,
+        expiresAt: Date.now() + 60_000,
+      });
+    });
+  }
+  expect(await f.t.mutation(internal.pos.guestPay.revokePayGrants, { orderId: f.orderId })).toEqual({ revoked: 8 });
+  for (const token of returnTokens) {
+    expect(await f.t.query(api.pos.guestPay.view, { token })).toEqual({ state: 'unavailable' });
+  }
+
+  // 3. Settled late-money refund on a still-draft order still offers fresh choices so the bill can be paid again.
+  const freshGrant = (await f.issue())!;
+  const now = Date.now();
+  await f.t.run(async ctx => {
+    const attemptId = await ctx.db.insert('onlinePaymentAttempts', {
+      attemptKey: 'late-refund-1',
+      orderId: f.orderId,
+      method: 'promptpay',
+      mode: 'embedded',
+      providerId: 'stripe',
+      saleOrigin: 'guest_web',
+      guestLocale: 'en',
+      source: { kind: 'desk_bill' },
+      quote: { amountMinor: 60000, currency: 'THB', revision: 1 },
+      state: 'paid_after_hold',
+      holdUntil: now - 60_000,
+      createdAt: now - 120_000,
+      updatedAt: now - 10_000,
+    });
+    await ctx.db.insert('onlineRefunds', {
+      refundKey: 'ref-late-1',
+      attemptId,
+      orderId: f.orderId,
+      method: 'promptpay',
+      providerId: 'stripe',
+      amountMinor: 60000,
+      currency: 'THB',
+      reason: 'paid_after_hold',
+      state: 'settled',
+      createdAt: now - 10_000,
+      updatedAt: now - 5_000,
+    });
+  });
+  const refundedDraftView = await f.t.query(api.pos.guestPay.view, { token: freshGrant.token });
+  expect(refundedDraftView).toMatchObject({ state: 'ok', phase: 'refunded' });
+  if (refundedDraftView.state === 'ok') expect(refundedDraftView.choices.map(c => c.method)).toEqual(['transfer']);
+
+  // 4. Till settlement after a closed online attempt reports paid.method = null (not the closed online attempt's method).
+  await f.t.run(async ctx => {
+    await ctx.db.insert('onlinePaymentAttempts', {
+      attemptKey: 'gp-closed-before-till',
+      orderId: f.orderId,
+      method: 'card',
+      mode: 'hosted',
+      providerId: 'stripe',
+      saleOrigin: 'guest_web',
+      guestLocale: 'en',
+      source: { kind: 'desk_bill' },
+      quote: { amountMinor: 60000, currency: 'THB', revision: 1 },
+      state: 'closed_unpaid',
+      closedReason: 'hold_ended',
+      holdUntil: now - 5_000,
+      createdAt: now - 6_000,
+      updatedAt: now,
+    });
+    await ctx.db.patch(f.orderId, { status: 'paid', paidAt: now, receiptNumber: 77 });
+  });
+  const tillPaidView = await f.t.query(api.pos.guestPay.view, { token: freshGrant.token });
+  expect(tillPaidView).toMatchObject({ state: 'ok', phase: 'paid', paid: { receiptNumber: 'R-000077', method: null } });
 });

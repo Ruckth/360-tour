@@ -9,9 +9,9 @@ type SearchValue = URLSearchParams | string | null | undefined;
 
 export function usesFloatingChatOnMobile(pathname: string) {
   const page = stripLocalePrefix(pathname).replace(/\/$/, "");
-  // Account pages have their own bottom navigation on phones and a concierge link per booking.
+  // Booking, account and private pay pages have their own bottom controls and help/chat links.
   return page !== "" && page !== "/booking" && !page.startsWith("/booking/") && !page.startsWith("/rooms/") &&
-    page !== "/account" && !page.startsWith("/account/");
+    page !== "/account" && !page.startsWith("/account/") && page !== "/pay" && !page.startsWith("/pay/");
 }
 
 function normalizeSearch(search: SearchValue) {

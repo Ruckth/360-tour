@@ -26,6 +26,7 @@ export type ShellLoaderData = {
 
 const SECRET_ROUTE_SCOPES: Readonly<Record<string, SecretMessageScope>> = {
   "/booking/pay": "pay",
+  "/pay/$token": "guestPay",
   "/booking/success": "success",
   "/trip/$token": "trip",
 };

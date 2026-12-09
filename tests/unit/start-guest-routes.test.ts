@@ -68,6 +68,7 @@ describe("guest route tree", () => {
     "{-$locale}.chat.tsx": "/{-$locale}/chat",
     "{-$locale}.experiences.tsx": "/{-$locale}/experiences",
     "{-$locale}.faq.tsx": "/{-$locale}/faq",
+    "{-$locale}.pay.$token.tsx": "/{-$locale}/pay/$token",
     "{-$locale}.privacy.tsx": "/{-$locale}/privacy",
     "{-$locale}.services.tsx": "/{-$locale}/services",
     "{-$locale}.terms.tsx": "/{-$locale}/terms",
@@ -94,8 +95,8 @@ describe("guest route tree", () => {
     expect(files.some((file) => file.endsWith(".$.tsx"))).toBe(false);
   });
 
-  it("treats exactly the old booking pay and success pages and My trip as secret links, under every locale prefix", () => {
-    const secret = ["{-$locale}.booking.pay.tsx", "{-$locale}.booking.success.tsx", "{-$locale}.trip.$token.tsx"];
+  it("treats exactly the old booking pay and success pages, private bill pay and My trip as secret links, under every locale prefix", () => {
+    const secret = ["{-$locale}.booking.pay.tsx", "{-$locale}.booking.success.tsx", "{-$locale}.pay.$token.tsx", "{-$locale}.trip.$token.tsx"];
     for (const [file, routePath] of Object.entries(expected)) {
       const path = routePath.replace("/{-$locale}", "").replace(/\$\w+/g, "x").replace(/(.)\/$/, "$1");
       for (const prefix of ["", "/th", "/zh-CN", "/en"]) {
@@ -119,7 +120,7 @@ describe("guest route tree", () => {
       return [matchedRouteId(url.pathname), secretLinkRequest(url.pathname, url.search, matchedRouteId(url.pathname)).action];
     };
     expect([...ANONYMOUS_SECRET_ROUTES].sort()).toEqual(
-      Object.entries(expected).filter(([file]) => file.endsWith(".booking.pay.tsx") || file.endsWith(".booking.success.tsx") || file.endsWith(".trip.$token.tsx"))
+      Object.entries(expected).filter(([file]) => file.endsWith(".booking.pay.tsx") || file.endsWith(".booking.success.tsx") || file.endsWith(".pay.$token.tsx") || file.endsWith(".trip.$token.tsx"))
         .map(([, id]) => id).sort());
     expect(decide("/booking/pay?token=t")).toEqual(["/{-$locale}/booking/pay", "skip-clerk"]);
     expect(decide("/th/booking/success/?token=t")).toEqual(["/{-$locale}/booking/success", "skip-clerk"]);
@@ -130,9 +131,11 @@ describe("guest route tree", () => {
     expect(decide("/admin/booking/pay?token=t")).toEqual(["/admin/$", "not-found"]);
     // An encoded separator is read as a (mistyped) locale on the home page: a bare 404, without Clerk.
     expect(decide("/booking%2Fpay?token=t")).toEqual(["/{-$locale}/", "not-found"]);
-    // My trip (W2a-1) is an anonymous secret-link leaf, in any locale and letter case.
+    // My trip (W2a-1) and private bill pay (W1b-3) are anonymous secret-link leaves, in any locale and letter case.
     expect(decide("/th/trip/t")).toEqual(["/{-$locale}/trip/$token", "skip-clerk"]);
     expect(decide("/Trip/t/")).toEqual(["/{-$locale}/trip/$token", "skip-clerk"]);
+    expect(decide("/th/pay/t")).toEqual(["/{-$locale}/pay/$token", "skip-clerk"]);
+    expect(decide("/Pay/t/")).toEqual(["/{-$locale}/pay/$token", "skip-clerk"]);
     // Find my trip (W2a-2) is an ordinary public page: no secret in its address, so Clerk as usual.
     expect(decide("/trip")).toEqual(["/{-$locale}/trip/", "clerk"]);
     expect(decide("/th/trip/")).toEqual(["/{-$locale}/trip/", "clerk"]);

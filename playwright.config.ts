@@ -10,6 +10,7 @@ const anonymousSpecs = [
   "admin-chat",
   "chat-launcher",
   "chat-server",
+  "guest-order-pay",
   "hero-reduced-motion",
   "home-money",
   "home-quick-booking",

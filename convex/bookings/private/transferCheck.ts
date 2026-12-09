@@ -392,6 +392,17 @@ export async function prepareOrderTransferSettlement(ctx: MutationCtx, actor: St
   return { kind: 'settle', check, orderId: check.orderId, creditKey, creditReference: input.creditReference.trim().slice(0, 100), receivedAt: input.receivedAt, note };
 }
 
+/** W1b-3: a guest switching away from an unsent order transfer before tapping "I've sent it". A sent one stays locked until staff decide. */
+export async function cancelUnsentOrderTransferCheck(ctx: MutationCtx, check: TransferCheck) {
+  if (check.bookingId || !check.orderId) transferError('check_missing', 'Transfer check not found.');
+  if (check.state === 'submitted') transferError('transfer_waiting', 'We are checking your bank transfer. Other methods open again if we cannot find it.');
+  if (check.state !== 'reserved') return false;
+  const now = Date.now();
+  await ctx.db.patch(check._id, { state: 'closed', closedAt: now, closedBy: 'system:guest', closeReason: 'card_chosen' });
+  await logCheck(ctx, check._id, 'system:guest', 'closed', { reason: 'card_chosen', bookingId: null, orderId: check.orderId });
+  return true;
+}
+
 /** After POS posted the bill: consume the bank credit within the account and confirm the check. */
 export async function completeOrderTransferSettlement(ctx: MutationCtx, prepared: Extract<PreparedOrderTransfer, { kind: 'settle' }>, actor: string) {
   const { check, creditKey, creditReference, receivedAt, note } = prepared;

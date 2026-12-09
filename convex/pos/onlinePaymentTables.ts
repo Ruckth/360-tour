@@ -11,7 +11,10 @@ import { messageLanguage } from '../shared/guestProfileOptions';
  */
 export const ONLINE_ATTEMPT_STATES = ['reserved', 'presented', 'processing', 'captured', 'closed_unpaid', 'paid_after_hold', 'recovery'] as const;
 export type OnlineAttemptState = (typeof ONLINE_ATTEMPT_STATES)[number];
-const onlineAttemptState = v.union(...ONLINE_ATTEMPT_STATES.map(state => v.literal(state)));
+export const onlineAttemptState = v.union(...ONLINE_ATTEMPT_STATES.map(state => v.literal(state)));
+
+export const guestPayGrantScope = v.union(v.literal('bill_pay'), v.literal('provider_return'));
+const guestPayGrantOrigin = v.union(v.literal('guest_web'), v.literal('guest_trip'), v.literal('guest_villa_menu'), v.literal('guest_chat'));
 
 export const ONLINE_REFUND_STATES = ['requested', 'accepted_by_provider', 'settled', 'failed', 'manual_required', 'unknown'] as const;
 const onlineRefundState = v.union(...ONLINE_REFUND_STATES.map(state => v.literal(state)));
@@ -138,4 +141,32 @@ export const onlinePaymentTables = {
   }).index('by_providerId_and_eventKey', ['providerId', 'eventKey'])
     .index('by_attemptKey', ['attemptKey'])
     .index('by_state_and_nextCheckAt', ['state', 'nextCheckAt']),
+
+  /**
+   * W1b-3: secret-link grants for the private guest pay page (/pay/<token>). Random 32-byte secret
+   * stored only as its purpose-labelled SHA-256 hash. One order, no trip, payer/contact restricted.
+   * `bill_pay` opens the bill and can start payments; `provider_return` is a narrow read-only return
+   * grant given to hosted gateways so the raw pay secret never leaves our origin.
+   */
+  guestPayGrants: defineTable({
+    /** SHA-256 of the purpose-labelled secret; the secret itself is never stored. */
+    tokenHash: v.string(),
+    scope: guestPayGrantScope,
+    obligationKind: v.literal('order'),
+    orderId: v.id('orders'),
+    /** Set on `provider_return` grants to tie the return page to that specific payment attempt. */
+    attemptKey: v.optional(v.string()),
+    saleOrigin: guestPayGrantOrigin,
+    source: guestSaleSource,
+    /** 1 for the order's first grant in this scope; each replacement bumps it. */
+    version: v.number(),
+    issuedAt: v.number(),
+    /** Who issued it (`system`, a staff identity, or the parent pay grant). Never guest contact. */
+    issuedBy: v.string(),
+    expiresAt: v.number(),
+    revokedAt: v.optional(v.number()),
+    revokedReason: v.optional(v.union(v.literal('replaced'), v.literal('revoked'))),
+  }).index('by_tokenHash', ['tokenHash'])
+    .index('by_orderId_and_scope_and_version', ['orderId', 'scope', 'version'])
+    .index('by_expiresAt', ['expiresAt']),
 };

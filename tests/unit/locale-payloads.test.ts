@@ -232,6 +232,7 @@ describe("route-scoped loader message payloads", () => {
     "Faq",
     "FindTrip",
     "GoodToKnow",
+    "GuestPay",
     "Home",
     "HostedPay",
     "Pay",
@@ -323,8 +324,18 @@ describe("route-scoped loader message payloads", () => {
     expect(trip.locale).toBe("ja");
     expect(trip.messages).toHaveProperty("Trip");
     expect(trip.messages).not.toHaveProperty("Pay");
+    expect(trip.messages).not.toHaveProperty("GuestPay");
     expect(trip.messages).not.toHaveProperty("FindTrip");
     expect(trip.messages).not.toHaveProperty("Account");
+
+    const guestPay = loadShellData(shellRequestForPath("/th/pay/secret-token-123"), shellDeps);
+    expect(guestPay.locale).toBe("th");
+    expect(Object.keys(guestPay.messages)).toEqual(
+      expect.arrayContaining([...ROUTE_SCOPED_NAMESPACES.guestPay]),
+    );
+    expect(guestPay.messages).not.toHaveProperty("Trip");
+    expect(guestPay.messages).not.toHaveProperty("Home");
+    expect(guestPay.messages).not.toHaveProperty("Account");
   });
 
   it("loads every route-scoped group cleanly across all 11 locales and accounts for all namespaces", () => {

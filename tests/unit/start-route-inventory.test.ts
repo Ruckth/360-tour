@@ -72,6 +72,7 @@ const routeIds = [
   "/{-$locale}/chat",
   "/{-$locale}/experiences",
   "/{-$locale}/faq",
+  "/{-$locale}/pay/$token",
   "/{-$locale}/privacy",
   "/{-$locale}/rooms/$id",
   "/{-$locale}/services",
