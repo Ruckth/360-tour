@@ -6,8 +6,8 @@ import { clerkClient as createClerkClient } from "@clerk/tanstack-react-start/se
  * @typedef {{users: {createUser: (options: {emailAddress: string[], skipPasswordRequirement: boolean, skipLegalChecks: boolean, privateMetadata: {architectureE2E: boolean, runId: string}}) => Promise<{id: string}>, deleteUser: (id: string) => Promise<unknown>, getUserList: (options: {query: string, limit: number}) => Promise<{data: ListedTestUser[]}>}, jwtTemplates: {list: () => Promise<{data: {name: string, claims: {aud?: unknown}}[]}>}}} TestClerkClient
  */
 
-/** Far longer than any CI or local E2E run, so a sweep never touches a run that is still going. */
-export const STALE_TEST_USER_MS = 6 * 60 * 60 * 1000;
+/** Longer than any single E2E run, so a sweep reclaims cancelled runs quickly without touching live ones. */
+export const STALE_TEST_USER_MS = 30 * 60 * 1000;
 const RUN_USER_EMAIL = /^arch-e2e-(?:owner|cashier|nonstaff)-[0-9a-f]{32}\+clerk_test@example\.com$/;
 
 /**

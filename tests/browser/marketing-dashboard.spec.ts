@@ -318,3 +318,16 @@ for (const width of [360, 390, 430]) {
     await expect(paidDef).toBeHidden();
   });
 }
+
+test("refund-heavy dashboard shows every signed source without a proportion strip", async ({ page }) => {
+  await open(page, 1180, "negative-net", "light");
+  const kpis = page.getByRole("region", { name: "Money in and out", exact: true });
+  await expect(kpis.getByText("Refunds exceed income for some sources.", { exact: true })).toBeVisible();
+  await expect(kpis.getByRole("img", { name: /^Net collected by tracking:/ })).toHaveCount(0);
+  const breakdown = kpis.getByRole("list", { name: "Net collected by tracking", exact: true });
+  await expect(breakdown.getByRole("listitem")).toHaveCount(4);
+  for (const [label, amount] of [["Tracked links", "฿1,000"], ["Not tracked", "฿2,000"], ["Staff-entered", "-฿3,000"], ["Messaging", "-฿500"]]) {
+    const row = breakdown.getByRole("listitem").filter({ hasText: label });
+    await expect(row.getByText(amount, { exact: true })).toBeVisible();
+  }
+});

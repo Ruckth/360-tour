@@ -5,6 +5,8 @@ import { expectServerReplies, expectInitialSuggestionsTracked, serverTranscript 
 import { installMockVisualViewport } from "./chat-viewport";
 import { expect, test, type Locator, type Page } from "./fixtures";
 
+test.describe.configure({ mode: "parallel" });
+
 async function initialChipTexts(page: Page) {
   const chips = page.getByTestId("chat-messages").getByTestId("chat-suggestions").getByRole("button");
   await expect(chips).toHaveCount(6);
@@ -22,17 +24,10 @@ async function expectFreshFollowUpChips(page: Page, initial: string[]) {
 }
 
 
+// Unit i18n.test.ts verifies all 11 locale payloads; browser smoke covers canonical en + th.
 const localizedSmoke = [
+  { path: "/", nav: "Book", chat: "Open concierge chat", close: "Close chat", placeholder: "Ask a question" },
   { path: "/th", nav: "จอง", chat: "เปิดแชตคอนเซียจ", close: "ปิดแชต", placeholder: "พิมพ์คำถาม" },
-  { path: "/zh-CN", nav: "预订", chat: "打开礼宾聊天", close: "关闭聊天", placeholder: "输入问题" },
-  { path: "/ja", nav: "予約", chat: "コンシェルジュチャットを開く", close: "チャットを閉じる", placeholder: "質問を入力" },
-  { path: "/ko", nav: "예약", chat: "컨시어지 채팅 열기", close: "채팅 닫기", placeholder: "질문 입력" },
-  { path: "/fr", nav: "Réserver", chat: "Ouvrir le chat concierge", close: "Fermer le chat", placeholder: "Posez une question" },
-  { path: "/de", nav: "Buchen", chat: "Concierge-Chat öffnen", close: "Chat schließen", placeholder: "Frage stellen" },
-  { path: "/es", nav: "Reservar", chat: "Abrir chat de conserjería", close: "Cerrar chat", placeholder: "Haga una pregunta" },
-  { path: "/ru", nav: "Забронировать", chat: "Открыть чат с консьержем", close: "Закрыть чат", placeholder: "Задайте вопрос" },
-  { path: "/it", nav: "Prenota", chat: "Apri chat concierge", close: "Chiudi chat", placeholder: "Fai una domanda" },
-  { path: "/hi", nav: "बुक करें", chat: "कंसीयर्ज चैट खोलें", close: "चैट बंद करें", placeholder: "प्रश्न पूछें" },
 ];
 
 const CONTACT_PREFILL_MESSAGE =

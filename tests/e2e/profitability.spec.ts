@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { clerk } from '@clerk/testing/playwright';
-import { ConvexHttpClient } from 'convex/browser';
 import { api } from '../../convex/_generated/api';
+import { signedInBackend } from './backend';
 import { expect, test } from './fixtures';
 
 test('@smoke finance enters historical costs and expenses and reconciles the filtered report', async ({
@@ -15,13 +14,8 @@ test('@smoke finance enters historical costs and expenses and reconciles the fil
   const path = '/admin/marketing/profitability?from=' + from + '&to=' + to;
   const url = process.env.NEXT_PUBLIC_CONVEX_URL!;
   expect(new URL(url).hostname).toBe('127.0.0.1');
-  await page.goto('/admin/chats');
-  await clerk.signIn({ page, emailAddress: process.env.E2E_OWNER_EMAIL! });
-  try {
-    const session = await page.evaluate(() => window.Clerk.session!.getToken({ template: 'convex' }));
-    const client = new ConvexHttpClient(url);
-    client.setAuth(session!);
-    const { staff } = await client.query(api.pos.catalog.stableCatalog, {});
+  const client = await signedInBackend(page);
+  const { staff } = await client.query(api.pos.catalog.stableCatalog, {});
     const service = 'Historical service · นวดแผนไทยและประคบสมุนไพร ' + Date.now();
     const serviceId = await client.mutation(api.services.commands.createService.createService, {
       name: service,
@@ -248,7 +242,4 @@ test('@smoke finance enters historical costs and expenses and reconciles the fil
     await page.getByRole('combobox', { name: 'Field', exact: true }).focus();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Add filter' })).toBeFocused();
-  } finally {
-    await clerk.signOut({ page }).catch(() => undefined);
-  }
 });

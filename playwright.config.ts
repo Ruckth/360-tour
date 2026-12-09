@@ -1,15 +1,20 @@
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const baseURL = process.env.E2E_BASE_URL;
 const ci = Boolean(process.env.CI);
 const setup = /auth\.setup\.ts$/;
 const desktop = { ...devices["Desktop Chrome"] };
-// These specs use seeded inventory or their own browser/guest state. The chat
-// transcript tests stay serial because their fixtures sign in through Clerk.
-const anonymousSpecs = [
-  "admin-chat",
+const ownerStatePath =
+  process.env.E2E_OWNER_STATE ||
+  path.resolve("test-results/integration/owner-state.json");
+process.env.E2E_OWNER_STATE ??= ownerStatePath;
+
+// Anonymous specs use seeded inventory or isolated browser/guest state and need zero Clerk users.
+const anonSpecs = [
   "chat-launcher",
   "chat-server",
+  "guest-consent",
   "guest-order-pay",
   "hero-reduced-motion",
   "home-money",
@@ -19,6 +24,24 @@ const anonymousSpecs = [
   "tour-loading",
   "tour-renderer-trial",
   "villa-tour",
+].map((name) => `**/${name}.spec.ts`);
+
+// Authenticated owner desk specs reuse a single shared owner storageState across 2 workers.
+const deskSpecs = [
+  "admin-chat",
+  "admin-navigation-matrix",
+  "admin-today-search",
+  "booking",
+  "customer-directory-return",
+  "hotel-calendar-tools",
+  "leads-desk",
+  "marketing-dashboard-scope",
+  "profitability",
+  "public-chat-transcripts",
+  "secret-link-navigation",
+  "spa-desk-interactions",
+  "spa-stay-picker",
+  "stock-workflows",
 ].map((name) => `**/${name}.spec.ts`);
 
 export default defineConfig({
@@ -40,24 +63,32 @@ export default defineConfig({
     screenshot: "off",
     video: "off",
   },
-  workers: ci ? 3 : 2,
+  workers: ci ? 4 : 2,
   projects: [
-    { name: "clerk-setup", testMatch: setup },
+    { name: "setup", testMatch: setup },
     {
-      name: "chromium",
-      dependencies: ["clerk-setup"],
-      testIgnore: ci ? [setup, ...anonymousSpecs] : [setup],
+      name: "e2e-anon",
+      testMatch: anonSpecs,
+      fullyParallel: true,
       use: desktop,
-      // CI signs into the shared Clerk test tenant, which other runners also use.
-      workers: ci ? 1 : undefined,
+      workers: ci ? 4 : 2,
     },
-    ...(ci ? [{
-      name: "chromium-anonymous",
-      // Both Chromium projects start in the same phase after the one setup test.
-      dependencies: ["clerk-setup"],
-      testMatch: anonymousSpecs,
-      use: desktop,
+    {
+      name: "e2e-desk",
+      dependencies: ["setup"],
+      testMatch: deskSpecs,
+      use: {
+        ...desktop,
+        storageState: ownerStatePath,
+      },
       workers: 2,
-    }] : []),
+    },
+    {
+      name: "e2e-stateful",
+      dependencies: ["setup"],
+      testIgnore: [setup, ...anonSpecs, ...deskSpecs],
+      use: desktop,
+      workers: 1,
+    },
   ],
 });

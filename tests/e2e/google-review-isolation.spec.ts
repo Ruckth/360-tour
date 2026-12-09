@@ -3,7 +3,7 @@ import type { ConvexHttpClient } from "convex/browser";
 import en from "../../messages/en.json" with { type: "json" };
 import { api } from "../../convex/_generated/api";
 import { resort } from "../../src/lib/data/resort-config";
-import { localBackend, signedInBackend } from "./backend";
+import { localBackend, localBackendAs, signedInBackend } from "./backend";
 import { expect, test } from "./fixtures";
 
 /**
@@ -21,23 +21,30 @@ const QUIET_MS = 1_500;
 test.describe.configure({ mode: "serial" });
 
 type Values = { placeId: string; readUrl: string; writeUrl: string; showLink: boolean };
-let ownerContext: BrowserContext;
-let ownerPage: Page;
+let ownerContext: BrowserContext | null = null;
+let ownerPage: Page | null = null;
 let owner: ConvexHttpClient;
 let previous: Values | undefined;
 
 async function save(values: Values) {
-  // The Convex token is short-lived; take a fresh one from the signed-in owner page each time.
-  owner.setAuth((await ownerPage.evaluate(() => window.Clerk.session!.getToken({ template: "convex" })))!);
+  if (ownerPage) {
+    // The Convex token is short-lived; take a fresh one from the signed-in owner page each time.
+    owner.setAuth((await ownerPage.evaluate(() => window.Clerk.session!.getToken({ template: "convex" })))!);
+  }
   const { revision, ...saved } = await owner.query(api.settings.googleReviews.get, {});
   await owner.mutation(api.settings.googleReviews.save, { expectedRevision: revision, ...values });
   return saved;
 }
 
 test.beforeAll(async ({ browser }) => {
-  ownerContext = await browser.newContext();
-  ownerPage = await ownerContext.newPage();
-  owner = await signedInBackend(ownerPage);
+  const adminOwner = localBackendAs("OWNER");
+  if (adminOwner) {
+    owner = adminOwner;
+  } else {
+    ownerContext = await browser.newContext();
+    ownerPage = await ownerContext.newPage();
+    owner = await signedInBackend(ownerPage);
+  }
   previous = await save({ placeId: "", readUrl: READ, writeUrl: WRITE, showLink: true });
 });
 
@@ -45,7 +52,7 @@ test.afterAll(async () => {
   try {
     if (previous) await save(previous);
   } finally {
-    await ownerContext.close();
+    await ownerContext?.close();
   }
 });
 

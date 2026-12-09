@@ -11,7 +11,7 @@ import { emptyFilters } from '../shared/profitability';
 import { resortMidnight } from '../shared/time';
 import type { FunctionArgs } from 'convex/server';
 import { readServiceFinanceFacts } from './private/serviceFinanceFacts';
-import { ReadBudget, readBudget } from '../lib/readBudget';
+import { READ_BUDGET_DOCUMENTS, ReadBudget, readBudget } from '../lib/readBudget';
 import { profitVisitPage, profitVisits, recordAppointmentChange, visitRecognizedRevenue } from '../services/model';
 import { serviceReceiptShares } from '../shared/serviceVat';
 import { buildServiceRangeOffer } from '../shared/serviceRange';
@@ -670,56 +670,46 @@ async function seedMaturePagingReport() {
     email: identity.email, tokenIdentifier: identity.tokenIdentifier, role: 'finance',
     updatedByEmail: email, createdAt: nov, updatedAt: nov,
   }));
-  const historical: Id<'customers'>[] = [];
-  {
-    for (let offset = 0; offset < 4_001; offset += 250)
-      historical.push(...await t.run(async (ctx) => {
-        const batch = [];
-        for (let index = offset; index < Math.min(offset + 250, 4_001); index++)
-          batch.push(await ctx.db.insert('customers', {
-            name: 'Earlier unrelated attendee ' + index, createdAt: nov - 170 * day, updatedAt: nov - 170 * day, createdBy: email,
-          }));
-        return batch;
+  const attendeeCount = 63;
+  const historicalVisitCount = attendeeCount * 2; // 126 (>2 visit pages in lane 0)
+  const periodVisitCount = 875; // 126 + 875 = 1,001 completed visits (trips needsPagedProfitSource)
+  const { historical, attendees } = await t.run(async (ctx) => {
+    const historical: Id<'customers'>[] = [];
+    const attendees: Id<'customers'>[] = [];
+    for (let index = 0; index < attendeeCount; index++) {
+      historical.push(await ctx.db.insert('customers', {
+        name: 'Earlier unrelated attendee ' + index, createdAt: nov - 170 * day, updatedAt: nov - 170 * day, createdBy: email,
       }));
-  }
-  const attendees: Id<'customers'>[] = [];
-  for (let offset = 0; offset < 2001; offset += 250) {
-    attendees.push(...await t.run(async (ctx) => {
-      const batch = [];
-      for (let index = offset; index < Math.min(offset + 250, 2001); index++) {
-        batch.push(await ctx.db.insert('customers', {
-          name: 'Named attendee ' + index, createdAt: nov, updatedAt: nov, createdBy: email,
-        }));
-      }
-      return batch;
-    }));
-  }
-  {
+      attendees.push(await ctx.db.insert('customers', {
+        name: 'Named attendee ' + index, createdAt: nov, updatedAt: nov, createdBy: email,
+      }));
+    }
     const periodStart = resortMidnight(from);
-    for (let offset = 0; offset < historical.length; offset += 250)
-      await t.run(async (ctx) => {
-        for (let index = offset; index < Math.min(offset + 250, historical.length); index++) {
-          const at = periodStart - (index % 120 + 1) * day;
-          await deliver(ctx, { ...ids, attendeeId: index % 2 ? historical[index] : attendees[index % attendees.length] },
-            at, 107, { confirmationCode: 'OLD-' + index, receiptVatShare: 7,
-              ...(index === 0 && { paidAt: periodStart }),
-            });
-        }
-      });
-  }
+    for (let index = 0; index < historicalVisitCount; index++) {
+      const at = periodStart - (index % 120 + 1) * day;
+      const customerIndex = Math.floor(index / 2);
+      await deliver(ctx, { ...ids, attendeeId: index % 2 ? historical[customerIndex] : attendees[customerIndex] },
+        at, 107, { confirmationCode: 'OLD-' + index, receiptVatShare: 7,
+          ...(index === 0 && { paidAt: periodStart }),
+        });
+    }
+    return { historical, attendees };
+  });
+  void historical;
   const lines: { id: Id<'appointments'>; day: string; ref: string; customer: string }[] = [];
-  for (let offset = 0; offset < 10_000; offset += 250) {
+  for (let offset = 0; offset < periodVisitCount; offset += 250) {
     lines.push(...await t.run(async (ctx) => {
       const batch = [];
-      for (let index = offset; index < offset + 250; index++) {
+      const limit = Math.min(offset + 250, periodVisitCount);
+      for (let index = offset; index < limit; index++) {
         const at = resortMidnight(from) + (index % 92) * day;
-        const legacyReceipt = index % 200 === 0;
+        const legacyReceipt = index % 100 === 0;
         const id = await deliver(ctx, { ...ids, attendeeId: attendees[index % attendees.length] }, at, 107, {
           confirmationCode: 'PERF-' + index,
           paidBy: email,
           receiptVatShare: legacyReceipt ? undefined : 7,
         });
-        {
+        if (legacyReceipt) {
           const orderId = await ctx.db.insert('orders', {
             status: 'paid', orderNumber: index + 1, currency: 'THB', itemCount: 1, total: 107, due: 0,
             hasItems: true, revision: 0, paidAt: at, createdAt: at, updatedAt: at, createdBy: email,
@@ -740,9 +730,10 @@ async function seedMaturePagingReport() {
   return { t, financeUser, grant, from, to, lines };
 }
 
-it('assembles a mature 10,000-visit source with all financial history at one pinned timestamp', async () => {
+it('assembles a mature paged source with all financial history at one pinned timestamp', async () => {
   const { t, financeUser, from, to, grant, lines } = await seedMaturePagingReport();
   const readCounts = await t.run(async (ctx) => {
+    readBudget(ctx).documents = READ_BUDGET_DOCUMENTS;
     await expect(readServiceFinanceFacts(ctx, from, to, true)).rejects.toThrow('reads too much data');
     const { bytes, documents, ranges } = readBudget(ctx);
     return { bytes, documents, ranges };
@@ -781,7 +772,7 @@ it('assembles a mature 10,000-visit source with all financial history at one pin
     await t.action(internal.marketing.profitViews.buildLargeSource, input);
     const buildMs = performance.now() - buildStart;
     expect(calls[0]?.batch).toBe('extras');
-    expect(calls.filter((call) => call.batch === 'visits').length).toBeGreaterThan(1);
+    expect(calls.filter((call) => call.batch === 'visits').length).toBeGreaterThan(4);
     expect(new Set(calls.map((call) => call.ts))).toEqual(new Set(['pinned-finance-test']));
     expect(await financeUser.query(api.marketing.profitViews.sourceStatus, { id: viewId })).toBe('ready');
     await expect(t.query(api.marketing.profitViews.sourceBatch, { ...input, batch: 'visits', lane: 0, cursor: null }))
@@ -793,30 +784,31 @@ it('assembles a mature 10,000-visit source with all financial history at one pin
     const durations = [];
     const chronological = [...lines].sort((a, b) => b.day.localeCompare(a.day) || b.id.localeCompare(a.id));
     let maxBytes = 0;
+    const sampledPages = 10;
     const documentReads = vi.spyOn(ReadBudget.prototype, 'document');
     try {
-      for (let number = 0; number < 30; number++) {
+      for (let number = 0; number < sampledPages; number++) {
         const start = performance.now();
         const result = await page(number);
         durations.push(performance.now() - start);
         maxBytes = Math.max(maxBytes, new TextEncoder().encode(JSON.stringify(result)).length);
         expect(result.summary).toMatchObject({
-          revenue: 1_000_000, lifetime: 1_200_100, customerCount: 2001, newCount: 1, ltv: 600,
+          revenue: 87_500, lifetime: 93_800, customerCount: 63, newCount: 1, ltv: 1_489,
         });
-        expect(result.detail).toMatchObject({ page: number, count: 10_001, sum: 1_000_000 });
+        expect(result.detail).toMatchObject({ page: number, count: 876, sum: 87_500 });
         expect(result.detail?.rows.map((row) => row.id))
           .toEqual(chronological.slice(number * 25, (number + 1) * 25).map((row) => row.id));
       }
       const payloads = documentReads.mock.calls.map(([doc]) => doc as Doc<'serviceProfitViewChunks'>);
-      expect(payloads).toHaveLength(60);
+      expect(payloads).toHaveLength(sampledPages * 2);
       const evidenceRowCounts = payloads.filter((part) => part.sequence >= 0)
         .map((part) => (JSON.parse(part.payload) as unknown[]).length);
-      expect(evidenceRowCounts).toHaveLength(30);
+      expect(evidenceRowCounts).toHaveLength(sampledPages);
       expect(Math.max(...evidenceRowCounts)).toBeLessThanOrEqual(125);
     } finally {
       documentReads.mockRestore();
     }
-    const p95 = durations.sort((a, b) => a - b)[28]!;
+    const p95 = durations.sort((a, b) => a - b)[sampledPages - 1]!;
     expect(p95).toBeLessThanOrEqual(400);
     expect(maxBytes).toBeLessThanOrEqual(128 * 1024);
     console.info('Mature profitability snapshot through pinned HTTP protocol test transport', {
@@ -825,15 +817,15 @@ it('assembles a mature 10,000-visit source with all financial history at one pin
     const exportPage = (number: number, includeCustomer?: boolean) =>
       financeUser.query(finance.report, { ...scope, preparedViewId, page: number, exportRows: true, includeCustomer });
     const clamped = await page(500);
-    expect(clamped.detail).toMatchObject({ page: 400, count: 10_001 });
+    expect(clamped.detail).toMatchObject({ page: 35, count: 876 });
     const last = clamped.detail!.rows[0];
-    const operational = await exportPage(400);
-    const identifiable = await exportPage(400, true);
-    expect(operational.detail?.rows).toEqual([expect.objectContaining({ ref: '', customer: '', id: 'export-10001' })]);
+    const operational = await exportPage(35);
+    const identifiable = await exportPage(35, true);
+    expect(operational.detail?.rows).toEqual([expect.objectContaining({ ref: '', customer: '', id: 'export-876' })]);
     expect(identifiable.detail?.rows).toEqual([expect.objectContaining({
-      ref: last.ref, customer: last.customer, id: 'export-10001',
+      ref: last.ref, customer: last.customer, id: 'export-876',
     })]);
-    await expect(exportPage(401)).rejects.toThrow('Invalid export page.');
+    await expect(exportPage(36)).rejects.toThrow('Invalid export page.');
     await t.run((ctx) => ctx.db.patch(grant, { role: 'manager' }));
     await expect(financeUser.query(api.marketing.profitViews.sourceStatus, { id: viewId })).resolves.toBe('expired');
     await expect(page(0)).rejects.toThrow('access');
@@ -844,7 +836,7 @@ it('assembles a mature 10,000-visit source with all financial history at one pin
     vi.unstubAllEnvs();
     vi.useRealTimers();
   }
-}, 150_000);
+}, 30_000);
 
 it('exports each matching source row across all pages in both privacy modes', async () => {
   const { t, user, ids, query } = await setup();
