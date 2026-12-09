@@ -1,7 +1,10 @@
+import { existsSync } from "node:fs";
 import { expect, test } from "./fixtures";
 import { localBackend, localBackendAs, signedInBackend } from "./backend";
 import { api } from "../../convex/_generated/api";
 import { satangToBaht } from "../../convex/shared/money";
+
+test.use({ storageState: { cookies: [], origins: [] } });
 
 
 function isoDaysFromNow(days: number) {
@@ -82,7 +85,14 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
   // The stored booking carries exactly the stay, contact and amount shown, and no coupon.
   const bookingId = new URL(page.url()).searchParams.get("bookingId")!;
   const adminOwner = localBackendAs("OWNER");
-  const ownerContext = adminOwner ? null : await browser.newContext();
+  const ownerStatePath = process.env.E2E_OWNER_STATE;
+  const ownerContext = adminOwner
+    ? null
+    : await browser.newContext(
+        ownerStatePath && existsSync(ownerStatePath)
+          ? { storageState: ownerStatePath }
+          : undefined,
+      );
   try {
     const owner = adminOwner ?? (await signedInBackend(await ownerContext!.newPage()));
     const stored = await owner.query(api.bookings.admin.getForAdmin, { bookingId });

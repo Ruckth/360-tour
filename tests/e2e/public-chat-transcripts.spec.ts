@@ -2,6 +2,8 @@ import { seedTranscript, serverTranscript } from "./backend";
 import { installMockVisualViewport } from "./chat-viewport";
 import { expect, test } from "./fixtures";
 
+test.use({ storageState: { cookies: [], origins: [] } });
+
 const CHAT_SESSION_STORAGE_KEY = "sv_chat_session_id";
 const CHAT_MESSAGE_CACHE_PREFIX = "sv_chat_messages:";
 
