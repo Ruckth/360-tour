@@ -2,11 +2,12 @@ import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { enforceRateLimit, rateLimitReached } from '../../messaging/model';
-import { escapeHtml, footerHtml, fromHeader, getEffectiveSettings } from '../../settings/model';
-import { calendarIntlLocale } from '../../shared/dates';
+import { fromHeader, getEffectiveSettings } from '../../settings/model';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../../shared/guestProfileOptions';
 import { DAY_MS } from '../../shared/time';
+import type { EffectiveSettings } from '../../shared/siteSettings';
 import { normalizeEmail } from '../../shared/validation';
+import { fill, renderEmail, stayDate } from './guestEmailLayout';
 import { confirmTripLink, issueTripLink, withdrawTripLink } from './tripAccess';
 
 /**
@@ -57,14 +58,15 @@ export function guestLocale(value: string): MessageLanguage {
 	return (MESSAGE_LANGUAGES as readonly string[]).includes(value) ? value as MessageLanguage : 'en';
 }
 
-function siteBase(): string | null {
+/** The site's https address from `SITE_URL`, without a trailing slash; null when it is not one. */
+export function guestSiteBase(): string | null {
 	const url = process.env.SITE_URL?.trim().replace(/\/+$/, '');
 	return url && /^https:\/\/[^\s?#]+$/.test(url) ? url : null;
 }
 
 /** Whether a link can be emailed at all: provider key, sender and an https site address. */
 export function tripMailConfigured(): boolean {
-	return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM && siteBase());
+	return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM && guestSiteBase());
 }
 
 export function tripLinkUrl(base: string, locale: MessageLanguage, token: string): string {
@@ -112,13 +114,13 @@ export async function queueTripDelivery(
 /** Ends a dispatch: the stored email (and its secret) goes, and the row is deleted after the retention. */
 async function end(
 	ctx: MutationCtx, row: Delivery, now: number,
-	outcome: { state: 'sent'; providerId: string } | { state: 'failed'; issue: string; keepGrant?: boolean },
+	outcome: { state: 'sent'; providerId: string } | { state: 'failed'; issue: string; keepGrant?: boolean; providerId?: string },
 ) {
 	if (outcome.state === 'failed' && row.grantId && !outcome.keepGrant) await withdrawTripLink(ctx, row.grantId);
 	const purgeAt = Math.max(row.createdAt + TRIP_DELIVERY_RETENTION_MS, now);
 	await ctx.db.patch(row._id, outcome.state === 'sent'
 		? { state: 'sent', providerId: outcome.providerId, sentAt: now, issue: undefined, envelope: undefined, nextAt: purgeAt }
-		: { state: 'failed', issue: outcome.issue, envelope: undefined, nextAt: purgeAt });
+		: { state: 'failed', issue: outcome.issue, envelope: undefined, nextAt: purgeAt, ...(outcome.providerId ? { providerId: outcome.providerId, sentAt: now } : {}) });
 	await ctx.scheduler.runAt(purgeAt, internal.bookings.tripRecovery.sweepDeliveries, {});
 	return null;
 }
@@ -151,7 +153,7 @@ export async function prepareTripDelivery(ctx: MutationCtx, args: TripDeliveryAt
 	}
 	let envelope = row.envelope;
 	if (!envelope) {
-		const base = siteBase();
+		const base = guestSiteBase();
 		const from = process.env.EMAIL_FROM;
 		if (!base || !from || !process.env.RESEND_API_KEY) return await end(ctx, row, now, { state: 'failed', issue: 'not_configured' });
 		const issued = await issueTripLink(ctx, { bookingId: booking._id, scope: 'trip_view', actor: 'recovery', replace: false }, now);
@@ -163,7 +165,7 @@ export async function prepareTripDelivery(ctx: MutationCtx, args: TripDeliveryAt
 			to: row.recipient,
 			...tripRecoveryEmail({
 				locale, link: tripLinkUrl(base, locale, issued.token), villa: property?.name ?? settings.businessName,
-				checkIn: booking.checkIn, checkOut: booking.checkOut, businessName: settings.businessName, footer: footerHtml(settings),
+				checkIn: booking.checkIn, checkOut: booking.checkOut, settings,
 			}),
 		};
 		await ctx.db.patch(row._id, { envelope, grantId: issued.grantId, grantVersion: issued.version });
@@ -181,8 +183,13 @@ export async function finishTripDelivery(
 	const row = await ctx.db.get(args.deliveryId);
 	if (!row || row.attempts !== args.attempt || row.state !== 'sending') return;
 	if (args.providerId) {
-		if (row.grantId) await confirmTripLink(ctx, row.grantId, now);
-		await end(ctx, row, now, { state: 'sent', providerId: args.providerId });
+		// The email went out, but if another issuer replaced its link meanwhile, that link opens nothing: the
+		// dispatch is recorded as not delivering a link (so it neither holds the cooldown nor counts toward the cap).
+		if (row.grantId && !await confirmTripLink(ctx, row.grantId, now)) {
+			await end(ctx, row, now, { state: 'failed', issue: 'link_replaced', keepGrant: true, providerId: args.providerId });
+		} else {
+			await end(ctx, row, now, { state: 'sent', providerId: args.providerId });
+		}
 	} else {
 		await failAttempt(ctx, row, args.issue ?? 'send_failed', now);
 	}
@@ -225,7 +232,7 @@ export async function sweepTripDeliveries(ctx: MutationCtx, now = Date.now()): P
 
 type RecoveryCopy = { subject: string; intro: string; button: string; replaces: string; keep: string; notYou: string };
 
-/** `{villa}`, `{checkIn}` and `{checkOut}` in `intro` are filled in (escaped for the HTML part). */
+/** `{villa}`, `{checkIn}` and `{checkOut}` in `intro` are filled in (the layout escapes the HTML part). */
 const COPY: Record<MessageLanguage, RecoveryCopy> = {
 	en: {
 		subject: 'Your My trip link',
@@ -317,39 +324,20 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 	},
 };
 
-/**
- * A stay date (`2027-01-12`) the way the guest's pages show it (src/components/trip/format.ts). The date
- * as given if the runtime cannot format it.
- */
-function stayDate(iso: string, locale: MessageLanguage): string {
-	const date = new Date(`${iso}T00:00:00Z`);
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(date.getTime())) return iso;
-	try {
-		return new Intl.DateTimeFormat(calendarIntlLocale(locale), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
-	} catch {
-		return iso;
-	}
-}
-
-/** The recovery email in the stay's language (else the requester's): the link, what it replaces, and nothing else. */
+/** The recovery email in the stay's language (else the requester's), in the common layout: the link, what it replaces, and nothing else. */
 export function tripRecoveryEmail(input: {
-	locale: MessageLanguage; link: string; villa: string; checkIn: string; checkOut: string; businessName: string; footer: string;
+	locale: MessageLanguage; link: string; villa: string; checkIn: string; checkOut: string; settings: EffectiveSettings;
 }): { subject: string; html: string; text: string } {
 	const copy = COPY[input.locale];
-	const values = { villa: input.villa, checkIn: stayDate(input.checkIn, input.locale), checkOut: stayDate(input.checkOut, input.locale) };
-	// One pass with a replacer function: a villa name is never read as a pattern (`$&`) or as a placeholder.
-	const fill = (escape: (value: string) => string) =>
-		copy.intro.replace(/\{(villa|checkIn|checkOut)\}/g, (_match, name: keyof typeof values) => escape(values[name]));
-	const paragraph = (text: string) => `<p style="margin: 0 0 16px; line-height: 1.5;">${text}</p>`;
-	const html = [
-		paragraph(fill(escapeHtml)),
-		`<p style="margin: 24px 0;"><a href="${escapeHtml(input.link)}" style="display: inline-block; min-height: 44px; line-height: 44px; padding: 0 24px; border-radius: 8px; background: #1f2a44; color: #ffffff; font-weight: 600; text-decoration: none;">${escapeHtml(copy.button)}</a></p>`,
-		paragraph(escapeHtml(copy.replaces)),
-		paragraph(escapeHtml(copy.keep)),
-		`<p style="margin: 0 0 16px; line-height: 1.5; color: #666666; font-size: 13px;">${escapeHtml(copy.notYou)}</p>`,
-		`<p>${escapeHtml(input.businessName)}</p>`,
-		input.footer,
-	].join('');
-	const text = [fill((value) => value), `${copy.button}: ${input.link}`, copy.replaces, copy.keep, copy.notYou, input.businessName].join('\n\n');
-	return { subject: copy.subject, html, text };
+	const intro = fill(copy.intro, { villa: input.villa, checkIn: stayDate(input.checkIn, input.locale), checkOut: stayDate(input.checkOut, input.locale) });
+	return renderEmail({
+		lang: input.locale, subject: copy.subject, title: copy.subject, settings: input.settings,
+		blocks: [
+			{ type: 'text', text: intro },
+			{ type: 'button', label: copy.button, href: input.link },
+			{ type: 'text', text: copy.replaces },
+			{ type: 'text', text: copy.keep },
+			{ type: 'text', text: copy.notYou, muted: true },
+		],
+	});
 }

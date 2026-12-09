@@ -40,7 +40,9 @@ import type * as bookings_commands_resendBookingEmails from "../bookings/command
 import type * as bookings_commands_updateBooking from "../bookings/commands/updateBooking.js";
 import type * as bookings_commands_updateNotes from "../bookings/commands/updateNotes.js";
 import type * as bookings_emails from "../bookings/emails.js";
+import type * as bookings_guestEmailDelivery from "../bookings/guestEmailDelivery.js";
 import type * as bookings_guestLinks from "../bookings/guestLinks.js";
+import type * as bookings_lifecycleEmailTables from "../bookings/lifecycleEmailTables.js";
 import type * as bookings_maintenance from "../bookings/maintenance.js";
 import type * as bookings_model from "../bookings/model.js";
 import type * as bookings_occupantRegistration from "../bookings/occupantRegistration.js";
@@ -56,7 +58,10 @@ import type * as bookings_private_chatCoupon from "../bookings/private/chatCoupo
 import type * as bookings_private_chatLinkedStay from "../bookings/private/chatLinkedStay.js";
 import type * as bookings_private_confirmationDelivery from "../bookings/private/confirmationDelivery.js";
 import type * as bookings_private_confirmationMessage from "../bookings/private/confirmationMessage.js";
+import type * as bookings_private_deliveryJobs from "../bookings/private/deliveryJobs.js";
 import type * as bookings_private_emails from "../bookings/private/emails.js";
+import type * as bookings_private_guestEmailCopy from "../bookings/private/guestEmailCopy.js";
+import type * as bookings_private_guestEmailLayout from "../bookings/private/guestEmailLayout.js";
 import type * as bookings_private_guestLinks from "../bookings/private/guestLinks.js";
 import type * as bookings_private_guestPay from "../bookings/private/guestPay.js";
 import type * as bookings_private_maintenance from "../bookings/private/maintenance.js";
@@ -590,7 +595,9 @@ declare const fullApi: ApiFromModules<{
   "bookings/commands/updateBooking": typeof bookings_commands_updateBooking;
   "bookings/commands/updateNotes": typeof bookings_commands_updateNotes;
   "bookings/emails": typeof bookings_emails;
+  "bookings/guestEmailDelivery": typeof bookings_guestEmailDelivery;
   "bookings/guestLinks": typeof bookings_guestLinks;
+  "bookings/lifecycleEmailTables": typeof bookings_lifecycleEmailTables;
   "bookings/maintenance": typeof bookings_maintenance;
   "bookings/model": typeof bookings_model;
   "bookings/occupantRegistration": typeof bookings_occupantRegistration;
@@ -606,7 +613,10 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/chatLinkedStay": typeof bookings_private_chatLinkedStay;
   "bookings/private/confirmationDelivery": typeof bookings_private_confirmationDelivery;
   "bookings/private/confirmationMessage": typeof bookings_private_confirmationMessage;
+  "bookings/private/deliveryJobs": typeof bookings_private_deliveryJobs;
   "bookings/private/emails": typeof bookings_private_emails;
+  "bookings/private/guestEmailCopy": typeof bookings_private_guestEmailCopy;
+  "bookings/private/guestEmailLayout": typeof bookings_private_guestEmailLayout;
   "bookings/private/guestLinks": typeof bookings_private_guestLinks;
   "bookings/private/guestPay": typeof bookings_private_guestPay;
   "bookings/private/maintenance": typeof bookings_private_maintenance;

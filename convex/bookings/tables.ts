@@ -11,10 +11,12 @@ import { policySnapshotValidator } from '../shared/guestPolicyValidators';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { transferTables } from './transferTables';
 import { tripTables } from './tripTables';
+import { lifecycleEmailTables } from './lifecycleEmailTables';
 
 // Owned by bookings; assembled only by convex/schema.ts.
 export const bookingsTables = {
   ...tripTables,
+  ...lifecycleEmailTables,
   ...transferTables,
   bookingConfirmationDeliveries: defineTable({
     bookingId: v.id('bookings'), recipient: confirmationRecipient,

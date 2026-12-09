@@ -2,12 +2,19 @@ import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { fromHeader, getEffectiveSettings, ownerNotificationEmail } from '../../settings/model';
+import { normalizeEmail } from '../../shared/validation';
 import { guestConfirmation, ownerConfirmation } from './confirmationMessage';
+import {
+    bookingLocale, issueText, latestGuestEmail, localizedGuestDeliveryEnabled, needsProviderCheck, queueGuestEmail, removeGuestEmails, resendGuestEmail,
+} from './deliveryJobs';
 
 type Delivery = Doc<'bookingConfirmationDeliveries'>;
 type Recipient = Delivery['recipient'];
 type Attempt = { deliveryId: Id<'bookingConfirmationDeliveries'>; generation: string; attempt: number };
 const recipients = ['guest', 'owner'] as const;
+/** The outbox job (deliveryJobs.ts) that carries each recipient's confirmation while `localizedGuestDelivery` is on. */
+const OUTBOX_KIND = { guest: 'stay_confirmed', owner: 'owner_confirmed' } as const;
+type Job = Doc<'guestEmailDeliveries'>;
 const MAX_ATTEMPTS = 4;
 // Resend keeps idempotency keys for 24 hours. Reserve an hour for clock drift and network delays.
 const SAFE_REPLAY_MS = 23 * 60 * 60_000;
@@ -26,10 +33,20 @@ async function markTracked(ctx: MutationCtx, booking: Doc<'bookings'>) {
     await ctx.db.patch(booking._id, { confirmationEmailsQueuedAt: Date.now(), confirmationRecipientsTracked: true });
 }
 
+/** A job in the legacy status words the booking sheet shows; its provider key and attempt guard a stale retry. */
+function jobSummary(recipient: Recipient, job: Job) {
+    const status = job.state === 'sent' ? 'accepted' as const : job.state === 'sending' ? 'sending' as const
+        : job.state === 'failed' ? (needsProviderCheck(job) ? 'review' as const : 'failed' as const) : 'queued' as const;
+    return { recipient, status, issue: issueText(job.issue) ?? undefined, generation: job.sendKey, attempt: job.attempts };
+}
+
 export async function deliverySummaries(ctx: QueryCtx, booking: Doc<'bookings'>) {
+    const jobs = await Promise.all(recipients.map(recipient => latestGuestEmail(ctx, booking._id, OUTBOX_KIND[recipient])));
     const rows = await Promise.all(recipients.map(recipient => deliveryFor(ctx, booking._id, recipient)));
     return rows.flatMap((row, index) => {
         const recipient = recipients[index];
+        const job = jobs[index];
+        if (job) return [jobSummary(recipient, job)];
         if (!row && recipient === 'guest' && !booking.guestEmail) return [];
         return [{ recipient, status: row?.status ?? (hasUntrackedConfirmation(booking) ? 'unknown' as const : 'unsent' as const),
             issue: row?.issue, generation: row?.generation, attempt: row?.attempt }];
@@ -62,25 +79,70 @@ async function createDelivery(ctx: MutationCtx, booking: Doc<'bookings'>, proper
     }
 }
 
+/** Queues one recipient's confirmation in the outbox, to the stay's address or the owner's. */
+async function currentAddress(ctx: QueryCtx, booking: Doc<'bookings'>, recipient: Recipient) {
+    return recipient === 'guest' ? booking.guestEmail?.trim() : ownerNotificationEmail(await getEffectiveSettings(ctx));
+}
+
+async function queueOutboxConfirmation(ctx: MutationCtx, booking: Doc<'bookings'>, recipient: Recipient, actor?: string) {
+    const to = await currentAddress(ctx, booking, recipient);
+    if (!to) return false;
+    const kind = OUTBOX_KIND[recipient];
+    return await queueGuestEmail(ctx, { key: `${kind}:${booking._id}:${Date.now()}`, kind, booking, recipient: to, locale: recipient === 'guest' ? bookingLocale(booking) : 'en' }, actor);
+}
+
+/**
+ * Confirms a stay to the guest and the owner once per confirmation (again on reopen). With the switch on
+ * it goes through the outbox; either way a recipient already confirmed on the other path is not mailed again.
+ */
 export async function queueBookingEmails(ctx: MutationCtx, booking: Doc<'bookings'>, reopened = false) {
     if (hasUntrackedConfirmation(booking) && !reopened) return;
+    const outbox = localizedGuestDeliveryEnabled();
     const propertyName = (await ctx.db.get(booking.propertyId))?.name ?? 'Your stay';
     for (const recipient of recipients) {
         if (recipient === 'guest' && !booking.guestEmail) continue;
         const old = await deliveryFor(ctx, booking._id, recipient);
-        if (!old || reopened) await createDelivery(ctx, booking, propertyName, recipient, old);
+        const job = await latestGuestEmail(ctx, booking._id, OUTBOX_KIND[recipient]);
+        if ((old || job) && !reopened) continue;
+        if (outbox) await queueOutboxConfirmation(ctx, booking, recipient);
+        else await createDelivery(ctx, booking, propertyName, recipient, old);
     }
     if (reopened || booking.confirmationEmailsQueuedAt === undefined) await markTracked(ctx, booking);
 }
 
-export async function retryConfirmation(ctx: MutationCtx, booking: Doc<'bookings'>, args: {
+/**
+ * A staff retry of an outbox confirmation, with the same guards the legacy rows have. A job only ever goes
+ * to its own address; when staff corrected the booking's address since, a named retry confirms to the new
+ * one as a new, recorded job.
+ */
+async function retryJob(ctx: MutationCtx, booking: Doc<'bookings'>, recipient: Recipient, job: Job, actor: string,
+    args: { recipient?: Recipient; expectedGeneration?: string; expectedAttempt?: number; providerChecked?: boolean }) {
+    if (args.recipient && (job.sendKey !== args.expectedGeneration || job.attempts !== args.expectedAttempt)) return false;
+    const address = await currentAddress(ctx, booking, recipient);
+    if (address && normalizeEmail(address) !== normalizeEmail(job.recipient)) return args.recipient ? await queueOutboxConfirmation(ctx, booking, recipient, actor) : false;
+    if (!args.recipient && (job.state === 'sent' || needsProviderCheck(job))) return false;
+    return await resendGuestEmail(ctx, job, actor, args.providerChecked === true) === null;
+}
+
+export async function retryConfirmation(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string, args: {
     recipient?: Recipient; expectedGeneration?: string; expectedAttempt?: number; providerChecked?: boolean;
 }) {
     const propertyName = (await ctx.db.get(booking.propertyId))?.name ?? 'Your stay';
     let queued = false;
     for (const recipient of args.recipient ? [args.recipient] : recipients) {
         if (recipient === 'guest' && !booking.guestEmail) continue;
+        const job = await latestGuestEmail(ctx, booking._id, OUTBOX_KIND[recipient]);
+        // A confirmation the outbox carried is retried there, whether or not the switch is still on.
+        if (job) {
+            queued = await retryJob(ctx, booking, recipient, job, actor, args) || queued;
+            continue;
+        }
         const row = await deliveryFor(ctx, booking._id, recipient);
+        if (!row && localizedGuestDeliveryEnabled()) {
+            if (hasUntrackedConfirmation(booking) && !(args.recipient && args.providerChecked)) continue;
+            queued = await queueOutboxConfirmation(ctx, booking, recipient) || queued;
+            continue;
+        }
         if (args.recipient && (row?.generation !== args.expectedGeneration || row?.attempt !== args.expectedAttempt)) continue;
         if (row?.status === 'queued' || row?.status === 'sending') continue;
         // A recipient without a delivery record may already have received the previously queued confirmation.
@@ -160,6 +222,7 @@ export async function recoverDelivery(ctx: MutationCtx, args: Attempt) {
 }
 
 export async function removeBookingDeliveries(ctx: MutationCtx, bookingId: Id<'bookings'>) {
+    await removeGuestEmails(ctx, bookingId);
     for (const recipient of recipients) {
         const row = await deliveryFor(ctx, bookingId, recipient);
         if (row) await ctx.db.delete(row._id);

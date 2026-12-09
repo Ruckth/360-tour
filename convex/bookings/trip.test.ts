@@ -10,6 +10,7 @@ import { DAY_MS, resortDateTime } from '../shared/time';
 import { escapeHtml } from '../settings/model';
 import { issueTripLink, tripWindows, type TripLinkScope } from './private/tripAccess';
 import { tripRecoveryEmail } from './private/tripDelivery';
+import { mergeSiteSettings } from '../shared/siteSettings';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5);
@@ -868,10 +869,30 @@ it('a dispatch that sent nothing does not use up a stay\'s three emails a day', 
 	expect((await deliveries()).slice(-1)[0]).toMatchObject({ state: 'sent' });
 });
 
+it('a recovery email whose link another issuer replaced before it was accepted is not recorded as sent (W2a-2 NIT 4)', async () => {
+	const mail = stubMail();
+	const { t, book, issue, ask, wait, settle, deliveries, grants } = await recovery();
+	const { bookingId } = await book();
+	await ask('trip-guest@example.com');
+	await wait(); // the dispatch queues the send
+	const [row] = await deliveries();
+	const prepared = (await t.mutation(internal.bookings.tripRecovery.prepareSend, { deliveryId: row._id, attempt: 0 }))!;
+	await issue(bookingId); // another issuer replaces every live link, the in-flight one included
+	await t.mutation(internal.bookings.tripRecovery.finishSend, { deliveryId: row._id, attempt: prepared.attempt, providerId: 'email-raced' });
+	expect((await deliveries())[0]).toMatchObject({ state: 'failed', issue: 'link_replaced', providerId: 'email-raced' });
+	expect((await deliveries())[0].envelope).toBeUndefined();
+	expect((await grants(bookingId)).filter((grant) => grant.revokedAt === undefined)).toHaveLength(1); // the other issuer's
+	// It holds no cooldown: the guest can ask again at once and gets a working link.
+	await ask('trip-guest@example.com', { client: 'c0ffee00-0000-4000-8000-000000000009' });
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	expect((await deliveries()).map((delivery) => delivery.state)).toEqual(['failed', 'sent']);
+});
+
 it('the email takes a villa name as it is, never as a pattern or a placeholder', () => {
 	const villa = "Villa $' & $& Co {checkIn} $1";
 	const email = tripRecoveryEmail({
-		locale: 'en', link: 'https://resort.example/trip/x', villa, checkIn: '2026-11-13', checkOut: '2026-11-15', businessName: 'Resort', footer: '',
+		locale: 'en', link: 'https://resort.example/trip/x', villa, checkIn: '2026-11-13', checkOut: '2026-11-15', settings: mergeSiteSettings(null),
 	});
 	expect(email.text).toContain(`Here is a fresh link to your stay at ${villa}, Fri, Nov 13, 2026 to Sun, Nov 15, 2026.`);
 	expect(email.html).toContain(`your stay at ${escapeHtml(villa)}, Fri, Nov 13, 2026 to Sun, Nov 15, 2026.`);

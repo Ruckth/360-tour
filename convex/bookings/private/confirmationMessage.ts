@@ -1,7 +1,8 @@
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import type { Doc } from '../../_generated/dataModel';
 import { escapeHtml, footerHtml } from '../../settings/model';
-import { escapedFields, formatMoney } from './emails';
+import { escapedFields } from './emails';
+import { formatMoney } from './guestEmailLayout';
 
 type Details = Doc<'bookingConfirmationDeliveries'>['details'];
 export function guestConfirmation(args: Details, settings: EffectiveSettings) {
