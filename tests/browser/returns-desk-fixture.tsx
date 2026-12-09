@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { ConvexError } from "convex/values";
 import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";

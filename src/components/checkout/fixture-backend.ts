@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import type { Id, TableNames } from "convex/_generated/dataModel";
 import {

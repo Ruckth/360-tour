@@ -1,5 +1,3 @@
-"use client";
-
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";

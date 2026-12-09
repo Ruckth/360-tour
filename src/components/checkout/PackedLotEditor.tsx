@@ -1,5 +1,3 @@
-"use client";
-
 import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";

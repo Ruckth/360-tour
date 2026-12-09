@@ -1,5 +1,3 @@
-"use client";
-
 import { lazy, Suspense, useMemo, useState } from "react";
 import type { Id } from "convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";

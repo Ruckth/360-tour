@@ -2,7 +2,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { addDays } from "convex/shared/dates";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { createRoot } from "react-dom/client";
 import { AdminFrame } from "@/components/admin/AdminShell";
 import { AdminStaffBookingsView, AdminStaffTabs } from "@/components/admin/AdminStaffBookingsView";

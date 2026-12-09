@@ -1,4 +1,3 @@
-"use client";
 import type { Id } from "convex/_generated/dataModel";
 import { parseMoneyInput } from "@/lib/money-input";
 import { satangToBaht } from "convex/shared/money";

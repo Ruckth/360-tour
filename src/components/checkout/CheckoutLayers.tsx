@@ -1,5 +1,3 @@
-"use client";
-
 import type { ComponentProps } from "react";
 import { DialogContent } from "@/components/ui/dialog";
 import { escapeClosesInfoTipFirst } from "@/components/ui/info-tip";

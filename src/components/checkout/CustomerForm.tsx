@@ -1,5 +1,3 @@
-"use client";
-
 import { useDeferredValue, useRef, useState, type ComponentType, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";

@@ -1,4 +1,3 @@
-"use client";
 import { parseMoneyInput } from "@/lib/money-input";
 
 

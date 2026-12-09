@@ -1,5 +1,3 @@
-"use client";
-
 import type { Id } from "convex/_generated/dataModel";
 import { OrderLineRow } from "./OrderLineRow";
 import { CloseNothingDue } from "./CloseNothingDue";

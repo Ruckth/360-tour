@@ -1,5 +1,3 @@
-"use client";
-
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TONES } from "@/components/admin/status-tones";
 import { CircleAlert, CloudOff, RefreshCw, TriangleAlert } from "lucide-react";

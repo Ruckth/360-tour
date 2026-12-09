@@ -1,6 +1,4 @@
-"use client";
-
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { useMemo } from "react";
 import { formatMoney } from "@/components/admin/labels";
 import type { CommerceCopy } from "./backend";

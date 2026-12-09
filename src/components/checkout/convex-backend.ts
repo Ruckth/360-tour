@@ -1,5 +1,3 @@
-"use client";
-
 import { useConvex, useConvexConnectionState, useMutation, usePaginatedQuery, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { PaginationResult } from "convex/server";

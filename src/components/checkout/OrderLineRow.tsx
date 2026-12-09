@@ -1,5 +1,3 @@
-"use client";
-
 import { PackedLotEditor } from "./PackedLotEditor";
 
 import { satangToBaht } from "convex/shared/money";

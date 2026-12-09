@@ -1,4 +1,3 @@
-"use client";
 import { roundMoney, type TenderMethod } from "convex/shared/orderMath";
 import { formatMoney } from "@/components/admin/labels";
 import { Button } from "@/components/ui/button";

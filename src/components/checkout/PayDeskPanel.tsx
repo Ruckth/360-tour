@@ -1,5 +1,3 @@
-"use client";
-
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { useEffect, useId, useRef, useState, type FocusEvent, type MouseEvent } from "react";

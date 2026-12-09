@@ -1,5 +1,3 @@
-"use client";
-
 import Link from "@/platform/link";
 import { keepFocusOnClose } from "@/lib/focus-return";
 import { useNow } from "@/lib/staff-bookings";

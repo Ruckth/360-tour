@@ -1,5 +1,3 @@
-"use client";
-
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { ApprovalRequest, OrderId, OrderLine, OrderView } from "./backend";
 import { discountText } from "./discount-input";

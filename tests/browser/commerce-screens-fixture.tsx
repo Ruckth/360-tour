@@ -1,4 +1,4 @@
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";

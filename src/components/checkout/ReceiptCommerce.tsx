@@ -1,5 +1,3 @@
-"use client";
-
 import { History } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type RefObject } from "react";
 import { formatMoney } from "@/components/admin/labels";

@@ -1,5 +1,3 @@
-"use client";
-
 import { roundMoney } from "convex/shared/orderMath";
 import { useId, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";

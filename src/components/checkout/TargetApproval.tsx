@@ -1,5 +1,3 @@
-"use client";
-
 import { ApprovalRow } from "./ApprovalRow";
 import { Card } from "@/components/ui/card";
 import { useNow } from "@/lib/staff-bookings";

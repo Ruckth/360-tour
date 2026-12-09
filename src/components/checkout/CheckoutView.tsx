@@ -1,5 +1,3 @@
-"use client";
-
 import { TONES } from "@/components/admin/status-tones";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronUp, ReceiptText, X } from "lucide-react";

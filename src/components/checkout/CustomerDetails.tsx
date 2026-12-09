@@ -1,5 +1,3 @@
-"use client";
-
 import { useDeferredValue, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";

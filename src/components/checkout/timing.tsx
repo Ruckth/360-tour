@@ -1,5 +1,3 @@
-"use client";
-
 import { Timer } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";

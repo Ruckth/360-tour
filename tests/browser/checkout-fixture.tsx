@@ -1,7 +1,7 @@
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import type { Id } from "convex/_generated/dataModel";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CheckoutBackendProvider, type OrderId } from "@/components/checkout/backend";

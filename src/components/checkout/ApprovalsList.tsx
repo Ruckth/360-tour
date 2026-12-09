@@ -1,5 +1,3 @@
-"use client";
-
 import { ApprovalRow } from "./ApprovalRow";
 import { lazy, Suspense } from "react";
 import { formatMoney } from "@/components/admin/labels";
