@@ -7,6 +7,7 @@ import { openShopOrder } from '../private/stayPaymentRouting';
 import { openOrderCharging } from '../private/orderLinks';
 import { openSourceOrder } from '../private/sourceModel';
 import { editableOrder, attachTo, appointmentAttachable } from '../private/orderModel';
+import { paymentLocked } from '../private/orderPaymentClaim';
 
 /** Opens the stay and attaches its appointments atomically, using the ordinary checkout guards. */
 export const openStayCheckout = staffMutation({
@@ -32,7 +33,7 @@ export const openStayCheckout = staffMutation({
           continue;
         }
         shop ??= await openShopOrder(ctx, bookingId, route, actor.email, true);
-        if (!shop || shop.activeAttemptId) {
+        if (!shop || paymentLocked(shop)) {
           skipped.push({ ...source, reason: 'Resolve the payment in progress before attaching this visit.' });
           continue;
         }
@@ -45,7 +46,7 @@ export const openStayCheckout = staffMutation({
         shopOrderId: shop?._id ?? route.shopOrderId, added, skipped };
     }
     const current = await paymentGet(ctx, opened.orderId);
-    if (current?.activeAttemptId) return { orderId: opened.orderId, added, skipped };
+    if (current && paymentLocked(current)) return { orderId: opened.orderId, added, skipped };
     const order = await editableOrder(ctx, opened.orderId, actor);
 		for (const appointment of appointments) {
 			const reason = await attachTo(ctx, order, { appointmentId: appointment._id }, actor, true);

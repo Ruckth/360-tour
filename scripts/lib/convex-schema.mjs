@@ -25,6 +25,9 @@ export const TRANSFER_CHECK_TABLES = [
   { name: 'guestTransferChecks', source: 'convex/bookings/transferTables.ts' },
   { name: 'guestTransferCredits', source: 'convex/bookings/transferTables.ts' },
 ];
+/** W1b-1 guest online order payments: attempts (one order claim each), the paid-order outbox and refunds (pos). */
+export const ONLINE_PAYMENT_TABLES = ['onlinePaymentAttempts', 'paidOrderEvents', 'onlineRefunds']
+  .map(name => ({ name, source: 'convex/pos/onlinePaymentTables.ts' }));
 export const SERVICE_PAYMENT_TABLES = ['serviceStripeCheckoutAttempts', 'serviceStripeCaptureReviews', 'serviceStripeRefundCharges']
   .map(name => ({ name, source: 'convex/services/tables.ts' }));
 export const STAFF_CHANNEL_TABLES = ['staffChannelInbound', 'staffChannelRefs', 'smsConsents']
@@ -85,12 +88,12 @@ export function reviewedTableDifferences(tables) {
   const actual = new Map(tables.map(({ name, source }) => [name, source]));
   const expected = new Set([
     ...BASE_TABLE_NAMES, ...COMMERCE_TABLE_NAMES, ...PROFITABILITY_TABLE_NAMES, ...CALENDAR_TABLE_NAMES, ...CUSTOMER_TABLE_NAMES, 'propertyMediaUploads',
-    ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES, ...SERVICE_PAYMENT_TABLES, ...STAFF_CHANNEL_TABLES, ...TRIP_TABLES, ...TRANSFER_CHECK_TABLES].map(({ name }) => name),
+    ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES, ...SERVICE_PAYMENT_TABLES, ...STAFF_CHANNEL_TABLES, ...TRIP_TABLES, ...TRANSFER_CHECK_TABLES, ...ONLINE_PAYMENT_TABLES].map(({ name }) => name),
   ]);
   return [
     ...[...expected].filter(name => !actual.has(name)).map(name => `Missing table: ${name}`),
     ...tables.filter(({ name }) => !expected.has(name)).map(({ name }) => `Unexpected table: ${name}`),
-    ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES, ...SERVICE_PAYMENT_TABLES, ...STAFF_CHANNEL_TABLES, ...TRIP_TABLES, ...TRANSFER_CHECK_TABLES].filter(({ name, source }) => actual.has(name) && actual.get(name) !== source)
+    ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES, ...SERVICE_PAYMENT_TABLES, ...STAFF_CHANNEL_TABLES, ...TRIP_TABLES, ...TRANSFER_CHECK_TABLES, ...ONLINE_PAYMENT_TABLES].filter(({ name, source }) => actual.has(name) && actual.get(name) !== source)
       .map(({ name, source }) => `Wrong owner for ${name}: expected ${source}, found ${actual.get(name)}`),
   ];
 }

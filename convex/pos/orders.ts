@@ -32,6 +32,7 @@ import { publicReturnClaim } from './private/returnModel';
 import { fundedAmounts } from './private/creditSpend';
 import { creditIds, maskedCorrections, withoutCreditIds, withoutCreditTenders } from './private/creditViews';
 import { receiptVisitReturnParts } from './private/returnPlan';
+import { paymentLocked } from './private/orderPaymentClaim';
 
 const RECEIPT_REFUNDS = 50;
 
@@ -659,7 +660,7 @@ export const packedLotOptions = staffQuery({
   handler: async (ctx, { lineId }) => {
     const line = await ctx.db.get(lineId);
     const order = line && await ctx.db.get(line.orderId);
-    if (!line || order?.status !== 'draft' || order.activeAttemptId || !canReadCheckoutOrder(ctx.staff, order)) return null;
+    if (!line || order?.status !== 'draft' || paymentLocked(order) || !canReadCheckoutOrder(ctx.staff, order)) return null;
     const branchId = orderSellingBranch(order) ?? (await defaultPaymentBranch(ctx))._id;
     const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
     if (branch.state !== 'active') return null;

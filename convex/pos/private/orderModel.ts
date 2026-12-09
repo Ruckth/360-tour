@@ -25,6 +25,7 @@ import { lineDiscountValidator } from '../../shared/staffTypes';
 import { ownsPaymentAttempt, paymentTabArgs } from './tillPayments';
 import { assertCustomerCanLink } from './customerAccess';
 import { linkOrderCustomer } from './customerModel';
+import { assertNoOnlinePayment } from './orderPaymentClaim';
 
 /**
  * Staff POS orders. An order is the persistent commercial record: a permanent order number,
@@ -152,6 +153,7 @@ export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | un
       throw new ConvexError({ code: 'payment_in_progress', message: 'Resolve the payment in progress before changing this order.' });
     }
   }
+  assertNoOnlinePayment(order);
 	// Every draft edit comes through here: the payer's To chase balance may change (a failed edit rolls this back).
 	await markOrderChaseStale(ctx, order);
 	return order;

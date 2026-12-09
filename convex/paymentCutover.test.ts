@@ -12,6 +12,7 @@ import {
   assertAttemptPaymentAdmission, assertDirectPaymentAdmission, readCommerceSettings,
 } from './commerce/model';
 import { adjust, type AdjustmentCommand, type AdjustmentWriter } from './commerce/private/adjustments';
+import { closeOnlineAttemptUnpaid, reserveOnlineAttempt } from './pos/private/onlinePayment';
 
 const modules = import.meta.glob('./**/*.ts');
 const rollout = api.commerce.paymentCutover;
@@ -353,6 +354,38 @@ async function payable(staff: Awaited<ReturnType<typeof fixture>>['second'], nam
     pay: { orderId, idempotencyKey: `pay-${name}-0001`, expectedDue: 50000, expectedRevision: view!.order.revision, tenders },
   };
 }
+
+/** W1b-1: a guest starts paying this bill online (the switch on, a card on the gateway's page). */
+async function guestPays(t: Awaited<ReturnType<typeof fixture>>['t'], orderId: Id<'orders'>, attemptKey = 'guest-online-attempt') {
+  return await t.run(async ctx => {
+    if (!await ctx.db.query('siteSettings').first()) {
+      await ctx.db.insert('siteSettings', { key: 'default', guestPaymentConfig: { revision: 1, guestOrderPay: true, updatedAt: 1, updatedByEmail: 'owner@example.com' }, updatedAt: 1, updatedByEmail: 'owner@example.com' });
+    }
+    return await reserveOnlineAttempt(ctx, {
+      orderId, attemptKey, choice: { method: 'card', providerId: 'stripe', mode: 'hosted' }, saleOrigin: 'guest_web',
+      locale: 'en', source: { kind: 'desk_bill' }, holdUntil: Date.now() + 60_000,
+    });
+  });
+}
+
+it('keeps a direct panel off a bill a guest is paying online, and a guest off a bill the desk is collecting', async () => {
+  const { t, second: operator } = await fixture();
+  const online = await payable(operator, 'Online');
+  await guestPays(t, online.orderId);
+  await expect(operator.mutation(rollout.openDirectPanel, { orderId: online.orderId, panelKey: 'ipad:online', instruction: online.instruction }))
+    .rejects.toThrow(/paying this bill online/);
+  await expect(operator.mutation(settle, online.pay)).rejects.toThrow(/paying this bill online/);
+  expect(await t.run(ctx => ctx.db.query('orderPayments').collect())).toHaveLength(0);
+  // Once the guest's payment is proven unpaid, the desk takes the bill as before.
+  await t.run(ctx => closeOnlineAttemptUnpaid(ctx, 'guest-online-attempt', 'closed_unpaid'));
+  await operator.mutation(rollout.openDirectPanel, { orderId: online.orderId, panelKey: 'ipad:online', instruction: online.instruction });
+  expect(await operator.mutation(settle, online.pay)).toMatchObject({ replayed: false });
+
+  const desk = await payable(operator, 'Desk');
+  await operator.mutation(rollout.openDirectPanel, { orderId: desk.orderId, panelKey: 'ipad:desk', instruction: desk.instruction });
+  await expect(guestPays(t, desk.orderId, 'guest-desk-attempt')).rejects.toThrow(/front desk is taking payment/);
+  expect((await t.run(ctx => ctx.db.get(desk.orderId)))?.activeOnlineAttemptId).toBeUndefined();
+});
 
 it('lets only a registered direct panel settle during the pause, after replay and before any effect', async () => {
   const { t, manager, second } = await fixture();

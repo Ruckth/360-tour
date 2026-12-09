@@ -15,6 +15,7 @@ import { isCalendarDate } from '../../shared/dates';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { reviewedVoucher } from '../validators';
 import { voucherSpendable } from './benefitUse';
+import { assertNoOnlinePayment } from './orderPaymentClaim';
 
 export type PaymentCtx = QueryCtx | MutationCtx;
 export type Attempt = Doc<'paymentAttempts'>;
@@ -222,6 +223,7 @@ export function instructionOrigin(attempt: Attempt) {
 /** Lifecycle operations can proceed once cancellation or settlement removes the live attempt. */
 export function assertNoActivePayment(order: Doc<'orders'>) {
   if (order.activeAttemptId) paymentError('payment_in_progress', 'Resolve the payment in progress before changing this order.');
+  assertNoOnlinePayment(order);
 }
 
 export function assertActiveAttempt(order: Doc<'orders'>, attempt: Attempt) {

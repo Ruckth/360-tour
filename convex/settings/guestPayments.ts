@@ -103,6 +103,8 @@ export const update = staffMutation({
   args: {
     expectedRevision: v.number(),
     stayGuestTransfer: v.optional(v.boolean()),
+    /** W1b-1: guests may pay an order online. Turning it off stops new attempts; started ones still finish. */
+    guestOrderPay: v.optional(v.boolean()),
     rememberGuestDetails: v.optional(v.boolean()),
     transferAccount: v.optional(v.union(v.null(), accountInput)),
     transferCheckHours: v.optional(v.number()),
@@ -147,6 +149,7 @@ export const update = staffMutation({
     const guestPaymentConfig = {
       revision: before.revision + 1,
       stayGuestTransfer,
+      guestOrderPay: args.guestOrderPay ?? before.guestOrderPay,
       rememberGuestDetails: args.rememberGuestDetails ?? before.rememberGuestDetails,
       ...(transferAccount ? { transferAccount } : {}),
       transferCheckHours: args.transferCheckHours ?? before.transferCheckHours,

@@ -3,12 +3,14 @@ import { storedApprovalPayload, approvalStatus, storedApprovalStatus } from '../
 import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { correctedTender, receiptCustomer, tenderMethod } from '../shared/financeValidators';
+import { correctedTender, guestSaleSource, receiptCustomer, saleOrigin, tenderMethod, tenderProvider } from '../shared/financeValidators';
+import { messageLanguage } from '../shared/guestProfileOptions';
 import { posCouponProblemValidator } from '../shared/posCoupons';
 import { tierValidator } from '../shared/customerValue';
 import { consentChannel, storedConsentSource, outreachTrigger } from '../shared/customerConsent';
 import { MEMBERSHIP_CATEGORIES } from '../shared/membership';
 import { guestAccountTables } from './guestAccountTables';
+import { onlinePaymentTables } from './onlinePaymentTables';
 import { tillPaymentRollout } from './private/tillPayments';
 import { directPanelFields } from './private/directPanels';
 
@@ -66,6 +68,8 @@ const orderPaymentFields = {
   createdAt: v.number(),
   /** Business date the money was received. Absent means createdAt. */
   effectiveAt: v.optional(v.number()),
+  /** W1b-1: the online rail that took it (gateway or guest transfer). Absent: taken at the till. */
+  provider: v.optional(tenderProvider),
 };
 
 // Owned by pos; assembled only by convex/schema.ts.
@@ -111,6 +115,14 @@ export const posTables = {
 
 		orderNumber: v.number(),
 		activeAttemptId: v.optional(v.id('paymentAttempts')),
+		/** W1b-1: the guest's online payment holding this bill (pos/private/orderPaymentClaim.ts). Never set with activeAttemptId. */
+		activeOnlineAttemptId: v.optional(v.id('onlinePaymentAttempts')),
+		/** W1b-1: set by the server entry point of a guest sale, with the guest's language. Absent: a staff or older sale. */
+		saleOrigin: v.optional(saleOrigin),
+		guestLocale: v.optional(messageLanguage),
+		guestSource: v.optional(guestSaleSource),
+		/** The guest's related stay for a guest sale (My trip). Not a charge on it: that is orderLines.bookingId. */
+		tripBookingId: v.optional(v.id('bookings')),
 		vatVersion: v.optional(v.number()),
 		returnedTotal: v.optional(v.number()),
 		/** Return items: Σ saleSnapshot.returnedAmount over this receipt's rows, written only from an exact sum. Absent: read the rows. */
@@ -214,7 +226,8 @@ export const posTables = {
 		.index('by_customerId_and_paidAt', ['customerId', 'paidAt'])
 		// Release 3b: settled orders by receipt time, and orders whose payment date was corrected.
 		.index('by_status_and_paidAt', ['status', 'paidAt'])
-		.index('by_paymentEffectiveAt', ['paymentEffectiveAt']),
+		.index('by_paymentEffectiveAt', ['paymentEffectiveAt'])
+		.index('by_tripBookingId_and_status', ['tripBookingId', 'status']),
 
 
 	/**
@@ -634,7 +647,8 @@ export const posTables = {
   )).index('by_orderId', ['orderId'])
     .index('by_orderId_and_method', ['orderId', 'method'])
     // Release 3b: tenders are written with createdAt = the order's paidAt.
-    .index('by_createdAt', ['createdAt']),
+    .index('by_createdAt', ['createdAt'])
+    .index('by_provider_providerCaptureId', ['provider.providerCaptureId']),
 
   paymentAttempts: defineTable({
     orderId: v.id('orders'), key: v.string(), fingerprint: v.string(),
@@ -872,4 +886,5 @@ export const posTables = {
 		.index('by_secretHash', ['secretHash'])
 		.index('by_expiresAt', ['expiresAt']),
 	...guestAccountTables,
+	...onlinePaymentTables,
 };

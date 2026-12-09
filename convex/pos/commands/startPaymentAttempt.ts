@@ -18,6 +18,7 @@ import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart } from '../private/paymentReview';
 import { isOpenOrder } from '../private/orderLinks';
 import { assertOrderCouponAdmitted } from '../private/orderModel';
+import { assertNoOnlinePayment } from '../private/orderPaymentClaim';
 
 /**
  * The order's prepaid credit branch for this payment (Customers Phase 4c): spending credit or selling a
@@ -72,6 +73,7 @@ export const startPaymentAttempt = staffMutation({
       const settings = await checkoutPaymentSettings(ctx);
       assertNewPayments(settings);
       const { till, tabKey } = await assertOperatorLoad(ctx, args, settings);
+      assertNoOnlinePayment(order);
       const replay = await readAttemptByKey(ctx, key);
       if (replay) {
         if (replay.orderId !== order._id) paymentError('payment_key_conflict', 'This payment key was already used.');
