@@ -54,6 +54,9 @@ export const BOOKING_RULE_DEFAULTS = {
 
 export type BookingRules = typeof BOOKING_RULE_DEFAULTS;
 
+/** Minimum unpaid stay hold (minutes) required before advertising Thai QR (PromptPay) on new stays. */
+export const PROMPTPAY_MIN_STAY_HOLD_MINUTES = 60;
+
 export const BOOKING_RULE_RANGES = {
 	unpaidHoldMinutes: [10, 1440],
 	chatQuoteValidityMinutes: [1, 1440],
@@ -136,6 +139,14 @@ export type SiteMode = 'demo' | 'live';
 export type GuestSwitches = { siteMode: SiteMode; allInRates: boolean };
 export const GUEST_SWITCH_DEFAULTS: GuestSwitches = { siteMode: 'demo', allInRates: false };
 
+/**
+ * Guest information switches (W10a), all off until the owner turns them on:
+ * - `guestFaq`: publishes the localized `/faq` page (404 + noindex while off) and allows FAQ links/sitemap inclusion.
+ * - `guestPolicyPanels`: displays the "Good to know" policy panel on guest surfaces.
+ */
+export type GuestInfoSwitches = { guestFaq: boolean; guestPolicyPanels: boolean };
+export const GUEST_INFO_SWITCH_DEFAULTS: GuestInfoSwitches = { guestFaq: false, guestPolicyPanels: false };
+
 /** Live mode holds guests to the cancellation policy, so it must be the owner's own: not blank, not the demo text. */
 export function hasOwnCancellationPolicy(policy: string): boolean {
 	const text = policy.trim();
@@ -144,7 +155,7 @@ export function hasOwnCancellationPolicy(policy: string): boolean {
 
 export const LIVE_POLICY_ERROR = 'A live website needs your own cancellation policy, not a blank one or the demo text. Save one under Business, or set the website to Demo first.';
 
-export type EffectiveSettings = BusinessSettings & GuestSwitches & {
+export type EffectiveSettings = BusinessSettings & GuestSwitches & GuestInfoSwitches & {
 	/** Bumped only when a guest policy fact changes (shared/guestPolicy `policyChanged`); 0 until then. */
 	policyRevision: number;
 	bookingRules: BookingRules;
@@ -167,6 +178,8 @@ export function mergeSiteSettings(row: Doc<'siteSettings'> | null): EffectiveSet
 		demoDefaultFields: BUSINESS_FIELDS.filter(field => row?.[field] === undefined),
 		siteMode: row?.siteMode ?? GUEST_SWITCH_DEFAULTS.siteMode,
 		allInRates: row?.allInRates ?? GUEST_SWITCH_DEFAULTS.allInRates,
+		guestFaq: row?.guestFaq === true,
+		guestPolicyPanels: row?.guestPolicyPanels === true,
 		policyRevision: row?.policyRevision ?? 0,
 		ai: {
 			tone: row?.ai?.tone || SITE_DEFAULTS.ai.tone,

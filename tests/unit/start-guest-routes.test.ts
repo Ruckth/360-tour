@@ -67,6 +67,7 @@ describe("guest route tree", () => {
     "{-$locale}.booking.success.tsx": "/{-$locale}/booking/success",
     "{-$locale}.chat.tsx": "/{-$locale}/chat",
     "{-$locale}.experiences.tsx": "/{-$locale}/experiences",
+    "{-$locale}.faq.tsx": "/{-$locale}/faq",
     "{-$locale}.privacy.tsx": "/{-$locale}/privacy",
     "{-$locale}.services.tsx": "/{-$locale}/services",
     "{-$locale}.terms.tsx": "/{-$locale}/terms",
@@ -157,7 +158,7 @@ describe("guest route tree", () => {
   });
 
   it("imports server reads only dynamically inside server functions", () => {
-    for (const file of ["{-$locale}.index.tsx", "{-$locale}.chat.tsx", "{-$locale}.services.tsx"]) {
+    for (const file of ["{-$locale}.index.tsx", "{-$locale}.chat.tsx", "{-$locale}.experiences.tsx", "{-$locale}.faq.tsx", "{-$locale}.services.tsx"]) {
       const source = readFileSync(resolve(routesDir, file), "utf8");
       expect(source).not.toMatch(/^import .*(villas\.server|lib\/server\/|react-start\/server)/m);
       expect(source).toMatch(/createServerFn\(\{ method: "GET" \}\)\s*\.validator\(/);

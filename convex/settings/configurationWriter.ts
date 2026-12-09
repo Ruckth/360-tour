@@ -13,6 +13,8 @@ export function settingsSnapshot(settings: EffectiveSettings) {
 		chatReplyLimits: settings.chatReplyLimits,
 		siteMode: settings.siteMode,
 		allInRates: settings.allInRates,
+		guestFaq: settings.guestFaq,
+		guestPolicyPanels: settings.guestPolicyPanels,
 		ai: { tone: settings.ai.tone, maxWords: settings.ai.maxWords, fastReplies: settings.ai.fastReplies },
 		email: {
 			fromName: settings.email.fromName,

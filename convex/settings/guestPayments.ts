@@ -1,6 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { publicQuery, staffMutation, staffQuery } from '../auth/model';
 import { transferSetup } from '../bookings/model';
+import { PROMPTPAY_MIN_STAY_HOLD_MINUTES } from '../shared/siteSettings';
 import { normalizeEmail } from '../shared/validation';
 import {
   currentPromptPayProof, getEffectiveSettings, getSiteSettingsRow, promptPayReadiness, readGuestPayments, resolveGuestPayments, stripeConfigKey, stripeConfigured,
@@ -167,10 +168,35 @@ export const update = staffMutation({
   },
 });
 
-/** The guest-side switches only; no bank details (those are shown per booking, to its link holder). */
+const publicPayMethodValidator = v.union(v.literal('transfer'), v.literal('promptpay'), v.literal('card'));
+
+/**
+ * The guest-side switches and currently ready public ways to pay; no bank details or trial proof
+ * (bank details are shown per booking, to its link holder; Thai QR is listed only once proven and confirmed).
+ */
 export const publicSwitches = publicQuery({
-  returns: v.object({ rememberGuestDetails: v.boolean() }),
-  reason: 'Anonymous guest switches with no account or booking data.',
+  returns: v.object({
+    rememberGuestDetails: v.boolean(),
+    paymentMethods: v.array(publicPayMethodValidator),
+  }),
+  reason: 'Anonymous guest switches and ready public payment method names with no account or booking data.',
   args: {},
-  handler: async (ctx) => ({ rememberGuestDetails: (await readGuestPayments(ctx)).rememberGuestDetails }),
+  handler: async (ctx) => {
+    const [settings, effective, configKey] = await Promise.all([
+      readGuestPayments(ctx),
+      getEffectiveSettings(ctx),
+      stripeConfigKey(),
+    ]);
+    const setup = settings.stayGuestTransfer && settings.transferAccount ? await transferSetup(ctx) : null;
+    const paymentMethods: Array<'transfer' | 'promptpay' | 'card'> = [];
+    if (setup && !('blocker' in setup)) paymentMethods.push('transfer');
+    if (
+      promptPayReadiness(settings, configKey) === 'on' &&
+      effective.bookingRules.unpaidHoldMinutes >= PROMPTPAY_MIN_STAY_HOLD_MINUTES
+    ) {
+      paymentMethods.push('promptpay');
+    }
+    if (stripeConfigured()) paymentMethods.push('card');
+    return { rememberGuestDetails: settings.rememberGuestDetails, paymentMethods };
+  },
 });

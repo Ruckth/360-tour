@@ -229,7 +229,9 @@ describe("route-scoped loader message payloads", () => {
     "AccountSelfService",
     "BookingDocuments",
     "Experiences",
+    "Faq",
     "FindTrip",
+    "GoodToKnow",
     "Home",
     "HostedPay",
     "Pay",
@@ -272,6 +274,8 @@ describe("route-scoped loader message payloads", () => {
       "/ja/rooms/pool-villa",
       "/booking",
       "/experiences",
+      "/faq",
+      "/th/faq",
       "/services",
       "/chat",
       "/privacy",
@@ -383,5 +387,18 @@ describe("route-scoped loader message payloads", () => {
       (messages) => ({ title: messages.Account?.walletTitle }),
     );
     expect(accountHead.meta).toEqual([{ title: account.Account.walletTitle }]);
+
+    const faq = getRouteScopedMessages("th", "faq");
+    const faqHead = guestHead(
+      [
+        { routeId: rootRouteId, loaderData: loadShellData(shellRequestForPath("/th/faq"), shellDeps) },
+        { routeId: "/{-$locale}/faq", loaderData: { messages: faq } },
+      ],
+      (messages) => ({ title: messages.Faq?.pageTitle, description: messages.Faq?.metaDescription }),
+    );
+    expect(faqHead.meta).toEqual([
+      { title: faq.Faq.pageTitle },
+      { name: "description", content: faq.Faq.metaDescription },
+    ]);
   });
 });

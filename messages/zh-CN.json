@@ -1412,5 +1412,89 @@
     "processing": "我们正在确认你的付款。完成后此页面会自动更新。",
     "unavailable": "此预订无法使用泰国二维码。请用银行卡或银行转账付款。",
     "error": "无法打开泰国二维码。请重试，或用银行卡或银行转账付款。"
+  },
+  "GoodToKnow": {
+    "title": "入住须知",
+    "checkInOut": "{checkIn} 起入住 · {checkOut} 前退房",
+    "payBy": "支持{methods}支付",
+    "maxGuests": "最多入住 {count} 位客人",
+    "readAllFaqs": "查看全部常见问题",
+    "methods": {
+      "transfer": "银行转账",
+      "promptpay": "泰国二维码（PromptPay）",
+      "card": "银行卡"
+    }
+  },
+  "Faq": {
+    "pageTitle": "常见问题 — Auralis Cove Retreat",
+    "metaDescription": "关于苏梅岛别墅入住退房时间、取消政策、支付方式、机场接送、水疗服务与官网直订的常见解答。",
+    "eyebrow": "常见问题解答",
+    "title": "常见问题",
+    "intro": "了解入住、抵达、付款及度假村服务的关键信息。时间与政策均直接同步自我们的实时设置。",
+    "listLabel": "常见问题列表",
+    "stillUnsure": "仍有疑问？咨询我们",
+    "helpTitle": "还有其他问题吗？",
+    "helpCopy": "随时联系我们的礼宾团队，我们很乐意为您规划行程。",
+    "askUs": "在线咨询",
+    "methods": {
+      "transfer": "银行转账",
+      "promptpay": "泰国二维码（PromptPay）",
+      "card": "银行卡"
+    },
+    "items": {
+      "checkInOut": {
+        "question": "入住和退房时间是几点？",
+        "answer": "入住时间为 {checkIn} 起，退房时间为 {checkOut} 前，均为泰国时间（苏梅岛）。",
+        "lateCheckout": "官网直订尊享免费延迟退房至 {time}。"
+      },
+      "cancellation": {
+        "question": "我可以修改或取消预订吗？",
+        "answerNone": "请在付款前向我们的团队咨询当前取消条款。",
+        "requestNote": "如需更改日期或取消已付款预订，请向我们发送申请，团队将确认相关退款事宜。若我们无法提供您已支付的服务，我们会主动为您发起退款。"
+      },
+      "payment": {
+        "question": "如何支付住宿费用？",
+        "answerMethods": "您可在预订时在线通过{methods}付款。付款前显示的总价即为实际扣款金额，结账时无额外隐藏费用。",
+        "answerNone": "付款前请联系我们的团队，我们将为您说明当前可用的支付方式。"
+      },
+      "directBooking": {
+        "question": "官网直接预订有哪些礼遇？",
+        "answerBase": "通过官网直接预订可享直订房价、欢迎果篮、WhatsApp 专属客服支持，连住 {nights} 晚及以上还可享抵达免费接机服务。",
+        "answerLateCheckout": "官网直订还包含延迟退房至 {time}。",
+        "answerAllIn": "我们的官网直订每晚房价已包含增值税和服务费。"
+      },
+      "holdWindow": {
+        "question": "付款期间日期会保留多久？",
+        "answer": "确认预订后，我们会为您保留日期 {minutes} 分钟以便完成付款。付款页面会显示准确的保留截止时间。"
+      },
+      "airportPickup": {
+        "question": "包含机场接机吗？",
+        "answer": "通过官网直接预订 {nights} 晚及以上的住宿包含抵达免费接机服务。其他机场接送行程可作为付费服务安排。"
+      },
+      "lateFlight": {
+        "question": "如果我的航班抵达较晚怎么办？",
+        "answer": "请提前将航班号和预计抵达时间告知我们的礼宾团队，以便为您协调接送与别墅入住安排。"
+      },
+      "spaServices": {
+        "question": "可以预约按摩或私厨晚宴吗？",
+        "answer": "可以。您可以在线浏览我们的服务与体验及实时价格，随后联系礼宾团队为您确认日期和时间。"
+      },
+      "villas360": {
+        "question": "预订前可以查看别墅内部吗？",
+        "answer": "可以。每栋别墅页面均提供交互式 360° 全景导览，方便您在预订前沉浸式参观房间、露台与泳池。"
+      },
+      "guestsCapacity": {
+        "question": "每栋别墅最多可入住几位客人？",
+        "answer": "每栋别墅页面均标明了最大入住人数。在预订页面选择成人与儿童人数后，即可查看合适的可订别墅。"
+      },
+      "location": {
+        "question": "度假村位于哪里？",
+        "answer": "我们位于苏梅岛波普区（Bophut），距波普海滩约 5 分钟、渔人村约 10 分钟、苏梅机场约 15 分钟车程。"
+      },
+      "contactHelp": {
+        "question": "入住前或入住期间如何联系度假村？",
+        "answer": "您可以随时通过网站在线聊天、WhatsApp、LINE 或电子邮件联系我们，团队将全程为您提供协助。"
+      }
+    }
   }
 }

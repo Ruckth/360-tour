@@ -14,6 +14,10 @@ type GuestSwitches = FunctionReturnType<typeof api.settings.guestPayments.public
  */
 const SWITCHES = { switches: { query: api.settings.guestPayments.publicSwitches, args: {} } } satisfies RequestForQueries;
 
+export type PublicPayMethod = GuestSwitches["paymentMethods"][number];
+
+const EMPTY_METHODS: readonly PublicPayMethod[] = [];
+
 /**
  * The guest-side switches (Settings › Guest payments, `publicSwitches`), or undefined until they
  * answer. A failed read also counts as unanswered (`useQueries` returns the error rather than
@@ -22,6 +26,11 @@ const SWITCHES = { switches: { query: api.settings.guestPayments.publicSwitches,
 export function useGuestSwitches(): GuestSwitches | undefined {
   const answer: GuestSwitches | Error | undefined = useQueries(SWITCHES).switches;
   return answer instanceof Error ? undefined : answer;
+}
+
+/** Public ways to pay that are currently switched on and ready; empty while loading or on error. */
+export function usePublicPaymentMethods(): readonly PublicPayMethod[] {
+  return useGuestSwitches()?.paymentMethods ?? EMPTY_METHODS;
 }
 
 /**

@@ -34,6 +34,7 @@ import { Route as Char123LocaleChar125IndexRouteImport } from './routes/{-$local
 import { Route as Char123LocaleChar125AccountRouteImport } from './routes/{-$locale}.account'
 import { Route as Char123LocaleChar125ChatRouteImport } from './routes/{-$locale}.chat'
 import { Route as Char123LocaleChar125ExperiencesRouteImport } from './routes/{-$locale}.experiences'
+import { Route as Char123LocaleChar125FaqRouteImport } from './routes/{-$locale}.faq'
 import { Route as Char123LocaleChar125PrivacyRouteImport } from './routes/{-$locale}.privacy'
 import { Route as Char123LocaleChar125ServicesRouteImport } from './routes/{-$locale}.services'
 import { Route as Char123LocaleChar125TermsRouteImport } from './routes/{-$locale}.terms'
@@ -213,6 +214,11 @@ const Char123LocaleChar125ExperiencesRoute =
     path: '/{-$locale}/experiences',
     getParentRoute: () => rootRouteImport,
   } as any)
+const Char123LocaleChar125FaqRoute = Char123LocaleChar125FaqRouteImport.update({
+  id: '/{-$locale}/faq',
+  path: '/{-$locale}/faq',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const Char123LocaleChar125PrivacyRoute =
   Char123LocaleChar125PrivacyRouteImport.update({
     id: '/{-$locale}/privacy',
@@ -500,6 +506,7 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/account': typeof Char123LocaleChar125AccountRouteWithChildren
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
   '/{-$locale}/experiences': typeof Char123LocaleChar125ExperiencesRoute
+  '/{-$locale}/faq': typeof Char123LocaleChar125FaqRoute
   '/{-$locale}/privacy': typeof Char123LocaleChar125PrivacyRoute
   '/{-$locale}/services': typeof Char123LocaleChar125ServicesRoute
   '/{-$locale}/terms': typeof Char123LocaleChar125TermsRoute
@@ -570,6 +577,7 @@ export interface FileRoutesByTo {
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
   '/{-$locale}/experiences': typeof Char123LocaleChar125ExperiencesRoute
+  '/{-$locale}/faq': typeof Char123LocaleChar125FaqRoute
   '/{-$locale}/privacy': typeof Char123LocaleChar125PrivacyRoute
   '/{-$locale}/services': typeof Char123LocaleChar125ServicesRoute
   '/{-$locale}/terms': typeof Char123LocaleChar125TermsRoute
@@ -646,6 +654,7 @@ export interface FileRoutesById {
   '/{-$locale}/account': typeof Char123LocaleChar125AccountRouteWithChildren
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
   '/{-$locale}/experiences': typeof Char123LocaleChar125ExperiencesRoute
+  '/{-$locale}/faq': typeof Char123LocaleChar125FaqRoute
   '/{-$locale}/privacy': typeof Char123LocaleChar125PrivacyRoute
   '/{-$locale}/services': typeof Char123LocaleChar125ServicesRoute
   '/{-$locale}/terms': typeof Char123LocaleChar125TermsRoute
@@ -723,6 +732,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/account'
     | '/{-$locale}/chat'
     | '/{-$locale}/experiences'
+    | '/{-$locale}/faq'
     | '/{-$locale}/privacy'
     | '/{-$locale}/services'
     | '/{-$locale}/terms'
@@ -793,6 +803,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment/$appointmentId'
     | '/{-$locale}/chat'
     | '/{-$locale}/experiences'
+    | '/{-$locale}/faq'
     | '/{-$locale}/privacy'
     | '/{-$locale}/services'
     | '/{-$locale}/terms'
@@ -868,6 +879,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/account'
     | '/{-$locale}/chat'
     | '/{-$locale}/experiences'
+    | '/{-$locale}/faq'
     | '/{-$locale}/privacy'
     | '/{-$locale}/services'
     | '/{-$locale}/terms'
@@ -933,6 +945,7 @@ export interface RootRouteChildren {
   Char123LocaleChar125AccountRoute: typeof Char123LocaleChar125AccountRouteWithChildren
   Char123LocaleChar125ChatRoute: typeof Char123LocaleChar125ChatRoute
   Char123LocaleChar125ExperiencesRoute: typeof Char123LocaleChar125ExperiencesRoute
+  Char123LocaleChar125FaqRoute: typeof Char123LocaleChar125FaqRoute
   Char123LocaleChar125PrivacyRoute: typeof Char123LocaleChar125PrivacyRoute
   Char123LocaleChar125ServicesRoute: typeof Char123LocaleChar125ServicesRoute
   Char123LocaleChar125TermsRoute: typeof Char123LocaleChar125TermsRoute
@@ -1125,6 +1138,13 @@ declare module '@tanstack/react-router' {
       path: '/{-$locale}/experiences'
       fullPath: '/{-$locale}/experiences'
       preLoaderRoute: typeof Char123LocaleChar125ExperiencesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/{-$locale}/faq': {
+      id: '/{-$locale}/faq'
+      path: '/{-$locale}/faq'
+      fullPath: '/{-$locale}/faq'
+      preLoaderRoute: typeof Char123LocaleChar125FaqRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/{-$locale}/privacy': {
@@ -1630,6 +1650,7 @@ const rootRouteChildren: RootRouteChildren = {
     Char123LocaleChar125AccountRouteWithChildren,
   Char123LocaleChar125ChatRoute: Char123LocaleChar125ChatRoute,
   Char123LocaleChar125ExperiencesRoute: Char123LocaleChar125ExperiencesRoute,
+  Char123LocaleChar125FaqRoute: Char123LocaleChar125FaqRoute,
   Char123LocaleChar125PrivacyRoute: Char123LocaleChar125PrivacyRoute,
   Char123LocaleChar125ServicesRoute: Char123LocaleChar125ServicesRoute,
   Char123LocaleChar125TermsRoute: Char123LocaleChar125TermsRoute,

@@ -50,6 +50,8 @@ export const settingsPublicProfileResult = v.object({
 "guestPolicy": guestPolicyValidator,
 "siteMode": siteModeValidator,
 "allInRates": v.boolean(),
+"guestFaq": v.boolean(),
+"guestPolicyPanels": v.boolean(),
 });
 
 /** W1a: the resort's own bank account for guest transfers. `version` bumps whenever any field changes. */
