@@ -18,8 +18,8 @@ function isoDaysFromNow(days: number) {
 }
 
 test("@smoke booking flow validates steps and persists the booking and reaches payment", async ({ page, browser }, testInfo) => {
-  // Each retry books its own stay, so a hold left by a failed attempt can't block the next one.
-  const offset = 45 + 3 * testInfo.retry;
+  // Each retry books its own stay, disjoint from guest-completion (47-48, 62-65, 126-128) and secret-link (75+).
+  const offset = 92 + 3 * testInfo.retry;
   const checkIn = isoDaysFromNow(offset);
   const checkOut = isoDaysFromNow(offset + 2);
   await page.goto(`/booking?checkin=${checkIn}&nights=2&adults=2&children=0&unit=garden-suite`);

@@ -67,9 +67,18 @@ async function hasOwnerSessionCookie(page: Page): Promise<boolean> {
   );
 }
 
+async function waitForClerkLoaded(page: Page) {
+  await page.waitForFunction(() => Boolean(window.Clerk?.loaded), {
+    timeout: 15_000,
+  });
+}
+
 /** Signs the browser page in as owner only if shared storageState is not already active. */
 export async function ensureOwnerSignedIn(page: Page) {
-  if (await hasOwnerSessionCookie(page)) return;
+  if (await hasOwnerSessionCookie(page)) {
+    await waitForClerkLoaded(page);
+    if (await page.evaluate(() => Boolean(window.Clerk?.session))) return;
+  }
   await clerk.signIn({ page, emailAddress: process.env.E2E_OWNER_EMAIL! });
 }
 
@@ -82,15 +91,14 @@ export async function signedInBackend(
     const adminClient = localBackendAs("OWNER");
     if (adminClient) return adminClient;
     await page.goto("/admin/chats");
-    let token = await page
-      .evaluate(() => window.Clerk?.session?.getToken({ template: "convex" }) ?? null)
-      .catch(() => null);
-    if (!token) {
+    await waitForClerkLoaded(page);
+    const hasSession = await page.evaluate(() => Boolean(window.Clerk?.session));
+    if (!hasSession) {
       await clerk.signIn({ page, emailAddress: process.env.E2E_OWNER_EMAIL! });
-      token = await page.evaluate(() =>
-        window.Clerk.session!.getToken({ template: "convex" }),
-      );
     }
+    const token = await page.evaluate(() =>
+      window.Clerk.session!.getToken({ template: "convex" }),
+    );
     expect(Boolean(token)).toBe(true);
     const client = localBackend();
     client.setAuth(token!);
