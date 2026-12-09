@@ -7,7 +7,7 @@ import { localizeHref } from "@/i18n/routing";
 import { accountBookingHref, accountHref } from "@/lib/account/account-links";
 import { daysBetween, formatBusinessDate, formatMonthYear, formatPoints, formatSatang } from "@/lib/account/account-format";
 import { cn } from "@/lib/utils";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
 import { AccountGate } from "./AccountGate";
 import { useAccountFrom } from "./AccountShell";

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { rootRouteId } from "@tanstack/react-router";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { locales } from "@/i18n/routing";
 import {
@@ -22,14 +23,19 @@ import { loadShellData, shellRequestForPath } from "@/start-app/guest/shell-data
  * every dictionary and was pulled in by client components (hero, footer, villa detail, chat,
  * tour helpers...).
  *
- * This test statically walks every `'use client'` module and its transitive imports under src/,
- * and fails if any of them reaches a locale dictionary (`messages/*.json`) OR a module that
- * imports more than one locale dictionary. Client code must get localized strings from the intl provider
- * hooks (the active locale only) or from server-provided props instead.
+ * This test statically walks the TanStack Start client import graph from `src/start-app/client.tsx`,
+ * `src/start-app/router.tsx`, every Start route in `src/start-app/routes/`, and every component
+ * under `src/components/`. Server-only compilation boundaries (`createServerFn(...).handler(...)`
+ * and `createFileRoute(...)({ server: ... })`) are excluded, matching TanStack Start's client build.
+ * The test fails if any client-reachable module reaches a locale dictionary (`messages/*.json`) OR
+ * a module that imports more than one locale dictionary. Client code must get localized strings from
+ * the intl provider hooks (the active locale only) or from server-provided props instead.
  */
 
 const SRC = resolve(__dirname, "../../src");
 const ROOT = resolve(__dirname, "../..");
+const START_ROUTES_DIR = resolve(SRC, "start-app/routes");
+const COMPONENTS_DIR = resolve(SRC, "components");
 
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"];
 
@@ -46,43 +52,161 @@ function readSource(file: string) {
   return readFileSync(file, "utf8");
 }
 
-function isClientModule(file: string) {
-  const source = readSource(file);
-  // The directive must be the first statement; tolerate a leading comment/BOM block.
-  const head = source.replace(/^\uFEFF/, "").trimStart().slice(0, 400);
-  return /^(["'])use client\1/.test(head);
+function isCreateServerFnChain(expr: ts.Expression): boolean {
+  let current: ts.Expression = expr;
+  while (true) {
+    if (ts.isCallExpression(current)) {
+      if (ts.isIdentifier(current.expression) && current.expression.text === "createServerFn") {
+        return true;
+      }
+      if (
+        ts.isPropertyAccessExpression(current.expression) &&
+        current.expression.name.text === "createServerFn"
+      ) {
+        return true;
+      }
+      current = current.expression;
+    } else if (ts.isPropertyAccessExpression(current)) {
+      current = current.expression;
+    } else if (ts.isParenthesizedExpression(current)) {
+      current = current.expression;
+    } else {
+      return false;
+    }
+  }
 }
 
-/** Extract raw module specifiers from static import/export-from and dynamic import() calls. */
-function extractSpecifiers(source: string): string[] {
-  // `typeof import("...")` and `import type ...` are TYPE positions, erased at runtime and never
-  // bundled, so strip them before scanning. This is what lets a module reference the message SHAPE
-  // (`typeof import("messages/en.json")`) without shipping the dictionary.
-  const runtimeSource = source
-    .replace(/\btypeof\s+import\s*\(\s*["'][^"']+["']\s*\)/g, "")
-    .replace(/\bimport\s+type\b[^;]*;?/g, "");
-
-  const specifiers: string[] = [];
-  const patterns = [
-    /\bimport\s+[^'"]*?\bfrom\s*["']([^"']+)["']/g,
-    /\bimport\s*["']([^"']+)["']/g,
-    /\bexport\s+[^'"]*?\bfrom\s*["']([^"']+)["']/g,
-    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
-  ];
-  for (const pattern of patterns) {
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(runtimeSource)) !== null) specifiers.push(match[1]);
+function isCreateFileRouteCall(node: ts.CallExpression): boolean {
+  const callee = node.expression;
+  if (ts.isIdentifier(callee) && callee.text === "createRootRoute") return true;
+  if (ts.isCallExpression(callee) && ts.isIdentifier(callee.expression)) {
+    return callee.expression.text === "createFileRoute" || callee.expression.text === "createLazyFileRoute";
   }
+  return false;
+}
+
+function propertyKeyName(name: ts.PropertyName): string | null {
+  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text;
+  return null;
+}
+
+/**
+ * Extract runtime module specifiers from static import/export-from and dynamic import() calls
+ * using the TypeScript AST. Type-only imports (`import type`, `import { type X }`, `typeof import()`)
+ * are ignored. When `clientOnly` is true, imports inside TanStack Start server-only compilation
+ * boundaries (`createServerFn(...).handler(...)` and `createFileRoute(...)({ server: ... })`) are
+ * skipped because Start strips them from client bundles.
+ */
+function extractSpecifiers(file: string, source: string, clientOnly: boolean): string[] {
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith(".tsx") || file.endsWith(".jsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const specifiers: string[] = [];
+
+  function visit(node: ts.Node) {
+    if (
+      ts.isTypeAliasDeclaration(node) ||
+      ts.isInterfaceDeclaration(node) ||
+      ts.isTypeNode(node)
+    ) {
+      return;
+    }
+
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      if (clause?.isTypeOnly) return;
+      if (
+        clause &&
+        !clause.name &&
+        clause.namedBindings &&
+        ts.isNamedImports(clause.namedBindings) &&
+        clause.namedBindings.elements.length > 0 &&
+        clause.namedBindings.elements.every((el) => el.isTypeOnly)
+      ) {
+        return;
+      }
+      if (ts.isStringLiteralLike(node.moduleSpecifier)) {
+        specifiers.push(node.moduleSpecifier.text);
+      }
+      return;
+    }
+
+    if (ts.isExportDeclaration(node)) {
+      if (node.isTypeOnly) return;
+      if (
+        node.exportClause &&
+        ts.isNamedExports(node.exportClause) &&
+        node.exportClause.elements.length > 0 &&
+        node.exportClause.elements.every((el) => el.isTypeOnly)
+      ) {
+        return;
+      }
+      if (node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) {
+        specifiers.push(node.moduleSpecifier.text);
+      }
+      return;
+    }
+
+    if (ts.isCallExpression(node)) {
+      if (
+        node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        node.arguments.length > 0 &&
+        ts.isStringLiteralLike(node.arguments[0]!)
+      ) {
+        specifiers.push(node.arguments[0]!.text);
+        return;
+      }
+
+      if (
+        clientOnly &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "handler" &&
+        isCreateServerFnChain(node.expression.expression)
+      ) {
+        // Walk the chain before `.handler(...)` (e.g. `.validator(...)`), skipping the server handler body.
+        visit(node.expression);
+        return;
+      }
+
+      if (
+        clientOnly &&
+        isCreateFileRouteCall(node) &&
+        node.arguments.length > 0 &&
+        ts.isObjectLiteralExpression(node.arguments[0]!)
+      ) {
+        visit(node.expression);
+        for (const prop of node.arguments[0]!.properties) {
+          if (
+            (ts.isPropertyAssignment(prop) || ts.isMethodDeclaration(prop)) &&
+            propertyKeyName(prop.name) === "server"
+          ) {
+            continue;
+          }
+          visit(prop);
+        }
+        return;
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sf);
   return specifiers;
 }
 
 /** Resolve a specifier to an absolute file path, or a sentinel for a messages/*.json dictionary. */
 function resolveSpecifier(fromFile: string, specifier: string): string | null {
+  const clean = specifier.split("?")[0]!;
   let base: string;
-  if (specifier.startsWith("@/")) {
-    base = join(SRC, specifier.slice(2));
-  } else if (specifier.startsWith(".")) {
-    base = resolve(dirname(fromFile), specifier);
+  if (clean.startsWith("@/")) {
+    base = join(SRC, clean.slice(2));
+  } else if (clean.startsWith(".")) {
+    base = resolve(dirname(fromFile), clean);
   } else {
     // Bare package import — not part of our source graph.
     return null;
@@ -109,18 +233,34 @@ function isLocaleDictionary(file: string) {
   return /^messages\/[^/]+\.json$/.test(rel);
 }
 
-/** All distinct locale dictionaries a single file imports directly. */
+const directLocaleCache = new Map<string, string[]>();
+
+/** All distinct locale dictionaries a single file imports directly (across both client and server code). */
 function directLocaleImports(file: string): string[] {
+  const cached = directLocaleCache.get(file);
+  if (cached) return cached;
   const dicts = new Set<string>();
-  for (const specifier of extractSpecifiers(readSource(file))) {
+  for (const specifier of extractSpecifiers(file, readSource(file), false)) {
     const resolved = resolveSpecifier(file, specifier);
     if (resolved && isLocaleDictionary(resolved)) dicts.add(resolved);
   }
-  return [...dicts];
+  const result = [...dicts];
+  directLocaleCache.set(file, result);
+  return result;
+}
+
+const clientSpecifiersCache = new Map<string, string[]>();
+
+function getClientSpecifiers(file: string): string[] {
+  const cached = clientSpecifiersCache.get(file);
+  if (cached) return cached;
+  const result = extractSpecifiers(file, readSource(file), true);
+  clientSpecifiersCache.set(file, result);
+  return result;
 }
 
 /**
- * Walk the transitive import graph from a client entry file. Returns the offending chain the
+ * Walk the transitive client import graph from an entry file. Returns the offending chain the
  * first time a module reaches a locale dictionary (directly, or by importing a module that
  * imports more than one dictionary).
  */
@@ -137,7 +277,7 @@ function findLocaleLeak(entry: string): string[] | null {
     const directDicts = directLocaleImports(file);
     if (directDicts.length > 1) return [...chain, ...directDicts.map((d) => relative(ROOT, d))];
 
-    for (const specifier of extractSpecifiers(readSource(file))) {
+    for (const specifier of getClientSpecifiers(file)) {
       const resolved = resolveSpecifier(file, specifier);
       if (!resolved) continue;
       if (isLocaleDictionary(resolved)) {
@@ -153,15 +293,48 @@ function findLocaleLeak(entry: string): string[] | null {
 
 describe("client locale payloads", () => {
   const sourceFiles = listSourceFiles(SRC);
-  const clientModules = sourceFiles.filter(isClientModule);
+  const startRoutes = listSourceFiles(START_ROUTES_DIR);
+  const componentFiles = listSourceFiles(COMPONENTS_DIR);
+  const clientEntries = [
+    resolve(SRC, "start-app/client.tsx"),
+    resolve(SRC, "start-app/router.tsx"),
+    ...startRoutes,
+    ...componentFiles,
+  ];
 
-  it("has client modules to check (sanity)", () => {
-    expect(clientModules.length).toBeGreaterThan(0);
+  it("has Start routes and components to check (sanity)", () => {
+    expect(startRoutes.length).toBeGreaterThan(20);
+    expect(componentFiles.length).toBeGreaterThan(50);
   });
 
-  it("no 'use client' module transitively imports any messages/*.json dictionary", () => {
+  it("extracts client imports accurately while respecting Start server boundaries", () => {
+    const sample = `
+      import type { Foo } from "../../../messages/en.json";
+      import { type Bar } from "@/lib/i18n/messages-loader";
+      import { createServerFn } from "@tanstack/react-start";
+      import { createFileRoute } from "@tanstack/react-router";
+      import { realClientDep } from "@/components/global/SiteShell";
+      type Shape = typeof import("../../../messages/en.json");
+      const fn = createServerFn({ method: "GET" }).validator((x) => x).handler(async () => {
+        const mod = await import("@/lib/i18n/messages-loader");
+        return mod;
+      });
+      export const Route = createFileRoute("/test")({
+        server: { handlers: { GET: async () => import("../villas.server") } },
+        loader: () => import("@/components/home/HomeView"),
+      });
+    `;
+    expect(extractSpecifiers("test.tsx", sample, true)).toEqual([
+      "@tanstack/react-start",
+      "@tanstack/react-router",
+      "@/components/global/SiteShell",
+      "@/components/home/HomeView",
+    ]);
+  });
+
+  it("no Start route or client component transitively imports any messages/*.json dictionary", () => {
     const leaks: string[] = [];
-    for (const entry of clientModules) {
+    for (const entry of clientEntries) {
       const chain = findLocaleLeak(entry);
       if (chain) {
         leaks.push(chain.map((file) => (file.startsWith(ROOT) ? relative(ROOT, file) : file)).join("\n  → "));
@@ -227,7 +400,6 @@ describe("route-scoped loader message payloads", () => {
     "AccountBookingActions",
     "AccountContacts",
     "AccountSelfService",
-    "BookingDocuments",
     "Experiences",
     "Faq",
     "FindTrip",
@@ -343,7 +515,6 @@ describe("route-scoped loader message payloads", () => {
     const accounted = new Set<string>([
       ...SHARED_GUEST_NAMESPACES,
       ...Object.values(ROUTE_SCOPED_NAMESPACES).flat(),
-      "BookingDocuments",
       "PosCouponScan",
     ]);
     expect(Object.keys(enFull).sort()).toEqual([...accounted].sort());

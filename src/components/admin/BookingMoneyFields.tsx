@@ -1,5 +1,3 @@
-"use client";
-
 import { Switch } from "@/components/ui/switch";
 import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";

@@ -1,5 +1,3 @@
-"use client";
-
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
@@ -44,7 +42,7 @@ import { useStoredState } from "@/lib/use-stored-state";
 import { arrangeColumns, colorMap, mergeColumnOrder } from "@/lib/admin/calendar-colors";
 import { DENSITY_CLASS, useCalendarPreferences } from "@/lib/admin/use-calendar-preferences";
 import { CalendarCustomize, CalendarLegend, type LegendItem } from "@/components/admin/CalendarCustomize";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
 import { StripeCaptureReviews } from "./StripeCaptureReviews";
 import { StripePaymentIssues } from "./StripePaymentIssues";

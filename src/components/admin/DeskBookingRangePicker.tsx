@@ -1,5 +1,3 @@
-"use client";
-
 import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
 import { useState } from "react";
 import { CalendarDays } from "lucide-react";

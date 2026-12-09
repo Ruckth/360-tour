@@ -1,8 +1,6 @@
-"use client";
-
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Send } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import {
   useId,
   type CSSProperties,

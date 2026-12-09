@@ -81,7 +81,7 @@ function isAllowedSameAsEnglish(key: string, locale: string) {
     /^Booking\.(fullNameExample|emailExample|phoneExample|details|email|total)$/,
     /^Chat\.(name|email|whatsapp|line|whatsappPlaceholder)$/,
     /^Nav\.(villas|contact)$/,
-    /^SEO\.(rootOgTitle|villaFallback)$/,
+    /^SEO\.rootOgTitle$/,
     /^Resort\.location$/,
     /^Resort\.amenities\.(spaWellness|yogaMeditation)$/,
     /^Properties\..*\.amenities\.wifi$/,
@@ -89,7 +89,6 @@ function isAllowedSameAsEnglish(key: string, locale: string) {
     /^Rooms\.gs-lounge\.name$/,
     /^Rooms\.gs-dining\.hotspots\.gs-dining-to-lounge$/,
     /^Tour\.leadEmailPlaceholder$/,
-    /^BookingDocuments\.(email|total)$/,
     /^ServicePayment\.(stripe|promptpay)$/, // Payment provider and network brands.
     /^ServiceCatalog\.minutes$/, // "min" is the same unit abbreviation in several languages.
     /^Trip\.(stayDates|email|whatsapp|line|methods\.promptpay)$/, // A date range of placeholders, and channel and payment brands.

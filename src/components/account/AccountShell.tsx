@@ -6,8 +6,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { localizeHref } from "@/i18n/routing";
 import { ACCOUNT_SECTIONS, accountHref, sectionForPath, shopReturnHref, safeReturnPath, type AccountSection } from "@/lib/account/account-links";
 import { cn } from "@/lib/utils";
-import { SignIn, useAuth } from "@/platform/auth";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { SignIn, useAuth } from "@clerk/tanstack-react-start";
+import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 

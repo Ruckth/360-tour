@@ -1,7 +1,5 @@
-"use client";
-
 import { Check, Monitor, Moon, Sun } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {

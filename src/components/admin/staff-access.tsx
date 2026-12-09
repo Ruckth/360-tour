@@ -1,5 +1,3 @@
-"use client";
-
 import type { MarketingRole } from "convex/shared/marketingAccess";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { createContext, useContext, useMemo, type ReactNode } from "react";

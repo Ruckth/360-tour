@@ -1,9 +1,7 @@
-"use client";
-
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 
 /** Guests as − / number / +, so a tablet changes the count with a tap instead of the keyboard. */
 export function GuestCountField({ id, value, max, onChange, describedBy }: {

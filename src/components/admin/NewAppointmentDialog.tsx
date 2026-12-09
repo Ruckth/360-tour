@@ -1,5 +1,3 @@
-"use client";
-
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { validateIntakeAnswers, type IntakeAnswers } from "convex/shared/intakeRules";
 import { staffDateTime } from "@/lib/staff-time";
@@ -11,7 +9,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { staffDate } from "@/lib/staff-time";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BedDouble } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { appointmentEntrySlot, appointmentEntryStatus, isPastEntry } from "@/components/admin/appointment-entry";
 import { ServicePicker } from "@/components/admin/ServicePicker";
 import { formatMoney } from "@/components/admin/labels";

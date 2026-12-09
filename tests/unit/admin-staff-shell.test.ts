@@ -23,7 +23,7 @@ const state = vi.hoisted(() => ({
   claim: vi.fn(async () => null),
   claimMarketing: vi.fn(async () => null),
 }));
-vi.mock('@/platform/auth', () => ({
+vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
   UserButton: () => null,
   SignInButton: () => null,

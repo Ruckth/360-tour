@@ -1,7 +1,4 @@
-"use client";
-
-import { useHydrated } from "@/platform/hydration";
-import dynamic from "@/platform/dynamic";
+import { ClientOnly, useHydrated } from "@tanstack/react-router";
 import Link from "@/platform/link";
 import { MessageCircle } from "lucide-react";
 import { ChatContextProvider, useChatPageContext } from "@/components/chat/ChatContext";
@@ -12,11 +9,21 @@ import { buildChatHref, usesFloatingChatOnMobile } from "@/lib/chat/navigation";
 import { loadAIChatWidget, preloadAIChatWidget } from "@/lib/chat/preload";
 import { resort } from "@/lib/data/resort-config";
 import { registerGuestBottomControl } from "@/lib/guest-bottom-inset";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { usePathname, useSearchParams } from "@/platform/navigation";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
-const LazyAIChatWidget = dynamic(loadAIChatWidget, { ssr: false });
+const LazyAIChatWidgetContent = lazy(() => loadAIChatWidget().then((component) => ({ default: component })));
+
+function LazyAIChatWidget(props: ComponentProps<typeof LazyAIChatWidgetContent>) {
+  return (
+    <ClientOnly fallback={null}>
+      <Suspense fallback={null}>
+        <LazyAIChatWidgetContent {...props} />
+      </Suspense>
+    </ClientOnly>
+  );
+}
 
 
 /**

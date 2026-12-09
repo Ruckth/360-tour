@@ -1,5 +1,3 @@
-"use client";
-
 import { Disclosure } from "@/components/ui/disclosure";
 import type { Id } from "convex/_generated/dataModel";
 import { normalizeCouponCode } from "convex/shared/offers";

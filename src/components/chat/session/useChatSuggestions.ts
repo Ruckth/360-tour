@@ -1,10 +1,9 @@
-"use client";
 import type { Id } from 'convex/_generated/dataModel';
 import type { FunctionReturnType } from 'convex/server';
 import { getStoredGuestToken } from '@/components/chat/session/credentials';
 import { api } from 'convex/_generated/api';
 import { useEffect, useMemo, useState } from 'react';
-import { useTranslations } from '@/platform/intl';
+import { useTranslations } from 'use-intl';
 import { useConvex } from 'convex/react';
 
 import { selectChatSuggestions, type ChatSuggestionId } from '@/lib/chat/suggestions';

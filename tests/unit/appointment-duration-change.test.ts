@@ -5,7 +5,7 @@ import { getFunctionName } from 'convex/server';
 import type { Doc, Id } from 'convex/_generated/dataModel';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
-import { IntlProvider } from '@/platform/intl';
+import { IntlProvider } from 'use-intl';
 import commerce from '../../messages/commerce/en.json';
 import { AppointmentSheet } from '@/components/admin/AppointmentSheet';
 import { hasDirtyUnsavedGuard } from '@/hooks/use-unsaved-guard';

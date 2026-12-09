@@ -1,5 +1,3 @@
-"use client";
-
 import { TourCanvas } from "@/components/tour/TourCanvas";
 import { TourViewerContent, type TourViewerProps } from "@/components/tour/TourViewerContent";
 

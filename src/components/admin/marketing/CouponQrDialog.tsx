@@ -1,5 +1,3 @@
-"use client";
-
 import type { Id } from "convex/_generated/dataModel";
 import { Send } from "lucide-react";
 import { useId, useState } from "react";

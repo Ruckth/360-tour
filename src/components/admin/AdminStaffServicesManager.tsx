@@ -1,5 +1,3 @@
-"use client";
-
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { useRouter } from "@/platform/navigation";
@@ -18,7 +16,7 @@ import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { ServiceThumbZoom } from "@/components/admin/ServicePhoto";
 import { CalendarColorPicker } from "@/components/admin/CalendarColorPicker";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { StaffAvatarPhotoButton, StaffListPhotoButton } from "@/components/admin/StaffAvatarPhoto";
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";

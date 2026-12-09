@@ -1,5 +1,3 @@
-"use client";
-
 import { Disclosure } from "@/components/ui/disclosure";
 import { staffDateTime } from "@/lib/staff-time";
 import { useAction, useMutation, useQuery } from 'convex/react';

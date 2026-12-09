@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { accountBookingHref, accountHref, backSection } from "@/lib/account/account-links";
 import { formatBusinessDate, formatPoints, formatSatang } from "@/lib/account/account-format";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
 import { useSearchParams } from "@/platform/navigation";
 import { AccountGate } from "./AccountGate";

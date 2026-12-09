@@ -7,7 +7,7 @@ import { APPROVED_FAQ_IDS, buildFaqJsonLd, FaqView } from "@/components/faq/FaqV
 import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { locales } from "@/i18n/routing";
 import { getPublicMessages, getRouteScopedMessages } from "@/lib/i18n/server-content";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { loadStartFaqData } from "@/start-app/routes/{-$locale}.faq";
 
 const convexMock = vi.hoisted(() => ({

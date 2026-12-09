@@ -7,7 +7,7 @@ import type { Id } from 'convex/_generated/dataModel';
 import { GuestCallbackButton } from '@/components/chat/GuestCallbackButton';
 import { ChatMessages } from '@/components/chat/ChatMessages';
 import { useChatTranscript } from '@/components/chat/session/useChatTranscript';
-import { IntlProvider } from '@/platform/intl';
+import { IntlProvider } from 'use-intl';
 import messages from '../../messages/en.json';
 
 const mock = vi.hoisted(() => ({ transcript: [] as unknown[], session: {}, request: vi.fn() }));

@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import { DRIVER_RENEW_MS } from "convex/shared/displayLease";
 import { useMutation } from "convex/react";

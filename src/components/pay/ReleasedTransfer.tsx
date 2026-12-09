@@ -1,10 +1,8 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useQuery } from "convex/react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import type { GuestTransferCheck } from "./TransferInstructions";
 
 /**

@@ -1,8 +1,6 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import type { useConvex } from "convex/react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { normalizeCouponCode } from "convex/shared/offers";
 import { type CouponNotice, type CouponSource } from "@/components/booking/CouponField";
 import { useCouponCopy } from "@/components/booking/coupon-copy";

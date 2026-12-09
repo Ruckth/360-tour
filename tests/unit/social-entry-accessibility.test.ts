@@ -9,7 +9,7 @@ import { AdminSessionDetail } from "@/components/admin/AdminSessionDetail";
 import { ClosedWindowReply } from "@/components/admin/ClosedWindowReply";
 import { ChatBookingCard } from "@/components/chat/ChatBookingCard";
 import { ChatVillaTourCard } from "@/components/chat/ChatVillaTourCard";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import enMessages from "../../messages/en.json";
 
 const convexMock = vi.hoisted(() => {

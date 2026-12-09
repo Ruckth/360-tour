@@ -1,11 +1,8 @@
-"use client";
-
-import { useHydrated } from "@/platform/hydration";
-import dynamic from "@/platform/dynamic";
+import { ClientOnly, useHydrated } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
-import { useCallback, useId, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useId, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { defaultLocale, isLocale, localizeHref } from "@/i18n/routing";
 import type { BookingRangePickerHandle } from "@/components/booking/BookingDatePicker";
 import { dateToIso } from '@/lib/booking/dates';
@@ -17,13 +14,18 @@ import { ButtonLink } from "@/components/ui/button";
 import { buildChatHref } from "@/lib/chat/navigation";
 import { resort } from "@/lib/data/resort-config";
 
-const BookingRangePicker = dynamic(
-  () => import("@/components/booking/LazyBookingRangePicker"),
-  {
-    ssr: false,
-    loading: () => <QuickBookingDateSkeleton />,
-  },
-);
+const LazyBookingRangePicker = lazy(() => import("@/components/booking/LazyBookingRangePicker"));
+
+function BookingRangePicker(props: ComponentProps<typeof LazyBookingRangePicker>) {
+  const fallback = <QuickBookingDateSkeleton />;
+  return (
+    <ClientOnly fallback={fallback}>
+      <Suspense fallback={fallback}>
+        <LazyBookingRangePicker {...props} />
+      </Suspense>
+    </ClientOnly>
+  );
+}
 
 function QuickBookingDateSkeleton() {
   return (

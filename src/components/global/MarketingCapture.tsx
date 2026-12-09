@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from 'convex/_generated/api';
 import { usePathname } from '@/platform/navigation';
 import { useEffect } from 'react';

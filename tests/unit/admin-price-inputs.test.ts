@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import commerce from "../../messages/commerce/en.json";
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';

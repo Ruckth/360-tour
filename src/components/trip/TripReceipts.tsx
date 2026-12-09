@@ -1,5 +1,4 @@
-"use client";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { tripDay, tripMoney } from "./format";
 import type { TripRecords } from "./TripPage";
 

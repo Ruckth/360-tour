@@ -1,4 +1,3 @@
-"use client";
 import { SelectField } from "@/components/ui/select-field";
 import { satangToBaht } from "convex/shared/money";
 

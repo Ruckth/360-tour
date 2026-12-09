@@ -1,5 +1,3 @@
-"use client";
-
 import Image from "@/platform/image";
 import { ExternalLink, MapPin } from "lucide-react";
 import { useState } from "react";

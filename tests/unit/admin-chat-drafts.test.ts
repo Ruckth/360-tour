@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
   transcript: { results: [], status: "Exhausted", loadMore: () => {} },
   empty: [] as unknown[],
 }));
-vi.mock("@/platform/auth", () => ({
+vi.mock("@clerk/tanstack-react-start", () => ({
   useAuth: () => ({ getToken: async () => "test-token", userId: mocks.userId }),
 }));
 vi.mock("convex/react", () => ({

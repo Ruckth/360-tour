@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React, { act, useState, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import type { PublicVilla } from "@/lib/villas";
@@ -43,7 +43,7 @@ vi.mock("@/platform/image", () => ({
     React.createElement("img", { src, alt, className }),
 }));
 
-vi.mock("@/platform/auth", () => ({
+vi.mock("@clerk/tanstack-react-start", () => ({
   useAuth: () => ({ userId: null }),
 }));
 
@@ -57,11 +57,10 @@ vi.mock("@/lib/tour/use-live-tour-rooms", () => ({
   useLiveTourRooms: () => ({ rooms: mocks.liveRooms, fresh: true }),
 }));
 
-vi.mock("@/platform/dynamic", () => ({
-  default: () =>
-    function DynamicWrapper(props: ComponentProps<typeof BookingRangePicker>) {
-      return React.createElement(BookingRangePicker, props);
-    },
+vi.mock("@/components/booking/LazyBookingRangePicker", () => ({
+  default: function LazyRangePickerWrapper(props: ComponentProps<typeof BookingRangePicker>) {
+    return React.createElement(BookingRangePicker, props);
+  },
 }));
 
 const sampleVilla: PublicVilla = {

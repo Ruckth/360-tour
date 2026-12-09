@@ -1,10 +1,9 @@
-"use client";
 import { Mail, MessageCircle, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { buildLineHref, normalizeWhatsAppNumber } from "@/lib/contact-links";
 import { resort } from "@/lib/data/resort-config";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import type { TripStay } from "./TripPage";
 
 const external = { target: "_blank", rel: "noopener noreferrer" } as const;

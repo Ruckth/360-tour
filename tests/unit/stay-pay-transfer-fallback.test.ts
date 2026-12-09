@@ -2,7 +2,7 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { PayClient } from "@/components/booking/PayClient";
 import en from "../../messages/en.json";
 

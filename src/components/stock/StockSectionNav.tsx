@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { ADMIN_STOCK_PAGES, adminStockPath } from "@/components/admin/admin-routes";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";

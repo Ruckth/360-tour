@@ -1,5 +1,3 @@
-"use client";
-
 import { usePropertyMediaUpload } from "./use-property-media-upload";
 
 import { Disclosure } from "@/components/ui/disclosure";

@@ -1,8 +1,6 @@
-"use client";
-
 import Link from "@/platform/link";
 import { MessageCircle, RotateCcw, X } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { ExpandableChat } from "@/components/ui/chat/expandable-chat";

@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import type { FunctionArgs } from "convex/server";
 import { useMutation, useQuery } from "convex/react";
@@ -7,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarColorBy, CalendarDensity, CalendarSurface } from "convex/shared/calendarColors";
 import { useStoredState } from "@/lib/use-stored-state";
 import { errorText } from "@/lib/staff-bookings";
-import { useAuth } from "@/platform/auth";
+import { useAuth } from "@clerk/tanstack-react-start";
 
 type Changes = Omit<FunctionArgs<typeof api.settings.calendarPreferences.update>, "calendar">;
 export type CalendarPreferences = {

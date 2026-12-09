@@ -1,5 +1,3 @@
-"use client";
-
 import { Command } from "cmdk";
 import { Check, ChevronDown, Search } from "lucide-react";
 import {

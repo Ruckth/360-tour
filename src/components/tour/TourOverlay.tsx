@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { SelectField } from "@/components/ui/select-field";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 
 export function TourOverlay({

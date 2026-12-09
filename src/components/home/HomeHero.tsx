@@ -1,9 +1,7 @@
-"use client";
-
 import Image from "@/platform/image";
 import Link from "@/platform/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
 import { defaultLocale, isLocale, localizeHref } from "@/i18n/routing";

@@ -1,5 +1,3 @@
-"use client";
-
 import { History, Scale } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";

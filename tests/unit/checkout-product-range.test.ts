@@ -6,7 +6,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import CheckoutProducts from "@/components/checkout/CheckoutProducts";
 import type { Run } from "@/components/checkout/useOrderWrites";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import commerceTh from "../../messages/commerce/th.json";
 
 const calls = vi.hoisted(() => ({ add: vi.fn(), results: vi.fn() }));

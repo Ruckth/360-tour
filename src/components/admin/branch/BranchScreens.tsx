@@ -1,8 +1,6 @@
-"use client";
-
 import { ArrowLeft, ChevronRight, Info, LogOut, MapPin, Shield, ShieldAlert } from "lucide-react";
 import type { ReactNode } from "react";
-import { SignOutButton } from "@/platform/auth";
+import { SignOutButton } from "@clerk/tanstack-react-start";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { useAdminBranch } from "./branch-context";
 import { BranchStatePill } from "./branch-pills";

@@ -1,6 +1,6 @@
 import { createElement, type ComponentProps, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import commerceEn from "../../messages/commerce/en.json";
 
 /** Admin screens read the "Commerce" namespace the admin layout provides; render them inside it. */

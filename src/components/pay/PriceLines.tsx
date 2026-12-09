@@ -1,8 +1,6 @@
-"use client";
-
 import { calendarIntlLocale } from "convex/shared/dates";
 import { satangToBaht } from "convex/shared/money";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
 import { currencyPrefix } from "@/lib/villas";
 

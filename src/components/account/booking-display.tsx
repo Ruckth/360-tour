@@ -1,6 +1,6 @@
 import { accountBookingHref } from "@/lib/account/account-links";
 import { formatBusinessDate, formatResortInstant } from "@/lib/account/account-format";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { ItemRow, StatusLabel } from "./AccountParts";
 import type { BookingRow } from "./account-types";
 

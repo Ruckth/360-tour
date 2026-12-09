@@ -110,7 +110,7 @@ describe("Start admin route components wiring", () => {
     state.sessionId = null;
     state.search = {};
     state.fetchCommerce.mockClear();
-    vi.doMock("@/platform/auth", () => ({
+    vi.doMock("@clerk/tanstack-react-start", () => ({
       useAuth: () => ({ isLoaded: true, isSignedIn: Boolean(state.sessionId), sessionId: state.sessionId }),
     }));
 
@@ -220,7 +220,7 @@ describe("Start admin route components wiring", () => {
     vi.doUnmock("@/components/admin/marketing/MarketingScreens");
     vi.doUnmock("@/components/admin/AdminStaffBookingsView");
     vi.doUnmock("@/platform/navigation");
-    vi.doUnmock("@/platform/auth");
+    vi.doUnmock("@clerk/tanstack-react-start");
     vi.doUnmock("@/components/checkout/convex-backend");
     vi.doUnmock("@/components/checkout/timing-gate");
     vi.doUnmock("@/components/checkout/ReceiptView");

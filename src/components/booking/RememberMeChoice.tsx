@@ -1,12 +1,10 @@
-"use client";
-
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { REMEMBER_ME_DAYS } from "convex/shared/guestPolicy";
 import { Button } from "@/components/ui/button";
 import { forgetGuest, recallGuest, rememberGuest, type RememberedGuest } from "@/lib/booking/guest-memory";
 import { emptyGuestPhone, formatGuestPhone, type GuestPhoneDraft } from "@/lib/booking/guest-phone";
 import { useRememberMeOffered } from "@/lib/booking/guest-switches";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 
 type ContactFields = {
   name: string;

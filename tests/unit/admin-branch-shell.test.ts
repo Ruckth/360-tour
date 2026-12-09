@@ -15,7 +15,7 @@ import { KOH_SAMUI, PHUKET, staffAccessFor } from './admin-shell-convex';
 
 const EMAIL = 'niran@example.com';
 const state = vi.hoisted(() => ({ pathname: '/admin/stock/balances', search: '', access: undefined as unknown, dirty: false, replace: vi.fn() }));
-vi.mock('@/platform/auth', () => ({
+vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
   UserButton: () => null,
   SignInButton: () => null,

@@ -1,5 +1,3 @@
-"use client";
-
 import { Disclosure } from "@/components/ui/disclosure";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";

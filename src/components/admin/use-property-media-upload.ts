@@ -1,5 +1,3 @@
-"use client";
-
 import { useAction } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "convex/_generated/api";

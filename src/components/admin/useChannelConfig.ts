@@ -1,6 +1,4 @@
-"use client";
-
-import { useAuth } from "@/platform/auth";
+import { useAuth } from "@clerk/tanstack-react-start";
 import { useCallback, useEffect, useState } from "react";
 import type { ChannelConfigStatus } from "@/lib/admin/channel-config";
 import { errorText } from "@/lib/staff-bookings";

@@ -1,10 +1,8 @@
-"use client";
-
 import { Component, type ReactNode } from 'react';
 import { invalidGuest } from './session/useGuestSession';
 import { clearStoredSessionId } from './session/credentials';
 import { CheckCircle2, Copy, ExternalLink } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { ChatMessages } from "@/components/chat/ChatMessages";
 import { GuestCallbackButton } from "./GuestCallbackButton";

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import Link from "@/platform/link";
 import type { BookingStatus } from "./account-types";
 

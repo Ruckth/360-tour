@@ -1,5 +1,3 @@
-"use client";
-
 import { ReceiptText, TriangleAlert } from "lucide-react";
 import Link from "@/platform/link";
 import { useId, useState } from "react";

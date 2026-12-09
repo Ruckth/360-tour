@@ -8,7 +8,7 @@ import { AdminShell } from '@/components/admin/AdminShell';
 import { ADMIN_NAV, ADMIN_TAB_BAR } from '@/components/admin/admin-routes';
 
 const route = vi.hoisted(() => ({ pathname: '/admin/chats' }));
-vi.mock('@/platform/auth', () => ({
+vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
   UserButton: () => null,
   SignInButton: () => null,

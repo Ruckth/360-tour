@@ -1,8 +1,6 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import { useConvex, useMutation, useQuery } from "convex/react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Message, PairingCode, Screen } from "./DisplayScreens";
 

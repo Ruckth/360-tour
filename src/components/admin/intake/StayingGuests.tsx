@@ -1,5 +1,3 @@
-"use client";
-
 import { SelectField } from "@/components/ui/select-field";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";

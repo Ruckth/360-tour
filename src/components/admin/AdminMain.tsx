@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useNavigationPending, usePageChange } from "@/platform/navigation";
 import { adminPagePath } from "@/components/admin/admin-routes";

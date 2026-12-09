@@ -1,5 +1,3 @@
-"use client";
-
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { Label } from "@/components/ui/label";
 

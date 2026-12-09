@@ -1,5 +1,3 @@
-"use client";
-
 import { SelectField } from "@/components/ui/select-field";
 import type { Id } from 'convex/_generated/dataModel';
 import { addDays } from 'convex/shared/dates';

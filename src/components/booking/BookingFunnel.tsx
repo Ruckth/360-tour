@@ -1,12 +1,11 @@
-"use client";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
 import { api } from 'convex/_generated/api';
 
-import dynamic from "@/platform/dynamic";
+import { ClientOnly } from "@tanstack/react-router";
 import { useRouter } from "@/platform/navigation";
-import { useLocale, useTranslations } from "@/platform/intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocale, useTranslations } from "use-intl";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { BookingPriceSummary, PriceLines } from "@/components/booking/BookingPriceSummary";
 import { CouponField } from "@/components/booking/CouponField";
 import {
@@ -69,13 +68,18 @@ import type { FunctionReturnType } from 'convex/server';
 import { captureForBooking } from "@/lib/marketing/capture";
 import { finishGuestPerformanceClock, startGuestPerformanceClock } from "@/lib/marketing/analytics";
 
-const BookingDatePicker = dynamic(
-  () => import("@/components/booking/LazyBookingRangePicker"),
-  {
-    ssr: false,
-    loading: () => <BookingDatePickerSkeleton />,
-  },
-);
+const LazyBookingRangePicker = lazy(() => import("@/components/booking/LazyBookingRangePicker"));
+
+function BookingDatePicker(props: ComponentProps<typeof LazyBookingRangePicker>) {
+  const fallback = <BookingDatePickerSkeleton />;
+  return (
+    <ClientOnly fallback={fallback}>
+      <Suspense fallback={fallback}>
+        <LazyBookingRangePicker {...props} />
+      </Suspense>
+    </ClientOnly>
+  );
+}
 
 type FunnelProps = {
   initialCheckIn?: string; initialCheckOut?: string; initialNights?: string;

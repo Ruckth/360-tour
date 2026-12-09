@@ -1,5 +1,3 @@
-"use client";
-
 import { SelectField } from "@/components/ui/select-field";
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";

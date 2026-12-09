@@ -1,10 +1,9 @@
-"use client";
 import { api } from 'convex/_generated/api';
 import { ConvexError } from 'convex/values';
 
 import Link from "@/platform/link";
 import { CheckCircle2, CircleAlert, Clock, RotateCw } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useState } from "react";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";

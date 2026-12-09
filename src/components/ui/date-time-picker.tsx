@@ -1,5 +1,3 @@
-"use client";
-
 import { DatePicker } from "./date-picker";
 import { TimePicker } from "./time-picker";
 import { parseLocalDateTime } from "@/lib/dates/values";

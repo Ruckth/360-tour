@@ -1,5 +1,3 @@
-"use client";
-
 import { useConvex } from "convex/react";
 import { ConvexError } from "convex/values";
 import type { FunctionReturnType } from "convex/server";
@@ -9,7 +7,7 @@ import { satangToBaht } from "convex/shared/money";
 import { CalendarDays, CheckCircle2, Clock, CreditCard, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import Link from "@/platform/link";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";

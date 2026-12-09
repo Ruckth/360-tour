@@ -2,8 +2,8 @@ import { useState } from "react";
 import { api } from "convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import { Button } from "@/components/ui/button";
-import { useClerk } from "@/platform/auth";
-import { useTranslations } from "@/platform/intl";
+import { useClerk } from "@clerk/tanstack-react-start";
+import { useTranslations } from "use-intl";
 
 export function GuestContactChange({ recovery = false }: { recovery?: boolean }) {
   const t = useTranslations("AccountContacts");

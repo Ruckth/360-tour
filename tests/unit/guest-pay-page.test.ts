@@ -33,11 +33,11 @@ vi.mock("convex/react", () => ({
   },
 }));
 
-vi.mock("@/platform/intl", async () => {
-  const intl = await import("use-intl");
+vi.mock("use-intl", async (importOriginal) => {
+  const intl = await importOriginal<typeof import("use-intl")>();
   return {
+    ...intl,
     useLocale: () => state.locale,
-    useTranslations: intl.useTranslations,
   };
 });
 

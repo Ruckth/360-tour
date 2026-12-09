@@ -1,9 +1,7 @@
-"use client";
-
 import Image from "@/platform/image";
 import { Mail } from "lucide-react";
-import { useHydrated } from "@/platform/hydration";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useHydrated } from "@tanstack/react-router";
+import { useLocale, useTranslations } from "use-intl";
 import { ContactAppBrandIcon } from "@/components/chat/ContactAppBrandIcon";
 import {
   Dialog,

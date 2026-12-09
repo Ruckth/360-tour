@@ -4,7 +4,7 @@ import { createElement, useSyncExternalStore, type ComponentProps, type ReactNod
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrderId } from "@/components/checkout/backend";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import commerceEn from "../../messages/commerce/en.json";
 
 /**

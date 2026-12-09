@@ -1,10 +1,8 @@
-"use client";
-
 import Link from "@/platform/link";
-import { useHydrated } from "@/platform/hydration";
+import { useHydrated } from "@tanstack/react-router";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { ChevronLeft, ChevronRight, Globe2, Users } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { MobileStickyBar } from "@/components/booking/MobileStickyBar";
 import { useChatPageContext } from "@/components/chat/ChatContext";

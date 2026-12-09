@@ -1,6 +1,6 @@
 import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { useCommerceCopy } from "@/components/checkout/commerce-copy";
 import { createElement, useState, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";

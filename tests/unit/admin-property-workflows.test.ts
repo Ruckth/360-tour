@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import commerce from "../../messages/commerce/en.json";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { ConvexError } from "convex/values";

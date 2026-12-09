@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { getFunctionName, type FunctionReference, type FunctionReturnType } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { api } from "convex/_generated/api";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import messages from "../../messages/en.json";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { BookingQuickActions } from "@/components/admin/BookingQuickActions";

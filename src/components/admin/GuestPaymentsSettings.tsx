@@ -1,5 +1,3 @@
-"use client";
-
 import { PROMPTPAY_MIN_STAY_HOLD_MINUTES } from "convex/shared/siteSettings";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";

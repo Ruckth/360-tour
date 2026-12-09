@@ -1,5 +1,3 @@
-"use client";
-
 // The Base UI combobox surface needed by the ReUI phone registry component.
 // Uses our existing Input/Button styling without replacing shared shadcn components.
 import { useRef } from "react";

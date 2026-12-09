@@ -1,5 +1,3 @@
-"use client";
-
 import { Fragment, forwardRef, type CSSProperties } from "react";
 import { ChatBookingCard } from "@/components/chat/ChatBookingCard";
 import { ChatVillaTourCard } from "@/components/chat/ChatVillaTourCard";

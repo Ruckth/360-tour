@@ -2,7 +2,7 @@
 import { act, createElement, type ComponentProps, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { ServiceCardBooking } from "@/components/services/ServiceCardBooking";
 import { ServicePayClient } from "@/components/services/ServicePayClient";
 import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";

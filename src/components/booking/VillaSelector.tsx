@@ -1,10 +1,8 @@
-"use client";
-
 import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
 import { satangToBaht } from 'convex/shared/money';
 
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { SwipeRail } from "@/components/ui/SwipeRail";
 import type { BookingProperty } from "@/lib/booking/booking";

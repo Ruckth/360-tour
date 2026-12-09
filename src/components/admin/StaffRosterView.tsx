@@ -1,5 +1,3 @@
-"use client";
-
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { CustomShiftDialog, type Plan } from "./CustomShiftDialog";
 import { CopyWeekDialog, type CopyResult } from "./RosterCopyWeekDialog";

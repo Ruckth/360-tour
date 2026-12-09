@@ -1,11 +1,10 @@
-"use client";
 import { api } from 'convex/_generated/api';
 
 import { satangToBaht } from 'convex/shared/money';
 
 import Link from "@/platform/link";
 import { CalendarDays, CreditCard, Home, ShieldCheck, Users } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useState } from "react";
 import { BookingTermsAgreement } from "./BookingTermsAgreement";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";

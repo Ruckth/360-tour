@@ -1,5 +1,3 @@
-"use client";
-
 import { satangToBaht } from 'convex/shared/money';
 import { readRefusalMessage } from 'convex/shared/refuse';
 
@@ -10,7 +8,7 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import Link from "@/platform/link";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useRef, useState } from "react";
 import { CreditCard } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";

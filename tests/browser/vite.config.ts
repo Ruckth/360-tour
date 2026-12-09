@@ -77,6 +77,7 @@ export default defineConfig({
       // Outside the router and Clerk: the route comes from the page URL, and no one signs in.
       { find: /^@\/platform\/navigation$/, replacement: path.resolve("tests/browser/navigation-mock.ts") },
       { find: /^@\/platform\/auth$/, replacement: path.resolve("tests/browser/clerk-mock.tsx") },
+      { find: /^@clerk\/tanstack-react-start$/, replacement: path.resolve("tests/browser/clerk-mock.tsx") },
       { find: /^@\/platform\/link$/, replacement: path.resolve("tests/browser/link-mock.tsx") },
       { find: "@", replacement: path.resolve("src") },
       {

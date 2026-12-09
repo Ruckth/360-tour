@@ -1,6 +1,4 @@
-"use client";
-
-import { useAuth } from "@/platform/auth";
+import { useAuth } from "@clerk/tanstack-react-start";
 import type { Id } from "convex/_generated/dataModel";
 import { useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";

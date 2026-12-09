@@ -1,7 +1,5 @@
-"use client";
-
 import { Button } from '@/components/ui/button';
-import { useTranslations } from '@/platform/intl';
+import { useTranslations } from 'use-intl';
 import { useSyncExternalStore } from 'react';
 import { isConsentPageOnly, onConsentChange, readConsent, setConsent } from '@/lib/marketing/capture';
 

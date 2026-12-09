@@ -1,5 +1,3 @@
-"use client";
-
 import type { Id } from "convex/_generated/dataModel";
 import { useEffect, useState } from "react";
 import { usePhotoUpload } from "@/components/admin/usePhotoUpload";

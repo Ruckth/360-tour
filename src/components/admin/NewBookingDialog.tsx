@@ -1,5 +1,3 @@
-"use client";
-
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
 import { Switch } from "@/components/ui/switch";

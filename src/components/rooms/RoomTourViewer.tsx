@@ -1,11 +1,9 @@
-"use client";
-
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import { TourIntro } from "@/components/tour/TourIntro";
 import { useBodyScrollLock } from "@/lib/interaction/use-body-scroll-lock";
 import { useModalFocusTrap } from "@/lib/interaction/use-modal-focus";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { loadTourViewer } from "@/lib/tour/preload";
 import type { TourRenderer } from "@/lib/tour/renderer";
 

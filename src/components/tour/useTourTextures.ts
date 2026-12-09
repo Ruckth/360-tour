@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SRGBColorSpace, Texture } from "three";
 import type { Room } from "@/lib/data/rooms";

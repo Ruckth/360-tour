@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, type ReactElement } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 

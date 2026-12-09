@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import { Component, type ReactNode } from "react";
 import { useQuery } from "convex/react";

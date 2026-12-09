@@ -1,5 +1,3 @@
-"use client";
-
 import type { Doc } from "convex/_generated/dataModel";
 import { X } from "lucide-react";
 import { useRef, useState } from "react";

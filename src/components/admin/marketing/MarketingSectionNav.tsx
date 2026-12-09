@@ -1,5 +1,3 @@
-"use client";
-
 import Link from "@/platform/link";
 import { useSelectedLayoutSegment } from "@/platform/navigation";
 import type { ReactNode } from "react";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef } from "react";
 import { consentGeneration, mayCapture } from "@/lib/marketing/capture";
 import { captureGuestPerformance } from "@/lib/marketing/analytics";

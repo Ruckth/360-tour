@@ -1,5 +1,3 @@
-"use client";
-
 import { SelectField } from "@/components/ui/select-field";
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Camera, Expand, ImagePlus, LoaderCircle, RotateCcw, ScanLine, TriangleAlert } from "lucide-react";

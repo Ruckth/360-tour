@@ -1,5 +1,3 @@
-"use client";
-
 import { parseMoneyInput } from '@/lib/money-input';
 
 import { useRef, useState } from "react";

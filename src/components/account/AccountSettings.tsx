@@ -4,7 +4,7 @@ import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { errorCode } from "@/lib/account/account-format";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { GuestContactChange } from "./GuestContactChange";
 import { AccountGate, ManageSignIn } from "./AccountGate";
 import { SignOutButton } from "./AccountShell";

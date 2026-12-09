@@ -6,7 +6,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { accountBookingHref, accountHref } from "@/lib/account/account-links";
 import { daysBetween, formatBusinessDate, formatPoints, formatSatang } from "@/lib/account/account-format";
 import { cn } from "@/lib/utils";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
 import { AccountGate } from "./AccountGate";
 import { signed } from "./AccountBookings";

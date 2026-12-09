@@ -3,7 +3,7 @@ import React, { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 import ja from "../../messages/ja.json";

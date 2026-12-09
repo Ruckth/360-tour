@@ -1,4 +1,4 @@
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { Anchor, Bell, Car, Check, Heart, Sparkles, Sun, Utensils, Waves } from "lucide-react";
 import { HomeHero } from "@/components/home/HomeHero";
 import { HomeQuickBooking } from "@/components/home/HomeQuickBooking";

@@ -1,5 +1,3 @@
-"use client";
-
 import { Disclosure } from "@/components/ui/disclosure";
 import { Download, ExternalLink, Undo2 } from "lucide-react";
 import { canReadMarketingPersonalData } from "convex/shared/marketingPrivacy";

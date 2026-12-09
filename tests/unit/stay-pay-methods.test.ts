@@ -36,7 +36,7 @@ vi.mock("convex/react", () => ({
   },
 }));
 // The screens are checked by their message keys; booking-pay-success.test.ts renders the real Pay strings.
-vi.mock("@/platform/intl", () => ({
+vi.mock("use-intl", () => ({
   useLocale: () => state.locale,
   useTranslations: () => (key: string, values?: Record<string, unknown>) => (values ? `${key}:${JSON.stringify(values)}` : key),
 }));

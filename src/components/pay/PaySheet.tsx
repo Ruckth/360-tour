@@ -1,7 +1,5 @@
-"use client";
-
 import { CreditCard, Landmark, QrCode } from "lucide-react";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
 import { TrustRow, type TrustRowMethod } from "./TrustRow";
 

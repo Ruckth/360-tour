@@ -1,4 +1,3 @@
-"use client";
 import { satangToBaht } from "convex/shared/money";
 import { parseMoneyInput } from "@/lib/money-input";
 

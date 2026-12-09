@@ -1,5 +1,3 @@
-"use client";
-
 import { useAction, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CheckCircle2, Circle, Copy, X } from "lucide-react";

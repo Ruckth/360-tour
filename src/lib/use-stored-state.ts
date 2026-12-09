@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useSyncExternalStore } from "react";
 
 // Values written while storage is blocked (private mode, policies) stay usable for this page's lifetime.

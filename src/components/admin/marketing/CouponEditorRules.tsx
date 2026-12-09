@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import type { Id } from "convex/_generated/dataModel";
 import { COUPON_ITEM_KINDS, type CouponItemKind } from "convex/shared/guestCouponScope";

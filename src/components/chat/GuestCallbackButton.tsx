@@ -3,7 +3,7 @@ import { PhoneCall } from "lucide-react";
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import { callbackRequestLabel } from "convex/shared/handoffCopy";
-import { useLocale, useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import type { GuestCredentials } from "./session/useGuestSession";
 

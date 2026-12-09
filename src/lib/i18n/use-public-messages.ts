@@ -1,6 +1,4 @@
-"use client";
-
-import { useMessages } from "@/platform/intl";
+import { useMessages } from "use-intl";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 
 /**

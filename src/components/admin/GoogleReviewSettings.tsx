@@ -1,5 +1,3 @@
-"use client";
-
 import { api } from "convex/_generated/api";
 import { cleanGoogleReviewSettings, googleReviewUrl, type GoogleReviewSettings } from "convex/shared/googleReviews";
 import { useMutation, useQuery } from "convex/react";

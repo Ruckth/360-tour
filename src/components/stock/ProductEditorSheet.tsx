@@ -1,5 +1,3 @@
-"use client";
-
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
@@ -20,7 +18,7 @@ import { parseMoneyInput } from "@/lib/money-input";
 import { MAX_MONEY } from "convex/shared/money";
 import { useStockDirtyGuard } from "./StockFormGuard";
 import { CATALOGUE_STATUS_META, parseStockError, STOCK_MAX_LINES } from "./stock-format";
-import { useTranslations } from "@/platform/intl";
+import { useTranslations } from "use-intl";
 import { RangePriceFields } from "@/components/pricing/RangePriceFields";
 import { formatMoney } from "@/components/admin/labels";
 import { assertRangedPrice, type RangedPrice } from "convex/shared/rangedPrice";

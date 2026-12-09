@@ -1,9 +1,8 @@
-"use client";
 import { useMemo } from 'react';
 import { useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import { handoffAcceptedReply } from 'convex/shared/handoffCopy';
-import { useLocale } from '@/platform/intl';
+import { useLocale } from 'use-intl';
 import type { ChatMessage } from '../chat-types';
 import type { GuestCredentials } from './useGuestSession';
 

@@ -1,16 +1,13 @@
-"use client";
-
 import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
 import { satangToBaht } from 'convex/shared/money';
 import { calculateDirectQuote } from 'convex/shared/pricing';
 
-import dynamic from "@/platform/dynamic";
+import { ClientOnly, useHydrated } from "@tanstack/react-router";
 import Link from "@/platform/link";
-import { useHydrated } from "@/platform/hydration";
 import { ChevronLeft, ChevronRight, Globe2, Users } from "lucide-react";
-import { useLocale, useTranslations } from "@/platform/intl";
-import { useState } from "react";
+import { useLocale, useTranslations } from "use-intl";
+import { lazy, Suspense, useState, type ComponentProps } from "react";
 import { useTourOpener } from "@/lib/interaction/use-modal-focus";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { Badge } from "@/components/ui/badge";
@@ -23,10 +20,17 @@ import { loadTourViewer, preloadTourViewer } from "@/lib/tour/preload";
 import { cn } from "@/lib/utils";
 import { useTourOpenTiming } from "@/lib/tour/use-tour-open-timing";
 
-const TourViewer = dynamic(
-  loadTourViewer,
-  { ssr: false },
-);
+const LazyTourViewer = lazy(() => loadTourViewer().then((component) => ({ default: component })));
+
+function TourViewer(props: ComponentProps<typeof LazyTourViewer>) {
+  return (
+    <ClientOnly fallback={null}>
+      <Suspense fallback={null}>
+        <LazyTourViewer {...props} />
+      </Suspense>
+    </ClientOnly>
+  );
+}
 
 function shouldRenderGalleryImage(imageIndex: number, activeIndex: number, total: number) {
   return Math.abs(imageIndex - activeIndex) <= 1 || total <= 2;
