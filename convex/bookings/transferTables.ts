@@ -20,10 +20,13 @@ export const transferCloseReason = v.union(
  * W1a: one guest bank transfer for a stay (bookings/transferChecks.ts). Transfer is a staff-confirmed
  * rail, not a gateway: our own QR carries no reference, so staff decide which booking a credit pays.
  * Rows are never deleted. Closed checks and late credits stay for reconciliation.
+ * W1b-2: a check's obligation is a stay (`bookingId`) or a guest's online order payment (`orderId`
+ * from the start, `attemptKey` = the online attempt's key, no `bookingId`).
  */
 export const transferTables = {
   guestTransferChecks: defineTable({
-    bookingId: v.id('bookings'),
+    /** The stay this check pays; absent on an order check (W1b-2). */
+    bookingId: v.optional(v.id('bookings')),
     /** The resort branch whose till posts the payment (the verified primary branch in Wave 1). */
     branchId: v.id('branches'),
     attemptKey: v.string(),
@@ -32,6 +35,7 @@ export const transferTables = {
     /** Exact amount owed when reserved, in minor units (satang for THB). */
     amountMinor: v.number(),
     currency: v.string(),
+    /** The obligation's revision when reserved: the stay's, or the order's frozen quote revision. */
     bookingRevision: v.number(),
     account: frozenTransferAccount,
     /** Digits of the account number: bank credits are unique within it. */
@@ -54,10 +58,11 @@ export const transferTables = {
       reference: v.string(), amountMinor: v.number(), receivedAt: v.number(),
       recordedAt: v.number(), recordedBy: v.string(), note: v.optional(v.string()),
     })),
-    /** The settled till order; receipts are read from it, never from the booking. */
+    /** The settled till order; receipts are read from it, never from the booking. An order check names its order from the start. */
     orderId: v.optional(v.id('orders')),
   })
     .index('by_bookingId_and_attemptKey', ['bookingId', 'attemptKey'])
+    .index('by_orderId_and_attemptKey', ['orderId', 'attemptKey'])
     .index('by_branchId_and_state_and_submittedAt', ['branchId', 'state', 'submittedAt'])
     .index('by_state_and_dueAt', ['state', 'dueAt'])
     .index('by_subjectHash_and_state', ['subjectHash', 'state'])

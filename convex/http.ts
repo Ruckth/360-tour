@@ -3,30 +3,15 @@ import { httpAction } from './auth/model';
 import { webhook } from './messaging/ingress';
 import { handleEmailWebhook, handleSmsWebhook } from './messaging/model';
 import { internal } from './_generated/api';
+import { routeGatewayEvent, verifyStripeWebhook } from './bookings/model';
 
 const http = httpRouter();
-const encoder = new TextEncoder();
 // Only known pre-cutover financial orphans are acknowledged; newer captures stay visible as failed deliveries for reconciliation.
 function isCutoverReplay(created: number | undefined) {
   const cutoff = Number(process.env.ARCH_MONEY_CUTOVER_AT);
   return Number.isSafeInteger(cutoff) && cutoff > 0 && Number.isSafeInteger(created) && created! > 0 && created! < Math.floor(cutoff / 1000);
 }
 const compactDate = (date: string) => date.replace(/-/g, '');
-
-async function validStripeSignature(payload: string, header: string | null, secret: string): Promise<boolean> {
-  if (!header) return false;
-  const parts = Object.fromEntries(header.split(',').map((part) => part.trim().split('=', 2)));
-  const timestamp = Number(parts.t);
-  if (!Number.isSafeInteger(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300) return false;
-  const signatures = header.split(',').filter((part) => part.trim().startsWith('v1=')).map((part) => part.trim().slice(3));
-  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-  for (const signature of signatures) {
-    if (!/^[a-f0-9]{64}$/i.test(signature)) continue;
-    const bytes = Uint8Array.from(signature.match(/../g)!.map((hex) => parseInt(hex, 16)));
-    if (await crypto.subtle.verify('HMAC', key, bytes, encoder.encode(`${timestamp}.${payload}`))) return true;
-  }
-  return false;
-}
 
 http.route({
   path: '/stripe/webhook',
@@ -35,9 +20,11 @@ http.route({
     const secret = process.env.STRIPE_WEBHOOK_SECRET;
     if (!secret) return new Response('Webhook not configured', { status: 503 });
     const body = await request.text();
-    if (!(await validStripeSignature(body, request.headers.get('stripe-signature'), secret))) {
-      return new Response('Invalid signature', { status: 400 });
-    }
+    const verified = await verifyStripeWebhook(body, request.headers.get('stripe-signature'), secret);
+    if (!verified) return new Response('Invalid signature', { status: 400 });
+    // W1b-2: a guest's online order payment is saved for the gateway drain; stays and services continue below.
+    const orderEvent = await routeGatewayEvent(ctx, 'stripe', verified);
+    if (orderEvent) return orderEvent;
     let event: {
       id?: string; created?: number; type?: string; api_version?: string;
       data?: { object?: {

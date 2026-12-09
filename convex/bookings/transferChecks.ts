@@ -182,26 +182,32 @@ export const markTransferSent = publicMutation({
 // --- Staff ---
 
 async function staffRow(ctx: QueryCtx, check: TransferCheck) {
-  const booking = await ctx.db.get(check.bookingId);
+  const booking = check.bookingId ? await ctx.db.get(check.bookingId) : null;
   const property = booking ? await ctx.db.get(booking.propertyId) : null;
   const order = check.orderId ? await ctx.db.get(check.orderId) : null;
+  // W1b-2: an order check pays a guest's bill; its revision is the bill's frozen quote revision.
+  const forOrder = !check.bookingId;
+  const payer = forOrder && order?.customerId ? await ctx.db.get(order.customerId) : null;
   return {
     checkId: check._id,
-    bookingId: check.bookingId,
+    /** What this check pays: a stay, or a guest's bill (W1b-2). */
+    obligation: forOrder ? 'order' as const : 'stay' as const,
+    bookingId: check.bookingId ?? null,
+    orderId: check.orderId ?? null,
     reference: check.reference,
     state: check.state,
     amountMinor: check.amountMinor,
     currency: check.currency,
     bank: `${check.account.bankName} · ${check.account.accountNumber}`,
-    guestName: booking?.guestName ?? 'Deleted stay',
+    guestName: forOrder ? payer?.name ?? order?.customerSnapshot?.name ?? 'Guest bill' : booking?.guestName ?? 'Deleted stay',
     propertyName: property?.name ?? null,
     checkIn: booking?.checkIn ?? null,
     checkOut: booking?.checkOut ?? null,
-    /** The revision "Money found" must send back; a changed stay is refused. */
-    bookingRevision: booking ? bookingRevision(booking) : null,
-    /** The stay changed after the guest opened the transfer (the check keeps the revision it started from). */
-    stayChanged: !booking || bookingRevision(booking) !== check.bookingRevision,
-    stayStillHeld: booking?.activeTransferCheckId === check._id,
+    /** The revision "Money found" must send back; a changed stay (or bill) is refused. */
+    bookingRevision: forOrder ? check.bookingRevision : booking ? bookingRevision(booking) : null,
+    /** The stay (or bill) changed after the guest opened the transfer (the check keeps the revision it started from). */
+    stayChanged: forOrder ? order?.revision !== check.bookingRevision : !booking || bookingRevision(booking) !== check.bookingRevision,
+    stayStillHeld: forOrder ? check.state === 'reserved' || check.state === 'submitted' : booking?.activeTransferCheckId === check._id,
     /**
      * When the stay's date hold ends (a pending guest stay), else null: closing the check after this
      * cancels the stay and frees its dates. The page compares it with the clock when staff press the
@@ -210,7 +216,7 @@ async function staffRow(ctx: QueryCtx, check: TransferCheck) {
     releasesStayAt: booking && booking.status === 'pending' && booking.source !== 'admin' && booking.paymentStatus !== 'paid'
       ? bookingHoldExpiresAt(booking) : null,
     /** What the stay owes online now; differs from the check only if refunded card money changed it. */
-    owedMinor: booking ? checkoutBalance(booking) : null,
+    owedMinor: forOrder ? order?.due ?? null : booking ? checkoutBalance(booking) : null,
     createdAt: check.createdAt,
     submittedAt: check.submittedAt ?? null,
     deadlineAt: check.deadlineAt ?? null,
@@ -283,13 +289,13 @@ export const release = staffMutation({
     const check = await ctx.db.get(args.checkId);
     if (!check || !canUseTransferCheck(ctx.staff, check)) throw new ConvexError('Transfer check not found.');
     const note = args.note?.trim().slice(0, 500) || undefined;
-    const before = await ctx.db.get(check.bookingId);
+    const before = check.bookingId ? await ctx.db.get(check.bookingId) : null;
     // An unsent check keeps "not sent" (it tells a guest who paid anyway to contact us); a sent one whose
     // amount no longer matches the stay closes as a stay change, not "we couldn't find it".
     const reason = check.state === 'reserved' ? 'not_sent'
       : before && checkoutBalance(before) !== check.amountMinor ? 'stay_changed' : 'not_found';
     const released = await closeTransferCheck(ctx, check, reason, ctx.staff.email, note);
-    const after = await ctx.db.get(check.bookingId);
+    const after = check.bookingId ? await ctx.db.get(check.bookingId) : null;
     // What closing actually did to the stay, so the page reports the outcome rather than its warning.
     return { released, stayCancelled: before?.status !== 'cancelled' && after?.status === 'cancelled' };
   },
@@ -331,7 +337,7 @@ export const recordException = staffMutation({
     await assertCreditUnused(ctx, target.accountKey, creditKey);
     const creditId = await ctx.db.insert('guestTransferCredits', {
       branchId: target.branchId, accountKey: target.accountKey, creditKey, reference: args.creditReference.trim().slice(0, 100),
-      amountMinor: args.amountMinor, receivedAt: args.receivedAt, ...(check ? { checkId: check._id, bookingId: check.bookingId } : {}),
+      amountMinor: args.amountMinor, receivedAt: args.receivedAt, ...(check ? { checkId: check._id } : {}), ...(check?.bookingId ? { bookingId: check.bookingId } : {}),
       note, recordedAt: now, recordedBy: ctx.staff.email, status: 'open',
     });
     const entry = { creditId, creditKey, amountMinor: args.amountMinor, receivedAt: args.receivedAt };

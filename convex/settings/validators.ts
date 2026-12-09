@@ -94,6 +94,16 @@ export const guestPaymentConfigValidator = v.object({
     staleVersion: v.optional(v.string()),
     staleAt: v.optional(v.number()),
   })),
+  /**
+   * W1b-2: our own Thai QR screen for bills (a Stripe PaymentIntent, embedded). Off when missing. It
+   * needs its own real proof: while unproven only bills whose payer has the switching owner's email
+   * are offered it, and guests see it once the owner confirms that test payment (and refunded it).
+   */
+  stripeEmbeddedPromptPay: v.optional(v.boolean()),
+  stripeEmbeddedPromptPayTrialEmail: v.optional(v.string()),
+  stripeEmbeddedPromptPayProof: v.optional(v.object({
+    configKey: v.string(), paymentIntentId: v.string(), amountMinor: v.number(), provedAt: v.number(), confirmedBy: v.string(),
+  })),
   updatedAt: v.number(),
   updatedByEmail: v.string(),
 });

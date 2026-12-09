@@ -20,6 +20,7 @@ import { checkPaymentTotals, isCommerceLine } from '../private/paymentReview';
 import { assertCatalogueCollection } from '../private/catalogueCollection';
 import { paymentEvidence } from '../private/paymentRecovery';
 import { preflightAttempt } from '../private/attemptPreflight';
+import { settleOrderTransferCheck } from '../private/onlinePaymentRecovery';
 import { reviewedStock, stockReviewMatches, writeCommercePayment } from '../private/paymentCommerce';
 import {
   assertActiveAttempt, attemptForOwner, attemptOwnerArgs, checkoutPaymentSettings, externalTenders,
@@ -201,6 +202,9 @@ export const settleTransferCheck = staffMutation({
     creditReference: v.string(), receivedAt: v.number(), note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    // W1b-2: a check for a guest's bill posts through the online attempt's finishing step, not the stay checkout.
+    const target = await ctx.db.get(args.checkId);
+    if (target?.orderId && !target.bookingId) return await settleOrderTransferCheck(ctx, ctx.staff, args);
     const prepared = await prepareTransferSettlement(ctx, ctx.staff, args);
     if (prepared.kind === 'replay') {
       return { status: 'confirmed' as const, orderId: prepared.orderId, receiptNumber: prepared.receiptNumber, replayed: true };

@@ -11,4 +11,17 @@ export { bookingSnapshot, appendBookingHistory, writeBooking } from './private/m
 export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
 export { applyGuestRule, moveGuestLinks } from './private/guestLinks';
-export { completeTransferSettlement, prepareTransferSettlement, transferSetup, type PreparedTransferSettlement, type TransferSettlementInput } from './private/transferCheck';
+export {
+  completeTransferSettlement, prepareTransferSettlement, transferSetup, type PreparedTransferSettlement, type TransferSettlementInput,
+  // W1b-2: a guest's bill paid by transfer (the order obligation on the same staff-confirmed rail).
+  completeOrderTransferSettlement, guestCheckView, MAX_ORDER_TRANSFER_MINOR, prepareOrderTransferSettlement, reserveOrderTransferCheck, submitOrderTransferCheck,
+  transferSubjectOf, type PreparedOrderTransfer,
+} from './private/transferCheck';
+// W1b-2: the gateway contract, its registry (Stripe now) and the shared webhook step.
+export {
+  attemptRefOf, capabilityOf, gatewayFor, providerRefOf, type AttemptRef, type CancelOutcome, type Capabilities, type CaptureRef, type CreateOutcome,
+  type FrozenCreateInput, type GatewayIdentity, type GatewayMode, type GuestPaymentGateway, type LookupOutcome, type PayMethod, type Presentation,
+  type ProviderRef, type ProviderStatus, type RefundOp, type RefundOutcome, type SettlementLine, type VerifiedWebhook,
+} from './payments/gateway';
+export { STRIPE_IDEMPOTENCY_WINDOW_MS, validStripeSignature, verifyStripeWebhook } from './payments/stripeGateway';
+export { routeGatewayEvent } from './payments/gatewayHttp';

@@ -1,6 +1,7 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { guestPayMethod, guestSaleSource, payMode, saleOrigin } from '../shared/financeValidators';
+import { frozenCreateInput, presentation, providerStatus } from '../shared/gatewayValidators';
 import { messageLanguage } from '../shared/guestProfileOptions';
 
 /**
@@ -43,10 +44,24 @@ export const onlinePaymentTables = {
     transferCheckId: v.optional(v.id('guestTransferChecks')),
     receiptNumber: v.optional(v.number()),
     closedReason: v.optional(v.string()),
+    /**
+     * W1b-2 request evidence: exactly what create() sends, frozen before the first call. Retries send
+     * this same input with the same key, and only until `windowEndsAt` (the provider's idempotency window).
+     */
+    providerRequest: v.optional(v.object({
+      input: frozenCreateInput, idempotencyKey: v.string(), frozenAt: v.number(), windowEndsAt: v.number(), tries: v.number(),
+    })),
+    /** W1b-2 response evidence: the provider's last create answer, without secrets. */
+    providerResponse: v.optional(v.object({
+      kind: v.union(v.literal('created'), v.literal('unknown'), v.literal('refused')), at: v.number(), detail: v.optional(v.string()),
+    })),
+    /** What the guest is shown (the page link or the QR), so a reload shows the same one and never starts a second charge. */
+    presentation: v.optional(presentation),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index('by_attemptKey', ['attemptKey'])
     .index('by_providerId_and_providerObjectId', ['providerId', 'providerObjectId'])
+    .index('by_providerId_and_providerCaptureId', ['providerId', 'providerCaptureId'])
     .index('by_orderId_and_state', ['orderId', 'state'])
     .index('by_state_and_nextCheckAt', ['state', 'nextCheckAt']),
 
@@ -84,10 +99,41 @@ export const onlinePaymentTables = {
     currency: v.string(),
     reason: v.string(),
     state: onlineRefundState,
+    /** W1b-2 drain: when to ask the provider again (requested, unknown or accepted refunds). */
+    nextCheckAt: v.optional(v.number()),
+    tries: v.optional(v.number()),
+    /** Staff noted how a failed or manual refund was settled outside the gateway. Moves no money. */
+    resolution: v.optional(v.object({ note: v.string(), by: v.string(), at: v.number() })),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index('by_refundKey', ['refundKey'])
     .index('by_providerId_and_providerRefundId', ['providerId', 'providerRefundId'])
     .index('by_state_and_updatedAt', ['state', 'updatedAt'])
+    .index('by_state_and_nextCheckAt', ['state', 'nextCheckAt'])
     .index('by_attemptId', ['attemptId']),
+
+  /**
+   * W1b-2: one row per signed provider event about an online attempt, saved before we acknowledge it.
+   * The drain reads the payment again (`read`), keeps what it found, then posts it once (`post`); a
+   * failed read and a failed post retry separately. `failed` rows need staff and never settle.
+   */
+  onlinePaymentEvents: defineTable({
+    providerId: v.string(),
+    eventKey: v.string(),
+    attemptId: v.optional(v.id('onlinePaymentAttempts')),
+    attemptKey: v.optional(v.string()),
+    /** The provider object the signed event named. */
+    providerObjectId: v.optional(v.string()),
+    state: v.union(v.literal('pending'), v.literal('confirmed'), v.literal('failed')),
+    stage: v.union(v.literal('read'), v.literal('post')),
+    /** The provider's status as read again (normalized evidence), once the read succeeded. */
+    status: v.optional(providerStatus),
+    outcome: v.optional(v.string()),
+    tries: v.number(),
+    nextCheckAt: v.optional(v.number()),
+    receivedAt: v.number(),
+    updatedAt: v.number(),
+  }).index('by_providerId_and_eventKey', ['providerId', 'eventKey'])
+    .index('by_attemptKey', ['attemptKey'])
+    .index('by_state_and_nextCheckAt', ['state', 'nextCheckAt']),
 };

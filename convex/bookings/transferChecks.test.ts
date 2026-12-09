@@ -46,7 +46,7 @@ async function setup() {
   const sent = (bookingId: Id<'bookings'>, checkId: Id<'guestTransferChecks'>) => t.mutation(api.bookings.transferChecks.markTransferSent, { bookingId, accessToken: TOKEN, checkId });
   const confirm = async (checkId: Id<'guestTransferChecks'>, extra: Record<string, unknown> = {}, as = owner) => {
     const check = await get(checkId);
-    const booking = await get(check.bookingId);
+    const booking = await get(check.bookingId!);
     return as.mutation(api.pos.commands.settleOrder.settleTransferCheck, {
       checkId, expectedBookingRevision: booking.revision ?? 0, amountMinor: check.amountMinor, creditReference: 'FT 2611-1403-0001', receivedAt: now, ...extra,
     });
