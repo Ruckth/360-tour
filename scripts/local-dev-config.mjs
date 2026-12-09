@@ -87,7 +87,7 @@ export function devPublicEnvironment({ convexUrl, siteUrl, appUrl, publishableKe
  * @param {string[]} args
  */
 export function checkDevArgs(args) {
-  if (args.includes('--next')) throw new Error('bun run dev -- --next was removed with the Next entry; run it from the dual-entry checkpoint checkout');
+  if (args.includes('--next')) throw new Error('bun run dev -- --next was removed with the Next entry');
   if (args.length) throw new Error('bun run dev takes no arguments; configure .env.dev.local instead');
 }
 

@@ -28,7 +28,7 @@ const config = [
   {
     files: ["{src,convex}/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],
     plugins: { architecture },
-    rules: { "architecture/ownership": "error" },
+    rules: { "architecture/ownership": "error", "architecture/raw-html-sink": "error" },
   },
   {
     files: ["convex/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],

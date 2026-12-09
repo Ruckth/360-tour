@@ -70,8 +70,8 @@ export function inspectEndpointReferences(path: string, source: string) {
         const target = arg && reference(arg);
         if (target) references.add(target);
       }
-      // These operator helpers execute the Convex CLI, rather than accepting arbitrary notes.
-      if ((path === 'scripts/ai-accuracy-eval.mjs' && name === 'run') || (path === 'scripts/ai-booking-eval.ts' && name === 'convex')) {
+      // This operator helper executes the Convex CLI, rather than accepting arbitrary notes.
+      if (path === 'scripts/ai-booking-eval.ts' && name === 'convex') {
         const arg = node.arguments[0];
         if (arg && ts.isStringLiteralLike(arg) && /^[\w/-]+:\w+$/.test(arg.text)) references.add(arg.text);
       }

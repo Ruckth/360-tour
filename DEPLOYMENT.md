@@ -155,7 +155,7 @@ bun run convex deploy --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL --cmd 'bun r
 
 Current local/CI integration and guarded per-PR Preview initialization use the unchanged atomic `maintenance/seed:seedAll` only on their explicitly isolated backend. Its all-table nonempty refusal must never turn into an automatic reset. Current eval/demo scripts use `maintenance/chatEval:*`; fixture administration uses `maintenance/aiEval:seed`, `maintenance/aiEval:cancelTestBookings` and `maintenance/aiEval:cleanup` (the last requires `{"confirm":"AI-EVAL"}`). These are operator-only internal functions, and evaluation tools can still perform business writes.
 
-Before retiring the old operator CLI namespaces, root must stop/drain actual seed/eval producers and inspect relevant stored and inflight jobs, preserving their arguments, tool/payment state and delivery uncertainty. Never replay an ambiguous eval/tool turn or destructive seed. This ownership change does not establish live queue emptiness or model delivery, and introduces no global app traffic gate: public/frontend, HTTP and scheduler names remain stable. See [the maintenance closure record](docs/architecture/phase3b-maintenance-implementation.md) for the complete mapping and operator handoff.
+Before retiring the old operator CLI namespaces, root must stop/drain actual seed/eval producers and inspect relevant stored and inflight jobs, preserving their arguments, tool/payment state and delivery uncertainty. Never replay an ambiguous eval/tool turn or destructive seed. This ownership change does not establish live queue emptiness or model delivery, and introduces no global app traffic gate: public/frontend, HTTP and scheduler names remain stable.
 
 `two-branch` creates Koh Samui in Active and Phuket in Setup. Seed scenarios create no owner grants. To include the three example desk invitations in a disposable demo, pass `{"scenario":"two-branch","demoAccess":true}`. The default is `false`.
 
@@ -239,7 +239,7 @@ Meta GET verification preserves `hub.mode=subscribe`, `hub.verify_token` and pla
 
 Ingress checks the signature against the raw request bytes, then awaits one transaction that deduplicates, records the event/user message and schedules work before returning 200. A failed transaction returns 503 for provider retry. No provider send or AI call runs inside ingress. Stripe and `/ical/export` retain their existing Convex paths and Phase 1 cutoff behavior.
 
-Read [the Phase 2 cutover runbook](docs/architecture/phase2-cutover-runbook.md) before enabling traffic. An uncertain send requires owner reconciliation; replaying the provider webhook cannot cause an automatic duplicate send. LINE push requires explicit reply-token expiry rejection, never local age, a generic invalid/used token, a timeout or a crashed action.
+An uncertain send requires owner reconciliation; replaying the provider webhook cannot cause an automatic duplicate send. LINE push requires explicit reply-token expiry rejection, never local age, a generic invalid/used token, a timeout or a crashed action.
 
 ## Email and SMS channels (staff-owned, staged)
 
@@ -291,12 +291,11 @@ If Vercel fails with `Vercel build environment detected but no Convex deployment
 Run before shipping:
 
 ```sh
-bun run verify:integration
-bun run knip
-bun run arch:score --phase "$(cat .arch-phase)"
+bun run verify
+bun run test:e2e
 ```
 
-This uses a fresh local Convex and real run-owned Clerk test users. Supply only the three dedicated test fields in ignored mode-600 `.env.e2e.local` or CI; see [ARCHITECTURE.md](ARCHITECTURE.md). Without configuration, offline checks (`bun run typecheck`, `bun run lint`, `bun run knip`, `bun run test:unit`, scorecard and explicit-base schema comparison) do not invent backend placeholders. Run `bun run verify` only with actual app configuration. Phase 3f local orchestration, test projects and guarded Preview/retention tooling are implemented; root-owned live Preview acceptance remains pending. See the [operations runbook](docs/architecture/phase3f-operations.md).
+`bun run test:e2e` uses a fresh local Convex and real run-owned Clerk test users. Supply only the three dedicated test fields in ignored mode-600 `.env.e2e.local` or CI; see [ARCHITECTURE.md](ARCHITECTURE.md). Without configuration, offline checks (`bun run typecheck`, `bun run lint`, `bun run knip`, `bun run test:unit`) do not invent backend placeholders. Run `bun run verify` only with actual app configuration. See the [operations runbook](docs/architecture/phase3f-operations.md).
 
 After an authorized deployment, root owns live acceptance. Coordinate any external message, payment/refund, seed or reset separately; local integration disables those business providers. Review these flows against the explicitly selected environment:
 

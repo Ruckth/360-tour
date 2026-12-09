@@ -1,10 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
+// Repository-wide source guards run serially with a longer timeout.
 const guards = new Set([
-  'eslint-guardrails', 'arch-scorecard-cli', 'convex-schema-tools', 'e2e-isolation',
-  'preview-retention', 'shared-rules', 'architecture-guards', 'pos-ownership',
-  'services-ownership', 'phase3f-tooling', 'cutover-rehearsal', 'convex-access-inventory', 'locale-payloads',
+  'architecture-guards', 'e2e-isolation', 'shared-rules', 'phase3f-tooling', 'locale-payloads',
 ].map(name => `tests/unit/${name}.test.ts`));
 
 /** Keep every former default test in exactly one project, including pure backend leaves.

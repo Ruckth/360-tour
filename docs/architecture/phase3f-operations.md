@@ -1,6 +1,6 @@
 # Local development and isolated PR Previews
 
-Phase 3f local development and live Preview exits are accepted; `.arch-phase` is **3**. Root owns shared/production operations and retention deletion. [Implementation evidence](phase3f-implementation.md) records the tested head and limitations.
+Root owns shared/production operations and Preview deletion.
 
 ## One persistent local command
 
@@ -28,7 +28,7 @@ Private `.local-dev/` belongs to this checkout: a realpath ownership marker, exc
 
 The command configures its anonymous loopback backend's Clerk issuer, invokes the atomic `maintenance/seed:seedAll` with `demo-resort`, and calls `auth/owners:grantOwner` for the configured emails before starting TanStack Start. The seed checks every schema table before its first write. Its exact nonempty refusal retains the database. Every other error fails startup. Signal or child failure stops owned process groups and releases the lock. Backend source/type errors use Convex's normal watch-and-retry behavior. A successful backend deployment is required before the frontend starts.
 
-`bun run dev:full` is an alias. `bun run dev:convex` remains a low-level command for deliberately configured operator sessions; it does not provide this isolation. `bun run seed` remains an explicit operator mutation and is not needed for local startup.
+`bun run dev:convex` remains a low-level command for deliberately configured operator sessions; it does not provide this isolation. `bun run seed` remains an explicit operator mutation and is not needed for local startup.
 
 ## Focused tests and full coverage
 
@@ -40,13 +40,10 @@ VITEST_MAX_WORKERS=2 bun run test:unit             # ALL four projects, queued; 
 VITEST_MAX_WORKERS=2 bun run vitest --project dom  # focused watch mode
 bun run test:guards                              # serial CLI and repository guards
 bun run test:booking-ui                          # component/browser checks, same harness
-bun run verify:integration                       # complete isolated backend/build/real Clerk E2E
-bun run test:dev                                 # persistent dev lifecycle acceptance
+bun run test:e2e                                 # isolated backend, Start build, real Clerk E2E
 ```
 
 The projects partition the former `tests/unit/**/*.test.ts` and `convex/**/*.test.ts` defaults exactly once. Existing `happy-dom`/`edge-runtime` declarations choose DOM/Convex projects; CLI/process-spawning and repository-wide guards run in a serial Node `guards` project with a 60-second default timeout; other tests run in Node `unit`, including pure backend leaves. DOM and Convex retain the real rate-limiter component setup and existing backend harness. Unknown environment declarations fail configuration. No tests, assertions, coverage paths or explicit archive budgets are dropped; floating-promise coverage uses type-aware oxlint and ESLint retains untyped architecture checks. `test:unit` retains its historical full-suite meaning so `verify`, CI and integration keep full default coverage.
-
-`test:dev` requires an isolated checkout without `.env.dev.local`. Supply the three test fields through CI or ignored mode-600 `.env.e2e.local`. It creates unique run-owned owner, cashier and nonstaff Clerk test users, signs in through Clerk, claims the pending owner grant, writes a local order, restarts, checks exact order equality, verifies seed refusal, and exercises SIGINT, terminal-close SIGHUP and occupied-port failure cleanup. It deletes its users, closes its browser and processes, and removes its temporary dev config. The local database is retained. A repeat proves preservation. To verify first-time seeding, start with an empty local database. It sends no business email, social, model, payment or refund requests. Tests may call Clerk test-tenant administration and sign-in services.
 
 ## Vercel Preview ordering and root configuration
 
@@ -72,37 +69,6 @@ The Production branch of the build wrapper deploys and then builds the selected 
 
 Primary references checked alongside installed source/help: [Convex Vercel integration](https://docs.convex.dev/production/hosting/vercel), [deploy command](https://docs.convex.dev/cli/reference/deploy), [dashboard metadata command](https://docs.convex.dev/cli/reference/dashboard), [local deployments](https://docs.convex.dev/cli/local-deployments), [functions-path configuration](https://docs.convex.dev/config/convex.json), [Vitest projects](https://vitest.dev/guide/projects), [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables) and [Vercel Git integration](https://vercel.com/docs/git). Installed behavior is authoritative for this pinned lockfile; recheck the ordering and CLI formats on upgrade.
 
-## Conservative Preview retention: operator dry-run
+## Preview cleanup
 
-There is no urgent cleanup: root already exported/backed up and removed obsolete merged PR60–71 architecture previews with fresh project/type/branch/merge proofs; the last supplied project count is around 27. Do not delete another preview to make this implementation pass. Seven days after **both deployment creation and PR merge** is the minimum retention, not an automatic deletion date.
-
-`bun run preview:retention` is an **offline planner**. It never reads keys, calls a network, exports data or deletes anything; there is deliberately no `--apply`. Root can use it instead of the ignored ad hoc tool after inspecting its evidence. It requires one explicit architecture branch, project id/team/slug, fresh complete inventory and GitHub proof. Default/production/shared-dev, wrong-type/project, unrelated branches, fork PRs, nonarchitecture branches, stacked PRs not yet merged to the default branch, open/closed-unmerged PRs, and reused branches with new commits are protected. A deployment name resembling a branch is never identity proof.
-
-Root's authorized operator procedure:
-
-1. In a private mode-700 directory, capture a fresh project identity and the supported Management API `GET https://api.convex.dev/v1/projects/<project-id>/list_deployments`. Preserve the raw response. Read the exact Preview association from authoritative metadata; **never derive it from a deployment name**. If metadata does not prove project/type/preview identifier/creation time, stop. Use project-scoped credentials appropriate to the operation. No personal/prod-admin key belongs in CI; this tool has no CI credentials.
-2. Capture complete, freshly paginated GitHub PR proof for the exact branch in `Ruckth/360-tour` (`gh pr list --repo Ruckth/360-tour --state all --head <branch> --json number,state,mergedAt,headRefName,headRefOid,baseRefName,headRepository`). Confirm every result from this repository and the branch's current head (`gh api repos/Ruckth/360-tour/branches/<URL-encoded-branch>`), or its confirmed deletion. Preserve raw responses, query time and repository identity. A branch ref moved past its merged PR is protected. A missing response is not proof of deletion. Do not truncate away newer/open PRs. Read proofs only; no comments/messages are sent.
-3. Normalize those reviewed responses into the following mode-600 evidence file. The normalization is an operator attestation attached to raw sources, not a cryptographic claim made by the planner. Do not populate unknown fields by guessing. `createdAt`, `observedAt` and `mergedAt` are ISO timestamps. Observation must be within 15 minutes and not in the future.
-
-```json
-{
-  "observedAt": "<fresh observation time>",
-  "project": { "id": 123, "team": "<team>", "slug": "<project>", "defaultBranch": "main" },
-  "branch": { "name": "t3/phase3b-bookings", "exists": true, "headSha": "<40-hex-current-head>" },
-  "deployments": [{ "id": 456, "name": "<actual-deployment>", "projectId": 123, "deploymentType": "preview", "previewIdentifier": "t3/phase3b-bookings", "createdAt": "<creation time>" }],
-  "pulls": [{ "number": 42, "state": "MERGED", "mergedAt": "<merge time>", "headRefName": "t3/phase3b-bookings", "headRefOid": "<40-hex-merged-head>", "baseRefName": "main", "headRepository": { "nameWithOwner": "Ruckth/360-tour" }, "repository": { "nameWithOwner": "Ruckth/360-tour" } }]
-}
-```
-
-For a confirmed deleted branch use `exists: false, headSha: null`. Include **all** PRs for the branch, not only its oldest merged PR.
-
-```sh
-bun run preview:retention --evidence <private-evidence.json> --project-id <id> --team <team> --project <project> --branch <exact-architecture-branch>
-```
-
-4. Only for an eligible exact Preview, root first exports a **complete backup including component data and file storage** using the supported installed CLI `convex export --preview-name <exact-branch> --include-file-storage --path <private-snapshot.zip>` with that project's Preview key in an isolated HOME/explicit env file. Confirm the resolved target against the inventory before export. Never reuse production/shared data. Keep the export, raw proofs and SHA-256 permanently protected through the cleanup/rollback window. Record a manifest entry `{deploymentId,deploymentName,projectId,previewIdentifier,path,exportedAt,includeFileStorage:true,sha256}`. `exportedAt` must be freshly captured after the export. Run the planner again with `--backups <private-manifest.json>`. It verifies mode-600 file/mode-700 directory, exact identity, freshness, hash, root table/storage inventories, the installed rateLimiter component table/storage inventories and **every ZIP member's CRC** under a 30-second budget before emitting an operator endpoint. No endpoint is emitted for a protected or unbacked preview.
-5. Immediately before deletion, root must re-fetch project/type/branch inventory, complete GitHub merge/current-head proofs and Preview association, rerun the planner, and compare the exact deployment id/name and backup digest. Stop on any mismatch, new unmerged work, missing proof or export failure. Only then may the authorized root operator use the documented `POST https://api.convex.dev/v1/deployments/<exact-deployment-name>/delete`. This is destructive and is intentionally **outside** the planner. Preserve backup and proof after deletion; verify only the intended Preview disappeared and production/shared-dev/protected previews remain unchanged. A later push can recreate the branch Preview from empty, so do not schedule automatic reaping of active work.
-
-Supported endpoints and backup recommendation: [list deployments](https://docs.convex.dev/management-api/list-deployments), [delete deployment](https://docs.convex.dev/management-api/delete-deployment). No top-level thread, scheduled task, cloud retention worker, paid upgrade or live cleanup is introduced.
-
-Root review corrections: the real installed CLI is exercised against a loopback-only authorization fixture; signal acceptance now includes SIGHUP. The worker ceiling explicitly consumes `VITEST_MAX_WORKERS` (default two locally, four in CI), capped by available CPUs; Vitest applies that environment override after config, so the final configuration hook preserves the CPU ceiling and serial guards. The guards project adds a 60-second default deadline; explicit archive budgets and assertions remain. Root removed only Preview defaults for AI_API_KEY, RESEND_API_KEY and CONVEX_SERVER_SECRET, checked dev/prod defaults unchanged, and configured the three nonsecret Vercel Preview scope settings while preserving existing deploy keys. Live first-build/auth/rebuild acceptance passed; the original Preview owner allowlist was restored and all run-owned test users removed.
+`.github/workflows/convex-preview-cleanup.yml` (`scripts/convex-preview-cleanup.mjs`) deletes the Convex Preview of a merged or deleted branch, with a daily sweep for PRs closed without merging. A manual dispatch is a dry run unless `dry_run=false`.

@@ -18,7 +18,7 @@ const config = {
   incremental: true,
   incrementalFile: 'output/stryker/incremental.json',
   tempDirName: 'output/stryker/tmp',
-  ignorePatterns: ['public', 'docs', 'output', 'tests/browser', 'tests/e2e', 'tests/bench', 'skills', '.agents'],
+  ignorePatterns: ['public', 'docs', 'output', 'tests/browser', 'tests/e2e', 'skills', '.agents'],
   reporters: ['clear-text', 'progress', 'html', 'json'],
   htmlReporter: { fileName: 'output/stryker/mutation.html' },
   jsonReporter: { fileName: 'output/stryker/mutation.json' },

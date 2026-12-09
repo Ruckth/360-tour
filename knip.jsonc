@@ -12,11 +12,15 @@
     "tests/**/*.spec.ts",
     "tests/e2e/auth.setup.ts",
     "tests/e2e/preview-qa{,-provision}.ts",
-    "tests/bench/start-villa-preview{,-swr}-acceptance.ts",
     "tests/browser/*fixture*.tsx",
     "tests/browser/*-mock.{ts,tsx}",
     "tests/browser/vite.config.ts",
-    "scripts/**/*.{ts,mjs}",
+    // Scripts started outside package.json: behind the heavy wrapper, by `convex deploy --cmd`,
+    // by scripts/audit-sast.sh, or by hand (the local OCR benchmark).
+    "scripts/local-integration.mjs",
+    "scripts/preview-capture.mjs",
+    "scripts/semgrep-gate.mjs",
+    "scripts/bench/guest-document.ts",
     "*.config.{ts,mjs}"
   ],
   "project": ["src/**/*.{ts,tsx,css}", "convex/**/*.ts", "tests/**/*.{ts,tsx}", "scripts/**/*.{ts,mjs}"],

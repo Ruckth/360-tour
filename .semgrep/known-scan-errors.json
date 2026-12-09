@@ -33,22 +33,6 @@
   },
   {
     "type": "PartialParsing",
-    "path": "scripts/bench/room-preview-lib.mjs",
-    "rule": "*",
-    "text": "(/",
-    "count": 1,
-    "reason": "Complex regex literal; Semgrep skips that expression."
-  },
-  {
-    "type": "PartialParsing",
-    "path": "scripts/bench/room-preview-lib.mjs",
-    "rule": "*",
-    "text": "/<!--[\\s\\S]*?-->|<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, \"\"); const",
-    "count": 1,
-    "reason": "Complex regex literal; Semgrep skips that expression."
-  },
-  {
-    "type": "PartialParsing",
     "path": "src/components/admin/BookingQuickActions.tsx",
     "rule": "*",
     "text": ">",

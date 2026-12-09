@@ -29,15 +29,7 @@ The room audit insert check budgets the maximum 37-character Convex v6 document 
 
 ## Isolated rehearsal
 
-Run the native smoke in the checkout of the revision under review. Use fresh absolute output paths. It creates a local anonymous deployment, imports synthetic scenes into two villas and exercises scoped and whole-table repair. It also verifies an edit at the native document-size limit and saves the generated API from the isolated deployment.
-
-```sh
-node scripts/heavy.mjs node scripts/bench/tour-certificate-smoke.mjs   /absolute/private/tour-certificate-smoke.json /absolute/private/api.d.ts
-```
-
-The command uses the local admin key only inside its private temporary directory. It records counts, the export hash and the repair results. It leaves the raw export and logs private and stops the local deployment on exit.
-
-The checkout-local rehearsal passed. A scoped clear removed two stale marks from a 51-scene tour. The whole-table clear removed another 11 marks across 62 scenes, including a nonterminal page stopped by the native byte budget. A fresh check found no remaining marks. After writes reopened, the imported tour still rejected over-budget growth. An ordinary near-limit rename wrote exactly 1,048,576 bytes and released its marker. [Native smoke evidence](../plans/benchmarks/catalog/tour-certificate-native-smoke.json)
+The native smoke (`scripts/bench/tour-certificate-smoke.mjs`, removed in D0 and recoverable from git) created a local anonymous deployment, imported synthetic scenes into two villas and exercised scoped and whole-table repair. The checkout-local rehearsal passed. A scoped clear removed two stale marks from a 51-scene tour. The whole-table clear removed another 11 marks across 62 scenes, including a nonterminal page stopped by the native byte budget. A fresh check found no remaining marks. After writes reopened, the imported tour still rejected over-budget growth. An ordinary near-limit rename wrote exactly 1,048,576 bytes and released its marker. [Native smoke evidence](../plans/benchmarks/catalog/tour-certificate-native-smoke.json)
 
 ## Phase 3 production-shape check
 

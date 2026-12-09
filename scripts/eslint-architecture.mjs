@@ -2,10 +2,21 @@ import { relative } from 'node:path';
 import { inspectArchitecture } from './lib/architecture.mjs';
 import { inspectConvexAccess } from './lib/convex-access.mjs';
 
+/** @param {any} node */
+const isStaticString = node => node?.type === 'Literal' && typeof node.value === 'string'
+  || node?.type === 'TemplateLiteral' && node.expressions.length === 0;
+/** Static key of a property or member access, if any. @param {any} key @param {boolean} computed */
+const keyName = (key, computed) => !computed && key.type === 'Identifier' ? key.name : key.type === 'Literal' ? String(key.value) : undefined;
+/** @param {any} node */
+const isStaticHtml = node => isStaticString(node) || node?.type === 'ObjectExpression' && node.properties.length === 1
+  && node.properties[0].type === 'Property' && keyName(node.properties[0].key, node.properties[0].computed) === '__html'
+  && isStaticString(node.properties[0].value);
+
 // One source-aware rule supplements no-restricted-imports for relative paths,
 // namespace/reexports, dynamic imports and ownership of registration/ctx code.
 const plugin = {
   rules: {
+    /** @type {import('eslint').Rule.RuleModule} */
     ownership: {
       meta: { type: 'problem', schema: [] },
       create(context) {
@@ -15,6 +26,44 @@ const plugin = {
             const source = context.sourceCode.text;
             for (const issue of inspectArchitecture(path, source)) context.report({ loc: { line: issue.line, column: 0 }, message: issue.message });
             if (path.startsWith('convex/')) for (const message of inspectConvexAccess(path, source).violations) context.report({ loc: { line: Number(/:(\d+) /.exec(message)?.[1] ?? 1), column: 0 }, message });
+          },
+        };
+      },
+    },
+    // Raw HTML from a non-literal value is an XSS sink. A reviewed sink carries
+    // `nosemgrep: raw-html-sink -- <why it is safe>` on its line or the line above (Semgrep honours it too).
+    /** @type {import('eslint').Rule.RuleModule} */
+    'raw-html-sink': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        const comments = context.sourceCode.getAllComments().filter(c => /raw-html-sink -- \S/.test(c.value));
+        /** @param {any} node @param {any} [at] */
+        const report = (node, at = node) => {
+          const line = at.loc.start.line;
+          if (comments.some(c => c.loc?.start.line === line || c.loc?.end.line === line - 1)) return;
+          context.report({ node, message: 'Raw HTML from a non-literal value is an XSS sink. Render text through React, or build the HTML from escaped parts and mark the line `nosemgrep: raw-html-sink -- <why it is safe>`.' });
+        };
+        return {
+          /** @param {any} node */
+          JSXAttribute(node) {
+            if (node.name.name === 'dangerouslySetInnerHTML' && !isStaticHtml(node.value?.expression)) report(node, node.parent);
+          },
+          /** @param {any} node */
+          Property(node) {
+            if (keyName(node.key, node.computed) === 'dangerouslySetInnerHTML' && !isStaticHtml(node.value)) report(node);
+          },
+          /** @param {any} node */
+          AssignmentExpression(node) {
+            const left = node.left;
+            if (left.type === 'MemberExpression' && ['innerHTML', 'outerHTML'].includes(keyName(left.property, left.computed) ?? '') && !isStaticString(node.right)) report(node);
+          },
+          /** @param {any} node */
+          CallExpression(node) {
+            const callee = node.callee;
+            if (callee.type !== 'MemberExpression') return;
+            const method = keyName(callee.property, callee.computed);
+            if (method === 'insertAdjacentHTML' && !isStaticString(node.arguments[1])) report(node);
+            if ((method === 'write' || method === 'writeln') && callee.object.type === 'Identifier' && callee.object.name === 'document' && !node.arguments.every(isStaticString)) report(node);
           },
         };
       },

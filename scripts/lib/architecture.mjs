@@ -1,8 +1,7 @@
-// Current-source ownership rules shared by ESLint, the scorecard and adversarial tests.
+// Current-source ownership rules shared by ESLint and adversarial tests.
 // No git baseline, endpoint quota or implementation snapshot belongs in these guards.
 import ts from 'typescript';
 import { posix } from 'node:path';
-import { SCHEMA_DOMAINS } from './convex-schema.mjs';
 
 // Installed Convex's complete entry-point extension list. Additional forms fail closed below.
 export const SOURCE_EXTENSION = /\.(?:ts|tsx|js|mjs|cjs|mts|cts|jsx)$/;
@@ -21,6 +20,8 @@ const sdk = new Set(['convex/server', 'convex/values', 'convex/browser', 'convex
 const roots = new Set(['schema', 'http', 'crons', 'auth.config', 'convex.config'].map(p => `convex/${p}`));
 // Invocation accounting and backend configuration, not homes for business ctx implementations.
 const forbiddenGlobals = new Set(['ctx', 'process', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Deno', 'Bun', 'window', 'document', 'navigator', 'localStorage', 'sessionStorage', 'eval', 'Function']);
+/** Backend domains; each owns its tables, endpoints and model.ts interface. */
+const SCHEMA_DOMAINS = ['auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce'];
 const infrastructure = new Set(['maintenance', 'readBudget'].map(p => `convex/lib/${p}`));
 /** @param {string} path */
 export const domainOf = path => SCHEMA_DOMAINS.find(d => path === `convex/${d}` || path.startsWith(`convex/${d}/`));
