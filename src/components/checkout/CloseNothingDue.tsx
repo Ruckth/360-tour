@@ -1,4 +1,3 @@
-"use client";
 import { Suspense, lazy, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";

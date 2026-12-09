@@ -7,7 +7,7 @@ import { useState } from "react";
 import { NewAppointmentDialog } from "@/components/admin/NewAppointmentDialog";
 import { VillaPicker } from "@/components/admin/VillaPicker";
 import { createRoot } from "react-dom/client";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import commerceEn from "../../messages/commerce/en.json";
 import commerceTh from "../../messages/commerce/th.json";
 import { addDaysIso, dateToIso } from "@/lib/booking/dates";

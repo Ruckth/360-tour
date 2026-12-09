@@ -1,10 +1,8 @@
-"use client";
-
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { useLocale } from "@/platform/intl";
+import { useLocale } from "use-intl";
 import { Package, Plus } from "lucide-react";
 import { useDeferredValue, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";

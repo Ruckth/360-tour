@@ -1,5 +1,3 @@
-"use client";
-
 import type { Id } from "convex/_generated/dataModel";
 import { BadgePercent } from "lucide-react";
 import { useState } from "react";

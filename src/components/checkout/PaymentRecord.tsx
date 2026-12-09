@@ -1,4 +1,3 @@
-"use client";
 import { parseMoneyInput } from "@/lib/money-input";
 import { MEMBERSHIP_PAYER_FIXED } from "convex/shared/membership";
 import { satangToBaht } from "convex/shared/money";

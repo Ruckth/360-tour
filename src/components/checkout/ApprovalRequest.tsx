@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useId, useRef, useState } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
@@ -136,7 +134,7 @@ export function ApprovalDecisionButtons({ busy, disabled = false, onDecide, size
  * line or the receipt. While it is pending, approvers get Decline and Approve, and the cashier who
  * asked gets Withdraw. Once settled it shows the outcome ("Approved by Ploy").
  *
- * - `request`: a staffApprovals.forOrder or staffApprovals.pending row.
+ * - `request`: a staffApprovals.forOrder row.
  * - `lineName`: the line it is on, so a refund reads "refund ฿300 · Foot spa".
  * - `orderTitle`: "Order #1042", for the result line passed to `onDecided`.
  * - `decide`: show Decline and Approve to approvers (default true). Pass false where only the status belongs.

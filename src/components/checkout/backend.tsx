@@ -1,5 +1,3 @@
-"use client";
-
 import { createCouponRefusalReporter, type RefusalNote } from "@/lib/booking/coupon-refusals";
 import type { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
@@ -46,7 +44,7 @@ export type CustomerPage<T> = { results: T[]; status: OrdersPage["status"]; load
 export type OrderId = Id<"orders">;
 export type CustomerId = Id<"customers">;
 type Approvals = typeof api.pos.staffApprovals;
-/** A manager-approval request, as staffApprovals.forOrder and staffApprovals.pending return it. */
+/** A manager-approval request, as staffApprovals.forOrder returns it. */
 export type ApprovalRequest = FunctionReturnType<Approvals["forOrder"]>[number];
 /** One compact row of the manager queue (staffApprovals.pendingPage): no order or detail reads behind it. */
 export type ApprovalQueueStatus = FunctionReturnType<Approvals['queueStatus']>;

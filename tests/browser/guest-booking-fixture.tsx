@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { BookingFunnel } from "@/components/booking/BookingFunnel";
 import { SiteHeader } from "@/components/global/SiteHeader";
 import { addDaysIso } from "@/lib/booking/dates";

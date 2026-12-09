@@ -1,5 +1,3 @@
-"use client";
-
 import { BedDouble, CalendarDays, Gift, Package, Sparkles, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";

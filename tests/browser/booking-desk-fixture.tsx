@@ -2,7 +2,7 @@ import { bahtToSatang } from "convex/shared/money";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { StartAdminHotelRoute } from "@/start-app/admin/StartAdminHotelRoute";

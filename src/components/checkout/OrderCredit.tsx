@@ -1,5 +1,3 @@
-"use client";
-
 import type { Id } from "convex/_generated/dataModel";
 import { eligibleGoodwill } from "convex/shared/membership";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";

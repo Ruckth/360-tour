@@ -1,5 +1,5 @@
 import type { Id } from "convex/_generated/dataModel";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { createRoot } from "react-dom/client";
 import { BookingSheet } from "@/components/admin/BookingSheet";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";

@@ -1,5 +1,3 @@
-"use client";
-
 import { SelectField } from "@/components/ui/select-field";
 import { useMemo, useState } from "react";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";

@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { getFunctionName } from "convex/server";
 import { registerFixtureFunctions } from "./convex-mock";
 import type { Id } from "convex/_generated/dataModel";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CheckoutBackendProvider, type OrderId } from "@/components/checkout/backend";

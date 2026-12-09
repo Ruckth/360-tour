@@ -1,7 +1,7 @@
 import type { Id } from "convex/_generated/dataModel";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AdminSessionActions } from "@/components/admin/AdminSessionActions";

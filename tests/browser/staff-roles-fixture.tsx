@@ -3,7 +3,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { mergeSiteSettings } from "convex/shared/siteSettings";
 import { DEFAULT_CASHIER_RULES, type CashierRules } from "convex/shared/staffTypes";
 import { ConvexError } from "convex/values";
-import { IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "use-intl";
 import { useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";

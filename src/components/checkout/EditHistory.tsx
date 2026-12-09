@@ -1,5 +1,3 @@
-"use client";
-
 import { Pencil } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";

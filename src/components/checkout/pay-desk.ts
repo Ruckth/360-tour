@@ -1,5 +1,3 @@
-"use client";
-
 import { useSyncExternalStore } from "react";
 import type { Id } from "convex/_generated/dataModel";
 import type { CommerceAccess, ExternalMethod, PaymentsMode } from "./backend";

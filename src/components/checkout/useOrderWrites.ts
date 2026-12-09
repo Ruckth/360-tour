@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { errorText } from "@/lib/staff-bookings";
 import type { CustomerId, OrderId } from "./backend";
