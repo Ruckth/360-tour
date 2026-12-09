@@ -63,7 +63,7 @@ export default defineConfig({
     screenshot: "off",
     video: "off",
   },
-  workers: ci ? 4 : 2,
+  workers: ci ? 3 : 2,
   projects: [
     { name: "setup", testMatch: setup },
     {
@@ -71,7 +71,7 @@ export default defineConfig({
       testMatch: anonSpecs,
       fullyParallel: true,
       use: desktop,
-      workers: ci ? 4 : 2,
+      workers: 2,
     },
     {
       name: "e2e-desk",

@@ -7,6 +7,18 @@ import { expect, test, type Locator, type Page } from "./fixtures";
 
 test.describe.configure({ mode: "parallel" });
 
+/** Retry launcher click if SSR HTML rendered before React hydration attached the click handler. */
+async function openConciergeChat(page: Page, launcherName: string) {
+  const launcher = page.getByRole("button", { name: launcherName });
+  const messages = page.getByTestId("chat-messages");
+  await expect(async () => {
+    if (!(await messages.isVisible())) {
+      await launcher.click({ force: true });
+    }
+    await expect(messages).toBeVisible({ timeout: 1_500 });
+  }).toPass({ timeout: 10_000 });
+}
+
 async function initialChipTexts(page: Page) {
   const chips = page.getByTestId("chat-messages").getByTestId("chat-suggestions").getByRole("button");
   await expect(chips).toHaveCount(6);
@@ -127,7 +139,7 @@ test("@smoke home page opens chat, shows server replies, and exposes contact cap
   await page.goto("/");
 
   await expect(page.getByText("Auralis Cove Retreat").first()).toBeVisible();
-  await page.getByRole("button", { name: "Open concierge chat" }).click({ force: true });
+  await openConciergeChat(page, "Open concierge chat");
 
   await expect(page.getByRole("button", { name: /Restart chat/i })).toBeVisible();
   await expect(page.getByText("Share contact details")).toBeVisible();
@@ -737,7 +749,7 @@ test("english booking chat lets visitors choose a missing villa before booking",
   const checkOut = "2026-11-03";
   await page.goto("/");
 
-  await page.getByRole("button", { name: "Open concierge chat" }).click({ force: true });
+  await openConciergeChat(page, "Open concierge chat");
   await page.getByPlaceholder("Ask a question").fill("I want to book 30 October to 3 November");
   await page.getByRole("button", { name: "Send message" }).click();
 
@@ -854,7 +866,7 @@ test("thai chat initializes with six question chips before regular chat", async 
 test("german chat suggestions float under assistant messages and update", async ({ page }) => {
   await page.goto("/de");
 
-  await page.getByRole("button", { name: "Concierge-Chat öffnen" }).click({ force: true });
+  await openConciergeChat(page, "Concierge-Chat öffnen");
   const messages = page.getByTestId("chat-messages");
   const chatFooter = page.getByTestId("chat-footer");
 
