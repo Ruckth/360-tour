@@ -2,6 +2,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import ts from 'typescript';
+import { Linter } from 'eslint';
+import tseslint from 'typescript-eslint';
+import architecture from '../../scripts/eslint-architecture.mjs';
 import { inspectArchitecture, SOURCE_EXTENSION, isConvexEntryFile, isTestSource, modulePath } from '../../scripts/lib/architecture.mjs';
 import { inspectRuntimeGraph } from '../../scripts/lib/architecture-graph.mjs';
 import { inspectEndpointReferences } from '../../scripts/lib/endpoint-references';
@@ -59,6 +62,43 @@ it.each(['cjs', 'mts', 'cts', 'jsx'])('scans and rejects unsupported Convex .%s 
 
 it.each(['ownerQuery', 'marketingAction', 'guestAction'])('fails explicitly on an unregistered access builder: %s', builder => {
   expect(inspectConvexAccess('convex/pos/model.ts', `import { ${builder} } from '../auth/model'; export const leak = ${builder}({args:{},handler:()=>null});`).violations).toEqual(expect.arrayContaining([expect.stringContaining('unknown access builder')]));
+});
+
+it.each(['publicQuery', 'guestMutation', 'deviceQuery'])('requires an explicit returns validator on no-login %s', builder => {
+  const source = (options: string) => `import { ${builder} } from '../auth/model'; export const read = ${builder}({ reason: 'test', args: {}, ${options}handler: () => null });`;
+  expect(inspectConvexAccess('convex/catalog/read.ts', source('')).violations).toEqual([expect.stringContaining(`no-login ${builder} read must declare returns:`)]);
+  expect(inspectConvexAccess('convex/catalog/read.ts', source('returns: v.null(), ')).violations).toEqual([]);
+  expect(inspectConvexAccess('convex/catalog/read.ts', "import { adminQuery } from '../auth/model'; export const read = adminQuery({ args: {}, handler: () => null });").violations).toEqual([]);
+});
+
+const rawHtml = (code: string) => new Linter().verify(code, {
+  files: ['**/*.tsx'],
+  plugins: { architecture },
+  languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
+  rules: { 'architecture/raw-html-sink': 'error' },
+}, 'view.tsx').map(message => message.ruleId);
+
+it.each([
+  'const a = <div dangerouslySetInnerHTML={{ __html: html }} />;',
+  'const a = { dangerouslySetInnerHTML: { __html: html } };',
+  'const a = { ["dangerouslySetInnerHTML"]: props };',
+  'el.innerHTML = html;',
+  'el["outerHTML"] += html;',
+  'el.insertAdjacentHTML("beforeend", html);',
+  'document.write("<p>", html);',
+  '// nosemgrep: raw-html-sink\nel.innerHTML = html;',
+])('rejects an unreviewed raw HTML sink: %s', code => {
+  expect(rawHtml(code)).toEqual(['architecture/raw-html-sink']);
+});
+
+it.each([
+  'const a = <div dangerouslySetInnerHTML={{ __html: "<b>fixed</b>" }} />;',
+  'el.innerHTML = "";',
+  'document.write("fixed");',
+  'el.innerHTML = html; // nosemgrep: raw-html-sink -- escaped upstream',
+  '// nosemgrep: raw-html-sink -- escaped upstream\nconst a = <div dangerouslySetInnerHTML={{ __html: html }} />;',
+])('allows static HTML and reviewed sinks: %s', code => {
+  expect(rawHtml(code)).toEqual([]);
 });
 
 it('limits raw public builders to the exact auth model and preserves internal builder reexports', () => {
@@ -209,8 +249,10 @@ const functionReferenceAllowlist: Record<string, string> = {
   "maintenance/aiEval:cancelTestBookings": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:cleanup": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:seed": "Operator command: convex/maintenance/aiEval.ts usage comments.",
+  "maintenance/chatEval:comparisonTurn": "Model-comparison eval turn; its CLI (ai-accuracy-eval) was removed in D0. Delete with the next convex/ cleanup.",
+  "maintenance/tourCertificates:page": "Operator command: docs/architecture/tour-certificate-recovery.md marker audit and clear.",
   "messaging/staffInbox:resumePendingEmail": "Deployment operator resumes pending inbound mail after maintenance using the DEPLOYMENT.md recovery runbook.",
-  "messaging/projectionMaintenance:initializeInbox": "Operator command: docs/architecture/phase4-implementation.md initialization runbook.",
+  "messaging/projectionMaintenance:initializeInbox": "Operator command: bounded inbox projection initialization on a populated deployment (removed with the D2 schema purge).",
   "pos/staffApprovals:pending": "Pre-paging response read by admin tabs still on the previous bundle; ApprovalsPanel reads pendingPage. Remove one deploy later.",
   "commerce/purchasing:orderRevisions": "The previous purchasing bundle pages issued revisions through this endpoint during a guarded application rollback. The current order history links individual revisions.",
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",

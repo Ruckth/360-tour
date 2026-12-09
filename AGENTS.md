@@ -15,7 +15,7 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 - Tier 1, every edit: `bun run check:fast` and `bun run vitest run <files>`.
 - Run `bun run audit:deps` after any dependency change.
 - Tier 2, before handoff: `bun run verify` (queues for one of three machine-wide heavy slots).
-- Tier 3, phase gate only: `bun run verify:integration`, `bun run test:booking-ui`, `bun run test:e2e:smoke`.
+- Tier 3, phase gate only: `bun run test:e2e`, `bun run test:booking-ui`, `bun run test:e2e:smoke`.
 - Never run `npx convex dev`, `bun run dev:convex` or `bun run seed` against the cloud deployment; use `bun run dev`.
 - Never run a full unit suite, build or E2E outside `scripts/heavy.mjs`, or use more than two Vitest workers locally (`export VITEST_MAX_WORKERS=2`).
 - Never leave a dev server, Vite or Chromium running.
@@ -23,12 +23,12 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 
 ## Verification gates
 
-Gitleaks scans staged changes on pre-commit. Madge checks for runtime import cycles on pre-push. CI enforces both checks.
+Gitleaks scans staged changes on pre-commit. Madge checks for runtime import cycles on pre-push. CI `static` enforces both.
 Run `gitleaks git --redact --log-opts='--branches --remotes --tags'` to scan full branch and tag history while excluding local tool checkpoints.
 
-- Semgrep: the read-only `semgrep` job in `verify.yml` (fails on ERROR findings and on any scan error beyond the reviewed, counted spans in `.semgrep/known-scan-errors.json`; a whole-file exception is tied to the file's sha256; warnings report-only); `code-scanning.yml` uploads SARIF of complete scans from `main` only. Rules: `.semgrep/html-sinks.yml` (fixtures checked with `semgrep --test`) plus the files pinned in `.semgrep/registry-rules.txt`. Locally `bun run audit:sast` (Docker, or `semgrep`/`pipx`/`uv`, about 2 min). Mark a reviewed sink `nosemgrep: <rule-id> -- <reason>`.
+- Raw HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`/`outerHTML`, `insertAdjacentHTML`, `document.write`) fail ESLint `architecture/raw-html-sink` unless the value is a static string. Mark a reviewed sink `nosemgrep: raw-html-sink -- <reason>` on its line or the line above; Semgrep honours the same marker.
+- Semgrep: `code-scanning.yml` scans `main` and uploads SARIF; it does not block PRs. Rules: `.semgrep/html-sinks.yml` plus the files pinned in `.semgrep/registry-rules.txt`. Locally `bun run audit:sast` (Docker, or `semgrep`/`pipx`/`uv`, about 2 min).
 - StrykerJS: weekly `mutation-weekly.yml` (and manual dispatch) on the money rules in `stryker.config.mjs`. Locally `bun run test:mutation` (heavy slot, about 8 min, incremental after the first run).
-- Lighthouse CI: in `integration_start` after E2E, mobile budgets for `/` and `/rooms/pool-villa` in `lighthouserc.cjs`; a page fails without exactly 3 runs, when any report URL (`finalUrl`, `finalDisplayedUrl`, `mainDocumentUrl`) leaves its route, or when a budget is not judged once on all 3 samples. Locally `bun run test:lighthouse` (heavy slot; builds and serves Start with a fresh local Convex; installed Chrome, or `CHROME_PATH`).
 
 ## New worktrees
 
@@ -40,7 +40,7 @@ Run `gitleaks git --redact --log-opts='--branches --remotes --tags'` to scan ful
 
 - Search text with `rg`. For structural search or rewrites across files, use `ast-grep`. Run `-l ts` and `-l tsx` as separate passes, because a TSX pattern does not match `.ts` files. Example: `ast-grep run -l tsx -p 'staffDate($A, { weekday: true })' -r 'staffWeekdayDate($A)' -U src`.
 - Codex has the Serena MCP server. Use `find_referencing_symbols` or `find_symbol` for "who calls X" questions, especially when two modules export the same name. `.serena/project.yml` is committed, and each checkout builds its own cache (`serena project index`, about 1 min).
-- Lefthook git hooks are installed by `bun install` (or `bun run hooks:install`). Pre-commit runs ESLint on staged files plus the app typecheck (about 4 s). Pre-push runs the tests and Convex typechecks, oxlint and unit tests (about 35 s). Fix failures instead of using `--no-verify`.
+- Lefthook git hooks are installed by `bun install` (or `bun run hooks:install`). Pre-commit runs ESLint on staged files plus the app typecheck (about 4 s). Pre-push runs the tests and Convex typechecks, oxlint and madge (about 10 s); CI runs the unit tests. Fix failures instead of using `--no-verify`.
 
 Use Sentry MCP to investigate and reproduce real production errors. It requires your Sentry OAuth login. Use Context7 MCP for version-specific TanStack Start, Nitro RC, Vite 8, Clerk and Convex docs.
 

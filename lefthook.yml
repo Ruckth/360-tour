@@ -33,5 +33,3 @@ pre-push:
       run: node node_modules/@typescript/native/bin/tsc --checkers 1 --noEmit -p convex/tsconfig.json
     lint-types:
       run: node_modules/.bin/oxlint --type-aware -A all -D typescript/no-floating-promises
-    unit:
-      run: VITEST_MAX_WORKERS=2 node_modules/.bin/vitest run --project unit

@@ -10,8 +10,6 @@ import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import { testUsers } from "./e2e-clerk.mjs";
 import { localConvexCache } from './local-convex-cache.mjs';
-import { startBenchSpans } from "./local-bench-spans.mjs";
-import { startVillaCacheProxy } from "./bench/start-villa-cache-proxy.mjs";
 import {
   disabledServices,
   requireLocalBackend,
@@ -22,9 +20,6 @@ process.umask(0o077); // Local deployment credentials and authenticated test art
 const root = process.cwd();
 const supplied = { ...process.env };
 // TanStack Start is the only entry; a legacy `--start` flag before `--` is accepted and ignored.
-const villaStudyEnabled = supplied.START_VILLA_CACHE_STUDY === "1";
-const villaSwrPilot = supplied.START_VILLA_CACHE_SWR_PILOT === "1";
-if (villaSwrPilot && !villaStudyEnabled) throw new Error("The local SWR pilot requires the disposable villa cache study");
 // Opt-in file contains only Clerk test values, never inherited Convex/provider credentials.
 try {
   const contents = await fs.readFile(path.join(root, ".env.e2e.local"), "utf8");
@@ -66,23 +61,6 @@ await fs.mkdir(project, { mode: 0o700 });
 await fs.cp(path.join(root, "convex"), path.join(project, "convex"), {
   recursive: true,
 });
-// Install this authenticated fixture helper only in the fresh disposable backend copy.
-if (supplied.BENCH_ROOM_RENAME_FIRST === "1") {
-  await fs.writeFile(path.join(project, "convex", "maintenance", "roomRenameBenchmarkFixture.ts"), `
-    import { v } from "convex/values";
-    import { adminMutation } from "../auth/model";
-    export const clearCertificate = adminMutation({
-      args: { roomId: v.id("tourScenes") },
-      handler: async (ctx, { roomId }) => {
-        const room = await ctx.db.get(roomId);
-        const villa = room && await ctx.db.get(room.propertyId);
-        if (villa?.status !== "draft" || !["rename-2", "rename-50"].includes(villa.slug))
-          throw new Error("Require the local room rename fixture");
-        await ctx.db.patch(roomId, { ordinaryTourCertified: undefined });
-      },
-    });
-  `, { flag: "wx", mode: 0o600 });
-}
 await fs.copyFile(
   path.join(root, "package.json"),
   path.join(project, "package.json"),
@@ -101,26 +79,7 @@ const port = () =>
       server.close(() => resolve(value));
     });
   });
-let fixedRenamePorts;
-if (supplied.BENCH_ROOM_RENAME_PORTS) {
-  const items = supplied.BENCH_ROOM_RENAME_PORTS.split(",");
-  fixedRenamePorts = items.map(Number);
-  if (items.length !== 3 || new Set(fixedRenamePorts).size !== 3 ||
-      items.some((item) => !/^[0-9]+$/.test(item)) ||
-      fixedRenamePorts.some((candidate) => candidate < 1024 || candidate > 65535)) {
-    throw new Error("BENCH_ROOM_RENAME_PORTS must be three distinct unprivileged cloud,site,app ports");
-  }
-  // Probe the loopback bindings before starting any process. The real listeners still bind
-  // normally and fail if another process takes a port before startup.
-  for (const candidate of fixedRenamePorts) {
-    await new Promise((resolve, reject) => {
-      const server = net.createServer();
-      server.once("error", reject);
-      server.listen(candidate, "127.0.0.1", () => server.close(resolve));
-    });
-  }
-}
-const [cloud, site, app] = fixedRenamePorts ?? [await port(), await port(), await port()];
+const [cloud, site, app] = [await port(), await port(), await port()];
 const component = await port();
 const url = requireLocalBackend(`http://127.0.0.1:${cloud}`),
   baseURL = `http://localhost:${app}`;
@@ -162,13 +121,9 @@ const env = {
   E2E_SEED_FILE: path.join(work, "seed.json"),
   VITEST_MAX_WORKERS: supplied.VITEST_MAX_WORKERS ?? "4",
   ...(supplied.HEAVY_HELD === "1" && { HEAVY_HELD: "1" }),
-  // Lighthouse (scripts/lighthouse.mjs) honours a Chrome override; Playwright ignores it.
-  ...(supplied.CHROME_PATH && { CHROME_PATH: supplied.CHROME_PATH }),
 };
 const children = [];
 let cleanupSessions = async () => {};
-let benchSpans;
-let villaStudy;
 async function launch(command, args, cwd = root, childEnv = env, log) {
   const fd = log ? await fs.open(path.join(work, log), "w", 0o600) : null;
   const child = spawn(command, args, {
@@ -232,8 +187,6 @@ let cleanup;
 function finalize() {
   return (cleanup ??= (async () => {
     await stop();
-    await benchSpans?.close();
-    await villaStudy?.close();
     await cleanupSessions().catch((error) => {
       throw privateError(error);
     });
@@ -264,12 +217,6 @@ try {
       String(cloud),
       "--local-site-port",
       String(site),
-      ...(supplied.BENCH_ROOM_RENAME_DASHBOARD_FREE === "1" ? [
-        // --until-success skips the anonymous dashboard prelude. Its startup command
-        // keeps the backend alive and exits if the Convex CLI process goes away.
-        "--until-success", "--start",
-        "exec node -e 'const owner = process.ppid; setInterval(() => { try { process.kill(owner, 0) } catch { process.exit(0) } }, 250)'",
-      ] : []),
       "--typecheck",
       "disable",
       "--tail-logs",
@@ -290,10 +237,6 @@ try {
     }
   }, "local backend config");
   await fs.chmod(configPath, 0o600);
-  if (villaStudyEnabled) {
-    villaStudy = await startVillaCacheProxy(url);
-    env.VITE_CONVEX_URL = villaStudy.proxyUrl;
-  }
   await until(async () => {
     try {
       const response = await fetch(url + "/api/update_environment_variables", {
@@ -308,10 +251,6 @@ try {
               name: "CLERK_JWT_ISSUER_DOMAIN",
               value: env.CLERK_JWT_ISSUER_DOMAIN,
             },
-            ...(villaStudy ? [
-              { name: "START_VILLA_INVALIDATION_ORIGIN", value: `http://127.0.0.1:${app}` },
-              { name: "START_VILLA_INVALIDATION_SECRET", value: villaStudy.secret },
-            ] : []),
           ],
         }),
       });
@@ -383,23 +322,10 @@ try {
   console.log(
     "Fresh local backend seeded; dedicated Clerk test identities ready.",
   );
-  const verify = process.argv.includes("--verify");
-  // verify builds Start with the same local public configuration.
-  if (verify) await run("bun", ["run", "verify"]);
-  else {
-    await run("bun", ["run", "build"], root, {
-      ...env,
-      ...(supplied.BENCH_START_WIRE_GZIP === "1" && { BENCH_START_WIRE_GZIP: "1" }),
-    });
-  }
-  const server = supplied.BENCH_SPANS_OUT
-    ? ["--import", "./scripts/local-bench-next-timing.mjs", ".output/server/index.mjs"]
-    : [".output/server/index.mjs"];
-  await launch(process.execPath, server, root, {
+  await run("bun", ["run", "build"], root, env);
+  await launch(process.execPath, [".output/server/index.mjs"], root, {
     ...env, PORT: String(app), HOST: "127.0.0.1",
-    START_VILLA_INVALIDATION_SECRET: villaStudy?.secret ?? "",
-    ...(villaSwrPilot && { VERCEL_ENV: "preview", VILLA_BENCH_NAMESPACE: "1" }),
-    ...(supplied.BENCH_SPANS_OUT && { BENCH_LOCAL_SSR: "1", BENCH_START_PORT: String(app) }),
+    START_VILLA_INVALIDATION_SECRET: "",
     ...(supplied.START_PANNELLUM_TRIAL === "1" && { START_PANNELLUM_TRIAL: "1" }),
   }, "start.log");
   await until(async () => {
@@ -409,37 +335,15 @@ try {
       return false;
     }
   }, "TanStack Start server");
-  if (verify) await run("bun", ["run", "test:booking-ui"]);
   const separator = process.argv.indexOf("--");
   const command =
     separator < 0
       ? ["bun", "run", "playwright", "test"]
       : process.argv.slice(separator + 1);
-  if (supplied.BENCH_SPANS_OUT) {
-    benchSpans = await startBenchSpans({
-      out: path.resolve(root, supplied.BENCH_SPANS_OUT),
-      backendUrl: url,
-      adminKey: config.adminKey,
-      nextLog: path.join(work, "start.log"),
-    });
-  }
   await run(command[0], command.slice(1), root, {
     ...env,
-    ...(benchSpans && { BENCH_SPAN_ENDPOINT: benchSpans.endpoint }),
-    BENCH_FRONTEND: "start",
     ...(supplied.START_PANNELLUM_TRIAL === "1" && { START_PANNELLUM_TRIAL: "1" }),
-    ...(supplied.BENCH_TOUR_RENDERER && { BENCH_TOUR_RENDERER: supplied.BENCH_TOUR_RENDERER }),
-    ...(supplied.BENCH_START_WIRE_GZIP === "1" && { BENCH_START_WIRE_GZIP: "1" }),
-    ...(villaStudy && { START_VILLA_CACHE_STUDY_CONTROL: villaStudy.controlUrl }),
   });
-  // Lighthouse reuses this production server after E2E; it needs no credentials.
-  if (supplied.E2E_LIGHTHOUSE === "1") {
-    await run(process.execPath, ["scripts/lighthouse.mjs"], root, {
-      PATH: env.PATH, HOME: env.HOME, CI: env.CI, PLAYWRIGHT_BROWSERS_PATH: env.PLAYWRIGHT_BROWSERS_PATH, E2E_BASE_URL: baseURL,
-      ...(env.CHROME_PATH && { CHROME_PATH: env.CHROME_PATH }),
-      ...(supplied.GITHUB_STEP_SUMMARY && { GITHUB_STEP_SUMMARY: supplied.GITHUB_STEP_SUMMARY }),
-    });
-  }
 } finally {
   await finalize();
 }

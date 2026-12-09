@@ -1,7 +1,7 @@
 name: Code scanning
 # Uploads Semgrep SARIF to GitHub code scanning. Its job holds security-events: write, so it runs only on
 # pushes to main (reviewed, merged code), never for pull requests or manual dispatch from other branches.
-# verify.yml runs the same scan read-only on every pull request.
+# Pull requests are not blocked on Semgrep; ESLint architecture/raw-html-sink covers raw HTML sinks there.
 on:
   push:
     branches: [main]

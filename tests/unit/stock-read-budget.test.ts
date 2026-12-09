@@ -1,7 +1,6 @@
 // @vitest-environment edge-runtime
 /**
  * Fast synthetic Stock read-budget & 1x/2x invariance regression probe (convex-test).
- * Complements the real isolated local Convex load runner (`scripts/bench/stock-load.mjs`).
  */
 import { convexTest } from 'convex-test';
 import { describe, expect, it } from 'vitest';

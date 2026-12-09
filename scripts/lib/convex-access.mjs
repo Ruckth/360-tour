@@ -8,6 +8,8 @@ export const ACCESS_BUILDERS = new Set([
   'staffQuery', 'staffMutation', 'staffAction', 'adminQuery', 'adminMutation', 'adminAction',
   'marketingQuery', 'marketingMutation',
 ]);
+// Callable without a login: their responses must be explicitly validated projections.
+const NO_LOGIN = new Set(['publicQuery', 'publicMutation', 'publicAction', 'guestQuery', 'guestMutation', 'deviceQuery', 'deviceMutation']);
 const RAW = new Set(['query', 'mutation', 'action', 'httpAction', 'queryGeneric', 'mutationGeneric', 'actionGeneric', 'httpActionGeneric']);
 const INTERNAL = new Set(['internalQuery', 'internalMutation', 'internalAction', 'internalQueryGeneric', 'internalMutationGeneric', 'internalActionGeneric']);
 const builders = new Set([...RAW, ...INTERNAL, ...ACCESS_BUILDERS]);
@@ -92,6 +94,7 @@ export function inspectConvexAccess(path, source, parsed) {
             endpoints.push(declaration.name.text);
             if (ACCESS_BUILDERS.has(builder)) {
               const options = call.arguments[0];
+              if (NO_LOGIN.has(builder) && !options.properties.some(p => !ts.isSpreadAssignment(p) && p.name.getText(file).replaceAll(/["']/g, '') === 'returns')) fail(declaration, `no-login ${builder} ${declaration.name.text} must declare returns: so it exposes only validated fields`);
               const policy = Object.fromEntries(options.properties.filter(ts.isPropertyAssignment).filter(p => ['reason', 'capability', 'permission'].includes(p.name.getText(file).replaceAll(/["']/g, ''))).map(p => [p.name.getText(file).replaceAll(/["']/g, ''), ts.isStringLiteral(p.initializer) ? p.initializer.text : undefined]));
               registrations.push({ name: declaration.name.text, builder, policy, location: location(declaration) });
             }

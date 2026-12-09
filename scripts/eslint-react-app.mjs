@@ -21,7 +21,7 @@ const rule = (message, create) => ({ meta: { type: "problem", schema: [], messag
 /**
  * The framework-neutral checks formerly enforced by @next/next (no-img-element, no-css-tags,
  * no-sync-scripts, no-unwanted-polyfillio, no-assign-module-variable), one named rule each so an
- * exemption names exactly one check. tests/unit/eslint-guardrails.test.ts covers every rule.
+ * exemption names exactly one check.
  */
 export const reactAppPlugin = {
   rules: {
