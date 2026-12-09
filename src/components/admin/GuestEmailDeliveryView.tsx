@@ -73,7 +73,9 @@ function FailedRow({ row }: { row: Failed }) {
       <p className="break-all text-muted-foreground">To {row.recipient} · {staffDateTime(row.endedAt)}</p>
       <p>{row.issue}</p>
       {row.lastResend && <p className="text-muted-foreground">Last sent again by {row.lastResend.by} · {staffDateTime(row.lastResend.at)}</p>}
-      <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void sendAgain()}>Send again</Button>
+      {row.canResend
+        ? <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void sendAgain()}>Send again</Button>
+        : <p className="text-muted-foreground">This email can no longer be sent again.</p>}
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </li>
   );

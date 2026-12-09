@@ -33,11 +33,16 @@ async function markTracked(ctx: MutationCtx, booking: Doc<'bookings'>) {
     await ctx.db.patch(booking._id, { confirmationEmailsQueuedAt: Date.now(), confirmationRecipientsTracked: true });
 }
 
-/** A job in the legacy status words the booking sheet shows; its provider key and attempt guard a stale retry. */
+/** A job in the status words the booking sheet shows for a direct delivery; its provider key and attempt guard a stale retry. */
 function jobSummary(recipient: Recipient, job: Job) {
     const status = job.state === 'sent' ? 'accepted' as const : job.state === 'sending' ? 'sending' as const
         : job.state === 'failed' ? (needsProviderCheck(job) ? 'review' as const : 'failed' as const) : 'queued' as const;
     return { recipient, status, issue: issueText(job.issue) ?? undefined, generation: job.sendKey, attempt: job.attempts };
+}
+
+/** The outbox job when it is newer than the recipient's direct delivery row: the path the latest confirmation took. */
+function newerJob(job: Job | null, row: Delivery | null) {
+    return job && (!row || job.createdAt > (row.queuedAt ?? row._creationTime)) ? job : null;
 }
 
 export async function deliverySummaries(ctx: QueryCtx, booking: Doc<'bookings'>) {
@@ -45,7 +50,7 @@ export async function deliverySummaries(ctx: QueryCtx, booking: Doc<'bookings'>)
     const rows = await Promise.all(recipients.map(recipient => deliveryFor(ctx, booking._id, recipient)));
     return rows.flatMap((row, index) => {
         const recipient = recipients[index];
-        const job = jobs[index];
+        const job = newerJob(jobs[index], row);
         if (job) return [jobSummary(recipient, job)];
         if (!row && recipient === 'guest' && !booking.guestEmail) return [];
         return [{ recipient, status: row?.status ?? (hasUntrackedConfirmation(booking) ? 'unknown' as const : 'unsent' as const),
@@ -69,7 +74,8 @@ async function enqueue(ctx: MutationCtx, row: Delivery, delay = 0) {
 async function createDelivery(ctx: MutationCtx, booking: Doc<'bookings'>, propertyName: string, recipient: Recipient, old: Delivery | null) {
     const { guestName, guestPhone, checkIn, checkOut, nights, guests, total, currency } = booking;
     const details = { guestName, guestEmail: booking.guestEmail ?? '', propertyName, checkIn, checkOut, nights, guests, total, currency };
-    const fields = { bookingId: booking._id, recipient, generation: crypto.randomUUID(), attempt: 0, status: 'queued' as const, details, guestPhone: recipient === 'owner' ? guestPhone : undefined };
+    const fields = { bookingId: booking._id, recipient, generation: crypto.randomUUID(), attempt: 0, status: 'queued' as const, details,
+        guestPhone: recipient === 'owner' ? guestPhone : undefined, queuedAt: Date.now() };
     if (old) {
         await ctx.db.replace(old._id, fields);
         await enqueue(ctx, { ...fields, _id: old._id, _creationTime: old._creationTime });
@@ -79,39 +85,51 @@ async function createDelivery(ctx: MutationCtx, booking: Doc<'bookings'>, proper
     }
 }
 
-/** Queues one recipient's confirmation in the outbox, to the stay's address or the owner's. */
+/** The stay's guest address or the owner's notification address, as it is now. */
 async function currentAddress(ctx: QueryCtx, booking: Doc<'bookings'>, recipient: Recipient) {
-    return recipient === 'guest' ? booking.guestEmail?.trim() : ownerNotificationEmail(await getEffectiveSettings(ctx));
+    return (recipient === 'guest' ? booking.guestEmail : ownerNotificationEmail(await getEffectiveSettings(ctx)))?.trim() || undefined;
 }
 
+/** Queues one recipient's confirmation in the outbox; each is its own event, so the key is never reused. */
 async function queueOutboxConfirmation(ctx: MutationCtx, booking: Doc<'bookings'>, recipient: Recipient, actor?: string) {
     const to = await currentAddress(ctx, booking, recipient);
     if (!to) return false;
     const kind = OUTBOX_KIND[recipient];
-    return await queueGuestEmail(ctx, { key: `${kind}:${booking._id}:${Date.now()}`, kind, booking, recipient: to, locale: recipient === 'guest' ? bookingLocale(booking) : 'en' }, actor);
+    return await queueGuestEmail(ctx, { key: `${kind}:${booking._id}:${Date.now()}:${crypto.randomUUID().slice(0, 8)}`, kind, booking, recipient: to, locale: recipient === 'guest' ? bookingLocale(booking) : 'en' }, actor);
 }
 
 /**
  * Confirms a stay to the guest and the owner once per confirmation (again on reopen). With the switch on
  * it goes through the outbox; either way a recipient already confirmed on the other path is not mailed again.
  */
-export async function queueBookingEmails(ctx: MutationCtx, booking: Doc<'bookings'>, reopened = false) {
+export async function queueBookingEmails(ctx: MutationCtx, written: Doc<'bookings'>, reopened = false) {
+    // Read the stay as this transaction left it: callers confirm it just before, and the outbox checks its status now.
+    const booking = (await ctx.db.get(written._id)) ?? written;
     if (hasUntrackedConfirmation(booking) && !reopened) return;
     const outbox = localizedGuestDeliveryEnabled();
     const propertyName = (await ctx.db.get(booking.propertyId))?.name ?? 'Your stay';
+    // Tracked only once a confirmation is on record: a stay whose sends were all skipped stays unsent, never unknown.
+    let tracked = false;
     for (const recipient of recipients) {
         if (recipient === 'guest' && !booking.guestEmail) continue;
         const old = await deliveryFor(ctx, booking._id, recipient);
         const job = await latestGuestEmail(ctx, booking._id, OUTBOX_KIND[recipient]);
-        if ((old || job) && !reopened) continue;
-        if (outbox) await queueOutboxConfirmation(ctx, booking, recipient);
-        else await createDelivery(ctx, booking, propertyName, recipient, old);
+        if ((old || job) && !reopened) {
+            tracked = true;
+            continue;
+        }
+        if (outbox) {
+            tracked = await queueOutboxConfirmation(ctx, booking, recipient) || tracked;
+        } else {
+            await createDelivery(ctx, booking, propertyName, recipient, old);
+            tracked = true;
+        }
     }
-    if (reopened || booking.confirmationEmailsQueuedAt === undefined) await markTracked(ctx, booking);
+    if (tracked && (reopened || booking.confirmationEmailsQueuedAt === undefined)) await markTracked(ctx, booking);
 }
 
 /**
- * A staff retry of an outbox confirmation, with the same guards the legacy rows have. A job only ever goes
+ * A staff retry of an outbox confirmation, with the same guards the direct delivery rows have. A job only ever goes
  * to its own address; when staff corrected the booking's address since, a named retry confirms to the new
  * one as a new, recorded job.
  */
@@ -131,16 +149,16 @@ export async function retryConfirmation(ctx: MutationCtx, booking: Doc<'bookings
     let queued = false;
     for (const recipient of args.recipient ? [args.recipient] : recipients) {
         if (recipient === 'guest' && !booking.guestEmail) continue;
-        const job = await latestGuestEmail(ctx, booking._id, OUTBOX_KIND[recipient]);
-        // A confirmation the outbox carried is retried there, whether or not the switch is still on.
+        const row = await deliveryFor(ctx, booking._id, recipient);
+        const job = newerJob(await latestGuestEmail(ctx, booking._id, OUTBOX_KIND[recipient]), row);
+        // A confirmation the outbox carried last is retried there, whether or not the switch is still on.
         if (job) {
             queued = await retryJob(ctx, booking, recipient, job, actor, args) || queued;
             continue;
         }
-        const row = await deliveryFor(ctx, booking._id, recipient);
         if (!row && localizedGuestDeliveryEnabled()) {
             if (hasUntrackedConfirmation(booking) && !(args.recipient && args.providerChecked)) continue;
-            queued = await queueOutboxConfirmation(ctx, booking, recipient) || queued;
+            queued = await queueOutboxConfirmation(ctx, booking, recipient, actor) || queued;
             continue;
         }
         if (args.recipient && (row?.generation !== args.expectedGeneration || row?.attempt !== args.expectedAttempt)) continue;

@@ -43,7 +43,7 @@ const UNCERTAIN = new Set(['no_response', 'worker_stopped', 'outcome_unknown']);
 
 /**
  * The `localizedGuestDelivery` switch (off unless `GUEST_LOCALIZED_DELIVERY_ENABLED=true`). Off, booking
- * emails take the legacy path (confirmationDelivery.ts, private/emails.ts) and nothing new is queued here;
+ * emails take the direct path (confirmationDelivery.ts, private/emails.ts) and nothing new is queued here;
  * jobs already queued still finish, and staff can still resend them.
  */
 export function localizedGuestDeliveryEnabled(): boolean {
@@ -70,7 +70,8 @@ export function issueText(issue: string | undefined): string | null {
 	return ISSUE_TEXT[issue] ?? 'The email did not go out.';
 }
 
-export const needsProviderCheck = (row: Delivery) => row.state === 'failed' && UNCERTAIN.has(row.issue ?? '');
+/** True once any attempt may have reached the guest, even when a later attempt failed plainly. */
+export const needsProviderCheck = (row: Delivery) => row.state === 'failed' && (row.uncertain === true || UNCERTAIN.has(row.issue ?? ''));
 
 export function latestGuestEmail(ctx: QueryCtx, sourceId: string, kind: GuestEmailKind) {
 	return ctx.db.query('guestEmailDeliveries').withIndex('by_sourceId_and_kind', (q) => q.eq('sourceId', sourceId).eq('kind', kind)).order('desc').first();
@@ -83,7 +84,8 @@ export async function removeGuestEmails(ctx: MutationCtx, sourceId: string) {
 
 /** Why this booking should not get this email now, as a stored code; null when it should. */
 function blocker(kind: GuestEmailKind, recipient: string, booking: Doc<'bookings'>, settings: EffectiveSettings): string | null {
-	if (kind === 'owner_confirmed' ? ownerNotificationEmail(settings) !== recipient : normalizeEmail(booking.guestEmail ?? '') !== normalizeEmail(recipient)) return 'recipient_changed';
+	const current = kind === 'owner_confirmed' ? ownerNotificationEmail(settings) : booking.guestEmail;
+	if (normalizeEmail(current ?? '') !== normalizeEmail(recipient)) return 'recipient_changed';
 	const live = booking.status === 'confirmed' || booking.status === 'completed';
 	if (kind === 'stay_confirmed' || kind === 'owner_confirmed') return live ? null : 'stay_ineligible';
 	if (kind === 'stay_cancelled') return booking.status === 'cancelled' ? null : 'stay_ineligible';
@@ -118,7 +120,7 @@ const LIFECYCLE = {
 	updated: { kind: 'booking_update', marker: (b: Doc<'bookings'>) => b.revision ?? 0 },
 } as const;
 
-/** A lifecycle email the legacy path scheduled, queued here instead while the switch is on. */
+/** A lifecycle email the direct path scheduled, queued here instead while the switch is on. */
 export async function queueLifecycleGuestEmail(ctx: MutationCtx, bookingId: Id<'bookings'>, event: keyof typeof LIFECYCLE): Promise<boolean> {
 	const booking = await ctx.db.get(bookingId);
 	const recipient = booking?.guestEmail?.trim();
@@ -170,7 +172,10 @@ async function end(ctx: MutationCtx, row: Delivery, now: number,
 }
 
 async function failAttempt(ctx: MutationCtx, row: Delivery, issue: string, now: number) {
-	if (row.attempts >= MAX_ATTEMPTS) return await end(ctx, row, now, { state: 'failed', issue, keepGrant: UNCERTAIN.has(issue) });
+	// One attempt that may have gone out keeps the whole job uncertain: its link stays and staff check first.
+	const uncertain = row.uncertain === true || UNCERTAIN.has(issue);
+	if (uncertain && !row.uncertain) await ctx.db.patch(row._id, { uncertain: true });
+	if (row.attempts >= MAX_ATTEMPTS) return await end(ctx, row, now, { state: 'failed', issue, keepGrant: uncertain });
 	const nextAt = now + RETRY_MS * 2 ** (row.attempts - 1);
 	await ctx.db.patch(row._id, { state: 'retry', issue, nextAt });
 	await ctx.scheduler.runAt(nextAt, internal.bookings.guestEmailDelivery.send, { deliveryId: row._id, attempt: row.attempts });
@@ -238,6 +243,14 @@ export async function sweepGuestEmails(ctx: MutationCtx, now = Date.now()): Prom
 	return full;
 }
 
+/** Why staff cannot send this job again for its booking as it is now; null when they can. */
+export function resendBlocker(row: Delivery, booking: Doc<'bookings'> | null, settings: EffectiveSettings): string | null {
+	if (!booking) return 'The booking was deleted.';
+	const problem = blocker(row.kind, row.recipient, booking, settings);
+	if (problem === 'recipient_changed') return 'The address on the booking changed. This email can only go to the address it was meant for.';
+	return problem ? 'The booking no longer needs this email.' : null;
+}
+
 /**
  * A staff resend of an ended job: a new attempt under a new provider key, to the address stored on the
  * job (never another), recorded with who asked. Returns why it was refused, or null when queued.
@@ -247,13 +260,11 @@ export async function resendGuestEmail(ctx: MutationCtx, row: Delivery, actor: s
 	if (needsProviderCheck(row) && !providerChecked) return 'Check the email provider’s history first: this email may already have arrived.';
 	const bookingId = ctx.db.normalizeId('bookings', row.sourceId);
 	const booking = bookingId ? await ctx.db.get(bookingId) : null;
-	if (!booking) return 'The booking was deleted.';
-	const problem = blocker(row.kind, row.recipient, booking, await getEffectiveSettings(ctx));
-	if (problem === 'recipient_changed') return 'The address on the booking changed. This email can only go to the address it was meant for.';
-	if (problem) return 'The booking no longer needs this email.';
+	const refused = resendBlocker(row, booking, await getEffectiveSettings(ctx));
+	if (refused) return refused;
 	await ctx.db.patch(row._id, {
-		state: 'queued', attempts: 0, nextAt: now, sendKey: `guest-email/${row.key}/resend-${now}`, firstSendAt: undefined, issue: undefined,
-		envelope: undefined, grantId: undefined,
+		state: 'queued', attempts: 0, nextAt: now, sendKey: `guest-email/${row.key}/resend-${now}-${crypto.randomUUID().slice(0, 8)}`,
+		firstSendAt: undefined, issue: undefined, uncertain: undefined, envelope: undefined, grantId: undefined,
 		audit: [...row.audit, { at: now, by: actor, action: 'resend' as const, ...(providerChecked ? { providerChecked } : {}) }].slice(-AUDIT_LIMIT),
 	});
 	await ctx.scheduler.runAfter(0, internal.bookings.guestEmailDelivery.send, { deliveryId: row._id, attempt: 0 });

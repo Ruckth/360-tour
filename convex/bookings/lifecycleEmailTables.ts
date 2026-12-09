@@ -46,6 +46,8 @@ export const lifecycleEmailTables = {
 		grantId: v.optional(v.id('tripLinkGrants')),
 		/** The prepared message while in flight, so retries send it unchanged. It can hold a secret link, so it is cleared when the row ends. */
 		envelope: v.optional(v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string(), text: v.string() })),
+		/** Set once an attempt may have gone out (no answer, worker stopped): staff check the provider before a new copy. Cleared on staff resend. */
+		uncertain: v.optional(v.boolean()),
 		/** Why the last attempt did not go out: a fixed code (deliveryJobs.ts), never provider text. */
 		issue: v.optional(v.string()),
 		/** Who queued it and every staff resend, newest last (bounded). */

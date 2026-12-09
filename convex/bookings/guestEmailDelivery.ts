@@ -4,8 +4,9 @@ import { internal } from '../_generated/api';
 import { adminMutation, adminQuery, canAccessResortDesk, internalAction, internalMutation } from '../auth/model';
 import {
 	finishGuestEmail, issueText, needsProviderCheck, prepareGuestEmail, queueLifecycleGuestEmail, recoverGuestEmail,
-	resendGuestEmail, sweepGuestEmails, type PreparedGuestEmail,
+	resendBlocker, resendGuestEmail, sweepGuestEmails, type PreparedGuestEmail,
 } from './private/deliveryJobs';
+import { getEffectiveSettings } from '../settings/model';
 
 /**
  * The guest email outbox (shop plan W5a-1): the send pipeline for `guestEmailDeliveries`, and the staff
@@ -63,7 +64,7 @@ export const send = internalAction({
 	},
 });
 
-/** A lifecycle email the legacy action was asked to send, queued in the outbox instead (switch on). */
+/** A lifecycle email the direct action was asked to send, queued in the outbox instead (switch on). */
 export const queueLifecycle = internalMutation({
 	args: { bookingId: v.id('bookings'), kind: v.union(v.literal('cancellation'), v.literal('preArrival'), v.literal('review'), v.literal('updated')) },
 	returns: v.boolean(),
@@ -88,6 +89,7 @@ export const failed = adminQuery({
 	handler: async (ctx) => {
 		if (!await canAccessResortDesk(ctx, 'bookings')) return [];
 		const rows = await ctx.db.query('guestEmailDeliveries').withIndex('by_state_and_nextAt', (q) => q.eq('state', 'failed')).order('desc').take(FAILED_LIMIT);
+		const settings = await getEffectiveSettings(ctx);
 		return await Promise.all(rows.map(async (row) => {
 			const bookingId = ctx.db.normalizeId('bookings', row.sourceId);
 			const booking = bookingId ? await ctx.db.get(bookingId) : null;
@@ -95,6 +97,8 @@ export const failed = adminQuery({
 			return {
 				id: row._id, kind: row.kind, bookingId, guestName: booking?.guestName ?? null, checkIn: booking?.checkIn ?? null,
 				recipient: row.recipient, issue: issueText(row.issue) ?? 'The email did not go out.', attempts: row.attempts, endedAt: row.nextAt,
+				// False when a resend would be refused now (booking deleted, cancelled, or its address changed).
+				canResend: resendBlocker(row, booking, settings) === null,
 				needsProviderCheck: needsProviderCheck(row), lastResend: lastResend ? { at: lastResend.at, by: lastResend.by } : null,
 			};
 		}));

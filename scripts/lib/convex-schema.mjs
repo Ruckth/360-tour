@@ -37,6 +37,8 @@ export const TRIP_TABLES = [
   { name: 'tripLinkGrants', source: 'convex/bookings/tripTables.ts' },
   { name: 'tripRecoveryDeliveries', source: 'convex/bookings/tripTables.ts' },
 ];
+/** The W5a-1 guest email outbox (bookings). */
+export const LIFECYCLE_EMAIL_TABLES = [{ name: 'guestEmailDeliveries', source: 'convex/bookings/lifecycleEmailTables.ts' }];
 export const INTAKE_TABLES = [
   {name: 'guestDocumentScanDaily', source: 'convex/settings/tables.ts'},
   {name: 'stayingGuests', source: 'convex/bookings/tables.ts'},
@@ -88,12 +90,12 @@ export function reviewedTableDifferences(tables) {
   const actual = new Map(tables.map(({ name, source }) => [name, source]));
   const expected = new Set([
     ...BASE_TABLE_NAMES, ...COMMERCE_TABLE_NAMES, ...PROFITABILITY_TABLE_NAMES, ...CALENDAR_TABLE_NAMES, ...CUSTOMER_TABLE_NAMES, 'propertyMediaUploads',
-    ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES, ...SERVICE_PAYMENT_TABLES, ...STAFF_CHANNEL_TABLES, ...TRIP_TABLES, ...TRANSFER_CHECK_TABLES, ...ONLINE_PAYMENT_TABLES].map(({ name }) => name),
+    ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES, ...SERVICE_PAYMENT_TABLES, ...STAFF_CHANNEL_TABLES, ...TRIP_TABLES, ...TRANSFER_CHECK_TABLES, ...ONLINE_PAYMENT_TABLES, ...LIFECYCLE_EMAIL_TABLES].map(({ name }) => name),
   ]);
   return [
     ...[...expected].filter(name => !actual.has(name)).map(name => `Missing table: ${name}`),
     ...tables.filter(({ name }) => !expected.has(name)).map(({ name }) => `Unexpected table: ${name}`),
-    ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES, ...SERVICE_PAYMENT_TABLES, ...STAFF_CHANNEL_TABLES, ...TRIP_TABLES, ...TRANSFER_CHECK_TABLES, ...ONLINE_PAYMENT_TABLES].filter(({ name, source }) => actual.has(name) && actual.get(name) !== source)
+    ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES, ...SERVICE_PAYMENT_TABLES, ...STAFF_CHANNEL_TABLES, ...TRIP_TABLES, ...TRANSFER_CHECK_TABLES, ...ONLINE_PAYMENT_TABLES, ...LIFECYCLE_EMAIL_TABLES].filter(({ name, source }) => actual.has(name) && actual.get(name) !== source)
       .map(({ name, source }) => `Wrong owner for ${name}: expected ${source}, found ${actual.get(name)}`),
   ];
 }

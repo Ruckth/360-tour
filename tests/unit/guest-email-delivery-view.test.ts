@@ -14,7 +14,7 @@ import { GuestEmailDeliveryView } from "@/components/admin/GuestEmailDeliveryVie
 const row = (patch: Record<string, unknown>) => ({
   id: "job", kind: "stay_confirmed", bookingId: "b1", guestName: "Maya", checkIn: "2027-01-12", recipient: "maya@example.com",
   issue: "The email provider refused it. Try again later.", attempts: 4, endedAt: Date.parse("2026-12-07T03:00:00Z"),
-  needsProviderCheck: false, lastResend: null, ...patch,
+  canResend: true, needsProviderCheck: false, lastResend: null, ...patch,
 });
 
 let root: Root;
@@ -67,5 +67,12 @@ describe("GuestEmailDeliveryView (W5a-1)", () => {
     await sendAgain();
     expect(state.resend).toHaveBeenCalledWith({ id: "job", providerChecked: true });
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("The booking no longer needs this email.");
+  });
+
+  it("offers no resend once the booking no longer takes this email", async () => {
+    state.failed = [row({ canResend: false, issue: "The address on the booking changed after this email was queued." })];
+    await render();
+    expect(host.querySelector("button")).toBeNull();
+    expect(host.textContent).toContain("This email can no longer be sent again.");
   });
 });
