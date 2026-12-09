@@ -387,6 +387,26 @@ it('keeps a direct panel off a bill a guest is paying online, and a guest off a 
   expect((await t.run(ctx => ctx.db.get(desk.orderId)))?.activeOnlineAttemptId).toBeUndefined();
 });
 
+it('keeps the desk and a guest apart even when the direct panel shows no instruction yet', async () => {
+  const { t, manager, second: operator } = await fixture();
+  // Guest first: a panel opened without an instruction, or one clearing it, is refused.
+  const online = await payable(operator, 'Online');
+  await guestPays(t, online.orderId);
+  await expect(operator.mutation(rollout.openDirectPanel, { orderId: online.orderId, panelKey: 'ipad:no-instr' })).rejects.toThrow(/paying this bill online/);
+  await expect(operator.mutation(rollout.instructDirectPanel, { orderId: online.orderId, panelKey: 'ipad:no-instr', instruction: null }))
+    .rejects.toThrow(/paying this bill online/);
+  expect(await t.run(ctx => ctx.db.query('directPaymentPanels').collect())).toHaveLength(0);
+
+  // Desk first: a panel with no instruction, then the pause (cutover started, so it is held), keeps the guest out.
+  const desk = await payable(operator, 'Desk');
+  await operator.mutation(rollout.openDirectPanel, { orderId: desk.orderId, panelKey: 'ipad:cutover' });
+  await expect(guestPays(t, desk.orderId, 'guest-desk-attempt')).rejects.toThrow(/front desk is taking payment/);
+  await manager.mutation(rollout.setPaused, { ...edit(0, 'pause'), paused: true });
+  expect(await t.run(ctx => ctx.db.query('directPaymentPanels').first())).not.toHaveProperty('instruction');
+  await expect(guestPays(t, desk.orderId, 'guest-desk-attempt')).rejects.toThrow(/front desk is taking payment/);
+  expect((await t.run(ctx => ctx.db.get(desk.orderId)))?.activeOnlineAttemptId).toBeUndefined();
+});
+
 it('lets only a registered direct panel settle during the pause, after replay and before any effect', async () => {
   const { t, manager, second } = await fixture();
   const operator = second;

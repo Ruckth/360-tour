@@ -110,6 +110,8 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 	let still = due;
 	// A payment started but nothing instructed yet: staff can still cancel it, so the bill's own checks apply.
 	let paying = false;
+	// A guest is paying online: the outcome isn't known yet, so nobody chases it (orderPaymentClaim.ts).
+	if (order.activeOnlineAttemptId) return { due, state: 'checkPayment' };
 	try {
 		const attempt = order.activeAttemptId ? await ctx.db.get(order.activeAttemptId) : null;
 		if (order.activeAttemptId) budget.range();

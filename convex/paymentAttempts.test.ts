@@ -761,6 +761,22 @@ it('keeps a top-up at its selling branch when staff split and rejoin the stay bi
   expect((await t.run(ctx => ctx.db.get(room._id)))?.creditBranchId).toBe(branchId);
 });
 
+it('refuses to split a room bill a guest is paying online (one claim per bill)', async () => {
+  const { t, owner, room } = await stayFixture();
+  await t.run(async ctx => {
+    const attemptId = await ctx.db.insert('onlinePaymentAttempts', {
+      orderId: room._id, attemptKey: 'guest-room-attempt', method: 'card', providerId: 'stripe', mode: 'hosted', state: 'reserved',
+      saleOrigin: 'guest_web', guestLocale: 'en', source: { kind: 'desk_bill' }, quote: { revision: room.revision, amountMinor: room.due, currency: 'THB' },
+      holdUntil: Date.now() + 60_000, createdAt: Date.now(), updatedAt: Date.now(),
+    });
+    await ctx.db.patch(room._id, { activeOnlineAttemptId: attemptId });
+  });
+  await expect(owner.mutation(api.pos.commands.splitStayPayment.splitStayPayment, { orderId: room._id, expectedRevision: room.revision, clientKey: 'split-online' }))
+    .resolves.toMatchObject({ status: 'refused', code: 'payment_in_progress' });
+  expect(await t.run(ctx => ctx.db.get(room._id))).toMatchObject({ status: 'draft', revision: room.revision });
+  expect(await t.run(ctx => ctx.db.query('orders').collect())).toHaveLength(1);
+}, 30000);
+
 it('joins the split back when both draft revisions still match', async () => {
   const { t, owner, room } = await stayFixture();
   const split = api.pos.commands.splitStayPayment.splitStayPayment;

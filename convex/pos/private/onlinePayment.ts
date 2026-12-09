@@ -1,14 +1,16 @@
 import { ConvexError, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { assertVisitReturnAvailable } from '../../services/model';
 import { readGuestPayments } from '../../settings/model';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { attemptKey as cleanAttemptKey } from '../../shared/bookingMoney';
 import type { guestPayMethod, guestSaleSource, payMode, SaleOrigin } from '../../shared/financeValidators';
 import { MESSAGE_LANGUAGES } from '../../shared/guestProfileOptions';
 import { orderTotals } from '../../shared/orderMath';
+import { assertCatalogueCollection } from './catalogueCollection';
 import { orderDirectPanels } from './directPanels';
-import { orderLines } from './orderLines';
+import { MAX_LINES } from './orderLines';
 import { isOpenOrder } from './orderLinks';
 import { isSourceRow, sourceIssue } from './orderModel';
 import { claimOrderOnline, releaseOrderClaim } from './orderPaymentClaim';
@@ -46,10 +48,47 @@ export function guestLineProblem(line: Doc<'orderLines'>) {
   return null;
 }
 
-/** A till's direct pay panel is showing this order's payment (cash or card may be changing hands). */
+/**
+ * A till has a direct pay panel open on this order. Any open registration counts, with or without an
+ * instruction: a panel being checked, holding a stay, or opened after the cutover started may already
+ * have taken cash or card, so the desk and a guest never collect the same bill at once.
+ */
 export async function openDeskInstruction(ctx: QueryCtx, orderId: Id<'orders'>) {
-  const panels = await orderDirectPanels(ctx, orderId, await findPaymentTill(ctx), 'all');
-  return panels.some(panel => 'listed' in panel || 'instruction' in panel && panel.instruction !== undefined);
+  return (await orderDirectPanels(ctx, orderId, await findPaymentTill(ctx), 'all')).length > 0;
+}
+
+/** The caller's source must be the one admitted with the attempt. */
+export function sameSource(a: Infer<typeof guestSaleSource>, b: Infer<typeof guestSaleSource>) {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'villa_menu' && b.kind === 'villa_menu') return a.tripBookingId === b.tripBookingId;
+  if (a.kind === 'gift' && b.kind === 'gift') return a.offerVersion === b.offerVersion && a.giftOrderKey === b.giftOrderKey;
+  return true;
+}
+
+/**
+ * The bill's rows as a guest may pay them now, as the till would settle them: every row (no more than
+ * an order holds) in the bill's currency and payable online, current source prices, no ranged walk-in
+ * row, no visit with a return in progress, and a payer that still exists unmerged. Admission refuses
+ * on these and settlement turns them into a refund, so posting never fails after money was taken.
+ */
+export async function guestPayableLines(ctx: QueryCtx, order: Doc<'orders'>) {
+  const lines = await ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(MAX_LINES + 1);
+  if (!lines.length) refuse('order_unavailable', 'This bill has nothing to pay.');
+  if (lines.length > MAX_LINES) refuse('order_limit', 'This bill can only be paid at the front desk.');
+  if (lines.some(line => line.currency !== order.currency)) refuse('order_unavailable', 'This bill can only be paid at the front desk.');
+  const problem = lines.map(guestLineProblem).find(Boolean);
+  if (problem === 'room_needs_stay_pay') refuse(problem, 'Pay for the stay on its own pay page.');
+  if (problem) refuse(problem, 'Some items on this bill can only be paid at the front desk.');
+  await assertCatalogueCollection(ctx, lines);
+  for (const line of lines) {
+    if (isSourceRow(line)) assertCurrentPaymentSource(await sourceIssue(ctx, line), line);
+    if (line.appointmentId) assertVisitReturnAvailable(await ctx.db.get(line.appointmentId));
+  }
+  if (order.customerId) {
+    const customer = await ctx.db.get(order.customerId);
+    if (!customer || customer.mergedInto) refuse('order_unavailable', 'This bill is being updated. Try again shortly.');
+  }
+  return lines;
 }
 
 /**
@@ -64,7 +103,8 @@ export async function reserveOnlineAttempt(ctx: MutationCtx, input: {
   const { method, providerId, mode } = input.choice;
   const replay = await readOnlineAttempt(ctx, key);
   if (replay) {
-    if (replay.orderId !== input.orderId || replay.method !== method || (replay.providerId ?? null) !== providerId) {
+    if (replay.orderId !== input.orderId || replay.method !== method || (replay.providerId ?? null) !== providerId || replay.mode !== mode ||
+      replay.saleOrigin !== input.saleOrigin || !sameSource(replay.source, input.source)) {
       refuse('payment_key_conflict', 'This payment key was already used.');
     }
     return { attempt: replay, replayed: true };
@@ -81,12 +121,7 @@ export async function reserveOnlineAttempt(ctx: MutationCtx, input: {
   if (order.activeOnlineAttemptId) refuse('payment_in_progress', 'A payment for this bill is already in progress.');
   if (order.activeAttemptId || await openDeskInstruction(ctx, order._id)) refuse('desk_collecting', 'The front desk is taking payment for this bill.');
   if (await pendingApproval(ctx, order._id)) refuse('order_unavailable', 'This bill is being changed. Try again shortly.');
-  const lines = await orderLines(ctx, order._id);
-  if (!lines.length) refuse('order_unavailable', 'This bill has nothing to pay.');
-  const problem = lines.map(guestLineProblem).find(Boolean);
-  if (problem === 'room_needs_stay_pay') refuse(problem, 'Pay for the stay on its own pay page.');
-  if (problem) refuse(problem, 'Some items on this bill can only be paid at the front desk.');
-  for (const line of lines) if (isSourceRow(line)) assertCurrentPaymentSource(await sourceIssue(ctx, line), line);
+  const lines = await guestPayableLines(ctx, order);
   const { due } = await checkPaymentTotals(ctx, order, lines, { revision: order.revision, due: orderTotals(lines).due }, true);
   if (!Number.isSafeInteger(due) || due <= 0) refuse('nothing_due', 'This bill has nothing to pay.');
 

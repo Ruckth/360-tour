@@ -648,7 +648,8 @@ export const posTables = {
     .index('by_orderId_and_method', ['orderId', 'method'])
     // Release 3b: tenders are written with createdAt = the order's paidAt.
     .index('by_createdAt', ['createdAt'])
-    .index('by_provider_providerCaptureId', ['provider.providerCaptureId']),
+    // W1b-1: a gateway capture posts once, per provider (capture ids are each provider's own).
+    .index('by_provider_providerId_and_providerCaptureId', ['provider.providerId', 'provider.providerCaptureId']),
 
   paymentAttempts: defineTable({
     orderId: v.id('orders'), key: v.string(), fingerprint: v.string(),

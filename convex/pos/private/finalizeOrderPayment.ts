@@ -6,17 +6,17 @@ import { markBookingPaid } from '../../bookings/model';
 import { captureAffiliateSnapshot, consumeOrderCoupon, syncAffiliateCredit } from '../../marketing/model';
 import { recordAppointmentChange } from '../../services/model';
 import { appendRecordHistory } from '../../settings/model';
+import { effectiveTime } from '../../shared/bookingMoney';
 import type { guestSaleSource, tenderProvider } from '../../shared/financeValidators';
 import { lineNet, type Tender } from '../../shared/orderMath';
 import { serviceReceiptShares } from '../../shared/serviceVat';
 import { markCustomerValueStale } from './customerValueQueue';
 import { issueMemberships } from './membershipModel';
-import { orderLines } from './orderLines';
 import { RECEIPT_COUNTER, isOpenOrder, nextCounter } from './orderLinks';
 import { isSourceRow, sourceIssue } from './orderModel';
 import { releaseOrderClaim } from './orderPaymentClaim';
 import { assertCurrentPaymentSource, checkPaymentTotals, type checkPaymentCart } from './paymentReview';
-import { guestLineProblem, openDeskInstruction, readOnlineAttempt } from './onlinePayment';
+import { guestPayableLines, openDeskInstruction, readOnlineAttempt, sameSource } from './onlinePayment';
 import { pendingApproval } from './staffApprovalState';
 
 /**
@@ -135,24 +135,15 @@ async function settlementProblem(ctx: MutationCtx, order: Doc<'orders'>, attempt
   if (order.revision !== attempt.quote.revision) return refusal('order_changed');
   if (await openDeskInstruction(ctx, order._id)) return refusal('desk_collecting');
   if (await pendingApproval(ctx, order._id)) return refusal('order_changed');
-  const lines = await orderLines(ctx, order._id);
-  if (!lines.length || lines.some(line => guestLineProblem(line))) return refusal('order_changed');
   try {
-    for (const line of lines) if (isSourceRow(line)) assertCurrentPaymentSource(await sourceIssue(ctx, line), line);
+    // Everything writeOrderPayment would refuse is checked here, so captured money becomes a refund, never a failed post.
+    const lines = await guestPayableLines(ctx, order);
     const totals = await checkPaymentTotals(ctx, order, lines, { revision: attempt.quote.revision, due: attempt.quote.amountMinor }, true);
     return { ok: true as const, lines, totals };
   } catch (error) {
     if (error instanceof ConvexError) return refusal('order_changed');
     throw error;
   }
-}
-
-/** The caller's source must be the one admitted with the attempt. */
-function sameSource(a: GuestSaleSource, b: GuestSaleSource) {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === 'villa_menu' && b.kind === 'villa_menu') return a.tripBookingId === b.tripBookingId;
-  if (a.kind === 'gift' && b.kind === 'gift') return a.offerVersion === b.offerVersion && a.giftOrderKey === b.giftOrderKey;
-  return true;
 }
 
 function workKind(line: Doc<'orderLines'>): Doc<'paidOrderEvents'>['workKind'] {
@@ -183,20 +174,31 @@ export async function finishPaidOrder(ctx: MutationCtx, input: {
     (!captureId || captureId === attempt.providerCaptureId)) {
     return { kind: 'settled', receiptNumber: order.receiptNumber, replayed: true };
   }
+  const providerId = attempt.providerId ?? 'transfer';
   if (captureId) {
-    const posted = await ctx.db.query('orderPayments').withIndex('by_provider_providerCaptureId', q => q.eq('provider.providerCaptureId', captureId)).first();
-    const paid = posted && await ctx.db.get(posted.orderId);
-    if (paid?.receiptNumber !== undefined) return { kind: 'settled', receiptNumber: paid.receiptNumber, replayed: true };
+    // A capture id is the provider's own: it replays only on the order it paid. On another order it is
+    // refused, never refunded, since that money already settled the first order.
+    const posted = await ctx.db.query('orderPayments')
+      .withIndex('by_provider_providerId_and_providerCaptureId', q => q.eq('provider.providerId', providerId).eq('provider.providerCaptureId', captureId)).first();
+    if (posted && posted.orderId !== order._id) {
+      throw new ConvexError({ code: 'capture_conflict', message: 'This payment capture was already recorded on another order.' });
+    }
+    if (posted && order.receiptNumber !== undefined) return { kind: 'settled', receiptNumber: order.receiptNumber, replayed: true };
   }
   const refundKey = `${attempt.attemptKey}:${captureId ?? 'capture'}`;
   const refunding = await ctx.db.query('onlineRefunds').withIndex('by_refundKey', q => q.eq('refundKey', refundKey)).first();
   if (refunding) return { kind: 'refund_required', settlementKey: attempt.attemptKey, reason: refunding.reason };
   if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) throw new ConvexError({ code: 'invalid_amount', message: 'Invalid payment amount.' });
   const now = Date.now();
+  // A provider time is a whole millisecond timestamp; one from the future is when we heard of it.
+  if (!Number.isSafeInteger(input.collectedAt)) throw new ConvexError({ code: 'invalid_time', message: 'Invalid payment time.' });
+  const effectiveAt = effectiveTime(Math.min(input.collectedAt, now), now);
   const checked = await settlementProblem(ctx, order, attempt, input);
   const refs = {
     ...(input.capture?.providerObjectId ? { providerObjectId: input.capture.providerObjectId } : {}),
     ...(captureId ? { providerCaptureId: captureId } : {}),
+    // The first transfer check that finished this attempt is the only one that can replay it.
+    ...(input.actor.kind === 'transfer_checker' && !attempt.transferCheckId ? { transferCheckId: input.actor.checkId } : {}),
   };
   if (!checked.ok) {
     await ctx.db.insert('onlineRefunds', {
@@ -214,14 +216,13 @@ export async function finishPaidOrder(ctx: MutationCtx, input: {
 
   const customer = order.customerId ? await ctx.db.get(order.customerId) : null;
   const provider: TenderProvider = {
-    providerId: attempt.providerId ?? 'transfer', attemptKey: attempt.attemptKey, ...refs,
-    ...(attempt.transferCheckId ? { transferCheckId: attempt.transferCheckId } : input.actor.kind === 'transfer_checker' ? { transferCheckId: input.actor.checkId } : {}),
+    providerId, attemptKey: attempt.attemptKey, ...refs, ...(attempt.transferCheckId ? { transferCheckId: attempt.transferCheckId } : {}),
   };
   const result = await writeOrderPayment(ctx, order, { ...checked, customer, appointment: id => ctx.db.get(id) },
     [{ method: attempt.method, amount: input.amountMinor, provider }], { email: actorEmail }, {
-      key: attempt.attemptKey, now, effectiveAt: Math.min(input.collectedAt, now), notifyGuest: false, settledRevision: order.revision, guestSale: true,
+      key: attempt.attemptKey, now, effectiveAt, notifyGuest: false, settledRevision: order.revision, guestSale: true,
     });
-  await ctx.db.patch(order._id, { activeOnlineAttemptId: undefined });
+  await releaseOrderClaim(ctx, order._id, attempt._id);
   await ctx.db.patch(attempt._id, { state: 'captured', receiptNumber: result.receiptNumber, ...refs, updatedAt: now });
   // The outbox shares this transaction: staff work for each paid deliverable, created once.
   for (const line of checked.lines) {

@@ -33,7 +33,7 @@ export const splitStayPayment = staffMutation({
       if (replay) return { status: join ? 'joined' as const : 'split' as const, ...replay, replayed: true };
       assertNewPayments(await checkoutPaymentSettings(ctx));
       if (order.revision !== args.expectedRevision || order.status !== 'draft') paymentError('order_changed', 'Review the current room order.');
-      if (order.activeAttemptId) paymentError('payment_in_progress', 'Resolve the payment in progress before splitting the bill.');
+      if (paymentLocked(order)) paymentError('payment_in_progress', 'Resolve the payment in progress before splitting the bill.');
       await assertNoPendingApprovals(ctx, order._id);
       const lines = await readPaymentLines(ctx, order);
       const roomLines = lines.filter(isRoomPaymentLine);

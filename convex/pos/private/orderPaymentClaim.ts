@@ -1,6 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
+import { markOrderChaseStale } from './customerChaseQueue';
 
 /**
  * W1b-1: one payment claim per bill. A till attempt (`activeAttemptId`) and a guest's online payment
@@ -23,10 +24,14 @@ export function assertNoOnlinePayment(order: ClaimFields) {
   if (order.activeOnlineAttemptId) throw new ConvexError({ code: 'online_payment_in_progress', message: ONLINE_PAYMENT_IN_PROGRESS });
 }
 
-/** Takes the order for one online attempt. The caller has checked that nothing else holds it. */
+/**
+ * Takes the order for one online attempt. The caller has checked that nothing else holds it. The bill
+ * leaves the Customers To chase amount while the guest pays (openBills: checkPayment), and returns on release.
+ */
 export async function claimOrderOnline(ctx: MutationCtx, order: Doc<'orders'>, attemptId: Id<'onlinePaymentAttempts'>) {
   if (paymentLocked(order)) throw new Error('The order already has a payment claim.');
   await ctx.db.patch(order._id, { activeOnlineAttemptId: attemptId });
+  await markOrderChaseStale(ctx, order);
 }
 
 /** Compare-and-release: only the attempt that holds the claim can clear it. */
@@ -34,5 +39,6 @@ export async function releaseOrderClaim(ctx: MutationCtx, orderId: Id<'orders'>,
   const order = await ctx.db.get(orderId);
   if (order?.activeOnlineAttemptId !== attemptId) return false;
   await ctx.db.patch(orderId, { activeOnlineAttemptId: undefined });
+  await markOrderChaseStale(ctx, order);
   return true;
 }
