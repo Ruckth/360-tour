@@ -12,6 +12,7 @@ import { amount, required } from '../shared/validation';
 import { catalogueRevision } from '../commerce/model';
 import { propertyImageUrl, savePropertyEdit } from './private/propertyEdits';
 import { assertOversizedTourGrowth, certifyOrdinaryRoom, MAX_TOUR_ROOMS, propertyRooms, roomEditByteGrowth, roomEditWithCertificate, sortTourRooms } from './private/tourRooms';
+import { refuse } from '../shared/refuse';
 
 // Villa admin: create/delete drafts, slug, status, uploads, 360 rooms and hotspots.
 // Plain field edits stay in `properties.update` / `properties.updateRoom`.
@@ -22,7 +23,7 @@ const MAX_DELETE_CHILDREN = 500;
 function validSlug(value: string, label: string): string {
 	const slug = value.trim().toLowerCase();
 	if (!SLUG_PATTERN.test(slug) || slug.length > MAX_SLUG_LENGTH) {
-		throw new Error(`${label} can only use lowercase letters, numbers and single dashes (max ${MAX_SLUG_LENGTH})`);
+		refuse('refused', `${label} can only use lowercase letters, numbers and single dashes (max ${MAX_SLUG_LENGTH})`);
 	}
 	return slug;
 }
@@ -31,7 +32,7 @@ function validSlug(value: string, label: string): string {
 async function pickSlug(manual: string | undefined, fallbackText: string, fallback: string, label: string, isTaken: (slug: string) => Promise<boolean>) {
 	if (manual?.trim()) {
 		const slug = validSlug(manual, label);
-		if (await isTaken(slug)) throw new Error(`${label} "${slug}" is already used`);
+		if (await isTaken(slug)) refuse('refused', `${label} "${slug}" is already used`);
 		return slug;
 	}
 	const base = slugify(fallbackText) || fallback;
@@ -39,7 +40,7 @@ async function pickSlug(manual: string | undefined, fallbackText: string, fallba
 		const slug = n === 1 ? base : `${base}-${n}`;
 		if (!(await isTaken(slug))) return slug;
 	}
-	throw new Error(`Could not pick a free ${label.toLowerCase()}; enter one manually`);
+	refuse('refused', `Could not pick a free ${label.toLowerCase()}; enter one manually`);
 }
 
 async function propertySlugTaken(ctx: QueryCtx, slug: string, except?: Id<'properties'>) {
@@ -75,13 +76,13 @@ async function deleteBlocker(ctx: QueryCtx, property: Doc<'properties'>): Promis
 
 async function getProperty(ctx: QueryCtx, propertyId: Id<'properties'>) {
 	const property = await ctx.db.get(propertyId);
-	if (!property) throw new Error('Property not found');
+	if (!property) refuse('not_found', 'Property not found');
 	return property;
 }
 
 async function getRoom(ctx: QueryCtx, roomId: Id<'tourScenes'>) {
 	const room = await ctx.db.get(roomId);
-	if (!room) throw new Error('Room not found');
+	if (!room) refuse('not_found', 'Room not found');
 	return room;
 }
 
@@ -146,7 +147,7 @@ export const duplicate = adminMutation({
 		const history = configurationWriter(ctx, admin.email);
 		const source = await getProperty(ctx, args.propertyId);
 		const rooms = await propertyRooms(ctx, source._id);
-		if (rooms.length > MAX_TOUR_ROOMS) throw new Error(`Reduce this tour to at most ${MAX_TOUR_ROOMS} rooms before duplicating it`);
+		if (rooms.length > MAX_TOUR_ROOMS) refuse('refused', `Reduce this tour to at most ${MAX_TOUR_ROOMS} rooms before duplicating it`);
 		const name = `${source.name} (copy)`;
 		const slug = await pickSlug(undefined, name, 'villa', 'Slug', (s) => propertySlugTaken(ctx, s));
 		const propertyId = await history.insertProperty({
@@ -207,9 +208,9 @@ export const setSlug = adminMutation({
 		const slug = validSlug(args.slug, 'Slug');
 		if (slug === property.slug) return slug;
 		if (await hasBookings(ctx, property._id)) {
-			throw new Error('The slug is locked because this villa has bookings: guest links and emails use it');
+			refuse('refused', 'The slug is locked because this villa has bookings: guest links and emails use it');
 		}
-		if (await propertySlugTaken(ctx, slug, property._id)) throw new Error(`Slug "${slug}" is already used`);
+		if (await propertySlugTaken(ctx, slug, property._id)) refuse('refused', `Slug "${slug}" is already used`);
 		await savePropertyEdit(ctx, property, { slug }, admin.email);
 		return slug;
 	}
@@ -253,7 +254,7 @@ export const setStatus = adminMutation({
 		const admin = ctx.admin;
 		const property = await getProperty(ctx, args.propertyId);
 		if (args.status === 'active' && property.pricePerNight <= 0) {
-			throw new Error('Set a price per night before publishing');
+			refuse('refused', 'Set a price per night before publishing');
 		}
 		await savePropertyEdit(ctx, property, { status: args.status }, admin.email, args.expectedRevision);
 	}
@@ -266,7 +267,7 @@ export const deleteDraft = adminMutation({
 		const history = configurationWriter(ctx, admin.email);
 		const property = await getProperty(ctx, args.propertyId);
 		const blocker = await deleteBlocker(ctx, property);
-		if (blocker) throw new Error(blocker);
+		if (blocker) refuse('refused', blocker);
 		const propertyId = property._id;
 		const children = [
 			ctx.db.query('tourScenes').withIndex('by_property', (q) => q.eq('propertyId', propertyId)),
@@ -280,7 +281,7 @@ export const deleteDraft = adminMutation({
 		for (const rows of children) {
 			const batch = await rows.take(MAX_DELETE_CHILDREN + 1);
 			if (batch.length > MAX_DELETE_CHILDREN) {
-				throw new Error(`This villa has more than ${MAX_DELETE_CHILDREN} child records in a table. Remove some before deleting it.`);
+				refuse('refused', `This villa has more than ${MAX_DELETE_CHILDREN} child records in a table. Remove some before deleting it.`);
 			}
 			childRows.push(batch);
 		}
@@ -311,7 +312,7 @@ export const saveUploadedImage = adminMutation({
 	args: { storageId: v.id('_storage'), kind: v.union(v.literal('photo'), v.literal('panorama')) },
 	handler: async (ctx, args): Promise<{ url: string } | { error: string }> => {
 		const file = await ctx.db.system.get(args.storageId);
-		if (!file) throw new Error('Upload not found');
+		if (!file) refuse('not_found', 'Upload not found');
 		const problem = uploadProblem(args.kind, file.contentType, file.size);
 		if (problem) {
 			// Returned, not thrown: throwing would roll back the delete and keep the rejected file.
@@ -319,7 +320,7 @@ export const saveUploadedImage = adminMutation({
 			return { error: problem };
 		}
 		const url = await ctx.storage.getUrl(args.storageId);
-		if (!url) throw new Error('Upload not found');
+		if (!url) refuse('not_found', 'Upload not found');
 		return { url };
 	}
 });
@@ -335,7 +336,7 @@ export const createRoom = adminMutation({
 		const name = required(args.name, 'Room name');
 		const imagePath = propertyImageUrl(required(args.imagePath, 'Panorama'));
 		const rooms = await propertyRooms(ctx, property._id);
-		if (rooms.length >= MAX_TOUR_ROOMS) throw new Error(`A villa can have at most ${MAX_TOUR_ROOMS} rooms`);
+		if (rooms.length >= MAX_TOUR_ROOMS) refuse('refused', `A villa can have at most ${MAX_TOUR_ROOMS} rooms`);
 		const taken = new Set(rooms.map((room) => room.slug));
 		const slug = await pickSlug(args.slug, name, 'room', 'Room slug', async (s) => taken.has(s));
 		const roomId = await history.insertRoom(certifyOrdinaryRoom({ propertyId: property._id, slug, name, imagePath, hotspots: [] }));
@@ -358,7 +359,7 @@ export const deleteRoom = adminMutation({
 			if (hotspots.length !== other.hotspots.length) await history.patchRoom(other, { hotspots });
 		}
 		const snippets = await ctx.db.query('tourSnippets').withIndex('by_property', (q) => q.eq('propertyId', property._id)).take(MAX_DELETE_CHILDREN + 1);
-		if (snippets.length > MAX_DELETE_CHILDREN) throw new Error('Too many tour snippets to safely remove this room');
+		if (snippets.length > MAX_DELETE_CHILDREN) refuse('refused', 'Too many tour snippets to safely remove this room');
 		for (const snippet of snippets) if (snippet.roomSlug === room.slug) await ctx.db.delete(snippet._id);
 		await savePropertyEdit(ctx, property, { tourRoomIds: property.tourRoomIds.filter((slug) => slug !== room.slug) }, admin.email, args.expectedRevision);
 		await history.deleteRoom(room._id);
@@ -374,7 +375,7 @@ export const reorderRooms = adminMutation({
 		const slugs = new Set((await propertyRooms(ctx, property._id)).map((room) => room.slug));
 		const given = new Set(args.roomSlugs);
 		if (given.size !== args.roomSlugs.length || given.size !== slugs.size || !args.roomSlugs.every((slug) => slugs.has(slug))) {
-			throw new Error('The room order is out of date. Reload and try again.');
+			refuse('refused', 'The room order is out of date. Reload and try again.');
 		}
 		await savePropertyEdit(ctx, property, { tourRoomIds: args.roomSlugs }, admin.email, args.expectedRevision);
 	}
@@ -391,15 +392,15 @@ export const setHotspots = adminMutation({
 		const admin = ctx.admin;
 		const history = configurationWriter(ctx, admin.email);
 		const room = await getRoom(ctx, args.roomId);
-		if (args.hotspots.length > MAX_HOTSPOTS) throw new Error(`A room can have at most ${MAX_HOTSPOTS} hotspots`);
+		if (args.hotspots.length > MAX_HOTSPOTS) refuse('refused', `A room can have at most ${MAX_HOTSPOTS} hotspots`);
 		const rooms = await propertyRooms(ctx, room.propertyId);
 		const targets = new Set(rooms.map((other) => other.slug));
 		targets.delete(room.slug);
 		const usedIds = new Set<string>();
 		const hotspots = args.hotspots.map((hotspot) => {
 			const label = required(hotspot.label, 'Hotspot label');
-			if (!targets.has(hotspot.targetRoomSlug)) throw new Error(`Hotspot "${label}" must point to another room of this villa`);
-			if (hotspot.position.length !== 3) throw new Error(`Hotspot "${label}" needs x, y and z`);
+			if (!targets.has(hotspot.targetRoomSlug)) refuse('refused', `Hotspot "${label}" must point to another room of this villa`);
+			if (hotspot.position.length !== 3) refuse('refused', `Hotspot "${label}" needs x, y and z`);
 			const position = hotspot.position.map((value) => amount(value, `Hotspot "${label}" position`, { min: -1000, max: 1000 }));
 			const base = hotspot.id?.trim() || `${room.slug}-to-${hotspot.targetRoomSlug}`;
 			let id = base;

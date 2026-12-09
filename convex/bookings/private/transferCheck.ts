@@ -11,6 +11,7 @@ import { expireHold } from './maintenance';
 import { checkoutBalance, isPayable } from './stays';
 import { canAccessCheckoutOrderBranch, type StaffActor } from '../../auth/model';
 import { bookingRevision } from '../../shared/bookingMoney';
+import { refuse } from '../../shared/refuse';
 
 export type TransferCheck = Doc<'guestTransferChecks'>;
 export type CloseReason = NonNullable<TransferCheck['closeReason']>;
@@ -284,7 +285,7 @@ export async function completeTransferSettlement(
   const now = Date.now();
   const payments = await ctx.db.query('bookingPayments').withIndex('by_orderId', q => q.eq('orderId', settled.orderId)).take(20);
   const payment = payments.find(row => row.bookingId === check.bookingId && row.status === 'recorded');
-  if (!payment || payment.amount !== check.amountMinor) throw new Error('The till did not post the transfer amount to this stay.');
+  if (!payment || payment.amount !== check.amountMinor) refuse('refused', 'The till did not post the transfer amount to this stay.');
   await ctx.db.patch(payment._id, { bankEvidence: { checkId: check._id, accountKey: check.accountKey, creditKey, receivedAt } });
   await ctx.db.patch(check._id, {
     state: 'confirmed', creditKey, orderId: settled.orderId, closedAt: now, closedBy: actor,

@@ -3,6 +3,7 @@ import { v } from 'convex/values';
 import { authenticatedQuery, requireAdmin, requireMarketingPermission, requireOwner, requireStaff } from '../auth/model';
 import { canSeeCustomerStays, requireCompanyScope, withoutStayCounts } from '../pos/model';
 import { canReadMarketingPersonalData, redactMarketingHistoryValue } from '../shared/marketingPrivacy';
+import { refuse } from '../shared/refuse';
 
 export const list = authenticatedQuery({
  args: { entityType: v.string(), entityId: v.optional(v.string()), paginationOpts: paginationOptsValidator },
@@ -18,7 +19,7 @@ export const list = authenticatedQuery({
   else await requireAdmin(ctx);
   // Merge rows on a customer carry how many stays moved; staff without company scope don't see it.
   const hideStays = args.entityType === 'customer' && !canSeeCustomerStays(await requireStaff(ctx, 'operations'));
-  if (!Number.isInteger(args.paginationOpts.numItems) || args.paginationOpts.numItems < 1 || args.paginationOpts.numItems > 100) throw new Error('Page size must be 1–100');
+  if (!Number.isInteger(args.paginationOpts.numItems) || args.paginationOpts.numItems < 1 || args.paginationOpts.numItems > 100) refuse('refused', 'Page size must be 1–100');
   const entityId = args.entityId;
   const page = entityId === undefined
    ? await ctx.db.query('recordChanges')

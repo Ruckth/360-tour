@@ -2,13 +2,14 @@ import { ConvexError, v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import { internalMutation, internalQuery, type QueryCtx } from '../auth/model';
 import { uploadProblem } from '../shared/imageUploads';
+import { refuse } from '../shared/refuse';
 
 const receiptArgs = { receiptId: v.id('propertyMediaUploads'), owner: v.string() };
 
 async function ownedReceipt(ctx: QueryCtx, args: { receiptId: Id<'propertyMediaUploads'>; owner: string }) {
   const receipt = await ctx.db.get(args.receiptId);
   if (!receipt || receipt.owner !== args.owner || !await ctx.db.get(receipt.propertyId)) {
-    throw new Error('Upload unavailable for this property');
+    refuse('refused', 'Upload unavailable for this property');
   }
   return receipt;
 }
@@ -19,11 +20,11 @@ export const issue = internalMutation({
     contentType: v.string(), size: v.number(), owner: v.string(),
   },
   handler: async (ctx, args) => {
-    if (process.env.R2_PROPERTY_UPLOADS !== '1') throw new Error('R2 uploads are disabled');
-    if (!Number.isSafeInteger(args.size) || args.size <= 0) throw new Error('Select a nonempty image');
+    if (process.env.R2_PROPERTY_UPLOADS !== '1') refuse('refused', 'R2 uploads are disabled');
+    if (!Number.isSafeInteger(args.size) || args.size <= 0) refuse('refused', 'Select a nonempty image');
     const problem = uploadProblem(args.kind, args.contentType, args.size);
-    if (problem) throw new Error(problem);
-    if (!await ctx.db.get(args.propertyId)) throw new Error('Property not found');
+    if (problem) refuse('refused', problem);
+    if (!await ctx.db.get(args.propertyId)) refuse('not_found', 'Property not found');
     const id = await ctx.db.insert('propertyMediaUploads', { ...args, expiresAt: Date.now() + 5 * 60_000 });
     return (await ctx.db.get(id))!;
   },
@@ -36,7 +37,7 @@ export const pin = internalMutation({
   handler: async (ctx, args) => {
     const receipt = await ownedReceipt(ctx, args);
     if (receipt.etag) {
-      if (receipt.etag !== args.etag) throw new Error('Upload changed during verification');
+      if (receipt.etag !== args.etag) throw new Error('Upload changed during verification'); // invariant-only: transient: the client retries plain errors once
       return;
     }
     if (receipt.expiresAt <= Date.now()) throw new ConvexError({ code: 'UPLOAD_EXPIRED', message: 'Upload expired. Select the image again.' });
@@ -49,7 +50,7 @@ export const complete = internalMutation({
   handler: async (ctx, args) => {
     const receipt = await ownedReceipt(ctx, args);
     if (receipt.etag !== args.etag || (receipt.url && receipt.url !== args.url)) {
-      throw new Error('Published image does not match this upload');
+      throw new Error('Published image does not match this upload'); // invariant-only: transient: the client retries plain errors once
     }
     if (!receipt.url) await ctx.db.patch(receipt._id, { url: args.url });
     return args.url;

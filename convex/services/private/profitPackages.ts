@@ -5,6 +5,7 @@ import { profitReceiptReader } from '../../pos/model';
 import { apportionMoney } from '../../shared/commerce/allocation';
 import { incrementalShare } from '../../shared/commerce/returns';
 import { includedServiceVat } from '../../shared/serviceVat';
+import { refuse } from '../../shared/refuse';
 
 type UseId = Id<'sessionUses'>;
 type Event = { id: string; at: number; revenue: number; kind: 'Refund' | 'Settlement' };
@@ -42,20 +43,20 @@ export async function packageTimeline(
   async function get<T extends 'sessionUses' | 'sessionGrants' | 'orderLines'>(id: Id<T>) {
     if (!budget.range()) throw new ReadBudgetExceeded();
     const row = await ctx.db.get(id);
-    if (!row) throw new Error('Review the package sale for ' + visit.confirmationCode);
+    if (!row) refuse('refused', 'Review the package sale for ' + visit.confirmationCode);
     if (!budget.document(row)) throw new ReadBudgetExceeded();
     return row;
   }
   const entries = [];
   for (const [id, restoredAt] of uses) {
     const use = await get(id);
-    if (use.kind !== 'use' || !use.bucket) throw new Error('Review the package use for ' + visit.confirmationCode);
+    if (use.kind !== 'use' || !use.bucket) refuse('refused', 'Review the package use for ' + visit.confirmationCode);
     const grant = await get(use.grantId),
       original = await get(grant.lineId);
     const contents = original.saleSnapshot?.contents ?? [],
       index = contents.findIndex((p) => p.contentKey === grant.contentKey);
     const part = contents[index];
-    if (!part) throw new Error('Missing package sale allocation for ' + visit.confirmationCode);
+    if (!part) refuse('refused', 'Missing package sale allocation for ' + visit.confirmationCode);
     const receiptShare = part.vatBase
       ? apportionMoney(
           await receipts.tax(original),

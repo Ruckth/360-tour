@@ -12,6 +12,7 @@ import { needsPagedProfitSource, profitVisitPage } from '../services/model';
 import { profitFees } from '../pos/model';
 import { sha256 } from '../shared/displayTokens';
 import type { CustomerHistory } from '../shared/profitability';
+import { refuse } from '../shared/refuse';
 
 
 const lifetime = 15 * 60_000;
@@ -153,7 +154,7 @@ export const buildLargeSource = internalAction({
             if (page.cursor === cursor) break;
             cursor = page.cursor;
           }
-          throw new Error('The source snapshot exceeded the assembly budget.');
+          refuse('refused', 'The source snapshot exceeded the assembly budget.');
         } catch (error) {
           cancelled = true;
           throw error;

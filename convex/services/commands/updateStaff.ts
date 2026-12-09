@@ -6,6 +6,7 @@ import { initializeWeeklyPattern, writeWeeklyPattern } from '../private/rosterHi
 import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, staffBusyRanges } from '../private/serviceSlots';
 import { blocksTime } from '../../shared/schedule';
 import { archiveStaffRecord, attachAvatarUpload, hour, logService, logStaff, required, rest, staffColor, staffStatus, validateHours } from '../private/administration';
+import { refuse } from '../../shared/refuse';
 
 export const updateStaff = adminMutation({
 	// `avatarStorageId`: an uploaded photo to attach, or null to remove the photo. `avatarUrl` sets an external URL.
@@ -13,10 +14,10 @@ export const updateStaff = adminMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const staff = await ctx.db.get(args.staffId);
-		if (!staff) throw new Error('Staff member not found');
+		if (!staff) refuse('not_found', 'Staff member not found');
 		const { staffId, avatarStorageId, avatarUrl, expectedArchivedAt, ...changes } = args;
 		if (expectedArchivedAt !== undefined && (staff.status !== 'archived' || staff.updatedAt !== expectedArchivedAt)) {
-			throw new Error('This staff profile changed after archiving. Review the current profile before restoring.');
+			refuse('refused', 'This staff profile changed after archiving. Review the current profile before restoring.');
 		}
 		await initializeWeeklyPattern(ctx, staffId, admin.email);
 		if (changes.status === 'archived' && staff.status !== 'archived') await archiveStaffRecord(ctx, staff, admin.email);
@@ -33,11 +34,11 @@ export const updateStaff = adminMutation({
 			))) {
 				if (appointment.blockedUntil <= now || !blocksTime(appointment)) continue;
 				if ((await staffBusyRanges(ctx, next, appointment.start, appointment.blockedUntil, appointment._id)).length) {
-					throw new Error('Reassign or cancel the appointments outside the new hours first');
+					refuse('refused', 'Reassign or cancel the appointments outside the new hours first');
 				}
 			}
 		}
-		if (avatarStorageId !== undefined && avatarUrl !== undefined) throw new Error('Send either a photo upload or a photo URL');
+		if (avatarStorageId !== undefined && avatarUrl !== undefined) refuse('refused', 'Send either a photo upload or a photo URL');
 		// Omitting both keeps the current photo, as does re-sending what is already saved.
 		let photo: { avatarUrl?: string; avatarStorageId?: Id<'_storage'> } | null = null;
 		if (avatarStorageId === null) photo = { avatarUrl: undefined, avatarStorageId: undefined };
@@ -59,7 +60,7 @@ export const updateStaff = adminMutation({
 			for (const serviceId of staff.archivedServiceIds ?? []) {
 				const service = await ctx.db.get(serviceId);
 				if (!service || service.staffIds.includes(staffId)) continue;
-				if (service.staffIds.length >= 200) throw new Error('Too many service assignments to restore safely');
+				if (service.staffIds.length >= 200) refuse('refused', 'Too many service assignments to restore safely');
 				const assignments = { staffIds: [...service.staffIds, staffId], revision: (service.revision ?? 0) + 1, updatedAt: Date.now() };
 				await ctx.db.patch(serviceId, assignments);
 				await logService(ctx, service, { ...service, ...assignments }, admin.email, 'staff_restored');

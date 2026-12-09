@@ -20,6 +20,7 @@ import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
 import { MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, stayAttendanceEnabled, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem } from './private/stays';
+import { refuse } from '../shared/refuse';
 
 function calendarProperty(property: Doc<'properties'>) {
 	return {
@@ -66,9 +67,9 @@ export const listForAdmin = adminQuery({
 		}
 		assertValidIsoDate(args.from, 'From date');
 		assertValidIsoDate(args.to, 'To date');
-		if (args.to <= args.from) throw new Error('To date must be after from date');
+		if (args.to <= args.from) refuse('refused', 'To date must be after from date');
 		const days = nightsBetween(args.from, args.to);
-		if (days > MAX_CALENDAR_DAYS) throw new Error(`Show at most ${MAX_CALENDAR_DAYS} days at a time`);
+		if (days > MAX_CALENDAR_DAYS) refuse('refused', `Show at most ${MAX_CALENDAR_DAYS} days at a time`);
 
 		const budget = readBudget(ctx);
 		budget.range();
@@ -376,7 +377,7 @@ export const quoteBookingEdit = adminQuery({
 		assertBookingRevision(booking, args.revision, false);
 		assertBookingEditable(booking);
 		const property = await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', args.propertySlug)).first();
-		if (!property) throw new Error('Property not found');
+		if (!property) refuse('not_found', 'Property not found');
 		const stayChanged = property._id !== booking.propertyId || args.checkIn !== booking.checkIn || args.checkOut !== booking.checkOut;
 		// Archived historical stays still need a reason on save; the quote has no reason input.
 		if (stayChanged) archivedVillaPolicy(property, args.checkIn, undefined, false);
@@ -402,7 +403,7 @@ export const quoteBookingEdit = adminQuery({
 export const listCleanupCandidates = adminQuery({
 	args: { olderThanDays: v.number(), refreshToken: v.optional(v.string()) },
 	handler: async (ctx, args) => {
-		if (!Number.isSafeInteger(args.olderThanDays) || args.olderThanDays < 0) throw new Error('Enter a number of days.');
+		if (!Number.isSafeInteger(args.olderThanDays) || args.olderThanDays < 0) refuse('refused', 'Enter a number of days.');
 		const now = Date.now();
 		const cutoff = now - args.olderThanDays * DAY_MS;
 		const byStatus = (status: 'pending' | 'cancelled') =>
@@ -436,7 +437,7 @@ export const bookingHistory = adminQuery({
 	args: { bookingId: v.id('bookings'), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		const { numItems } = args.paginationOpts;
-		if (!Number.isInteger(numItems) || numItems < 1 || numItems > 50) throw new Error('Page size must be 1–50');
+		if (!Number.isInteger(numItems) || numItems < 1 || numItems > 50) refuse('refused', 'Page size must be 1–50');
 		return await ctx.db
 			.query('recordChanges')
 			.withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', 'booking').eq('entityId', args.bookingId))

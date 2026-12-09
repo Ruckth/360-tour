@@ -11,6 +11,7 @@ import { requireGuestToken } from '../messaging/model';
 import { type MarketingPermission } from '../shared/marketingAccess';
 import { requireOperationsContext } from './private/adminAuth';
 import { requireStaff, type StaffCapability } from './private/staffAccess';
+import { refuse } from '../shared/refuse';
 
 
 // Never re-export raw public builders through this seam.
@@ -26,7 +27,7 @@ function operational() {
 type IdentityCtx = QueryCtx | MutationCtx | ActionCtx;
 const publicAccess = customCtx((_ctx: IdentityCtx, { reason }: { reason: string }) => {
   operational();
-  if (!reason.trim()) throw new Error('Public access requires a reason');
+  if (!reason.trim()) throw new Error('Public access requires a reason'); // invariant-only: programming invariant
   return {};
 });
 /** Anonymous and capability-link endpoints must explain their public contract at registration. */
@@ -37,7 +38,7 @@ export const publicAction = customAction(rawAction, publicAccess);
 const authenticatedAccess = customCtx(async (ctx: IdentityCtx) => {
   operational();
   const identity = await ctx.auth.getUserIdentity();
-  if (!identity) throw new Error('Not authenticated');
+  if (!identity) refuse('not_authenticated', 'Not authenticated');
   return { identity };
 });
 /** Clerk identity alone: invitation claims and self-owned records do not require a staff grant. */

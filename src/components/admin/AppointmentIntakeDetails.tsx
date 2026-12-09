@@ -6,6 +6,7 @@ import type { IntakeAnswers, IntakeField } from "convex/shared/intakeRules";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { errorText } from "@/lib/staff-bookings";
 
 /** `onDirtyChange` reports typed, unsaved answers, so the sheet asks before closing or leaving loses them. */
 export function AppointmentIntakeDetails({
@@ -58,7 +59,7 @@ function BeforeServiceAnswers({ appointmentId, fields, answers, revision, editab
       await save({ appointmentId, expectedRevision: draft.revision, answers: draft.answers });
       setDraft(undefined);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save service details.");
+      setError(errorText(err, "Could not save service details."));
     } finally {
       setSaving(false);
     }

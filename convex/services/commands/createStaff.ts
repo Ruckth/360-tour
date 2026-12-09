@@ -2,12 +2,13 @@ import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { initializeWeeklyPattern } from '../private/rosterHistory';
 import { attachAvatarUpload, hour, logStaff, required, rest, staffColor, validateHours } from '../private/administration';
+import { refuse } from '../../shared/refuse';
 
 export const createStaff = adminMutation({
 	args: { name: v.string(), role: v.string(), avatarUrl: v.optional(v.string()), avatarStorageId: v.optional(v.id('_storage')), color: v.string(), workingHours: v.array(hour), breaks: v.array(rest) },
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
-		if (args.avatarStorageId !== undefined && args.avatarUrl !== undefined) throw new Error('Send either a photo upload or a photo URL');
+		if (args.avatarStorageId !== undefined && args.avatarUrl !== undefined) refuse('refused', 'Send either a photo upload or a photo URL');
 		validateHours(args.workingHours);
 		validateHours(args.breaks);
 		const now = Date.now();

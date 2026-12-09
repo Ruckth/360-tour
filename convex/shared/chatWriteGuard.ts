@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
 
 /** Stable snapshot identity; the model never supplies or updates this value. */
 export function proposalIdentity(quote: object | undefined): string {

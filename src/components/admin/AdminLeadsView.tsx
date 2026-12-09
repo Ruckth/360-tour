@@ -17,6 +17,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { toCsv } from "@/lib/admin/csv";
+import { errorText } from "@/lib/staff-bookings";
 
 const SOURCES = {
   tour_completion: "Tour completed",
@@ -84,7 +85,7 @@ export function AdminLeadsView() {
           : `Exported ${rows.length.toLocaleString()} matching ${rows.length === 1 ? "lead" : "leads"}.`,
       );
     } catch (exportError) {
-      setError(exportError instanceof Error ? exportError.message : "Unable to export leads.");
+      setError(errorText(exportError, "Unable to export leads."));
     } finally {
       exporting.current = false;
       setExportPending(false);
@@ -126,7 +127,7 @@ export function AdminLeadsView() {
       setError(null);
       await removeLead({ leadId: lead._id });
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "Unable to delete lead.");
+      setError(errorText(deleteError, "Unable to delete lead."));
     } finally {
       deleting.current.delete(lead._id);
       setPendingDeletes((current) => {

@@ -14,6 +14,7 @@ import { serviceOptions, type ServiceOption } from '../../shared/serviceOptions'
 import { assertRangedPrice, sameRangedPrice, type RangedPrice } from '../../shared/rangedPrice';
 import { buildServiceRangeOffer, serviceCheckoutExpiresAt, APPOINTMENT_HOLD_MS } from '../../shared/serviceRange';
 import { resolveServiceOption } from './serviceCatalog';
+import { refuse } from '../../shared/refuse';
 
 export const DAY = 86_400_000;
 
@@ -34,23 +35,23 @@ export const appointmentStatus = v.union(
 
 export function required(value: string, label: string): string {
 	const trimmed = value.trim();
-	if (!trimmed) throw new Error(`${label} is required`);
+	if (!trimmed) refuse('refused', `${label} is required`);
 	return trimmed;
 }
 
 /** A staff colour is a calendar preset key; hex colours saved before the presets stay valid. */
 export function staffColor(value: string) {
 	const color = required(value, 'Color');
-	if (!isStoredCalendarColor(color)) throw new Error('Choose one of the calendar colours');
+	if (!isStoredCalendarColor(color)) refuse('refused', 'Choose one of the calendar colours');
 	return color;
 }
 
 export function validateHours(rows: Array<{ weekday: number; start: string; end: string; label?: string }>) {
 	for (const row of rows) {
-		if (!Number.isInteger(row.weekday) || row.weekday < 0 || row.weekday > 6) throw new Error('Weekday must be 0–6');
+		if (!Number.isInteger(row.weekday) || row.weekday < 0 || row.weekday > 6) refuse('refused', 'Weekday must be 0–6');
 		assertValidTime(row.start);
 		assertValidTime(row.end);
-		if (row.start >= row.end) throw new Error('Start must be before end');
+		if (row.start >= row.end) refuse('refused', 'Start must be before end');
 		if ('label' in row) required(row.label ?? '', 'Break label');
 	}
 }
@@ -72,7 +73,7 @@ export function validateService(input: Pick<Doc<'services'>, 'options' | 'buffer
 }) {
 	const options = input.options;
 	if (options && (options.length < 1 || options.length > 6 || new Set(options.map(option => option.durationMin)).size !== options.length)) {
-		throw new Error('Choose 1–6 distinct service durations');
+		refuse('refused', 'Choose 1–6 distinct service durations');
 	}
 	const raw = options ?? [{
 		durationMin: input.durationMin,
@@ -83,21 +84,21 @@ export function validateService(input: Pick<Doc<'services'>, 'options' | 'buffer
 	for (const entry of raw) {
 		const { durationMin, price, rangedPrice } = entry;
 		if (durationMin === undefined || !Number.isInteger(durationMin) || durationMin <= 0 || durationMin % 15 !== 0) {
-			throw new Error('Duration must be a positive multiple of 15 minutes');
+			refuse('refused', 'Duration must be a positive multiple of 15 minutes');
 		}
 		const turnaround = turnaroundProblem(input.bufferMin, durationMin);
-		if (turnaround) throw new Error(turnaround);
+		if (turnaround) refuse('refused', turnaround);
 		if (rangedPrice) {
 			const clean = normalizeRangedPrice(rangedPrice);
 			// Ranged scalar projects minimum, never a payable amount.
 			normalized.push({ durationMin, price: clean.minimum, rangedPrice: clean });
 		} else {
-			if (price === undefined || !Number.isSafeInteger(price) || price < 0) throw new Error('Price must be a nonnegative integer in satang');
+			if (price === undefined || !Number.isSafeInteger(price) || price < 0) refuse('refused', 'Price must be a nonnegative integer in satang');
 			normalized.push({ durationMin, price });
 		}
 	}
 	const selected = normalized.find(option => option.durationMin === (input.defaultDurationMin ?? input.durationMin));
-	if (!selected) throw new Error('Choose a default duration from the service options');
+	if (!selected) refuse('refused', 'Choose a default duration from the service options');
 	const sorted = options ? [...normalized].sort((a, b) => a.durationMin - b.durationMin) : undefined;
 	return {
 		durationMin: selected.durationMin,
@@ -108,11 +109,11 @@ export function validateService(input: Pick<Doc<'services'>, 'options' | 'buffer
 }
 
 export async function validateStaffIds(ctx: MutationCtx, staffIds: Id<'staff'>[]) {
-	if (!staffIds.length || staffIds.length > 200 || new Set(staffIds).size !== staffIds.length) throw new Error('Choose distinct staff members');
+	if (!staffIds.length || staffIds.length > 200 || new Set(staffIds).size !== staffIds.length) refuse('refused', 'Choose distinct staff members');
 	for (const id of staffIds) {
 		const person = await ctx.db.get(id);
-		if (!person) throw new Error('Staff member not found');
-		if (person.status !== 'active') throw new Error(`${person.name} is archived. Restore them first or choose someone else`);
+		if (!person) refuse('not_found', 'Staff member not found');
+		if (person.status !== 'active') refuse('refused', `${person.name} is archived. Restore them first or choose someone else`);
 	}
 }
 
@@ -153,11 +154,11 @@ export async function countUpcoming(ctx: QueryCtx | MutationCtx, owner: { staffI
 export async function archiveStaffRecord(ctx: MutationCtx, staff: Doc<'staff'>, actor: string) {
 	await initializeWeeklyPattern(ctx, staff._id, actor);
 	const upcoming = await countUpcoming(ctx, { staffId: staff._id });
-	if (upcoming) throw new Error(`Reassign or cancel ${staff.name}'s ${appointmentCount(upcoming)} first`);
+	if (upcoming) refuse('refused', `Reassign or cancel ${staff.name}'s ${appointmentCount(upcoming)} first`);
 	let servicesUpdated = 0;
 	const archivedServiceIds: Id<'services'>[] = [];
 	const services = await ctx.db.query('services').take(201);
-	if (services.length > 200) throw new Error('Too many services to archive assignments safely. Contact support.');
+	if (services.length > 200) refuse('refused', 'Too many services to archive assignments safely. Contact support.');
 	for (const service of services) {
 		if (!service.staffIds.includes(staff._id)) continue;
 		const changes = { staffIds: service.staffIds.filter((id) => id !== staff._id), revision: (service.revision ?? 0) + 1, updatedAt: Date.now() };
@@ -183,7 +184,7 @@ export async function timeOffConflicts(ctx: MutationCtx, staffId: Id<'staff'>, s
 
 export async function assertTimeOffFits(ctx: MutationCtx, staffId: Id<'staff'>, start: number, end: number) {
 	assertTimeOffRange(start, end);
-	if ((await timeOffConflicts(ctx, staffId, start, end)).length) throw new Error('Reassign or cancel the appointments during this time off first');
+	if ((await timeOffConflicts(ctx, staffId, start, end)).length) refuse('refused', 'Reassign or cancel the appointments during this time off first');
 }
 
 // The browser sends optimized bytes to an action that creates a new file and registers it as pending.
@@ -206,13 +207,13 @@ export type ScheduleBlock = { staffId: Id<'staff'>; start: number; end: number; 
 
 export async function loadAppointment(ctx: QueryCtx | MutationCtx, appointmentId: Id<'appointments'>) {
 	const appointment = await ctx.db.get(appointmentId);
-	if (!appointment) throw new Error('Appointment not found');
+	if (!appointment) refuse('not_found', 'Appointment not found');
 	return appointment;
 }
 
 export async function boundedStaff(ctx: QueryCtx | MutationCtx) {
 	const rows = await ctx.db.query('staff').take(201);
-	if (rows.length > 200) throw new Error('Too many staff to show safely. Contact support.');
+	if (rows.length > 200) refuse('refused', 'Too many staff to show safely. Contact support.');
 	return rows;
 }
 
@@ -228,7 +229,7 @@ export async function adminStarts(ctx: QueryCtx | MutationCtx, people: Doc<'staf
 }
 
 export function assertPageSize(size: number) {
-	if (!Number.isInteger(size) || size < 1 || size > 100) throw new Error('Page size must be 1–100');
+	if (!Number.isInteger(size) || size < 1 || size > 100) refuse('refused', 'Page size must be 1–100');
 }
 
 export const transitions: Record<Doc<'appointments'>['status'], Doc<'appointments'>['status'][]> = {
@@ -242,28 +243,28 @@ export type ServiceTerms = Pick<Doc<'services'>, 'durationMin' | 'bufferMin' | '
 
 /** Same staff and start time; the length, turnaround and price follow the reviewed service. */
 export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointments'>, serviceId: Id<'services'>, expected?: ServiceTerms, durationMin?: number) {
-	if (appointment.status !== 'booked' && appointment.status !== 'arrived') throw new Error('Only booked or arrived appointments can change service');
+	if (appointment.status !== 'booked' && appointment.status !== 'arrived') refuse('refused', 'Only booked or arrived appointments can change service');
 	if (appointment.paymentStatus !== 'unpaid') throw new ConvexError('Paid appointments cannot change service');
 	if (appointment.amountPaid > 0 || appointment.rangeReview || serviceCheckoutExpiresAt(appointment) > Date.now()) {
 		throw new ConvexError('An appointment with a deposit or active checkout cannot change service');
 	}
 	const service = await ctx.db.get(serviceId);
-	if (!service || service.status !== 'active') throw new Error('Service unavailable');
+	if (!service || service.status !== 'active') refuse('refused', 'Service unavailable');
 	const option = resolveServiceOption(service, durationMin);
 	if (appointment.status === 'arrived' && option.rangedPrice && !appointment.coverage) {
 		throw new ConvexError('Return the appointment to booked before changing to a service that requires a deposit.');
 	}
 	if (expected && (option.durationMin !== expected.durationMin || service.bufferMin !== expected.bufferMin || option.price !== expected.price || service.currency !== expected.currency || !sameRangedPrice(option.rangedPrice, expected.rangedPrice))) {
-		throw new Error('The service changed since you reviewed it. Review the latest service and try again.');
+		refuse('refused', 'The service changed since you reviewed it. Review the latest service and try again.');
 	}
 	const staff = await ctx.db.get(appointment.staffId);
 	if (!staff || staff.status !== 'active' || !service.staffIds.includes(staff._id)) {
-		throw new Error(`${staff?.name ?? 'This staff member'} doesn't perform ${service.name}`);
+		refuse('refused', `${staff?.name ?? 'This staff member'} doesn't perform ${service.name}`);
 	}
 	const end = appointment.start + option.durationMin * MINUTE;
 	const blockedUntil = end + service.bufferMin * MINUTE;
 	if ((await staffBusyRanges(ctx, staff, appointment.start, blockedUntil, appointment._id)).length) {
-		throw new Error(`${staff.name} isn't free for the full ${option.durationMin + service.bufferMin} minutes this service needs`);
+		refuse('refused', `${staff.name} isn't free for the full ${option.durationMin + service.bufferMin} minutes this service needs`);
 	}
 	const rangeOffer = option.rangedPrice
 		? buildServiceRangeOffer({

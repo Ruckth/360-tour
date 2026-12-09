@@ -18,6 +18,7 @@ import { checkoutApprovalKind } from './validators';
 import { assertReceiptCorrectionSupported, openOrderReturn, readOrderProjection } from './private/orderLifecycle';
 import { orderTitle } from '../shared/orderMath';
 import { resortTodayIso } from '../shared/time';
+import { refuse } from '../shared/refuse';
 
 function cleanReason(reason: string) {
   const value = reason.trim();
@@ -123,7 +124,7 @@ export const cancel = staffMutation({ capability: 'checkout', args: { requestId:
   const actor = ctx.staff;
   const request = await ctx.db.get(args.requestId);
   if (!request || !isCheckoutApproval(request) || request.requesterTokenIdentifier !== actor.tokenIdentifier ||
-      !canAccessApprovalBranch(actor, request)) throw new Error('Not authorized');
+      !canAccessApprovalBranch(actor, request)) refuse('not_authorized', 'Not authorized');
   if (request.status !== 'pending') return { status: request.status };
   const status = await effectiveRequestStatus(ctx, request);
   const next = status === 'pending' ? 'cancelled' : status;

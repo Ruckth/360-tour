@@ -7,6 +7,7 @@ import { stayMoney } from '../../shared/stayMoney';
 import { roundMoney } from '../../shared/orderMath';
 import { paymentCancelBlocker, stayPaymentReversalPatch } from '../private/stayCorrections';
 import { loadBooking } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 export const cancelPayment = adminMutation({
 	args: {
@@ -27,9 +28,9 @@ export const cancelPayment = adminMutation({
 		let paymentId: Id<'bookingPayments'> | undefined;
 		if (args.paymentId) {
 			const payment = await ctx.db.get(args.paymentId);
-			if (!payment || payment.bookingId !== booking._id) throw new Error('That payment belongs to another booking.');
+			if (!payment || payment.bookingId !== booking._id) refuse('refused', 'That payment belongs to another booking.');
 			const blocked = paymentCancelBlocker(booking, payment);
-			if (blocked) throw new Error(blocked);
+			if (blocked) refuse('refused', blocked);
 			await ctx.db.patch(payment._id, { status: 'cancelled', cancelledAt: now, cancelledBy: admin.email, cancelReason: reason });
 			amount = payment.amount;
 			paymentId = payment._id;

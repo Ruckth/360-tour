@@ -4,6 +4,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { assertValidIsoDate } from '../../shared/validation';
 import { appendRecordHistory } from '../../settings/model';
+import { refuse } from '../../shared/refuse';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -57,7 +58,7 @@ export async function patternsForRange(ctx: ReadCtx, people: Doc<'staff'>[], fir
 					q.eq('staffId', person._id).gt('effectiveFrom', first).lte('effectiveFrom', last)
 				)
 				.take(513);
-			if (rows.length > 512) throw new Error('Too many pattern changes in this range. Select a shorter date range.');
+			if (rows.length > 512) refuse('refused', 'Too many pattern changes in this range. Select a shorter date range.');
 			const earliest =
 				prior ??
 				rows[0] ??
@@ -134,7 +135,7 @@ export async function writeWeeklyPattern(
 
 export async function initializeWeeklyPattern(ctx: MutationCtx, staffId: Id<'staff'>, actor: string) {
 	const person = await ctx.db.get(staffId);
-	if (!person) throw new Error('Staff member not found');
+	if (!person) refuse('not_found', 'Staff member not found');
 	if (
 		await ctx.db
 			.query('staffPatternVersions')

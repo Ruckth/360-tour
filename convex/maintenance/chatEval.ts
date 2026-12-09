@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are operator tooling and configuration invariants. User-facing refusals use shared/refuse.
 import { buildAdminChatMetadataPatch, initialInboxProjection, inboxProjection } from '../messaging/model';
 import { internalAction, internalMutation } from '../_generated/server';
 import { v } from 'convex/values';

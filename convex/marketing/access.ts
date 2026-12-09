@@ -5,6 +5,7 @@ import { marketingRole } from '../shared/affiliateTypes';
 import { MARKETING_INVITATION_TTL_MS } from '../shared/marketingPolicy';
 import { appendRecordHistory } from '../settings/model';
 import { isSeparateMarketingAccount, marketingInvitationExpired } from './accessPolicy';
+import { refuse } from '../shared/refuse';
 
 export const current = publicQuery({
   returns: accessCurrentResult,
@@ -18,7 +19,7 @@ export const claimInvite = authenticatedMutation({
   handler: async (ctx) => {
     const identity = ctx.identity;
     const email = identity?.email?.trim().toLowerCase();
-    if (!identity || !email) throw new Error("Not authenticated");
+    if (!identity || !email) refuse("not_authenticated", "Not authenticated");
     if (identity.emailVerified !== true) throw new ConvexError("Verify your email before claiming a marketing invitation");
     const existing = await ctx.db
       .query("marketingGrants")
@@ -62,7 +63,7 @@ export const setGrant = marketingMutation({
     const actor = ctx.marketing;
     const email = args.email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
-      throw new Error("Enter a valid email");
+      refuse("refused", "Enter a valid email");
     const staff = await findStaffGrantByEmail(ctx, email);
     const old = await ctx.db
       .query("marketingGrants")

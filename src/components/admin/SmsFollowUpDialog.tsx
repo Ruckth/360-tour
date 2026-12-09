@@ -30,6 +30,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { formatDateTime } from "@/components/admin/admin-chat-format";
 import { TONES } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
+import { errorText } from "@/lib/staff-bookings";
 
 type SmsDialogTab = "contacts" | "record";
 type ConsentStatusFilter = "opted_in" | "opted_out" | "all";
@@ -83,7 +84,7 @@ export function SmsFollowUpDialog({
       setOpen(false);
       onOpenSession(result.sessionId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start SMS follow-up.");
+      setError(errorText(err, "Could not start SMS follow-up."));
     } finally {
       setBusyKey(null);
     }
@@ -102,7 +103,7 @@ export function SmsFollowUpDialog({
       });
       setNotice(`Opt-out recorded for ${phone}. Outbound SMS to this number is now blocked.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not record SMS opt-out.");
+      setError(errorText(err, "Could not record SMS opt-out."));
     } finally {
       setBusyKey(null);
     }
@@ -130,7 +131,7 @@ export function SmsFollowUpDialog({
       setTab("contacts");
       setNotice(`SMS consent recorded for ${result.phoneE164} on ${result.accountAddress}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save SMS consent.");
+      setError(errorText(err, "Could not save SMS consent."));
     } finally {
       setBusyKey(null);
     }

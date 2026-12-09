@@ -8,6 +8,7 @@ import { assertNotOnOpenOrder } from '../../pos/model';
 import { stayDepositDue, stayRangeReviewValidator } from '../../shared/stayRange';
 import { assertStayRangeReviewed, payableStayRangeOffer } from '../private/stayRange';
 import { loadBooking, recordStayPayment } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 /**
  * Records money received at the desk for everything the stay owes: how it was paid, the business
@@ -32,7 +33,7 @@ export const recordPayment = adminMutation({
 		const key = attemptKey(args.idempotencyKey);
 		const replay = await ctx.db.query('bookingPayments').withIndex('by_idempotencyKey', (q) => q.eq('idempotencyKey', key)).first();
 		if (replay) {
-			if (replay.bookingId !== args.bookingId) throw new Error('This payment attempt was already used for another booking.');
+			if (replay.bookingId !== args.bookingId) refuse('refused', 'This payment attempt was already used for another booking.');
 			return { paymentId: replay._id, replayed: true };
 		}
 		const booking = await loadBooking(ctx, args.bookingId);
@@ -41,7 +42,7 @@ export const recordPayment = adminMutation({
 		const note = cleanReason(args.note, 'Note', false);
 		let rangeDeposit: number | undefined;
 		if (booking.rangeOffer && !booking.rangeFinal) {
-			if (booking.status === 'pending' && bookingHoldExpiresAt(booking) <= Date.now()) throw new Error('The deposit hold expired. Create a new stay.');
+			if (booking.status === 'pending' && bookingHoldExpiresAt(booking) <= Date.now()) refuse('refused', 'The deposit hold expired. Create a new stay.');
 			const offer = await payableStayRangeOffer(ctx, booking, await ctx.db.get(booking.propertyId));
 			const review = assertStayRangeReviewed(offer, args.rangeReview);
 			rangeDeposit = offer ? stayDepositDue(offer, stayMoney(booking).net, booking.providerRefundWaived) : undefined;
@@ -51,7 +52,7 @@ export const recordPayment = adminMutation({
 			origin: 'manual', method: args.method, actor: admin.email, paymentLabel: 'admin',
 			effectiveAt: args.effectiveAt, note, idempotencyKey: key, notifyGuest: args.notifyGuest, expectedAmount: args.expectedAmount, rangeDeposit
 		});
-		if (!paymentId) throw new Error('Nothing is owed on this stay.');
+		if (!paymentId) refuse('refused', 'Nothing is owed on this stay.');
 		return { paymentId, replayed: false };
 	}
 });

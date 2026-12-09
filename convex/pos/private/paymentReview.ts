@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are invariants: callers treat ConvexError as a refusal and must not swallow these. User-facing refusals use shared/refuse.
 import { ConvexError } from 'convex/values';
 import { readCommerceSettings } from '../../commerce/model';
 import type { Doc, Id } from '../../_generated/dataModel';

@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { TONES } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
+import { errorText } from "@/lib/staff-bookings";
 
 /** Staff-only AI evidence (B5), draft (B6), withheld reply (B7) and on-request email fact drafts. */
 
@@ -148,7 +149,7 @@ export function useAiTurnAssist({ session, messages, composer, inputIds = [] }: 
     setBusy(true);
     setError(null);
     try { await action(); }
-    catch (caught) { setError({ sessionId, message: caught instanceof Error ? caught.message : "Could not update the AI draft." }); }
+    catch (caught) { setError({ sessionId, message: errorText(caught, "Could not update the AI draft.") }); }
     finally { setBusy(false); }
   }
 

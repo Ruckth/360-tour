@@ -1,5 +1,6 @@
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { Id } from '../../_generated/dataModel';
+import { refuse } from '../../shared/refuse';
 
 export const pendingAvatarUpload = (ctx: QueryCtx, storageId: Id<'_storage'>) =>
 	ctx.db.query('staffAvatarUploads').withIndex('by_storageId', (q) => q.eq('storageId', storageId)).unique();
@@ -12,7 +13,7 @@ export async function deleteStoredFile(ctx: MutationCtx, storageId: Id<'_storage
 export async function attachPhotoUpload(ctx: MutationCtx, storageId: Id<'_storage'>) {
 	const pending = await pendingAvatarUpload(ctx, storageId);
 	const url = pending && (await ctx.storage.getUrl(storageId));
-	if (!pending || !url) throw new Error('Photo upload not found. Choose the photo again.');
+	if (!pending || !url) refuse('refused', 'Photo upload not found. Choose the photo again.');
 	await ctx.db.delete(pending._id);
 	return url;
 }

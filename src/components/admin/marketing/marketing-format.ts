@@ -2,7 +2,6 @@ import { CAMPAIGN_PAGE_SIZE } from "convex/shared/marketingTypes";
 import type { CouponProblem } from "convex/shared/offers";
 import type { CouponItemKind } from "convex/shared/guestCouponScope";
 import { staffDateTime } from "@/lib/staff-time";
-import { ConvexError } from "convex/values";
 import { localeLabels, type Locale } from "@/i18n/routing";
 import { errorText } from "@/lib/staff-bookings";
 import { formatMoney } from "../labels";
@@ -301,15 +300,8 @@ export function slugCheckMessage(check: SlugCheck, takenBy?: string): string | n
   }
 }
 
-/**
- * The message to show for a failed marketing call. convex/marketing.ts throws
- * ConvexError({ code, message }) for anything an admin can act on; production
- * redacts plain Error messages, so those fall back to the dev text or `fallback`.
- */
-export function marketingErrorText(error: unknown, fallback: string): string {
-  if (error instanceof ConvexError && typeof error.data?.message === "string") return error.data.message as string;
-  return errorText(error, fallback);
-}
+/** The message to show for a failed marketing call (see `errorText`). */
+export const marketingErrorText = errorText;
 
 /** "500+" when a count was read from a capped list, so it's only a lower bound. */
 export function countLabel(count: number, capped = false) {

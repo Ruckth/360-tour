@@ -6,6 +6,7 @@ import { deleteUnreferencedPhoto } from '../private/photos';
 import { attachServiceImage, required, serviceStatus, validateService, validateStaffIds } from '../private/administration';
 import { prepareServiceEdit } from '../private/serviceEdits';
 import { serviceOptionArgs } from '../validators';
+import { refuse } from '../../shared/refuse';
 
 export const updateService = adminMutation({
 	args: { serviceId: v.id('services'), slug: v.optional(v.string()), name: v.optional(v.string()), description: v.optional(v.string()), category: v.optional(v.string()), ...serviceOptionArgs, bufferMin: v.optional(v.number()), currency: v.optional(v.string()), staffIds: v.optional(v.array(v.id('staff'))), status: v.optional(serviceStatus),
@@ -14,13 +15,13 @@ export const updateService = adminMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const service = await ctx.db.get(args.serviceId);
-		if (!service) throw new Error('Service not found');
+		if (!service) refuse('not_found', 'Service not found');
 		const { serviceId, imageStorageId, expectedRevision, options, defaultDurationMin, durationMin, price, rangedPrice, ...changes } = args;
 		const target = { targetType: 'service', targetId: serviceId } as const;
 		const revision = catalogueRevision(target, service, expectedRevision);
 		const slug = changes.slug !== undefined ? required(changes.slug, 'Slug').toLowerCase() : service.slug;
 		const duplicate = await ctx.db.query('services').withIndex('by_slug', (q) => q.eq('slug', slug)).first();
-		if (duplicate && duplicate._id !== serviceId) throw new Error('Service slug already exists');
+		if (duplicate && duplicate._id !== serviceId) refuse('refused', 'Service slug already exists');
 		const defaultTermsChanged = durationMin !== undefined || price !== undefined || rangedPrice !== undefined;
 		const termsChanged = options !== undefined || defaultDurationMin !== undefined || defaultTermsChanged;
 		const nextDefaultRange = rangedPrice === null ? undefined : rangedPrice !== undefined ? rangedPrice : (price !== undefined ? undefined : service.rangedPrice);
@@ -36,7 +37,7 @@ export const updateService = adminMutation({
 		if (changes.staffIds) await validateStaffIds(ctx, changes.staffIds);
 		if (changes.status === 'active' && service.status !== 'active') {
 			const staff = await Promise.all((changes.staffIds ?? service.staffIds).map((id) => ctx.db.get(id)));
-			if (!staff.some((person) => person?.status === 'active')) throw new Error('Assign at least one active staff member before restoring this service');
+			if (!staff.some((person) => person?.status === 'active')) refuse('refused', 'Assign at least one active staff member before restoring this service');
 		}
 		let photo: { imageUrl?: string; imageStorageId?: Id<'_storage'> } | null = null;
 		if (imageStorageId === null) photo = { imageUrl: undefined, imageStorageId: undefined };

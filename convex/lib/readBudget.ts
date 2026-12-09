@@ -1,3 +1,5 @@
+import { refuse } from '../shared/refuse';
+
 /**
  * A per-invocation read budget with headroom under Convex's transaction limits
  * (https://docs.convex.dev/production/state/limits): 32,000 documents scanned, 4,096 index
@@ -93,7 +95,7 @@ const writes = new WeakMap<object, number>();
 export function reserveWrites(ctx: object, count: number) {
 	const total = (writes.get(ctx) ?? 0) + count;
 	if (total > WRITE_BUDGET_DOCUMENTS) {
-		throw new Error('This batch would write too many documents in one transaction. Use a smaller batch.');
+		refuse('refused', 'This batch would write too many documents in one transaction. Use a smaller batch.');
 	}
 	writes.set(ctx, total);
 }

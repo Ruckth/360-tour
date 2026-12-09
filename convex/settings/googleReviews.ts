@@ -4,6 +4,7 @@ import { cleanGoogleReviewSettings, GOOGLE_REVIEW_DEFAULTS, googleReviewLinks, g
 import { getSiteSettingsRow } from './model';
 import { appendRecordHistory } from './recordWriter';
 import { googleReviewLinksResult } from './validators';
+import { refuse } from '../shared/refuse';
 
 // Our Google place ID and review links (W9). Nothing from Google is stored or read here.
 
@@ -32,9 +33,9 @@ export const save = staffMutation({
 	returns: v.null(),
 	handler: async (ctx, { expectedRevision, ...input }) => {
 		const { value, error } = cleanGoogleReviewSettings(input);
-		if (error !== null) throw new Error(error);
+		if (error !== null) refuse('refused', error);
 		const row = await getSiteSettingsRow(ctx);
-		if (expectedRevision !== (row?.revision ?? 0)) throw new Error('Settings changed. Review the latest configuration and try again.');
+		if (expectedRevision !== (row?.revision ?? 0)) refuse('refused', 'Settings changed. Review the latest configuration and try again.');
 		const before = { ...GOOGLE_REVIEW_DEFAULTS, ...row?.googleReviews };
 		const fields = { googleReviews: value, revision: (row?.revision ?? 0) + 1, updatedAt: Date.now(), updatedByEmail: ctx.staff.email };
 		if (row) await ctx.db.patch(row._id, fields);

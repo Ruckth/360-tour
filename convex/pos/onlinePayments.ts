@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are invariants: callers treat ConvexError as a refusal and must not swallow these. User-facing refusals use shared/refuse.
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import { internalAction, internalMutation, internalQuery, staffMutation, staffQuery } from '../auth/model';

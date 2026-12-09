@@ -6,6 +6,7 @@ import type { QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { intakeAnswersValidator, validateIntakeAnswers } from '../shared/intakeRules';
 import { appointmentIntake, missingBeforeServiceAnswers, canEditBeforeServiceAnswers } from './private/intake';
+import { refuse } from '../shared/refuse';
 
 export const bookingFields = adminQuery({
 	args: { serviceId: v.id('services') },
@@ -30,8 +31,8 @@ export const saveBeforeServiceAnswers = adminMutation({
 	handler: async (ctx, { appointmentId, expectedRevision, answers }) => {
 		const appointment = await ctx.db.get(appointmentId);
 		const row = await appointmentIntake(ctx, appointmentId);
-		if (!row || !appointment || !canEditBeforeServiceAnswers(appointment.status)) throw new Error('This appointment is unavailable for intake updates.');
-		if (row.revision !== expectedRevision) throw new Error('The service answers changed. Review the current answers before saving.');
+		if (!row || !appointment || !canEditBeforeServiceAnswers(appointment.status)) refuse('refused', 'This appointment is unavailable for intake updates.');
+		if (row.revision !== expectedRevision) refuse('refused', 'The service answers changed. Review the current answers before saving.');
 		const normalized = validateIntakeAnswers(row.snapshot.fields, 'beforeService', 'desk', answers);
 		await ctx.db.patch(row._id, { beforeServiceAnswers: normalized, revision: row.revision + 1 });
 		return null;
@@ -42,17 +43,17 @@ export const setFulfillmentAccount = adminMutation({
 	args: { staffId: v.id('staff'), email: v.union(v.string(), v.null()) },
 	handler: async (ctx, { staffId, email }) => {
 		await requireOwner(ctx);
-		if (!await ctx.db.get(staffId)) throw new Error('Staff member not found.');
+		if (!await ctx.db.get(staffId)) refuse('not_found', 'Staff member not found.');
 		const existing = await ctx.db.query('serviceStaffIdentities').withIndex('by_staffId', q => q.eq('staffId', staffId)).unique();
 		if (email === null) {
 			if (existing) await ctx.db.delete(existing._id);
 			return null;
 		}
 		const grant = await findStaffGrantByEmail(ctx, validStaffEmail(email));
-		if (!grant?.tokenIdentifier) throw new Error('The staff account must accept its team invitation first.');
+		if (!grant?.tokenIdentifier) refuse('refused', 'The staff account must accept its team invitation first.');
 		const tokenIdentifier = grant.tokenIdentifier;
 		const linked = await ctx.db.query('serviceStaffIdentities').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', tokenIdentifier)).unique();
-		if (linked && linked.staffId !== staffId) throw new Error('This account is already linked to another staff member.');
+		if (linked && linked.staffId !== staffId) refuse('refused', 'This account is already linked to another staff member.');
 		if (existing) await ctx.db.patch(existing._id, { tokenIdentifier });
 		else await ctx.db.insert('serviceStaffIdentities', { staffId, tokenIdentifier });
 		return null;

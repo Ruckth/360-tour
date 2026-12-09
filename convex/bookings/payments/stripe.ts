@@ -24,6 +24,7 @@ import {
   applyLinkRecordedStripeRefund, applyRecordRefund, applyRecordRefundState, closableAt, gatewayIssue,
 } from './stripeRefundLedger';
 import { applyCapture, needsCaptureReview, receiveCapture, recordCaptureEvent } from './stripeCapture';
+import { refuse } from '../../shared/refuse';
 
 /** A signed Stripe event, as the webhook passes it to the stay handlers (W1a-2). */
 const stripeEventArg = v.object({ eventId: v.string(), type: v.string(), created: v.number(), apiVersion: v.optional(v.string()) });
@@ -61,14 +62,14 @@ export const saveCheckoutSession = internalMutation({
     // W1a-2: Stripe's webhook may have adopted and paid this session before its create reply arrived.
     if (booking && booking.accessToken === args.accessToken && booking.stripeCheckoutSessionId === args.sessionId && await sessionCaptured(ctx, booking._id, args.sessionId)) return 'paid';
     if (!booking || booking.accessToken !== args.accessToken || !isPayable(booking)) {
-      throw new Error('Booking is no longer payable');
+      refuse('refused', 'Booking is no longer payable');
     }
     if (booking.checkoutAttempt !== args.attempt ||
       checkoutBalance(booking) !== args.total || booking.currency !== args.currency ||
       booking.checkIn !== args.checkIn || booking.checkOut !== args.checkOut) {
-      throw new Error('Booking changed during checkout. Please start a new checkout.');
+      refuse('refused', 'Booking changed during checkout. Please start a new checkout.');
     }
-    if (!Number.isSafeInteger(args.total) || args.total <= 0 || !Number.isSafeInteger(args.expiresAt) || args.expiresAt <= Date.now()) throw new Error('Invalid checkout amount or expiry');
+    if (!Number.isSafeInteger(args.total) || args.total <= 0 || !Number.isSafeInteger(args.expiresAt) || args.expiresAt <= Date.now()) refuse('refused', 'Invalid checkout amount or expiry');
     if (booking.stripeCheckoutSessionId === args.sessionId) {
       // A webhook adopted this session first and could not know its link.
       if (!booking.stripeCheckoutUrl && !booking.stripeCheckoutProcessingAt) await ctx.db.patch(booking._id, { stripeCheckoutUrl: args.url });
@@ -78,10 +79,10 @@ export const saveCheckoutSession = internalMutation({
       booking.checkoutRequest.total !== args.total || booking.checkoutRequest.currency !== args.currency ||
       booking.checkoutRequest.checkIn !== args.checkIn || booking.checkoutRequest.checkOut !== args.checkOut ||
       (booking.checkoutRequest.method ?? 'card') !== (args.method ?? 'card')) {
-      throw new Error('Booking changed during checkout. Please start a new checkout.');
+      refuse('refused', 'Booking changed during checkout. Please start a new checkout.');
     }
     if (booking.stripeCheckoutSessionId && booking.stripeCheckoutSessionId !== args.sessionId) {
-      throw new Error('A different checkout already exists');
+      refuse('refused', 'A different checkout already exists');
     }
     // The reserved request names the way to pay (absent on a request from before W1a-2: card).
     await attachSession(ctx, booking, { ...args, url: args.url, method: booking.checkoutRequest.method });
@@ -94,7 +95,7 @@ export const releaseSwitchedSession = internalMutation({
   args: { bookingId: v.id('bookings'), accessToken: v.string(), sessionId: v.string() },
   handler: async (ctx, args) => {
     const booking = await ctx.db.get(args.bookingId);
-    if (!booking || booking.accessToken !== args.accessToken) throw new Error('Booking access denied');
+    if (!booking || booking.accessToken !== args.accessToken) refuse('not_authorized', 'Booking access denied');
     if (booking.stripeCheckoutSessionId !== args.sessionId || booking.stripeCheckoutProcessingAt) return;
     await closeSession(ctx, booking, args.sessionId, 'checkout_switched');
   },
@@ -215,7 +216,7 @@ export const createCheckout = publicAction({
     const key = process.env.STRIPE_SECRET_KEY;
     const siteUrl = process.env.SITE_URL?.replace(/\/+$/, '');
     if (!key || !siteUrl || !/^https:\/\//.test(siteUrl) && !/^http:\/\/localhost(?::\d+)?$/.test(siteUrl)) {
-      throw new Error('Payments are not configured');
+      refuse('refused', 'Payments are not configured');
     }
     // At most one switch: a session for another way to pay is expired at Stripe first.
     for (let step = 0; step < 2; step++) {
@@ -226,7 +227,7 @@ export const createCheckout = publicAction({
         await ctx.runMutation(internal.bookings.payments.stripe.releaseSwitchedSession, { bookingId: args.bookingId, accessToken: args.accessToken, sessionId: expireSessionId });
         continue;
       }
-      if (!request) throw new Error('Could not start checkout');
+      if (!request) refuse('refused', 'Could not start checkout');
       const session = await createStripeCheckoutSession(key, args.bookingId, args.accessToken, request);
       const saved = await ctx.runMutation(internal.bookings.payments.stripe.saveCheckoutSession, {
         bookingId: args.bookingId,
@@ -243,7 +244,7 @@ export const createCheckout = publicAction({
       });
       return { url: saved === 'paid' ? session.successUrl : session.url };
     }
-    throw new Error('Could not start checkout');
+    refuse('refused', 'Could not start checkout');
   },
 });
 
@@ -409,7 +410,7 @@ export const refundRangedPayment = internalAction({
     if (!refund) return;
     const key = process.env.STRIPE_SECRET_KEY;
     try {
-      if (!key) throw new Error('Missing Stripe credentials');
+      if (!key) throw new Error('Missing Stripe credentials'); // invariant-only: configuration
       const result = await fetch('https://api.stripe.com/v1/refunds', {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Idempotency-Key': `stay-range-refund:${args.paymentId}:${refund.sequence}` },
@@ -419,7 +420,7 @@ export const refundRangedPayment = internalAction({
         const state: { status?: string } = await result.json();
         if (state.status !== 'failed' && state.status !== 'canceled') return; // The signed refund event is payment evidence.
       }
-      throw new Error('Stripe did not accept the refund.');
+      refuse('refused', 'Stripe did not accept the refund.');
     } catch {
       if (args.attempt < 3) {
         await ctx.scheduler.runAfter(60_000 * 2 ** args.attempt, internal.bookings.payments.stripe.refundRangedPayment, {

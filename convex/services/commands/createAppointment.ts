@@ -7,6 +7,7 @@ import { canBookAgain } from '../../shared/appointmentWindow';
 import { createAppointmentRecord } from '../private/serviceSlots';
 import { stayAttachProblem } from '../../bookings/model';
 import { resortLocalParts } from '../../shared/time';
+import { refuse } from '../../shared/refuse';
 
 export const createAppointment = adminMutation({
 	args: {
@@ -18,14 +19,14 @@ export const createAppointment = adminMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const original = args.rebookedFromId ? await ctx.db.get(args.rebookedFromId) : null;
-		if (args.rebookedFromId && (!original || !canBookAgain(original))) throw new Error('Only cancelled or no-show appointments can be booked again');
+		if (args.rebookedFromId && (!original || !canBookAgain(original))) refuse('refused', 'Only cancelled or no-show appointments can be booked again');
 		// D19: an attached stay is checked in this transaction (exists, not cancelled, covers the appointment date).
 		// Stays belong to the resort branch: an actor without resort desk access cannot attach one by ID, and
 		// gets the same answer as for a missing stay.
 		if (args.bookingId) {
 			const booking = (await canAccessResortDesk(ctx, 'bookings')) ? await ctx.db.get(args.bookingId) : null;
 			const problem = stayAttachProblem(booking, resortLocalParts(args.start).date);
-			if (problem) throw new Error(problem);
+			if (problem) refuse('refused', problem);
 		}
 		const created = await createAppointmentRecord(ctx, { ...args, source: 'admin', actor: admin.email }, { kind: 'admin_historical', reason: args.historicalReason });
 		if (original) await recordRebooked(ctx, original, created.confirmationCode, admin.email);

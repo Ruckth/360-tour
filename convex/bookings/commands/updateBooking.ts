@@ -6,6 +6,7 @@ import { assertBookingRevision, bookingRevision } from '../../shared/bookingMone
 import { assertNotOnOpenOrder, markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { cancelStayRecord } from '../private/stayCorrections';
 import { confirmStay, loadBooking, markBookingPaid, stayAttendanceEnabled } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 export const updateBooking = adminMutation({
 	args: {
@@ -21,14 +22,14 @@ export const updateBooking = adminMutation({
 		assertBookingRevision(booking, args.expectedRevision, false);
 
 		if (args.action === 'cancel') {
-			if (booking.rangeOffer && booking.amountPaid > booking.amountRefunded) throw new Error('Review the saved cancellation policy and payment in the cancellation dialog.');
+			if (booking.rangeOffer && booking.amountPaid > booking.amountRefunded) refuse('refused', 'Review the saved cancellation policy and payment in the cancellation dialog.');
 			await cancelStayRecord(ctx, booking, {
 				actor: admin.email, reason: args.reason, notifyGuest: args.notifyGuest
 			});
 			return;
 		}
 
-		if (booking.status === 'cancelled') throw new Error('This booking was cancelled.');
+		if (booking.status === 'cancelled') refuse('refused', 'This booking was cancelled.');
 
 		if (args.action === 'markPaid') {
 			// Paying it here while checkout is charging it on an open order would collect it twice.
@@ -50,9 +51,9 @@ export const recordStayStatus = adminMutation({
 		reason: v.optional(v.string())
 	},
 	handler: async (ctx, { bookingId, expectedRevision, status, reason }) => {
-		if (!stayAttendanceEnabled()) throw new Error('Stay attendance recording is disabled.');
+		if (!stayAttendanceEnabled()) refuse('refused', 'Stay attendance recording is disabled.');
 		const booking = await loadBooking(ctx, bookingId);
-		if (booking.status !== 'confirmed') throw new Error('Only confirmed bookings can record a stay status.');
+		if (booking.status !== 'confirmed') refuse('refused', 'Only confirmed bookings can record a stay status.');
 		const revision = bookingRevision(booking);
 		const note = reason?.trim() || undefined;
 		const actor = (await ctx.auth.getUserIdentity())!.tokenIdentifier;
@@ -60,15 +61,15 @@ export const recordStayStatus = adminMutation({
 		if (booking.stayStatus === status && revision === expectedRevision + 1
 			&& replay?.revision === revision && replay.actor === actor && replay.reason === note) return;
 		assertBookingRevision(booking, expectedRevision);
-		if (booking.stayStatus === status) throw new Error('This stay status is already recorded.');
+		if (booking.stayStatus === status) refuse('refused', 'This stay status is already recorded.');
 
 		const now = Date.now();
 		const today = resortTodayIso(now);
 		const requiresReason = status === 'checked_in'
 			? booking.stayStatus === 'checked_out' || today !== booking.checkIn
 			: booking.stayStatus !== 'checked_in' || today !== booking.checkOut;
-		if (requiresReason && !note) throw new Error('Enter a reason for an early, late or out-of-order transition.');
-		if (note && note.length > 500) throw new Error('Use at most 500 characters for the reason.');
+		if (requiresReason && !note) refuse('refused', 'Enter a reason for an early, late or out-of-order transition.');
+		if (note && note.length > 500) refuse('refused', 'Use at most 500 characters for the reason.');
 		await ctx.db.patch(bookingId, {
 			stayStatus: status, revision: revision + 1,
 			stayStatusTransition: { revision: revision + 1, actor, reason: note, at: now }

@@ -94,12 +94,12 @@ it('a villa archived between the form check and the write is a coded villa refus
 	});
 });
 
-it('unexpected failures stay unexpected (no refusal code)', async () => {
+it('a missing villa is a readable refusal without a stay refusal code', async () => {
 	const t = await villa();
 	const error = await t.mutation(api.bookings.bookings.create, {
 		propertySlug: 'missing-villa', checkIn: day(10), checkOut: day(12), guests: 2,
 		guestName: 'Guest', guestEmail: 'unexpected@example.com', guestPhone: '+66812345699'
 	}).then(() => null, (reason: unknown) => reason);
-	expect(error).toBeInstanceOf(Error);
-	expect(error).not.toBeInstanceOf(ConvexError);
+	expect(error).toBeInstanceOf(ConvexError);
+	expect((error as ConvexError<{ code: string; message: string }>).data).toEqual({ code: 'not_found', message: 'Property not found' });
 });

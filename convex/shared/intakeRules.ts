@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values";
+import { refuse } from "./refuse";
 
 const valueValidator = v.union(v.string(), v.number(), v.boolean());
 const stageValidator = v.union(v.literal("booking"), v.literal("beforeService"), v.literal("arrival"));
@@ -72,45 +73,45 @@ export function applicableIntakeFields(fields: IntakeField[], stage: IntakeStage
 export function validateIntakeAnswers(fields: IntakeField[], stage: IntakeStage, audience: IntakeAudience, answers: IntakeAnswers) {
   const applicable = applicableIntakeFields(fields, stage, audience, answers);
   const allowed = new Set(applicable.map((field) => field.key));
-  if (Object.keys(answers).some((key) => !allowed.has(key))) throw new Error("Remove answers for questions that do not apply.");
+  if (Object.keys(answers).some((key) => !allowed.has(key))) refuse("refused", "Remove answers for questions that do not apply.");
   const normalized: IntakeAnswers = {};
   for (const field of applicable) {
     const value = Object.prototype.hasOwnProperty.call(answers, field.key) ? answers[field.key] : undefined;
     if (value === undefined) {
-      if (field.required) throw new Error(`Answer “${field.label}”.`);
+      if (field.required) refuse('refused', `Answer “${field.label}”.`);
       continue;
     }
     const valid = normalizeValue(field, value);
-    if (valid === undefined) throw new Error(`Enter a valid answer for “${field.label}”.`);
+    if (valid === undefined) refuse('refused', `Enter a valid answer for “${field.label}”.`);
     normalized[field.key] = valid;
   }
   return normalized;
 }
 
 export function validateIntakeFields(fields: IntakeField[]) {
-  if (fields.length > 24) throw new Error("Use no more than 24 intake questions.");
+  if (fields.length > 24) refuse("refused", "Use no more than 24 intake questions.");
   const byKey = new Map(fields.map((field) => [field.key, field]));
-  if (byKey.size !== fields.length) throw new Error("Question keys must be unique.");
+  if (byKey.size !== fields.length) refuse("refused", "Question keys must be unique.");
   for (const field of fields) {
     if (!/^[a-z][a-zA-Z0-9]{0,39}$/.test(field.key) || ["constructor", "prototype"].includes(field.key) ||
       !field.label.trim() || field.label.length > 100 || !field.purpose.trim() || field.purpose.length > 180) {
-      throw new Error("A question has an invalid key, label or purpose.");
+      refuse("refused", "A question has an invalid key, label or purpose.");
     }
     const registration = field.subject === "occupant";
     const invalidScope = registration
       ? field.stage !== "arrival" || field.visibility !== "restricted" || field.audience.some((role) => role !== "registration")
       : field.stage === "arrival" || field.visibility !== "standard" || field.audience.includes("registration");
     if ((registration && field.fulfillmentAudience !== undefined) || invalidScope || !field.audience.length || new Set(field.audience).size !== field.audience.length) {
-      throw new Error(`Invalid audience for “${field.label}”.`);
+      refuse('refused', `Invalid audience for “${field.label}”.`);
     }
     if (field.type === "choice") {
       const choices = field.choices ?? [];
       if (choices.length < 2 || choices.length > 12 || new Set(choices).size !== choices.length ||
         choices.some((choice) => !choice.trim() || choice.trim() !== choice || choice.length > 60)) {
-        throw new Error(`Enter 2–12 distinct choices for “${field.label}”.`);
+        refuse('refused', `Enter 2–12 distinct choices for “${field.label}”.`);
       }
     } else if (field.choices) {
-      throw new Error("Choices apply only to choice questions.");
+      refuse("refused", "Choices apply only to choice questions.");
     }
     const visited = new Set([field.key]);
     let child = field;
@@ -119,7 +120,7 @@ export function validateIntakeFields(fields: IntakeField[]) {
       if (!parent || visited.has(parent.key) || parent.stage !== child.stage ||
         child.audience.some((role) => !parent.audience.includes(role)) ||
         normalizeValue(parent, child.condition.equals) !== child.condition.equals) {
-        throw new Error(`Invalid condition for “${child.label}”.`);
+        refuse('refused', `Invalid condition for “${child.label}”.`);
       }
       visited.add(parent.key);
       child = parent;

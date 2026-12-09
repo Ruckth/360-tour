@@ -7,15 +7,16 @@ import { writeDateBlockRows } from '../private/availabilityWrites';
 import { assertStayDates, assertStayFree } from '../private/bookingWrites';
 import { appendRecordHistory } from '../../settings/model';
 import { blockReason, MAX_BLOCKED_NIGHTS_PER_CALL } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 /** Shared request checks: date problems apply to every villa, so they fail the whole request. */
 function assertBlockRequest(propertyIds: Id<'properties'>[], start: string, end: string): Id<'properties'>[] {
-	if (propertyIds.length === 0) throw new Error('Pick at least one villa.');
-	if (propertyIds.length > 100) throw new Error('Pick at most 100 villas.');
+	if (propertyIds.length === 0) refuse('refused', 'Pick at least one villa.');
+	if (propertyIds.length > 100) refuse('refused', 'Pick at most 100 villas.');
 	const nights = assertStayDates(start, end, { allowPastCheckIn: true });
 	const unique = [...new Set(propertyIds)];
 	if (unique.length * nights > MAX_BLOCKED_NIGHTS_PER_CALL) {
-		throw new Error(`Block at most ${MAX_BLOCKED_NIGHTS_PER_CALL} villa nights at a time. Pick fewer villas or a shorter range.`);
+		refuse('refused', `Block at most ${MAX_BLOCKED_NIGHTS_PER_CALL} villa nights at a time. Pick fewer villas or a shorter range.`);
 	}
 	return unique;
 }
@@ -23,7 +24,7 @@ function assertBlockRequest(propertyIds: Id<'properties'>[], start: string, end:
 /** Reads only: the reason this villa cannot take the block, or null when it can. */
 async function villaBlockConflict(ctx: QueryCtx, propertyId: Id<'properties'>, start: string, end: string): Promise<string | null> {
 	try {
-		if (!(await ctx.db.get(propertyId))) throw new Error('Property not found');
+		if (!(await ctx.db.get(propertyId))) refuse('not_found', 'Property not found');
 		await assertStayFree(ctx, propertyId, start, end);
 		return null;
 	} catch (err) {

@@ -1,6 +1,7 @@
 import { percentageOf } from './money';
 import type { Id } from '../_generated/dataModel';
 import { COUPON_CURRENCY, coveredItemKinds, usesExpandedTargets, type CouponItemKind } from './guestCouponScope';
+import { refuse } from './refuse';
 // Shared offer engine (pure, no I/O). Used by the guest quote, admin "test a quote" and, later, POS.
 // CONTRACT — implementation owned by the backend work package. Keep these exported types stable.
 
@@ -135,10 +136,10 @@ export function evaluateOffer(input: OfferInput): OfferResult {
 	const { lines, coupon, today } = input;
 	// Quotes use integer satang. Reject invalid callers before largest-remainder rounding.
 	if (lines.some(line => !Number.isSafeInteger(line.amount) || line.amount < 0)) {
-		throw new Error('Quote line amounts must be non-negative safe integers');
+		throw new Error('Quote line amounts must be non-negative safe integers'); // invariant-only: programming invariant
 	}
 	const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
-	if (subtotal > MAX_QUOTE_SUBTOTAL) throw new Error(`Quote subtotal must be at most ${MAX_QUOTE_SUBTOTAL}`);
+	if (subtotal > MAX_QUOTE_SUBTOTAL) refuse('refused', `Quote subtotal must be at most ${MAX_QUOTE_SUBTOTAL}`);
 	const accommodation = lines.filter((line) => line.kind === 'accommodation');
 	// A services scope covers service lines unless the version names item kinds without services. Quote
 	// lines carry no branch, so a code limited to branches covers none of them (the till checks branches).

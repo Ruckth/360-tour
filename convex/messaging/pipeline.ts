@@ -6,6 +6,7 @@ import { maintenancePaused } from '../lib/maintenance';
 import { patchSessionAfterMessages } from './adminChatMetadata';
 import { guestReceived, sendFailed } from './inboxState';
 import { asksForStaff, queueStaffAlert } from './staffRequests';
+import { refuse } from '../shared/refuse';
 
 export const LEASE_MS = 60_000;
 
@@ -17,7 +18,7 @@ export async function recordGuest(ctx: MutationCtx, sessionId: Id<'conversations
   await guestReceived(ctx, sessionId, messageId);
   if (explicitCallback || asksForStaff(content)) {
     const accepted = await queueStaffAlert(ctx, sessionId, content, messageId);
-    if (explicitCallback && !accepted) throw new Error('The callback request could not be recorded.');
+    if (explicitCallback && !accepted) refuse('refused', 'The callback request could not be recorded.');
   }
   return messageId;
 }

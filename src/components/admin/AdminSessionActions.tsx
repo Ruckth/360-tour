@@ -13,6 +13,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { errorText } from "@/lib/staff-bookings";
 
 const CLOSES_FOLLOW_UP = ["session"];
 
@@ -84,7 +85,7 @@ export function AdminSessionActions({
     try {
       await action();
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Something went wrong. Try again.");
+      setError(errorText(actionError, "Something went wrong. Try again."));
     } finally {
       busy.current = false;
       setPending(false);

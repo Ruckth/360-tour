@@ -28,6 +28,7 @@ import { queueCancellationEmail } from './private/stays';
 import { checkoutBalance } from './private/stays';
 import { guestPayment, guestPayState, holdExpired } from './private/guestPay';
 import { activeCheck, transferReceiptNumber } from './private/transferCheck';
+import { refuse } from '../shared/refuse';
 
 function assertBookingAccess(
 	booking: Doc<'bookings'>,
@@ -249,7 +250,7 @@ const chatSourceByChannel: Record<Doc<'conversations'>['channel'], BookingSource
 
 async function loadChatSession(ctx: QueryCtx | MutationCtx, sessionId: Id<'conversations'>) {
 	const session = await ctx.db.get(sessionId);
-	if (!session) throw new Error('Session not found');
+	if (!session) refuse('not_found', 'Session not found');
 	return session;
 }
 
@@ -259,7 +260,7 @@ export const touchChatBookingFlow = internalMutation({
 	handler: async (ctx, args) => {
     if (args.durableTurn) {
       const event = await currentClaim(ctx, args.durableTurn.eventId, args.durableTurn.claimToken);
-      if (event.sessionId !== args.sessionId) throw new Error('Turn conversation mismatch');
+      if (event.sessionId !== args.sessionId) throw new Error('Turn conversation mismatch'); // invariant-only: AI turn plumbing
     }
 		await ctx.db.patch(args.sessionId, { bookingFlowAt: Date.now() });
 	}
@@ -271,12 +272,12 @@ export const invalidateChatProposal = internalMutation({
 	handler: async (ctx, args) => {
     if (args.durableTurn) {
       const event = await currentClaim(ctx, args.durableTurn.eventId, args.durableTurn.claimToken);
-      if (event.sessionId !== args.sessionId) throw new Error('Turn conversation mismatch');
+      if (event.sessionId !== args.sessionId) throw new Error('Turn conversation mismatch'); // invariant-only: AI turn plumbing
     }
 		const session = await loadChatSession(ctx, args.sessionId);
 		assertChatWriteAllowed(session, args.deadlineAt);
 		if (args.durableTool) {
-			if (args.durableTool.name !== (args.kind === 'villa' ? 'prepare_booking' : 'prepare_service_booking')) throw new Error('Preparation kind mismatch');
+			if (args.durableTool.name !== (args.kind === 'villa' ? 'prepare_booking' : 'prepare_service_booking')) throw new Error('Preparation kind mismatch'); // invariant-only: AI turn plumbing
 			if (!await startDurablePreparation(ctx, args.sessionId, args.durableTool)) return;
 		}
 		await ctx.db.patch(args.sessionId, args.kind === 'villa' ? { pendingBookingQuote: undefined } : { pendingServiceQuote: undefined, confirmedServiceContact: retainedServiceContact(session) });
@@ -307,9 +308,9 @@ async function prepareChatBookingRecord(ctx: MutationCtx, args: PrepareChatBooki
 	const guestPhone = (
 		session.channel === 'whatsapp' ? session.visitorPhone : (args.guestPhone ?? session.visitorPhone)
 	)?.trim();
-	if (!guestPhone) throw new Error('Ask the guest for their phone number before preparing the booking.');
+	if (!guestPhone) refuse('refused', 'Ask the guest for their phone number before preparing the booking.');
 	const guestName = args.guestName.trim() || session.visitorName?.trim();
-	if (!guestName) throw new Error('Ask the guest for their name before preparing the booking.');
+	if (!guestName) refuse('refused', 'Ask the guest for their name before preparing the booking.');
 
 	const couponCode = normalizeCouponCode(args.couponCode ?? await activeGuestCoupon(ctx, args.sessionId) ?? '');
 	if (couponCode) await assertGuestSuppliedCoupon(ctx, args.sessionId, couponCode);
@@ -399,13 +400,13 @@ async function confirmPreparedBooking(
 	if (!args.byGuest) assertChatWriteAllowed(session, args.deadlineAt);
 	const pending = session.pendingBookingQuote;
 	assertSameProposal(pending, args.expectedProposal);
-	if (!pending) throw new Error('No prepared booking. Call prepare_booking first.');
+	if (!pending) refuse('refused', 'No prepared booking. Call prepare_booking first.');
 
 	// Already confirmed (e.g. the guest said "yes" twice): return the same booking.
 	const existing = pending.bookingId ? await ctx.db.get(pending.bookingId) : null;
 	if (existing) {
 		if (existing.status === 'cancelled')
-			throw new Error('That booking has been cancelled. Prepare a new booking if the guest requests one.');
+			refuse('refused', 'That booking has been cancelled. Prepare a new booking if the guest requests one.');
 		// Confirmed in chat first, then agreed on the proposal page: record it once; an earlier acceptance is kept.
 		await recordFirstTermsAcceptance(ctx, existing, args.termsAcceptance);
 		return {
@@ -432,7 +433,7 @@ async function confirmPreparedBooking(
 			pending.createdAt + (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes * 60_000)
 	) {
 		await ctx.db.patch(args.sessionId, { pendingBookingQuote: undefined });
-		throw new Error('The prepared booking expired. Call prepare_booking again.');
+		refuse('refused', 'The prepared booking expired. Call prepare_booking again.');
 	}
 
 	const activeCode = await activeGuestCoupon(ctx, args.sessionId);
@@ -451,7 +452,7 @@ async function confirmPreparedBooking(
     }, args.byGuest);
     return { needsReview: true as const, policyChanged: policyMoved, quote };
   }
-  if (pending.coupon?.status === 'applied' && pending.total <= 0) throw new Error('This code covers the whole stay. Please contact the host to book.');
+  if (pending.coupon?.status === 'applied' && pending.total <= 0) refuse('refused', 'This code covers the whole stay. Please contact the host to book.');
 	const { bookingId, accessToken } = await createBookingRecord(ctx, {
 		propertySlug: pending.propertySlug,
 		checkIn: pending.checkIn,
@@ -666,18 +667,18 @@ export const cancelChatBooking = internalMutation({
 		const booking = (await guestBookingsForSession(ctx, session)).find(
 			(b) => bookingReference(b).toUpperCase() === reference
 		);
-		if (!booking) throw new Error('No booking with that reference was found for this guest.');
+		if (!booking) refuse('refused', 'No booking with that reference was found for this guest.');
 		if (booking.status === 'cancelled') {
 			return { state: 'already_cancelled' as const, reference: bookingReference(booking) };
 		}
 		if (booking.paymentStatus === 'paid' || booking.status !== 'pending') {
-			throw new Error('Paid bookings are cancelled by the host (refunds are handled manually). Offer to connect the guest with the host.');
+			refuse('refused', 'Paid bookings are cancelled by the host (refunds are handled manually). Offer to connect the guest with the host.');
 		}
 		if (checkoutExpiresAt(booking) > Date.now()) {
-			throw new Error('The payment checkout is active. Please wait for it to expire before cancelling.');
+			refuse('refused', 'The payment checkout is active. Please wait for it to expire before cancelling.');
 		}
 		if (booking.activeTransferCheckId) {
-			throw new Error('A bank transfer is open for this booking, and staff must check it before it can be cancelled. Offer to connect the guest with the host.');
+			refuse('refused', 'A bank transfer is open for this booking, and staff must check it before it can be cancelled. Offer to connect the guest with the host.');
 		}
 
 		const pending = session.pendingCancellation;

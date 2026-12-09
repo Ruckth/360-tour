@@ -1,6 +1,7 @@
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
+import { refuse } from '../shared/refuse';
 
 type SearchableSession = {
 	_id?: Id<'conversations'>;
@@ -114,7 +115,7 @@ export async function patchSessionAfterMessages(
 	}
 ) {
 	const session = await ctx.db.get(sessionId);
-	if (!session) throw new Error('Session not found');
+	if (!session) refuse('not_found', 'Session not found');
 
 	const nextLatestMessageAt = Math.max(
 		session.latestMessageAt ?? 0,

@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are operator tooling and configuration invariants. User-facing refusals use shared/refuse.
 import type { MutationCtx } from '../_generated/server';
 import type { Doc, Id, TableNames } from '../_generated/dataModel';
 import schema from '../schema';

@@ -10,6 +10,7 @@ import { assertNotOnOpenOrder } from '../../pos/model';
 import { repriceCouponBooking } from '../../marketing/model';
 import { stayDates } from '../../shared/dates';
 import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, bookingHasStayingGuests, loadBooking, planBookingEditPricing, priceOverrideInput } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 /**
  * Changes a booking's villa, dates, guest count, guest details or price in one transaction.
@@ -46,9 +47,9 @@ export const editBooking = adminMutation({
 
 		const guest = cleanGuestDetails(args);
 		const property = await ctx.db.get(args.propertyId);
-		if (!property) throw new Error('Property not found');
+		if (!property) refuse('not_found', 'Property not found');
 		if (args.propertyId !== booking.propertyId && await bookingHasStayingGuests(ctx, booking)) {
-			throw new Error('Remove the staying guests before moving this booking to another villa.');
+			refuse('refused', 'Remove the staying guests before moving this booking to another villa.');
 		}
 		const stayChanged =
 			args.propertyId !== booking.propertyId || args.checkIn !== booking.checkIn || args.checkOut !== booking.checkOut;
@@ -60,11 +61,11 @@ export const editBooking = adminMutation({
 
 		const { pricing, priceReason, couponQuote } = await planBookingEditPricing(ctx, booking, property, { checkIn: args.checkIn, checkOut: args.checkOut, nights }, args.priceOverride, admin.email);
 		if (pricing.rangeOffer) {
-			if (args.expectedRangeVersion !== pricing.rangeOffer.version) throw new Error('Review the latest amended offer before saving.');
+			if (args.expectedRangeVersion !== pricing.rangeOffer.version) refuse('refused', 'Review the latest amended offer before saving.');
 			await assertNotOnOpenOrder(ctx, { bookingId: booking._id }, 'This stay');
 			const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
 			if (payments.length > 200 || payments.some(payment => payment.rangeRefund?.status === 'pending')) {
-				throw new Error('Review pending refunds before revising the stay.');
+				refuse('refused', 'Review pending refunds before revising the stay.');
 			}
 		}
 		if (args.expectedPrice) assertReviewedPrice(args.expectedPrice, { total: pricing.total ?? booking.total, currency: pricing.currency ?? booking.currency });

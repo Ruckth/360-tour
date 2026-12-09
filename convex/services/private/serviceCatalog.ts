@@ -5,6 +5,7 @@ import { satangToBaht } from '../../shared/money';
 import { sameRangedPrice, type RangedPrice } from '../../shared/rangedPrice';
 import { buildServiceRangeOffer, type ServiceRangeOffer } from '../../shared/serviceRange';
 import { serviceOptions, type ServiceOption } from '../../shared/serviceOptions';
+import { refuse } from '../../shared/refuse';
 
 type Service = Pick<Doc<'services'>, 'options' | 'durationMin' | 'price' | 'rangedPrice'>;
 
@@ -56,7 +57,7 @@ export function publicService(service: Doc<"services">) {
 
 export function catalogFilter(value?: string): string | undefined {
   const text = value?.trim();
-  if (text && text.length > 100) throw new Error("Search is too long");
+  if (text && text.length > 100) refuse("refused", "Search is too long");
   return text || undefined;
 }
 

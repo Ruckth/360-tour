@@ -1,13 +1,14 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx, MutationCtx } from '../../_generated/server';
 import { applicableIntakeFields, validateIntakeAnswers, type IntakeAnswers, type IntakeField } from '../../shared/intakeRules';
+import { refuse } from '../../shared/refuse';
 
 export function validateAppointmentIntake(fields: IntakeField[], audience: 'chat' | 'desk', answers: IntakeAnswers) {
 	const normalized = validateIntakeAnswers(fields, 'booking', audience, answers);
 	if (audience === 'chat') {
 		const needsPrivateDesk = applicableIntakeFields(fields, 'booking', 'desk', normalized)
 			.some(field => field.required && normalized[field.key] === undefined);
-		if (needsPrivateDesk) throw new Error('This service requires a private booking step. Offer to connect the guest with the desk to complete their booking.');
+		if (needsPrivateDesk) refuse('refused', 'This service requires a private booking step. Offer to connect the guest with the desk to complete their booking.');
 	}
 	return normalized;
 }
@@ -29,5 +30,5 @@ export async function assertBeforeServiceComplete(ctx: MutationCtx, appointment:
 	if (!appointment.intakeRevision) return;
 	const row = await appointmentIntake(ctx, appointment._id);
 	const missing = row ? missingBeforeServiceAnswers(row.snapshot.fields, row.beforeServiceAnswers ?? {}) : [];
-	if (missing.length) throw new Error(`Complete before-service details first: ${missing.map(field => field.label).join(', ')}.`);
+	if (missing.length) refuse('refused', `Complete before-service details first: ${missing.map(field => field.label).join(', ')}.`);
 }

@@ -5,6 +5,7 @@ import { appendRecordHistory } from '../settings/model';
 import { MARKETING_INVITATION_TTL_MS } from '../shared/marketingPolicy';
 import type { MarketingRole } from '../shared/marketingAccess';
 import { marketingCapabilities } from '../shared/marketingAccess';
+import { refuse } from '../shared/refuse';
 
 /** An email can label both an owner record and a grant already bound to another account. */
 export function isSeparateMarketingAccount(owner: Doc<"staffGrants">, grant: Doc<"marketingGrants"> | null) {
@@ -64,7 +65,7 @@ export function requireEditableDraft(
   existing: { status: string } | null,
 ) {
   if (access.role === "marketer" && existing && existing.status !== "draft")
-    throw new Error("Marketers may edit drafts only");
+    refuse("refused", "Marketers may edit drafts only");
 }
 
 /** Claiming company ownership replaces this identity's narrower Marketing access. */

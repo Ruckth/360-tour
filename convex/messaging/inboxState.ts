@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { refuse } from '../shared/refuse';
 
 export const replyOutcomeValidator = v.union(
   v.literal("answered"),
@@ -177,7 +178,7 @@ export async function finishWithoutReply(
   sessionId: Id<"conversations">,
 ) {
   const session = await ctx.db.get(sessionId);
-  if (!session) throw new Error("Session not found");
+  if (!session) refuse("not_found", "Session not found");
   await ctx.db.patch(sessionId, {
     answeredGuestMessageId: await latestGuestId(ctx, session),
     inboxState: "done",
@@ -207,9 +208,9 @@ export async function changeStaffOwnership(
   args: { paused?: boolean; keep?: boolean },
 ) {
   const session = await ctx.db.get(sessionId);
-  if (!session) throw new Error("Session not found");
+  if (!session) refuse("not_found", "Session not found");
   const staffOnly = session.channel === "email" || session.channel === "sms";
-  if (staffOnly && args.paused === false) throw new Error("The desk handles replies on this channel.");
+  if (staffOnly && args.paused === false) refuse("refused", "The desk handles replies on this channel.");
   const keep = args.keep ?? session.keepWithStaff;
   const blocked = !!(
     session.staffTask ||
@@ -218,7 +219,7 @@ export async function changeStaffOwnership(
     keep
   );
   if (args.paused === false && blocked)
-    throw new Error(
+    refuse("refused",
       "Complete the follow-up, handoff or pending reply and release Keep with staff before resuming AI.",
     );
   const paused =
@@ -253,5 +254,5 @@ export async function assertNoPendingStaffSend(
   if (!requestId) return;
   const attempt = await ctx.db.query("adminReplyAttempts")
     .withIndex("by_requestId", q => q.eq("requestId", requestId)).unique();
-  if (attempt?.status === "pending") throw new Error("A staff reply is pending. Wait for confirmation before changing it.");
+  if (attempt?.status === "pending") refuse("refused", "A staff reply is pending. Wait for confirmation before changing it.");
 }

@@ -5,18 +5,19 @@ import { groundedFactDraft, searchApprovedFacts } from '../concierge/model';
 import { detectReplyLocale } from '../shared/conciergeCopy';
 import { latestGuestId } from './inboxState';
 import { factEvidenceValidator } from './validators';
+import { refuse } from '../shared/refuse';
 
 /** Staff-only AI evidence (B5), drafts (B6) and withheld replies (B7). Guests never read these fields. */
 
 const PROVENANCE_LIMIT = 50;
 
 async function assertChatDesk(ctx: QueryCtx) {
-  if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+  if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
 }
 
 function assertOwner(session: Doc<'conversations'>, expectedAssignedEmail: string | null | undefined) {
   if (expectedAssignedEmail !== undefined && expectedAssignedEmail !== (session.assignedAdminEmail ?? null)) {
-    throw new Error('Assignment changed. Review the current assignee.');
+    refuse('refused', 'Assignment changed. Review the current assignee.');
   }
 }
 
@@ -64,11 +65,11 @@ export const resolveDraft = adminMutation({
   handler: async (ctx, args) => {
     await assertChatDesk(ctx);
     const session = await ctx.db.get(args.sessionId);
-    if (!session) throw new Error('Chat session not found');
-    if (await latestGuestId(ctx, session) !== args.guestMessageId) throw new Error('A new guest message arrived. Read it before using this draft.');
+    if (!session) refuse('not_found', 'Chat session not found');
+    if (await latestGuestId(ctx, session) !== args.guestMessageId) refuse('refused', 'A new guest message arrived. Read it before using this draft.');
     assertOwner(session, args.expectedAssignedEmail);
     const event = await eventForGuestMessage(ctx, session._id, args.guestMessageId);
-    if (!event?.staffDraft || event.staffDraft.resolution) throw new Error('This AI draft is no longer available.');
+    if (!event?.staffDraft || event.staffDraft.resolution) refuse('refused', 'This AI draft is no longer available.');
     await ctx.db.patch(event._id, { staffDraft: { ...event.staffDraft, resolution: args.resolution, resolvedAt: Date.now() } });
     return null;
   },
@@ -84,7 +85,7 @@ export const replyProvenance = adminQuery({
   })),
   handler: async (ctx, args) => {
     await assertChatDesk(ctx);
-    if (args.messageIds.length > PROVENANCE_LIMIT) throw new Error(`Request at most ${PROVENANCE_LIMIT} messages`);
+    if (args.messageIds.length > PROVENANCE_LIMIT) refuse('refused', `Request at most ${PROVENANCE_LIMIT} messages`);
     const rows = await Promise.all(args.messageIds.map(messageId =>
       ctx.db.query('channelEvents').withIndex('by_assistantMessageId', q => q.eq('assistantMessageId', messageId)).first()));
     return rows.flatMap((event, index) => event && event.sessionId === args.sessionId && event.status === 'replied'
@@ -102,12 +103,12 @@ export const emailDraft = adminQuery({
   handler: async (ctx, args) => {
     await assertChatDesk(ctx);
     const session = await ctx.db.get(args.sessionId);
-    if (!session) throw new Error('Chat session not found');
-    if (session.channel !== 'email') throw new Error('Fact drafts are available for email conversations only.');
-    if (await latestGuestId(ctx, session) !== args.guestMessageId) throw new Error('A new guest message arrived. Read it before drafting.');
+    if (!session) refuse('not_found', 'Chat session not found');
+    if (session.channel !== 'email') refuse('refused', 'Fact drafts are available for email conversations only.');
+    if (await latestGuestId(ctx, session) !== args.guestMessageId) refuse('refused', 'A new guest message arrived. Read it before drafting.');
     assertOwner(session, args.expectedAssignedEmail);
     const message = await ctx.db.get(args.guestMessageId);
-    if (!message || message.sessionId !== session._id || message.role !== 'user') throw new Error('Guest message not found');
+    if (!message || message.sessionId !== session._id || message.role !== 'user') refuse('not_found', 'Guest message not found');
     const query = `${session.emailThread?.subject ?? ''} ${message.content}`.replace(/\s+/g, ' ').trim().slice(0, 500);
     const search = (propertySlug?: string) => searchApprovedFacts(ctx, { query: query || 'question', propertySlug });
     const found = await search(session.propertySlug).catch(() => search());

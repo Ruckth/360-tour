@@ -18,6 +18,7 @@ import { APPOINTMENT_HOLD_MS, appointmentHoldExpiresAt, buildServiceRangeOffer, 
 import { patternForDate, patternsForRange } from './rosterHistory';
 import { validateAppointmentIntake } from './intake';
 import { assertServiceOptionMatch, resolveServiceOption } from './serviceCatalog';
+import { refuse } from '../../shared/refuse';
 
 const MINUTE = 60_000;
 
@@ -41,7 +42,7 @@ type ReadCtx = QueryCtx | MutationCtx;
 export async function* boundedIntegrityRows<T>(rows: AsyncIterable<T>, limit = 2000): AsyncGenerator<T> {
 	let count = 0;
 	for await (const row of rows) {
-		if (++count > limit) throw new Error('Too many records to check safely. Narrow the range or contact support.');
+		if (++count > limit) refuse('refused', 'Too many records to check safely. Narrow the range or contact support.');
 		yield row;
 	}
 }
@@ -49,7 +50,7 @@ export async function* boundedIntegrityRows<T>(rows: AsyncIterable<T>, limit = 2
 export function assertAppointmentStart(start: number, policy?: AdminHistoricalPolicy): void {
 	const historical = Boolean(policy && start < Date.now());
 	if (!Number.isSafeInteger(start) || (!policy && start < Date.now()) || start % (historical ? MINUTE : 15 * MINUTE) !== 0) {
-		throw new Error(historical ? 'Historical start must be a valid whole-minute time' : 'Start must be a future 15-minute time');
+		refuse('refused', historical ? 'Historical start must be a valid whole-minute time' : 'Start must be a future 15-minute time');
 	}
 }
 
@@ -178,7 +179,7 @@ export async function assertStaffFree(
 		ignoreAppointmentId?: Id<'appointments'>
 ): Promise<void> {
 	if (staff.status !== 'active' || (await staffBusyRanges(ctx, staff, start, blockedUntil, ignoreAppointmentId)).length) {
-		throw new Error(SLOT_CONFLICT);
+		refuse('refused', SLOT_CONFLICT);
 	}
 }
 
@@ -259,10 +260,10 @@ export function guestDetails(input: { guestName: string; guestPhone: string; gue
 	const guestPhone = input.guestPhone.trim();
 	const guestEmail = input.guestEmail?.trim() || undefined;
 	const notes = input.notes?.trim() || undefined;
-	if (requireContact && !guestName) throw new Error('Guest name is required');
-	if (requireContact && !guestPhone) throw new Error('Guest phone is required');
+	if (requireContact && !guestName) refuse('refused', 'Guest name is required');
+	if (requireContact && !guestPhone) refuse('refused', 'Guest phone is required');
 	if (guestEmail) assertValidEmail(guestEmail);
-	if (notes && notes.length > 2000) throw new Error('Notes must be at most 2000 characters');
+	if (notes && notes.length > 2000) refuse('refused', 'Notes must be at most 2000 characters');
 	return { guestName, guestPhone, guestEmail, notes };
 }
 
@@ -283,26 +284,26 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	assertAppointmentStart(input.start, policy);
 	const { guestName, guestPhone, guestEmail } = guestDetails(input, { requireContact: input.source !== 'admin' || Boolean(input.chatSessionId) });
 	const service = await ctx.db.get(input.serviceId);
-	if (!service) throw new Error('Service unavailable');
+	if (!service) refuse('refused', 'Service unavailable');
 	const option = resolveServiceOption(service, input.durationMin);
 	assertServiceOptionMatch(option, service.currency, input.expectedPrice, input.expectedRange);
 	const end = input.start + option.durationMin * MINUTE;
 	const blockedUntil = end + service.bufferMin * MINUTE;
 	const historical = Boolean(policy && blockedUntil <= Date.now());
-	if (!historical && service.status !== 'active') throw new Error('Service unavailable');
-	if (historical && !input.staffId) throw new Error('Choose the staff member who actually performed the historical service');
+	if (!historical && service.status !== 'active') refuse('refused', 'Service unavailable');
+	if (historical && !input.staffId) refuse('refused', 'Choose the staff member who actually performed the historical service');
 	const completed = policy && input.source === 'admin' && end < Date.now();
 	const intake = completed || input.contactOnlyChatQuote ? null : await resolveAppointmentIntake(ctx, service);
 	if (intake && input.intakeRevision !== undefined && intake.revision !== input.intakeRevision) {
-		throw new Error('The service questions changed. Review the current questions before booking.');
+		refuse('refused', 'The service questions changed. Review the current questions before booking.');
 	}
-	if (!intake && Object.keys(input.intakeAnswers ?? {}).length) throw new Error('Remove answers for questions that do not apply.');
+	if (!intake && Object.keys(input.intakeAnswers ?? {}).length) refuse('refused', 'Remove answers for questions that do not apply.');
 	const audience = input.source === 'admin' ? 'desk' : 'chat';
 	const bookingAnswers = intake ? validateAppointmentIntake(intake.fields, audience, input.intakeAnswers ?? {}) : {};
 	const [dayStart, dayEnd] = localDayRange(resortLocalParts(input.start).date);
 	const historicalStaff = historical && input.staffId ? await ctx.db.get(input.staffId) : null;
 	const candidates = historical ? (historicalStaff ? [historicalStaff] : []) : await activeServiceStaff(ctx, service, input.staffId);
-	if (input.staffId && !candidates.length) throw new Error('Staff member is not available for this service');
+	if (input.staffId && !candidates.length) refuse('refused', 'Staff member is not available for this service');
 	const free: Array<{ staff: Doc<'staff'>; count: number }> = [];
 	for (const person of candidates) {
 		if (!historical && (await staffBusyRanges(ctx, person, input.start, blockedUntil)).length) continue;
@@ -318,11 +319,11 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	}
 	free.sort((a, b) => a.count - b.count || a.staff.name.localeCompare(b.staff.name) || a.staff._id.localeCompare(b.staff._id));
 	const chosen = free[0]?.staff;
-	if (!chosen) throw new Error(SLOT_CONFLICT);
+	if (!chosen) refuse('refused', SLOT_CONFLICT);
 	const review = historical ? await historicalWarnings(ctx, chosen, service, input.start, blockedUntil) : { warnings: [], needsReason: false };
 	const reason = policy?.reason?.trim();
-	if (reason && reason.length > 500) throw new Error('Reason must be at most 500 characters');
-	if (review.needsReason && !reason) throw new Error('Explain the historical appointment overlap before saving');
+	if (reason && reason.length > 500) refuse('refused', 'Reason must be at most 500 characters');
+	if (review.needsReason && !reason) refuse('refused', 'Explain the historical appointment overlap before saving');
 	const actor = admin?.email ?? input.actor ?? `system:${input.source}`;
 	const accessToken = crypto.randomUUID();
 	const lookup = appointmentLookupFields({ guestPhone, guestEmail });

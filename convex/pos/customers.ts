@@ -16,6 +16,7 @@ import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requi
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { isCalendarDate } from '../shared/dates';
+import { refuse } from '../shared/refuse';
 
 /**
  * Paid orders counted on a profile's Money card: the latest 100 by when the order was created (a
@@ -238,7 +239,7 @@ export const createCustomer = staffMutation({
 	args: customerInput,
 	handler: async (ctx, args) => {
 		const admin = ctx.staff;
-		if (admin.role === 'cashier' && args.notes?.trim()) throw new Error('Not authorized');
+		if (admin.role === 'cashier' && args.notes?.trim()) refuse('not_authorized', 'Not authorized');
 		const now = Date.now();
 		const profile = cleanCustomer(args);
 		const id = await ctx.db.insert('customers', { ...profile, revision: 0, createdBy: admin.email, createdAt: now, updatedAt: now });

@@ -6,6 +6,7 @@ import { recordedPagePath } from '../shared/secretLinks';
 import { currentClaim, durableTurnValidator } from '../messaging/model';
 import { queueStaffAlert } from '../messaging/model';
 import { groupUnknownQuestions } from './knowledgeGrouping';
+import { refuse } from '../shared/refuse';
 
 const unknownQuestionStatusValidator = v.union(
   v.literal('all'),
@@ -16,8 +17,8 @@ const unknownQuestionStatusValidator = v.union(
 
 function sanitizeRequiredText(value: string, field: string, maxLength: number) {
   const trimmed = value.trim();
-  if (!trimmed) throw new Error(`${field} is required`);
-  if (trimmed.length > maxLength) throw new Error(`${field} must be ${maxLength} characters or fewer`);
+  if (!trimmed) refuse('refused', `${field} is required`);
+  if (trimmed.length > maxLength) refuse('refused', `${field} must be ${maxLength} characters or fewer`);
   return trimmed;
 }
 
@@ -77,10 +78,10 @@ export const recordUnknownQuestion = internalMutation({
     propertySlug: v.optional(v.string())
   },
   handler: async (ctx, args) => {
-    if (args.durableTurn) { const event = await currentClaim(ctx, args.durableTurn.eventId, args.durableTurn.claimToken); if (event.sessionId !== args.sessionId) throw new Error('Turn conversation mismatch'); }
+    if (args.durableTurn) { const event = await currentClaim(ctx, args.durableTurn.eventId, args.durableTurn.claimToken); if (event.sessionId !== args.sessionId) throw new Error('Turn conversation mismatch'); } // invariant-only: AI turn plumbing
     const userQuestion = sanitizeRequiredText(args.userQuestion, 'Question', 1000);
     const normalizedQuestion = normalizeQuestion(userQuestion);
-    if (!normalizedQuestion) throw new Error('Question is required');
+    if (!normalizedQuestion) refuse('refused', 'Question is required');
 
     const session = args.sessionId ? await ctx.db.get(args.sessionId) : null;
     const { propertyId, propertySlug } = await resolveSessionProperty(ctx, session, args.propertySlug);
@@ -138,7 +139,7 @@ type UnknownStatus = 'new' | 'resolved' | 'ignored';
 
 function bulkIds<T>(ids: T[], limit = BULK_ID_LIMIT) {
   const unique = [...new Set(ids)];
-  if (unique.length > limit) throw new Error(`Select ${limit} or fewer at a time`);
+  if (unique.length > limit) refuse('refused', `Select ${limit} or fewer at a time`);
   return unique;
 }
 
@@ -285,7 +286,7 @@ export const adminReopenUnknownGroups = adminMutation({
   handler: async (ctx, args) => {
     const keys = groupKeys(args.normalizedQuestions ?? []);
     if ((args.unknownQuestionIds?.length ?? 0) > BULK_GROUP_ROW_LIMIT) {
-      throw new Error(`Reopen ${BULK_GROUP_ROW_LIMIT} or fewer report IDs at a time`);
+      refuse('refused', `Reopen ${BULK_GROUP_ROW_LIMIT} or fewer report IDs at a time`);
     }
     const reopenedIds = new Set<Id<'chatUnknownQuestions'>>();
     for (const id of bulkIds(args.unknownQuestionIds ?? [], BULK_GROUP_ROW_LIMIT)) {

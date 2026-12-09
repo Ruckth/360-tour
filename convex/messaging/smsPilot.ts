@@ -27,6 +27,7 @@ import {
   smsSenderCapability,
 } from './channels/sms';
 import { toConversationSmsConsent, type ConversationSmsConsent } from './channels/smsConsent';
+import { refuse } from '../shared/refuse';
 
 const CONSENT_LIST_LIMIT = 50;
 const THREAD_SYNC_LIMIT = 20;
@@ -152,7 +153,7 @@ export const receiveInbound = internalMutation({
     profileName: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    if (maintenancePaused()) throw new Error('Maintenance');
+    if (maintenancePaused()) throw new Error('Maintenance'); // invariant-only: provider / webhook
     const inboundId = await acceptStaffInbound(ctx, {
       channel: 'sms',
       providerKey: args.messageSid,
@@ -247,7 +248,7 @@ export const receiveInbound = internalMutation({
 export const getPilotConfig = adminQuery({
   args: {},
   handler: async (ctx) => {
-    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
     const senders = configuredSmsSenderDetails(process.env);
     return {
       replyEnabled: process.env.SMS_CHANNEL_REPLY_ENABLED === '1',
@@ -268,7 +269,7 @@ export const listConsentedContacts = adminQuery({
     search: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
     const status = args.status ?? 'opted_in';
     const rows = status === 'all'
       ? await ctx.db.query('smsConsents').withIndex('by_updatedAt').order('desc').take(CONSENT_LIST_LIMIT)
@@ -334,43 +335,43 @@ export const recordSmsConsent = adminMutation({
     sessionId: v.optional(v.id('conversations')),
   },
   handler: async (ctx, args) => {
-    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
     const phoneE164 = normalizeSmsDestination(args.phone);
     if (!phoneE164) {
-      throw new Error('Enter a valid phone number (Thai local or international E.164).');
+      refuse('refused', 'Enter a valid phone number (Thai local or international E.164).');
     }
     const accountAddress = args.accountAddress.trim();
     if (!accountAddress) {
-      throw new Error('Choose a configured resort SMS sender.');
+      refuse('refused', 'Choose a configured resort SMS sender.');
     }
     if (args.status === 'opted_in') {
       if (!configuredSmsSenders(process.env).includes(accountAddress)) {
-        throw new Error('This SMS sender is not configured for this resort.');
+        refuse('refused', 'This SMS sender is not configured for this resort.');
       }
       if (args.source === 'staff_opt_out') {
-        throw new Error('Choose how the guest gave SMS permission.');
+        refuse('refused', 'Choose how the guest gave SMS permission.');
       }
       if (args.wordingVersion !== SMS_CONSENT_WORDING_V1.version) {
-        throw new Error('Confirm the current SMS consent wording before recording permission.');
+        refuse('refused', 'Confirm the current SMS consent wording before recording permission.');
       }
     }
     if (args.customerId) {
       const customer = await ctx.db.get(args.customerId);
       if (!customer || customer.mergedInto) {
-        throw new Error('Selected customer profile is not available.');
+        refuse('refused', 'Selected customer profile is not available.');
       }
     }
     let resolvedPropertyId = args.propertyId;
     if (args.sessionId) {
       const session = await ctx.db.get(args.sessionId);
       if (!session || session.channel !== 'sms') {
-        throw new Error('Selected conversation is not an SMS conversation.');
+        refuse('refused', 'Selected conversation is not an SMS conversation.');
       }
       if (session.visitorPhone !== phoneE164 || session.staffChannelAddress !== accountAddress) {
-        throw new Error('SMS consent must match the conversation E.164 phone number and resort sender.');
+        refuse('refused', 'SMS consent must match the conversation E.164 phone number and resort sender.');
       }
       if (args.propertyId && session.propertyId && args.propertyId !== session.propertyId) {
-        throw new Error('SMS consent property does not match the conversation property.');
+        refuse('refused', 'SMS consent property does not match the conversation property.');
       }
       resolvedPropertyId = args.propertyId ?? session.propertyId;
     }
@@ -404,18 +405,18 @@ export const recordSmsConsent = adminMutation({
 export const startSmsFollowUp = adminMutation({
   args: { consentId: v.id('smsConsents') },
   handler: async (ctx, { consentId }) => {
-    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
     const consent = await ctx.db.get(consentId);
-    if (!consent) throw new Error('SMS consent record not found.');
+    if (!consent) refuse('not_found', 'SMS consent record not found.');
     if (consent.status !== 'opted_in') {
-      throw new Error('This guest opted out of SMS messages. Record new permission before starting a follow-up.');
+      refuse('refused', 'This guest opted out of SMS messages. Record new permission before starting a follow-up.');
     }
     const phoneE164 = normalizeSmsDestination(consent.phoneE164);
     if (!phoneE164 || phoneE164 !== consent.phoneE164) {
-      throw new Error('Recorded SMS consent does not have a valid E.164 destination.');
+      refuse('refused', 'Recorded SMS consent does not have a valid E.164 destination.');
     }
     if (!configuredSmsSenders(process.env).includes(consent.accountAddress)) {
-      throw new Error('This resort SMS sender is no longer configured.');
+      refuse('refused', 'This resort SMS sender is no longer configured.');
     }
 
     const snapshot = toConversationSmsConsent(consent);

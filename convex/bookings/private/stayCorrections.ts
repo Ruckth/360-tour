@@ -11,6 +11,7 @@ import { assertMoney } from '../../shared/money';
 import { releaseBookingDates } from './availabilityWrites';
 import { writeBooking } from './money';
 import { queueCancellationEmail } from './stays';
+import { refuse } from '../../shared/refuse';
 
 /**
  * Refunds, cancellations and mistaken-entry corrections on a stay (see lib/bookingMoney.ts for the
@@ -53,7 +54,7 @@ export async function refundReplay(ctx: ReadCtx, bookingId: Id<'bookings'>, inpu
 	if (!existing) return null;
 	const matches = existing.requestFingerprint === refundFingerprint(bookingId, input, actor);
 	if (!matches) {
-		throw new Error('This refund attempt was already used for a different refund. Start the refund again.');
+		refuse('refused', 'This refund attempt was already used for a different refund. Start the refund again.');
 	}
 	return existing;
 }
@@ -97,27 +98,27 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 	const key = attemptKey(input.idempotencyKey);
 	const requestFingerprint = refundFingerprint(booking._id, input, actor);
 	if (input.method === 'stripe' && await ctx.db.query('stripeRefundCharges').withIndex('by_bookingId', q => q.eq('bookingId', booking._id)).first()) {
-		throw new Error('Stripe refunds on this booking are reconciled automatically. Replay the provider event instead of recording the same returned money by hand.');
+		refuse('refused', 'Stripe refunds on this booking are reconciled automatically. Replay the provider event instead of recording the same returned money by hand.');
 	}
 	if (input.method === 'stripe') {
 		// W1a-2: every Thai QR refund reaches the stay from Stripe's refund events. A hand entry would be
 		// counted again, and one Stripe never sends would hold back every later refund on the stay.
 		const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
-		if (payments.length > 200) throw new Error('Review the complete payment history before recording this refund.');
+		if (payments.length > 200) refuse('refused', 'Review the complete payment history before recording this refund.');
 		if (payments.some(p => p.tender === 'promptpay')) throw new ConvexError(THAI_QR_STRIPE_REFUND);
 	}
-	if (input.currency !== booking.currency) throw new Error(`This booking is in ${booking.currency}; refund it in ${booking.currency}.`);
+	if (input.currency !== booking.currency) refuse('refused', `This booking is in ${booking.currency}; refund it in ${booking.currency}.`);
 	assertMoney(input.amount, 'Refund');
 	const reason = cleanReason(input.reason, 'Refund reason')!;
 	const money = stayMoney(booking);
 	if (money.refundable <= 0) {
-		throw new Error(money.refundContext === 'credit' && money.net > 0
+		refuse('refused', money.refundContext === 'credit' && money.net > 0
 			? 'The guest has paid no more than the stay costs. To refund money on a live stay, correct its price or cancel it first.'
 			: NOTHING_TO_REFUND);
 	}
-	if (input.amount > money.net) throw new Error(`At most ${money.net / 100} actual money remains to refund.`);
+	if (input.amount > money.net) refuse('refused', `At most ${money.net / 100} actual money remains to refund.`);
 	if (input.amount > money.refundable) {
-		throw new Error(money.refundContext === 'credit'
+		refuse('refused', money.refundContext === 'credit'
 			? `Only the credit of ${money.refundable / 100} can be refunded while the stay is live. Correct the price or cancel the booking to refund more.`
 			: `At most ${money.refundable / 100} is left to refund.`);
 	}
@@ -126,38 +127,38 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 	let orderId: Id<'orders'> | undefined;
  if (!input.paymentId && !input.orderId) {
   const financials = await stayFinancials(ctx, booking);
-  if (!financials.complete) throw new Error('Review the complete payment history before recording this refund.');
+  if (!financials.complete) refuse('refused', 'Review the complete payment history before recording this refund.');
   const refundable = financials.payments.filter(p => p.refundable > 0);
-  if (refundable.length !== 1) throw new Error('Select the payment this refund returns.');
+  if (refundable.length !== 1) refuse('refused', 'Select the payment this refund returns.');
   input = { ...input, paymentId: refundable[0]._id };
  }
 	if (input.paymentId) {
 		const payment = await ctx.db.get(input.paymentId);
-		if (!payment || payment.bookingId !== booking._id) throw new Error('That payment belongs to another booking.');
-		if (payment.status !== 'recorded') throw new Error('That payment entry was cancelled as recorded in error, so it has nothing to refund.');
-		if (booking.rangeOffer && payment.origin === 'online') throw new Error('Refund this ranged payment through Stripe; the provider will reconcile the return.');
+		if (!payment || payment.bookingId !== booking._id) refuse('refused', 'That payment belongs to another booking.');
+		if (payment.status !== 'recorded') refuse('refused', 'That payment entry was cancelled as recorded in error, so it has nothing to refund.');
+		if (booking.rangeOffer && payment.origin === 'online') refuse('refused', 'Refund this ranged payment through Stripe; the provider will reconcile the return.');
 		const left = roundMoney(payment.amount - payment.refunded);
-		if (input.amount > left) throw new Error(`At most ${left} of that payment is left to refund.`);
+		if (input.amount > left) refuse('refused', `At most ${left} of that payment is left to refund.`);
 		await ctx.db.patch(payment._id, { refunded: roundMoney(payment.refunded + input.amount) });
 		paymentId = payment._id;
 		orderId = payment.orderId;
-		if (input.orderId && input.orderId !== orderId) throw new Error('The selected payment belongs to a different receipt.');
+		if (input.orderId && input.orderId !== orderId) refuse('refused', 'The selected payment belongs to a different receipt.');
 	} else if (input.orderId) {
 		const order = await ctx.db.get(input.orderId);
-		if (!order || !isSettledOrder(order)) throw new Error('Refer only to a paid order that charged this stay.');
-		if (order.voidUnreceived) throw new Error('That order was voided as recorded in error; no money was taken on it.');
+		if (!order || !isSettledOrder(order)) refuse('refused', 'Refer only to a paid order that charged this stay.');
+		if (order.voidUnreceived) refuse('refused', 'That order was voided as recorded in error; no money was taken on it.');
 		const charge = await orderStayCharge(ctx, order._id, booking._id);
-		if (!charge) throw new Error('That order did not charge this stay.');
+		if (!charge) refuse('refused', 'That order did not charge this stay.');
 		const itemised = await orderStayPayment(ctx, order._id, booking._id);
-		if (!itemised) throw new Error('Receipt has no recorded stay payment.');
+		if (!itemised) refuse('refused', 'Receipt has no recorded stay payment.');
 		{
-			if (itemised.status !== 'recorded' || input.amount > roundMoney(itemised.amount - itemised.refunded)) throw new Error('This payment has insufficient refundable money.');
+			if (itemised.status !== 'recorded' || input.amount > roundMoney(itemised.amount - itemised.refunded)) refuse('refused', 'This payment has insufficient refundable money.');
 			await ctx.db.patch(itemised._id, { refunded: roundMoney(itemised.refunded + input.amount) });
 			paymentId = itemised._id;
 		}
 		// Paid before payments were itemised: the order's own row says what it collected for the stay.
 		const left = roundMoney(charge.charged - (await refundsForOrder(ctx, order._id, booking._id)));
-		if (input.amount > left) throw new Error(`At most ${Math.max(left, 0)} of what ${orderTitle(order.orderNumber)} took for this stay is left to refund.`);
+		if (input.amount > left) refuse('refused', `At most ${Math.max(left, 0)} of what ${orderTitle(order.orderNumber)} took for this stay is left to refund.`);
 		orderId = order._id;
 	}
 
@@ -199,11 +200,11 @@ export type CancelInput = {
  */
 export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input: CancelInput) {
 	if (booking.status === 'cancelled') {
-		if (input.refund) throw new Error('This booking is already cancelled. Record the refund on its own.');
+		if (input.refund) refuse('refused', 'This booking is already cancelled. Record the refund on its own.');
 		return booking;
 	}
 	if (checkoutExpiresAt(booking) > Date.now()) {
-		throw new Error('The Stripe checkout is active. Wait for it to expire before cancelling.');
+		refuse('refused', 'The Stripe checkout is active. Wait for it to expire before cancelling.');
 	}
 	if (booking.activeTransferCheckId) throw new ConvexError(TRANSFER_CHECK_OPEN);
 	const reason = cleanReason(input.reason, 'Reason', false);

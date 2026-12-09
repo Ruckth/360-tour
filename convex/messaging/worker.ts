@@ -1,3 +1,4 @@
+// invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
 import { patchChannelEvent } from './inboxProjection';
 import { internalAction, internalMutation } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';

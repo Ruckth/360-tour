@@ -4,7 +4,6 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { DisplayDriver } from 'convex/shared/displayTypes';
 import { useMutation } from "convex/react";
-import { ConvexError } from "convex/values";
 import { formatDistanceStrict } from "date-fns";
 import { ArrowRightLeft, Check, Copy, ExternalLink, Link2, MonitorSmartphone, RefreshCw, Share2, X } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useId, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
@@ -44,12 +43,6 @@ const isOnline = (display: Display, now: number) => display.lastSeenAt !== null 
 
 /** Pairing codes as convex/displays.ts reads them: letters and digits, upper case. */
 const normalizeCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, "");
-
-/** convex/displays.ts throws ConvexError({ code, message }) for pairing problems; anything else is a plain Error. */
-function displayErrorText(error: unknown, fallback: string) {
-  if (error instanceof ConvexError && typeof error.data?.message === "string") return error.data.message as string;
-  return errorText(error, fallback);
-}
 
 function StatusDot({ online }: { online: boolean }) {
   return <span aria-hidden className={cn("size-2 shrink-0 rounded-full", online ? "bg-emerald-500" : "bg-muted-foreground/40")} />;
@@ -235,7 +228,7 @@ function TakeOver({ clientId, orderId }: { clientId: string; orderId: string | n
     try {
       await takeDisplay({ clientId, orderId });
     } catch (takeError) {
-      setError(displayErrorText(takeError, "Unable to take over the display."));
+      setError(errorText(takeError, "Unable to take over the display."));
     } finally {
       setSaving(false);
     }
@@ -275,7 +268,7 @@ function DisplayStatus({ displays, driver, now, onPairAnother }: { displays: Dis
     try {
       await revoke({ displayId });
     } catch (revokeError) {
-      setError(displayErrorText(revokeError, "Unable to disconnect the display. Try again."));
+      setError(errorText(revokeError, "Unable to disconnect the display. Try again."));
     } finally {
       setPending(null);
     }
@@ -346,7 +339,7 @@ function usePairLink(clientId: string) {
       // The secret rides in the fragment, which browsers never send to servers or in Referer headers.
       setLink({ url: `${window.location.origin}/display#pair=${secret}`, expiresAt });
     } catch (createError) {
-      setError(displayErrorText(createError, "Unable to create a link."));
+      setError(errorText(createError, "Unable to create a link."));
     } finally {
       inFlight.current = false;
       setLoading(false);
@@ -458,7 +451,7 @@ function EnterCode({ clientId, replacing, onPaired }: { clientId: string; replac
       onPaired(name);
     } catch (approveError) {
       // A wrong or expired code changes nothing: any paired display stays paired.
-      setError(displayErrorText(approveError, "Unable to pair that display."));
+      setError(errorText(approveError, "Unable to pair that display."));
       setSaving(false);
     }
   }
@@ -516,7 +509,7 @@ function ThisComputer({ clientId, replacing, onOpen }: { clientId: string; repla
       popup.location.href = `${window.location.origin}/display#pair=${secret}&name=${encodeURIComponent(THIS_COMPUTER)}`;
     } catch (openError) {
       popup.close();
-      setError(displayErrorText(openError, "Unable to open the display window."));
+      setError(errorText(openError, "Unable to open the display window."));
     }
   }
 

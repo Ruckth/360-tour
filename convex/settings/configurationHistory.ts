@@ -1,6 +1,7 @@
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { adminQuery } from '../auth/model';
+import { refuse } from '../shared/refuse';
 
 /** Discover deleted villas, or rooms (including removed ones) from their retained villa id. */
 export const records = adminQuery({
@@ -11,7 +12,7 @@ export const records = adminQuery({
 			args.paginationOpts.numItems < 1 ||
 			args.paginationOpts.numItems > 50
 		)
-			throw new Error('Page size must be 1–50');
+			refuse('refused', 'Page size must be 1–50');
 		if (args.propertyId)
 			return await ctx.db
 				.query('configurationHistoryIndex')

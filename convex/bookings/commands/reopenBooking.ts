@@ -7,6 +7,7 @@ import { stayMoney } from '../../shared/stayMoney';
 import { assertStayFree } from '../private/bookingWrites';
 import { demoCode } from '../../shared/codes';
 import { archivedVillaPolicy, loadBooking, queueBookingEmails } from '../private/stays';
+import { refuse } from '../../shared/refuse';
 
 /**
  * Reopens a cancelled, expired or refunded stay. Its refund records and payments stay; money still
@@ -27,18 +28,18 @@ export const reopenBooking = adminMutation({
 		const admin = ctx.admin;
 		const booking = await loadBooking(ctx, args.bookingId);
 		assertBookingRevision(booking, args.expectedRevision);
-		if (booking.status !== 'cancelled') throw new Error('Only cancelled, expired or refunded bookings can be reopened.');
+		if (booking.status !== 'cancelled') refuse('refused', 'Only cancelled, expired or refunded bookings can be reopened.');
 		assertNoLiveCheckout(booking);
 		const reason = cleanReason(args.reason, 'Reason')!;
 		const property = await ctx.db.get(booking.propertyId);
-		if (!property) throw new Error('Property not found');
+		if (!property) refuse('not_found', 'Property not found');
 		const archivedReason = archivedVillaPolicy(property, booking.checkIn, args.archivedVillaReason);
 		const money = stayMoney(booking);
 		const paid = money.net > 0;
-		if (booking.rangeOffer) throw new Error('Reopening requires a new ranged offer and review of the original deposit.');
+		if (booking.rangeOffer) refuse('refused', 'Reopening requires a new ranged offer and review of the original deposit.');
 		const confirmed = paid || args.confirmed;
 		if (!confirmed && booking.source && booking.source !== 'admin') {
-			throw new Error('Online bookings reopen as confirmed: unpaid online bookings that are pending expire automatically.');
+			refuse('refused', 'Online bookings reopen as confirmed: unpaid online bookings that are pending expire automatically.');
 		}
 		if (confirmed) await blockBookingDates(ctx, booking, booking._id);
 		else await assertStayFree(ctx, booking.propertyId, booking.checkIn, booking.checkOut, booking._id);

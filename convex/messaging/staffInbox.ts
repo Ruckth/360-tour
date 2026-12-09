@@ -7,6 +7,7 @@ import { adminAction, canAccessResortDesk, internalAction, internalMutation, int
 import { maintenancePaused } from '../lib/maintenance';
 import { latestGuestId } from './inboxState';
 import { acceptStaffInbound, recordStaffInbound } from './staffIngress';
+import { refuse } from '../shared/refuse';
 // Same-domain callers (e.g. the SMS pilot) may import the plain helpers from here too.
 export { acceptStaffInbound, recordStaffInbound } from './staffIngress';
 import {
@@ -46,7 +47,7 @@ async function refSession(ctx: MutationCtx, refKey: string) {
 export const acceptEmail = internalMutation({
   args: { emailId: v.string(), accountAddress: v.string() },
   handler: async (ctx, args) => {
-    if (maintenancePaused()) throw new Error('Maintenance');
+    if (maintenancePaused()) throw new Error('Maintenance'); // invariant-only: provider / webhook
     const inboundId = await acceptStaffInbound(ctx, { channel: 'email', providerKey: args.emailId, accountAddress: args.accountAddress });
     if (inboundId) {
       await ctx.scheduler.runAfter(0, internal.messaging.staffInbox.fetchEmail, { inboundId });
@@ -225,7 +226,7 @@ export const recordOutboundMessageId = internalMutation({
   args: { resendId: v.string(), messageId: v.string(), from: v.optional(v.string()), to: v.array(v.string()) },
   returns: v.boolean(),
   handler: async (ctx, args) => {
-    if (maintenancePaused()) throw new Error('Maintenance');
+    if (maintenancePaused()) throw new Error('Maintenance'); // invariant-only: provider / webhook
     const ref = await emailRef(ctx, outboundRefKey(args.resendId));
     if (!ref) return false;
     const session = await ctx.db.get(ref.sessionId);
@@ -266,17 +267,17 @@ export const resolveOutboundMessageId = internalAction({
 export const beginReplyDelivery = internalMutation({
   args: { requestId: v.string() },
   handler: async (ctx, { requestId }) => {
-    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
     const attempt = await ctx.db.query('adminReplyAttempts').withIndex('by_requestId', q => q.eq('requestId', requestId)).unique();
-    if (!attempt) throw new Error('Reply request not found');
+    if (!attempt) refuse('not_found', 'Reply request not found');
     const session = await ctx.db.get(attempt.sessionId);
-    if (!session || (session.channel !== 'email' && session.channel !== 'sms')) throw new Error('This reply is not for an email or SMS conversation');
+    if (!session || (session.channel !== 'email' && session.channel !== 'sms')) refuse('refused', 'This reply is not for an email or SMS conversation');
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity?.email || identity.email.toLowerCase() !== attempt.adminEmail.toLowerCase()) throw new Error('This reply belongs to another sender.');
+    if (!identity?.email || identity.email.toLowerCase() !== attempt.adminEmail.toLowerCase()) refuse('refused', 'This reply belongs to another sender.');
     const turnChanged = attempt.replyToMessageId !== await latestGuestId(ctx, session);
     if (attempt.status === 'pending') {
       if (attempt.transportStartedAt !== undefined || session.inboxSendRequestId !== requestId)
-        throw new Error('This reply was already attempted. Check the conversation before sending again.');
+        refuse('refused', 'This reply was already attempted. Check the conversation before sending again.');
       await ctx.db.patch(attempt._id, {transportStartedAt: Date.now()});
     }
     const effectiveSession = session.channel === 'sms' ? await sessionWithLiveSmsConsent(ctx, session) : session;
@@ -296,11 +297,11 @@ export const deliverReply = adminAction({
     const reply = await ctx.runMutation(internal.messaging.staffInbox.beginReplyDelivery, { requestId });
     if (reply.status === 'sent') return { ok: true };
     if (reply.status !== 'pending' || reply.adminEmail.toLowerCase() !== ctx.admin.email.toLowerCase()) {
-      throw new Error('This reply was already attempted. Check the conversation before sending again.');
+      refuse('refused', 'This reply was already attempted. Check the conversation before sending again.');
     }
     const fail = async (error: string) => {
       await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, error });
-      throw new Error(error);
+      throw new Error(error); // invariant-only: provider / webhook
     };
     if (reply.turnChanged) return await fail('A new guest message arrived. Read it before sending this reply.');
     const { session } = reply;

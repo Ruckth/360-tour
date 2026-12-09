@@ -13,6 +13,7 @@ import { campaignStatus, couponRules, currentRules, enrichCoupon, enrichLink, ge
 import { listBranchesForAccess } from '../branches/model';
 import { expandedCouponScopesEnabled } from './couponRedemptions';
 import { requireEditableDraft } from './accessPolicy';
+import { refuse } from '../shared/refuse';
 
 // ---------- Admin queries ----------
 
@@ -220,7 +221,7 @@ export const testQuote = marketingQuery({
 	handler: async (ctx, { services, proposed, ...args }): Promise<OfferResult> => {
 		let draft;
 		if (proposed) {
-			if (!ctx.marketing.capabilities.draft) throw new Error('Not authorized');
+			if (!ctx.marketing.capabilities.draft) refuse('not_authorized', 'Not authorized');
 			const coupon = proposed.couponId ? await getOrThrow(ctx, 'coupons', proposed.couponId) : null;
 			requireEditableDraft(ctx.marketing, coupon);
 			if (coupon?.status === 'archived') throw new ConvexError({ code: 'coupon_archived', message: 'Archived coupons can only be tested with saved rules.' });

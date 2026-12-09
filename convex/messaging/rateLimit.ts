@@ -1,4 +1,5 @@
 import type { MutationCtx } from '../_generated/server';
+import { refuse } from '../shared/refuse';
 
 /** Whether `key` has used up its limit, without counting this call. */
 export async function rateLimitReached(ctx: MutationCtx, key: string, limit: number) {
@@ -15,7 +16,7 @@ export async function enforceRateLimit(ctx: MutationCtx, key: string, limit: num
   } else if (row.expiresAt <= now) {
     await ctx.db.patch(row._id, { count: 1, expiresAt: now + windowMs });
   } else if (row.count >= limit) {
-    throw new Error('Too many requests. Please try again later.');
+    refuse('refused', 'Too many requests. Please try again later.');
   } else {
     await ctx.db.patch(row._id, { count: row.count + 1 });
   }
