@@ -36,9 +36,8 @@ jobs:
         run: bash .github/scripts/gitleaks-range.sh "$BASE_SHA" "$HEAD_SHA"
       - uses: ./.github/actions/setup
       - run: bun run audit:deps
-      - run: bun check
-      - run: bun run knip
-      - run: bun run check:cycles
+      - name: Run typecheck, eslint, oxlint, knip and cycle check in parallel
+        run: node scripts/run-checks.mjs --parallel typecheck:app typecheck:tests typecheck:convex lint:eslint lint:types knip check:cycles
 
   unit:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
@@ -46,14 +45,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     env:
       VITEST_MAX_WORKERS: '4'
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - name: Unit, DOM, Convex and repository-guard shard
-        run: bun run test:unit --shard=${{ matrix.shard }}/2
+        run: node .github/scripts/unit-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }}
 
   components:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
@@ -62,19 +61,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/chromium
       - run: node .github/scripts/booking-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }}
 
-  integration_start:
+  e2e:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    # TanStack Start build, E2E, route tree check and initial JS budgets.
+    # TanStack Start build, E2E projects (3 isolated local-Convex shards), route tree check and initial JS budgets.
     # Forks receive no secrets and fail preflight; a skipped job must not imply verification.
     # No pull_request_target or authenticated artifact upload.
+    name: e2e (${{ matrix.project }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: e2e-anon
+            check_routes: true
+          - project: e2e-desk
+            check_routes: false
+          - project: e2e-stateful
+            check_routes: false
     env:
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.E2E_CLERK_PUBLISHABLE_KEY }}
       CLERK_SECRET_KEY: ${{ secrets.E2E_CLERK_SECRET_KEY }}
@@ -94,19 +104,21 @@ jobs:
           key: convex-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'bunfig.toml', '.bun-version') }}
           restore-keys: |
             convex-${{ runner.os }}-${{ runner.arch }}-
-      - name: Build and run Start E2E with fresh local Convex and real Clerk sign-in
+      - name: Build and run ${{ matrix.project }} with fresh local Convex
         env:
           START_PANNELLUM_TRIAL: "1"
-        run: bun run test:e2e
+        run: bun run test:e2e -- bun run playwright test --project=${{ matrix.project }}
       - name: Confirm the committed route tree matches the Start build
+        if: matrix.check_routes
         run: git diff --exit-code -- src/start-app/routeTree.gen.ts
       - name: Check all four Start initial JavaScript budgets
+        if: matrix.check_routes
         run: bun run bench:routes
       # Authenticated state, traces, screenshots and backend logs are intentionally never uploaded.
 
   verify:
     name: verify
-    needs: [static, unit, components, integration_start]
+    needs: [static, unit, components, e2e]
     if: always()
     runs-on: ubuntu-24.04
     steps:

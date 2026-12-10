@@ -11,8 +11,12 @@ async function run(script) {
   });
 }
 if (parallel) {
-  const codes = await Promise.all(scripts.map(run));
-  process.exitCode = codes.find(code => code !== 0) ?? 0;
+  const results = await Promise.all(scripts.map(async script => ({ script, code: await run(script) })));
+  const failed = results.filter(({ code }) => code !== 0);
+  if (failed.length) {
+    console.error(`Failed checks: ${failed.map(({ script, code }) => `${script} (exit ${code})`).join(', ')}`);
+    process.exitCode = failed[0].code;
+  }
 } else {
   for (const script of scripts) {
     const code = await run(script);

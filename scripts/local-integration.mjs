@@ -34,10 +34,12 @@ try {
 } catch (error) {
   if (error.code !== "ENOENT") throw error;
 }
+let adminKey = "";
 const privateValues = () => [
   supplied.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
   supplied.CLERK_SECRET_KEY,
   supplied.CLERK_JWT_ISSUER_DOMAIN,
+  adminKey || undefined,
 ];
 function privateError(error) {
   let message = "";
@@ -124,6 +126,8 @@ const env = {
 };
 const children = [];
 let cleanupSessions = async () => {};
+/** @type {Promise<{users: Record<string, {email: string, id: string}>, cleanupSessions: () => Promise<void>}> | null} */
+let usersPromise = null;
 async function launch(command, args, cwd = root, childEnv = env, log) {
   const fd = log ? await fs.open(path.join(work, log), "w", 0o600) : null;
   const child = spawn(command, args, {
@@ -187,6 +191,10 @@ let cleanup;
 function finalize() {
   return (cleanup ??= (async () => {
     await stop();
+    if (usersPromise) {
+      const provisioned = await usersPromise.catch(() => null);
+      if (provisioned) cleanupSessions = provisioned.cleanupSessions;
+    }
     await cleanupSessions().catch((error) => {
       throw privateError(error);
     });
@@ -196,133 +204,174 @@ for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () => {
     void finalize().finally(() => process.exit(1));
   });
+const separator = process.argv.indexOf("--");
+const command =
+  separator < 0
+    ? ["bun", "run", "playwright", "test"]
+    : process.argv.slice(separator + 1);
+const requestedProjects = command.flatMap((arg, index) =>
+  arg.startsWith("--project=")
+    ? [arg.slice("--project=".length)]
+    : arg === "--project" && command[index + 1]
+      ? [command[index + 1]]
+      : [],
+);
+const anonOnly =
+  requestedProjects.length > 0 &&
+  requestedProjects.every((name) => name === "e2e-anon");
 try {
-  // Acquire external test identities inside the same lifetime that guarantees their cleanup.
-  const provisioned = await testUsers(supplied).catch((error) => {
-    throw privateError(error);
-  });
-  const { users } = provisioned;
-  cleanupSessions = provisioned.cleanupSessions;
-  Object.assign(env, {
-    E2E_OWNER_EMAIL: users.owner.email,
-    E2E_CASHIER_EMAIL: users.cashier.email,
-    E2E_NONSTAFF_EMAIL: users.nonstaff.email,
-  });
-  await launch(
-    process.execPath,
-    [
-      path.join(root, "node_modules/convex/bin/main.js"),
-      "dev",
-      "--local-cloud-port",
-      String(cloud),
-      "--local-site-port",
-      String(site),
-      "--typecheck",
-      "disable",
-      "--tail-logs",
-      "disable",
-    ],
-    project,
-    env,
-    "backend.log",
-  );
-  const configPath = path.join(project, ".convex/local/default/config.json");
-  let config;
-  await until(async () => {
-    try {
-      config = JSON.parse(await fs.readFile(configPath, "utf8"));
-      return true;
-    } catch {
-      return false;
-    }
-  }, "local backend config");
-  await fs.chmod(configPath, 0o600);
-  await until(async () => {
-    try {
-      const response = await fetch(url + "/api/update_environment_variables", {
-        method: "POST",
-        headers: {
-          Authorization: `Convex ${config.adminKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          changes: [
-            {
-              name: "CLERK_JWT_ISSUER_DOMAIN",
-              value: env.CLERK_JWT_ISSUER_DOMAIN,
+  // Overlap the TanStack Start build (uses only the already-known local Convex URL) with local
+  // Convex startup, seeding and (for authenticated shards) Clerk test-user provisioning.
+  const buildTask = run("bun", ["run", "build"], root, env);
+  if (!anonOnly) {
+    // Acquire external test identities inside the same lifetime that guarantees their cleanup.
+    usersPromise = testUsers(supplied).then((provisioned) => {
+      cleanupSessions = provisioned.cleanupSessions;
+      return provisioned;
+    });
+    // Prevent unhandledRejection if testUsers rejects while build or Convex startup is in flight.
+    usersPromise.catch(() => {});
+  }
+  const backendTask = (async () => {
+    await launch(
+      process.execPath,
+      [
+        path.join(root, "node_modules/convex/bin/main.js"),
+        "dev",
+        "--local-cloud-port",
+        String(cloud),
+        "--local-site-port",
+        String(site),
+        "--typecheck",
+        "disable",
+        "--tail-logs",
+        "disable",
+      ],
+      project,
+      env,
+      "backend.log",
+    );
+    const configPath = path.join(project, ".convex/local/default/config.json");
+    let config;
+    await until(async () => {
+      try {
+        config = JSON.parse(await fs.readFile(configPath, "utf8"));
+        return true;
+      } catch {
+        return false;
+      }
+    }, "local backend config");
+    adminKey = config.adminKey;
+    await fs.chmod(configPath, 0o600);
+    if (env.CLERK_JWT_ISSUER_DOMAIN) {
+      await until(async () => {
+        try {
+          const response = await fetch(url + "/api/update_environment_variables", {
+            method: "POST",
+            headers: {
+              Authorization: `Convex ${config.adminKey}`,
+              "Content-Type": "application/json",
             },
-          ],
-        }),
-      });
-      return response.ok;
-    } catch {
-      return false;
+            body: JSON.stringify({
+              changes: [
+                {
+                  name: "CLERK_JWT_ISSUER_DOMAIN",
+                  value: env.CLERK_JWT_ISSUER_DOMAIN,
+                },
+              ],
+            }),
+          });
+          return response.ok;
+        } catch {
+          return false;
+        }
+      }, "local backend authentication configuration");
     }
-  }, "local backend authentication configuration");
-  await until(
-    async () =>
-      (await fs.readFile(path.join(work, "backend.log"), "utf8")).includes(
-        "Convex functions ready",
-      ),
-    "Convex deployment",
-  );
-  // Admin credentials stay here for seed and grant provisioning. Browsers use real Clerk sessions.
-  const seeder = new ConvexHttpClient(url);
-  seeder.setAdminAuth(config.adminKey);
-  const seeded = await seeder.mutation(
-    makeFunctionReference("maintenance/seed:seedAll"),
-    { scenario: "demo-resort" },
-  );
-  await fs.writeFile(env.E2E_SEED_FILE, JSON.stringify(seeded), {
-    mode: 0o600,
-  });
-  await seeder.mutation(makeFunctionReference("auth/owners:grantOwner"), { email: users.owner.email });
-  const owner = new ConvexHttpClient(url);
-  const issuer = env.CLERK_JWT_ISSUER_DOMAIN.replace(/\/$/, "");
-  owner.setAdminAuth(config.adminKey, { issuer, subject: users.owner.id, email: users.owner.email, emailVerified: true });
-  await owner.mutation(makeFunctionReference("auth/staffAccess:claimInvite"), {});
-  const { branches } = await owner.query(makeFunctionReference("auth/staffAccess:myAccess"), {});
-  const samui = branches.find(/** @param {{key: string}} branch */ branch => branch.key === "koh-samui");
-  if (!samui) throw new Error("Koh Samui branch was not seeded");
-  const grants = [
-    {
-      email: users.cashier.email,
-      role: "cashier",
-      branchIds: [samui.id],
-      tokenIdentifier: `${issuer}|${users.cashier.id}`,
-      revision: 1,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      updatedByEmail: "system:e2e-seed",
-    },
-  ];
-  const grantFile = path.join(work, "staff-grants.json");
-  await fs.writeFile(grantFile, JSON.stringify(grants), { mode: 0o600 });
-  const seedEnv = path.join(work, "seed.env");
-  await fs.writeFile(
-    seedEnv,
-    `CONVEX_SELF_HOSTED_URL=${url}\nCONVEX_SELF_HOSTED_ADMIN_KEY=${config.adminKey}\n`,
-    { mode: 0o600 },
-  );
-  await run(
-    process.execPath,
-    [
-      path.join(root, "node_modules/convex/bin/main.js"),
-      "import",
-      "--env-file",
+    await until(
+      async () =>
+        (await fs.readFile(path.join(work, "backend.log"), "utf8")).includes(
+          "Convex functions ready",
+        ),
+      "Convex deployment",
+    );
+    const seeder = new ConvexHttpClient(url);
+    seeder.setAdminAuth(config.adminKey);
+    const seeded = await seeder.mutation(
+      makeFunctionReference("maintenance/seed:seedAll"),
+      { scenario: "demo-resort" },
+    );
+    await fs.writeFile(env.E2E_SEED_FILE, JSON.stringify(seeded), {
+      mode: 0o600,
+    });
+    if (anonOnly) {
+      console.log("Fresh local backend seeded for anonymous E2E shard (0 Clerk users provisioned).");
+      return {};
+    }
+    const provisioned = await usersPromise.catch((error) => {
+      throw privateError(error);
+    });
+    const { users } = provisioned;
+    await seeder.mutation(makeFunctionReference("auth/owners:grantOwner"), { email: users.owner.email });
+    const owner = new ConvexHttpClient(url);
+    const issuer = env.CLERK_JWT_ISSUER_DOMAIN.replace(/\/$/, "");
+    owner.setAdminAuth(config.adminKey, { issuer, subject: users.owner.id, email: users.owner.email, emailVerified: true });
+    await owner.mutation(makeFunctionReference("auth/staffAccess:claimInvite"), {});
+    const { branches } = await owner.query(makeFunctionReference("auth/staffAccess:myAccess"), {});
+    const samui = branches.find(/** @param {{key: string}} branch */ branch => branch.key === "koh-samui");
+    if (!samui) throw new Error("Koh Samui branch was not seeded");
+    const grants = [
+      {
+        email: users.cashier.email,
+        role: "cashier",
+        branchIds: [samui.id],
+        tokenIdentifier: `${issuer}|${users.cashier.id}`,
+        revision: 1,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        updatedByEmail: "system:e2e-seed",
+      },
+    ];
+    const grantFile = path.join(work, "staff-grants.json");
+    await fs.writeFile(grantFile, JSON.stringify(grants), { mode: 0o600 });
+    const seedEnv = path.join(work, "seed.env");
+    await fs.writeFile(
       seedEnv,
-      "--table",
-      "staffGrants",
-      "--append",
-      grantFile,
-    ],
-    project,
-  );
-  await fs.rm(seedEnv);
-  console.log(
-    "Fresh local backend seeded; dedicated Clerk test identities ready.",
-  );
-  await run("bun", ["run", "build"], root, env);
+      `CONVEX_SELF_HOSTED_URL=${url}\nCONVEX_SELF_HOSTED_ADMIN_KEY=${config.adminKey}\n`,
+      { mode: 0o600 },
+    );
+    await run(
+      process.execPath,
+      [
+        path.join(root, "node_modules/convex/bin/main.js"),
+        "import",
+        "--env-file",
+        seedEnv,
+        "--table",
+        "staffGrants",
+        "--append",
+        grantFile,
+      ],
+      project,
+    );
+    await fs.rm(seedEnv);
+    console.log(
+      "Fresh local backend seeded; dedicated Clerk test identities ready.",
+    );
+    return {
+      E2E_OWNER_EMAIL: users.owner.email,
+      E2E_OWNER_ID: users.owner.id,
+      E2E_CASHIER_EMAIL: users.cashier.email,
+      E2E_CASHIER_ID: users.cashier.id,
+      E2E_NONSTAFF_EMAIL: users.nonstaff.email,
+      E2E_NONSTAFF_ID: users.nonstaff.id,
+      E2E_CONVEX_ADMIN_KEY: config.adminKey,
+      E2E_OWNER_STATE: path.join(work, "owner-state.json"),
+    };
+  })();
+  // Avoid unhandledRejection if one side fails and finally() stops the sibling process.
+  buildTask.catch(() => {});
+  backendTask.catch(() => {});
+  const [, runnerAuthEnv] = await Promise.all([buildTask, backendTask]);
   await launch(process.execPath, [".output/server/index.mjs"], root, {
     ...env, PORT: String(app), HOST: "127.0.0.1",
     START_VILLA_INVALIDATION_SECRET: "",
@@ -335,13 +384,9 @@ try {
       return false;
     }
   }, "TanStack Start server");
-  const separator = process.argv.indexOf("--");
-  const command =
-    separator < 0
-      ? ["bun", "run", "playwright", "test"]
-      : process.argv.slice(separator + 1);
   await run(command[0], command.slice(1), root, {
     ...env,
+    ...runnerAuthEnv,
     ...(supplied.START_PANNELLUM_TRIAL === "1" && { START_PANNELLUM_TRIAL: "1" }),
   });
 } finally {
