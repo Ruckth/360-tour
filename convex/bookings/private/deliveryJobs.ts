@@ -10,6 +10,7 @@ import { bookingEmail, ownerEmail, type StayFacts } from './guestEmailLayout';
 import { confirmTripLink, issueTripLink, withdrawTripLink } from './tripAccess';
 import { guestSiteBase, tripLinkUrl } from './tripDelivery';
 import { fromHeader, ownerNotificationEmail } from '../../lib/email';
+import { readEnv } from '../../lib/env';
 
 /**
  * The guest email outbox (shop plan W5a-1, contract D). A job is queued once per event key and sent by
@@ -124,8 +125,8 @@ export async function queueLifecycleGuestEmail(ctx: MutationCtx, bookingId: Id<'
 
 /** The message for a job's first attempt (with its new My trip link, if any); null when email is not set up. */
 async function buildEnvelope(ctx: MutationCtx, row: Delivery, booking: Doc<'bookings'>, settings: EffectiveSettings, now: number) {
-	const from = process.env.EMAIL_FROM;
-	if (!from || !process.env.RESEND_API_KEY) return null;
+	const from = readEnv('EMAIL_FROM');
+	if (!from || !readEnv('RESEND_API_KEY')) return null;
 	const property = await ctx.db.get(booking.propertyId);
 	const stay: StayFacts = {
 		guestName: booking.guestName, villa: property?.name ?? settings.businessName, checkIn: booking.checkIn, checkOut: booking.checkOut,

@@ -174,6 +174,7 @@ import type * as concierge_unknownQuestionQuality from "../concierge/unknownQues
 import type * as crons from "../crons.js";
 import type * as http from "../http.js";
 import type * as lib_email from "../lib/email.js";
+import type * as lib_env from "../lib/env.js";
 import type * as lib_maintenance from "../lib/maintenance.js";
 import type * as lib_readBudget from "../lib/readBudget.js";
 import type * as maintenance_aiEval from "../maintenance/aiEval.js";
@@ -737,6 +738,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   http: typeof http;
   "lib/email": typeof lib_email;
+  "lib/env": typeof lib_env;
   "lib/maintenance": typeof lib_maintenance;
   "lib/readBudget": typeof lib_readBudget;
   "maintenance/aiEval": typeof maintenance_aiEval;

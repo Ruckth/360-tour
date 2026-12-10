@@ -13,6 +13,7 @@ import { propertyImageUrl, savePropertyEdit } from './private/propertyEdits';
 import { MAX_TOUR_ROOMS, propertyRooms, sortTourRooms } from './private/tourRooms';
 import { refuse } from '../shared/refuse';
 import { configurationWriter, logOtaRate } from '../audit/model';
+import { readEnv } from '../lib/env';
 
 // Villa admin: create/delete drafts, slug, status, uploads, 360 rooms and hotspots.
 // Plain field edits stay in `properties.update` / `properties.updateRoom`.
@@ -98,7 +99,7 @@ export const get = adminQuery({
 		if (!property) return null;
 		const rooms = await propertyRooms(ctx, property._id);
 		return {
-			r2Uploads: process.env.R2_PROPERTY_UPLOADS === '1',
+			r2Uploads: readEnv('R2_PROPERTY_UPLOADS') === '1',
 			property,
 			rooms: sortTourRooms(rooms, property.tourRoomIds),
 			slugLocked: await hasBookings(ctx, property._id),

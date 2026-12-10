@@ -26,6 +26,7 @@ import {
 import { applyCapture, needsCaptureReview, receiveCapture, recordCaptureEvent } from './stripeCapture';
 import { refuse } from '../../shared/refuse';
 import { STRIPE_API_VERSION } from './config';
+import { readEnv } from '../../lib/env';
 
 /** A signed Stripe event, as the webhook passes it to the stay handlers (W1a-2). */
 const stripeEventArg = v.object({ eventId: v.string(), type: v.string(), created: v.number(), apiVersion: v.optional(v.string()) });
@@ -214,8 +215,8 @@ export const createCheckout = publicAction({
     locale: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<{ url: string }> => {
-    const key = process.env.STRIPE_SECRET_KEY;
-    const siteUrl = process.env.SITE_URL?.replace(/\/+$/, '');
+    const key = readEnv('STRIPE_SECRET_KEY');
+    const siteUrl = readEnv('SITE_URL')?.replace(/\/+$/, '');
     if (!key || !siteUrl || !/^https:\/\//.test(siteUrl) && !/^http:\/\/localhost(?::\d+)?$/.test(siteUrl)) {
       refuse('refused', 'Payments are not configured');
     }
@@ -409,7 +410,7 @@ export const refundRangedPayment = internalAction({
   handler: async (ctx, args): Promise<void> => {
     const refund = await ctx.runQuery(internal.bookings.payments.stripe.getRangedRefund, { paymentId: args.paymentId });
     if (!refund) return;
-    const key = process.env.STRIPE_SECRET_KEY;
+    const key = readEnv('STRIPE_SECRET_KEY');
     try {
       if (!key) throw new Error('Missing Stripe credentials'); // invariant-only: configuration
       const result = await fetch('https://api.stripe.com/v1/refunds', {

@@ -5,6 +5,7 @@ import type {
 } from './gateway';
 import { refuse } from '../../shared/refuse';
 import { STRIPE_API_VERSION, stripeConfigKey } from './config';
+import { readEnv } from '../../lib/env';
 
 /**
  * W1b-2: Stripe behind the gateway contract (gateway.ts). Hosted card and hosted Thai QR are Checkout
@@ -173,8 +174,8 @@ export async function verifyStripeWebhook(payload: string, header: string | null
 
 /** The Stripe gateway, or null when the server has no Stripe keys. */
 export async function stripeGateway(): Promise<GuestPaymentGateway | null> {
-  const key = process.env.STRIPE_SECRET_KEY?.trim();
-  const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+  const key = readEnv('STRIPE_SECRET_KEY')?.trim();
+  const secret = readEnv('STRIPE_WEBHOOK_SECRET')?.trim();
   const accountId = await stripeConfigKey();
   if (!key || !secret || !accountId) return null;
 

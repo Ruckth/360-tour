@@ -21,6 +21,7 @@ import { conciergeReplyOutcome } from './outcome';
 import { buildPrompt } from './prompt';
 import { addFactEvidence, factEvidenceFromResult, staffDraftFor, type FactEvidence, type StaffDraft } from './staffDraft';
 import { runConciergeTurn } from './turn';
+import { readEnv } from '../lib/env';
 
 export type GenerateConciergeReplyArgs = {
   sessionId: Id<'conversations'>;
@@ -175,10 +176,10 @@ export async function generateConciergeReply(
 
   const complexity = classifyComplexity(args.userMessage);
 
-  const apiKey = process.env.AI_API_KEY;
-  const apiBase = process.env.AI_API_BASE_URL || DEFAULT_AI_API_BASE_URL;
-  const simpleModel = process.env.AI_SIMPLE_MODEL?.trim() || DEFAULT_AI_MODEL;
-  const complexModel = process.env.AI_COMPLEX_MODEL?.trim() || simpleModel;
+  const apiKey = readEnv('AI_API_KEY');
+  const apiBase = readEnv('AI_API_BASE_URL') || DEFAULT_AI_API_BASE_URL;
+  const simpleModel = readEnv('AI_SIMPLE_MODEL')?.trim() || DEFAULT_AI_MODEL;
+  const complexModel = readEnv('AI_COMPLEX_MODEL')?.trim() || simpleModel;
 
   if (!apiKey) {
     if (mentionsCoupon(args.userMessage)) {
@@ -210,7 +211,7 @@ export async function generateConciergeReply(
     },
     onTool: async trace => {
       args.toolTrace?.push(trace);
-      if (isCardTool(trace.name)) card = replyCardFromTool(trace, { siteUrl: args.siteUrl, locale: args.locale, mediaHost: propertyMediaHost(process.env.R2_PUBLIC_BASE_URL) });
+      if (isCardTool(trace.name)) card = replyCardFromTool(trace, { siteUrl: args.siteUrl, locale: args.locale, mediaHost: propertyMediaHost(readEnv('R2_PUBLIC_BASE_URL')) });
       toolsUsed.push(trace.name);
       if (trace.name === 'search_business_facts') {
         const evidence = JSON.parse(trace.result) as { error?: string; facts?: Array<{ factId: string; revision: number }> };

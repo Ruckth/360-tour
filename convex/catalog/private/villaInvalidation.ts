@@ -1,12 +1,13 @@
 import { internal } from '../../_generated/api';
 import type { ActionCtx, MutationCtx } from '../../_generated/server';
+import { readEnv } from '../../lib/env';
 
 const RETRY_DELAYS = [1_000, 5_000, 15_000];
 const DELIVER_TIMEOUT_MS = 2_500;
 
 function deliveryConfig() {
-  const origin = process.env.START_VILLA_INVALIDATION_ORIGIN;
-  const secret = process.env.START_VILLA_INVALIDATION_SECRET;
+  const origin = readEnv('START_VILLA_INVALIDATION_ORIGIN');
+  const secret = readEnv('START_VILLA_INVALIDATION_SECRET');
   if (!origin || !secret || !/^[a-zA-Z0-9_-]{32,}$/.test(secret)) return null;
   try {
     const url = new URL(origin);
@@ -19,7 +20,7 @@ function deliveryConfig() {
     return {
       endpoint: new URL('/api/internal/villa-cache', url).href,
       secret,
-      bypass: process.env.START_VILLA_INVALIDATION_BYPASS_TOKEN,
+      bypass: readEnv('START_VILLA_INVALIDATION_BYPASS_TOKEN'),
     };
   } catch {
     return null;

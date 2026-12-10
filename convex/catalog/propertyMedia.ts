@@ -3,6 +3,7 @@ import type { Id } from '../_generated/dataModel';
 import { internalMutation, internalQuery, type QueryCtx } from '../auth/model';
 import { uploadProblem } from '../shared/imageUploads';
 import { refuse } from '../shared/refuse';
+import { readEnv } from '../lib/env';
 
 const receiptArgs = { receiptId: v.id('propertyMediaUploads'), owner: v.string() };
 
@@ -20,7 +21,7 @@ export const issue = internalMutation({
     contentType: v.string(), size: v.number(), owner: v.string(),
   },
   handler: async (ctx, args) => {
-    if (process.env.R2_PROPERTY_UPLOADS !== '1') refuse('refused', 'R2 uploads are disabled');
+    if (readEnv('R2_PROPERTY_UPLOADS') !== '1') refuse('refused', 'R2 uploads are disabled');
     if (!Number.isSafeInteger(args.size) || args.size <= 0) refuse('refused', 'Select a nonempty image');
     const problem = uploadProblem(args.kind, args.contentType, args.size);
     if (problem) refuse('refused', problem);

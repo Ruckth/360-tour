@@ -2,10 +2,11 @@ import { internal } from '../../_generated/api';
 import type { ActionCtx } from '../../_generated/server';
 import { routeGatewayEvent } from './gatewayHttp';
 import { verifyStripeWebhook } from './stripeGateway';
+import { readEnv } from '../../lib/env';
 
 /** POST /stripe/webhook (routed in convex/http.ts): verifies the signature, then routes the event to orders, stays or services. */
 export async function handleStripeWebhook(ctx: Pick<ActionCtx, 'runMutation' | 'runQuery'>, request: Request): Promise<Response> {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  const secret = readEnv('STRIPE_WEBHOOK_SECRET');
   if (!secret) return new Response('Webhook not configured', { status: 503 });
   const body = await request.text();
   const verified = await verifyStripeWebhook(body, request.headers.get('stripe-signature'), secret);

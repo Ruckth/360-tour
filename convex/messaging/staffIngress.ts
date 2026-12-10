@@ -10,6 +10,7 @@ import { recordGuest } from './pipeline';
 import { accountPropertyPatch } from './accountProperties';
 import { receivedEvent, resortRecipient, sentEvent, verifyResendWebhook } from './channels/email';
 import type { StaffChannel } from './channels/staff';
+import { runtimeEnv } from '../lib/env';
 
 /** Persists one verified provider message exactly once. Returns null for a duplicate delivery. */
 export async function acceptStaffInbound(ctx: MutationCtx, args: { channel: StaffChannel; providerKey: string; accountAddress: string }) {
@@ -63,7 +64,7 @@ export async function recordStaffInbound(ctx: MutationCtx, inboundId: Id<'staffC
   return { sessionId, messageId };
 }
 
-export async function handleEmailWebhook(ctx: Pick<ActionCtx, 'runMutation'>, request: Request, env = process.env) {
+export async function handleEmailWebhook(ctx: Pick<ActionCtx, 'runMutation'>, request: Request, env = runtimeEnv()) {
   // Switched off: acknowledge and drop, so Resend does not retry or flag the endpoint.
   if (env.EMAIL_CHANNEL_INBOUND_ENABLED !== '1') return Response.json({ ok: true, processed: 0 });
   if (!env.RESEND_INBOUND_WEBHOOK_SECRET) return new Response('Email webhook is not configured', { status: 503 });

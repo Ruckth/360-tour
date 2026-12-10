@@ -5,6 +5,7 @@ import { internalAction } from '../auth/model';
 import { loadSettings } from '../settings/model';
 import { channelDisplayName, resolveLineAccount } from '../shared/socialAccounts';
 import { escapeHtml, fromHeader, ownerNotificationEmail } from '../lib/email';
+import { readEnv, runtimeEnv } from '../lib/env';
 
 export const sendStaffAlert = internalAction({
 	args: {
@@ -15,10 +16,10 @@ export const sendStaffAlert = internalAction({
 	},
 	handler: async (ctx, args) => {
 		const settings = await loadSettings(ctx);
-		const siteUrl = process.env.SITE_URL?.replace(/\/+$/, '');
+		const siteUrl = readEnv('SITE_URL')?.replace(/\/+$/, '');
 		const link = siteUrl ? `${siteUrl}/admin/chats?session=${encodeURIComponent(args.sessionId)}` : undefined;
-		const apiKey = process.env.RESEND_API_KEY;
-		const from = process.env.EMAIL_FROM;
+		const apiKey = readEnv('RESEND_API_KEY');
+		const from = readEnv('EMAIL_FROM');
 		const owner = ownerNotificationEmail(settings);
 		const channelLabel = channelDisplayName(args.channel);
 		if (!link) console.warn('SITE_URL not configured, staff alert will not include an admin link');
@@ -36,9 +37,9 @@ export const sendStaffAlert = internalAction({
 				console.error('Failed to send staff alert email:', error);
 			}
 		}
-		const lineUserId = process.env.STAFF_LINE_USER_ID?.trim();
+		const lineUserId = readEnv('STAFF_LINE_USER_ID')?.trim();
 		if (lineUserId) {
-			const lineAccount = resolveLineAccount(undefined, process.env);
+			const lineAccount = resolveLineAccount(undefined, runtimeEnv());
 			if (lineAccount.ok) {
 				try {
 					const response = await fetch('https://api.line.me/v2/bot/message/push', {

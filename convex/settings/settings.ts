@@ -7,6 +7,7 @@ import { getEffectiveSettings, getSiteSettingsRow } from './model';
 import { CHAT_REPLY_LIMIT_RANGES, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory, settingsSnapshot } from '../audit/model';
+import { readEnv, runtimeEnv, type EnvName } from '../lib/env';
 
 const text = v.optional(v.string());
 
@@ -22,7 +23,7 @@ export const get = adminQuery({
 		}
 	> => {
 		const [row, access] = await Promise.all([getSiteSettingsRow(ctx), staffAccess(ctx)]);
-		const envOwnerEmail = process.env.OWNER_NOTIFICATION_EMAIL?.trim() || null;
+		const envOwnerEmail = readEnv('OWNER_NOTIFICATION_EMAIL')?.trim() || null;
 		return {
 			...mergeSiteSettings(row),
 			revision: row?.revision ?? 0,
@@ -329,7 +330,7 @@ export const channelHealth = adminQuery({
 export const serverConfig = adminQuery({
 	args: {},
 	handler: async () => {
-		const set = (name: string) => Boolean(process.env[name]?.trim());
+		const set = (name: EnvName) => Boolean(readEnv(name)?.trim());
 		return {
 			AI_API_KEY: set('AI_API_KEY'),
 			RESEND_API_KEY: set('RESEND_API_KEY'),
@@ -349,7 +350,8 @@ export const serverConfig = adminQuery({
 export const setupChecklist = adminQuery({
 	args: {},
 	handler: async (ctx) => {
-		const set = (name: string) => Boolean(process.env[name]?.trim());
+		// Channel names are checked by their full spelling, including per-channel ones.
+		const set = (name: string) => Boolean(runtimeEnv()[name]?.trim());
 		const active = await ctx.db
 			.query('properties')
 			.withIndex('by_status', (q) => q.eq('status', 'active'))

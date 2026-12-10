@@ -7,6 +7,7 @@ import {
 	resendBlocker, resendGuestEmail, sweepGuestEmails, type PreparedGuestEmail,
 } from './private/deliveryJobs';
 import { getEffectiveSettings } from '../settings/model';
+import { readEnv } from '../lib/env';
 
 /**
  * The guest email outbox (shop plan W5a-1): the send pipeline for `guestEmailDeliveries`, and the staff
@@ -53,7 +54,7 @@ export const send = internalAction({
 		let providerId: string | undefined;
 		let issue: string | undefined;
 		try {
-			const { data, error } = await new Resend(process.env.RESEND_API_KEY).emails.send(prepared.envelope, { idempotencyKey: prepared.idempotencyKey });
+			const { data, error } = await new Resend(readEnv('RESEND_API_KEY')).emails.send(prepared.envelope, { idempotencyKey: prepared.idempotencyKey });
 			providerId = data?.id;
 			if (!providerId) issue = providerIssue(error?.name);
 		} catch {

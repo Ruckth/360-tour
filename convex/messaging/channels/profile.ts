@@ -1,5 +1,6 @@
 import { graphVersion, object, string, type SocialChannel } from './adapter';
 import { resolveLineAccount, resolveMetaAccount } from '../../shared/socialAccounts';
+import { channelEnv, runtimeEnv } from '../../lib/env';
 
 /** Best-effort display metadata; never delays durable ingress or determines identity/authorization. */
 export async function profileName(
@@ -13,17 +14,17 @@ export async function profileName(
   const transport = typeof accountIdOrTransport === 'function' ? accountIdOrTransport : (transportArg ?? fetch);
   let token: string | undefined;
   if (channel === 'line') {
-    const resolved = resolveLineAccount(accountId, process.env);
+    const resolved = resolveLineAccount(accountId, runtimeEnv());
     if (!resolved.ok) return undefined;
     token = resolved.token;
   } else {
-    const resolved = resolveMetaAccount(channel, accountId, process.env);
+    const resolved = resolveMetaAccount(channel, accountId, runtimeEnv());
     if (!resolved.ok) return undefined;
     token = resolved.token;
   }
   if (!token) return undefined;
   const url = channel === 'line' ? `https://api.line.me/v2/bot/profile/${encodeURIComponent(recipient)}`
-    : `https://${channel === 'instagram' ? 'graph.instagram.com' : 'graph.facebook.com'}/${graphVersion(process.env[`${channel.toUpperCase()}_GRAPH_API_VERSION`])}/${encodeURIComponent(recipient)}?fields=name,first_name,last_name`;
+    : `https://${channel === 'instagram' ? 'graph.instagram.com' : 'graph.facebook.com'}/${graphVersion(channelEnv(channel, 'GRAPH_API_VERSION'))}/${encodeURIComponent(recipient)}?fields=name,first_name,last_name`;
   try {
     const response = await transport(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(1500) });
     if (!response.ok) return undefined;

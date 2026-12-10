@@ -10,6 +10,7 @@ import { normalizeEmail } from '../../shared/validation';
 import { fill, renderEmail, stayDate } from './guestEmailLayout';
 import { confirmTripLink, issueTripLink, withdrawTripLink } from './tripAccess';
 import { fromHeader } from '../../lib/email';
+import { readEnv } from '../../lib/env';
 
 /**
  * "Find my trip" delivery (shop plan W2a-2): the narrow durable send path for a fresh My trip link, in
@@ -61,13 +62,13 @@ export function guestLocale(value: string): MessageLanguage {
 
 /** The site's https address from `SITE_URL`, without a trailing slash; null when it is not one. */
 export function guestSiteBase(): string | null {
-	const url = process.env.SITE_URL?.trim().replace(/\/+$/, '');
+	const url = readEnv('SITE_URL')?.trim().replace(/\/+$/, '');
 	return url && /^https:\/\/[^\s?#]+$/.test(url) ? url : null;
 }
 
 /** Whether a link can be emailed at all: provider key, sender and an https site address. */
 export function tripMailConfigured(): boolean {
-	return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM && guestSiteBase());
+	return Boolean(readEnv('RESEND_API_KEY') && readEnv('EMAIL_FROM') && guestSiteBase());
 }
 
 export function tripLinkUrl(base: string, locale: MessageLanguage, token: string): string {
@@ -155,8 +156,8 @@ export async function prepareTripDelivery(ctx: MutationCtx, args: TripDeliveryAt
 	let envelope = row.envelope;
 	if (!envelope) {
 		const base = guestSiteBase();
-		const from = process.env.EMAIL_FROM;
-		if (!base || !from || !process.env.RESEND_API_KEY) return await end(ctx, row, now, { state: 'failed', issue: 'not_configured' });
+		const from = readEnv('EMAIL_FROM');
+		if (!base || !from || !readEnv('RESEND_API_KEY')) return await end(ctx, row, now, { state: 'failed', issue: 'not_configured' });
 		const issued = await issueTripLink(ctx, { bookingId: booking._id, scope: 'trip_view', actor: 'recovery', replace: false }, now);
 		if (!issued) return await end(ctx, row, now, { state: 'failed', issue: 'link_unavailable' });
 		const [settings, property] = await Promise.all([getEffectiveSettings(ctx), ctx.db.get(booking.propertyId)]);

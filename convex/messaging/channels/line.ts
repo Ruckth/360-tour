@@ -13,6 +13,7 @@ import {
   type EnvMap,
 } from '../../shared/socialAccounts';
 import { refuse } from '../../shared/refuse';
+import { readEnv, runtimeEnv } from '../../lib/env';
 
 const LINE_LOADING_URL = 'https://api.line.me/v2/bot/chat/loading/start';
 const LINE_QUOTA_URL = 'https://api.line.me/v2/bot/message/quota';
@@ -68,7 +69,7 @@ export async function startLineLoadingIndicator(
   if (options.token !== undefined) {
     token = options.token.trim() || undefined;
   } else {
-    const account = resolveLineAccount(options.accountId, options.env ?? process.env);
+    const account = resolveLineAccount(options.accountId, options.env ?? runtimeEnv());
     if (!account.ok) return false;
     token = account.token;
   }
@@ -101,7 +102,7 @@ export async function fetchLinePushQuota(
     token = options.token.trim() || undefined;
     if (!token) return { state: 'unconfigured' };
   } else {
-    const account = resolveLineAccount(options.accountId, options.env ?? process.env);
+    const account = resolveLineAccount(options.accountId, options.env ?? runtimeEnv());
     if (!account.ok) {
       if (account.code === 'unconfigured') return { state: 'unconfigured' };
       throw new Error(account.reason); // invariant-only: provider API failure or channel configuration
@@ -163,12 +164,12 @@ export const line: ChannelAdapter = {
   verify: async (raw, signature) => {
     if (!signature || !LINE_BASE64_HMAC.test(signature)) return false;
     const scoped = Boolean(
-      process.env.LINE_CHANNEL_SECRETS?.trim() ||
-      process.env.LINE_CHANNEL_DESTINATION?.trim() ||
-      process.env.LINE_CHANNEL_ACCESS_TOKENS?.trim(),
+      readEnv('LINE_CHANNEL_SECRETS')?.trim() ||
+      readEnv('LINE_CHANNEL_DESTINATION')?.trim() ||
+      readEnv('LINE_CHANNEL_ACCESS_TOKENS')?.trim(),
     );
     const claimedDestination = scoped ? extractLineDestination(raw) : undefined;
-    const resolved = resolveLineWebhookSecret(claimedDestination, process.env);
+    const resolved = resolveLineWebhookSecret(claimedDestination, runtimeEnv());
     if (!resolved.ok) return false;
     return await verifyHmac(raw, signature, resolved.secret, 'base64');
   },
@@ -190,7 +191,7 @@ export const line: ChannelAdapter = {
   },
   async send({ event, text, card, locale, transport = fetch }) {
     if (!event.replyToken) return { state: 'rejected', reason: 'LINE reply has no reply token', retryable: false };
-    const account = resolveLineAccount(event.accountId, process.env);
+    const account = resolveLineAccount(event.accountId, runtimeEnv());
     if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
     const token = account.token;
     const quickReplies = buildLineQuickReplyItems(locale ?? parseLineLocaleFromPostback(event.postbackData));

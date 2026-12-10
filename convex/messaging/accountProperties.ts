@@ -2,6 +2,7 @@ import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { normalizeSmsDestination } from '../shared/sms';
+import { runtimeEnv } from '../lib/env';
 
 type AccountChannel = 'line' | 'facebook' | 'instagram' | 'whatsapp' | 'email' | 'sms';
 const CHANNELS: ReadonlySet<string> = new Set<AccountChannel>(['line', 'facebook', 'instagram', 'whatsapp', 'email', 'sms']);
@@ -20,7 +21,7 @@ function accountKey(channel: AccountChannel, value: string) {
  * `{"line":{"U…":"north-villa"},"whatsapp":{"1234":"south-villa"},"email":{"stay@north.example":"north-villa"}}`.
  * Unset, malformed or unmapped configuration states no property; it never guesses a resort.
  */
-export function mappedPropertySlug(channel: AccountChannel, account: string | undefined, env: Env = process.env): string | undefined {
+export function mappedPropertySlug(channel: AccountChannel, account: string | undefined, env: Env = runtimeEnv()): string | undefined {
   const raw = env.MESSAGING_ACCOUNT_PROPERTIES?.trim();
   if (!raw || !account?.trim()) return undefined;
   let parsed: unknown;

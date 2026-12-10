@@ -28,6 +28,7 @@ import {
 import { toConversationSmsConsent, type ConversationSmsConsent } from './channels/smsConsent';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory } from '../audit/model';
+import { flags, readEnv, runtimeEnv } from '../lib/env';
 
 const CONSENT_LIST_LIMIT = 50;
 const THREAD_SYNC_LIMIT = 20;
@@ -249,15 +250,15 @@ export const getPilotConfig = adminQuery({
   args: {},
   handler: async (ctx) => {
     if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
-    const senders = configuredSmsSenderDetails(process.env);
+    const senders = configuredSmsSenderDetails(runtimeEnv());
     return {
-      replyEnabled: process.env.SMS_CHANNEL_REPLY_ENABLED === '1',
-      inboundEnabled: process.env.SMS_CHANNEL_INBOUND_ENABLED === '1',
-      credentialsConfigured: Boolean(process.env.TWILIO_ACCOUNT_SID?.trim() && process.env.TWILIO_AUTH_TOKEN?.trim()),
+      replyEnabled: flags.smsChannelReply(),
+      inboundEnabled: flags.smsChannelInbound(),
+      credentialsConfigured: Boolean(readEnv('TWILIO_ACCOUNT_SID')?.trim() && readEnv('TWILIO_AUTH_TOKEN')?.trim()),
       senders,
-      defaultSender: defaultSmsSender(process.env),
-      allowedUrlDomains: configuredSmsAllowedUrlDomains(process.env),
-      helpContact: process.env.SMS_HELP_CONTACT?.trim() || null,
+      defaultSender: defaultSmsSender(runtimeEnv()),
+      allowedUrlDomains: configuredSmsAllowedUrlDomains(runtimeEnv()),
+      helpContact: readEnv('SMS_HELP_CONTACT')?.trim() || null,
       wording: { version: SMS_CONSENT_WORDING_V1.version, text: SMS_CONSENT_WORDING_V1.text },
     };
   },
@@ -281,7 +282,7 @@ export const listConsentedContacts = adminQuery({
 
     const query = args.search?.trim().toLowerCase() ?? '';
     const digitsQuery = query.replace(/\D/g, '');
-    const configured = configuredSmsSenders(process.env);
+    const configured = configuredSmsSenders(runtimeEnv());
 
     const filtered = query
       ? rows.filter((row) => {
@@ -313,7 +314,7 @@ export const listConsentedContacts = adminQuery({
           recordedBy: row.recordedBy ?? null,
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
-          senderCapability: smsSenderCapability(row.accountAddress, process.env),
+          senderCapability: smsSenderCapability(row.accountAddress, runtimeEnv()),
           senderConfigured: configured.includes(row.accountAddress),
           existingSessionId: ref?.sessionId ?? null,
         };
@@ -345,7 +346,7 @@ export const recordSmsConsent = adminMutation({
       refuse('refused', 'Choose a configured resort SMS sender.');
     }
     if (args.status === 'opted_in') {
-      if (!configuredSmsSenders(process.env).includes(accountAddress)) {
+      if (!configuredSmsSenders(runtimeEnv()).includes(accountAddress)) {
         refuse('refused', 'This SMS sender is not configured for this resort.');
       }
       if (args.source === 'staff_opt_out') {
@@ -415,7 +416,7 @@ export const startSmsFollowUp = adminMutation({
     if (!phoneE164 || phoneE164 !== consent.phoneE164) {
       refuse('refused', 'Recorded SMS consent does not have a valid E.164 destination.');
     }
-    if (!configuredSmsSenders(process.env).includes(consent.accountAddress)) {
+    if (!configuredSmsSenders(runtimeEnv()).includes(consent.accountAddress)) {
       refuse('refused', 'This resort SMS sender is no longer configured.');
     }
 

@@ -9,6 +9,7 @@ import { enforceRateLimit, rateLimitReached } from '../messaging/model';
 import { cleanLandingPath, cleanReferrerHost, isVisitorKey, newVisitorKey } from '../shared/marketingAttribution';
 import type { ResolvedLink } from '../shared/marketingTypes';
 import { quote, quoteArgs } from './catalogModel';
+import { readEnv } from '../lib/env';
 
 // ---------- Public ----------
 
@@ -92,7 +93,7 @@ export const startSession = publicMutation({
 		}
 		const link = args.slug === undefined ? null : await ctx.db.query('marketingLinks').withIndex('by_slug', q => q.eq('slug', args.slug!)).unique();
 		let ownHost: string | undefined;
-		const siteUrl = process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL;
+		const siteUrl = readEnv('SITE_URL') || readEnv('NEXT_PUBLIC_SITE_URL');
 		if (siteUrl) {
 			try { ownHost = new URL(siteUrl).hostname; } catch { /* Ignore an invalid site configuration. */ }
 		}
