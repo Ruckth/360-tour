@@ -57,6 +57,14 @@ describe("Clerk test-user ownership", () => {
     expect([...tenant.activeUsers]).toEqual(["existing-human"]);
   });
 
+  it("creates only the requested roles", async () => {
+    const tenant = testTenant();
+    const run = await testUsers(env, () => tenant.client, ["owner"]);
+    expect(Object.keys(run.users)).toEqual(["owner"]);
+    expect(tenant.created).toHaveLength(1);
+    await run.cleanupSessions();
+  });
+
   it("cleans accounts already created when later provisioning fails", async () => {
     const tenant = testTenant();
     tenant.createUser.mockImplementationOnce(async () => {

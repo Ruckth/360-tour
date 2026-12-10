@@ -20,6 +20,7 @@ const anonSpecs = [
   "hero-reduced-motion",
   "home-money",
   "home-quick-booking",
+  "production-preview",
   "public-chat",
   "service-catalog",
   "tour-loading",

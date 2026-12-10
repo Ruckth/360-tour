@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-// Repository-wide source guards run serially with a longer timeout.
+// Repository-wide source guards run serially with a longer timeout. Tests that only touch their own
+// temp dirs or child processes belong in unit, where they run in parallel.
 const guards = new Set([
-  'architecture-guards', 'e2e-isolation', 'shared-rules', 'phase3f-tooling', 'locale-payloads',
+  'architecture-guards', 'locale-payloads',
 ].map(name => `tests/unit/${name}.test.ts`));
 
 /** Keep every former default test in exactly one project, including pure backend leaves.
