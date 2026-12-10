@@ -4,9 +4,8 @@ import type { DisplayDriver } from 'convex/shared/displayTypes';
 import { useMutation } from "convex/react";
 import { formatDistanceStrict } from "date-fns";
 import { ArrowRightLeft, Check, Copy, ExternalLink, Link2, MonitorSmartphone, RefreshCw, Share2, X } from "lucide-react";
-import { lazy, memo, Suspense, useCallback, useId, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import type { QRCodeProps } from "react-qr-code";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { CheckoutDialogContent } from "@/components/checkout/CheckoutLayers";
 import { Button } from "@/components/ui/button";
@@ -14,16 +13,19 @@ import { Dialog, DialogClose, DialogDescription, DialogHeader, DialogTitle, Dial
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText, useNow } from "@/lib/staff-bookings";
+import { buildQrMatrix } from "@/lib/qr-matrix";
 import { cn } from "@/lib/utils";
 import { useDisplayDriver } from "./useDisplayDriver";
 
-const PairingQRCode = memo(lazy<ComponentType<QRCodeProps>>(async () => {
-  try {
-    return await import("react-qr-code");
-  } catch {
-    return { default: () => <p role="status" className="text-sm">QR unavailable. Copy the link.</p> };
-  }
-}));
+/** Encodes the link only when it changes, not on every countdown tick. */
+const PairingQRCode = memo(function PairingQRCode({ value }: { value: string }) {
+  const qr = useMemo(() => buildQrMatrix(value), [value]);
+  return (
+    <svg viewBox={`-4 -4 ${qr.size + 8} ${qr.size + 8}`} className="size-[152px] bg-white" role="img" aria-label="QR code for the display link" shapeRendering="crispEdges">
+      <path d={qr.path} fill="#000" />
+    </svg>
+  );
+});
 
 const ONLINE_MS = 60_000;
 const THIS_COMPUTER = "This computer";
@@ -394,9 +396,7 @@ function SendLink({ link, error: createError, loading, create, replacing }: Retu
     <div className="grid gap-4 pt-2 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center">
       <div className={cn("mx-auto rounded-xl border border-border bg-white p-3", expired && "opacity-30")}>
         {/* Rendered locally; the secret never goes to a QR service. */}
-        <Suspense fallback={<div className="grid size-[152px] place-items-center"><Spinner label="Loading QR code" className="size-5" /></div>}>
-          <PairingQRCode value={link.url} size={152} level="M" aria-label="QR code for the display link" />
-        </Suspense>
+        <PairingQRCode value={link.url} />
       </div>
       <div className="grid min-w-0 gap-3">
         <p className="text-sm text-muted-foreground">

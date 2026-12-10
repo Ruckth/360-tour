@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import type { PaySheetChoice } from "./PaySheet";
-import { buildQrMatrix, saveQrPng } from "./TransferInstructions";
+import { buildQrMatrix } from "@/lib/qr-matrix";
+import { saveQrPng } from "./TransferInstructions";
 
 export function formatCountdown(remainingMs: number): string {
   const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));

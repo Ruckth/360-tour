@@ -1,5 +1,4 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { PDFDocument } from "pdf-lib";
 
 /*
  * Checkout layout and receipt printing in a real browser, on the fixture backend.
@@ -12,6 +11,13 @@ const TENDERS = ["Cash", "PromptPay", "Card", "Transfer", "Split payment"];
 const PX_PER_MM = 96 / 25.4;
 const PT_PER_MM = 72 / 25.4;
 const EVIDENCE = process.env.CHECKOUT_LAYOUT_EVIDENCE;
+
+/** Page count and first page size (pt) of a Chromium PDF, whose page dictionaries are plain text. */
+function pdfPages(pdf: Buffer) {
+  const text = pdf.toString("latin1");
+  const box = /\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)\s*\]/.exec(text);
+  return { count: text.match(/\/Type\s*\/Page\b/g)?.length ?? 0, first: { width: Number(box?.[1]), height: Number(box?.[2]) } };
+}
 
 test("320px enlarged checkout keeps the page and catalog actions inside the viewport", async ({ page }) => {
   await open(page, { width: 320, height: 740 });
@@ -400,9 +406,9 @@ test.describe("receipt print page size (PM-01)", () => {
       expect(printed!.height / PX_PER_MM, "page is at least as long as the receipt").toBeLessThanOrEqual(parseFloat(height));
       await page.emulateMedia({ media: null });
 
-      const pdf = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true, printBackground: true }));
-      expect(pdf.getPageCount(), "one page, no blank trailing pages").toBe(1);
-      const pageSize = pdf.getPage(0).getSize();
+      const pdf = pdfPages(await page.pdf({ preferCSSPageSize: true, printBackground: true }));
+      expect(pdf.count, "one page, no blank trailing pages").toBe(1);
+      const pageSize = pdf.first;
       // Within 1pt: Chromium rounds the page to whole device pixels.
       expect(Math.abs(pageSize.width - paper * PT_PER_MM)).toBeLessThanOrEqual(1);
       expect(Math.abs(pageSize.height - parseFloat(height) * PT_PER_MM)).toBeLessThanOrEqual(1);
