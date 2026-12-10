@@ -218,7 +218,7 @@ export async function orderPayChoices(ctx: QueryCtx, order: Doc<'orders'>, amoun
   const email = payer?.emailNormalized ?? null;
   if (thb && payer && amountMinor <= MAX_ORDER_TRANSFER_MINOR) {
     // The saved account is the default branch's (Wave 1): another branch's bill is not offered transfer.
-    const setup = await transferSetup(ctx, { forOrder: true });
+    const setup = await transferSetup(ctx);
     const branchId = orderSellingBranch(order);
     if (!('blocker' in setup) && (!branchId || branchId === setup.branchId)) choices.push({ method: 'transfer', providerId: null, mode: 'embedded' });
   }

@@ -57,9 +57,8 @@ function sameAccount(a: Omit<TransferAccount, 'version'>, b: TransferAccount | n
 
 /**
  * The owner's view: saved settings plus what guests can actually use now, per way to pay. Transfer
- * reads as `on` only when guests are really offered it: a till moving to payment attempts
- * (`till_mode`) or a missing main branch (`no_branch`) blocks it even with the switch on, and is
- * shown either way.
+ * reads as `on` only when guests are really offered it: a missing main branch (`no_branch`) blocks
+ * it even with the switch on, and is shown either way.
  */
 export const get = staffQuery({
   capability: 'settings',

@@ -57,7 +57,12 @@ async function setup() {
     await sent(bookingId, view.checkId);
     return view.checkId;
   };
-  return { t, owner, branchId, propertyId, stay, get, settings, turnOn, begin, sent, confirm, sentCheck };
+  // Every seeded deployment (prod included) runs its tills in payment attempts.
+  const attemptsMode = () => t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts' }));
+  /** The stay's paid total equals its recorded ledger rows. */
+  const ledgerTotal = (bookingId: Id<'bookings'>) => t.run(async ctx => (await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).collect())
+    .filter(row => row.status === 'recorded').reduce((sum, row) => sum + row.amount, 0));
+  return { t, owner, branchId, propertyId, stay, get, settings, turnOn, begin, sent, confirm, sentCheck, attemptsMode, ledgerTotal };
 }
 
 describe('guest payment settings', () => {
@@ -77,11 +82,11 @@ describe('guest payment settings', () => {
     expect(await owner.query(api.settings.guestPayments.get, {})).toMatchObject({ revision: 2, readiness: { transfer: 'on' }, transferAccount: { version: 1 } });
   });
 
-  it('tells the owner when the till or branch keeps transfer from guests, even with the switch on', async () => {
-    const { t, owner, branchId, turnOn } = await setup();
+  it('offers transfer with tills in payment attempts, and tells the owner when a missing branch keeps it from guests', async () => {
+    const { t, owner, branchId, turnOn, attemptsMode } = await setup();
     await turnOn();
-    await t.run(ctx => ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts' }));
-    expect((await owner.query(api.settings.guestPayments.get, {})).readiness.transfer).toBe('till_mode');
+    await attemptsMode();
+    expect((await owner.query(api.settings.guestPayments.get, {})).readiness.transfer).toBe('on');
     await t.run(async ctx => {
       for (const row of await ctx.db.query('commerceSettings').collect()) await ctx.db.delete(row._id);
       await ctx.db.delete(branchId);
@@ -110,10 +115,12 @@ describe('guest payment settings', () => {
 });
 
 describe('guest bank transfer', () => {
-  it('reserves the exact amount, freezes the check window once and posts a till receipt when staff find the money', async () => {
-    const { t, owner, stay, get, turnOn, begin, sent, confirm } = await setup();
+  it('reserves the exact amount, freezes the check window once and posts to the stay when staff find the money, with tills in payment attempts', async () => {
+    const { t, owner, stay, get, turnOn, begin, sent, confirm, attemptsMode, ledgerTotal } = await setup();
     await turnOn();
+    await attemptsMode();
     const bookingId = await stay();
+    expect((await t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: TOKEN })).transfer).toMatchObject({ offered: true, blocker: null });
     const view = await begin(bookingId);
     expect(view).toMatchObject({ state: 'reserved', amountMinor: 2_167_500, currency: 'THB', holdUntil: start + 2 * HOUR, receiptNumber: null, account: { promptPayId: ACCOUNT.promptPayId } });
     expect(view.reference).toMatch(/^T-[2-9A-HJKMNP-Z]{6}$/);
@@ -129,35 +136,43 @@ describe('guest bank transfer', () => {
     now = start + 3 * HOUR;
     expect(await t.query(api.bookings.bookings.getById, { id: bookingId, accessToken: TOKEN })).toMatchObject({ payState: 'payable', holdExpiresAt: submitted.holdUntil });
 
-    const result = await confirm(view.checkId);
-    expect(result).toMatchObject({ status: 'confirmed', replayed: false });
+    const receivedAt = now - HOUR;
+    const result = await confirm(view.checkId, { receivedAt });
+    expect(result).toEqual({ status: 'confirmed', orderId: null, receiptNumber: null, replayed: false });
     const booking = await get(bookingId);
-    expect(booking).toMatchObject({ paymentStatus: 'paid' });
+    expect(booking).toMatchObject({ paymentStatus: 'paid', status: 'confirmed', amountPaid: 2_167_500 });
     expect(booking.activeTransferCheckId).toBeUndefined();
-    const order = await get(result.orderId);
-    expect(order).toMatchObject({ status: 'paid', receiptNumber: result.receiptNumber });
-    const receipt = `R-${String(result.receiptNumber).padStart(6, '0')}`;
-    const payment = await t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_orderId', q => q.eq('orderId', result.orderId)).unique());
-    expect(payment).toMatchObject({ amount: 2_167_500, bankEvidence: { checkId: view.checkId, creditKey: 'FT261114030001', accountKey: '1234567890' } });
-    const orderPayments = await t.run(ctx => ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', result.orderId)).collect());
-    expect(orderPayments.map(({ method, amount }) => ({ method, amount }))).toEqual([{ method: 'transfer', amount: 2_167_500 }]);
-    // The guest page, the guest booking and the staff list read the receipt from the settled till order.
-    expect((await t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: TOKEN })).transfer.check).toMatchObject({ state: 'confirmed', receiptNumber: receipt });
-    expect(booking.receiptNumber).not.toBe(receipt);
-    expect(await t.query(api.bookings.bookings.getById, { id: bookingId, accessToken: TOKEN })).toMatchObject({ payState: 'settled', receiptNumber: receipt });
-    expect((await owner.query(api.bookings.transferChecks.queue, {})).recent[0]).toMatchObject({ checkId: view.checkId, state: 'confirmed', receiptNumber: receipt });
+    // One ledger row through the stay's payment writer, carrying the bank credit; no till order.
+    const payments = await t.run(ctx => ctx.db.query('bookingPayments').collect());
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({
+      bookingId, amount: 2_167_500, origin: 'manual', method: 'transfer', effectiveAt: receivedAt, idempotencyKey: `transfer-check:${view.checkId}`,
+      status: 'recorded', bankEvidence: { checkId: view.checkId, creditKey: 'FT261114030001', accountKey: '1234567890', receivedAt },
+    });
+    expect(await ledgerTotal(bookingId)).toBe(booking.amountPaid);
+    expect(await t.run(ctx => ctx.db.query('orders').collect())).toEqual([]);
+    expect(await t.run(ctx => ctx.db.query('orderPayments').collect())).toEqual([]);
+    expect(await get(view.checkId)).toMatchObject({ state: 'confirmed', creditKey: 'FT261114030001', credit: { amountMinor: 2_167_500, receivedAt } });
+    expect((await get(view.checkId)).orderId).toBeUndefined();
+    expect((await t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: TOKEN })).transfer.check).toMatchObject({ state: 'confirmed', receiptNumber: booking.receiptNumber });
+    expect(booking.receiptNumber).toMatch(/^REC/);
+    expect(await t.query(api.bookings.bookings.getById, { id: bookingId, accessToken: TOKEN })).toMatchObject({ payState: 'settled' });
+    expect((await owner.query(api.bookings.transferChecks.queue, {})).recent[0]).toMatchObject({ checkId: view.checkId, state: 'confirmed', obligation: 'stay' });
   });
 
   it('replays a lost settlement reply and never re-approves with another credit or amount', async () => {
-    const { stay, turnOn, sentCheck, confirm, t } = await setup();
+    const { stay, get, turnOn, sentCheck, confirm, t, attemptsMode, ledgerTotal } = await setup();
     await turnOn();
+    await attemptsMode();
     const bookingId = await stay();
     const checkId = await sentCheck(bookingId);
     const first = await confirm(checkId);
     expect(await confirm(checkId, { expectedBookingRevision: 99 })).toEqual({ ...first, replayed: true });
     await expect(confirm(checkId, { creditReference: 'FT-OTHER-0002' })).rejects.toThrow('already confirmed');
     await expect(confirm(checkId, { amountMinor: 2_167_400 })).rejects.toThrow('already confirmed');
-    expect(await t.run(ctx => ctx.db.query('orderPayments').collect())).toHaveLength(1);
+    expect(await t.run(ctx => ctx.db.query('bookingPayments').collect())).toHaveLength(1);
+    expect(await get(bookingId)).toMatchObject({ amountPaid: 2_167_500, paymentStatus: 'paid' });
+    expect(await ledgerTotal(bookingId)).toBe(2_167_500);
   });
 
   it('refuses a credit that is not the exact amount, too early, late or for a changed stay', async () => {
@@ -188,106 +203,24 @@ describe('guest bank transfer', () => {
     await expect(confirm(second, { creditReference: 'KB 7781 0002' }, cashier)).resolves.toMatchObject({ status: 'confirmed' });
   });
 
-  it('moves other items on a mixed till bill to their own bill, so the receipt carries the room charge only', async () => {
-    const { t, owner, stay, get, turnOn, sentCheck, confirm } = await setup();
+  it('posts to the stay while it sits on an open till bill, and leaves the bill to the till (which can no longer charge the paid stay)', async () => {
+    const { t, owner, stay, get, turnOn, sentCheck, confirm, ledgerTotal } = await setup();
     await turnOn();
     const bookingId = await stay({ status: 'confirmed', confirmationCode: 'CONF-1' });
     const { orderId } = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
     await owner.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Water', price: 5_000 } });
     const checkId = await sentCheck(bookingId);
     expect((await get(checkId)).reference).toBe('CONF-1');
-    const result = await confirm(checkId);
-    expect(result).toMatchObject({ status: 'confirmed', orderId });
-    expect(await get(orderId)).toMatchObject({ status: 'paid', total: 2_167_500 });
-    const lines = await t.run(ctx => ctx.db.query('orderLines').collect());
-    expect(lines.filter(line => line.orderId === orderId).map(line => line.kind)).toEqual(['booking']);
-    const water = lines.find(line => line.name === 'Water')!;
-    expect(await get(water.orderId)).toMatchObject({ status: 'draft', bookingId, parentOrderId: orderId, total: 5_000 });
-    expect(await get(bookingId)).toMatchObject({ paymentStatus: 'paid' });
-  });
-
-  it('adds a later stay’s extras to the Shop & spa bill an earlier transfer split off', async () => {
-    const { t, owner, stay, get, turnOn, sentCheck, confirm } = await setup();
-    await turnOn();
-    const bookingId = await stay({ status: 'confirmed', confirmationCode: 'CONF-2' });
-    const { orderId } = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
-    await owner.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Water', price: 5_000 } });
-    await confirm(await sentCheck(bookingId));
-    const line = (name: string) => t.run(ctx => ctx.db.query('orderLines').collect()).then(rows => rows.find(row => row.name === name)!);
-    const shopId = (await line('Water')).orderId;
-    // The stay grows by a night; its next till bill also sells a towel.
-    await t.run(ctx => ctx.db.patch(bookingId, { checkOut: '2026-12-04', nights: 3, subtotal: 3_000_000, total: 3_000_000 }));
-    const next = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
-    expect(next.orderId).not.toBe(orderId);
-    await owner.mutation(api.pos.commands.addItem.addItem, { orderId: next.orderId, item: { kind: 'extra', name: 'Towel', price: 30_000 } });
-    now += HOUR;
-    await confirm(await sentCheck(bookingId), { creditReference: 'FT 2611-1403-0002' });
-    expect((await line('Towel')).orderId).toBe(shopId);
-    expect(await get(shopId)).toMatchObject({ status: 'draft', total: 35_000 });
-    expect(await get(next.orderId)).toMatchObject({ status: 'paid' });
-    expect(await get(bookingId)).toMatchObject({ amountPaid: 3_000_000, paymentStatus: 'paid' });
-    expect(await t.run(ctx => ctx.db.query('orders').collect())).toHaveLength(3);
-  });
-
-  it('opens a fresh Shop & spa bill when joining the earlier one would exceed MAX_ORDER or is unreadable by the cashier', async () => {
-    const { t, owner, branchId, stay, get, turnOn, sentCheck, confirm } = await setup();
-    await turnOn();
-    // Case 1: joined subtotal exceeds MAX_ORDER (1,000,000,000 satang).
-    const bigStay = await stay({ status: 'confirmed', confirmationCode: 'CONF-MAX' });
-    const first = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: bigStay });
-    // Put ฿9,900,000 (990,000,000 satang) on the bill before the first split.
-    for (let i = 0; i < 10; i += 1) {
-      await owner.mutation(api.pos.commands.addItem.addItem, { orderId: first.orderId, item: { kind: 'extra', name: 'Charter', price: 99_000_000 } });
-    }
-    await confirm(await sentCheck(bigStay), { creditReference: 'FT 2611-1403-0101' });
-    const lineByName = (name: string) => t.run(ctx => ctx.db.query('orderLines').collect()).then(rows => rows.find(row => row.name === name)!);
-    const shop1 = (await lineByName('Charter')).orderId;
-    await t.run(ctx => ctx.db.patch(bigStay, { checkOut: '2026-12-04', nights: 3, subtotal: 3_000_000, total: 3_000_000 }));
-    const second = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: bigStay });
-    await owner.mutation(api.pos.commands.addItem.addItem, { orderId: second.orderId, item: { kind: 'extra', name: 'Upgrade', price: 20_000_000 } });
-    now += HOUR;
-    await confirm(await sentCheck(bigStay), { creditReference: 'FT 2611-1403-0102' });
-    const shop2 = (await lineByName('Upgrade')).orderId;
-    expect(shop2).not.toBe(shop1);
-    expect(await get(shop1)).toMatchObject({ status: 'draft', total: 990_000_000 });
-    expect(await get(shop2)).toMatchObject({ status: 'draft', total: 20_000_000 });
-
-    // Case 2: earlier shop bill belongs to a branch the cashier cannot read.
-    const otherBranch = await t.run(ctx => seedTestBranch(ctx, 'north'));
-    await owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'cashier-join@example.com', role: 'cashier', branchIds: [branchId] });
-    const cashier = t.withIdentity({ emailVerified: true, email: 'cashier-join@example.com', tokenIdentifier: 'cashier-join' });
-    await cashier.mutation(api.auth.staffAccess.claimInvite, {});
-    const branchStay = await stay({
-      status: 'confirmed', confirmationCode: 'CONF-BR', guestPhone: '0844444444', guestPhoneDigits: '0844444444', checkIn: '2026-12-15', checkOut: '2026-12-17',
-    });
-    const b1 = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: branchStay });
-    await owner.mutation(api.pos.commands.addItem.addItem, { orderId: b1.orderId, item: { kind: 'extra', name: 'Spa', price: 10_000 } });
-    await confirm(await sentCheck(branchStay), { creditReference: 'FT 2611-1403-0103' });
-    const otherBranchShop = (await lineByName('Spa')).orderId;
-    await t.run(ctx => ctx.db.patch(otherBranchShop, { stockBranchId: otherBranch }));
-    await t.run(ctx => ctx.db.patch(branchStay, { checkOut: '2026-12-18', nights: 3, subtotal: 3_000_000, total: 3_000_000 }));
-    const b2 = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: branchStay });
-    await owner.mutation(api.pos.commands.addItem.addItem, { orderId: b2.orderId, item: { kind: 'extra', name: 'Juice', price: 5_000 } });
-    now += HOUR;
-    await confirm(await sentCheck(branchStay), { creditReference: 'FT 2611-1403-0104' }, cashier);
-    const cashierShop = (await lineByName('Juice')).orderId;
-    expect(cashierShop).not.toBe(otherBranchShop);
-    expect(await get(cashierShop)).toMatchObject({ status: 'draft', total: 5_000 });
-    expect(await get(otherBranchShop)).toMatchObject({ status: 'draft', total: 10_000 });
-  });
-
-  it('refuses a till bill that also charges another stay, and changes nothing', async () => {
-    const { t, owner, stay, get, turnOn, sentCheck, confirm } = await setup();
-    await turnOn();
-    const bookingId = await stay({ status: 'confirmed' });
-    const otherStay = await stay({ status: 'confirmed', checkIn: '2026-12-10', checkOut: '2026-12-12', guestPhoneDigits: '0866666666', guestPhone: '0866666666' });
-    const { orderId } = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
-    await owner.mutation(api.pos.commands.attach.attach, { orderId, bookingId: otherStay });
-    const checkId = await sentCheck(bookingId);
-    await expect(confirm(checkId)).rejects.toThrow('also charges another stay');
-    expect(await get(orderId)).toMatchObject({ status: 'draft' });
-    expect(await t.run(ctx => ctx.db.query('orders').collect())).toHaveLength(1);
-    expect(await get(bookingId)).toMatchObject({ activeTransferCheckId: checkId });
+    expect(await confirm(checkId)).toMatchObject({ status: 'confirmed', orderId: null });
+    expect(await get(bookingId)).toMatchObject({ paymentStatus: 'paid', amountPaid: 2_167_500 });
+    expect(await ledgerTotal(bookingId)).toBe(2_167_500);
+    const order = await get(orderId);
+    expect(order).toMatchObject({ status: 'draft' });
+    await expect(owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+      orderId, idempotencyKey: 'pay-paid-stay', expectedDue: order.total, expectedRevision: order.revision, tenders: [{ method: 'cash', amount: order.total }],
+    })).rejects.toThrow('paid since it was added');
+    expect(await t.run(ctx => ctx.db.query('orderPayments').collect())).toEqual([]);
+    expect(await ledgerTotal(bookingId)).toBe(2_167_500);
   });
 
   it('holds the stay against edits, cancels, other payments and the card while the check is open', async () => {
