@@ -12,5 +12,3 @@ node_modules/
 tests/
 *.test.ts
 *.test.tsx
-# Rule fixtures (deliberately unsafe); semgrep --test checks them.
-.semgrep/

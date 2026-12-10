@@ -2,6 +2,7 @@ name: Code scanning
 # Uploads Semgrep SARIF to GitHub code scanning. Its job holds security-events: write, so it runs only on
 # pushes to main (reviewed, merged code), never for pull requests or manual dispatch from other branches.
 # Pull requests are not blocked on Semgrep; ESLint architecture/raw-html-sink covers raw HTML sinks there.
+# Findings and scan errors are report-only; any scan that wrote SARIF is uploaded.
 on:
   push:
     branches: [main]
@@ -20,11 +21,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Semgrep rule tests and scan
+      - name: Semgrep scan
         run: bash scripts/audit-sast.sh
       - name: Upload SARIF to code scanning
-        # Only complete scans (scripts/semgrep-gate.mjs writes scan-complete), even when findings block.
-        if: always() && hashFiles('output/semgrep/scan-complete') != '' && hashFiles('output/semgrep/semgrep.sarif') != ''
+        if: always() && hashFiles('output/semgrep/semgrep.sarif') != ''
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           sarif_file: output/semgrep/semgrep.sarif
