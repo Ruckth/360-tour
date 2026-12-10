@@ -67,14 +67,13 @@ export const LINK_STATUS: Record<LinkStatus, StatusMeta> = {
   archived: { label: "Archived", tone: "muted" },
 };
 
-/** What a coupon does today: the stored status, refined by its scope switch, dates and limits. */
-export type CouponState = CouponStatus | "scheduled" | "sold_out" | "budget_used" | "expired" | "scopes_off";
+/** What a coupon does today: the stored status, refined by its dates and limits. */
+export type CouponState = CouponStatus | "scheduled" | "sold_out" | "budget_used" | "expired";
 
 export const COUPON_STATE: Record<CouponState, StatusMeta> = {
   draft: { label: "Draft", tone: "neutral" },
   active: { label: "Active", tone: "success" },
   scheduled: { label: "Scheduled", tone: "info" },
-  scopes_off: { label: "Scope switched off", tone: "warning" },
   sold_out: { label: "Sold out", tone: "warning" },
   budget_used: { label: "Budget used", tone: "warning" },
   expired: { label: "Expired", tone: "muted" },
@@ -82,9 +81,8 @@ export const COUPON_STATE: Record<CouponState, StatusMeta> = {
   archived: { label: "Archived", tone: "muted" },
 };
 
-export function couponState(coupon: Pick<CouponRow, "status" | "used" | "discountGranted" | "held" | "heldDiscount" | "rules" | "scopesOff">, today: string): CouponState {
+export function couponState(coupon: Pick<CouponRow, "status" | "used" | "discountGranted" | "held" | "heldDiscount" | "rules">, today: string): CouponState {
   if (coupon.status !== "active") return coupon.status;
-  if (coupon.scopesOff) return "scopes_off";
   const { rules } = coupon;
   // Uses held by unpaid bookings count, as they do at checkout.
   if (rules.usageLimit !== undefined && coupon.used + (coupon.held ?? 0) >= rules.usageLimit) return "sold_out";

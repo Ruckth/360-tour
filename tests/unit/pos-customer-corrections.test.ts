@@ -140,7 +140,6 @@ it('enables deliberate duplicate merging with destination/reason review and visi
 
 it('uses both reviewed revisions and reuses the merge attempt key after a failed submission', async () => {
   const { backend, actions, orderId } = await setup();
-  backend.override(api.pos.customers.getCustomer, (args, next) => { const profile = next(args); return profile ? { ...profile, mergeEnabled: true } : profile; });
   const merge = vi.spyOn(actions, 'mergeCustomers').mockRejectedValueOnce(new Error('Connection dropped')).mockRejectedValueOnce(new Error('Still offline'));
   await show(backend, orderId); await openDetails(); await click('Merge into another profile…'); await type('[aria-label="Find customer to keep"]', '');
   await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Anna Schmidt · Phone ending 6789'))!.click());

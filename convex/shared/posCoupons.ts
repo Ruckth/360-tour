@@ -29,7 +29,7 @@ export type PosCouponProblem =
 	| { code: 'branch_unknown' }
 	/** Shop W12a: the order or a covered row is not in the coupon currency (THB). */
 	| { code: 'wrong_currency' }
-	/** Shop W12a: the switch expandedCouponScopes is off, so a version with item kinds or branches starts no new use. */
+	/** No longer produced (the expandedCouponScopes switch is gone); kept because orders may have stored it. */
 	| { code: 'scopes_off' };
 
 const plain = <C extends string>(code: C) => v.object({ code: v.literal(code) });

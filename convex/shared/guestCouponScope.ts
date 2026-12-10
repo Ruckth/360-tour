@@ -2,8 +2,7 @@
 // till's evaluator (posCoupons.ts), the coupon editor and the guest pay page share it.
 //
 // A version keeps one of the three stored scopes. `eligibleKinds` is optional: absent, a scope that
-// covers services discounts services exactly as before this file existed. New kinds are admitted
-// only while the expandedCouponScopes switch is on; readers honour them whatever the switch says.
+// covers services discounts services exactly as before this file existed.
 import { v } from 'convex/values';
 import type { LineKind } from './orderMath';
 import type { CouponScope } from './offers';
@@ -92,15 +91,9 @@ export function normalizeCouponTargets(targets: CouponTargets):
 	return { ok: true, ...(servicesOnly ? {} : { eligibleKinds: kinds }), ...(branches?.length ? { branchIds: branches } : {}) };
 }
 
-/** True when a version uses anything the expandedCouponScopes switch admits. */
+/** True when a version covers item kinds beyond services, or is limited to branches. */
 export function usesExpandedTargets(targets: Pick<CouponTargets, 'eligibleKinds' | 'branchIds'>): boolean {
 	return targets.eligibleKinds !== undefined || (targets.branchIds?.length ?? 0) > 0;
-}
-
-/** Same coverage: the same scope, item kinds and branches, independent of order. */
-export function sameCouponCoverage(a: CouponTargets, b: CouponTargets): boolean {
-	const key = (list?: readonly string[]) => (list?.length ? [...list].sort().join(',') : '');
-	return a.scope === b.scope && key(a.eligibleKinds) === key(b.eligibleKinds) && key(a.branchIds) === key(b.branchIds);
 }
 
 const COVER_LABEL: Record<CouponCover, string> = { stays: 'villa stays', service: 'services', addon: 'stay add-ons', product: 'products' };

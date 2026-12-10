@@ -54,12 +54,9 @@ export function CouponScopeFields({
   id,
   form,
   properties,
-  expanded,
   showItems,
   showBranches,
   branchChoices,
-  savedLimits,
-  onRemoveLimits,
   set,
   shown,
   err,
@@ -67,12 +64,9 @@ export function CouponScopeFields({
   id: string;
   form: CouponForm;
   properties: MarketingProperty[];
-  expanded: boolean;
   showItems: boolean;
   showBranches: boolean;
   branchChoices: { _id: Id<"branches">; name: string }[];
-  savedLimits: boolean;
-  onRemoveLimits: () => void;
   set: FieldSetter;
   shown: (key: keyof CouponFormErrors) => string | undefined;
   err: (key: keyof CouponFormErrors) => ReactNode;
@@ -83,12 +77,12 @@ export function CouponScopeFields({
         <legend className="mb-2 text-xs font-normal text-muted-foreground">Applies to</legend>
         <ToggleGroup variant="segmented" tone="subtle" value={form.scope} onValueChange={(value: CouponForm["scope"]) => set("scope", value)} aria-label="Applies to" className="w-full flex-wrap">
           <ToggleGroupItem value="accommodation" className="whitespace-nowrap px-3">Stays</ToggleGroupItem>
-          <ToggleGroupItem value="services" className="whitespace-nowrap px-3">{expanded ? "Items" : "Spa"}</ToggleGroupItem>
+          <ToggleGroupItem value="services" className="whitespace-nowrap px-3">Items</ToggleGroupItem>
           <ToggleGroupItem value="accommodation_and_services" className="whitespace-nowrap px-3">Both</ToggleGroupItem>
         </ToggleGroup>
       </fieldset>
       {showItems ? (
-        <fieldset className="-mt-2 grid min-w-0 gap-2" disabled={!expanded} aria-describedby={[shown("items") && `${id}-items-error`, `${id}-items-hint`].filter(Boolean).join(" ")}>
+        <fieldset className="-mt-2 grid min-w-0 gap-2" aria-describedby={[shown("items") && `${id}-items-error`, `${id}-items-hint`].filter(Boolean).join(" ")}>
           <legend className="mb-2 text-xs font-normal text-muted-foreground">Items it covers</legend>
           <div id={`${id}-items`} tabIndex={-1} className="grid gap-2 outline-none sm:grid-cols-3">
             {COUPON_ITEM_KINDS.map((kind) => (
@@ -110,13 +104,13 @@ export function CouponScopeFields({
             ))}
           </div>
           <FieldHint id={`${id}-items-hint`}>
-            {expanded ? "Excludes gift vouchers, packages, fees, custom charges, and manually priced products or add-ons." : "Item choices are switched off. Saving keeps the items it covers."}
+            Excludes gift vouchers, packages, fees, custom charges, and manually priced products or add-ons.
           </FieldHint>
           {err("items")}
         </fieldset>
       ) : null}
       {showBranches ? (
-        <fieldset className="-mt-2 grid gap-3" disabled={!expanded} aria-describedby={[shown("branches") && `${id}-branches-error`, !expanded && `${id}-branches-hint`].filter(Boolean).join(" ") || undefined}>
+        <fieldset className="-mt-2 grid gap-3" aria-describedby={shown("branches") ? `${id}-branches-error` : undefined}>
           <legend className="mb-2 text-xs font-normal text-muted-foreground">Branches</legend>
           <ToggleGroup variant="segmented" tone="subtle" value={form.allBranches ? "all" : "choose"} onValueChange={(value) => set("allBranches", value === "all")} aria-label="Branches" className="w-full">
             <ToggleGroupItem value="all">All branches</ToggleGroupItem><ToggleGroupItem value="choose">Choose branches</ToggleGroupItem>
@@ -139,23 +133,8 @@ export function CouponScopeFields({
               ))}
             </div>
           ) : null}
-          {!expanded ? <FieldHint id={`${id}-branches-hint`}>Branch limits are switched off. Saving keeps the branches it has.</FieldHint> : null}
           {err("branches")}
         </fieldset>
-      ) : null}
-      {savedLimits ? (
-        <div className="-mt-2 grid gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="justify-self-start"
-            onClick={onRemoveLimits}
-          >
-            Remove item and branch limits
-          </Button>
-          <FieldHint>With these choices switched off, the coupon can only drop them: it then covers services at every branch, as before. Save to keep it.</FieldHint>
-        </div>
       ) : null}
       {form.scope !== "services" ? (
         <fieldset className="-mt-2 grid gap-3" aria-describedby={shown("villas") ? `${id}-villas-error` : undefined}>

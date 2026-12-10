@@ -415,7 +415,7 @@ export function LinkEditor({
         </div>
       </div>
       {coupon && couponLive && couponLive !== "active" ? (
-        <Callout tone="warning" title={couponLive === "scopes_off" ? `${coupon.code}: ${COUPON_STATE[couponLive].label}` : `${coupon.code} is ${COUPON_STATE[couponLive].label.toLowerCase()}`}>
+        <Callout tone="warning" title={`${coupon.code} is ${COUPON_STATE[couponLive].label.toLowerCase()}`}>
           The link still works, but guests won’t see this offer until the coupon is live again.
         </Callout>
       ) : null}

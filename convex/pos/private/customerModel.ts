@@ -33,9 +33,6 @@ export const EMAIL_MAX = 200;
 
 export const NOTES_MAX = 1000;
 
-// Checkout sends the revision captured when payment review opens; settlement validates it atomically.
-export const CUSTOMER_POS_INTEGRATION_ENABLED = true;
-
 /** Links a checked customer to an editable order as its payer, with the same revision bump and audit row as linkCustomer. */
 export async function linkOrderCustomer(ctx: MutationCtx, order: Doc<'orders'>, customer: Doc<'customers'>, actor: string) {
 	if (order.customerId === customer._id) return order;

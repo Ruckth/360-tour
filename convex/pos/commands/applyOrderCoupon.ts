@@ -2,7 +2,6 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { staffMutation } from '../../auth/model';
 import { normalizeCouponCode } from '../../shared/offers';
-import { admitsNewUses, couponVersion } from '../../marketing/model';
 import { orderLines } from '../private/orderLines';
 import { swapOwnerArgs, editableOrder, logOrder, orderCouponUnavailable, quoteOrderCoupon, refreshOrder, writeCouponShares } from '../private/orderModel';
 
@@ -33,8 +32,6 @@ export const applyOrderCoupon = staffMutation({
 			coupon = await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', normalizeCouponCode(args.code!))).unique();
 		}
 		if (!coupon) orderCouponUnavailable({ code: 'not_found' });
-		// Applying is a new use; a code already on an order keeps refreshing and settling (shop W12a switch).
-		if (!admitsNewUses(await couponVersion(ctx, coupon._id, coupon.currentVersion))) orderCouponUnavailable({ code: 'scopes_off' }, coupon.code);
 		const lines = await orderLines(ctx, order._id);
 		const result = await quoteOrderCoupon(ctx, order, lines, coupon._id, coupon.currentVersion);
 		if (!result.ok) orderCouponUnavailable(result.problem, coupon.code);

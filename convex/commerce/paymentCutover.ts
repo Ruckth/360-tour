@@ -10,9 +10,8 @@ import {
   paymentTillsAtRevision, readDirectPanels, readPaymentOrder, receiptRecordsPanel, receiptUsed, registerDirectPanel, reserveDirectStayCollection, retirePaymentTill,
   linkReceipt, tillHasDirectPanels, validPaymentDeviceKey, type DirectPanel, type DirectInstruction as DirectPanelInstruction,
 } from '../pos/model';
-import { admitsNewUses, couponVersion } from '../marketing/model';
+import { couponVersion } from '../marketing/model';
 import { usesExpandedTargets } from '../shared/guestCouponScope';
-import { posCouponMessage } from '../shared/posCoupons';
 import { sha256 } from '../shared/displayTokens';
 import { appendRecordHistory } from '../settings/model';
 import { ensureDefaultBranch } from './ensureDefaultBranch';
@@ -88,10 +87,6 @@ const publicInstruction = ({ revision, due, tenders, at }: DirectPanelInstructio
 async function admitOrderCoupon(ctx: QueryCtx, order: NonNullable<Awaited<ReturnType<typeof readPaymentOrder>>>) {
   if (!order.promotion) return { admittedCoupon: undefined, expanded: false };
   const version = await couponVersion(ctx, order.promotion.couponId, order.promotion.couponVersion);
-  if (!admitsNewUses(version)) {
-    const problem = { code: 'scopes_off' as const };
-    throw new ConvexError({ code: 'coupon_unavailable', message: posCouponMessage(problem), problem, couponCode: order.promotion.code });
-  }
   return {
     admittedCoupon: { couponId: order.promotion.couponId, couponVersion: order.promotion.couponVersion },
     expanded: usesExpandedTargets(version),

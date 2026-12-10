@@ -181,7 +181,6 @@ export function MergeCustomer({ source, pending, onMerge }: { source: CustomerDe
   return <div className="grid gap-3">
     <h3 className="font-semibold">Choose the profile to keep</h3>
     <p className="text-sm">“{source.name}” will be archived and its orders moved to the profile you choose. Names and contact matches do not prove these are the same person.</p>
-    {!source.mergeEnabled ? <p role="status" className="text-sm text-muted-foreground">Merge submission is awaiting checkout safety integration. You can review the profiles; no records will change.</p> : null}
     <Input aria-label="Find customer to keep" value={query} onChange={e => { setQuery(e.target.value); setDestinationId(null); }} placeholder="Name, exact phone or email" disabled={pending} />
     <ul className="grid max-h-48 gap-1 overflow-y-auto">{page.results.filter(c => c._id !== source._id && !c.mergedInto).map(c => <li key={c._id}><Button className="h-auto min-h-11 w-full justify-start whitespace-normal text-left" variant={destinationId === c._id ? "secondary" : "outline"} aria-pressed={destinationId === c._id} disabled={pending} onClick={() => setDestinationId(c._id)}>{c.name} · {contactLabel(maskContact(c.phone, c.email))}</Button></li>)}</ul>
     {page.status === "LoadingFirstPage" ? <Spinner label="Finding customers" /> : null}<More page={page} label="Load more merge candidates" />
@@ -217,6 +216,6 @@ function ReviewedMerge({ source, destination, pending, onMerge }: { source: Cust
     <p className="text-sm">All source order references move to the kept profile. Both identities and histories remain. The kept profile’s contact details and notes stay as shown; issued receipts stay unchanged. This cannot be undone here. Large histories move in resumable batches. The source is frozen immediately; progress is shown on its retained profile.</p>
     {changed && !attempted ? <p role="alert" className="text-sm text-destructive">A profile changed. Cancel and review both profiles again before merging.</p> : null}
     <Label htmlFor="customer-merge-reason">Why are these the same customer?</Label><Textarea id="customer-merge-reason" required maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} disabled={pending || attempted} />
-    <Button type="submit" disabled={pending || !source.mergeEnabled || (!attempted && (changed || !reason.trim()))}>{pending ? "Merging…" : attempted ? "Retry same merge" : "Merge into kept customer"}</Button>
+    <Button type="submit" disabled={pending || (!attempted && (changed || !reason.trim()))}>{pending ? "Merging…" : attempted ? "Retry same merge" : "Merge into kept customer"}</Button>
   </form>;
 }
