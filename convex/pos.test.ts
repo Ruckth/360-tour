@@ -86,7 +86,6 @@ describe('order identity', () => {
 		expect(new Set(numbers).size).toBe(2);
 
 		const customerId = await admin.mutation(api.pos.customers.createCustomer, { name: 'Bob' });
-		await admin.mutation(api.pos.commands.saveOrder.saveOrder, { orderId: a.orderId });
 		vi.advanceTimersByTime(3 * 86_400_000); // other resort days: numbers don't restart
 		await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: a.orderId, customerId });
 		await admin.mutation(api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId: a.orderId });
@@ -187,10 +186,9 @@ describe('booking relationship', () => {
 		// The booking continues on the sale while it charges the stay; its empty order isn't listed as history.
 		expect(await admin.query(api.pos.orders.ordersForBooking, { bookingId: stay })).toMatchObject({ activeOrder: { _id: sale }, orders: [{ _id: sale }] });
 
-		// Reopening (by booking, twice, and after Save & close) lands on the same order with one charge.
+		// Reopening (by booking, twice) lands on the same order with one charge.
 		expect(await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: stay })).toEqual({ orderId: sale });
 		expect(await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: stay })).toEqual({ orderId: sale });
-		await admin.mutation(api.pos.commands.saveOrder.saveOrder, { orderId: sale });
 		expect((await order(sale)).source).toEqual(shown.source);
 		expect(await t.run((ctx) => ctx.db.query('orderLines').withIndex('by_bookingId', (q) => q.eq('bookingId', stay)).collect())).toHaveLength(1);
 		const [row] = await admin.query(api.pos.sourceReads.listAttachable, { orderId: sale, query: confirmationCode! });
@@ -451,23 +449,16 @@ describe('customers', () => {
 });
 
 describe('save, list and resume', () => {
-	it('saves and closes an order without changing it, and lists it with its customer, booking and balance', async () => {
-		const { admin, bookingId, order, extra } = await setup();
+	it('lists an unpaid order with its customer, booking and balance', async () => {
+		const { admin, bookingId, extra } = await setup();
 		const bob = await admin.mutation(api.pos.customers.createCustomer, { name: 'Bob' });
 		const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
 		await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId: bob });
 		const { lineId } = await extra(orderId, 25000);
 		await admin.mutation(api.pos.commands.updateLine.updateLine, { lineId, discount: { type: 'amount', value: 5000 } });
-		const before = await order(orderId);
-		vi.advanceTimersByTime(60_000);
-		await admin.mutation(api.pos.commands.saveOrder.saveOrder, { orderId });
-		const after = await order(orderId);
-		expect(after.order.revision).toBe(before.order.revision);
-		expect(after.lines).toEqual(before.lines);
-		expect(after.order.updatedAt).toBeGreaterThan(before.order.updatedAt);
 
-		const { orderId: empty } = await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { customerId: bob });
-		await expect(admin.mutation(api.pos.commands.saveOrder.saveOrder, { orderId: empty })).rejects.toThrow('Add an item');
+		// An empty order is not listed.
+		await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { customerId: bob });
 		const list = await admin.query(api.pos.orders.listOrders, { filter: 'unpaid', paginationOpts: { numItems: 10, cursor: null } });
 		expect(list.page).toMatchObject([{ _id: orderId, title: 'Order #1', customerName: 'Bob', bookingReference: 'CONF-ANNA', total: 3020000, due: 2020000, itemCount: 2 }]);
 	});
@@ -1032,7 +1023,6 @@ describe('access', () => {
 				() => caller.mutation(api.pos.commands.updateSourceLine.updateSourceLine, { lineId }),
 				() => caller.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId }),
 				() => caller.mutation(api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId }),
-				() => caller.mutation(api.pos.commands.saveOrder.saveOrder, { orderId }),
 				() => caller.mutation(api.pos.commands.clearOrder.clearOrder, { orderId }),
 				() => caller.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'attempt-0001', expectedDue: 10000, expectedRevision: 1, tenders: [{ method: 'cash', amount: 10000 }] }),
 				() => caller.mutation(api.pos.commands.voidOrder.voidOrder, { orderId, reason: 'x' }),

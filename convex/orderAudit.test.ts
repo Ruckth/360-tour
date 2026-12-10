@@ -72,8 +72,6 @@ describe('Independent order audit: identity, customer and settlement', () => {
     expect(initial.order).toMatchObject({ orderNumber: 1, state: 'unpaid', due: 9000 });
     expect(initial.customer).toBeNull();
     expect(initial.source).toBeNull();
-    await admin.mutation(api.pos.commands.saveOrder.saveOrder, { orderId });
-    expect((await view(orderId)).order.revision).toBe(initial.order.revision);
     vi.setSystemTime(new Date('2026-10-30T03:00:00Z'));
     const args = await review(orderId);
     expect(await admin.mutation(api.pos.commands.settleOrder.settleOrder, args)).toMatchObject({ replayed: false });
@@ -385,7 +383,7 @@ describe('Independent order audit: authorization', () => {
       [api.pos.commands.openOrderForLink.openOrderForLink, { bookingId }], [api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Unauthorized', price: 100 } }],
       [api.pos.commands.attach.attach, { orderId, bookingId }], [api.pos.commands.updateLine.updateLine, { lineId, qtyChange: 1 }],
       [api.pos.commands.overrideLinePrice.overrideLinePrice, { lineId, price: 100, note: 'Unauthorized' }], [api.pos.commands.removeLine.removeLine, { lineId }], [api.pos.commands.updateSourceLine.updateSourceLine, { lineId }],
-      [api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId }], [api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId }], [api.pos.commands.saveOrder.saveOrder, { orderId }], [api.pos.commands.clearOrder.clearOrder, { orderId }],
+      [api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId }], [api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId }], [api.pos.commands.clearOrder.clearOrder, { orderId }],
       [api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'unauthorized-key', expectedDue: 9000, expectedRevision: 1, tenders: [{ method: 'card', amount: 9000 }] }],
       [api.pos.commands.voidOrder.voidOrder, { orderId, reason: 'Unauthorized' }], [api.pos.customers.createCustomer, { name: 'Unauthorized' }],
       [api.pos.customers.updateCustomer, { customerId, name: 'Unauthorized' }]

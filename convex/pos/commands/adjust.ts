@@ -2,7 +2,7 @@ import { validate } from 'convex-helpers/validators';
 import { ConvexError, v } from 'convex/values';
 import { staffMutation, staffQuery, canReadCheckoutOrder } from '../../auth/model';
 import { preparePropertyPriceEdit } from '../../catalog/model';
-import { adjust as dispatchAdjustment, adjustmentEffect, adjustmentKind, adjustmentTarget, executeApprovedAdjustment, type AdjustmentWriter } from '../../commerce/model';
+import { adjust as dispatchAdjustment, adjustmentEffect, adjustmentKind, adjustmentTarget, type AdjustmentWriter } from '../../commerce/model';
 import { prepareServicePriceEdit } from '../../services/model';
 import { editReasons } from '../../shared/commerce/reasons';
 import { amendedCustomerValidator } from '../../shared/staffTypes';
@@ -136,13 +136,4 @@ export const adjust = staffMutation({
     status: v.literal('approvalRequired'), requestId: v.id('staffApprovalRequests'), expiresAt: v.number(),
   })),
   handler: (ctx, args) => dispatchAdjustment(ctx, ctx.staff, args, writer),
-});
-
-export const approve = staffMutation({
-  capability: 'approve',
-  args: { requestId: v.id('staffApprovalRequests') },
-  returns: v.union(applied, v.object({
-    status: v.union(v.literal('cancelled'), v.literal('rejected'), v.literal('expired'), v.literal('stale')),
-  })),
-  handler: (ctx, { requestId }) => executeApprovedAdjustment(ctx, ctx.staff, requestId, writer),
 });

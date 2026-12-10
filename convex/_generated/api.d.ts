@@ -284,7 +284,6 @@ import type * as pos_commands_removeOrderCoupon from "../pos/commands/removeOrde
 import type * as pos_commands_restoreOrder from "../pos/commands/restoreOrder.js";
 import type * as pos_commands_resumePaymentAttempt from "../pos/commands/resumePaymentAttempt.js";
 import type * as pos_commands_returnItems from "../pos/commands/returnItems.js";
-import type * as pos_commands_saveOrder from "../pos/commands/saveOrder.js";
 import type * as pos_commands_settleOrder from "../pos/commands/settleOrder.js";
 import type * as pos_commands_splitStayPayment from "../pos/commands/splitStayPayment.js";
 import type * as pos_commands_startPaymentAttempt from "../pos/commands/startPaymentAttempt.js";
@@ -844,7 +843,6 @@ declare const fullApi: ApiFromModules<{
   "pos/commands/restoreOrder": typeof pos_commands_restoreOrder;
   "pos/commands/resumePaymentAttempt": typeof pos_commands_resumePaymentAttempt;
   "pos/commands/returnItems": typeof pos_commands_returnItems;
-  "pos/commands/saveOrder": typeof pos_commands_saveOrder;
   "pos/commands/settleOrder": typeof pos_commands_settleOrder;
   "pos/commands/splitStayPayment": typeof pos_commands_splitStayPayment;
   "pos/commands/startPaymentAttempt": typeof pos_commands_startPaymentAttempt;
