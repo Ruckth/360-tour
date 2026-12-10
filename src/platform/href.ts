@@ -17,7 +17,7 @@ type AppPath = FilledPath<RegisteredRouter["routeTree"]["types"]["fileRouteTypes
 /** The path of a registered route, optionally with a `?query` or `#fragment`. Renaming a route breaks every such href at typecheck. */
 export type AppHref = AppPath | `${AppPath}?${string}` | `${AppPath}#${string}`;
 /** A link out of the app (another site, mail, phone) or to a fragment of this page. */
-export type ExternalHref = `https://${string}` | `http://${string}` | `mailto:${string}` | `tel:${string}` | `#${string}`;
+type ExternalHref = `https://${string}` | `http://${string}` | `mailto:${string}` | `tel:${string}` | `#${string}`;
 /** What `Link` and `push`/`replace` accept. Build dynamic paths with a typed helper; see `unsafeHref` for stored URLs. */
 export type Href = AppHref | ExternalHref;
 
