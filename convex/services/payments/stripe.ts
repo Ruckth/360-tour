@@ -4,7 +4,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { internal } from '../../_generated/api';
 import { adminMutation, adminQuery, internalMutation, internalQuery, type MutationCtx, publicAction, publicQuery } from '../../auth/model';
 import { assertNotOnOpenOrder } from '../../pos/model';
-import { appendRecordHistory } from '../../settings/model';
+import { appendRecordHistory, STRIPE_API_VERSION } from '../../settings/model';
 import { appointmentRevision } from '../../shared/appointmentWindow';
 import { demoCode } from '../../shared/codes';
 import { locales } from '../../shared/conciergeCopy';
@@ -478,6 +478,7 @@ export const createCheckout = publicAction({
 				Authorization: `Bearer ${key}`,
 				'Content-Type': 'application/x-www-form-urlencoded',
 				'Idempotency-Key': `appointment-${args.appointmentId}-${request.attempt}`,
+				'Stripe-Version': STRIPE_API_VERSION,
 			},
 			body,
 		});

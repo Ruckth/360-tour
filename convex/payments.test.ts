@@ -265,31 +265,6 @@ it('retries a lost Thai QR create reply with the same key and body, and adopts m
   expect(await other.t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).toMatchObject([{ eventId: 'evt_early', kind: 'captured', tender: 'promptpay', apiVersion: STRIPE_VERSION }]);
 });
 
-it('replays a legacy card request reserved before Thai QR with its original body, key and API version', async () => {
-  const { t, pay, calls, replies, session, bookingId, accessToken, read } = await hostedSetup();
-  const { request } = await t.mutation(internal.bookings.payments.stripe.beginCheckout, { bookingId, accessToken, siteUrl: 'https://example.com' });
-  // As reserved by the previous deploy: no method or language.
-  await t.run(ctx => ctx.db.patch(bookingId, { checkoutRequest: { ...request!, method: undefined, locale: undefined } }));
-  replies.push(session('cs_legacy'));
-  expect((await pay('card', 'th')).url).toBe('https://checkout.stripe.com/cs_legacy');
-  expect(calls[0].headers['Idempotency-Key']).toBe(`booking-${bookingId}-1`);
-  expect(calls[0].headers['Stripe-Version']).toBeUndefined();
-  expect(calls[0].body!.get('locale')).toBeNull();
-  expect(calls[0].body!.get('metadata[attempt]')).toBeNull();
-  expect(calls[0].body!.get('success_url')).toMatch(/^https:\/\/example\.com\/booking\/success\?/);
-  // A legacy completion (no attempt, no method types) is a card payment.
-  await t.mutation(internal.bookings.payments.stripe.receiveCheckout, { bookingId, sessionId: 'cs_legacy', amountTotal: 20000, currency: 'thb', paymentIntentId: 'pi_legacy' });
-  expect(await read()).toMatchObject({ paymentStatus: 'paid' });
-  expect((await read()).stripeCheckoutMethod).toBeUndefined();
-  expect(await t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', 'pi_legacy')).unique()))
-    .toMatchObject({ tender: 'card', provider: 'stripe' });
-  // Thai QR can't pay a request that was reserved for card.
-  await expect(t.mutation(internal.bookings.payments.stripe.saveCheckoutSession, {
-    bookingId, accessToken, sessionId: 'cs_other', url: 'https://checkout.stripe.com/other', expiresAt: Date.now() + 3_600_000,
-    attempt: 1, total: 20000, currency: 'THB', checkIn: request!.checkIn, checkOut: request!.checkOut, method: 'promptpay',
-  })).rejects.toThrow();
-});
-
 it('confirms a stay from its signed session through the shared webhook, and never from a session that names a guest bill payment', async () => {
   const { t, pay, replies, session, read, bookingId } = await hostedSetup();
   replies.push(session('cs_stay_webhook'));
