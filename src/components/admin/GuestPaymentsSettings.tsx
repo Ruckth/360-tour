@@ -32,6 +32,13 @@ const PROMPTPAY: Record<Settings["readiness"]["promptpay"], string> = {
   on: "Guests in Thailand can pay stays by Thai QR on Stripe's page. Stays confirm by themselves.",
 };
 
+const EMBEDDED: Record<Settings["readiness"]["embeddedPromptpay"], string> = {
+  needs_stripe: "Stripe is not set up on this server, so bills cannot offer our own Thai QR screen.",
+  off: "Bills paid online are not offered our own Thai QR screen.",
+  trial: "Our own Thai QR screen is in test. Only bills for the customer with the trial email see it until you confirm a test payment below.",
+  on: "Bills paid online offer our own Thai QR screen. Bills close by themselves once paid.",
+};
+
 /**
  * W1a owner settings for how guests pay (Settings › Guest payments, owners only). Every new way to pay is off
  * until saved on; turning one off stops new attempts, and transfers already sent still get checked.
@@ -53,6 +60,9 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
   const [transfer, setTransfer] = useState(settings.stayGuestTransfer);
   const [remember, setRemember] = useState(settings.rememberGuestDetails);
   const [promptPay, setPromptPay] = useState(settings.stripeHostedPromptPay);
+  const [orderPay, setOrderPay] = useState(settings.guestOrderPay);
+  const [payPages, setPayPages] = useState(settings.guestPayPages);
+  const [embedded, setEmbedded] = useState(settings.stripeEmbeddedPromptPay);
   const [confirmProof, setConfirmProof] = useState(false);
   const proof = settings.readiness.promptPayProof;
   const [busy, setBusy] = useState(false);
@@ -71,6 +81,9 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
         transferAccount: hasAccount ? { bankName, accountName, accountNumber, ...(promptPayId.trim() ? { promptPayId } : {}) } : null,
         transferCheckHours: Number(hours),
         stripeHostedPromptPay: promptPay,
+        guestOrderPay: orderPay,
+        guestPayPages: payPages,
+        stripeEmbeddedPromptPay: embedded,
         ...(confirmProof ? { confirmPromptPayProof: true as const } : {}),
       });
       setMessage("Saved.");
@@ -152,6 +165,40 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
           <p className="text-xs text-muted-foreground">A new Stripe secret key, even on the same account, needs a new test payment before guests see Thai QR again.</p>
         )}
       </section>
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">Online bill payments</h2>
+        <label className="flex items-center justify-between gap-4">
+          <span className="grid gap-1">
+            <span className="text-sm font-medium">Let guests pay bills online</span>
+            <span className="text-xs text-muted-foreground">Turning this off stops new online bill payments only. Payments already started still finish.</span>
+          </span>
+          <Switch checked={orderPay} onCheckedChange={setOrderPay} aria-label="Let guests pay bills online" />
+        </label>
+        <label className="flex items-center justify-between gap-4">
+          <span className="grid gap-1">
+            <span className="text-sm font-medium">Private pay pages for bills</span>
+            <span className="text-xs text-muted-foreground">
+              Keep this off until pay-link tokens are hidden from the web host&apos;s logs. Nothing sends pay links yet: they start with the desk&apos;s Send pay link.
+              Turning this off stops new pay links and payments; links already sent still show the bill&apos;s status.
+            </span>
+          </span>
+          <Switch checked={payPages} onCheckedChange={setPayPages} aria-label="Private pay pages for bills" />
+        </label>
+      </section>
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">Our own Thai QR screen for bills</h2>
+        <Alert><AlertDescription>{EMBEDDED[settings.readiness.embeddedPromptpay]}</AlertDescription></Alert>
+        <label className="flex items-center justify-between gap-4">
+          <span className="text-sm font-medium">Offer our own Thai QR screen on bills</span>
+          <Switch checked={embedded} onCheckedChange={setEmbedded} disabled={settings.readiness.embeddedPromptpay === "needs_stripe" && !embedded} aria-label="Offer our own Thai QR screen on bills" />
+        </label>
+        {settings.readiness.embeddedPromptpay === "trial" && <EmbeddedProof trialEmail={settings.stripeEmbeddedPromptPayTrialEmail} />}
+        {settings.stripeEmbeddedPromptPayProof && settings.readiness.embeddedPromptpay === "on" && (
+          <p className="text-sm text-muted-foreground" data-testid="embedded-proof">
+            Confirmed with test payment {settings.stripeEmbeddedPromptPayProof.paymentIntentId} of {baht(settings.stripeEmbeddedPromptPayProof.amountMinor)}.
+          </p>
+        )}
+      </section>
       <section className="space-y-2">
         <h2 className="text-base font-semibold">Remember guest details</h2>
         <label className="flex items-center justify-between gap-4">
@@ -164,5 +211,41 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
         {message && <p role="status" className="text-sm">{message}</p>}
       </div>
     </form>
+  );
+}
+
+/** The owner enters the Stripe payment id of their own test bill paid with our Thai QR screen; the server checks it. */
+function EmbeddedProof({ trialEmail }: { trialEmail: string | null }) {
+  const confirm = useMutation(api.pos.onlinePayments.confirmEmbeddedPromptPayProof);
+  const [paymentIntentId, setPaymentIntentId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    try {
+      await confirm({ paymentIntentId: paymentIntentId.trim() });
+    } catch (caught) {
+      setError(errorText(caught, "Could not confirm the test payment."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2" data-testid="embedded-trial">
+      <p className="text-sm">
+        To test it, pay a bill for a customer with {trialEmail ?? "your staff email"} using our Thai QR screen in a real banking app, then refund it in Stripe.
+        Enter its Stripe payment id (it starts with pi_) to offer the screen to all guests.
+      </p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div className="flex-1 space-y-1"><Label htmlFor="gp-embedded-proof">Stripe payment id</Label>
+          <Input id="gp-embedded-proof" value={paymentIntentId} onChange={e => setPaymentIntentId(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (paymentIntentId.trim() && !busy) void submit(); } }} placeholder="pi_…" maxLength={100} autoComplete="off" /></div>
+        <Button type="button" variant="outline" disabled={busy || !paymentIntentId.trim()} onClick={() => void submit()}>Confirm test payment</Button>
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </div>
   );
 }

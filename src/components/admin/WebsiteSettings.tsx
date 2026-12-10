@@ -1,6 +1,6 @@
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { hasOwnCancellationPolicy, LIVE_POLICY_ERROR, type GuestSwitches } from "convex/shared/siteSettings";
+import { hasOwnCancellationPolicy, LIVE_POLICY_ERROR, type GuestInfoSwitches, type GuestSwitches } from "convex/shared/siteSettings";
 import { useMutation } from "convex/react";
 import { useState, type FormEvent } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -12,7 +12,8 @@ import { useConfirm } from "./ConfirmDialog";
 import { GoogleReviewSettingsCard } from "./GoogleReviewSettings";
 import { Section } from "./property-form";
 
-type Saved = Pick<FunctionReturnType<typeof api.settings.settings.get>, keyof GuestSwitches | "cancellationPolicy" | "revision">;
+type Switches = GuestSwitches & GuestInfoSwitches;
+type Saved = Pick<FunctionReturnType<typeof api.settings.settings.get>, keyof Switches | "cancellationPolicy" | "revision">;
 
 /** Settings › Website, for owners: what guests read about the resort, then the Google review links. */
 export function WebsiteSettings({ settings }: { settings: Saved }) {
@@ -24,12 +25,23 @@ export function WebsiteSettings({ settings }: { settings: Saved }) {
   );
 }
 
+/** The on/off guest switches, by their Settings label. */
+const SWITCH_LABELS = {
+  allInRates: "Nightly rates include VAT and service charge",
+  guestFaq: "FAQ page",
+  guestPolicyPanels: "Good to know panels",
+} as const satisfies Record<Exclude<keyof Switches, "siteMode">, string>;
+
 /** For the Settings history Restore question: how restoring `snapshot` changes the guest switches, if at all. */
-export function restoredSwitchesNote(snapshot: unknown, current: GuestSwitches): string {
-  const { siteMode, allInRates } = (typeof snapshot === "object" && snapshot !== null ? snapshot : {}) as Partial<Record<keyof GuestSwitches, unknown>>;
+export function restoredSwitchesNote(snapshot: unknown, current: Switches): string {
+  const restored = (typeof snapshot === "object" && snapshot !== null ? snapshot : {}) as Partial<Record<keyof Switches, unknown>>;
+  const { siteMode } = restored;
   return [
     (siteMode === "demo" || siteMode === "live") && siteMode !== current.siteMode ? ` This also sets the guest website to ${siteMode === "live" ? "Live" : "Demo"}.` : "",
-    typeof allInRates === "boolean" && allInRates !== current.allInRates ? ` It also turns ${allInRates ? "on" : "off"} “Nightly rates include VAT and service charge”.` : "",
+    ...(Object.keys(SWITCH_LABELS) as Array<keyof typeof SWITCH_LABELS>).map((key) => {
+      const value = restored[key];
+      return typeof value === "boolean" && value !== current[key] ? ` It also turns ${value ? "on" : "off"} “${SWITCH_LABELS[key]}”.` : "";
+    }),
   ].join("");
 }
 
@@ -39,12 +51,12 @@ const MODE_HINT: Record<GuestSwitches["siteMode"], string> = {
 };
 
 /** The owner's edits, with the saved switches they started from. */
-type Draft = { values: GuestSwitches; base: GuestSwitches };
+type Draft = { values: Switches; base: Switches };
 
 /**
- * W11 guest switches (settings.update `switches`, owners only). Both start off: demo mode, and no
- * all-in price claim. Going live needs the owner's own cancellation policy, because guests are then
- * held to it; settings.update refuses it too.
+ * W11 + W10a guest switches (settings.update `switches`, owners only). All start off: demo mode, no
+ * all-in price claim, no FAQ page and no Good to know panels. Going live needs the owner's own
+ * cancellation policy, because guests are then held to it; settings.update refuses it too.
  */
 function GuestSiteSwitches({ settings }: { settings: Saved }) {
   const update = useMutation(api.settings.settings.update);
@@ -52,16 +64,17 @@ function GuestSiteSwitches({ settings }: { settings: Saved }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
-  const saved: GuestSwitches = { siteMode: settings.siteMode, allInRates: settings.allInRates };
+  const saved: Switches = { siteMode: settings.siteMode, allInRates: settings.allInRates, guestFaq: settings.guestFaq, guestPolicyPanels: settings.guestPolicyPanels };
   const form = draft?.values ?? saved;
-  const changed = form.siteMode !== saved.siteMode || form.allInRates !== saved.allInRates;
+  const differs = (a: Switches, b: Switches) => (Object.keys(saved) as Array<keyof Switches>).some((key) => a[key] !== b[key]);
+  const changed = differs(form, saved);
   // Someone changed the switches after this draft began: never send it over their change. Other
   // Settings saves, such as the Google links below, leave the draft alone.
-  const stale = draft !== null && !pending && (draft.base.siteMode !== saved.siteMode || draft.base.allInRates !== saved.allInRates);
+  const stale = draft !== null && !pending && differs(draft.base, saved);
   const policy = settings.cancellationPolicy.trim();
   const goingLive = form.siteMode === "live" && saved.siteMode !== "live";
   const needsPolicy = goingLive && !hasOwnCancellationPolicy(policy);
-  const edit = (change: Partial<GuestSwitches>) => {
+  const edit = (change: Partial<Switches>) => {
     setDraft({ values: { ...form, ...change }, base: draft?.base ?? saved });
     setMessage(null);
   };
@@ -87,7 +100,7 @@ function GuestSiteSwitches({ settings }: { settings: Saved }) {
   }
 
   return (
-    <Section title="Guest website" description="Both start off. Each change is kept in Settings history.">
+    <Section title="Guest website" description="Every switch starts off. Each change is kept in Settings history.">
       <form onSubmit={(event) => void submit(event)} className="grid gap-5">
         <div className="grid gap-2">
           <span id="website-mode" className="text-sm font-medium">Site mode</span>
@@ -106,6 +119,20 @@ function GuestSiteSwitches({ settings }: { settings: Saved }) {
             <span id="website-all-in-hint" className="text-xs text-muted-foreground">Turn on only if every villa’s nightly rate already includes both. Guests then read that prices are all-in.</span>
           </span>
           <Switch id="website-all-in" checked={form.allInRates} onCheckedChange={(allInRates) => edit({ allInRates })} disabled={pending} aria-labelledby="website-all-in-label" aria-describedby="website-all-in-hint" />
+        </label>
+        <label htmlFor="website-faq" className="flex min-h-11 items-center justify-between gap-4">
+          <span className="grid gap-1">
+            <span id="website-faq-label" className="text-sm font-medium">{SWITCH_LABELS.guestFaq}</span>
+            <span id="website-faq-hint" className="text-xs text-muted-foreground">Publishes the guest FAQ page, built from your Settings, and lets the website link to it.</span>
+          </span>
+          <Switch id="website-faq" checked={form.guestFaq} onCheckedChange={(guestFaq) => edit({ guestFaq })} disabled={pending} aria-labelledby="website-faq-label" aria-describedby="website-faq-hint" />
+        </label>
+        <label htmlFor="website-policy-panels" className="flex min-h-11 items-center justify-between gap-4">
+          <span className="grid gap-1">
+            <span id="website-policy-panels-label" className="text-sm font-medium">{SWITCH_LABELS.guestPolicyPanels}</span>
+            <span id="website-policy-panels-hint" className="text-xs text-muted-foreground">Shows guests check-in and check-out times, the cancellation policy and ways to pay in a short panel.</span>
+          </span>
+          <Switch id="website-policy-panels" checked={form.guestPolicyPanels} onCheckedChange={(guestPolicyPanels) => edit({ guestPolicyPanels })} disabled={pending} aria-labelledby="website-policy-panels-label" aria-describedby="website-policy-panels-hint" />
         </label>
         {stale ? (
           <Alert variant="destructive">

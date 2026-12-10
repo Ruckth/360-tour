@@ -32,6 +32,7 @@ const state = vi.hoisted(() => ({
   confirm: vi.fn(),
   guestPayments: null as null | Record<string, unknown>,
   updateGuestPayments: vi.fn(),
+  confirmEmbeddedProof: vi.fn(),
 }));
 
 vi.mock("@/components/admin/ConfirmDialog", () => ({ useConfirm: () => state.confirm }));
@@ -50,6 +51,7 @@ vi.mock("convex/react", () => ({
     if (name === "settings/settings:restore") return state.restore;
     if (name === "commerce/paymentCutover:reconcileDirectPanel") return state.reconcileDirectPanel;
     if (name === "settings/guestPayments:update") return state.updateGuestPayments;
+    if (name === "pos/onlinePayments:confirmEmbeddedPromptPayProof") return state.confirmEmbeddedProof;
     return state.update;
   },
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
@@ -81,6 +83,7 @@ vi.mock("@/components/ui/time-picker", () => ({
 import { AdminSettingsView } from "@/components/admin/AdminSettingsView";
 import { PaymentsCutover } from "@/components/admin/checkout-rules/PaymentsCutover";
 import { GuestPaymentsSettings } from "@/components/admin/GuestPaymentsSettings";
+import { restoredSwitchesNote } from "@/components/admin/WebsiteSettings";
 import type { RulesView } from "@/components/admin/checkout-rules/use-checkout-rules";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 
@@ -363,7 +366,8 @@ describe("GuestPaymentsSettings (W1a)", () => {
   const saved = {
     revision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferAccount: null, transferCheckHours: 24,
     stripeHostedPromptPay: false, stripePromptPayTrialEmail: null, stripePromptPayProof: null, updatedAt: null, updatedByEmail: null,
-    readiness: { transfer: "needs_account", card: true, promptpay: "off", promptPayProof: null, newStayHoldMinutes: 30 },
+    guestOrderPay: false, guestPayPages: false, stripeEmbeddedPromptPay: false, stripeEmbeddedPromptPayTrialEmail: null, stripeEmbeddedPromptPayProof: null,
+    readiness: { transfer: "needs_account", card: true, promptpay: "off", embeddedPromptpay: "off", promptPayProof: null, newStayHoldMinutes: 30 },
   };
   const field = (id: string) => host.querySelector<HTMLInputElement>(`#${id}`)!;
   const save = () => act(async () => { host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(); });
@@ -378,7 +382,7 @@ describe("GuestPaymentsSettings (W1a)", () => {
     expect(host.textContent).toContain("Add the bank account to offer bank transfer.");
     expect(host.textContent).toContain("Card checkout stays on.");
     const switches = [...host.querySelectorAll<HTMLInputElement>('input[role="switch"], input[type="checkbox"]')];
-    expect(switches.length).toBe(3);
+    expect(switches.length).toBe(6);
     expect(host.textContent).toContain("Guests are not offered Thai QR.");
     expect(switches.every((input) => !input.checked)).toBe(true);
     await setInput(field("gp-bank"), "Kasikornbank");
@@ -388,6 +392,7 @@ describe("GuestPaymentsSettings (W1a)", () => {
     await save();
     expect(state.updateGuestPayments).toHaveBeenCalledWith({
       expectedRevision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferCheckHours: 12, stripeHostedPromptPay: false,
+      guestOrderPay: false, guestPayPages: false, stripeEmbeddedPromptPay: false,
       transferAccount: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0" },
     });
     expect(host.textContent).toContain("Saved.");
@@ -399,7 +404,7 @@ describe("GuestPaymentsSettings (W1a)", () => {
     ["till_mode", "while this till takes payments through the new payments panel"],
     ["no_branch", "until the resort’s main branch is set up"],
   ])("tells the owner what guests see when readiness is %s", async (transfer, text) => {
-    state.guestPayments = { ...saved, stayGuestTransfer: transfer !== "off", readiness: { transfer, card: false } };
+    state.guestPayments = { ...saved, stayGuestTransfer: transfer !== "off", readiness: { ...saved.readiness, transfer, card: false } };
     await render(createElement(GuestPaymentsSettings));
     expect(host.textContent).toContain(text);
     expect(host.textContent).toContain("Card checkout is not configured on this server.");
@@ -445,6 +450,56 @@ describe("GuestPaymentsSettings (W1a)", () => {
     expect(host.textContent).not.toMatch(/set the (stripe )?webhook endpoint/i);
     expect([...host.querySelectorAll("label")].some((label) => label.textContent?.includes("pi_trial"))).toBe(false);
   });
+
+  it("saves the bill payment switches the owner turns on, and names the pay-page gate (WIRE-2b)", async () => {
+    await render(createElement(GuestPaymentsSettings));
+    expect(host.textContent).toContain("stops new online bill payments only");
+    expect(host.textContent).toContain("pay-link tokens are hidden from the web host's logs");
+    expect(host.textContent).toContain("Nothing sends pay links yet");
+    expect(host.textContent).toContain("Bills paid online are not offered our own Thai QR screen.");
+    expect(host.querySelector("#gp-embedded-proof")).toBeNull();
+    for (const label of ["Let guests pay bills online", "Private pay pages for bills", "Offer our own Thai QR screen on bills"]) {
+      await act(async () => { host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.click(); });
+    }
+    await save();
+    expect(state.updateGuestPayments).toHaveBeenCalledWith(expect.objectContaining({
+      expectedRevision: 3, guestOrderPay: true, guestPayPages: true, stripeEmbeddedPromptPay: true, stripeHostedPromptPay: false,
+    }));
+  });
+
+  it("can't turn on our own Thai QR screen without Stripe", async () => {
+    state.guestPayments = { ...saved, readiness: { ...saved.readiness, embeddedPromptpay: "needs_stripe" } };
+    await render(createElement(GuestPaymentsSettings));
+    expect(host.textContent).toContain("Stripe is not set up on this server, so bills cannot offer our own Thai QR screen.");
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Offer our own Thai QR screen on bills"]')?.disabled).toBe(true);
+  });
+
+  it("confirms the embedded Thai QR test payment by its Stripe id, and shows the refusal (WIRE-2b)", async () => {
+    state.confirmEmbeddedProof.mockReset().mockRejectedValueOnce(Object.assign(new Error("refused"), {
+      data: "Pay a bill with our own Thai QR screen on this Stripe key first, then enter its Stripe payment id.",
+    })).mockResolvedValueOnce({ confirmed: true });
+    state.guestPayments = { ...saved, revision: 7, stripeEmbeddedPromptPay: true, stripeEmbeddedPromptPayTrialEmail: "owner@example.com",
+      readiness: { ...saved.readiness, embeddedPromptpay: "trial" } };
+    await render(createElement(GuestPaymentsSettings));
+    expect(host.textContent).toContain("Our own Thai QR screen is in test.");
+    expect(host.querySelector('[data-testid="embedded-trial"]')?.textContent).toContain("owner@example.com");
+    const confirm = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Confirm test payment")!;
+    expect(confirm().disabled).toBe(true);
+    await setInput(field("gp-embedded-proof"), "  pi_embedded ");
+    await act(async () => confirm().click());
+    expect(state.confirmEmbeddedProof).toHaveBeenCalledWith({ paymentIntentId: "pi_embedded" });
+    expect(host.textContent).toContain("Pay a bill with our own Thai QR screen on this Stripe key first");
+    await act(async () => confirm().click());
+    expect(state.confirmEmbeddedProof).toHaveBeenCalledTimes(2);
+    expect(state.updateGuestPayments).not.toHaveBeenCalled();
+
+    state.guestPayments = { ...state.guestPayments, revision: 8,
+      stripeEmbeddedPromptPayProof: { configKey: "acct", paymentIntentId: "pi_embedded", amountMinor: 15000, provedAt: 1, confirmedBy: "owner@example.com" },
+      readiness: { ...saved.readiness, embeddedPromptpay: "on" } };
+    await render(createElement(GuestPaymentsSettings));
+    expect(host.querySelector("#gp-embedded-proof")).toBeNull();
+    expect(host.querySelector('[data-testid="embedded-proof"]')?.textContent).toBe("Confirmed with test payment pi_embedded of ฿150.00.");
+  });
 });
 
 describe("Settings › Guest payments and Website, for owners only (WIRE-1a)", () => {
@@ -458,7 +513,8 @@ describe("Settings › Guest payments and Website, for owners only (WIRE-1a)", (
     state.guestPayments = {
       revision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferAccount: null, transferCheckHours: 24,
       stripeHostedPromptPay: false, stripePromptPayTrialEmail: null, stripePromptPayProof: null, updatedAt: null, updatedByEmail: null,
-      readiness: { transfer: "needs_account", card: true, promptpay: "off", promptPayProof: null, newStayHoldMinutes: 30 },
+      guestOrderPay: false, guestPayPages: false, stripeEmbeddedPromptPay: false, stripeEmbeddedPromptPayTrialEmail: null, stripeEmbeddedPromptPayProof: null,
+      readiness: { transfer: "needs_account", card: true, promptpay: "off", embeddedPromptpay: "off", promptPayProof: null, newStayHoldMinutes: 30 },
     };
     await view("owner");
     expect(tabs()).toEqual(expect.arrayContaining(["Guest payments", "Website"]));
@@ -503,7 +559,7 @@ describe("Settings › Guest payments and Website, for owners only (WIRE-1a)", (
     expect(state.update).not.toHaveBeenCalled();
     await act(async () => host.querySelector<HTMLInputElement>("#website-all-in")!.click());
     await act(async () => button("Save")!.click());
-    expect(state.update).toHaveBeenCalledWith({ expectedRevision: 5, switches: { siteMode: "live", allInRates: true } });
+    expect(state.update).toHaveBeenCalledWith({ expectedRevision: 5, switches: { siteMode: "live", allInRates: true, guestFaq: false, guestPolicyPanels: false } });
     expect(host.textContent).toContain("Saved.");
   });
 
@@ -518,5 +574,30 @@ describe("Settings › Guest payments and Website, for owners only (WIRE-1a)", (
     await act(async () => button("Load latest")!.click());
     expect(host.querySelector<HTMLInputElement>("#website-all-in")?.checked).toBe(true);
     expect(state.update).not.toHaveBeenCalled();
+  });
+
+  it("turns on the FAQ page and Good to know panels, both off at first (WIRE-2b)", async () => {
+    state.tab = "website";
+    await view("owner");
+    const faq = host.querySelector<HTMLInputElement>("#website-faq")!;
+    const panels = host.querySelector<HTMLInputElement>("#website-policy-panels")!;
+    expect(faq.checked).toBe(false);
+    expect(panels.checked).toBe(false);
+    expect(button("Save")?.disabled).toBe(true);
+    await act(async () => faq.click());
+    await act(async () => panels.click());
+    await act(async () => button("Save")!.click());
+    expect(state.confirm).not.toHaveBeenCalled();
+    expect(state.update).toHaveBeenCalledWith({ expectedRevision: 4, switches: { siteMode: "demo", allInRates: false, guestFaq: true, guestPolicyPanels: true } });
+  });
+
+  it("says when a restore also changes the FAQ page or Good to know panels", () => {
+    const current = { siteMode: "demo", allInRates: false, guestFaq: true, guestPolicyPanels: false } as const;
+    expect(restoredSwitchesNote({ guestFaq: false, guestPolicyPanels: true, allInRates: false }, current))
+      .toBe(" It also turns off “FAQ page”. It also turns on “Good to know panels”.");
+    expect(restoredSwitchesNote({ siteMode: "live", allInRates: true }, current))
+      .toBe(" This also sets the guest website to Live. It also turns on “Nightly rates include VAT and service charge”.");
+    expect(restoredSwitchesNote({ ...current }, current)).toBe("");
+    expect(restoredSwitchesNote(null, current)).toBe("");
   });
 });
