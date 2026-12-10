@@ -1,6 +1,6 @@
 // Recognize builders by imported identity, never by a bare spelling or a fixed endpoint quota.
 import ts from 'typescript';
-import { domainOf, importTarget, isTestSource, isConvexEntryFile, INSPECTED_SOURCE_EXTENSION, modulePath, sourceImports } from './architecture.mjs';
+import { domainOf, importTarget, isSkippedSource, isTestSource, isConvexEntryFile, INSPECTED_SOURCE_EXTENSION, modulePath, sourceImports } from './architecture.mjs';
 export const ACCESS_BUILDERS = new Set([
   'publicQuery', 'publicMutation', 'publicAction',
   'guestQuery', 'guestMutation', 'deviceQuery', 'deviceMutation',
@@ -22,7 +22,7 @@ export function inspectConvexAccess(path, source, parsed) {
   const registrations = [];
   /** @type {string[]} */
   const endpoints = [];
-  if (isTestSource(path) && !isConvexEntryFile(path) || path.includes('/_generated/') || path.endsWith('.d.ts')) return { violations, registrations, endpoints };
+  if (isSkippedSource(path)) return { violations, registrations, endpoints };
   if (isConvexEntryFile(path) && !INSPECTED_SOURCE_EXTENSION.test(path)) violations.push(`${path}: unsupported deployable extension; use .ts, .tsx, .js or .mjs`);
   const file = parsed ?? ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
   if (file.fileName !== path || file.text !== source) throw new Error('Parsed access source does not match its path/content');

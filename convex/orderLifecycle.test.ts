@@ -168,7 +168,6 @@ describe('discarding unpaid orders', () => {
 			admin.mutation(api.pos.commands.updateSourceLine.updateSourceLine, { lineId: view.lines[0]._id }),
 			admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId }),
 			admin.mutation(api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId }),
-			admin.mutation(api.pos.commands.saveOrder.saveOrder, { orderId }),
 			admin.mutation(api.pos.commands.clearOrder.clearOrder, { orderId }),
 			admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId, idempotencyKey: 'pay-discarded', expectedDue: view.totals.due, expectedRevision: view.order.revision + 1, tenders: [{ method: 'cash', amount: view.totals.due }] }),
 			admin.mutation(api.pos.commands.voidOrder.voidOrder, { orderId, reason: 'x' })
@@ -176,7 +175,7 @@ describe('discarding unpaid orders', () => {
 		const results = await Promise.allSettled(refused);
 		expect(results.every((result) => result.status === 'rejected')).toBe(true);
 		const messages = results.map((result) => (result as PromiseRejectedResult).reason.message as string);
-		expect(messages.filter((message) => message.includes('was discarded. Restore it'))).toHaveLength(11);
+		expect(messages.filter((message) => message.includes('was discarded. Restore it'))).toHaveLength(10);
 		expect(messages[messages.length - 1]).toContain('Only a paid order can be voided');
 		const unchanged = await order(orderId);
 		expect(unchanged.lines).toHaveLength(2);

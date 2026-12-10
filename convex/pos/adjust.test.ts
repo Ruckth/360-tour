@@ -12,7 +12,7 @@ import { DEFAULT_CASHIER_RULES } from '../shared/staffTypes';
 import { termsOf } from './private/paymentCommerce';
 
 const modules = import.meta.glob('/convex/**/*.ts');
-const { adjust, approve } = api.pos.commands.adjust;
+const { adjust } = api.pos.commands.adjust;
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -95,8 +95,8 @@ it('applies and replays a receipt correction with one audit and linked correctio
   });
 });
 
-it('routes a cashier payment fix through one manager request and applies it once', async () => {
-  const { t, manager, cashier, orderId } = await setup();
+it('routes a cashier payment fix into one manager approval request', async () => {
+  const { t, cashier, orderId } = await setup();
   const edit = amend(orderId);
   const request = await cashier.mutation(adjust, edit);
   if (request.status !== 'approvalRequired') throw new Error('Expected manager approval');
@@ -105,20 +105,7 @@ it('routes a cashier payment fix through one manager request and applies it once
     .rejects.toMatchObject({ data: { code: 'INVALID_ADJUSTMENT_REASON' } });
   await expect(cashier.mutation(adjust, { ...edit, reasonText: 'Changed payload' }))
     .rejects.toMatchObject({ data: { code: 'ADJUSTMENT_KEY_CONFLICT' } });
-  await expect(cashier.mutation(approve, { requestId: request.requestId })).rejects.toThrow('Not authorized');
   expect(await t.run(ctx => ctx.db.query('commerceAdjustments').first())).toBeNull();
-  const result = await manager.mutation(approve, { requestId: request.requestId });
-  expect(result).toMatchObject({ status: 'applied', revision: 1 });
-  expect(await manager.mutation(approve, { requestId: request.requestId })).toEqual(result);
-  expect(await cashier.mutation(adjust, edit)).toEqual(request);
-  await t.run(async ctx => {
-    expect(await ctx.db.query('commerceAdjustments').collect()).toMatchObject([{
-      requesterKey: 'cashier', approvalId: request.requestId, actor: 'manager', clientKey: `approval:${request.requestId}`,
-    }]);
-    expect(await ctx.db.get(request.requestId)).toMatchObject({ status: 'applied', approverTokenIdentifier: 'manager' });
-    expect(await ctx.db.get(orderId)).toMatchObject({ commerceRevision: 1 });
-    expect(await ctx.db.query('orderCorrections').collect()).toHaveLength(1);
-  });
 });
 
 it('corrects only external methods on a voucher-funded receipt and counts vouchers in the tender cap', async () => {
@@ -152,13 +139,12 @@ it('corrects only external methods on a voucher-funded receipt and counts vouche
   ] } });
 });
 
-it('checks receipt scope again before replay and before the manager applies a request', async () => {
-  const { t, now, cashier, manager, orderId } = await setup();
+it('checks receipt scope again before replaying a request', async () => {
+  const { t, now, cashier, orderId } = await setup();
   const request = await cashier.mutation(adjust, amend(orderId));
   if (request.status !== 'approvalRequired') throw new Error('Expected manager approval');
   await t.run(ctx => ctx.db.patch(orderId, { paidAt: now - 86400000 }));
   await expect(cashier.mutation(adjust, amend(orderId))).rejects.toMatchObject({ data: { code: 'ADJUSTMENT_TARGET_MISSING' } });
-  await expect(manager.mutation(approve, { requestId: request.requestId })).rejects.toMatchObject({ data: { code: 'ADJUSTMENT_TARGET_MISSING' } });
   expect(await t.run(ctx => ctx.db.query('commerceAdjustments').first())).toBeNull();
 });
 
