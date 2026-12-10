@@ -1,11 +1,11 @@
 import { v } from 'convex/values';
-import { array, eventDigest, number, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
+import { array, eventDigest, number, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent, type SendResult } from './adapter';
 import { adminAction, canAccessResortDesk, internalQuery, type QueryCtx } from '../../auth/model';
 import { internal } from '../../_generated/api';
 import type { Doc } from '../../_generated/dataModel';
 import { buildLineQuickReplyItems, parseLineLocaleFromPostback, questionFromLinePostback } from '../../concierge/model';
 import { computeLinePushQuota, linePushQuotaValidator, type LinePushQuota } from '../../shared/lineQuota';
-import { lineReplyMessages } from '../../shared/richMessages';
+import { lineReplyMessages, richReplyFallback } from '../../shared/richMessages';
 import {
   parseScopedVisitorAccountId,
   resolveLineAccount,
@@ -193,19 +193,32 @@ export const line: ChannelAdapter = {
     const account = resolveLineAccount(event.accountId, process.env);
     if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
     const token = account.token;
-    const messages = lineReplyMessages(text, card, buildLineQuickReplyItems(locale ?? parseLineLocaleFromPostback(event.postbackData)));
-    try {
-      const response = await transport('https://api.line.me/v2/bot/message/reply', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ replyToken: event.replyToken, messages }), signal: AbortSignal.timeout(15_000) });
-      if (response.ok) return { state: 'sent', status: response.status };
-      const body = await response.text();
-      // LINE documents "Invalid reply token" for BOTH expiry and reuse. That response
-      // cannot safely authorize a push. Keep explicit-expiry handling defensive only;
-      // it is not a documented promise that the live API distinguishes expiration.
-      // https://developers.line.biz/en/reference/messaging-api/nojs/#error-messages
-      if (response.status === 400 && /(?:reply token[^\n]*expired|expired[^\n]*reply token)/i.test(body) && event.recipient) {
-        return await providerRequest('https://api.line.me/v2/bot/message/push', token, { to: event.recipient, messages }, transport);
-      }
-      return { state: response.status >= 500 || /invalid reply token/i.test(body) ? 'uncertain' : 'rejected', status: response.status, reason: 'LINE did not confirm delivery' };
-    } catch { return { state: 'uncertain', reason: 'LINE reply may have been delivered; check before sending again' }; }
+    const quickReplies = buildLineQuickReplyItems(locale ?? parseLineLocaleFromPostback(event.postbackData));
+    const result = await lineReply(event, token, lineReplyMessages(text, card, quickReplies), transport);
+    // A card LINE refuses as invalid takes the text down with it (one request); a 400 sends nothing, so resend as plain text.
+    if (card && result.invalidPayload) return await lineReply(event, token, lineReplyMessages(richReplyFallback(text, card), undefined, quickReplies), transport);
+    return result;
   },
 };
+
+async function lineReply(
+  event: InboundEvent,
+  token: string,
+  messages: object[],
+  transport: typeof fetch,
+): Promise<SendResult> {
+  try {
+    const response = await transport('https://api.line.me/v2/bot/message/reply', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ replyToken: event.replyToken, messages }), signal: AbortSignal.timeout(15_000) });
+    if (response.ok) return { state: 'sent', status: response.status };
+    const body = await response.text();
+    // LINE documents "Invalid reply token" for BOTH expiry and reuse. That response
+    // cannot safely authorize a push. Keep explicit-expiry handling defensive only;
+    // it is not a documented promise that the live API distinguishes expiration.
+    // https://developers.line.biz/en/reference/messaging-api/nojs/#error-messages
+    if (response.status === 400 && /(?:reply token[^\n]*expired|expired[^\n]*reply token)/i.test(body) && event.recipient) {
+      return await providerRequest('https://api.line.me/v2/bot/message/push', token, { to: event.recipient, messages }, transport);
+    }
+    if (response.status === 400 && !/reply token/i.test(body)) return { state: 'rejected', status: 400, reason: 'LINE refused the reply payload', invalidPayload: true };
+    return { state: response.status >= 500 || /invalid reply token/i.test(body) ? 'uncertain' : 'rejected', status: response.status, reason: 'LINE did not confirm delivery' };
+  } catch { return { state: 'uncertain', reason: 'LINE reply may have been delivered; check before sending again' }; }
+}

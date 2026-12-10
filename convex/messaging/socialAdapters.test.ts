@@ -342,6 +342,33 @@ describe('LINE altText, loading indicator and push quota', () => {
     expect(await t.run(ctx => ctx.db.get(event._id))).toMatchObject({ status: 'replied' });
   });
 
+  it('resends a refused LINE card as plain text, but never after a reply-token error', async () => {
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'fixture-token');
+    const t = createHarness(convexTest);
+    await t.mutation(internal.messaging.ingress.accept, { channel: 'line', events: [{
+      eventKey: 'line-card-refused', recipient: 'U-guest-1', sourceType: 'user', eventType: 'message',
+      messageText: 'Show villas', replyToken: 'fixture-reply-token', eventTimestamp: Date.now(),
+    }] });
+    const event = await t.run(ctx => ctx.db.query('channelEvents').first());
+    if (!event) throw new Error('Missing LINE event');
+    const replying = (first: Response) => {
+      const bodies: Array<{ messages: Array<{ type: string }> }> = [];
+      const transport: typeof fetch = async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return bodies.length === 1 ? first : Response.json({});
+      };
+      return { bodies, transport };
+    };
+
+    const refused = replying(new Response('{"message":"The request body has 1 error(s)"}', { status: 400 }));
+    expect(await adapters.line.send({ event, text: 'Choose a villa', card: sampleCard, siteUrl: 'https://resort.example', transport: refused.transport })).toMatchObject({ state: 'sent' });
+    expect(refused.bodies.map(body => body.messages.map(message => message.type))).toEqual([['text', 'flex'], ['text']]);
+
+    const spent = replying(new Response('{"message":"Invalid reply token"}', { status: 400 }));
+    expect(await adapters.line.send({ event, text: 'Choose a villa', card: sampleCard, siteUrl: 'https://resort.example', transport: spent.transport })).toMatchObject({ state: 'uncertain' });
+    expect(spent.bodies).toHaveLength(1);
+  });
+
   it('fetches LINE push quota and flags low (<10%) and exhausted states accurately', async () => {
     expect(await fetchLinePushQuota({ token: '' })).toEqual({ state: 'unconfigured' });
 
