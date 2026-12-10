@@ -204,11 +204,14 @@ for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () => {
     void finalize().finally(() => process.exit(1));
   });
-const separator = process.argv.indexOf("--");
+// `bun run test:e2e -- <cmd>` drops the `--`, so accept the command with or without it.
+const passed = process.argv.slice(2);
 const command =
-  separator < 0
-    ? ["bun", "run", "playwright", "test"]
-    : process.argv.slice(separator + 1);
+  passed[0] === "--"
+    ? passed.slice(1)
+    : passed.length > 0
+      ? passed
+      : ["bun", "run", "playwright", "test"];
 const requestedProjects = command.flatMap((arg, index) =>
   arg.startsWith("--project=")
     ? [arg.slice("--project=".length)]
