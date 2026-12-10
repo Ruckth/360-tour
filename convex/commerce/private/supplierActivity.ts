@@ -26,13 +26,13 @@ async function apply(ctx: MutationCtx, supplierId: Id<'suppliers'>, branchId: Id
   else await ctx.db.insert('supplierActivity', { supplierId, branchId, ...metrics });
 }
 
+/** Counts the order as open for its supplier while its phase is open. Call on every phase change. */
 export async function projectSupplierOrder(ctx: MutationCtx, order: Doc<'purchaseOrders'>, phase: Doc<'purchaseOrders'>['phase']) {
-  const openOrders = Number(phase === 'open') - Number(order.supplierActivityApplied === true && order.phase === 'open');
+  const openOrders = Number(phase === 'open') - Number(order.phase === 'open');
   if (openOrders) {
     await apply(ctx, order.supplierId, order.branchId, { openOrders });
     await apply(ctx, order.supplierId, undefined, { openOrders });
   }
-  return { supplierActivityApplied: true };
 }
 
 type Delivery = Pick<Doc<'supplierReceipts'>, 'supplierId' | 'branchId' | 'createdAt' | 'rejectedUnits' | 'undercountOf'>;
@@ -47,16 +47,4 @@ export async function projectSupplierDelivery(ctx: MutationCtx, receipt: Deliver
     datedDeliveries: Number(dated),
     onTimeDeliveries: Number(dated && resortTodayIso(receipt.createdAt) <= issuedExpectedDate),
   });
-}
-
-export async function supplierOrderActivityReady(ctx: QueryCtx, branchId?: Id<'branches'>) {
-  const orders = ctx.db.query('purchaseOrders');
-  return !(await stockRead(ctx, () => branchId
-    ? orders.withIndex('by_branch_phase_activity', q => q.eq('branchId', branchId).eq('phase', 'open').eq('supplierActivityApplied', undefined)).first()
-    : orders.withIndex('by_phase_activity', q => q.eq('phase', 'open').eq('supplierActivityApplied', undefined)).first()));
-}
-
-export async function supplierDeliveryActivityReady(ctx: QueryCtx, branchId: Id<'branches'>) {
-  return !(await stockRead(ctx, () => ctx.db.query('supplierReceipts').withIndex('by_branch_activity', q =>
-    q.eq('branchId', branchId).eq('supplierActivityApplied', undefined)).first()));
 }

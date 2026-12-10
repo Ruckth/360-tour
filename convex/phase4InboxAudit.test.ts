@@ -3,9 +3,18 @@ import { asTestOwner } from './testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import { inboxProjectionReady, insertChannelEvent, patchChannelEvent } from './messaging/inboxProjection';
+import { inboxProjection, insertChannelEvent, patchChannelEvent } from './messaging/inboxProjection';
 import schema from './schema';
 const modules = import.meta.glob('./**/*.ts');
+/** Conversations whose stored read projection differs from a fresh one. */
+const drifted = (t: ReturnType<typeof convexTest>) => t.run(async ctx => {
+  let changed = 0;
+  for (const row of await ctx.db.query('conversations').collect()) {
+    const fields = await inboxProjection(ctx, row);
+    if (Object.entries(fields).some(([key, value]) => JSON.stringify(Reflect.get(row, key)) !== JSON.stringify(value))) changed++;
+  }
+  return changed;
+});
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -24,16 +33,16 @@ it('keeps internal inbox snapshots and web tool capabilities out of list, search
   const detail = await admin.query(api.messaging.adminChat.getSessionDetail, { sessionId });
   expect(list.sessions).toHaveLength(1); expect(search.sessions).toHaveLength(1); expect(detail).not.toBeNull();
   for (const row of [list.sessions[0], search.sessions[0], detail!.session]) {
-    for (const field of ['lastDeliveryStatus', 'lastMessagePreview', 'inboxProjectionVersion', 'lastActivityAt']) expect(row).not.toHaveProperty(field);
+    for (const field of ['lastDeliveryStatus', 'lastMessagePreview', 'lastActivityAt']) expect(row).not.toHaveProperty(field);
     for (const secret of Object.values(secrets)) expect(JSON.stringify(row)).not.toContain(secret);
   }
   for (const row of [list.sessions[0], search.sessions[0], detail!.session]) expect(row.latestMessage?.content).toBe('A booking question');
 });
 
-it('keeps the initialization gate clean after message-less heartbeats, close and browser handoff', async () => {
+it('keeps the read projection current after message-less heartbeats, close and browser handoff', async () => {
   const t = convexTest(schema, modules);
   const credentials = await t.mutation(api.messaging.chat.createSession, { channel: 'web' });
-  const clean = async () => expect(await t.mutation(internal.messaging.projectionMaintenance.initializeInbox, { dryRun: true })).toEqual({ checked: 1, changed: 0, complete: true });
+  const clean = async () => expect(await drifted(t)).toBe(0);
   await clean();
   vi.advanceTimersByTime(60_000);
   await t.mutation(api.messaging.chat.touchSession, { ...credentials, isOpen: true }); await clean();
@@ -60,38 +69,13 @@ it('persists web tool results only on their event without rewriting the conversa
   expect((await t.run(ctx => ctx.db.get(eventId)))?.toolResults).toHaveLength(1);
 });
 
-it('keeps projection readiness after eval creation and seeded scenario creation', async () => {
+it('keeps the read projection current after eval creation and seeded scenario creation', async () => {
   const t = convexTest(schema, modules);
   await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
-  expect(await t.run(inboxProjectionReady)).toBe(true);
   for (const channel of ['web', 'line', 'facebook', 'instagram', 'whatsapp'] as const) {
     const sessionId = await t.mutation(internal.maintenance.chatEval.createSession, { channel });
-    expect(await t.run(inboxProjectionReady)).toBe(true);
     await t.mutation(internal.maintenance.chatEval.writeMessage, { sessionId, role: 'user', content: 'Eval question' });
     await t.mutation(internal.maintenance.chatEval.writeMessage, { sessionId, role: 'assistant', content: 'Eval answer' });
-    expect(await t.run(inboxProjectionReady)).toBe(true);
   }
-  expect(await t.mutation(internal.messaging.projectionMaintenance.initializeInbox, { dryRun: true })).toMatchObject({ changed: 0, complete: true });
-});
-
-it('preserves absent historical inbox state for empty or already-answered chats during initialization', async () => {
-  const t = convexTest(schema, modules), admin = await asTestOwner(t, { emailVerified: true, email: 'admin@example.com', tokenIdentifier: 'admin' });
-  const ids = await t.run(async ctx => {
-    const ids = [];
-    for (const kind of ['empty', 'answered']) {
-      const id = await ctx.db.insert('conversations', { channel: 'web', visitorId: kind, createdAt: Date.now(), adminSortAt: Date.now() });
-      if (kind === 'answered') await ctx.db.insert('messages', { sessionId: id, role: 'assistant', content: 'Already answered', timestamp: Date.now() });
-      ids.push(id);
-    }
-    return ids;
-  });
-  const before = await Promise.all(ids.map(sessionId => admin.query(api.messaging.adminChat.getSessionDetail, { sessionId })));
-  await t.mutation(internal.messaging.projectionMaintenance.initializeInbox, { dryRun: false });
-  const after = await Promise.all(ids.map(sessionId => admin.query(api.messaging.adminChat.getSessionDetail, { sessionId })));
-  for (let i = 0; i < ids.length; i++) {
-    expect(before[i]!.session).not.toHaveProperty('inboxState');
-    expect(after[i]!.session).not.toHaveProperty('inboxState');
-    expect(after[i]!.session.needsReply).toBe(before[i]!.session.needsReply);
-  }
-  expect(await t.mutation(internal.messaging.projectionMaintenance.initializeInbox, { dryRun: true })).toEqual({ checked: 2, changed: 0, complete: true });
+  expect(await drifted(t)).toBe(0);
 });

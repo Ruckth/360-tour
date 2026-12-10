@@ -875,21 +875,6 @@ export const backfillVariantSearch = internalMutation({
   },
 });
 
-export const backfillMovementFilters = internalMutation({
-  args: paged,
-  handler: async (ctx, { paginationOpts }) => {
-    const result = countPage(ctx, await ctx.db.query('stockMovements').paginate(stockPage(paginationOpts)));
-    let updated = 0;
-    for (const row of result.page) {
-      const actorSearch = normalizeStockFilter(stockActorLabel(row.actor, row.actorLabel), 400, 'Staff member');
-      if (row.actorSearch === actorSearch) continue;
-      await ctx.db.patch(row._id, { actorSearch });
-      updated++;
-    }
-    return { updated, isDone: result.isDone, continueCursor: result.continueCursor };
-  },
-});
-
 export const branchPolicy = staffQuery({
   capability: 'manageTeam', scope: selected,
   args: branchIdArg,

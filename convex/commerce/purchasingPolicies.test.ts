@@ -7,7 +7,7 @@
 import { convexTest } from 'convex-test';
 import { ConvexError } from 'convex/values';
 import { expect, it } from 'vitest';
-import { api, internal } from '../_generated/api';
+import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { addDays } from '../shared/dates';
@@ -392,13 +392,11 @@ it('review: an amendment cannot take a direct order over the limit without a dif
   });
 });
 
-it('review: pre-feature lines are revalued from receipt evidence, and corrections remove the recorded cost only', async () => {
-  const { t, ann, ben, order, receive } = await setup();
+it('review: repricing keeps the accepted value at receipt cost, and corrections remove the recorded cost only', async () => {
+  const { ann, ben, order, receive } = await setup();
   const { orderId } = await order([{ quantity: 12, unitCost: 12_500 }]);
   await receive(ben, orderId, 5, { rejected: 1, rejectReason: 'Seal', rejectReasonCode: 'damaged' });
   let detail = await ann.query(p.order, { orderId });
-  // Simulate a line written before acceptedValue/rejected existed.
-  await t.run(ctx => ctx.db.patch(detail.lines[0]._id, { acceptedValue: undefined, rejected: undefined }));
   await ann.mutation(p.amendPurchaseOrder, {
     orderId, expectedRevision: detail.order.revision, reason: 'Price', lines: [{ orderLineId: detail.lines[0]._id, unitCost: 14_000 }], operationKey: key(),
   });
@@ -457,86 +455,6 @@ it('review: staff without buyer, approver or lead roles get no order costs', asy
   expect((await cat.query(p.orderRevision, { orderId, revision: 1 })).lines[0].unitCost).toBeUndefined();
 });
 
-it('review: the legacy backfill adds reference codes and receipt exception flags', async () => {
-  const { t, ann, ben, branchId, order, receive } = await setup();
-  const { orderId } = await order([{ quantity: 3, unitCost: 100 }]);
-  await receive(ben, orderId, 1, { rejected: 1, rejectReason: 'Leak', rejectReasonCode: 'damaged' });
-  const reference = (await ann.query(p.order, { orderId })).order.reference;
-  await t.run(async ctx => {
-    await ctx.db.patch(orderId, { referenceCode: undefined });
-    for (const receipt of await ctx.db.query('supplierReceipts').collect()) await ctx.db.patch(receipt._id, { hasExceptions: undefined });
-  });
-  expect((await ann.query(p.purchaseReference, { branchId, reference: reference.slice(-5) })).orders).toEqual([]);
-  expect((await ann.query(p.receipts, { branchId, exceptionsOnly: true, ...page })).page).toEqual([]);
-  await runBackfill(t);
-  expect((await ann.query(p.purchaseReference, { branchId, reference: reference.slice(-5) })).orders.map(row => row._id)).toEqual([orderId]);
-  expect((await ann.query(p.receipts, { branchId, exceptionsOnly: true, ...page })).page).toHaveLength(1);
-});
-
-type TestConvex = Awaited<ReturnType<typeof setup>>['t'];
-
-/** Run the legacy backfill in its documented order, rebuilding any long-history line it reports. */
-async function runBackfill(t: TestConvex) {
-  for (const table of ['purchaseOrderLines', 'purchaseOrders', 'purchaseRequests', 'supplierReceipts'] as const) {
-    let cursor: string | null = null;
-    for (;;) {
-      const result: { isDone: boolean; continueCursor: string; pending: Id<'purchaseOrderLines'>[] } =
-        await t.mutation(internal.commerce.purchasing.backfillPurchasingLegacy, { table, cursor });
-      for (const orderLineId of result.pending) {
-        let chunk = { cursor: null as string | null, acceptedValue: 0, rejected: 0 };
-        for (;;) {
-          const next: { isDone: boolean; continueCursor: string; acceptedValue: number; rejected: number } =
-            await t.mutation(internal.commerce.purchasing.rebuildPurchaseLineValuation, { orderLineId, ...chunk });
-          if (next.isDone) break;
-          chunk = { cursor: next.continueCursor, acceptedValue: next.acceptedValue, rejected: next.rejected };
-        }
-      }
-      if (result.isDone) break;
-      cursor = result.continueCursor;
-    }
-  }
-}
-
-it('review: a pre-feature line with >100 mixed receipts blocks costing writes until the exact chunked rebuild values it', async () => {
-  const { t, ann, ben, order, receive } = await setup();
-  const { orderId } = await order([{ quantity: 1_000, unitCost: 100 }]);
-  await receive(ben, orderId, 1);
-  let detail = await ann.query(p.order, { orderId });
-  const line = detail.lines[0];
-  const receiptId = (await ann.query(p.orderReceipts, { orderId, ...page })).page[0]._id;
-  // 250 more historical receipt lines at changing prices with rejections and corrections, written before valuation existed.
-  let accepted = 1, value = 100, rejected = 0;
-  await t.run(async ctx => {
-    const base = (await ctx.db.query('supplierReceiptLines').withIndex('by_orderLineId', q => q.eq('orderLineId', line._id)).first())!;
-    for (let i = 0; i < 250; i++) {
-      const cost = i % 3 === 0 ? undefined : 100 + i;
-      const row = { accepted: 2, corrected: i % 5 === 0 ? 1 : 0, rejected: i % 4 === 0 ? 1 : 0, unitCost: cost };
-      accepted += row.accepted - row.corrected;
-      value += (row.accepted - row.corrected) * (cost ?? 0);
-      rejected += row.rejected;
-      await ctx.db.insert('supplierReceiptLines', {
-        receiptId, branchId: base.branchId, orderId, orderLineId: line._id, variantId: base.variantId, item: base.item,
-        accepted: row.accepted, rejected: row.rejected, corrected: row.corrected, returned: 0, ...(cost === undefined ? {} : { unitCost: cost }),
-      });
-    }
-    await ctx.db.patch(line._id, { accepted, acceptedValue: undefined, rejected: undefined });
-  });
-  detail = await ann.query(p.order, { orderId });
-  expect(detail.order.receivedValue === undefined || detail.lines[0].acceptedValue === undefined).toBe(true);
-  expect(await code(ann.mutation(p.amendPurchaseOrder, {
-    orderId, expectedRevision: detail.order.revision, reason: 'Price', lines: [{ orderLineId: line._id, unitCost: 150 }], operationKey: key(),
-  }))).toBe('VALUATION_PENDING');
-  expect(await code(receive(ben, orderId, 1))).toBe('VALUATION_PENDING');
-  await runBackfill(t);
-  detail = await ann.query(p.order, { orderId });
-  expect(detail.lines[0]).toMatchObject({ acceptedValue: value, rejected });
-  expect(detail.order).toMatchObject({ receivedValue: value, outstandingValue: (1_000 - accepted) * 100 });
-  await ann.mutation(p.amendPurchaseOrder, {
-    orderId, expectedRevision: detail.order.revision, reason: 'Price', lines: [{ orderLineId: line._id, unitCost: 150 }], operationKey: key(),
-  });
-  expect((await ann.query(p.order, { orderId })).order.receivedValue).toBe(value);
-});
-
 it('review v2: raising the quantity of a TBC line on an approved over-limit order needs a different approver', async () => {
   const { ann, ben, setPolicy, order } = await setup();
   await setPolicy({ directOrderLimit: 100_000 });
@@ -551,13 +469,13 @@ it('review v2: raising the quantity of a TBC line on an approved over-limit orde
   expect((await ann.query(p.order, { orderId })).order.dueUnits).toBe(1);
 });
 
-it('review v2: the cap compares exact receipt values on both sides for a pre-feature direct line', async () => {
+it('review v2: the cap compares exact receipt values on both sides after a reprice', async () => {
   const { t, ann, ben, setPolicy, order, receive } = await setup();
-  // Received 5 at ฿100 while the line cost was ฿100; the line was later repriced to ฿300 before valuation existed.
+  // Received 5 at ฿100 while the line cost was ฿100; the line was later repriced to ฿300.
   const { orderId } = await order([{ quantity: 10, unitCost: 10_000 }]);
   await receive(ben, orderId, 5);
   let detail = await ann.query(p.order, { orderId });
-  await t.run(ctx => ctx.db.patch(detail.lines[0]._id, { unitCost: 30_000, acceptedValue: undefined, rejected: undefined }));
+  await t.run(ctx => ctx.db.patch(detail.lines[0]._id, { unitCost: 30_000 }));
   // Exact exposure: 5 × 100 received + 5 × 300 due = ฿2,000. The current-cost estimate (10 × 300 = ฿3,000) would hide a crossing.
   await setPolicy({ directOrderLimit: 250_000 });
   detail = await ann.query(p.order, { orderId });
@@ -574,22 +492,3 @@ it('review v2: the cap compares exact receipt values on both sides for a pre-fea
   expect((await ann.query(p.order, { orderId })).lines[0]).toMatchObject({ acceptedValue: 50_000, due: 6 });
 });
 
-it('bench fix: a first receipt on legacy-shaped lines needs no per-line scan; a rejected-only legacy line still reconstructs', async () => {
-  const { t, ann, ben, order, receive } = await setup();
-  // New lines are written with both counters.
-  const fresh = await order([{ quantity: 3, unitCost: 100 }]);
-  expect((await ann.query(p.order, { orderId: fresh.orderId })).lines[0]).toMatchObject({ acceptedValue: 0, rejected: 0 });
-  // Legacy-shaped line, no receipts yet: the first receipt values it from zero.
-  const first = await order([{ quantity: 4, unitCost: 250 }]);
-  let detail = await ann.query(p.order, { orderId: first.orderId });
-  await t.run(ctx => ctx.db.patch(detail.lines[0]._id, { acceptedValue: undefined, rejected: undefined }));
-  await receive(ben, first.orderId, 2);
-  expect((await ann.query(p.order, { orderId: first.orderId })).lines[0]).toMatchObject({ acceptedValue: 500, rejected: 0 });
-  // Legacy-shaped line whose earlier receipt rejected everything: the prior receipt forces the exact reconstruction.
-  const rejectedOnly = await order([{ quantity: 4, unitCost: 250 }]);
-  await receive(ben, rejectedOnly.orderId, 0, { rejected: 2, rejectReason: 'Broken', rejectReasonCode: 'damaged' });
-  detail = await ann.query(p.order, { orderId: rejectedOnly.orderId });
-  await t.run(ctx => ctx.db.patch(detail.lines[0]._id, { acceptedValue: undefined, rejected: undefined }));
-  await receive(ben, rejectedOnly.orderId, 1);
-  expect((await ann.query(p.order, { orderId: rejectedOnly.orderId })).lines[0]).toMatchObject({ acceptedValue: 250, rejected: 2 });
-});

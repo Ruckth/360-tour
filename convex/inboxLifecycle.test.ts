@@ -600,17 +600,17 @@ describe("chat desk controls", () => {
     await t.run(async ctx => {
       for (let i = 0; i < 101; i++) {
         await ctx.db.insert("conversations", {
-          channel: "web", createdAt: i, latestMessageAt: i, inboxProjectionVersion: 1, inboxState: "needs_staff",
+          channel: "web", createdAt: i, latestMessageAt: i, inboxState: "needs_staff",
         });
       }
       await ctx.db.insert("conversations", {
-        channel: "web", createdAt: 1, inboxProjectionVersion: 1, inboxState: "processing",
+        channel: "web", createdAt: 1, inboxState: "processing",
       });
       await ctx.db.insert("conversations", {
-        channel: "web", createdAt: 1, latestMessageAt: 1, inboxProjectionVersion: 1,
+        channel: "web", createdAt: 1, latestMessageAt: 1, 
       });
       await ctx.db.insert("conversations", {
-        channel: "web", createdAt: 1, latestMessageAt: 1, inboxProjectionVersion: 1,
+        channel: "web", createdAt: 1, latestMessageAt: 1, 
         adminStatus: "resolved", inboxState: "processing",
       });
     });

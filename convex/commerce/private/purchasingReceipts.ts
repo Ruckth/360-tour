@@ -14,9 +14,9 @@ import {
 import type { Infer } from 'convex/values';
 import type { holdHandoff, returnOutcome } from '../purchasingTables';
 import {
-  actorOf, adjustIncoming, correctionClosesRemainder, deliveryKey, expectRevision, fail, ISSUED_OPEN, lineAcceptedValue, lineDue, lotEvidence, newReference,
+  actorOf, adjustIncoming, correctionClosesRemainder, deliveryKey, expectRevision, fail, ISSUED_OPEN, lineDue, lotEvidence, newReference,
   orderSummary, purchasingAccess, quantity, readItem, readOrderLines, reason, receiptEntryCount, receiptLotCount, recordEvent, requireActiveItems,
-  isLegacyLine, refreshFullyOrdered, replacementCoverage, requireSupplier, seedLegacyLine, runOnce, shiftCommitment, supplierSnapshot, text, uniqueBy, unitCost, type Actor,
+  refreshFullyOrdered, replacementCoverage, requireSupplier, runOnce, shiftCommitment, supplierSnapshot, text, uniqueBy, unitCost, type Actor,
 } from './purchasingCore';
 import { readStockAccess, type StockPermission } from './stockAccess';
 import { allocationCounts, stockAvailability, type Allocation } from './stockAvailability';
@@ -174,7 +174,7 @@ function invoiceField(value: number | undefined) {
 }
 const PURCHASING_MAX_INVOICE_TOTAL = 1_000_000_000_000_00;
 
-type ReceiptHeader = Omit<Doc<'supplierReceipts'>, '_id' | '_creationTime' | 'reference' | 'lineCount' | 'acceptedUnits' | 'rejectedUnits' | 'heldUnits' | 'actorKey' | 'actorLabel' | 'createdAt' | 'revision'>;
+type ReceiptHeader = Omit<Doc<'supplierReceipts'>, '_id' | '_creationTime' | 'reference' | 'lineCount' | 'acceptedUnits' | 'rejectedUnits' | 'heldUnits' | 'actorKey' | 'actorLabel' | 'createdAt' | 'revision' | 'hasExceptions'>;
 type ReceiptLinePlan = Omit<Doc<'supplierReceiptLines'>, '_id' | '_creationTime' | 'receiptId' | 'movementId' | 'corrected' | 'returned'> & {
   lot: ReceiptLotEvidence;
 };
@@ -202,7 +202,7 @@ async function postReceipt(
     ...(acceptedValue !== undefined ? { acceptedValue } : {}),
     hasExceptions: rejectedUnits > 0 || heldUnits > 0,
     followUp: followUp?.link, ...(undercount ? { undercountOf: undercount._id, undercountOfReference: undercount.reference } : {}),
-    ...actor, createdAt: now, revision: 1, supplierActivityApplied: true,
+    ...actor, createdAt: now, revision: 1,
   });
   await projectSupplierDelivery(ctx, { ...header, createdAt: now, rejectedUnits, undercountOf: undercount?._id }, issuedExpectedDate);
   // Each line is a distinct item with a fresh source key (the new line id; retries replay through runOnce), so line
@@ -360,23 +360,6 @@ export async function receiveOrder(ctx: MutationCtx, staff: StaffActor, args: Re
         holds.set(hold._id, hold);
       }
     }
-    // Pre-feature lines get their accepted value and rejections from receipt evidence before this receipt adds to them.
-    // New lines are written with both counters (0). For legacy-shaped lines, one indexed check proves the whole order
-    // has no prior receipt (accepted, rejected-only or held): then every line with nothing accepted is exactly zero and
-    // needs no per-line scan. Any prior receipt falls back to the exact per-line reconstruction.
-    const legacyPlans = plans.filter(plan => {
-      const line = orderLines.get(plan.orderLineId!)!;
-      return (plan.accepted > 0 || plan.rejected > 0) && isLegacyLine(line);
-    });
-    if (legacyPlans.length) {
-      const priorReceipt = await stockRead(ctx, () => ctx.db.query('supplierReceipts').withIndex('by_orderId', q => q.eq('orderId', order._id)).first());
-      for (const plan of legacyPlans) {
-        const line = orderLines.get(plan.orderLineId!)!;
-        orderLines.set(line._id, !priorReceipt && line.accepted === 0 && line.corrected === 0
-          ? { ...line, acceptedValue: line.acceptedValue ?? 0, rejected: line.rejected ?? 0 }
-          : await seedLegacyLine(ctx, line));
-      }
-    }
     const held = await planHeld(ctx, args.held);
     const undercount = await checkUndercount(ctx, order.branchId, args.undercount, { orderId: order._id, lines: plans }, args.followUp);
     const key = deliveryKey(args.deliveryReference);
@@ -407,8 +390,8 @@ export async function receiveOrder(ctx: MutationCtx, staff: StaffActor, args: Re
       const total = line.accepted + plan.accepted;
       const open = lineDue({ ...line, accepted: total }) > 0;
       const patch = {
-        accepted: total, open, rejected: (line.rejected ?? 0) + plan.rejected,
-        acceptedValue: lineAcceptedValue(line) + plan.accepted * (plan.unitCost ?? 0),
+        accepted: total, open, rejected: line.rejected + plan.rejected,
+        acceptedValue: line.acceptedValue + plan.accepted * (plan.unitCost ?? 0),
       };
       orderLines.set(line._id, { ...line, ...patch });
       await ctx.db.patch(line._id, patch);
@@ -442,7 +425,8 @@ export async function receiveOrder(ctx: MutationCtx, staff: StaffActor, args: Re
     }
     // The order's lines were read once (≤ 50) and updated in memory; no second range for the summary.
     const summary = orderSummary(order, [...orderLines.values()]);
-    await ctx.db.patch(order._id, { ...summary, ...await projectSupplierOrder(ctx, order, summary.phase), revision: order.revision + 1, updatedAt: Date.now() });
+    await projectSupplierOrder(ctx, order, summary.phase);
+    await ctx.db.patch(order._id, { ...summary, revision: order.revision + 1, updatedAt: Date.now() });
     return result;
   });
 }
@@ -686,11 +670,8 @@ export async function correctReceiptLine(ctx: MutationCtx, staff: StaffActor, ar
       const accepted = orderLine.accepted - args.quantity;
       // Units that become due again: a tolerated overage was never due, so removing it reopens nothing.
       const reopened = lineDue({ ...orderLine, accepted }) - lineDue(orderLine);
-      // Removed units leave the accepted value at the cost the receipt recorded for them (zero if it recorded none). A
-      // pre-feature line is reconstructed from its receipt lines, which already include this correction.
-      const acceptedValue = orderLine.acceptedValue === undefined
-        ? (await seedLegacyLine(ctx, orderLine)).acceptedValue!
-        : Math.max(0, orderLine.acceptedValue - args.quantity * (line.unitCost ?? 0));
+      // Removed units leave the accepted value at the cost the receipt recorded for them (zero if it recorded none).
+      const acceptedValue = Math.max(0, orderLine.acceptedValue - args.quantity * (line.unitCost ?? 0));
       if (closed) {
         await ctx.db.patch(orderLine._id, { accepted, acceptedValue, corrected: orderLine.corrected + args.quantity, cancelled: orderLine.cancelled + reopened });
         await shiftCommitment(ctx, orderLine.requestLineId, -reopened);
@@ -700,7 +681,8 @@ export async function correctReceiptLine(ctx: MutationCtx, staff: StaffActor, ar
         if (reopened) await adjustIncoming(ctx, order.branchId, orderLine.variantId, reopened);
       }
       const summary = orderSummary(order, await readOrderLines(ctx, order._id));
-      await ctx.db.patch(order._id, { ...summary, ...await projectSupplierOrder(ctx, order, summary.phase), revision: order.revision + 1, updatedAt: Date.now() });
+      await projectSupplierOrder(ctx, order, summary.phase);
+      await ctx.db.patch(order._id, { ...summary, revision: order.revision + 1, updatedAt: Date.now() });
       await recordEvent(ctx, actor, { entity: 'order', entityId: order._id, branchId: order.branchId, action: 'receipt_corrected', reason: why,
         relatedId: adjustmentId, changes: [
           { field: 'status', before: order.status, after: summary.status },

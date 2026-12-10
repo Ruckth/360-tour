@@ -85,9 +85,7 @@ export const onlinePaymentTables = {
     state: v.union(v.literal('pending'), v.literal('done')),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index('by_settlementKey_and_deliverableKey', ['settlementKey', 'deliverableKey'])
-    .index('by_state_and_createdAt', ['state', 'createdAt'])
-    .index('by_orderId', ['orderId']),
+  }),
 
   /** One refund operation per `refundKey`. Unknown means read it again, never a second refund. */
   onlineRefunds: defineTable({
@@ -139,7 +137,6 @@ export const onlinePaymentTables = {
     receivedAt: v.number(),
     updatedAt: v.number(),
   }).index('by_providerId_and_eventKey', ['providerId', 'eventKey'])
-    .index('by_attemptKey', ['attemptKey'])
     .index('by_state_and_nextCheckAt', ['state', 'nextCheckAt']),
 
   /**

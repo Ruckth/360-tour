@@ -1,6 +1,5 @@
 import { intakeAnswersValidator, intakeSnapshotValidator } from '../shared/intakeRules';
 import { publicServiceFields } from './validators';
-import { appointmentAudit } from '../shared/appointmentAudit';
 import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRangeOfferValidator } from '../shared/serviceRange';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
@@ -329,8 +328,4 @@ export const servicesTables = {
 		// Checkout's attach search finds guests who booked only an appointment.
 		.searchIndex('search_guestName', { searchField: 'guestName' }),
 
-
-	/** Who changed an appointment, when, and the old and new value of each changed field. */
-	appointmentChanges: defineTable(appointmentAudit.fields).index('by_appointmentId_and_at', ['appointmentId', 'at'])
-		.index('by_kind_and_at', ['kind', 'at'])
 };

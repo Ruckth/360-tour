@@ -88,11 +88,6 @@ describe('villa create, slug and delete', () => {
 		const { t, admin } = await setup();
 		const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Villa' });
 		await admin.mutation(api.catalog.adminProperties.createRoom, { propertyId, name: 'Living', imagePath: '/living.webp' });
-		// Review rows from before W9 (the editor is retired) still go with their draft.
-		await t.run(async (ctx) => {
-			await ctx.db.insert('reviews', { propertyId, authorName: 'Ann', authorCity: 'Paris', authorCountry: 'France', authorAvatarUrl: '', rating: 5, title: '', body: 'Lovely', date: '2026-09-01', verified: true });
-			await ctx.db.insert('reviewStats', { propertyId, overallRating: 5, totalReviews: 1, ratingTotal: 5 });
-		});
 		await admin.mutation(api.catalog.properties.upsertOtaRate, { propertyId, platform: 'agoda', nightlyRate: 900000 });
 
 		await admin.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 10000 });
@@ -105,11 +100,9 @@ describe('villa create, slug and delete', () => {
 		const leftovers = await t.run(async (ctx) => ({
 			property: await ctx.db.get(propertyId),
 			rooms: await ctx.db.query('tourScenes').collect(),
-			reviews: await ctx.db.query('reviews').collect(),
-			reviewStats: await ctx.db.query('reviewStats').collect(),
 			otaRates: await ctx.db.query('otaRates').collect()
 		}));
-		expect(leftovers).toEqual({ property: null, rooms: [], reviews: [], reviewStats: [], otaRates: [] });
+		expect(leftovers).toEqual({ property: null, rooms: [], otaRates: [] });
 	});
 
 	it('refuses to delete drafts with bookings, calendar entries or chats', async () => {
@@ -134,13 +127,13 @@ describe('villa create, slug and delete', () => {
 
 	it('refuses draft deletion when a child table exceeds its deletion batch', async () => {
 		const { t, admin } = await setup();
-		const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Many Reviews' });
+		const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Many Rooms' });
 		await t.run(async ctx => {
-			for (let i = 0; i < 501; i++) await ctx.db.insert('reviews', { propertyId, authorName: 'Guest', authorCity: '', authorCountry: '', authorAvatarUrl: '', rating: 5, title: '', body: 'Good', date: '2026-01-01', verified: true });
+			for (let i = 0; i < 501; i++) await ctx.db.insert('tourScenes', { propertyId, slug: `room-${i}`, name: `Room ${i}`, imagePath: '/room.webp', hotspots: [] });
 		});
 		await expect(admin.mutation(api.catalog.adminProperties.deleteDraft, { propertyId })).rejects.toThrow('more than 500 child records');
 		expect(await t.run(ctx => ctx.db.get(propertyId))).not.toBeNull();
-		expect((await t.run(ctx => ctx.db.query('reviews').withIndex('by_property', q => q.eq('propertyId', propertyId)).collect())).length).toBe(501);
+		expect((await t.run(ctx => ctx.db.query('tourScenes').withIndex('by_property', q => q.eq('propertyId', propertyId)).collect())).length).toBe(501);
 	});
 });
 
@@ -222,7 +215,7 @@ describe('360 rooms', () => {
 		// Room slugs only need to be unique within a villa.
 		const other = await admin.mutation(api.catalog.adminProperties.create, { name: 'Other' });
 		await admin.mutation(api.catalog.adminProperties.createRoom, { propertyId: other, name: 'Pool', imagePath: '/x.webp' });
-		expect((await admin.query(api.catalog.adminProperties.get, { propertyId: other }))?.rooms).toMatchObject([{ slug: 'pool', ordinaryTourCertified: true }]);
+		expect((await admin.query(api.catalog.adminProperties.get, { propertyId: other }))?.rooms).toMatchObject([{ slug: 'pool' }]);
 	});
 
 	it('reorders rooms and rejects stale orders', async () => {
@@ -283,7 +276,6 @@ describe('360 rooms', () => {
 		expect(state.living?.hotspots.map((hotspot) => hotspot.targetRoomSlug)).toEqual(['bedroom']);
 		expect(state.bedroom?.hotspots).toEqual([]);
 		expect(state.property).toMatchObject({ tourRoomIds: ['living-room', 'bedroom'] });
-		expect(state.living?.ordinaryTourCertified).toBe(true);
 	});
 
 	it('duplicates a villa as a draft with photos, rooms, hotspots and OTA rates', async () => {
@@ -300,10 +292,6 @@ describe('360 rooms', () => {
 				icalExportToken: 'secret'
 			});
 			await ctx.db.insert('otaRates', { propertyId, platform: 'agoda', nightlyRate: 990000, updatedAt: 0 });
-			await ctx.db.insert('reviews', {
-				propertyId, authorName: 'G', authorCity: '', authorCountry: '', authorAvatarUrl: '', rating: 5,
-				title: 'Nice', body: 'Nice', date: '2026-01-01', verified: true
-			});
 		});
 		await insertBooking(t, propertyId);
 
@@ -320,16 +308,11 @@ describe('360 rooms', () => {
 		expect(copy?.property.icalExportToken).toBeUndefined();
 		expect(copy?.slugLocked).toBe(false);
 		expect(copy?.rooms.map((room) => room.slug)).toEqual(['living-room', 'pool', 'bedroom']);
-		expect(copy?.rooms.every(room => room.ordinaryTourCertified)).toBe(true);
 		const copiedLiving = copy?.rooms.find((room) => room.slug === 'living-room');
 		expect(copiedLiving?._id).not.toBe(living);
 		expect(copiedLiving?.hotspots).toEqual([{ id: 'living-room-to-pool', label: 'Pool', targetRoomSlug: 'pool', position: [1, 2, 3] }]);
-		const children = await t.run(async (ctx) => ({
-			rates: await ctx.db.query('otaRates').withIndex('by_property_platform', (q) => q.eq('propertyId', copyId)).collect(),
-			reviews: await ctx.db.query('reviews').withIndex('by_property', (q) => q.eq('propertyId', copyId)).collect()
-		}));
-		expect(children.rates).toEqual([expect.objectContaining({ platform: 'agoda', nightlyRate: 990000 })]);
-		expect(children.reviews).toEqual([]);
+		const rates = await t.run(ctx => ctx.db.query('otaRates').withIndex('by_property_platform', (q) => q.eq('propertyId', copyId)).collect());
+		expect(rates).toEqual([expect.objectContaining({ platform: 'agoda', nightlyRate: 990000 })]);
 
 		expect((await admin.query(api.catalog.adminProperties.get, { propertyId: await admin.mutation(api.catalog.adminProperties.duplicate, { propertyId }) }))?.property.slug).toBe('villa-copy-2');
 		await expect(stranger.mutation(api.catalog.adminProperties.duplicate, { propertyId })).rejects.toThrow('Not authorized');

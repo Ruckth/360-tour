@@ -107,7 +107,7 @@ export async function recordCaptureEvent(ctx: MutationCtx, event: StripeEventRef
   if (!review && !orphaned) await adoptEarlyRefunds(ctx, args.paymentIntentId);
 }
 
-export async function receiveCapture(ctx: MutationCtx, priorToCutover: boolean, args: Capture): Promise<{ orphaned?: boolean; review?: string }> {
+export async function receiveCapture(ctx: MutationCtx, args: Capture): Promise<{ orphaned?: boolean; review?: string }> {
   const previous = await ctx.db.query('stripeCaptureReviews').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
   if (previous) {
     if (previous.amount !== args.amountTotal || previous.currency !== args.currency || previous.paymentIntentId !== args.paymentIntentId
@@ -117,7 +117,7 @@ export async function receiveCapture(ctx: MutationCtx, priorToCutover: boolean, 
   let reason: string;
   try {
     const result = await ctx.runMutation(internal.bookings.payments.stripe.completeCheckout, args);
-    if (!result?.orphaned || priorToCutover) return result ?? {};
+    if (!result?.orphaned) return result ?? {};
     reason = 'Booking missing';
   } catch (error) {
     if (!(error instanceof ConvexError) || error.data?.code !== 'STRIPE_CAPTURE_REVIEW') throw error;

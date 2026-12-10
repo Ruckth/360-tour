@@ -2,7 +2,7 @@
 import type { FunctionReturnType } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { expect, it } from 'vitest';
-import { api, internal } from '../_generated/api';
+import { api } from '../_generated/api';
 import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { emptyStockRoles } from './private/stockAccess';
@@ -229,19 +229,6 @@ it('returns a non-terminal continuation cursor after >500 non-matches and finds 
   expect(page2.isDone).toBe(true);
 });
 
-
-it('preserves an imported staff name before and after populating claimed grants', async () => {
-  const { t, owner, branchId, cashierId } = await setup();
-  const source = await t.run(async ctx => {
-    await ctx.db.patch(cashierId, { displayName: undefined });
-    return await ctx.db.insert('users', { tokenIdentifier: 'cashier', clerkId: 'imported', email: 'arch-e2e-cashier@example.com', name: '  Imported Cashier  ' });
-  });
-  const lookup = () => owner.query(stock.listGrants, { branchId, search: 'Imported', paginationOpts: { numItems: 5, cursor: null } });
-  expect((await lookup()).page.map(row => row.name)).toEqual(['Imported Cashier']);
-  await t.mutation(internal.auth.staffAccess.populateDisplayNames, {});
-  await t.run(ctx => ctx.db.delete(source));
-  expect((await lookup()).page.map(row => row.name)).toEqual(['Imported Cashier']);
-});
 
 it('refreshes a previously claimed grant on desk sign-in using its bound identity', async () => {
   const { t, owner, branchId, managerId } = await setup();

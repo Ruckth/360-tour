@@ -222,11 +222,6 @@ const contracts = [
     "catalog/publicProperties",
     "getBySlug",
     "query"
-  ],
-  [
-    "catalog/publicProperties",
-    "featuredReviews",
-    "query"
   ]
 ] as const;
 

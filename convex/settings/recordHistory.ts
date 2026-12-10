@@ -15,7 +15,7 @@ export const list = authenticatedQuery({
   else if (['staffGrant', 'cashierRules', 'marketingGrant', 'branch', 'guestPayments'].includes(args.entityType)) await requireOwner(ctx);
   // A stay's customer link (and every stay's, with no entityId) is Customers data: company-wide staff only.
   // Follow-ups and chat or review customer links (Customers Phase 4a), and occasions (4b), are Customers data too.
-  else if (['bookingCustomer', 'customerFollowUp', 'conversationCustomer', 'reviewCustomer', 'customerOccasions'].includes(args.entityType)) requireCompanyScope(await requireStaff(ctx, 'customers'));
+  else if (['bookingCustomer', 'customerFollowUp', 'conversationCustomer', 'customerOccasions'].includes(args.entityType)) requireCompanyScope(await requireStaff(ctx, 'customers'));
   else await requireAdmin(ctx);
   // Merge rows on a customer carry how many stays moved; staff without company scope don't see it.
   const hideStays = args.entityType === 'customer' && !canSeeCustomerStays(await requireStaff(ctx, 'operations'));

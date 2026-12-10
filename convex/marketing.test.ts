@@ -136,7 +136,7 @@ describe('campaigns, links and resolution', () => {
     await t.mutation(api.marketing.public.recordOpen, { slug: 'f1', bot: true });
     for (let i = 0; i < 121; i++) await t.mutation(api.marketing.public.recordOpen, { slug: 'f1', bot: false });
     expect((await t.run(ctx => ctx.db.get(linkId)))?.opens).toBe(119);
-    expect(await t.run(ctx => ctx.db.query('marketingEvents').withIndex('by_link_and_time', q => q.eq('linkId', linkId)).take(500))).toHaveLength(120);
+    expect(await t.run(ctx => ctx.db.query('marketingEvents').filter(q => q.eq(q.field('linkId'), linkId)).take(500))).toHaveLength(120);
     vi.advanceTimersByTime(60_000);
     await t.mutation(api.marketing.public.recordOpen, { slug: 'f1', bot: false });
     await admin.mutation(api.marketing.commands.setLinkStatus.setLinkStatus, { linkId, status: 'paused' });

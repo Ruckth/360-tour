@@ -5,14 +5,14 @@
 import { omit } from 'convex-helpers';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { v } from 'convex/values';
-import { internalMutation, staffMutation, staffQuery } from '../auth/model';
+import { staffMutation, staffQuery } from '../auth/model';
 import {
   approverCoverage, findPurchaseReference, getOrder, getOrderRevision, getReceipt, getRequest, listHistory, myRequestCounts, listHolds, countOpenHolds, supplierRejections, supplierRow, listOrderReceipts,
   listOrders, listReceiptAdjustments, listReceipts, listRequests, listSuppliers, previewCorrection, readIncomingFor, resolveQueueFilter,
 } from './private/purchasingReads';
 import { purchasingAccess } from './private/purchasingCore';
 import {
-  amendOrder, approveOrderIssue, backfillLegacyPage, closeOrderRemainder, rebuildLineValuationChunk, declineOrderIssue, deleteOrderDraft, issueOrder, saveOrderDraft,
+  amendOrder, approveOrderIssue, closeOrderRemainder, declineOrderIssue, deleteOrderDraft, issueOrder, saveOrderDraft,
 } from './private/purchasingOrders';
 import {
   acceptHoldOnOrder, correctReceiptLine, declineHold, receiveDirect, receiveOrder, recordHoldHandoff, returnToSupplier, reverseSupplierReturn,
@@ -21,8 +21,7 @@ import {
 import {
   approveRequest, closeRequest, copyRequest, declineRequest, deleteRequest, saveRequestDraft, sendBackRequest, submitRequest, withdrawRequest,
 } from './private/purchasingRequests';
-import { createSupplier, updateSupplier, similarSuppliers, supplierStatusImpact, supplierContactKeys } from './private/purchasingSuppliers';
-import { projectSupplierDelivery, projectSupplierOrder } from './private/supplierActivity';
+import { createSupplier, updateSupplier, similarSuppliers, supplierStatusImpact } from './private/purchasingSuppliers';
 import {
   adjustmentLotEvidence, correctionBlock, correctionResult, followUpLink, holdFields, holdStatus, historyChange, itemSnapshot, orderFields, orderLineFields, orderPhase, orderRevisionFields, orderStatus,
   purchasingEntity, purchasingResult, receiptAdjustmentFields, receiptFields, receiptLineFields, requestFields,
@@ -40,8 +39,8 @@ const system = <T extends 'purchaseRequests' | 'purchaseRequestLines' | 'purchas
 
 const requestPublic = omit(requestFields, ['requesterKey', 'decidedByKey']);
 const requestLinePublic = omit(requestLineFields, ['requesterKey']);
-const orderPublic = omit(orderFields, ['createdByKey', 'approvalRequestedByKey', 'supplierActivityApplied']);
-const receiptPublic = omit(receiptFields, ['actorKey', 'deliveryKey', 'supplierActivityApplied']);
+const orderPublic = omit(orderFields, ['createdByKey', 'approvalRequestedByKey']);
+const receiptPublic = omit(receiptFields, ['actorKey', 'deliveryKey']);
 const adjustmentPublic = omit(receiptAdjustmentFields, ['actorKey']);
 const holdPublic = omit(holdFields, ['resolvedByKey']);
 const revisionPublic = omit(orderRevisionFields, ['actorKey']);
@@ -49,15 +48,15 @@ const revisionPublic = omit(orderRevisionFields, ['actorKey']);
 export const requestRowValidator = v.object({ ...system('purchaseRequests'), ...requestPublic, mine: v.boolean() });
 export const requestLineRowValidator = v.object({ ...system('purchaseRequestLines'), ...requestLinePublic, available: v.number() });
 export const orderRowValidator = v.object({ ...system('purchaseOrders'), ...orderPublic, totalCost: v.optional(v.number()) });
-export const orderLineRowValidator = v.object({ ...system('purchaseOrderLines'), ...orderLineFields, due: v.number() });
+export const orderLineRowValidator = v.object({ ...system('purchaseOrderLines'), ...orderLineFields, acceptedValue: v.optional(v.number()), due: v.number() });
 export const orderListRowValidator = v.object({ ...system('purchaseOrders'), ...orderPublic, totalCost: v.optional(v.number()), line: v.union(orderLineRowValidator, v.null()) });
 export const receiptRowValidator = v.object({ ...system('supplierReceipts'), ...receiptPublic });
 export const receiptLineRowValidator = v.object({ ...system('supplierReceiptLines'), ...receiptLineFields, eligible: v.number() });
 export const adjustmentRowValidator = v.object({ ...system('supplierReceiptAdjustments'), ...adjustmentPublic });
 export const holdRowValidator = v.object({ ...system('purchaseHolds'), ...holdPublic });
 export const supplierRowValidator = v.object({
-  ...system('suppliers'), ...omit(supplierFields, ['contactKeysApplied', 'emailKey', 'phoneKey']),
-  openOrders: v.optional(v.number()), lastDeliveryAt: v.optional(v.number()), activityPending: v.optional(v.boolean()),
+  ...system('suppliers'), ...omit(supplierFields, ['emailKey', 'phoneKey']),
+  openOrders: v.optional(v.number()), lastDeliveryAt: v.optional(v.number()),
   datedDeliveries: v.optional(v.number()), onTimeDeliveries: v.optional(v.number()), rejectedUnits: v.optional(v.number()),
 });
 export const permissionsValidator = v.object({
@@ -574,7 +573,7 @@ export const supplierMatches = staffQuery({
 export const supplierImpact = staffQuery({
   capability: 'checkout', scope: 'selectedBranch',
   args: { branchId: v.id('branches'), supplierId: v.id('suppliers') },
-  returns: v.object({ organizationWide: v.boolean(), openOrders: v.optional(v.number()) }),
+  returns: v.object({ organizationWide: v.boolean(), openOrders: v.number() }),
   handler: (ctx, { branchId, supplierId }) => supplierStatusImpact(ctx, ctx.staff, branchId, supplierId),
 });
 
@@ -607,62 +606,3 @@ export const history = staffQuery({
   handler: (ctx, args) => listHistory(ctx, ctx.staff, args),
 });
 
-
-/** Repeat each source until isDone. Source markers and aggregate updates commit atomically. */
-export const backfillSupplierData = internalMutation({
-  args: { source: v.union(v.literal('orders'), v.literal('receipts'), v.literal('contacts')), dryRun: v.optional(v.boolean()) },
-  returns: v.object({ processed: v.number(), isDone: v.boolean() }),
-  handler: async (ctx, { source, dryRun }) => {
-    const batchSize = 5;
-    if (source === 'orders') {
-      const rows = await ctx.db.query('purchaseOrders').withIndex('by_phase_activity', q =>
-        q.eq('phase', 'open').eq('supplierActivityApplied', undefined)).take(batchSize + 1);
-      if (!dryRun) for (const row of rows.slice(0, batchSize)) {
-        await ctx.db.patch(row._id, await projectSupplierOrder(ctx, row, row.phase));
-      }
-      return { processed: Math.min(rows.length, batchSize), isDone: rows.length <= batchSize };
-    }
-    if (source === 'receipts') {
-      const rows = await ctx.db.query('supplierReceipts').withIndex('by_activity', q =>
-        q.eq('supplierActivityApplied', undefined)).take(batchSize + 1);
-      if (!dryRun) for (const row of rows.slice(0, batchSize)) {
-        const orderId = row.orderId;
-        const revision = row.orderRevision;
-        const issued = orderId !== undefined && revision !== undefined
-          ? await ctx.db.query('purchaseOrderRevisions').withIndex('by_orderId_and_revision', q =>
-            q.eq('orderId', orderId).eq('revision', revision)).unique()
-          : null;
-        await projectSupplierDelivery(ctx, row, issued?.expectedDate);
-        await ctx.db.patch(row._id, { supplierActivityApplied: true });
-      }
-      return { processed: Math.min(rows.length, batchSize), isDone: rows.length <= batchSize };
-    }
-    const rows = await ctx.db.query('suppliers').withIndex('by_contact_keys_applied', q =>
-      q.eq('contactKeysApplied', undefined)).take(batchSize + 1);
-    if (!dryRun) for (const row of rows.slice(0, batchSize)) {
-      await ctx.db.patch(row._id, supplierContactKeys(row));
-    }
-    return { processed: Math.min(rows.length, batchSize), isDone: rows.length <= batchSize };
-  },
-});
-
-/**
- * Operator backfill for rows written before reference codes, receipt exception flags and order-line valuation existed.
- * Order: `purchaseOrderLines` (rebuild each returned `pending` line with `rebuildPurchaseLineValuation`), then
- * `purchaseOrders`, `purchaseRequests`, `supplierReceipts`. Pass `continueCursor` back until `isDone`. Idempotent.
- */
-export const backfillPurchasingLegacy = internalMutation({
-  args: {
-    table: v.union(v.literal('purchaseOrderLines'), v.literal('purchaseOrders'), v.literal('purchaseRequests'), v.literal('supplierReceipts')),
-    cursor: v.union(v.string(), v.null()),
-  },
-  returns: v.object({ updated: v.number(), pending: v.array(v.id('purchaseOrderLines')), isDone: v.boolean(), continueCursor: v.string() }),
-  handler: (ctx, { table, cursor }) => backfillLegacyPage(ctx, table, cursor),
-});
-
-/** Exact chunked valuation of one long-history order line; pass the returned totals and cursor back until `isDone`. */
-export const rebuildPurchaseLineValuation = internalMutation({
-  args: { orderLineId: v.id('purchaseOrderLines'), cursor: v.union(v.string(), v.null()), acceptedValue: v.number(), rejected: v.number() },
-  returns: v.object({ isDone: v.boolean(), continueCursor: v.string(), acceptedValue: v.number(), rejected: v.number() }),
-  handler: (ctx, args) => rebuildLineValuationChunk(ctx, args),
-});

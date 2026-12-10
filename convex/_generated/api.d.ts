@@ -175,8 +175,6 @@ import type * as maintenance_seeds_aiEvalData from "../maintenance/seeds/aiEvalD
 import type * as maintenance_seeds_properties from "../maintenance/seeds/properties.js";
 import type * as maintenance_seeds_rooms from "../maintenance/seeds/rooms.js";
 import type * as maintenance_seeds_staffServices from "../maintenance/seeds/staffServices.js";
-import type * as maintenance_seeds_tourSnippets from "../maintenance/seeds/tourSnippets.js";
-import type * as maintenance_tourCertificates from "../maintenance/tourCertificates.js";
 import type * as marketing_access from "../marketing/access.js";
 import type * as marketing_accessPolicy from "../marketing/accessPolicy.js";
 import type * as marketing_affiliateCredits from "../marketing/affiliateCredits.js";
@@ -244,7 +242,6 @@ import type * as messaging_leads from "../messaging/leads.js";
 import type * as messaging_maintenance from "../messaging/maintenance.js";
 import type * as messaging_model from "../messaging/model.js";
 import type * as messaging_pipeline from "../messaging/pipeline.js";
-import type * as messaging_projectionMaintenance from "../messaging/projectionMaintenance.js";
 import type * as messaging_rateLimit from "../messaging/rateLimit.js";
 import type * as messaging_sessionDeletion from "../messaging/sessionDeletion.js";
 import type * as messaging_smsIngress from "../messaging/smsIngress.js";
@@ -738,8 +735,6 @@ declare const fullApi: ApiFromModules<{
   "maintenance/seeds/properties": typeof maintenance_seeds_properties;
   "maintenance/seeds/rooms": typeof maintenance_seeds_rooms;
   "maintenance/seeds/staffServices": typeof maintenance_seeds_staffServices;
-  "maintenance/seeds/tourSnippets": typeof maintenance_seeds_tourSnippets;
-  "maintenance/tourCertificates": typeof maintenance_tourCertificates;
   "marketing/access": typeof marketing_access;
   "marketing/accessPolicy": typeof marketing_accessPolicy;
   "marketing/affiliateCredits": typeof marketing_affiliateCredits;
@@ -807,7 +802,6 @@ declare const fullApi: ApiFromModules<{
   "messaging/maintenance": typeof messaging_maintenance;
   "messaging/model": typeof messaging_model;
   "messaging/pipeline": typeof messaging_pipeline;
-  "messaging/projectionMaintenance": typeof messaging_projectionMaintenance;
   "messaging/rateLimit": typeof messaging_rateLimit;
   "messaging/sessionDeletion": typeof messaging_sessionDeletion;
   "messaging/smsIngress": typeof messaging_smsIngress;

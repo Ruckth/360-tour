@@ -111,7 +111,6 @@ export const bookingsTables = {
   note: v.optional(v.string()),
   resolvedBy: v.optional(v.string()),
  }).index('by_provider_and_eventId', ['provider', 'eventId'])
-  .index('by_attemptKey', ['attemptKey'])
   .index('by_state_and_nextCheckAt', ['state', 'nextCheckAt'])
   .index('by_objectId', ['objectId'])
   .index('by_paymentIntentId', ['paymentIntentId']),
@@ -294,7 +293,6 @@ export const bookingsTables = {
 		.index('by_property_stayStatus_checkIn', ['propertyId', 'stayStatus', 'checkIn'])
 		.index('by_property_checkIn', ['propertyId', 'checkIn'])
 		.index('by_property_checkOut', ['propertyId', 'checkOut'])
-		.index('by_checkIn', ['checkIn'])
 		.index('by_checkOut', ['checkOut'])
 		.index('by_status', ['status'])
 		.index('by_status_createdAt', ['status', 'createdAt'])

@@ -135,7 +135,7 @@ it('refuses the first payment of an order whose code the switch closed after it 
   await expect(f.startPayment(orderId, 'first-payment')).resolves.toMatchObject({ status: 'refused', code: 'coupon_unavailable' });
   const state = await f.t.run(async ctx => ({
     order: await ctx.db.get(orderId),
-    redemptions: await ctx.db.query('couponRedemptions').withIndex('by_couponId_and_state', q => q.eq('couponId', couponId)).take(5),
+    redemptions: await ctx.db.query('couponRedemptions').filter(q => q.eq(q.field('couponId'), couponId)).take(5),
   }));
   expect(state.order?.activeAttemptId).toBeUndefined();
   expect(state.redemptions).toEqual([]);

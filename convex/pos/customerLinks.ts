@@ -7,21 +7,18 @@ import { identityPhone, maskContact, phoneLookupDigits, phoneMatchDigits } from 
 import { assertCustomerCanLink, requireCompanyScope } from './private/customerAccess';
 
 /**
- * Chats and reviews linked to a customer (Customers Phase 4a). Every link is a staff action, from the
- * chat or the profile; nothing links itself. A WhatsApp chat whose number (the sender's own, from
- * WhatsApp) is exactly one active customer's phone, with no other profile holding it in any stored
- * form, shows that customer as a one-tap suggestion. A review is linked by staff only, never by its
- * author's name. Every change writes a history row (`conversationCustomer`, `reviewCustomer`) with the
+ * Chats linked to a customer (Customers Phase 4a). Every link is a staff action, from the chat or the
+ * profile; nothing links itself. A WhatsApp chat whose number (the sender's own, from WhatsApp) is
+ * exactly one active customer's phone, with no other profile holding it in any stored form, shows that
+ * customer as a one-tap suggestion. Every change writes a `conversationCustomer` history row with the
  * link before and after; writes send the link the screen showed, so a change made meanwhile is refused.
  */
 
 const CONVERSATIONS = 20;
-const REVIEWS = 20;
 /** Chats offered per contact form when linking from a profile. */
 const CHOICES_PER_FORM = 5;
 const CHOICES = 10;
 export const CHAT_LINKS = 'conversationCustomer';
-export const REVIEW_LINKS = 'reviewCustomer';
 
 const linkArg = v.object({ customerId: v.union(v.id('customers'), v.null()), source: v.union(v.literal('staff'), v.null()) });
 type Link = { customerId: Id<'customers'> | null; source: 'staff' | null };
@@ -36,14 +33,12 @@ function expectLink(doc: Linked, expected: Link, what: string) {
 	if (current.customerId !== expected.customerId || current.source !== expected.source) throw new ConvexError(`This ${what}’s customer changed. Check it again.`);
 }
 
-/** Writes a chat's or review's link and its history row, and returns the new link. Reviews are only ever linked by staff. */
-async function writeLink(ctx: MutationCtx, target: { table: 'conversations'; doc: Doc<'conversations'> } | { table: 'reviews'; doc: Doc<'reviews'> }, customerId: Id<'customers'> | null, actor: string) {
-	const before = linkOf(target.doc);
-	const fields = { customerId: customerId ?? undefined, customerLink: { source: 'staff' as const, at: Date.now(), by: actor } };
-	if (target.table === 'conversations') await ctx.db.patch(target.doc._id, fields);
-	else await ctx.db.patch(target.doc._id, fields);
+/** Writes a chat's link and its history row, and returns the new link. */
+async function writeLink(ctx: MutationCtx, chat: Doc<'conversations'>, customerId: Id<'customers'> | null, actor: string) {
+	const before = linkOf(chat);
+	await ctx.db.patch(chat._id, { customerId: customerId ?? undefined, customerLink: { source: 'staff' as const, at: Date.now(), by: actor } });
 	await appendRecordHistory(ctx, {
-		entityType: target.table === 'conversations' ? CHAT_LINKS : REVIEW_LINKS, entityId: target.doc._id, actor, kind: customerId ? 'linked' : 'unlinked',
+		entityType: CHAT_LINKS, entityId: chat._id, actor, kind: customerId ? 'linked' : 'unlinked',
 		before, after: { customerId, source: 'staff' },
 	});
 	return { customerId, source: 'staff' as const };
@@ -153,7 +148,7 @@ export const linkConversation = staffMutation({
 		const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
 		expectLink(chat, args.expected, 'chat');
 		if (chat.customerId === customer._id && chat.customerLink?.source === 'staff') return linkOf(chat);
-		return await writeLink(ctx, { table: 'conversations', doc: chat }, customer._id, ctx.staff.email);
+		return await writeLink(ctx, chat, customer._id, ctx.staff.email);
 	}
 });
 
@@ -172,7 +167,7 @@ export const confirmChatSuggestion = staffMutation({
 		const suggested = await phoneSuggestion(ctx, chat);
 		if (suggested?._id !== args.customerId) throw new ConvexError('This match changed. Check the chat again.');
 		assertCustomerCanLink(suggested);
-		return await writeLink(ctx, { table: 'conversations', doc: chat }, suggested._id, ctx.staff.email);
+		return await writeLink(ctx, chat, suggested._id, ctx.staff.email);
 	}
 });
 
@@ -186,7 +181,7 @@ export const unlinkConversation = staffMutation({
 		if (!chat) throw new ConvexError('Chat not found');
 		expectLink(chat, args.expected, 'chat');
 		if (!chat.customerId) return linkOf(chat);
-		return await writeLink(ctx, { table: 'conversations', doc: chat }, null, ctx.staff.email);
+		return await writeLink(ctx, chat, null, ctx.staff.email);
 	}
 });
 
@@ -211,76 +206,5 @@ export const chatSuggestions = staffQuery({
 			if (suggested.length >= CHOICES_PER_FORM) break;
 		}
 		return suggested;
-	}
-});
-
-async function reviewView(ctx: QueryCtx, review: Doc<'reviews'>) {
-	const property = await ctx.db.get(review.propertyId);
-	return {
-		_id: review._id, rating: review.rating, date: review.date, title: review.title, author: review.authorName, property: property?.name ?? 'Villa',
-		status: review.verified ? 'verified' as const : 'unverified' as const, link: linkOf(review), linkedAt: review.customerLink?.at ?? null,
-	};
-}
-
-/** Reviews linked to this customer, latest first (at most 20). */
-export const customerReviews = staffQuery({
-	capability: 'customers',
-	args: { customerId: v.id('customers') },
-	handler: async (ctx, { customerId }) => {
-		requireCompanyScope(ctx.staff);
-		const rows = await ctx.db.query('reviews').withIndex('by_customerId_and_date', q => q.eq('customerId', customerId)).order('desc').take(REVIEWS + 1);
-		return { items: await Promise.all(rows.slice(0, REVIEWS).map(review => reviewView(ctx, review))), more: rows.length > REVIEWS };
-	}
-});
-
-/** Villas the review picker can filter by (a resort has a handful). */
-const VILLAS = 50;
-
-/**
- * Reviews to link from a profile, latest first, one fixed page of 10 at a time after `cursor` (the
- * `continueCursor` of the page before; null for the first), paged with manual Previous/Next as the
- * To chase queue: no reactive end cursor, so a review added while staff browse never drops a row.
- * Each says who it is linked to now. `propertyId` keeps one villa's reviews (`by_property_date`);
- * `villas` lists the villas to choose from.
- */
-export const reviewChoices = staffQuery({
-	capability: 'customers',
-	args: { cursor: v.union(v.string(), v.null()), propertyId: v.optional(v.union(v.id('properties'), v.null())) },
-	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
-		const propertyId = args.propertyId ?? null;
-		const reviews = propertyId ? ctx.db.query('reviews').withIndex('by_property_date', q => q.eq('propertyId', propertyId)) : ctx.db.query('reviews').withIndex('by_date');
-		const result = await reviews.order('desc').paginate({ numItems: CHOICES, cursor: args.cursor });
-		const names = await customerNames(ctx, result.page.map(review => review.customerId));
-		const villas = (await ctx.db.query('properties').take(VILLAS)).map(property => ({ _id: property._id, name: property.name })).sort((a, b) => a.name.localeCompare(b.name));
-		return { ...result, villas, page: await Promise.all(result.page.map(async review => ({ ...await reviewView(ctx, review), linkedTo: review.customerId ? names.get(review.customerId) ?? null : null }))) };
-	}
-});
-
-/** Staff link a review to the customer who wrote it (replacing any link). */
-export const linkReview = staffMutation({
-	capability: 'customers',
-	args: { reviewId: v.id('reviews'), customerId: v.id('customers'), expected: linkArg },
-	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
-		const review = await ctx.db.get(args.reviewId);
-		if (!review) throw new ConvexError('Review not found');
-		const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
-		expectLink(review, args.expected, 'review');
-		if (review.customerId === customer._id) return linkOf(review);
-		return await writeLink(ctx, { table: 'reviews', doc: review }, customer._id, ctx.staff.email);
-	}
-});
-
-export const unlinkReview = staffMutation({
-	capability: 'customers',
-	args: { reviewId: v.id('reviews'), expected: linkArg },
-	handler: async (ctx, args) => {
-		requireCompanyScope(ctx.staff);
-		const review = await ctx.db.get(args.reviewId);
-		if (!review) throw new ConvexError('Review not found');
-		expectLink(review, args.expected, 'review');
-		if (!review.customerId) return linkOf(review);
-		return await writeLink(ctx, { table: 'reviews', doc: review }, null, ctx.staff.email);
 	}
 });

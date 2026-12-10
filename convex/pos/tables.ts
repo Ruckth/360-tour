@@ -92,7 +92,6 @@ export const posTables = {
     .index('by_orderId_and_createdAt', ['orderId', 'createdAt'])
     .index('by_status_and_createdAt', ['status', 'createdAt'])
     .index('by_status_and_expiresAt', ['status', 'expiresAt'])
-    .index('by_status_and_kind_and_expiresAt', ['status', 'kind', 'expiresAt'])
     .index('by_kind_and_requesterTokenIdentifier_and_payload_clientKey', ['kind', 'requesterTokenIdentifier', 'payload.clientKey']),
 
 
@@ -226,8 +225,7 @@ export const posTables = {
 		.index('by_customerId_and_paidAt', ['customerId', 'paidAt'])
 		// Release 3b: settled orders by receipt time, and orders whose payment date was corrected.
 		.index('by_status_and_paidAt', ['status', 'paidAt'])
-		.index('by_paymentEffectiveAt', ['paymentEffectiveAt'])
-		.index('by_tripBookingId_and_status', ['tripBookingId', 'status']),
+		.index('by_paymentEffectiveAt', ['paymentEffectiveAt']),
 
 
 	/**
@@ -403,7 +401,6 @@ export const posTables = {
 		staleAt: v.optional(v.number()),
 	})
 		.index('by_customerId', ['customerId'])
-		.index('by_stale_and_computedAt', ['stale', 'computedAt'])
 		.index('by_refreshOn', ['refreshOn'])
 		.index('by_computedAt', ['computedAt'])
 		.index('by_active_and_due', ['active', 'due'])
@@ -669,7 +666,7 @@ export const posTables = {
       resolvedAt: v.number(),
     })),
     createdAt: v.number(), updatedAt: v.number(),
-  }).index('by_key', ['key']).index('by_orderId_and_status', ['orderId', 'status'])
+  }).index('by_key', ['key'])
     .index('by_status', ['status']),
 
   orderReturns: defineTable({
@@ -695,8 +692,7 @@ export const posTables = {
     lineAmounts: v.optional(v.array(v.object({ lineId: v.id('orderLines'), amount: v.number() }))),
   }).index('by_key', ['key']).index('by_orderId_and_status', ['orderId', 'status'])
     .index('by_completedAt', ['completedAt'])
-    .index('by_orderId_and_hasReplacementSlips', ['orderId', 'hasReplacementSlips'])
-    .index('by_status_and_createdAt', ['status', 'createdAt']),
+    .index('by_orderId_and_hasReplacementSlips', ['orderId', 'hasReplacementSlips']),
 
   returnPayouts: defineTable({
     returnId: v.id('orderReturns'), orderId: v.optional(v.id('orders')), key: v.string(), destinationKey: v.string(),

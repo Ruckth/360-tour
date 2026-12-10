@@ -39,10 +39,9 @@ export const writeMessage = internalMutation({
     const timestamp = Date.now();
     const id = await ctx.db.insert('messages', { ...args, timestamp });
     const metadata = buildAdminChatMetadataPatch(session, { messageCount: (session.messageCount ?? 0) + 1, latestMessageAt: Math.max(session.latestMessageAt ?? 0, timestamp) });
-    // Eval transcripts skip inbox tasks, but an explicitly initialized read projection must
-    // still follow the transcript's implicit last-guest-message rule.
-    const projection = session.inboxProjectionVersion === 1
-      ? await inboxProjection(ctx, { ...session, ...metadata, inboxState: undefined }) : {};
+    // Eval transcripts skip inbox tasks, but the read projection still follows the transcript's
+    // implicit last-guest-message rule.
+    const projection = await inboxProjection(ctx, { ...session, ...metadata, inboxState: undefined });
     await ctx.db.patch(args.sessionId, { ...metadata, ...projection });
     return id;
   }

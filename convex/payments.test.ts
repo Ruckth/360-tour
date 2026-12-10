@@ -248,10 +248,10 @@ it('retries a lost Thai QR create reply with the same key and body, and adopts m
   if (!request) throw new Error('Expected a reserved request');
   const capture = { bookingId: other.bookingId, sessionId: 'cs_early', amountTotal: 20000, currency: 'thb', paymentIntentId: 'pi_early', methodTypes: ['promptpay'] };
   // Without our attempt in its metadata a session is not ours to adopt: staff review it.
-  await other.t.mutation(internal.bookings.payments.stripe.receiveCheckout, { ...capture, priorToCutover: false });
+  await other.t.mutation(internal.bookings.payments.stripe.receiveCheckout, { ...capture });
   expect(await other.t.run(ctx => ctx.db.query('stripeCaptureReviews').collect())).toMatchObject([{ sessionId: 'cs_early', reason: 'Checkout session mismatch' }]);
   await other.t.run(async ctx => { for (const row of await ctx.db.query('stripeCaptureReviews').collect()) await ctx.db.delete(row._id); });
-  await other.t.mutation(internal.bookings.payments.stripe.receiveCheckout, { ...capture, attempt: request.attempt, priorToCutover: false, event: { eventId: 'evt_early', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), apiVersion: STRIPE_VERSION } });
+  await other.t.mutation(internal.bookings.payments.stripe.receiveCheckout, { ...capture, attempt: request.attempt, event: { eventId: 'evt_early', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), apiVersion: STRIPE_VERSION } });
   expect(await other.read()).toMatchObject({ status: 'confirmed', paymentStatus: 'paid', stripeCheckoutSessionId: 'cs_early' });
   expect(await other.t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', 'pi_early')).unique()))
     .toMatchObject({ amount: 20000, provider: 'stripe', tender: 'promptpay' });
@@ -261,7 +261,7 @@ it('retries a lost Thai QR create reply with the same key and body, and adopts m
     attempt: request.attempt, total: request.total, currency: request.currency, checkIn: request.checkIn, checkOut: request.checkOut, method: 'promptpay',
   })).toBe('paid');
   // A redelivered event replays; another session's method never matches the attempt's.
-  await other.t.mutation(internal.bookings.payments.stripe.receiveCheckout, { ...capture, attempt: request.attempt, priorToCutover: false, event: { eventId: 'evt_early', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000) } });
+  await other.t.mutation(internal.bookings.payments.stripe.receiveCheckout, { ...capture, attempt: request.attempt, event: { eventId: 'evt_early', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000) } });
   expect(await other.t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).toMatchObject([{ eventId: 'evt_early', kind: 'captured', tender: 'promptpay', apiVersion: STRIPE_VERSION }]);
 });
 
@@ -278,7 +278,7 @@ it('replays a legacy card request reserved before Thai QR with its original body
   expect(calls[0].body!.get('metadata[attempt]')).toBeNull();
   expect(calls[0].body!.get('success_url')).toMatch(/^https:\/\/example\.com\/booking\/success\?/);
   // A legacy completion (no attempt, no method types) is a card payment.
-  await t.mutation(internal.bookings.payments.stripe.receiveCheckout, { bookingId, sessionId: 'cs_legacy', amountTotal: 20000, currency: 'thb', paymentIntentId: 'pi_legacy', priorToCutover: false });
+  await t.mutation(internal.bookings.payments.stripe.receiveCheckout, { bookingId, sessionId: 'cs_legacy', amountTotal: 20000, currency: 'thb', paymentIntentId: 'pi_legacy' });
   expect(await read()).toMatchObject({ paymentStatus: 'paid' });
   expect((await read()).stripeCheckoutMethod).toBeUndefined();
   expect(await t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', 'pi_legacy')).unique()))

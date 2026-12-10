@@ -1,4 +1,4 @@
-import { publicVillaSlugsPage, publicPropertiesListResult, publicPropertiesGetBySlugResult, publicPropertiesFeaturedReviewsResult } from './validators';
+import { publicVillaSlugsPage, publicPropertiesListResult, publicPropertiesGetBySlugResult } from './validators';
 import { publicQuery } from '../auth/model';
 import { v, type Infer } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
@@ -7,10 +7,7 @@ import { refuse } from '../shared/refuse';
 
 // Guest-facing villa content for the public site. Only active villas are returned, and
 // internal fields (tenant, iCal export token, status) are never exposed.
-//
-// Staff-typed reviews are retired from the public site (W9): guests read our reviews on
-// Google instead. The review fields stay in these responses, always empty, so a previous
-// site build still renders (without reviews). Stored reviews remain for staff (Customers).
+// Guests read reviews on Google; the site stores none.
 
 const MAX_VILLAS = 100;
 
@@ -33,10 +30,7 @@ function publicVilla(property: Doc<'properties'>) {
 		tourRoomIds: property.tourRoomIds,
 		directDiscountPercent: property.directDiscountPercent,
 		translations: property.translations ?? [],
-		contentEditedAt: property.contentEditedAt ?? null,
-		/** Retired: always 0 and null. */
-		reviewCount: 0,
-		averageRating: null as number | null
+		contentEditedAt: property.contentEditedAt ?? null
 	};
 }
 
@@ -74,7 +68,7 @@ export const listSlugs = publicQuery({
 	}
 });
 
-/** One active villa (`reviews` is always empty), or null for unknown, draft and archived villas. */
+/** One active villa, or null for unknown, draft and archived villas. */
 export const getBySlug = publicQuery({
   returns: publicPropertiesGetBySlugResult,
   reason: "Anonymous catalogue/availability read; existing active-status checks and public projection remain.",
@@ -85,14 +79,6 @@ export const getBySlug = publicQuery({
 			.withIndex('by_slug', (q) => q.eq('slug', args.slug))
 			.unique();
 		if (!property || property.status !== 'active') return null;
-		return { villa: publicVilla(property), reviews: [] };
+		return { villa: publicVilla(property) };
 	}
-});
-
-/** Retired: always an empty list. Kept for previous site builds, whose root and home loaders still read it. */
-export const featuredReviews = publicQuery({
-  returns: publicPropertiesFeaturedReviewsResult,
-  reason: "Retired anonymous read kept for previous site builds; always returns an empty list.",
-	args: { limit: v.optional(v.number()) },
-	handler: async (): Promise<Infer<typeof publicPropertiesFeaturedReviewsResult>> => []
 });

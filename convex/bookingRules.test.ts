@@ -779,7 +779,7 @@ describe('late Stripe captures', () => {
     const req = await startCheckout(t, { bookingId, accessToken });
     vi.setSystemTime(req.expiresAt + 1);
     await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId, sessionId: 'cs_test' });
-    const event = { bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_late', priorToCutover: false };
+    const event = { bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_late' };
     await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
     await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
     expect(await t.run(ctx => ctx.db.query('bookingPayments').take(5))).toHaveLength(1);
@@ -812,7 +812,7 @@ describe('late Stripe captures', () => {
       });
     }
     await t.mutation(internal.bookings.payments.stripe.receiveCheckout, {
-      bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_original_dates', priorToCutover: false,
+      bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_original_dates',
     });
     expect(await t.run(ctx => ctx.db.query('bookingPayments').take(5))).toEqual([]);
     expect(await t.run(ctx => ctx.db.get(bookingId))).toMatchObject({ ...editedDates, amountPaid: 5000, total: 20000 });
@@ -847,7 +847,7 @@ describe('late Stripe captures', () => {
     vi.setSystemTime(req.expiresAt + 1);
     await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId: original.bookingId, sessionId: 'cs_test' });
     await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, confirmed: true });
-    const event = { bookingId: original.bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_conflict', priorToCutover: false };
+    const event = { bookingId: original.bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_conflict' };
     await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
     await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
     expect(await t.run(ctx => ctx.db.get(original.bookingId))).toMatchObject({ status: 'cancelled' });

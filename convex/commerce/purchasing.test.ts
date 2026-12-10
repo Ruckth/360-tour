@@ -3,7 +3,7 @@ import { omit } from 'convex-helpers';
 import { convexTest } from 'convex-test';
 import { ConvexError } from 'convex/values';
 import { expect, it } from 'vitest';
-import { api, internal } from '../_generated/api';
+import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { addDaysIso } from '../shared/dates';
 import { resortTodayIso } from '../shared/time';
@@ -355,11 +355,6 @@ it('blocks new issues for archived items or inactive suppliers while issued orde
   expect((await ann.query(p.history, { branchId, entity: 'supplier', entityId: supplierId, ...page })).page
     .some(event => event.action === 'deactivation_requested')).toBe(true);
   await t.run(async ctx => {
-    const issuedOrder = (await ctx.db.get(issued))!;
-    const { _id: ignoredId, _creationTime: ignoredTime, ...order } = issuedOrder;
-    void ignoredId;
-    void ignoredTime;
-    await ctx.db.insert('purchaseOrders', { ...order, branchId: otherBranchId, supplierActivityApplied: undefined });
     await ctx.db.insert('purchaseEvents', {
       entity: 'supplier', entityId: supplierId, action: 'deactivation_requested', relatedId: otherBranchId,
       reason: 'Private branch reason', actorKey: 'private', actorLabel: 'Private buyer', createdAt: Date.now(),
@@ -374,10 +369,7 @@ it('blocks new issues for archived items or inactive suppliers while issued orde
   const history = { branchId, entity: 'supplier' as const, entityId: supplierId, ...page };
   expect((await ann.query(p.history, history)).page.some(event => event.reason === 'Private branch reason')).toBe(false);
   expect((await owner.query(p.history, history)).page.some(event => event.reason === 'Private branch reason')).toBe(true);
-  expect((await owner.query(p.supplierImpact, { branchId, supplierId })).openOrders).toBeUndefined();
-  expect(await code(owner.mutation(p.editSupplier, { ...deactivate, operationKey: key() }))).toBe('SUPPLIER_IMPACT_UPDATING');
-  await t.mutation(internal.commerce.purchasing.backfillSupplierData, { source: 'orders' });
-  expect(await owner.query(p.supplierImpact, { branchId, supplierId })).toMatchObject({ organizationWide: true, openOrders: 2 });
+  expect(await owner.query(p.supplierImpact, { branchId, supplierId })).toMatchObject({ organizationWide: true, openOrders: 1 });
   expect(await ann.query(p.supplierImpact, { branchId, supplierId })).toMatchObject({ organizationWide: false, openOrders: 1 });
   await owner.mutation(p.editSupplier, { ...deactivate, operationKey: key() });
   expect((await ann.query(p.suppliers, { branchId, status: 'all', search: 'Coastal Supply', ...page })).page[0].status).toBe('inactive');
@@ -388,7 +380,7 @@ it('blocks new issues for archived items or inactive suppliers while issued orde
   });
   expect(await onHand()).toBe(3);
   expect((await ann.query(p.supplierImpact, { branchId, supplierId })).openOrders).toBe(0);
-  expect((await owner.query(p.supplierImpact, { branchId, supplierId })).openOrders).toBe(1);
+  expect((await owner.query(p.supplierImpact, { branchId, supplierId })).openOrders).toBe(0);
 });
 
 it('requires a reason and an explicit bypass to receive without an order while orders are open', async () => {
@@ -1133,38 +1125,3 @@ it('finds supplier terms and activity, defaults dates, and snapshots the terms o
   expect(summary).not.toHaveProperty('paymentTerms');
 });
 
-
-it('backfills supplier activity and contacts in bounded, repeatable batches', async () => {
-  const { t, ann, branchId, supplierId, directOrder } = await setup();
-  const source = internal.commerce.purchasing.backfillSupplierData;
-  const orderId = await directOrder(2);
-  await t.run(async ctx => {
-    const order = omit((await ctx.db.get(orderId))!, ['_id', '_creationTime', 'supplierActivityApplied']);
-    for (let index = 0; index < 104; index++) {
-      await ctx.db.insert('purchaseOrders', { ...order, note: 'x'.repeat(100_000) });
-    }
-    await ctx.db.patch(supplierId, { phone: '081 234 5678', phoneKey: undefined, contactKeysApplied: undefined });
-    await ctx.db.insert('supplierReceipts', {
-      branchId, supplierId, kind: 'direct', reference: 'GR-legacy', createdAt: Date.now(),
-      lineCount: 1, acceptedUnits: 2, rejectedUnits: 3, heldUnits: 0, actorKey: 'ann', actorLabel: 'Ann', revision: 1,
-    });
-  });
-  const directory = { branchId, status: 'active' as const, includeActivity: true, ...page };
-  const pending = (await ann.query(p.suppliers, directory)).page[0];
-  expect(pending.activityPending).toBe(true);
-  expect(pending.openOrders).toBeUndefined();
-  expect(await t.mutation(source, { source: 'orders', dryRun: true })).toEqual({ processed: 5, isDone: false });
-  expect((await ann.query(p.suppliers, directory)).page[0].openOrders).toBeUndefined();
-  for (let index = 0; index < 21; index++) {
-    expect((await t.mutation(source, { source: 'orders' })).isDone).toBe(index === 20);
-  }
-  expect(await t.mutation(source, { source: 'orders' })).toEqual({ processed: 0, isDone: true });
-  expect(await t.mutation(source, { source: 'receipts' })).toEqual({ processed: 1, isDone: true });
-  expect(await t.mutation(source, { source: 'receipts' })).toEqual({ processed: 0, isDone: true });
-  expect(await t.mutation(source, { source: 'contacts' })).toEqual({ processed: 1, isDone: true });
-  const ready = (await ann.query(p.suppliers, directory)).page[0];
-  expect(ready).toMatchObject({ activityPending: false, openOrders: 105, rejectedUnits: 3, datedDeliveries: 0 });
-  expect(ready.lastDeliveryAt).toBeGreaterThan(0);
-  expect((await ann.query(p.supplierMatches, { branchId, name: '', phone: '+66812345678' })).map(row => row._id))
-    .toContain(supplierId);
-});

@@ -11,7 +11,7 @@ import { configurationWriter, logOtaRate } from '../settings/model';
 import { amount, required } from '../shared/validation';
 import { catalogueRevision } from '../commerce/model';
 import { propertyImageUrl, savePropertyEdit } from './private/propertyEdits';
-import { assertOversizedTourGrowth, certifyOrdinaryRoom, MAX_TOUR_ROOMS, propertyRooms, roomEditByteGrowth, roomEditWithCertificate, sortTourRooms } from './private/tourRooms';
+import { MAX_TOUR_ROOMS, propertyRooms, sortTourRooms } from './private/tourRooms';
 import { refuse } from '../shared/refuse';
 
 // Villa admin: create/delete drafts, slug, status, uploads, 360 rooms and hotspots.
@@ -147,7 +147,6 @@ export const duplicate = adminMutation({
 		const history = configurationWriter(ctx, admin.email);
 		const source = await getProperty(ctx, args.propertyId);
 		const rooms = await propertyRooms(ctx, source._id);
-		if (rooms.length > MAX_TOUR_ROOMS) refuse('refused', `Reduce this tour to at most ${MAX_TOUR_ROOMS} rooms before duplicating it`);
 		const name = `${source.name} (copy)`;
 		const slug = await pickSlug(undefined, name, 'villa', 'Slug', (s) => propertySlugTaken(ctx, s));
 		const propertyId = await history.insertProperty({
@@ -171,13 +170,13 @@ export const duplicate = adminMutation({
 
 		const roomSlugs = new Set(rooms.map((room) => room.slug));
 		for (const room of rooms) {
-			await history.insertRoom(certifyOrdinaryRoom({
+			await history.insertRoom({
 				propertyId,
 				slug: room.slug,
 				name: room.name,
 				imagePath: room.imagePath,
 				hotspots: room.hotspots.filter((hotspot) => roomSlugs.has(hotspot.targetRoomSlug))
-			}));
+			});
 		}
 		await history.patchProperty(propertyId, { tourRoomIds: source.tourRoomIds.filter((roomSlug) => roomSlugs.has(roomSlug)) });
 
@@ -271,9 +270,6 @@ export const deleteDraft = adminMutation({
 		const propertyId = property._id;
 		const children = [
 			ctx.db.query('tourScenes').withIndex('by_property', (q) => q.eq('propertyId', propertyId)),
-			ctx.db.query('reviews').withIndex('by_property', (q) => q.eq('propertyId', propertyId)),
-			ctx.db.query('reviewStats').withIndex('by_property', (q) => q.eq('propertyId', propertyId)),
-			ctx.db.query('tourSnippets').withIndex('by_property', (q) => q.eq('propertyId', propertyId)),
 			ctx.db.query('otaRates').withIndex('by_property_platform', (q) => q.eq('propertyId', propertyId)),
 			ctx.db.query('icalSources').withIndex('by_property', (q) => q.eq('propertyId', propertyId))
 		];
@@ -339,7 +335,7 @@ export const createRoom = adminMutation({
 		if (rooms.length >= MAX_TOUR_ROOMS) refuse('refused', `A villa can have at most ${MAX_TOUR_ROOMS} rooms`);
 		const taken = new Set(rooms.map((room) => room.slug));
 		const slug = await pickSlug(args.slug, name, 'room', 'Room slug', async (s) => taken.has(s));
-		const roomId = await history.insertRoom(certifyOrdinaryRoom({ propertyId: property._id, slug, name, imagePath, hotspots: [] }));
+		const roomId = await history.insertRoom({ propertyId: property._id, slug, name, imagePath, hotspots: [] });
 		await savePropertyEdit(ctx, property, { tourRoomIds: [...property.tourRoomIds.filter((id) => id !== slug), slug] }, admin.email, args.expectedRevision);
 		return roomId;
 	}
@@ -358,9 +354,6 @@ export const deleteRoom = adminMutation({
 			const hotspots = other.hotspots.filter((hotspot) => hotspot.targetRoomSlug !== room.slug);
 			if (hotspots.length !== other.hotspots.length) await history.patchRoom(other, { hotspots });
 		}
-		const snippets = await ctx.db.query('tourSnippets').withIndex('by_property', (q) => q.eq('propertyId', property._id)).take(MAX_DELETE_CHILDREN + 1);
-		if (snippets.length > MAX_DELETE_CHILDREN) refuse('refused', 'Too many tour snippets to safely remove this room');
-		for (const snippet of snippets) if (snippet.roomSlug === room.slug) await ctx.db.delete(snippet._id);
 		await savePropertyEdit(ctx, property, { tourRoomIds: property.tourRoomIds.filter((slug) => slug !== room.slug) }, admin.email, args.expectedRevision);
 		await history.deleteRoom(room._id);
 	}
@@ -408,8 +401,7 @@ export const setHotspots = adminMutation({
 			usedIds.add(id);
 			return { id, label, targetRoomSlug: hotspot.targetRoomSlug, position };
 		});
-		if (rooms.length > MAX_TOUR_ROOMS) assertOversizedTourGrowth(rooms, roomEditByteGrowth(room, { hotspots }));
-		await history.patchRoom(room, roomEditWithCertificate(room, { hotspots }));
+		await history.patchRoom(room, { hotspots });
 	}
 });
 

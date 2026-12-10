@@ -4,7 +4,6 @@ import type { Doc, Id, TableNames } from '../_generated/dataModel';
 import schema from '../schema';
 import { seedProperties } from './seeds/properties';
 import { seedRooms } from './seeds/rooms';
-import { seedTourSnippets } from './seeds/tourSnippets';
 import { seedStaffServicesData } from './seeds/staffServices';
 import { createBookingRecord, recordStayPayment, blockBookingDates, writeBooking } from '../bookings/model';
 
@@ -88,7 +87,6 @@ export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAcc
   if (name === 'two-branch') await seedSecondBranch(ctx, samui, now, demoAccess);
   const properties = await seedProperties(ctx);
   await seedRooms(ctx, properties);
-  await seedTourSnippets(ctx, properties);
   await seedStaffServicesData(ctx);
   const { revision, ...rules } = DEFAULT_CASHIER_RULES;
   await ctx.db.insert('cashierRules', { key: 'default', ...rules, revision, updatedAt: now, updatedByEmail: 'system:seed' });

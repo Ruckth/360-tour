@@ -110,7 +110,7 @@ export function configurationWriter(ctx: MutationCtx, actor: string) {
 			await ctx.db.patch(id, fields);
 			await logConfiguration(ctx, actor, 'updated', before, await ctx.db.get(id), 'property');
 		},
-		async patchRoom(before: Doc<'tourScenes'>, fields: Partial<Pick<Doc<'tourScenes'>, 'name' | 'imagePath' | 'hotspots' | 'ordinaryTourCertified'>>) {
+		async patchRoom(before: Doc<'tourScenes'>, fields: Partial<Pick<Doc<'tourScenes'>, 'name' | 'imagePath' | 'hotspots'>>) {
 			await ctx.db.patch(before._id, fields);
 			await logConfiguration(ctx, actor, 'updated', before, { ...before, ...fields }, 'room');
 		},

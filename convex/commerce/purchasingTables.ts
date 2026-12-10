@@ -92,7 +92,6 @@ export const historyValue = v.union(v.string(), v.number(), v.boolean(), v.null(
 export const historyChange = v.object({ field: v.string(), before: historyValue, after: historyValue });
 
 export const supplierFields = {
-  contactKeysApplied: v.optional(v.boolean()),
   emailKey: v.optional(v.string()), phoneKey: v.optional(v.string()),
   ...supplierTerms,
   name: v.string(), nameKey: v.string(),
@@ -114,7 +113,7 @@ export const requestFields = {
   /** The request this one was copied from. */
   copiedFromId: v.optional(v.id('purchaseRequests')), copiedFromReference: v.optional(v.string()),
   /** Last 5 characters of the reference, for fragment lookup. */
-  referenceCode: v.optional(v.string()),
+  referenceCode: v.string(),
   /** Most recent send-back, decline, discard or close reason. */
   lastReason: v.optional(v.string()),
   decidedByKey: v.optional(v.string()), decidedByLabel: v.optional(v.string()), decidedAt: v.optional(v.number()),
@@ -132,7 +131,6 @@ export const requestLineFields = {
 };
 
 export const orderFields = {
-  supplierActivityApplied: v.optional(v.boolean()),
   branchId: v.id('branches'), reference: v.string(), status: orderStatus, phase: orderPhase,
   supplierId: v.id('suppliers'), supplier: supplierSnapshot,
   requestId: v.optional(v.id('purchaseRequests')),
@@ -148,7 +146,7 @@ export const orderFields = {
   /** Committed lines without a unit cost (TBC lines included). */
   unpricedLines: v.optional(v.number()),
   rejectedUnits: v.optional(v.number()),
-  referenceCode: v.optional(v.string()),
+  referenceCode: v.string(),
   /** Direct order above the branch limit: who asked for issue approval, and who approved it. */
   approvalRequestedByKey: v.optional(v.string()), approvalRequestedByLabel: v.optional(v.string()), approvalRequestedAt: v.optional(v.number()),
   approvedByLabel: v.optional(v.string()),
@@ -167,9 +165,9 @@ export const orderLineFields = {
   /** Price to be confirmed by the supplier: the line may issue without a unit cost and prints as TBC. */
   priceTbc: v.optional(v.boolean()),
   /** Units rejected at the door across receipts (they stay due). */
-  rejected: v.optional(v.number()),
-  /** Net accepted value at each receipt's recorded unit cost (absent on older lines: accepted × unitCost). */
-  acceptedValue: v.optional(v.number()),
+  rejected: v.number(),
+  /** Net accepted value at each receipt's recorded unit cost. */
+  acceptedValue: v.number(),
   /** Issued and with units still due; drives the On order index. */
   open: v.boolean(), sort: v.number(),
 };
@@ -196,7 +194,6 @@ export const undercountLink = v.object({ receiptId: v.id('supplierReceipts') });
 export type UndercountLink = Infer<typeof undercountLink>;
 
 export const receiptFields = {
-  supplierActivityApplied: v.optional(v.boolean()),
   branchId: v.id('branches'), reference: v.string(), kind: receiptKind,
   orderId: v.optional(v.id('purchaseOrders')), orderReference: v.optional(v.string()), orderRevision: v.optional(v.number()),
   supplierId: v.optional(v.id('suppliers')), supplier: v.optional(supplierSnapshot),
@@ -214,7 +211,7 @@ export const receiptFields = {
   undercountOf: v.optional(v.id('supplierReceipts')), undercountOfReference: v.optional(v.string()),
   lineCount: v.number(), acceptedUnits: v.number(), rejectedUnits: v.number(), heldUnits: v.number(),
   /** Rejected or held units on this receipt; drives the exceptions view. */
-  hasExceptions: v.optional(v.boolean()),
+  hasExceptions: v.boolean(),
   /** The receiver also issued the order's current revision (recorded when separation of duties is off). */
   selfReceipt: v.optional(v.boolean()),
   /** Supplier invoice total (satang) entered at receipt, and Σ accepted × recorded unit cost, for a price-variance check. */
@@ -315,7 +312,6 @@ export const purchasingTables = {
   }).index('by_supplier_branch', ['supplierId', 'branchId']),
 
   suppliers: defineTable(supplierFields)
-    .index('by_contact_keys_applied', ['contactKeysApplied'])
     .index('by_email_key', ['emailKey'])
     .index('by_phone_key', ['phoneKey'])
     .searchIndex('search_name', { searchField: 'name', filterFields: ['status'] })
@@ -337,22 +333,16 @@ export const purchasingTables = {
 
   purchaseRequestLines: defineTable(requestLineFields)
     .index('by_requestId_and_sort', ['requestId', 'sort'])
-    .index('by_requestId_and_variantId', ['requestId', 'variantId'])
     .index('by_branchId_and_variantId', ['branchId', 'variantId'])
     .index('by_branchId_and_requesterKey_and_variantId', ['branchId', 'requesterKey', 'variantId']),
 
   purchaseOrders: defineTable(orderFields)
-    .index('by_phase_activity', ['phase', 'supplierActivityApplied'])
-    .index('by_branch_phase_activity', ['branchId', 'phase', 'supplierActivityApplied'])
     .index('by_reference', ['reference'])
     .index('by_branchId_and_reference', ['branchId', 'reference'])
     .index('by_branchId_and_phase_and_reference', ['branchId', 'phase', 'reference'])
     .searchIndex('search_supplier_name', { searchField: 'supplier.name', filterFields: ['branchId', 'phase'] })
-    .index('by_branchId_and_updatedAt', ['branchId', 'updatedAt'])
     .index('by_branchId_and_status_and_updatedAt', ['branchId', 'status', 'updatedAt'])
     .index('by_branchId_and_phase_and_updatedAt', ['branchId', 'phase', 'updatedAt'])
-    .index('by_branchId_and_supplierId_and_phase', ['branchId', 'supplierId', 'phase'])
-    .index('by_supplierId_and_phase', ['supplierId', 'phase'])
     .index('by_branchId_and_supplierId_and_updatedAt', ['branchId', 'supplierId', 'updatedAt'])
     .index('by_branchId_and_phase_and_expectedDate', ['branchId', 'phase', 'expectedDate'])
     .index('by_branchId_and_referenceCode', ['branchId', 'referenceCode'])
@@ -363,15 +353,12 @@ export const purchasingTables = {
   purchaseOrderLines: defineTable(orderLineFields)
     .index('by_orderId_and_sort', ['orderId', 'sort'])
     .index('by_orderId_and_variantId', ['orderId', 'variantId'])
-    .index('by_requestLineId', ['requestLineId'])
     .index('by_branchId_and_variantId_and_open', ['branchId', 'variantId', 'open']),
 
   purchaseOrderRevisions: defineTable(orderRevisionFields)
     .index('by_orderId_and_revision', ['orderId', 'revision']),
 
   supplierReceipts: defineTable(receiptFields)
-    .index('by_activity', ['supplierActivityApplied'])
-    .index('by_branch_activity', ['branchId', 'supplierActivityApplied'])
     .index('by_reference', ['reference'])
     .index('by_branchId_and_reference', ['branchId', 'reference'])
     .index('by_branchId_and_deliveryKey_and_createdAt', ['branchId', 'deliveryKey', 'createdAt'])
@@ -382,13 +369,10 @@ export const purchasingTables = {
     .index('by_branchId_and_hasExceptions_and_createdAt', ['branchId', 'hasExceptions', 'createdAt']),
 
   supplierReceiptLines: defineTable(receiptLineFields)
-    .index('by_receiptId', ['receiptId'])
-    .index('by_orderLineId', ['orderLineId']),
+    .index('by_receiptId', ['receiptId']),
 
   supplierReceiptAdjustments: defineTable(receiptAdjustmentFields)
     .index('by_receiptId', ['receiptId'])
-    .index('by_receiptLineId', ['receiptLineId'])
-    .index('by_movementId', ['movementId'])
     .index('by_orderId_and_kind', ['orderId', 'kind']),
 
   purchaseHolds: defineTable(holdFields)

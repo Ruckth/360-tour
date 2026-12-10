@@ -236,8 +236,7 @@ async function thaiQr(deposit = 0) {
   if (!request) throw new Error('No request');
   await base.t.mutation(internal.bookings.payments.stripe.saveCheckoutSession, { bookingId: base.bookingId, accessToken: base.accessToken, sessionId: 'cs_qr', url: 'https://checkout.stripe.com/qr', expiresAt: request.expiresAt, attempt: request.attempt, total: request.total, currency: request.currency, checkIn: request.checkIn, checkOut: request.checkOut, method: 'promptpay' });
   const paid = (paymentIntentId: string, eventId: string) => base.t.mutation(internal.bookings.payments.stripe.receiveCheckout, {
-    bookingId: base.bookingId, sessionId: 'cs_qr', amountTotal: request.total, currency: 'thb', paymentIntentId, attempt: request.attempt, methodTypes: ['promptpay'],
-    priorToCutover: false, event: { eventId, type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), apiVersion: STRIPE_API_VERSION },
+    bookingId: base.bookingId, sessionId: 'cs_qr', amountTotal: request.total, currency: 'thb', paymentIntentId, attempt: request.attempt, methodTypes: ['promptpay'], event: { eventId, type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), apiVersion: STRIPE_API_VERSION },
   });
   return { ...base, request, paid };
 }

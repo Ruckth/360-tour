@@ -306,33 +306,6 @@ describe("Start villa reads", () => {
     expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "miss" });
   });
 
-  it("empties a legacy backend's reviews and rating before caching or showing them (W9)", async () => {
-    const runtime = createBoundedMemoryCache();
-    const set = vi.spyOn(runtime, "set");
-    vercel.getCache.mockReturnValue(runtime);
-    // What a backend from before the W9 cutover (or after a backend rollback) still returns.
-    const legacyVilla = { ...villa, reviewCount: 7, averageRating: 4.9 };
-    const legacyReview = {
-      id: "r1", propertySlug: "extra-99", authorName: "Nadia", authorCity: "Singapore", authorCountry: "Singapore",
-      authorAvatarUrl: "", rating: 5, title: "Unforgettable view", body: "Waking up to the bay.", date: "2026-09-01", verified: true, photos: [],
-    };
-    query.mockImplementation(async (ref) => getFunctionName(ref) === "catalog/publicProperties:list"
-      ? { hasProperties: true, villas: [legacyVilla] }
-      : { villa: legacyVilla, reviews: [legacyReview] });
-    const read = await start.getStartVilla("extra-99", "en");
-    const catalog = await start.getStartVillaCatalog("en");
-    await settle();
-
-    expect(read.page).toEqual({ villa: expect.objectContaining({ id: "extra-99", name: "Villa 101" }) });
-    expect(read.page?.villa).not.toHaveProperty("rating");
-    const storedData = set.mock.calls.filter(([key]) => !String(key).includes(":gen:"));
-    expect(storedData.map(([key]) => String(key).split(":v3:")[1]?.split("@")[0]).sort()).toEqual(["detail:extra-99", "list"]);
-    for (const text of [JSON.stringify([read.page, catalog]), JSON.stringify(storedData)]) {
-      for (const retired of ["Unforgettable view", "Waking up", "Nadia", "4.9", '"reviewCount":7']) expect(text).not.toContain(retired);
-    }
-    expect(storedData.find(([key]) => String(key).includes(":detail:"))?.[1]).toMatchObject({ v: { reviews: [], villa: { reviewCount: 0, averageRating: null } } });
-  });
-
   it("caches the complete paged sitemap and never reads featured reviews (W9)", async () => {
     query.mockImplementation(async (_ref, args: { paginationOpts?: { cursor: string | null } }) => args.paginationOpts?.cursor
       ? { page: ["b"], continueCursor: "", isDone: true }

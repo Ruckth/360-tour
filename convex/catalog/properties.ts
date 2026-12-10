@@ -9,7 +9,7 @@ import { amount, required } from '../shared/validation';
 import { toPublicProperty, type PublicProperty } from './model';
 import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from '../shared/imageUrls';
 import { propertyImageUrl, propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
-import { assertUncertifiedRoomGrowth, certifyOrdinaryRoom, MAX_TOUR_ROOMS, propertyRooms, roomEditByteGrowth, roomEditWithCertificate, sortTourRooms } from './private/tourRooms';
+import { propertyRooms, sortTourRooms } from './private/tourRooms';
 import { deliverVillaCacheInvalidation } from './private/villaInvalidation';
 import { refuse } from '../shared/refuse';
 
@@ -51,7 +51,6 @@ export const getTourRooms = publicQuery({
 		if (!property || property.status !== 'active') return null;
 		const rooms = await propertyRooms(ctx, property._id);
 		return sortTourRooms(rooms, property.tourRoomIds)
-			.slice(0, MAX_TOUR_ROOMS)
 			.map(({ slug, name, imagePath, hotspots }) => ({ slug, name, imagePath, hotspots }));
 	}
 });
@@ -262,14 +261,6 @@ export const updateRoom = adminMutation({
 			...(args.name !== undefined ? { name: required(args.name, 'Room name') } : {}),
 			...(args.imagePath !== undefined ? { imagePath: propertyImageUrl(required(args.imagePath, 'Room image')) } : {})
 		};
-		if (room.ordinaryTourCertified) {
-			await history.patchRoom(room, roomEditWithCertificate(room, patch));
-			return;
-		}
-		const growth = roomEditByteGrowth(room, patch);
-		const certified = growth > 0 && await assertUncertifiedRoomGrowth(ctx, room.propertyId, growth);
-		// Certify only the edited scene, using the same write as its history event.
-		const certificate = certified ? certifyOrdinaryRoom({ ...room, ...patch }).ordinaryTourCertified : undefined;
-		await history.patchRoom(room, { ...patch, ...(certificate && { ordinaryTourCertified: certificate }) });
+		await history.patchRoom(room, patch);
 	}
 });

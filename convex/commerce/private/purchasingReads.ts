@@ -1,4 +1,4 @@
-import { readSupplierActivity, supplierDeliveryActivityReady, supplierOrderActivityReady } from './supplierActivity';
+import { readSupplierActivity } from './supplierActivity';
 /** Branch-scoped purchasing reads. Lists page 25 headers from one indexed range; details load only when opened. */
 import { omit } from 'convex-helpers';
 import type { PaginationOptions, PaginationResult } from 'convex/server';
@@ -71,7 +71,7 @@ function withoutCosts(order: Doc<'purchaseOrders'>) {
 
 export const orderRow = (order: Doc<'purchaseOrders'>, buyer: boolean, costs = buyer) => ({
   ...omit(costs ? order as Omit<Doc<'purchaseOrders'>, 'totalCost'> & { totalCost?: number } : withoutCosts(order),
-    ['createdByKey', 'approvalRequestedByKey', 'supplierActivityApplied']),
+    ['createdByKey', 'approvalRequestedByKey']),
   supplier: supplierFor(order.supplier, buyer),
   createdByLabel: staffDisplayName(order.createdByLabel),
   ...(order.approvalRequestedByLabel !== undefined ? { approvalRequestedByLabel: staffDisplayName(order.approvalRequestedByLabel) } : {}),
@@ -79,9 +79,9 @@ export const orderRow = (order: Doc<'purchaseOrders'>, buyer: boolean, costs = b
 });
 /** Cost data (invoice total, accepted value, line unit cost) is for buyers (and stock leads on the receipt detail) only. */
 export function receiptRow(receipt: Doc<'supplierReceipts'>, buyer: boolean) {
-  const fields: Omit<Doc<'supplierReceipts'>, 'actorKey' | 'deliveryKey' | 'supplierActivityApplied'> = buyer
-    ? omit(receipt, ['actorKey', 'deliveryKey', 'supplierActivityApplied'])
-    : omit(receipt, ['actorKey', 'deliveryKey', 'invoiceTotal', 'acceptedValue', 'supplierActivityApplied']);
+  const fields: Omit<Doc<'supplierReceipts'>, 'actorKey' | 'deliveryKey'> = buyer
+    ? omit(receipt, ['actorKey', 'deliveryKey'])
+    : omit(receipt, ['actorKey', 'deliveryKey', 'invoiceTotal', 'acceptedValue']);
   const row = { ...fields, actorLabel: staffDisplayName(receipt.actorLabel) };
   return receipt.supplier ? { ...row, supplier: supplierFor(receipt.supplier, buyer) } : row;
 }
@@ -93,7 +93,7 @@ export const adjustmentRow = (adjustment: Doc<'supplierReceiptAdjustments'>) =>
   ({ ...omit(adjustment, ['actorKey']), actorLabel: staffDisplayName(adjustment.actorLabel) });
 export const requestLineRow = (line: Doc<'purchaseRequestLines'>) => ({ ...omit(line, ['requesterKey']), available: availableApproval(line) });
 export function orderLineRow(line: Doc<'purchaseOrderLines'>, costs = true) {
-  const row: Doc<'purchaseOrderLines'> = { ...line };
+  const row: Omit<Doc<'purchaseOrderLines'>, 'acceptedValue'> & { acceptedValue?: number } = { ...line };
   if (!costs) {
     delete row.unitCost;
     delete row.acceptedValue;
@@ -107,7 +107,7 @@ export function receiptLineRow(line: Doc<'supplierReceiptLines'>, seeCost = true
 /** One row shape for every caller; contact fields are simply absent for non-buyers. */
 export function supplierRow(supplier: Doc<'suppliers'>, buyer: boolean): Doc<'suppliers'> {
   const { _id, _creationTime, name, nameKey, status, revision, createdAt, updatedAt } = supplier;
-  return buyer ? omit(supplier, ['contactKeysApplied', 'emailKey', 'phoneKey']) : { _id, _creationTime, name, nameKey, status, revision, createdAt, updatedAt };
+  return buyer ? omit(supplier, ['emailKey', 'phoneKey']) : { _id, _creationTime, name, nameKey, status, revision, createdAt, updatedAt };
 }
 
 /** URL values are untrusted strings. Normalize them before they reach typed queue arguments. */
@@ -662,26 +662,19 @@ export async function listSuppliers(ctx: QueryCtx, staff: StaffActor, args: {
   }) : status === 'all' ? query.withIndex('by_nameKey') : query.withIndex('by_status_and_nameKey', q => q.eq('status', status));
   type SupplierDirectoryRow = Doc<'suppliers'> & {
     openOrders?: number; lastDeliveryAt?: number; datedDeliveries?: number;
-    onTimeDeliveries?: number; rejectedUnits?: number; activityPending?: boolean;
+    onTimeDeliveries?: number; rejectedUnits?: number;
   };
-  const [ordersReady, deliveriesReady] = args.includeActivity ? await Promise.all([
-    supplierOrderActivityReady(ctx, args.branchId),
-    supplierDeliveryActivityReady(ctx, args.branchId),
-  ]) : [false, false];
   return mapPage<Doc<'suppliers'>, SupplierDirectoryRow>(ctx, suppliers.paginate(page(args.paginationOpts)), async supplier => {
     const row = supplierRow(supplier, access.buyer);
     if (!args.includeActivity) return row;
     const activity = await readSupplierActivity(ctx, supplier._id, args.branchId);
     return {
       ...row,
-      activityPending: !ordersReady || !deliveriesReady,
-      openOrders: ordersReady ? activity?.openOrders ?? 0 : undefined,
-      ...(deliveriesReady ? {
-        lastDeliveryAt: activity?.lastDeliveryAt,
-        datedDeliveries: activity?.datedDeliveries ?? 0,
-        onTimeDeliveries: activity?.onTimeDeliveries ?? 0,
-        rejectedUnits: activity?.rejectedUnits ?? 0,
-      } : {}),
+      openOrders: activity?.openOrders ?? 0,
+      lastDeliveryAt: activity?.lastDeliveryAt,
+      datedDeliveries: activity?.datedDeliveries ?? 0,
+      onTimeDeliveries: activity?.onTimeDeliveries ?? 0,
+      rejectedUnits: activity?.rejectedUnits ?? 0,
     };
   });
 }

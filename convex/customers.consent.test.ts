@@ -711,20 +711,4 @@ describe('4a leftovers', () => {
 		expect((await s.t.run(ctx => chaseRow(ctx, mia)))?.stale).toBe(true);
 	});
 
-	it('filters review choices to one villa', async () => {
-		const s = await setup();
-		const other = await s.t.run(ctx => ctx.db.insert('properties', {
-			slug: 'garden', name: 'Garden Villa', tagline: '', description: '', pricePerNight: 1, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 1, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
-		}));
-		await s.t.run(async ctx => {
-			for (const [propertyId, n] of [[s.propertyId, 1], [other, 2], [s.propertyId, 3]] as const) {
-				await ctx.db.insert('reviews', { propertyId, authorName: `Guest ${n}`, authorCity: '', authorCountry: '', authorAvatarUrl: '', rating: 5, title: `Review ${n}`, body: '', date: `2026-10-0${n}`, verified: true });
-			}
-		});
-		const all = await s.owner.query(api.pos.customerLinks.reviewChoices, { cursor: null });
-		expect(all.page.map(row => row.title)).toEqual(['Review 3', 'Review 2', 'Review 1']);
-		expect(all.villas.map(villa => villa.name)).toEqual(['Garden Villa', 'Pool Villa 04']);
-		const pool = await s.owner.query(api.pos.customerLinks.reviewChoices, { cursor: null, propertyId: s.propertyId });
-		expect(pool.page.map(row => row.title)).toEqual(['Review 3', 'Review 1']);
-	});
 });

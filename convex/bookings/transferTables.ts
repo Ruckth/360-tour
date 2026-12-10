@@ -63,7 +63,6 @@ export const transferTables = {
   })
     .index('by_bookingId_and_attemptKey', ['bookingId', 'attemptKey'])
     .index('by_orderId_and_attemptKey', ['orderId', 'attemptKey'])
-    .index('by_branchId_and_state_and_submittedAt', ['branchId', 'state', 'submittedAt'])
     .index('by_state_and_dueAt', ['state', 'dueAt'])
     .index('by_subjectHash_and_state', ['subjectHash', 'state'])
     .index('by_accountKey_and_creditKey', ['accountKey', 'creditKey'])
@@ -90,6 +89,5 @@ export const transferTables = {
     resolution: v.optional(v.object({ note: v.string(), by: v.string(), at: v.number() })),
   })
     .index('by_accountKey_and_creditKey', ['accountKey', 'creditKey'])
-    .index('by_status_and_recordedAt', ['status', 'recordedAt'])
-    .index('by_checkId', ['checkId']),
+    .index('by_status_and_recordedAt', ['status', 'recordedAt']),
 };

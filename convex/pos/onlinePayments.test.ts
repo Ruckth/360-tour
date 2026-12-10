@@ -104,7 +104,7 @@ it('posts a gateway capture once with its provenance and outbox, and replays lat
     order: await ctx.db.get(orderId),
     attempt: await ctx.db.get(attempt._id),
     payments: await ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', orderId)).collect(),
-    events: await ctx.db.query('paidOrderEvents').withIndex('by_orderId', q => q.eq('orderId', orderId)).collect(),
+    events: await ctx.db.query('paidOrderEvents').filter(q => q.eq(q.field('orderId'), orderId)).collect(),
   }));
   expect(state.order).toMatchObject({ status: 'paid', receiptNumber: 1, settleKey: 'guest-attempt-1', paidBy: 'system:stripe', due: 0 });
   expect(state.order?.activeOnlineAttemptId).toBeUndefined();

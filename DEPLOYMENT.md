@@ -26,7 +26,7 @@ If a batch reports duplicate SKUs, inspect both reported variants. Choose which 
 
 ## Imported staff names
 
-New invitation claims capture the staff member’s display name. Signing in to the desk also refreshes a claimed grant from the verified Clerk identity when its name differs. For previously claimed grants, run the internal `auth/staffAccess:populateDisplayNames` mutation once with `{}` on the selected deployment. It copies names from existing staff profiles in batches of 100 and schedules subsequent batches. Stock can still find a grant by email when the profile has no name.
+New invitation claims capture the staff member’s display name. Signing in to the desk also refreshes a claimed grant from the verified Clerk identity when its name differs. Stock can still find a grant by email when it has no name.
 
 ## Vercel Project Settings
 

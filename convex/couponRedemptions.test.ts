@@ -36,7 +36,7 @@ async function setup(limits: Limits = {}) {
   const input = { propertySlug: 'mossbell', guestName: 'Mia', guestPhone: '+66811112222', guestEmail: 'mia@example.com', checkIn: '2026-11-10', checkOut: '2026-11-12', guests: 2, couponCode: ' dcnt-f1-20 ' };
   const get = async (id: Id<'bookings'>) => (await t.run(ctx => ctx.db.get(id)))!;
   const coupon = async () => (await t.run(ctx => ctx.db.get(couponId)))!;
-  const row = async (id: Id<'bookings'>) => (await t.run(ctx => ctx.db.query('couponRedemptions').withIndex('by_bookingId', q => q.eq('bookingId', id)).unique()))!;
+  const row = async (id: Id<'bookings'>) => (await t.run(ctx => ctx.db.query('couponRedemptions').filter(q => q.eq(q.field('bookingId'), id)).unique()))!;
   const create = (changes: Partial<typeof input> = {}) => admin.mutation(api.bookings.commands.createBooking.createBooking, { ...input, notifyGuest: false, ...changes });
   const web = (changes: Partial<typeof input> = {}) => t.mutation(api.bookings.bookings.create, { ...input, ...changes });
   const edit = async (id: Id<'bookings'>, changes: { checkIn?: string; checkOut?: string; guests?: number; propertyId?: Id<'properties'>; priceOverride?: null | { total: number; reason: string }; expectedPrice?: { total: number; currency: string } } = {}) => {

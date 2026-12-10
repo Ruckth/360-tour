@@ -15,7 +15,7 @@ async function seed(t: ReturnType<typeof convexTest>, rows: Fields[]) {
       at += 1000;
       await ctx.db.insert("conversations", {
         channel: "web", visitorId: `v-${at}`, lastSeenAt: at, lastOpenedAt: at, createdAt: at, adminSortAt: at, ...(row.messageCount === 0 ? {} : { latestMessageAt: at }),
-        lastActivityAt: at, inboxProjectionVersion: 1, messageCount: row.messageCount ?? 2,
+        lastActivityAt: at, messageCount: row.messageCount ?? 2,
         ...(row.inboxState ? { inboxState: row.inboxState } : {}), ...(row.adminStatus ? { adminStatus: row.adminStatus } : {}),
       });
     }
@@ -46,12 +46,5 @@ describe("adminChat.queueCounts (D02)", () => {
     expect(await owner.query(api.messaging.adminChat.queueCounts, {})).toMatchObject({ waiting: 100 });
     await expect(t.query(api.messaging.adminChat.queueCounts, {})).rejects.toThrow("Not authenticated");
     await expect(t.withIdentity({ emailVerified: true, email: "x@example.com", tokenIdentifier: "x" }).query(api.messaging.adminChat.queueCounts, {})).rejects.toThrow("Not authorized");
-  });
-
-  it("returns null while the inbox projection is initializing", async () => {
-    const t = convexTest(schema, modules);
-    const owner = await asTestOwner(t, { emailVerified: true, email: "admin@example.com", tokenIdentifier: "admin" });
-    await t.run((ctx) => ctx.db.insert("conversations", { channel: "web", visitorId: "legacy", lastSeenAt: 1, lastOpenedAt: 1, createdAt: 1 }));
-    expect(await owner.query(api.messaging.adminChat.queueCounts, {})).toBeNull();
   });
 });

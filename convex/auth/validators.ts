@@ -3,14 +3,6 @@ import { branchState } from '../shared/branchTypes';
 import { marketingRole } from '../shared/affiliateTypes';
 import { resolvedCashierRulesValidator, staffRole } from '../shared/staffTypes';
 
-export const usersFields = {
-  clerkId: v.string(),
-  tokenIdentifier: v.string(),
-  email: v.string(),
-  name: v.optional(v.string()),
-  imageUrl: v.optional(v.string()),
-};
-
 export const grantRole = v.union(v.literal('owner'), staffRole);
 const branchIds = v.array(v.id('branches'));
 const invitedBranches = v.array(v.object({ id: v.id('branches'), name: v.string() }));

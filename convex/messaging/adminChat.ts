@@ -2,7 +2,6 @@ import { deleteSessionChildrenBatch } from './sessionDeletion';
 import { readChatQuality } from './chatQuality';
 import { readChatLinkedStay } from '../bookings/model';
 import { PRIMARY_BRANCH, readBranchByKey } from '../branches/model';
-import { inboxProjectionReady } from './inboxProjection';
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
@@ -223,7 +222,7 @@ function createSessionLookups(ctx: QueryCtx): SessionLookups {
 }
 
 function latestSessionMessage(lookups: SessionLookups, session: Doc<'conversations'>) {
-  return session.inboxProjectionVersion === 1 && session.lastMessagePreview !== undefined
+  return session.lastMessagePreview !== undefined
     ? Promise.resolve(session.lastMessagePreview)
     : lookups.latestMessage(session._id);
 }
@@ -340,7 +339,6 @@ function adminSessionMetadata(session: Doc<'conversations'>) {
   void pendingServiceCancellation; void confirmedServiceContact; void guestTokenHash; void customerId; void customerLink;
   delete metadata.lastMessagePreview;
   delete metadata.lastDeliveryStatus;
-  delete metadata.inboxProjectionVersion;
   delete metadata.lastActivityAt;
   // A row saved before the secret-link rule may hold a full address: staff see the same reduced form.
   const currentPath = recordedPagePath(session.currentPath);
@@ -354,7 +352,7 @@ function adminSessionMetadata(session: Doc<'conversations'>) {
 
 function latestSessionDelivery(ctx: QueryCtx, session: Doc<'conversations'>, channel: Doc<'channelEvents'>['channel']) {
   if (session.channel !== channel || channel === 'web') return null;
-  if (session.inboxProjectionVersion === 1 && session.lastDeliveryStatus !== undefined) return session.lastDeliveryStatus;
+  if (session.lastDeliveryStatus !== undefined) return session.lastDeliveryStatus;
   return ctx.db.query('channelEvents').withIndex('by_channel_and_sessionId', q => q.eq('channel', channel).eq('sessionId', session._id)).order('desc').first();
 }
 
@@ -515,7 +513,7 @@ async function listFilteredSessions(
 	const parsedCursor = parseFilterCursor(options.cursor);
 	let cursor = parsedCursor.sourceCursor;
 	let sourceDone = parsedCursor.sourceDone;
-    const sourceIndex = parsedCursor.sourceIndex ?? (options.cursor ? 'activity' : options.status === 'needs_reply' && await inboxProjectionReady(ctx) ? 'inbox' : 'activity');
+    const sourceIndex = parsedCursor.sourceIndex ?? (options.cursor ? 'activity' : options.status === 'needs_reply' ? 'inbox' : 'activity');
 	const matched: Doc<'conversations'>[] = [];
 	const seen = new Set<Id<'conversations'>>();
 
@@ -626,7 +624,6 @@ export const queueCounts = adminQuery({
 	args: {},
 	handler: async ctx => {
 		if (!(await canAccessResortDesk(ctx, 'chats'))) return null;
-		if (!(await inboxProjectionReady(ctx))) return null;
 		// An open projected chat with no explicit reply state counts as in progress when nobody is waiting.
 		const [waiting, inProgress] = await Promise.all([countOpenQueue(ctx, ['needs_staff']), countOpenQueue(ctx, ['processing', undefined])]);
 		return { waiting, inProgress };

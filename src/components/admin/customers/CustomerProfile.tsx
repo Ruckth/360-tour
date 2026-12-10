@@ -31,7 +31,7 @@ import { ChaseCard } from "./ChaseCard";
 import { ConsentCard } from "./ConsentCard";
 import { OccasionsCard } from "./Occasions";
 import { MembershipCard } from "./MembershipCard";
-import { CustomerChats, CustomerReviews } from "./CustomerLinks";
+import { CustomerChats } from "./CustomerLinks";
 import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
 import { type Balances, balancesHint, balancesText, billText, type Unpaid, unpaidHeadline, unpaidNotes } from "./customer-history";
@@ -311,14 +311,9 @@ function Profile({ profile }: { profile: CustomerDetail }) {
         </InlineErrorBoundary>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <InlineErrorBoundary resetKey={profile._id} message="Couldn't load chats." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's chats." retry={retry} />}>
-          <CustomerChats customerId={profile._id} canLink={!merged && !archived} className={CARD} onSaved={(message) => toast.show(message)} />
-        </InlineErrorBoundary>
-        <InlineErrorBoundary resetKey={profile._id} message="Couldn't load reviews." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's reviews." retry={retry} />}>
-          <CustomerReviews customerId={profile._id} canLink={!merged && !archived} className={CARD} onSaved={(message) => toast.show(message)} />
-        </InlineErrorBoundary>
-      </div>
+      <InlineErrorBoundary resetKey={profile._id} message="Couldn't load chats." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's chats." retry={retry} />}>
+        <CustomerChats customerId={profile._id} canLink={!merged && !archived} className={CARD} onSaved={(message) => toast.show(message)} />
+      </InlineErrorBoundary>
 
       <Section id="history" title="Duplicates & history">
         {!merged ? <InlineErrorBoundary resetKey={profile._id} message="Couldn't load the guest sign-in." renderFallback={retry => <Failure message="Couldn't load the guest sign-in." retry={retry} />}>
