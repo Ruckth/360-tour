@@ -96,6 +96,33 @@ const plugin = {
         };
       },
     },
+    // Currency formatting lives in src/shared/format/ so symbol, decimal, locale and rounding rules stay uniform.
+    /** @type {import('eslint').Rule.RuleModule} */
+    'no-currency-intl': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        /** @param {any} node */
+        const check = (node) => {
+          const callee = node.callee;
+          if (callee?.type !== 'MemberExpression') return;
+          if (callee.object?.type !== 'Identifier' || callee.object.name !== 'Intl') return;
+          if (keyName(callee.property, callee.computed) !== 'NumberFormat') return;
+          const opts = node.arguments?.[1];
+          if (opts?.type !== 'ObjectExpression') return;
+          const hasCurrencyStyle = opts.properties.some(
+            (/** @type {any} */ prop) =>
+              prop.type === 'Property'
+              && keyName(prop.key, prop.computed) === 'style'
+              && isStaticString(prop.value)
+              && (prop.value.type === 'Literal' ? prop.value.value : prop.value.quasis[0]?.value?.cooked) === 'currency',
+          );
+          if (hasCurrencyStyle) {
+            context.report({ node, message: 'Use formatMoney from @/shared/format instead of Intl.NumberFormat with style: "currency".' });
+          }
+        };
+        return { NewExpression: check, CallExpression: check };
+      },
+    },
   },
 };
 

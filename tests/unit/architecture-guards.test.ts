@@ -143,6 +143,36 @@ it('bans plain Errors in deployed Convex code, not in tests, harnesses, maintena
   }
 });
 
+const currencyIntl = (code: string) => new Linter().verify(code, {
+  files: ['**/*.ts'],
+  plugins: { architecture },
+  languageOptions: { parser: tseslint.parser },
+  rules: { 'architecture/no-currency-intl': 'error' },
+}, 'src/components/example.ts').map(message => message.ruleId);
+
+it.each([
+  "new Intl.NumberFormat('en', { style: 'currency', currency: 'THB' });",
+  'Intl.NumberFormat("th-TH", { style: "currency", currency: "USD" });',
+  "new Intl['NumberFormat']('en-GB', { style: `currency`, currency: 'THB' });",
+])('rejects ad-hoc currency Intl.NumberFormat outside src/shared/format: %s', code => {
+  expect(currencyIntl(code)).toEqual(['architecture/no-currency-intl']);
+});
+
+it.each([
+  "new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 });",
+  "new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });",
+  "new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });",
+])('allows non-currency Intl.NumberFormat and other Intl formatters: %s', code => {
+  expect(currencyIntl(code)).toEqual([]);
+});
+
+it('applies architecture/no-currency-intl to src/ except src/shared/format/**', async () => {
+  const eslint = new ESLint();
+  const rule = async (path: string) => (await eslint.calculateConfigForFile(path))?.rules?.['architecture/no-currency-intl'];
+  expect(await rule('src/components/admin/labels.ts')).toEqual([2]);
+  expect(await rule('src/shared/format/money.ts')).toBeUndefined();
+});
+
 it('limits raw public builders to the exact auth model and preserves internal builder reexports', () => {
   const raw = "import { query as rawQuery } from '../_generated/server';";
   expect(issues('convex/auth/model.ts', raw)).toEqual([]);
