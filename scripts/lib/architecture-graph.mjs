@@ -1,11 +1,12 @@
-// Check actual emitted dependencies: type-only imports never create runtime cycles.
+// Check what models actually emit: a model must not forward an endpoint registration.
+// Runtime import cycles are madge's job (`bun run check:cycles`).
 import ts from 'typescript';
-import { importTarget, isConvexEntryFile, isTestSource, modulePath, sourceImports } from './architecture.mjs';
+import { importTarget, isConvexEntryFile, isTestSource, modulePath } from './architecture.mjs';
 import { inspectConvexAccess } from './convex-access.mjs';
 
 /** @param {Record<string, string>} sources */
 export function inspectRuntimeGraph(sources) {
-  /** @type {Map<string, {path: string, dependencies: string[], endpoints: string[], exports: {name: string, original: string, target: string}[]}>} */
+  /** @type {Map<string, {path: string, endpoints: string[], exports: {name: string, original: string, target: string}[]}>} */
   const modules = new Map();
   /** @type {Set<string>} */
   const issues = new Set();
@@ -69,19 +70,10 @@ export function inspectRuntimeGraph(sources) {
       if (!node.exportClause || ts.isNamespaceExport(node.exportClause)) exports.push({ name: '*', original: '*', target });
       else for (const entry of node.exportClause.elements) exports.push({ name: entry.name.text, original: (entry.propertyName ?? entry.name).text, target });
     }
-    modules.set(key, { path, exports, dependencies: sourceImports(tree).flatMap(({ specifier }) => specifier ? [importTarget(path, specifier)] : []), endpoints: inspectConvexAccess(path, source).endpoints });
+    modules.set(key, { path, exports, endpoints: inspectConvexAccess(path, source).endpoints });
   }
   /** @param {string} target */
   const resolve = target => modules.has(target) ? target : `${target}/index`;
-  const done = new Set();
-  /** @param {string} key @param {string[]} stack */
-  function visit(key, stack) {
-    if (stack.includes(key)) { issues.add(`Runtime cycle: ${[...stack, key].join(' → ')}`); return; }
-    if (done.has(key)) return;
-    for (const target of modules.get(key)?.dependencies ?? []) visit(resolve(target), [...stack, key]);
-    done.add(key);
-  }
-  for (const key of modules.keys()) visit(key, []);
   // A helper can share a file with a registration (concierge/runTurn). Check the
   // exported symbol, not merely whether a registration exists in its dependency graph.
   /** @param {string} key @param {string} name @param {Set<string>} seen @returns {boolean} */

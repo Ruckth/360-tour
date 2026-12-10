@@ -1,5 +1,6 @@
 import { relative } from 'node:path';
-import { inspectArchitecture } from './lib/architecture.mjs';
+import ts from 'typescript';
+import { inspectArchitecture, isSkippedSource } from './lib/architecture.mjs';
 import { inspectConvexAccess } from './lib/convex-access.mjs';
 
 /** @param {any} node */
@@ -26,9 +27,12 @@ const plugin = {
         return {
           Program() {
             const path = relative(context.cwd, context.filename).replaceAll('\\', '/');
+            if (isSkippedSource(path)) return;
             const source = context.sourceCode.text;
-            for (const issue of inspectArchitecture(path, source)) context.report({ loc: { line: issue.line, column: 0 }, message: issue.message });
-            if (path.startsWith('convex/')) for (const message of inspectConvexAccess(path, source).violations) context.report({ loc: { line: Number(/:(\d+) /.exec(message)?.[1] ?? 1), column: 0 }, message });
+            // One TypeScript parse shared by both inspections.
+            const parsed = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
+            for (const issue of inspectArchitecture(path, source, parsed)) context.report({ loc: { line: issue.line, column: 0 }, message: issue.message });
+            if (path.startsWith('convex/')) for (const message of inspectConvexAccess(path, source, parsed).violations) context.report({ loc: { line: Number(/:(\d+) /.exec(message)?.[1] ?? 1), column: 0 }, message });
           },
         };
       },

@@ -14,6 +14,9 @@ export const isConvexEntryFile = path => path.startsWith('convex/') && SOURCE_EX
   && !['convex/schema.ts', 'convex/schema.js'].includes(path);
 /** @param {string} path */
 export const isTestSource = path => /(?:^|\/)(?:tests|testing)(?:\/|$)|\.(?:test|spec)(?:\.[^.]+)?$/.test(path);
+/** Sources the architecture and access inspections skip: tests (unless Convex deploys them), generated code, declarations.
+ * @param {string} path */
+export const isSkippedSource = path => isTestSource(path) && !isConvexEntryFile(path) || path.includes('/_generated/') || path.endsWith('.d.ts');
 /** @param {string} path */
 export const modulePath = path => path.replace(SOURCE_EXTENSION, '');
 const sdk = new Set(['convex/server', 'convex/values', 'convex/browser', 'convex/react', 'convex/react-clerk', 'convex/nextjs']);
@@ -66,7 +69,7 @@ export function sourceImports(file) {
 /** @param {string} path @param {string} source @param {import('typescript').SourceFile} [parsed] */
 export function inspectArchitecture(path, source, parsed) {
   path = path.replaceAll('\\', '/');
-  if (isTestSource(path) && !isConvexEntryFile(path) || path.includes('/_generated/') || path.endsWith('.d.ts')) return [];
+  if (isSkippedSource(path)) return [];
   const file = parsed ?? ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
   if (file.fileName !== path || file.text !== source) throw new Error('Parsed architecture source does not match its path/content');
   /** @type {{rule: string, line: number, message: string}[]} */

@@ -264,7 +264,7 @@ it.each([
   expect(issues('src/components/admin/feature.tsx', source)).not.toEqual([]);
 });
 
-it('refuses invalid syntax and runtime cycles or registrations behind model interfaces', () => {
+it('refuses invalid syntax and registrations behind model interfaces', () => {
   expect(issues('convex/pos/orders.ts', 'import {')).not.toEqual([]);
   expect(inspectRuntimeGraph({
     'convex/pos/model.ts': "export { read } from './orders.js';",
@@ -274,24 +274,20 @@ it('refuses invalid syntax and runtime cycles or registrations behind model inte
     'convex/pos/model.ts': "import { read as hidden } from './orders'; export { hidden as safe };",
     'convex/pos/orders.ts': "import { internalQuery } from '../auth/model'; export const read = internalQuery({args:{},handler:()=>null});",
   })).toEqual(expect.arrayContaining([expect.stringContaining('reexports endpoint registrations')]));
-  expect(inspectRuntimeGraph({
-    'convex/pos/model.ts': "export { b } from './private/b';",
-    'convex/pos/private/b.mjs': "export { a } from '../model';",
-  })).toEqual(expect.arrayContaining([expect.stringContaining('Runtime cycle')]));
   expect(inspectRuntimeGraph({ 'convex/pos/same.ts': '', 'convex/pos/same.js': '' })).toEqual(['Ambiguous deployed module: convex/pos/same']);
-  expect(inspectRuntimeGraph({
-    'convex/pos/model.ts': "import type { B } from './private/b'; export type A = B;",
-    'convex/pos/private/b.ts': "import type { A } from '../model'; export type B = A[];",
-  })).toEqual([]);
 });
 
-it('checks every current deployed source and actual emitted backend graph without historical snapshots', () => {
-  function walk(dir: string): string[] {
-    return readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.name === '_generated' ? [] : entry.isDirectory() ? walk(join(dir, entry.name)) : SOURCE_EXTENSION.test(entry.name) ? [join(dir, entry.name)] : []);
-  }
-  const sources = Object.fromEntries([...walk('src'), ...walk('convex')].map(path => [path, readFileSync(path, 'utf8')]));
-  for (const [path, source] of Object.entries(sources)) expect(issues(path, source), path).toEqual([]);
-  expect(inspectRuntimeGraph(sources)).toEqual([]);
+// ESLint (architecture/ownership) checks each file and madge checks import cycles; these whole-repo
+// checks cover only what needs every file at once. One read of the repo serves both.
+let repo: Map<string, string> | undefined;
+function repoSources() {
+  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
+    entry.name === '_generated' ? [] : entry.isDirectory() ? walk(join(dir, entry.name)) : SOURCE_EXTENSION.test(entry.name) ? [join(dir, entry.name)] : []);
+  return repo ??= new Map(['convex', 'src', 'scripts'].flatMap(walk).map(path => [path, readFileSync(path, 'utf8')]));
+}
+
+it('keeps endpoint registrations out of every current model interface', () => {
+  expect(inspectRuntimeGraph(Object.fromEntries([...repoSources()].filter(([path]) => path.startsWith('convex/'))))).toEqual([]);
 });
 
 it.each([
@@ -315,39 +311,25 @@ const functionReferenceAllowlist: Record<string, string> = {
   "pos/onlinePayments:issues": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen lists online bill payments and refunds that need a person.",
   "pos/onlinePayments:resolveRefund": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen resolves a failed or manual online refund.",
   "branches/branches:setState": "Staged: Settings › Branches state actions return with the Phuket launch (plan step 7).",
-  "pos/commands/adjust:approve": "Dormant D19 approval command for the W3+ desk approval panel.",
   "maintenance/aiEval:cancelTestBookings": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:cleanup": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:seed": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "messaging/staffInbox:resumePendingEmail": "Deployment operator resumes pending inbound mail after maintenance using the DEPLOYMENT.md recovery runbook.",
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "marketing/profitViews:drainPreparedViews": "Operator rollback command documented in profitability-snapshot-rollback.md.",
-  "pos/commands/saveOrder:saveOrder": "No checkout screen saves an order on its own any more (Wave D1c-2a); remove the endpoint with the backend cleanup.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {
-  const sources = new Map<string, ts.SourceFile>();
-  function walk(dir: string) {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== '_generated') walk(path);
-      } else if (SOURCE_EXTENSION.test(path) && !isTestSource(path) && !path.endsWith('.d.ts')) {
-        sources.set(path, ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true));
-      }
-    }
-  }
-  for (const dir of ['convex', 'src', 'scripts']) walk(dir);
   const functions = new Set<string>();
   const references = new Set<string>();
-  for (const [path, file] of sources) {
+  for (const [path, source] of repoSources()) {
+    if (isTestSource(path) || path.endsWith('.d.ts')) continue;
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
     if (isConvexEntryFile(path)) {
-      const inspected = inspectConvexAccess(path, file.text, file);
-      expect(inspected.violations, path).toEqual([]);
-      for (const name of inspected.endpoints) functions.add(`${modulePath(path).slice(7)}:${name}`);
+      for (const name of inspectConvexAccess(path, source, file).endpoints) functions.add(`${modulePath(path).slice(7)}:${name}`);
     }
-    const wiring = inspectEndpointReferences(path, file.text);
+    const wiring = inspectEndpointReferences(path, source, file);
     for (const target of wiring.references) references.add(target);
     for (const target of wiring.functions) functions.add(target);
   }
