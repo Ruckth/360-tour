@@ -6,4 +6,7 @@ import { makeUseQueryWithStatus } from "convex-helpers/react";
  * `status` is "pending" while loading or skipped ("skip"). Args are compared by value, so an inline
  * args object is fine. For several reads at once, use `useQueries` with a stable request object.
  */
-export const useQueryStatus = makeUseQueryWithStatus(useQueries);
+type UseQueryStatus = ReturnType<typeof makeUseQueryWithStatus>;
+let hook: UseQueryStatus | undefined;
+// Built on first call, so a module that imports this still loads under a `convex/react` mock without `useQueries`.
+export const useQueryStatus: UseQueryStatus = (query, ...args) => (hook ??= makeUseQueryWithStatus(useQueries))(query, ...args);
