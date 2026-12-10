@@ -44,7 +44,7 @@ describe("working branch selection", () => {
   });
 
   it("makes checkout and receipts read-only, and nothing else", () => {
-    for (const path of ["/admin/checkout", "/admin/checkout/preview", "/admin/receipt", "/admin/receipt/order123"]) expect(branchReadOnlyRoute(path), path).toBe(true);
+    for (const path of ["/admin/checkout", "/admin/receipt", "/admin/receipt/order123"]) expect(branchReadOnlyRoute(path), path).toBe(true);
     for (const path of ["/admin/chats", "/admin/hotel", "/admin/checkouts", "/admin/settings"]) expect(branchReadOnlyRoute(path), path).toBe(false);
   });
 

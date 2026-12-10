@@ -27,7 +27,6 @@ import { Route as AdminStaffRouteImport } from './routes/admin.staff'
 import { Route as AdminStockRouteImport } from './routes/admin.stock'
 import { Route as AdminTodayRouteImport } from './routes/admin.today'
 import { Route as AdminTransfersRouteImport } from './routes/admin.transfers'
-import { Route as DevCheckoutPreviewRouteImport } from './routes/dev.checkout-preview'
 import { Route as ServiceFulfillmentIndexRouteImport } from './routes/service-fulfillment.index'
 import { Route as ServiceFulfillmentAppointmentIdRouteImport } from './routes/service-fulfillment.$appointmentId'
 import { Route as Char123LocaleChar125IndexRouteImport } from './routes/{-$locale}.index'
@@ -39,7 +38,6 @@ import { Route as Char123LocaleChar125PrivacyRouteImport } from './routes/{-$loc
 import { Route as Char123LocaleChar125ServicesRouteImport } from './routes/{-$locale}.services'
 import { Route as Char123LocaleChar125TermsRouteImport } from './routes/{-$locale}.terms'
 import { Route as AdminCheckoutIndexRouteImport } from './routes/admin.checkout.index'
-import { Route as AdminCheckoutPreviewRouteImport } from './routes/admin.checkout.preview'
 import { Route as AdminCustomersIndexRouteImport } from './routes/admin.customers.index'
 import { Route as AdminCustomersIdRouteImport } from './routes/admin.customers.$id'
 import { Route as AdminMarketingIndexRouteImport } from './routes/admin.marketing.index'
@@ -175,11 +173,6 @@ const AdminTransfersRoute = AdminTransfersRouteImport.update({
   path: '/transfers',
   getParentRoute: () => AdminRoute,
 } as any)
-const DevCheckoutPreviewRoute = DevCheckoutPreviewRouteImport.update({
-  id: '/dev/checkout-preview',
-  path: '/dev/checkout-preview',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ServiceFulfillmentIndexRoute = ServiceFulfillmentIndexRouteImport.update({
   id: '/service-fulfillment/',
   path: '/service-fulfillment/',
@@ -241,11 +234,6 @@ const Char123LocaleChar125TermsRoute =
 const AdminCheckoutIndexRoute = AdminCheckoutIndexRouteImport.update({
   id: '/checkout/',
   path: '/checkout/',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminCheckoutPreviewRoute = AdminCheckoutPreviewRouteImport.update({
-  id: '/checkout/preview',
-  path: '/checkout/preview',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminCustomersIndexRoute = AdminCustomersIndexRouteImport.update({
@@ -508,7 +496,6 @@ export interface FileRoutesByFullPath {
   '/admin/stock': typeof AdminStockRouteWithChildren
   '/admin/today': typeof AdminTodayRoute
   '/admin/transfers': typeof AdminTransfersRoute
-  '/dev/checkout-preview': typeof DevCheckoutPreviewRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
   '/{-$locale}/account': typeof Char123LocaleChar125AccountRouteWithChildren
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
@@ -520,7 +507,6 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AdminIndexRoute
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
-  '/admin/checkout/preview': typeof AdminCheckoutPreviewRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
@@ -581,7 +567,6 @@ export interface FileRoutesByTo {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/today': typeof AdminTodayRoute
   '/admin/transfers': typeof AdminTransfersRoute
-  '/dev/checkout-preview': typeof DevCheckoutPreviewRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
   '/{-$locale}/experiences': typeof Char123LocaleChar125ExperiencesRoute
@@ -592,7 +577,6 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminIndexRoute
   '/service-fulfillment': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}': typeof Char123LocaleChar125IndexRoute
-  '/admin/checkout/preview': typeof AdminCheckoutPreviewRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
@@ -658,7 +642,6 @@ export interface FileRoutesById {
   '/admin/stock': typeof AdminStockRouteWithChildren
   '/admin/today': typeof AdminTodayRoute
   '/admin/transfers': typeof AdminTransfersRoute
-  '/dev/checkout-preview': typeof DevCheckoutPreviewRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
   '/{-$locale}/account': typeof Char123LocaleChar125AccountRouteWithChildren
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
@@ -670,7 +653,6 @@ export interface FileRoutesById {
   '/admin/': typeof AdminIndexRoute
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
-  '/admin/checkout/preview': typeof AdminCheckoutPreviewRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
@@ -737,7 +719,6 @@ export interface FileRouteTypes {
     | '/admin/stock'
     | '/admin/today'
     | '/admin/transfers'
-    | '/dev/checkout-preview'
     | '/service-fulfillment/$appointmentId'
     | '/{-$locale}/account'
     | '/{-$locale}/chat'
@@ -749,7 +730,6 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/service-fulfillment/'
     | '/{-$locale}/'
-    | '/admin/checkout/preview'
     | '/admin/customers/$id'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
@@ -810,7 +790,6 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/today'
     | '/admin/transfers'
-    | '/dev/checkout-preview'
     | '/service-fulfillment/$appointmentId'
     | '/{-$locale}/chat'
     | '/{-$locale}/experiences'
@@ -821,7 +800,6 @@ export interface FileRouteTypes {
     | '/admin'
     | '/service-fulfillment'
     | '/{-$locale}'
-    | '/admin/checkout/preview'
     | '/admin/customers/$id'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
@@ -886,7 +864,6 @@ export interface FileRouteTypes {
     | '/admin/stock'
     | '/admin/today'
     | '/admin/transfers'
-    | '/dev/checkout-preview'
     | '/service-fulfillment/$appointmentId'
     | '/{-$locale}/account'
     | '/{-$locale}/chat'
@@ -898,7 +875,6 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/service-fulfillment/'
     | '/{-$locale}/'
-    | '/admin/checkout/preview'
     | '/admin/customers/$id'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
@@ -953,7 +929,6 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
-  DevCheckoutPreviewRoute: typeof DevCheckoutPreviewRoute
   ServiceFulfillmentAppointmentIdRoute: typeof ServiceFulfillmentAppointmentIdRoute
   Char123LocaleChar125AccountRoute: typeof Char123LocaleChar125AccountRouteWithChildren
   Char123LocaleChar125ChatRoute: typeof Char123LocaleChar125ChatRoute
@@ -1105,13 +1080,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminTransfersRouteImport
       parentRoute: typeof AdminRoute
     }
-    '/dev/checkout-preview': {
-      id: '/dev/checkout-preview'
-      path: '/dev/checkout-preview'
-      fullPath: '/dev/checkout-preview'
-      preLoaderRoute: typeof DevCheckoutPreviewRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/service-fulfillment/': {
       id: '/service-fulfillment/'
       path: '/service-fulfillment'
@@ -1187,13 +1155,6 @@ declare module '@tanstack/react-router' {
       path: '/checkout'
       fullPath: '/admin/checkout/'
       preLoaderRoute: typeof AdminCheckoutIndexRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/checkout/preview': {
-      id: '/admin/checkout/preview'
-      path: '/checkout/preview'
-      fullPath: '/admin/checkout/preview'
-      preLoaderRoute: typeof AdminCheckoutPreviewRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/customers/': {
@@ -1593,7 +1554,6 @@ interface AdminRouteChildren {
   AdminTodayRoute: typeof AdminTodayRoute
   AdminTransfersRoute: typeof AdminTransfersRoute
   AdminIndexRoute: typeof AdminIndexRoute
-  AdminCheckoutPreviewRoute: typeof AdminCheckoutPreviewRoute
   AdminCustomersIdRoute: typeof AdminCustomersIdRoute
   AdminPropertiesIdRoute: typeof AdminPropertiesIdRoute
   AdminReceiptOrderIdRoute: typeof AdminReceiptOrderIdRoute
@@ -1616,7 +1576,6 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminTodayRoute: AdminTodayRoute,
   AdminTransfersRoute: AdminTransfersRoute,
   AdminIndexRoute: AdminIndexRoute,
-  AdminCheckoutPreviewRoute: AdminCheckoutPreviewRoute,
   AdminCustomersIdRoute: AdminCustomersIdRoute,
   AdminPropertiesIdRoute: AdminPropertiesIdRoute,
   AdminReceiptOrderIdRoute: AdminReceiptOrderIdRoute,
@@ -1665,7 +1624,6 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
-  DevCheckoutPreviewRoute: DevCheckoutPreviewRoute,
   ServiceFulfillmentAppointmentIdRoute: ServiceFulfillmentAppointmentIdRoute,
   Char123LocaleChar125AccountRoute:
     Char123LocaleChar125AccountRouteWithChildren,

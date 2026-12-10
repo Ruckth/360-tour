@@ -3,8 +3,8 @@ import { notFound, rootRouteId } from "@tanstack/react-router";
 // Not-found contracts shared by the root boundary and guest routes, matching the Next app:
 // - Global 404 (no route matches the URL, or a guest URL has an unknown locale prefix): Next's
 //   default "404: This page could not be found." title and copy.
-// - Designed 404 (a matched route throws a plain `notFound()`, e.g. /dev/checkout-preview in
-//   production): the root title, as when a Next page calls notFound() under the root layout.
+// - Designed 404 (a matched route throws a plain `notFound()`, e.g. /faq when its content is
+//   missing): the root title, as when a Next page calls notFound() under the root layout.
 // Both, and route-level boundaries such as a missing villa, carry `<meta name="robots" content="noindex">`.
 // The classification reads only the root match's `_notFound` flag and serialized `error`, which
 // SSR dehydrates and client navigation sets identically, so document and client heads agree.

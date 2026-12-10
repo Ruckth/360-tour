@@ -7,11 +7,9 @@ import {
   loadCommerceMessages,
   loadStartAdminCommerceData,
   loadStartAdminLayoutData,
-  resolveStartCheckoutPreviewAccess,
 } from "@/start-app/admin/admin-layout.server";
 import {
   buildAdminHead,
-  isServerFnRpcRequest,
   resolveAdminRedirect,
   resolveMarketingAccessRedirect,
   validateAdminLayoutInput,
@@ -59,7 +57,6 @@ describe("Start admin routes and bundle boundaries", () => {
     for (const heavyScreen of [
       "ChatsView",
       "CheckoutView",
-      "CheckoutPreview",
       "AdminBookingsView",
       "AdminStaffBookingsView",
       "AdminPropertyEditor",
@@ -75,13 +72,11 @@ describe("Start admin routes and bundle boundaries", () => {
     expect(layoutSource).toContain('import("../admin/admin-layout.server")');
   });
 
-  it("keeps CheckoutPreview and fixture data out of the live /admin/checkout route entry", () => {
+  it("keeps commerce dictionaries out of the live /admin/checkout route entry", () => {
     const checkoutRouteSource = readFileSync(
       resolve(root, "src/start-app/routes/admin.checkout.index.tsx"),
       "utf8",
     );
-    expect(checkoutRouteSource).not.toContain("CheckoutPreview");
-    expect(checkoutRouteSource).not.toContain("fixture-backend");
     expect(checkoutRouteSource).not.toContain("messages/commerce");
 
     const sharedCheckoutPageSource = readFileSync(
@@ -120,8 +115,6 @@ describe("start admin route helpers and server logic", () => {
 
     expect(validateAdminSettingsSearch({ tab: "team", extra: "1" })).toEqual({ tab: "team", extra: "1" });
     expect(validateAdminSettingsSearch({ tab: "" })).toEqual({ tab: "" });
-    expect(isServerFnRpcRequest(new Request("https://example.test/_serverFn/loadStartAdmin"))).toBe(true);
-    expect(isServerFnRpcRequest(new Request("https://example.test/admin/chats"))).toBe(false);
   });
 
   it.each([
@@ -137,7 +130,6 @@ describe("start admin route helpers and server logic", () => {
     ["/admin/receipt", { to: "/admin/chats", replace: true, statusCode: 307 }],
     ["/admin/chats", null],
     ["/admin/checkout", null],
-    ["/admin/checkout/preview", null],
     ["/admin/customers", null],
     ["/admin/customers/k57abc", null],
     ["/admin/hotel", null],
@@ -222,38 +214,6 @@ describe("start admin route helpers and server logic", () => {
     })).toEqual(await loadCommerceMessages("th"));
     expect(setResponseHeader.mock.calls).toEqual(Array.from({ length: 4 }, () => ["Cache-Control", "private, no-store"]));
   });
-
-  it("gates /admin/checkout/preview to development/preview and stamps 404 only on document SSR", () => {
-    const previewStatus = vi.fn();
-    expect(
-      resolveStartCheckoutPreviewAccess({
-        getRequest: () => new Request("https://example.test/admin/checkout/preview"),
-        setResponseStatus: previewStatus,
-        env: { NODE_ENV: "production", VERCEL_ENV: "preview" },
-      }),
-    ).toEqual({ enabled: true });
-    expect(previewStatus).not.toHaveBeenCalled();
-
-    const prodDocStatus = vi.fn();
-    expect(
-      resolveStartCheckoutPreviewAccess({
-        getRequest: () => new Request("https://example.test/admin/checkout/preview"),
-        setResponseStatus: prodDocStatus,
-        env: { NODE_ENV: "production", VERCEL_ENV: "production" },
-      }),
-    ).toEqual({ enabled: false });
-    expect(prodDocStatus).toHaveBeenCalledWith(404, "Not Found");
-
-    const prodRpcStatus = vi.fn();
-    expect(
-      resolveStartCheckoutPreviewAccess({
-        getRequest: () => new Request("https://example.test/_serverFn/loadStartCheckoutPreview"),
-        setResponseStatus: prodRpcStatus,
-        env: { NODE_ENV: "production", VERCEL_ENV: "production" },
-      }),
-    ).toEqual({ enabled: false });
-    expect(prodRpcStatus).not.toHaveBeenCalled();
-  });
 });
 
 describe("start admin route lifecycle with mocked TanStack Start runtime", () => {
@@ -264,7 +224,7 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     vi.resetModules();
     getRequest.mockReset();
     setResponseStatus.mockReset();
-    getRequest.mockReturnValue(new Request("https://example.test/admin/checkout/preview"));
+    getRequest.mockReturnValue(new Request("https://example.test/admin/checkout"));
 
     vi.doMock("@tanstack/react-router", () => ({
       createFileRoute: (id: string) => (options: Record<string, unknown>) => ({
@@ -305,9 +265,6 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
       AdminStaffTabs: () => null,
       AdminStaffBookingsView: () => null,
     }));
-    vi.doMock("@/components/checkout/CheckoutPreview", () => ({
-      CheckoutPreview: () => null,
-    }));
   });
 
   afterEach(() => {
@@ -316,7 +273,6 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     vi.doUnmock("@tanstack/react-start/server");
     vi.doUnmock("@/components/admin/AdminShell");
     vi.doUnmock("@/components/admin/AdminStaffBookingsView");
-    vi.doUnmock("@/components/checkout/CheckoutPreview");
     vi.unstubAllEnvs();
   });
 
@@ -411,7 +367,7 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     }
   });
 
-  it("handles /admin/marketing/access, /admin/staff/$tab, /admin/$, and /admin/checkout/preview guards", async () => {
+  it("handles /admin/marketing/access, /admin/staff/$tab, and /admin/$ guards", async () => {
     const accessMod = await import("@/start-app/routes/admin.marketing.access");
     const accessRoute = accessMod.Route as unknown as {
       options: { beforeLoad?: () => void; component: () => { props: unknown } };
@@ -460,17 +416,5 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
       caughtDeep404 = thrown;
     }
     expect(caughtDeep404).toEqual({ __notFound: true });
-
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("VERCEL_ENV", "production");
-    const previewMod = await import("@/start-app/routes/admin.checkout.preview");
-    const previewRoute = previewMod.Route as unknown as {
-      options: { loader: () => Promise<{ enabled: boolean }> };
-    };
-    await expect(previewRoute.options.loader()).rejects.toEqual({ __notFound: true });
-    expect(setResponseStatus).toHaveBeenCalledWith(404, "Not Found");
-
-    vi.stubEnv("VERCEL_ENV", "preview");
-    await expect(previewRoute.options.loader()).resolves.toEqual({ enabled: true });
   });
 });

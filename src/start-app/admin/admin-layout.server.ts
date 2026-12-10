@@ -1,7 +1,5 @@
 import type { AbstractIntlMessages } from "use-intl";
 import type { Locale } from "@/i18n/routing";
-import { designFixturesEnabled } from "@/lib/design-fixtures";
-import { isServerFnRpcRequest } from "./admin-route";
 
 export type StartAdminLayoutData =
   | { clerkConfigured: false }
@@ -67,16 +65,4 @@ export async function loadStartAdminCommerceData(
   const { userId, sessionId } = await deps.getAuth();
   if (!userId || !sessionId) return null;
   return loadCommerceMessages(input.locale);
-}
-
-export function resolveStartCheckoutPreviewAccess(deps: {
-  getRequest: () => Request;
-  setResponseStatus: (code: number, text?: string) => void;
-  env?: Partial<Record<"NODE_ENV" | "VERCEL_ENV", string>>;
-}): { enabled: boolean } {
-  const enabled = designFixturesEnabled(deps.env ?? process.env);
-  if (!enabled && !isServerFnRpcRequest(deps.getRequest())) {
-    deps.setResponseStatus(404, "Not Found");
-  }
-  return { enabled };
 }

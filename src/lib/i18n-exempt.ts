@@ -1,5 +1,5 @@
 /** Prefixes that live outside the locale routes, so the locale middleware must not localize them. */
-const EXEMPT_PREFIXES = ["/api", "/admin", "/dev/", "/__clerk", "/sign-in", "/sign-up"];
+const EXEMPT_PREFIXES = ["/api", "/admin", "/__clerk", "/sign-in", "/sign-up"];
 
 /** The customer display is its own route with its own (English-only for now) messages. */
 const EXEMPT_ROUTES = ["/display", "/service-fulfillment"];

@@ -1,28 +1,20 @@
 import type { ConvexReactClient } from "convex/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id, TableNames } from "convex/_generated/dataModel";
-import type { AdjustTarget, Attachable, Catalog, HistoryEntry, OrderRow, OrderView, SaleSwitches } from "./types";
-import { GOLD_EXPIRES_AT } from "./design/commerce-receipt";
-import empty from "./design/empty.json";
-import spa from "./design/spa.json";
-import couponApplied from "./design/coupon-applied.json";
-import couponPaid from "./design/coupon-paid.json";
-import unscheduled from "./design/unscheduled.json";
-import unscheduledPaid from "./design/unscheduled-paid.json";
-import fee from "./design/fee.json";
-import long from "./design/long.json";
+import type { AdjustTarget, Attachable, Catalog, HistoryEntry, OrderRow, OrderView, SaleSwitches } from "@/components/checkout/types";
+import { approvalDetails, approvalQueue } from "./checkout-design/commerce-approvals";
+import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID, GOLD_EXPIRES_AT, commerceReceipt, commerceRedemptionReceipt } from "./checkout-design/commerce-receipt";
+import empty from "./checkout-design/empty.json";
+import spa from "./checkout-design/spa.json";
+import couponPaid from "./checkout-design/coupon-paid.json";
 
-const states = {
-  empty,
-  spa,
-  "coupon-applied": couponApplied,
-  "coupon-paid": couponPaid,
-  unscheduled,
-  "unscheduled-paid": unscheduledPaid,
-  fee,
-  long,
-};
-export type CheckoutDesignState = keyof typeof states;
+/*
+ * Canned checkout reads for component tests: a Convex client that answers from fixed checkout
+ * states (and, with a commerce state, the commerce receipts, approvals and History), never writes.
+ * tests/support/checkout-backend.ts runs the real functions instead; prefer it for new tests.
+ */
+const states = { empty, spa, "coupon-paid": couponPaid };
+type CheckoutDesignState = keyof typeof states;
 type View = {
   catalog: Catalog | undefined;
   view: OrderView | null | undefined;
@@ -41,7 +33,7 @@ const noWrite = async () => {
 };
 
 /** A canned answer for one Convex function, by its arguments; `canned` is the design state's own answer. */
-export type CannedAnswer = (args: Record<string, unknown>, canned: (args: Record<string, unknown>) => unknown) => unknown;
+type CannedAnswer = (args: Record<string, unknown>, canned: (args: Record<string, unknown>) => unknown) => unknown;
 type Pages = { numItems: number; cursor: string | null };
 /** One page of canned rows, as a paginated Convex query returns it (the cursor is an offset). */
 const pageOf = (rows: unknown[], { numItems, cursor }: Pages) => {
@@ -50,10 +42,7 @@ const pageOf = (rows: unknown[], { numItems, cursor }: Pages) => {
 };
 const paged = (rows: unknown[]) => (args: Record<string, unknown>) => pageOf(rows, args.paginationOpts as Pages);
 
-/**
- * A Convex client that answers from canned design states: every read at once, never a write. The
- * preview's checkout reads Convex as the live one does, through convex/react under this client.
- */
+/** A Convex client that answers from canned design states: every read at once, never a write. */
 function cannedClient(answers: Record<string, (args: Record<string, unknown>) => unknown>): ConvexReactClient {
   const client = {
     logger: { log: () => {}, logVerbose: () => {}, warn: () => {}, error: () => {} },
@@ -74,11 +63,13 @@ function cannedClient(answers: Record<string, (args: Record<string, unknown>) =>
 
 /**
  * Canned presentation only. No database, money calculations, business transitions or authorization.
- * `answers` replaces the canned answer of any Convex function by name ("pos/orders:getOrder").
+ * A commerce state adds its access and History, the two commerce receipts and both shapes of
+ * approval request. `answers` replaces the canned answer of any Convex function by name
+ * ("pos/orders:getOrder").
  */
-export function createFixtureBackend(
+export function cannedCheckout(
   state: CheckoutDesignState = "empty",
-  commerce?: CommerceDesignState,
+  commerce?: CommerceDesignState | null,
   answers: Record<string, CannedAnswer> = {},
 ): { client: ConvexReactClient } {
   const snapshot = states[state] as unknown as View;
@@ -86,7 +77,10 @@ export function createFixtureBackend(
   const canned: Record<string, (args: Record<string, unknown>) => unknown> = {
     "pos/catalog:stableCatalog": () => snapshot.catalog,
     "pos/catalog:recentCatalogRanking": () => snapshot.catalog?.frequent,
-    "pos/orders:getOrder": (args) => (args.orderId ? snapshot.view : null),
+    "pos/orders:getOrder": (args) => (
+      commerce && args.orderId === COMMERCE_RECEIPT_ID ? commerceReceipt
+        : commerce && args.orderId === COMMERCE_REDEMPTION_ID ? commerceRedemptionReceipt
+          : args.orderId ? snapshot.view : null),
     "pos/orders:listOrders": paged(snapshot.orders),
     "pos/orders:listOpenOrders": paged(snapshot.orders.filter((order) => order.state === "unpaid")),
     "pos/orders:orderHistory": empty,
@@ -106,19 +100,19 @@ export function createFixtureBackend(
     "pos/sourceReads:linkCandidates": () => [],
     "settings/settings:publicProfile": () => ({ businessName: snapshot.businessName }),
     "pos/staffApprovals:forOrder": () => [],
-    "pos/staffApprovals:pendingPage": empty,
+    "pos/staffApprovals:pendingPage": commerce ? () => ({ page: approvalQueue, isDone: true, continueCursor: "" }) : empty,
     "pos/staffApprovals:queueStatus": () => "pending",
     "pos/staffApprovals:recentExpired": () => [],
-    "pos/staffApprovals:detail": () => null,
+    "pos/staffApprovals:detail": (args) => (commerce ? approvalDetails[args.requestId as string] ?? null : null),
     "pos/orders:findOrderByNumber": () => null,
     "pos/checkoutCredit:payerCredit": () => null,
     "pos/memberships:orderMembership": () => null,
     "pos/commands/resumePaymentAttempt:resumePaymentAttempt": () => null,
     "pos/commands/handoverPaymentAttempt:handoverTills": () => ({ thisTill: null, tills: [] }),
+    ...commerceAnswers(commerce ?? undefined),
   };
   const client = cannedClient({
     ...canned,
-    ...commerceAnswers(commerce),
     ...Object.fromEntries(Object.entries(answers).map(([name, answer]) => [name, (args: Record<string, unknown>) => answer(args, canned[name] ?? (() => undefined))])),
   });
   return { client };
@@ -188,14 +182,8 @@ const commerceStates = {
   rehearsal: { switches: REHEARSAL, role: "manager" },
   /** Everything on, for everyone. */
   live: { switches: ALL_ON, role: "cashier" },
-  /** Another till is taking this order's payment. */
-  "payment-in-progress": { switches: ALL_ON, role: "cashier" },
-  /** Money taken · sale not saved, with Collect the rest. */
-  "sale-not-saved": { switches: ALL_ON, role: "cashier" },
-  /** A return authorized, waiting for Money given back. */
-  "return-open": { switches: ALL_ON, role: "manager" },
-  /** An expired package with unused paid value, and a paused voucher. */
-  "expired-and-paused": { switches: ALL_ON, role: "manager" },
+  /** Everything on, as a manager (approvals and return actions visible). */
+  "live-manager": { switches: ALL_ON, role: "manager" },
 } satisfies Record<string, CommerceScenario>;
 export type CommerceDesignState = keyof typeof commerceStates;
 export const commerceDesignStates = Object.keys(commerceStates) as CommerceDesignState[];
