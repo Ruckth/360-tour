@@ -509,6 +509,26 @@ describe("route-scoped loader message payloads", () => {
     expect(guestPay.messages).not.toHaveProperty("Account");
   });
 
+  it("ships GoodToKnow on every route that can show it (villa, booking, My trip) and never on Home (C2)", () => {
+    expect(SHARED_GUEST_NAMESPACES).not.toContain("GoodToKnow");
+    expect(ROUTE_SCOPED_NAMESPACES.home).not.toContain("GoodToKnow");
+    // Villa: the room loader's group. Booking: its own `goodToKnow` loader. My trip: the secret SSR scope.
+    expect(ROUTE_SCOPED_NAMESPACES.room).toContain("GoodToKnow");
+    expect(ROUTE_SCOPED_NAMESPACES.goodToKnow).toEqual(["GoodToKnow"]);
+    expect(ROUTE_SCOPED_NAMESPACES.trip).toContain("GoodToKnow");
+    for (const locale of locales) {
+      const full = getPublicMessages(locale);
+      expect(getRouteScopedMessages(locale, "room").GoodToKnow, `${locale}:room`).toEqual(full.GoodToKnow);
+      expect(getRouteScopedMessages(locale, "goodToKnow").GoodToKnow, `${locale}:booking`).toEqual(full.GoodToKnow);
+      expect(getRouteScopedMessages(locale, "home"), `${locale}:home`).not.toHaveProperty("GoodToKnow");
+    }
+    const trip = loadShellData(shellRequestForPath("/th/trip/secret-token-123"), shellDeps);
+    expect(trip.messages.GoodToKnow).toEqual(getPublicMessages("th").GoodToKnow);
+    for (const pathname of ["/", "/th", "/th/trip", "/th/pay/secret-token-123", "/booking/pay"]) {
+      expect(loadShellData(shellRequestForPath(pathname), shellDeps).messages, pathname).not.toHaveProperty("GoodToKnow");
+    }
+  });
+
   it("loads every route-scoped group cleanly across all 11 locales and accounts for all namespaces", () => {
     const enFull = getPublicMessages("en");
     const accounted = new Set<string>([

@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
 import type { Id } from "convex/_generated/dataModel";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -8,6 +6,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GuestTransferCheck } from "@/components/pay/TransferInstructions";
+import { staticImports } from "../support/static-imports";
 
 const state = vi.hoisted(() => ({
   locale: "en",
@@ -59,33 +58,6 @@ const offer = (current: GuestTransferCheck | null, offered = true, processing = 
     guestLocale: null,
   };
 };
-
-/** Files and packages reached by static, non-type imports (dynamic import() is not followed). */
-function staticImports(entry: string) {
-  const project = process.cwd();
-  const local = (from: string, spec: string) => {
-    const base = spec.startsWith("@/") ? join(project, "src", spec.slice(2))
-      : /^convex\/(?!(server|values|browser|react|react-clerk)$)/.test(spec) ? join(project, spec)
-        : spec.startsWith(".") ? resolve(dirname(from), spec) : null;
-    if (!base) return null;
-    return [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, join(base, "index.ts"), join(base, "index.tsx")]
-      .find(candidate => existsSync(candidate) && statSync(candidate).isFile()) ?? null;
-  };
-  const files = new Set<string>();
-  const packages = new Set<string>();
-  const queue = [join(project, entry)];
-  while (queue.length) {
-    const file = queue.pop()!;
-    if (files.has(file)) continue;
-    files.add(file);
-    for (const [, spec] of readFileSync(file, "utf8").matchAll(/^\s*(?:import|export)\s+(?!type\s)(?:[^"';]*?\sfrom\s+)?["']([^"']+)["']/gm)) {
-      const next = local(file, spec!);
-      if (next) queue.push(next);
-      else if (!spec!.startsWith(".")) packages.add(spec!.startsWith("@") ? spec!.split("/").slice(0, 2).join("/") : spec!.split("/")[0]!);
-    }
-  }
-  return { files: [...files].map(file => file.slice(project.length + 1)), packages: [...packages] };
-}
 
 let root: Root;
 let host: HTMLDivElement;

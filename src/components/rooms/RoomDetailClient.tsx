@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "use-intl";
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { MobileStickyBar } from "@/components/booking/MobileStickyBar";
 import { useChatPageContext } from "@/components/chat/ChatContext";
+import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { RoomTourViewer } from "@/components/rooms/RoomTourViewer";
 import { DirectBookingBenefits } from "@/components/pricing/DirectBookingBenefits";
@@ -262,6 +263,9 @@ export function RoomDetailClient({ property, renderer = "three" }: {
             </section>
 
             <DirectBookingBenefits />
+
+            {/* Live check-in times, cancellation and ways to pay; hidden while `guestPolicyPanels` is off. */}
+            <GoodToKnow maxGuests={property.maxGuests} className="mt-8" />
 
             {/* Guest reviews live on Google: a plain link, shown only when the owner has switched it on. */}
             <VillaGoogleReviews className="mt-8" />

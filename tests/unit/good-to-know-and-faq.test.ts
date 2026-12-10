@@ -149,6 +149,22 @@ describe("GoodToKnow policy panel", () => {
     expect(document.querySelector('[data-testid="good-to-know-cancellation"]')).toBeNull();
   });
 
+  it("on My trip (WIRE-2 D1) shows only the times and a plain FAQ link, even with live terms and ways to pay", () => {
+    convexMock.profile = { guestPolicyPanels: true, guestFaq: true, guestPolicy: samplePolicy };
+    convexMock.switches = { paymentMethods: ["card", "transfer"] };
+    document.body.innerHTML = renderWithIntl(
+      React.createElement(GoodToKnow, { cancellationTerms: { saved: false }, paymentMethods: [], plainLinks: true }),
+      "ja",
+    );
+    expect(document.querySelector('[data-testid="good-to-know-times"]')?.textContent).toContain("15:00");
+    expect(document.querySelector('[data-testid="good-to-know-cancellation"]')).toBeNull();
+    expect(document.querySelector('[data-testid="good-to-know-payments"]')).toBeNull();
+    expect(document.querySelector('[data-testid="good-to-know-guests"]')).toBeNull();
+    const faqLink = document.querySelector<HTMLAnchorElement>('[data-testid="good-to-know-faq-link"]');
+    expect(faqLink?.getAttribute("href")).toBe("/ja/faq");
+    expect(faqLink?.getAttribute("data-router-link")).toBeNull();
+  });
+
   it("never throws when publicSwitches fails, keeping host pages and FaqView rendering cleanly", () => {
     convexMock.switches = new Error("network down");
     const panelHtml = renderWithIntl(

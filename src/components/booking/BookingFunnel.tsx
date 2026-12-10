@@ -33,6 +33,7 @@ import {
 } from "@/components/booking/booking-funnel-helpers";
 import { useBookingCouponState } from "@/components/booking/useBookingCouponState";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
+import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -575,6 +576,9 @@ function LiveBookingFunnel({
                 onChangeAdults={setAdults}
                 onChangeChildren={setChildren}
               />
+
+              {/* Select step only: the details step already shows the policy in BookingTermsAgreement. Flat inside the Card. */}
+              <GoodToKnow className="shadow-none" />
             </div>
           ) : null}
 

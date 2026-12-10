@@ -50,6 +50,7 @@ vi.mock("@clerk/tanstack-react-start", () => ({
 vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
   useQuery: () => undefined,
+  useQueries: () => ({}),
   useConvex: () => ({ mutation: mocks.mutation, query: mocks.query }),
 }));
 

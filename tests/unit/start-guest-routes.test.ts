@@ -112,6 +112,14 @@ describe("guest route tree", () => {
     }
   });
 
+  it("loads only the Good to know text for the booking page, once per locale, and provides it to the funnel", async () => {
+    const source = readFileSync(resolve(routesDir, "{-$locale}.booking.index.tsx"), "utf8");
+    expect(source).toMatch(/loader: \(\{ context \}\) =>\s*loadRouteMessagesServerFn\(\{ data: \{ locale: context\.guestLocale, group: "goodToKnow" \} \}\),\s*staleTime: Infinity,/);
+    expect(source).toMatch(/<RouteMessages messages=\{messages\}>\s*<BookingFunnel /);
+    const { validateRouteMessagesInput } = await import("@/start-app/guest/route-messages");
+    expect(validateRouteMessagesInput({ locale: "th", group: "goodToKnow" })).toEqual({ locale: "th", group: "goodToKnow" });
+  });
+
   it("lets only the anonymous secret-link leaves skip Clerk, by the app router's own match", async () => {
     const { matchedRouteId } = await import("@/start-app/guest/route-match.server");
     const { ANONYMOUS_SECRET_ROUTES, secretLinkRequest } = await import("@/start-app/guest/secret-route");

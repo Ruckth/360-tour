@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { nightsBetween } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { Link2Off, Mail, MessageCircle } from "lucide-react";
+import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localizeHref } from "@/i18n/routing";
@@ -63,6 +64,8 @@ function TripOverview({ view }: { view: TripStay }) {
       <TripHeading title={title} copy={copy} />
       <TripStayCard view={view} />
       <TripReceipts receipts={view.receipts} />
+      {/* Times and the FAQ link only: TripHelp prints the stay's own terms, and the stay is already being paid. */}
+      <GoodToKnow cancellationTerms={{ saved: false }} paymentMethods={[]} plainLinks className="mt-6" />
       <TripHelp terms={view.terms} />
     </>
   );
