@@ -5,7 +5,6 @@ import {
   benefitLabel,
   couponRulesLine,
   couponState,
-  formatRange,
   generatedTerms,
   nightsBetween,
   normalizeSlugInput,
@@ -14,6 +13,7 @@ import {
   shortUrl,
   slugCheckMessage,
 } from "@/components/admin/marketing/marketing-format";
+import { formatDateRange } from "@/shared/format";
 import { buildQrCard, qrCardSvg } from "@/components/admin/marketing/qr-card";
 import type { CouponRow } from "@/components/admin/marketing/types";
 
@@ -45,12 +45,12 @@ const quote = (overrides: Partial<OfferResult>): OfferResult => ({
 
 describe("marketing labels", () => {
   it("formats date ranges like the sample data", () => {
-    expect(formatRange("2026-11-01", "2026-11-30")).toBe("1–30 Nov 2026");
-    expect(formatRange("2026-11-01", "2026-12-20")).toBe("1 Nov–20 Dec 2026");
-    expect(formatRange("2025-12-20", "2026-01-05")).toBe("20 Dec 2025–5 Jan 2026");
-    expect(formatRange("2026-11-15")).toBe("from 15 Nov 2026");
-    expect(formatRange(undefined, "2026-11-30")).toBe("until 30 Nov 2026");
-    expect(formatRange()).toBe("Ongoing");
+    expect(formatDateRange("2026-11-01", "2026-11-30")).toBe("1–30 Nov 2026");
+    expect(formatDateRange("2026-11-01", "2026-12-20")).toBe("1 Nov–20 Dec 2026");
+    expect(formatDateRange("2025-12-20", "2026-01-05")).toBe("20 Dec 2025–5 Jan 2026");
+    expect(formatDateRange("2026-11-15")).toBe("from 15 Nov 2026");
+    expect(formatDateRange(undefined, "2026-11-30")).toBe("until 30 Nov 2026");
+    expect(formatDateRange()).toBe("Ongoing");
   });
 
   it("summarises benefit, scope and rules", () => {

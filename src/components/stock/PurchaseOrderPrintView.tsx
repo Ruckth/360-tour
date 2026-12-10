@@ -2,7 +2,7 @@ import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { staffDateTime } from "@/lib/staff-time";
-import { formatSatang } from "./stock-format";
+import { formatMoney } from "@/shared/format";
 import type { StockItemSnapshot, StockSupplierSnapshot } from "./stock-types";
 
 export type PrintableOrderRevision = {
@@ -148,10 +148,10 @@ export function PurchaseOrderPrintDialog({
                       ) : null}
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums text-foreground">
-                      {line.unitCost === undefined && line.priceTbc ? "TBC" : formatSatang(line.unitCost)}
+                      {line.unitCost === undefined && line.priceTbc ? "TBC" : line.unitCost === undefined ? "—" : formatMoney(line.unitCost)}
                     </td>
                     <td className="py-2 text-right tabular-nums font-medium text-foreground">
-                      {line.unitCost === undefined && line.priceTbc ? "TBC" : formatSatang(line.lineTotal)}
+                      {line.unitCost === undefined && line.priceTbc ? "TBC" : line.lineTotal === undefined ? "—" : formatMoney(line.lineTotal)}
                     </td>
                   </tr>
                 ))}
@@ -162,7 +162,7 @@ export function PurchaseOrderPrintDialog({
                   <td className="py-2.5 pr-3 text-right tabular-nums">{totalUnits.toLocaleString("en-US")}</td>
                   <td className="py-2.5 pr-3" />
                   <td className="py-2.5 text-right tabular-nums">
-                    {hasCosts ? `${formatSatang(totalSatang)}${hasTbc ? " + TBC" : ""}` : hasTbc ? "TBC" : "—"}
+                    {hasCosts ? `${formatMoney(totalSatang)}${hasTbc ? " + TBC" : ""}` : hasTbc ? "TBC" : "—"}
                   </td>
                 </tr>
               </tfoot>

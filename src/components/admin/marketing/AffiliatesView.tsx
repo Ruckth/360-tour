@@ -1,5 +1,5 @@
 import { SelectField } from "@/components/ui/select-field";
-import { satangToBaht } from "convex/shared/money";
+import { formatMoney } from "@/shared/format";
 
 
 import { staffDateTime } from "@/lib/staff-time";
@@ -63,10 +63,6 @@ export function partnerSlug(name: string) {
     .slice(0, 30)
     .replace(/-+$/, "");
 }
-const money = (amount: number) =>
-  new Intl.NumberFormat("en-GB", { style: "currency", currency: "THB" }).format(
-    satangToBaht(amount),
-  );
 const flagLabels: Record<string, string> = {
   affiliate_conflict: "Link and coupon name different partners",
   referral_claimed_slug: "Partner slug claimed without a recorded visit",
@@ -234,7 +230,7 @@ export function AffiliatesView({
               </p>
               <p className="text-sm">
                 Approved net collections:{" "}
-                <strong>{money(partner.summary.approvedNet)}</strong>
+                <strong>{formatMoney(partner.summary.approvedNet)}</strong>
                 {partner.summary.partial ? " (partial)" : ""}
               </p>
               <p className="break-words text-xs text-muted-foreground">
@@ -690,7 +686,7 @@ export function CreditList({
                 )}
               </div>
               <span className="text-sm tabular-nums">
-                Net {money(c.eligibleNet)}
+                Net {formatMoney(c.eligibleNet)}
               </span>
               <Button size="sm" variant="outline" onClick={() => onOpen(c)}>
                 Review {c.ref}
@@ -790,9 +786,9 @@ export function CreditReview({
             </p>
             <dl className="grid grid-cols-2 gap-2 text-sm">
               <dt>Eligible net collections</dt>
-              <dd>{money(credit.eligibleNet)}</dd>
+              <dd>{formatMoney(credit.eligibleNet)}</dd>
               <dt>Approved net collections</dt>
-              <dd>{money(credit.approvedNet)}</dd>
+              <dd>{formatMoney(credit.approvedNet)}</dd>
             </dl>
             {!credit.eligible && (
               <Callout tone="warning">
@@ -914,7 +910,7 @@ export function CreditReview({
                     (Bangkok) · {h.actor}
                   </p>
                   <p>
-                    Net {money(h.eligibleNet)} · Approved {money(h.approvedNet)}
+                    Net {formatMoney(h.eligibleNet)} · Approved {formatMoney(h.approvedNet)}
                   </p>
                   {(h.reasonHidden || h.reason) && (
                     <p>{h.reasonHidden ? "Reason hidden" : h.reason}</p>

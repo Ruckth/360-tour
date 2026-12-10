@@ -1,10 +1,10 @@
-import { DAY_MS, resortMidnight, resortTodayIso } from 'convex/shared/time';
+import { DAY_MS, RESORT_TIME_ZONE, resortMidnight, resortTodayIso } from 'convex/shared/time';
 import { readRefusalMessage } from 'convex/shared/refuse';
 import { timeOffInput } from 'convex/shared/timeOff';
 export { DAY_MS, resortTodayIso as resortIsoDate, resortMidnight, resortTime24, resortDateTime } from 'convex/shared/time';
 export { timeOffRange, timeOffRangeProblem, pickSlot, timeOffInput, type TimeOffInput } from 'convex/shared/timeOff';
 /** Presentation zone; business arithmetic lives in shared/time. */
-export const RESORT_ZONE = 'Asia/Bangkok';
+export const RESORT_ZONE = RESORT_TIME_ZONE;
 import { ConvexError } from "convex/values";
 import { useEffect, useState } from "react";
 import type { Doc } from "convex/_generated/dataModel";

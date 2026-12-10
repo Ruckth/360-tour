@@ -15,7 +15,8 @@ import { useConfirm } from "../ConfirmDialog";
 import { useMarketingAccess } from "./MarketingAccess";
 import { FieldError, FieldHint, NumberField } from "./MarketingBits";
 import { wholeText } from "./coupon-form";
-import { bangkokToday, formatRange, marketingErrorText, thb } from "./marketing-format";
+import { formatDateRange, formatMoney } from "@/shared/format";
+import { bangkokToday, marketingErrorText } from "./marketing-format";
 
 /**
  * Release 3b contract: add or edit one spend entry. Used from the campaign sheet's Spend section and
@@ -88,7 +89,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
   const shown = (key: Field) => (submitted ? errors[key] : "");
   const campaignName = campaigns.find((campaign) => campaign.id === form.campaignId)?.name;
   const showPicker = campaigns.length > 1;
-  const days = form.from && form.to && form.from <= form.to ? formatRange(form.from, form.to) : "";
+  const days = form.from && form.to && form.from <= form.to ? formatDateRange(form.from, form.to) : "";
 
   const overlapFrom = reportScope && form.from > reportScope.from ? form.from : reportScope?.from;
   const overlapTo = reportScope && form.to < reportScope.to ? form.to : reportScope?.to;
@@ -121,8 +122,8 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
   async function remove() {
     if (!entry || !onDelete) return;
     const confirmed = await confirm({
-      title: `Delete ${thb(entry.amount)} of spend?`,
-      description: `${formatRange(entry.from, entry.to)}. It leaves every report; the change history keeps it.`,
+      title: `Delete ${formatMoney(entry.amount)} of spend?`,
+      description: `${formatDateRange(entry.from, entry.to)}. It leaves every report; the change history keeps it.`,
       confirmLabel: "Delete spend",
       destructive: true,
     });
@@ -228,10 +229,10 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
         </div>
 
         {reportScope ? <div className="grid gap-1 rounded-lg border p-3 text-xs">
-          <p role="status">{allocation === null ? "Enter an amount and dates to estimate report spend." : overlapDays && overlapFrom && overlapTo ? `${thb(allocation)} counts in this report, across ${overlapDays} overlapping days (${formatRange(overlapFrom, overlapTo)}).` : "No overlap with this report. ฿0 counts in this range."}</p>
+          <p role="status">{allocation === null ? "Enter an amount and dates to estimate report spend." : overlapDays && overlapFrom && overlapTo ? `${formatMoney(allocation)} counts in this report, across ${overlapDays} overlapping days (${formatDateRange(overlapFrom, overlapTo)}).` : "No overlap with this report. ฿0 counts in this range."}</p>
           <details>
             <summary className="cursor-pointer">Existing spend in this report ({existingEntries.length})</summary>
-            {existingEntries.length ? <ul className="mt-1 max-h-24 overflow-auto">{existingEntries.map((entry) => <li key={entry.id}>{formatRange(entry.from, entry.to)} · {thb(entry.amount)}{entry.note ? ` · ${entry.note}` : ""}</li>)}</ul> : <p className="mt-1">No saved entries overlap the applied report dates for this campaign.</p>}
+            {existingEntries.length ? <ul className="mt-1 max-h-24 overflow-auto">{existingEntries.map((entry) => <li key={entry.id}>{formatDateRange(entry.from, entry.to)} · {formatMoney(entry.amount)}{entry.note ? ` · ${entry.note}` : ""}</li>)}</ul> : <p className="mt-1">No saved entries overlap the applied report dates for this campaign.</p>}
           </details>
           <Link href={reportScope.campaignsHref} target="_blank" rel="noreferrer" className="w-fit underline">Review existing campaign spend (opens in a new tab)</Link>
         </div> : null}

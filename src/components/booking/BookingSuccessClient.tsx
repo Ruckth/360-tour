@@ -15,9 +15,8 @@ import { localizeHref } from "@/i18n/routing";
 import { accountHref } from "@/lib/account/account-links";
 import { type PublicBooking } from '@/lib/booking/backend-types';
 import { resort } from "@/lib/data/resort-config";
-import { currencyPrefix } from "@/lib/villas";
-import { satangToBaht } from "convex/shared/money";
 import { formatPickerDate } from "@/lib/dates/format";
+import { formatMoney } from "@/shared/format";
 
 import { useConvex, useQuery } from 'convex/react';
 
@@ -181,7 +180,7 @@ export function BookingSuccessClient({
         {!verifying && booking?.rangeDeposits?.map(({ id, amount, currency, offer }) => (
           <div key={id} className="mt-4 rounded-xl bg-muted px-3 py-2 text-sm">
             <p className="font-semibold">{t("stayDepositPaid", {
-              amount: `${currencyPrefix(currency)}${satangToBaht(amount).toLocaleString(locale)}`,
+              amount: formatMoney(amount, currency, { locale }),
             })}</p>
             {offer ? (
               <>

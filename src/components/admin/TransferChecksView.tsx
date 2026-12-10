@@ -18,12 +18,13 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { parseMoneyInput } from "@/lib/money-input";
 import { errorText } from "@/lib/staff-bookings";
 import { staffDateTime } from "@/lib/staff-time";
+import { formatMoney } from "@/shared/format";
 
 type Queue = FunctionReturnType<typeof api.bookings.transferChecks.queue>;
 type Row = Queue["waiting"][number];
 type Credit = Queue["exceptions"][number];
 
-const baht = (minor: number) => `฿${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const baht = (minor: number) => formatMoney(minor, "THB", { decimals: "always" });
 
 const CLOSED: Record<NonNullable<Row["closeReason"]>, string> = {
   not_found: "Not found by staff",

@@ -24,8 +24,8 @@ import { HeldGoodsPanel } from "./HeldGoodsPanel";
 import { newRequestLine, OrderEditorSheet, RequestEditorSheet, RequestReorderPoint } from "./PurchasingEditorSheets";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { PURCHASING_HUB_PATH, purchasingDetailHref, validatePurchasingSearch } from "./purchasing-location";
+import { formatMoney } from "@/shared/format";
 import {
-  formatSatang,
   ORDER_STATUS_META,
   parseVariantIdsParam,
   RECEIPT_KIND_META,
@@ -679,9 +679,9 @@ export function StockPurchasingHubView() {
                         </td>
                         {/* Amounts never break; the "Unreceived value" label wraps on its own and phone cards give the total the full width. */}
                         <td data-label="Total" className={cn("font-mono text-xs tabular-nums text-right", list.wide)}>
-                          <span className="whitespace-nowrap">{po.totalCost ? formatSatang(po.totalCost) : "—"}</span>
+                          <span className="whitespace-nowrap">{po.totalCost ? formatMoney(po.totalCost) : "—"}</span>
                           {po.phase === "open" && po.outstandingValue !== undefined && po.outstandingValue > 0 ? (
-                            <span className="block text-muted-foreground"><span className="font-sans">Unreceived value </span><span className="whitespace-nowrap">{formatSatang(po.outstandingValue)}</span></span>
+                            <span className="block text-muted-foreground"><span className="font-sans">Unreceived value </span><span className="whitespace-nowrap">{formatMoney(po.outstandingValue)}</span></span>
                           ) : null}
                           {(po.unpricedLines ?? 0) > 0 ? (
                             <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[11px] font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">

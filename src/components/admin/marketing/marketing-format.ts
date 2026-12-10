@@ -4,7 +4,7 @@ import type { CouponItemKind } from "convex/shared/guestCouponScope";
 import { staffDateTime } from "@/lib/staff-time";
 import { localeLabels, type Locale } from "@/i18n/routing";
 import { errorText } from "@/lib/staff-bookings";
-import { formatMoney } from "../labels";
+import { formatDate, formatDateRange, formatMoney } from "@/shared/format";
 import type { StatusMeta } from "../status-tones";
 import type {
   CampaignOption,
@@ -40,56 +40,12 @@ export function campaignPage(options: readonly (CampaignOption & { searchText?: 
   return { page, pageCount, campaignIds: matching.slice(offset, offset + CAMPAIGN_PAGE_SIZE).map((option) => option._id) };
 }
 
-export const thb = (amount: number) => formatMoney(amount, "THB");
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function parts(iso: string) {
-  const [year, month, day] = iso.split("-").map(Number);
-  return { year, month: MONTHS[(month ?? 1) - 1] ?? "", day };
-}
-
-/** "2026-11-01" → "1 Nov 2026" */
-export function formatDay(iso: string) {
-  const { year, month, day } = parts(iso);
-  return `${day} ${month} ${year}`;
-}
-
-/**
- * An inclusive date range in the data.md style: "1–30 Nov 2026", "1 Nov–20 Dec 2026",
- * "from 15 Nov 2026", "until 30 Nov 2026", or "Ongoing" without either end.
- */
-export function formatRange(from?: string, to?: string) {
-  if (from && to) {
-    const a = parts(from);
-    const b = parts(to);
-    if (from === to) return formatDay(from);
-    if (a.year === b.year && a.month === b.month) return `${a.day}–${b.day} ${b.month} ${b.year}`;
-    if (a.year === b.year) return `${a.day} ${a.month}–${b.day} ${b.month} ${b.year}`;
-    return `${formatDay(from)}–${formatDay(to)}`;
-  }
-  if (from) return `from ${formatDay(from)}`;
-  if (to) return `until ${formatDay(to)}`;
-  return "Ongoing";
-}
+// Temporary bridge strictly for untouched `tests/e2e/marketing-dashboard-scope.spec.ts`.
+// Delete once that E2E spec imports `formatDateRange` from `@/shared/format`.
+export { formatDateRange as formatRange } from "@/shared/format";
 
 export { resortTodayIso as bangkokToday } from 'convex/shared/time';
 export { nightsBetweenIso as nightsBetween } from 'convex/shared/dates';
-
-const exportStampFormat = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Bangkok",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-
-/** A time in exported files, always with the year: "3 Nov 2026, 10:12" (Bangkok). */
-export function exportStamp(ms: number) {
-  return exportStampFormat.format(ms).replace(/ at /, ", ");
-}
 
 /** A saved-at time in Bangkok, as the admin shows every moment: "3 Nov, 10:12" (staff-time.ts). */
 export function formatStamp(ms: number) {
@@ -142,7 +98,7 @@ const capitalize = (text: string) => (text ? text[0].toUpperCase() + text.slice(
 
 /** "20% off" or "฿500 off" */
 export function benefitLabel(benefit: CouponBenefit) {
-  return benefit.kind === "percent" ? `${benefit.percent / 100}% off` : `${thb(benefit.amount)} off`;
+  return benefit.kind === "percent" ? `${benefit.percent / 100}% off` : `${formatMoney(benefit.amount)} off`;
 }
 
 /** Consistent guest-facing scope names for selectors, summaries and lists. */
@@ -176,11 +132,11 @@ type Rules = Pick<
 /** "Book 1–30 Nov 2026 · stay 1 Nov–20 Dec 2026 · min 2 nights · max saving ฿3,000", or "No minimum". */
 export function couponRulesLine(rules: Rules, { includeDates = true }: { includeDates?: boolean } = {}) {
   const items: string[] = [];
-  if (includeDates && (rules.bookFrom || rules.bookTo)) items.push(`book ${formatRange(rules.bookFrom, rules.bookTo)}`);
-  if (includeDates && (rules.stayFrom || rules.stayTo)) items.push(`stay ${formatRange(rules.stayFrom, rules.stayTo)}`);
+  if (includeDates && (rules.bookFrom || rules.bookTo)) items.push(`book ${formatDateRange(rules.bookFrom, rules.bookTo)}`);
+  if (includeDates && (rules.stayFrom || rules.stayTo)) items.push(`stay ${formatDateRange(rules.stayFrom, rules.stayTo)}`);
   if (rules.minNights) items.push(`min ${rules.minNights} ${rules.minNights === 1 ? "night" : "nights"}`);
-  if (rules.minEligibleSubtotal) items.push(`min spend ${thb(rules.minEligibleSubtotal)}`);
-  if (rules.benefit.kind === "percent" && rules.maxSaving) items.push(`max saving ${thb(rules.maxSaving)}`);
+  if (rules.minEligibleSubtotal) items.push(`min spend ${formatMoney(rules.minEligibleSubtotal)}`);
+  if (rules.benefit.kind === "percent" && rules.maxSaving) items.push(`max saving ${formatMoney(rules.maxSaving)}`);
   return items.length ? capitalize(items.join(" · ")) : "No minimum";
 }
 
@@ -220,12 +176,12 @@ export function usageLabel(used: number, limit?: number) {
 /** Customer terms generated from the rules, used when the coupon has none of its own. */
 export function generatedTerms(rules: Rules & Pick<CouponVersion, "scope" | "usageLimit" | "eligibleKinds">) {
   const items: string[] = [];
-  if (rules.bookTo) items.push(`Book by ${formatDay(rules.bookTo)}`);
-  else if (rules.bookFrom) items.push(`Book from ${formatDay(rules.bookFrom)}`);
-  if (rules.stayFrom || rules.stayTo) items.push(`${rules.scope === "services" ? "Valid" : "Stay"} ${formatRange(rules.stayFrom, rules.stayTo)}`);
+  if (rules.bookTo) items.push(`Book by ${formatDate(rules.bookTo)}`);
+  else if (rules.bookFrom) items.push(`Book from ${formatDate(rules.bookFrom)}`);
+  if (rules.stayFrom || rules.stayTo) items.push(`${rules.scope === "services" ? "Valid" : "Stay"} ${formatDateRange(rules.stayFrom, rules.stayTo)}`);
   if (rules.minNights) items.push(`Min ${rules.minNights} ${rules.minNights === 1 ? "night" : "nights"}`);
-  if (rules.minEligibleSubtotal) items.push(`Min spend ${thb(rules.minEligibleSubtotal)}`);
-  if (rules.benefit.kind === "percent" && rules.maxSaving) items.push(`Max saving ${thb(rules.maxSaving)}`);
+  if (rules.minEligibleSubtotal) items.push(`Min spend ${formatMoney(rules.minEligibleSubtotal)}`);
+  if (rules.benefit.kind === "percent" && rules.maxSaving) items.push(`Max saving ${formatMoney(rules.maxSaving)}`);
   if (rules.scope === "services") items.push(rules.eligibleKinds ? `${couponItemsLabel(rules.eligibleKinds)} only, gift vouchers and fees excluded` : "Spa services only, extras excluded");
   if (rules.usageLimit) items.push("While codes last");
   items.push(rules.scope === "accommodation" ? "One code per booking" : "One code per booking or sale");
@@ -234,7 +190,7 @@ export function generatedTerms(rules: Rules & Pick<CouponVersion, "scope" | "usa
 
 /** Short lines for the QR offer card. */
 export function offerHeadline(benefit: CouponBenefit, scope: CouponScope, eligibleKinds?: readonly CouponItemKind[]) {
-  const head = benefit.kind === "percent" ? `Save ${benefit.percent / 100}%` : `${thb(benefit.amount)} off`;
+  const head = benefit.kind === "percent" ? `Save ${benefit.percent / 100}%` : `${formatMoney(benefit.amount)} off`;
   const items = eligibleKinds ? couponItemsLabel(eligibleKinds).toLowerCase() : "spa treatments";
   const sub =
     scope === "accommodation"
@@ -246,8 +202,8 @@ export function offerHeadline(benefit: CouponBenefit, scope: CouponScope, eligib
 }
 
 export function offerExpiry(rules: Pick<CouponVersion, "bookTo" | "stayTo" | "scope">) {
-  if (rules.bookTo) return `Book by ${formatDay(rules.bookTo)}`;
-  if (rules.stayTo && rules.scope === "services") return `Valid until ${formatDay(rules.stayTo)}`;
+  if (rules.bookTo) return `Book by ${formatDate(rules.bookTo)}`;
+  if (rules.stayTo && rules.scope === "services") return `Valid until ${formatDate(rules.stayTo)}`;
   return "Ongoing offer";
 }
 
@@ -340,9 +296,9 @@ export function couponProblemMessage(problem: CouponProblem): string {
     case "not_active":
       return "This coupon isn’t live. Publish or resume it first";
     case "not_started":
-      return `This offer starts on ${formatDay(problem.startsOn)}`;
+      return `This offer starts on ${formatDate(problem.startsOn)}`;
     case "expired":
-      return `This offer ended on ${formatDay(problem.endedOn)}`;
+      return `This offer ended on ${formatDate(problem.endedOn)}`;
     case "sold_out":
       return "This offer has been fully used";
     case "budget_used":
@@ -351,14 +307,14 @@ export function couponProblemMessage(problem: CouponProblem): string {
       return "This code isn’t valid for this villa";
     case "stay_outside_dates":
       return problem.stayFrom || problem.stayTo
-        ? `This offer is for stays ${formatRange(problem.stayFrom, problem.stayTo)}`
+        ? `This offer is for stays ${formatDateRange(problem.stayFrom, problem.stayTo)}`
         : "These dates aren’t covered by this offer";
     case "min_nights": {
       const n = Math.max(1, problem.missingNights);
       return `Add ${n} more ${n === 1 ? "night" : "nights"} to use this offer`;
     }
     case "min_subtotal":
-      return `Spend ${thb(Math.max(0, problem.minEligibleSubtotal - problem.eligibleSubtotal))} more to use this offer`;
+      return `Spend ${formatMoney(Math.max(0, problem.minEligibleSubtotal - problem.eligibleSubtotal))} more to use this offer`;
     case "nothing_eligible":
       return "Nothing in this quote is covered by this code";
   }
@@ -400,7 +356,7 @@ export function quoteVerdict(result: OfferResult): QuoteVerdict {
     return {
       tone: "success",
       title: "Both apply",
-      detail: `The code saves ${thb(result.couponDiscount)} on services. The direct offer still saves ${thb(result.directDiscount)} on the stay.`,
+      detail: `The code saves ${formatMoney(result.couponDiscount)} on services. The direct offer still saves ${formatMoney(result.directDiscount)} on the stay.`,
     };
   }
   if (result.applied === "coupon") {
@@ -410,23 +366,23 @@ export function quoteVerdict(result: OfferResult): QuoteVerdict {
       title: "Coupon wins",
       detail:
         result.directDiscount > 0
-          ? `It saves ${thb(more)} more than the direct offer, so it replaces it.`
-          : `The guest saves ${thb(result.discount)}.`,
+          ? `It saves ${formatMoney(more)} more than the direct offer, so it replaces it.`
+          : `The guest saves ${formatMoney(result.discount)}.`,
     };
   }
   if (result.couponStatus === "coupon_worse") {
     return {
       tone: "info",
       title: "Direct offer wins",
-      detail: `${thb(result.directDiscount)} direct vs ${thb(result.couponDiscount)} with the code${result.capped ? " (capped)" : ""}. The code isn’t used.`,
+      detail: `${formatMoney(result.directDiscount)} direct vs ${formatMoney(result.couponDiscount)} with the code${result.capped ? " (capped)" : ""}. The code isn’t used.`,
     };
   }
   if (result.couponStatus === "invalid" && result.problem) {
-    const keeps = result.directDiscount > 0 ? ` The guest keeps the direct offer: ${thb(result.total)}.` : " No discount applies.";
+    const keeps = result.directDiscount > 0 ? ` The guest keeps the direct offer: ${formatMoney(result.total)}.` : " No discount applies.";
     return { tone: "warning", title: couponProblemTitle(result.problem), detail: `${couponProblemMessage(result.problem)}.${keeps}` };
   }
   if (result.applied === "direct") {
-    return { tone: "info", title: "Direct offer applies", detail: `The guest saves ${thb(result.directDiscount)}.` };
+    return { tone: "info", title: "Direct offer applies", detail: `The guest saves ${formatMoney(result.directDiscount)}.` };
   }
   return { tone: "neutral", title: "No discount", detail: "Neither the direct offer nor the code applies to this quote." };
 }

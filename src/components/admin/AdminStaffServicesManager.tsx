@@ -21,7 +21,7 @@ import { StaffAvatarPhotoButton, StaffListPhotoButton } from "@/components/admin
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";
 import { StatusBadge } from "@/components/admin/StatusBadge";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

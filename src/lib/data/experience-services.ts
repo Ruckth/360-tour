@@ -1,6 +1,5 @@
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { satangToBaht } from "convex/shared/money";
 import { localizeHref, type Locale } from "@/i18n/routing";
 import { CHAT_RETURN_TO_PARAM } from "@/lib/chat/navigation";
 import { experienceItems, type ExperienceItem } from "@/lib/data/experiences";
@@ -11,7 +10,7 @@ import {
   serviceOptions,
   type ServiceOption,
 } from "@/lib/service-options";
-import { currencyPrefix } from "@/lib/villas";
+import { formatMoney } from "@/shared/format";
 
 /** Active public service shape returned by `services/publicServices.getBySlug`. */
 export type ExperiencePublicService = NonNullable<
@@ -74,13 +73,6 @@ export function resolveExperienceService(
   return { service, options, defaultDurationMin };
 }
 
-/** Formats integer minor units (satang for THB) in the guest's active locale. */
-export function formatExperienceMoney(amountMinor: number, currency: string, locale: Locale): string {
-  return `${currencyPrefix(currency)}${satangToBaht(amountMinor).toLocaleString(locale, {
-    maximumFractionDigits: 2,
-  })}`;
-}
-
 /**
  * Headline price for an experience card: `"from ฿2,400"` when lengths/ranges span multiple prices,
  * or the single exact/ranged price when only one applies.
@@ -90,7 +82,7 @@ export function experiencePriceSummary(
   locale: Locale,
   fromTemplate: string,
 ): string {
-  const format = (amount: number) => formatExperienceMoney(amount, resolved.service.currency, locale);
+  const format = (amount: number) => formatMoney(amount, resolved.service.currency, { locale });
   const priced = {
     durationMin: resolved.defaultDurationMin,
     price: resolved.options[0].price,
@@ -111,7 +103,7 @@ export function experienceOptionPrice(
     resolved.options.find((entry) => entry.durationMin === resolved.defaultDurationMin) ??
     resolved.options[0];
   return formatOptionPrice(option, (amount) =>
-    formatExperienceMoney(amount, resolved.service.currency, locale),
+    formatMoney(amount, resolved.service.currency, { locale }),
   );
 }
 

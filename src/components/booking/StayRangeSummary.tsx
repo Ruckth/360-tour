@@ -1,11 +1,5 @@
 import { useLocale, useTranslations } from "use-intl";
-import { currencyPrefix } from "@/lib/villas";
-import { satangToBaht } from "convex/shared/money";
-
-export function stayRangeMoney(currency: string, minimum: number, maximum: number, locale?: string) {
-  const money = (amount: number) => `${currencyPrefix(currency)}${satangToBaht(amount).toLocaleString(locale)}`;
-  return `${money(minimum)} – ${money(maximum)}`;
-}
+import { formatMoney, formatMoneyRange } from "@/shared/format";
 
 export function StayRangeSummary({ offer, className, showDeposit = true }: {
   offer: {
@@ -22,10 +16,10 @@ export function StayRangeSummary({ offer, className, showDeposit = true }: {
 }) {
   const locale = useLocale();
   const t = useTranslations("Booking");
-  const deposit = `${currencyPrefix(offer.currency)}${satangToBaht(offer.dueNow).toLocaleString(locale)}`;
+  const deposit = formatMoney(offer.dueNow, offer.currency, { locale });
   return (
     <div className={className}>
-      <p className="font-semibold">{t("stayPriceRange", { range: stayRangeMoney(offer.currency, offer.minimumTotal, offer.maximumTotal, locale) })}</p>
+      <p className="font-semibold">{t("stayPriceRange", { range: formatMoneyRange(offer.minimumTotal, offer.maximumTotal, offer.currency, { locale }) })}</p>
       {showDeposit && <p>{t("stayDeposit", { amount: deposit })}</p>}
       <p className="mt-2 whitespace-pre-wrap break-words">{offer.conditions}</p>
       {offer.couponCode && <p>{t("stayCouponLater", { code: offer.couponCode })}</p>}

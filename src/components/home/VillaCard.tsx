@@ -1,6 +1,4 @@
-import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
-import { satangToBaht } from 'convex/shared/money';
 import { calculateDirectQuote } from 'convex/shared/pricing';
 
 import { ClientOnly, useHydrated } from "@tanstack/react-router";
@@ -14,7 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { resort } from "@/lib/data/resort-config";
 import { defaultLocale, isLocale, localizeHref } from "@/i18n/routing";
-import { currencyPrefix, type PublicVilla } from "@/lib/villas";
+import { type PublicVilla } from "@/lib/villas";
+import { formatMoney, formatMoneyRange } from "@/shared/format";
 import { clampIndex, isHorizontalSwipe, swipeDirection, type SwipePoint } from "@/lib/interaction/swipe";
 import { loadTourViewer, preloadTourViewer } from "@/lib/tour/preload";
 import { cn } from "@/lib/utils";
@@ -113,14 +112,14 @@ export function VillaCard({
           {hasDirectDiscount ? (
             <span className="flex flex-wrap gap-x-1 text-[10px] font-normal text-white/75 md:text-xs">
               <span>{pricingT("standardRate")}</span>
-              <s>{currencyPrefix(property.currency)}{satangToBaht(property.pricePerNight).toLocaleString(locale)}</s>
+              <s>{formatMoney(property.pricePerNight, property.currency, { locale })}</s>
             </span>
           ) : null}
           <span className="flex flex-wrap items-baseline gap-x-1">
             {hasDirectDiscount ? (
               <span className="text-[10px] font-medium text-gold-light">{t("directRate")}</span>
             ) : null}
-            {range ? stayRangeMoney(property.currency, range.minimumTotal, range.maximumTotal, locale) : `${currencyPrefix(property.currency)}${satangToBaht(directQuote.directTotal).toLocaleString(locale)}`}
+            {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, property.currency, { locale }) : formatMoney(directQuote.directTotal, property.currency, { locale })}
             <span className="text-[10px] font-normal text-white/75 md:text-xs">{t("perNight")}</span>
           </span>
         </div>

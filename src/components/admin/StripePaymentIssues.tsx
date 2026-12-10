@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { errorText, useNow } from "@/lib/staff-bookings";
 import { staffDateTime } from "@/lib/staff-time";
+import { formatMoney } from "@/shared/format";
 
 type Issue = FunctionReturnType<typeof api.bookings.payments.stripe.hostedPaymentIssues>["review"][number];
 
@@ -23,7 +24,7 @@ const KIND: Record<Issue["kind"], string> = {
 };
 
 const money = (minor: number, currency: string | null) =>
-  `${currency?.toUpperCase() === "THB" ? "฿" : `${currency?.toUpperCase() ?? ""} `}${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  formatMoney(minor, currency ?? "THB", { decimals: "always" });
 
 /**
  * W1a-2 Stripe payments and refunds for stays that staff should know about, on Hotel bookings.

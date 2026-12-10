@@ -6,7 +6,8 @@ import { Input } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select-field';
 import { toCsv } from '@/lib/admin/csv';
 import { metricNames } from 'convex/shared/profitability';
-import { thb, marketingErrorText } from '../marketing/marketing-format';
+import { formatMoney } from '@/shared/format';
+import { marketingErrorText } from '../marketing/marketing-format';
 import { useConfirm } from '../ConfirmDialog';
 import { useMarketingAccess } from '../marketing/MarketingAccess';
 import { CustomerAssignment } from './CustomerAssignment';
@@ -439,7 +440,7 @@ function AuthorizedDetails({
                         <span className="sr-only">Amount unavailable</span>
                       </>
                     ) : (
-                      thb(r.amount)
+                      formatMoney(r.amount)
                     )}
                   </td>
                 </tr>
@@ -457,7 +458,7 @@ function AuthorizedDetails({
             {request.search ? `Search “${request.search}”` : 'No search'}
           </span>
           {detail.count} matching {detail.count === 1 ? 'record' : 'records'}
-          {category !== 'Awaiting cost' && <> · {thb(detail.sum)} subtotal</>}
+          {category !== 'Awaiting cost' && <> · {formatMoney(detail.sum)} subtotal</>}
           {(metric === 'ltv' || metric === 'cac') &&
             ' · ' + detail.people + (detail.people === 1 ? ' customer' : ' customers')}
           {detail.displayedRatio !== null && (

@@ -11,7 +11,8 @@ import { pluralize } from "../../admin-bulk";
 import { StatusBadge } from "../../StatusBadge";
 import { ChoiceGroup, CouponChip, EditorSheet, FactList } from "../MarketingBits";
 import { useMarketingAccess } from "../MarketingAccess";
-import { exportStamp, formatDay, formatStamp, thb } from "../marketing-format";
+import { formatDate, formatDateTime, formatMoney } from "@/shared/format";
+import { formatStamp } from "../marketing-format";
 import { csvFileName, salesCsvModel, serializeExport, summaryCsvModel, type ExportKind } from "./report-csv";
 import { formatRoas, roasFor, sheetLines, slugPath, sumLines, type Breakdown, type Prepared, type SaleLine } from "./report-model";
 
@@ -61,9 +62,9 @@ function SaleItem({ line, p, onOpenStay, orderHref }: { line: SaleLine; p: Prepa
           {otherFirst ? <p className="text-xs text-muted-foreground">First touch {slugPath(otherFirst.slug)}</p> : null}
         </div>
         <div className="shrink-0 text-right">
-          <p className="text-sm font-semibold tabular-nums text-foreground">{thb(line.collected)}</p>
-          {line.refunded ? <p className="text-xs tabular-nums text-muted-foreground">−{thb(line.refunded)}</p> : null}
-          {line.refunded ? <p className="text-xs font-medium tabular-nums text-foreground">{thb(net)} net</p> : null}
+          <p className="text-sm font-semibold tabular-nums text-foreground">{formatMoney(line.collected)}</p>
+          {line.refunded ? <p className="text-xs tabular-nums text-muted-foreground">−{formatMoney(line.refunded)}</p> : null}
+          {line.refunded ? <p className="text-xs font-medium tabular-nums text-foreground">{formatMoney(net)} net</p> : null}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -74,11 +75,11 @@ function SaleItem({ line, p, onOpenStay, orderHref }: { line: SaleLine; p: Prepa
         )}
         {sale.customPrice ? <StatusBadge tone="neutral" label="Custom price" /> : null}
         {sale.coupon ? <CouponChip code={sale.coupon.code} /> : null}
-        {line.discount ? <span className="text-muted-foreground">{thb(line.discount)} off</span> : null}
+        {line.discount ? <span className="text-muted-foreground">{formatMoney(line.discount)} off</span> : null}
         <span className="text-muted-foreground">
-          {sale.kind === "stay" ? "Booked" : "Sold"} {formatDay(sale.createdDay)}
-          {sale.paidDay ? ` · first payment ${formatDay(sale.paidDay)}` : ""}
-          {sale.settlementDay && !sale.paidDay ? ` · coupon settlement ${formatDay(sale.settlementDay)}` : ""}
+          {sale.kind === "stay" ? "Booked" : "Sold"} {formatDate(sale.createdDay)}
+          {sale.paidDay ? ` · first payment ${formatDate(sale.paidDay)}` : ""}
+          {sale.settlementDay && !sale.paidDay ? ` · coupon settlement ${formatDate(sale.settlementDay)}` : ""}
         </span>
       </div>
       {action}
@@ -119,8 +120,8 @@ export function SalesSheet({
           <SheetTitle>{target?.title}</SheetTitle>
           <SheetDescription>
             {target?.sub ? `${target.sub} · ` : ""}
-            {p.cash ? "Payments, refunds or coupon settlements" : "Sales made"} {formatDay(p.report.from)}–{formatDay(p.report.to)} · {p.filters.touch === "first" ? "first touch" : "last touch"}
-            {` · Snapshot ${exportStamp(p.report.asOf)}`}
+            {p.cash ? "Payments, refunds or coupon settlements" : "Sales made"} {formatDate(p.report.from)}–{formatDate(p.report.to)} · {p.filters.touch === "first" ? "first touch" : "last touch"}
+            {` · Snapshot ${formatDateTime(p.report.asOf)}`}
           </SheetDescription>
         </>
       }
@@ -130,9 +131,9 @@ export function SalesSheet({
           <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border text-sm sm:grid-cols-4">
             {[
               [p.cash ? "First-payment sales" : "Paid", `${money.paid}${money.paidOther ? ` + ${money.paidOther} orders` : ""}${money.couponOnlySettlements ? ` + ${money.couponOnlySettlements} coupon-only settlements` : ""}`],
-              ["Collected", thb(money.collected)],
-              ["Refunds", money.refunded ? thb(money.refunded) : "—"],
-              ["Net", thb(money.net)],
+              ["Collected", formatMoney(money.collected)],
+              ["Refunds", money.refunded ? formatMoney(money.refunded) : "—"],
+              ["Net", formatMoney(money.net)],
             ].map(([term, value]) => (
               <div key={term} className="bg-card p-3">
                 <dt className="text-xs text-muted-foreground">{term}</dt>
@@ -142,7 +143,7 @@ export function SalesSheet({
           </dl>
           {roas?.kind === "value" ? (
             <p className="text-xs text-muted-foreground">
-              Whole campaign ROAS {formatRoas(roas.value)} · {thb(Math.round(roas.net))} net ÷ {thb(Math.round(roas.spend))} spend. Spend isn’t split by link.
+              Whole campaign ROAS {formatRoas(roas.value)} · {formatMoney(Math.round(roas.net))} net ÷ {formatMoney(Math.round(roas.spend))} spend. Spend isn’t split by link.
             </p>
           ) : null}
           {refunded.length ? (
@@ -150,7 +151,7 @@ export function SalesSheet({
               <Undo2 aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <p className="min-w-0 text-muted-foreground">
                 <span className="font-medium text-foreground">
-                  {pluralize(refunded.length, "sale")} with refunds reduced net by {thb(money.refunded)}.
+                  {pluralize(refunded.length, "sale")} with refunds reduced net by {formatMoney(money.refunded)}.
                 </span>{" "}
                 Sales with money received still count as first paid; refunds don’t give coupon uses back.
               </p>
@@ -289,7 +290,7 @@ export function ExportDialog({
         <FactList
           className="rounded-lg border border-border p-3"
           rows={[
-            ["Dates", `${formatDay(p.report.from)}–${formatDay(p.report.to)}`],
+            ["Dates", `${formatDate(p.report.from)}–${formatDate(p.report.to)}`],
             ["Basis", p.cash ? "Finance (cash date)" : "Marketing (visit cohort)"],
             ["Attribution", `${p.report.model} · ${p.filters.touch === "first" ? "first touch" : "last touch"}`],
             ["Property", propertyName],

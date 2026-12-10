@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { ProposalPayClient } from "@/components/booking/ProposalPayClient";
+import { formatDateTime } from "@/shared/format";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 
@@ -138,7 +139,7 @@ it("shows the existing deadline when returning to an already confirmed hold", as
   const holdExpiresAt = Date.UTC(2026, 11, 1, 10, 30);
   client.query.mockResolvedValue({ ...summary, holdExpiresAt });
   await render();
-  expect(document.body.textContent).toContain(new Date(holdExpiresAt).toLocaleString("en"));
+  expect(document.body.textContent).toContain(formatDateTime(holdExpiresAt, { locale: "en" }));
   expect(document.body.textContent).not.toContain("30 minutes after you confirm");
   expect(client.mutation).not.toHaveBeenCalled();
 });

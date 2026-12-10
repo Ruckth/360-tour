@@ -1,7 +1,5 @@
 import { api } from 'convex/_generated/api';
 
-import { satangToBaht } from 'convex/shared/money';
-
 import Link from "@/platform/link";
 import { CalendarDays, CreditCard, Home, ShieldCheck, Users } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -20,7 +18,7 @@ import { formatPickerDate } from "@/lib/dates/format";
 import { type PublicBooking } from '@/lib/booking/backend-types';
 
 import { useConvex } from 'convex/react';
-import { currencyPrefix } from "@/lib/villas";
+import { formatDateTime, formatMoney } from "@/shared/format";
 
 export function PayClient({
   bookingId = "",
@@ -100,7 +98,7 @@ export function PayClient({
   const payable = booking?.payState === "payable";
   const pendingTerms = booking?.pendingTerms;
   const depositOffer = booking?.rangeOffer && !booking.rangeFinal ? booking.rangeOffer : undefined;
-  const amount = (value: number) => `${currencyPrefix(booking?.currency ?? "THB")}${satangToBaht(value).toLocaleString(locale)}`;
+  const amount = (value: number) => formatMoney(value, booking?.currency ?? "THB", { locale });
   const agreementReady = !pendingTerms || agreedVersion === pendingTerms.version;
   const payStateNotice = booking && !payable
     ? depositOffer && booking.status === "confirmed" ? t("stayDepositHeld") : t(booking.payState === "settled" ? "paySettled" : booking.payState === "expired" ? "payHoldExpired" : "payClosed")
@@ -176,14 +174,12 @@ export function PayClient({
         {payable ? (
           <div className="mt-4 rounded-xl border border-gold/30 bg-gold/5 px-3 py-2 text-sm">
             <p data-testid="pay-amount-due" className="font-semibold text-foreground">
-              {depositOffer && booking.amountDue === 0 ? t("stayDepositCredit", { amount: amount(booking.netPaid ?? 0) }) : t("amountDueNow", { amount: `${currencyPrefix(booking.currency)}${satangToBaht(booking.amountDue).toLocaleString(locale)}` })}
+              {depositOffer && booking.amountDue === 0 ? t("stayDepositCredit", { amount: amount(booking.netPaid ?? 0) }) : t("amountDueNow", { amount: formatMoney(booking.amountDue, booking.currency, { locale }) })}
             </p>
             {depositOffer && booking.amountDue > 0 && (booking.netPaid ?? 0) > 0 ? <p className="mt-1 text-muted-foreground">{t("stayDepositCredit", { amount: amount(booking.netPaid ?? 0) })}</p> : null}
             {booking.holdExpiresAt !== undefined ? (
               <p className="mt-1 text-muted-foreground" data-testid="pay-hold-deadline">
-                {t("holdUntil", { time: new Date(booking.holdExpiresAt).toLocaleString(locale, {
-                  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Bangkok", timeZoneName: "short",
-                }) })}
+                {t("holdUntil", { time: formatDateTime(booking.holdExpiresAt, { locale, year: false, timeZoneName: "short" }) })}
               </p>
             ) : null}
           </div>
@@ -224,7 +220,7 @@ export function PayClient({
         ) : booking?.subtotal !== undefined ? <BookedPrice booking={booking} className="mt-3" /> : booking ? (
           <p className="mt-3 flex flex-wrap justify-between gap-1 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
             <span>{t("total")}</span>
-            <span>{currencyPrefix(booking.currency)}{satangToBaht(booking.total).toLocaleString(locale)}</span>
+            <span>{formatMoney(booking.total, booking.currency, { locale })}</span>
           </p>
         ) : null}
         {booking?.rangeFinal ? <div className="mt-3 text-sm"><p>{booking.rangeFinal.condition}</p>{payable && (booking.netPaid ?? 0) > 0 ? <p>{t("stayDepositCredit", { amount: amount(booking.netPaid ?? 0) })}</p> : null}</div> : null}
@@ -241,7 +237,7 @@ export function PayClient({
         {payable && !booking.rangeOffer && quotedTotal !== null && booking.total !== quotedTotal ? (
           <Alert variant="warning" className="mt-3">
             <AlertDescription>
-              {couponT("totalChanged", { total: `${currencyPrefix(booking.currency)}${satangToBaht(booking.total).toLocaleString()}` })}
+              {couponT("totalChanged", { total: formatMoney(booking.total, booking.currency, { locale }) })}
             </AlertDescription>
           </Alert>
         ) : null}

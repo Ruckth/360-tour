@@ -5,8 +5,7 @@ import { localizeHref, type Locale } from "@/i18n/routing";
 import { CHAT_RETURN_TO_PARAM } from "@/lib/chat/navigation";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 import { durationList, formatOptionPrice, serviceOption, serviceOptions, type ServiceOption } from "@/lib/service-options";
-import { currencyPrefix } from "@/lib/villas";
-import { satangToBaht } from "convex/shared/money";
+import { formatMoney } from "@/shared/format";
 import type { RangedPrice } from "convex/shared/rangedPrice";
 import { DurationChoice } from "./DurationChoice";
 
@@ -22,8 +21,7 @@ export function ServiceCardBooking({ service, locale, t, returnTo }: { service: 
   const defaultDuration = serviceOption(service).durationMin;
   const [durationMin, setDurationMin] = useState(defaultDuration);
   const chosen = serviceOption(service, durationMin);
-  const money = (amount: number) =>
-    `${currencyPrefix(service.currency)}${satangToBaht(amount).toLocaleString(locale, { maximumFractionDigits: 2 })}`;
+  const money = (amount: number) => formatMoney(amount, service.currency, { locale });
   const multiple = options.length > 1;
   return (
     <>

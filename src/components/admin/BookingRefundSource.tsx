@@ -4,7 +4,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { staffDate } from "@/lib/staff-time";
 import { PAYMENT_ORIGIN_LABELS, REFUND_METHODS, type RefundMethod } from "./admin-bookings-shared";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 
 type Financials = NonNullable<FunctionReturnType<typeof api.bookings.admin.bookingFinancials>>;
 type RefundInput = FunctionArgs<typeof api.bookings.commands.recordRefund.recordRefund>;

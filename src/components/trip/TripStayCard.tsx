@@ -2,8 +2,8 @@ import { CalendarPlus, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { stayCalendarFile } from "@/lib/calendar/ics";
 import { resort } from "@/lib/data/resort-config";
+import { formatDate, formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
-import { tripDate, tripMoney } from "./format";
 import type { TripStay } from "./TripPage";
 
 const directionsHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${resort.name}, ${resort.address}`)}`;
@@ -41,7 +41,7 @@ export function TripStayCard({ view }: { view: TripStay }) {
     <section aria-labelledby="trip-stay" data-testid="trip-stay" className="mt-6 rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
       <h2 id="trip-stay" className="font-serif text-2xl font-semibold text-foreground">{view.propertyName}</h2>
       <p className="mt-1 text-sm font-medium text-foreground">
-        {t("stayDates", { checkIn: tripDate(view.checkIn, locale), checkOut: tripDate(view.checkOut, locale) })}
+        {t("stayDates", { checkIn: formatDate(view.checkIn, { locale, style: "long" }), checkOut: formatDate(view.checkOut, { locale, style: "long" }) })}
       </p>
       <p className="text-sm text-muted-foreground">
         {t("stayNights", { nights: view.nights })} · {t("stayGuests", { guests: view.guests })}
@@ -79,7 +79,7 @@ function TripMoney({ view }: { view: TripStay }) {
   const t = useTranslations("Trip");
   const locale = useLocale();
   const { money, stage } = view;
-  const show = (amount: number) => tripMoney(amount, money.currency, locale);
+  const show = (amount: number) => formatMoney(amount, money.currency, { locale });
   const row = (label: string, amount: number) => (
     <div className="flex items-baseline justify-between gap-3">
       <dt className="text-muted-foreground">{label}</dt>

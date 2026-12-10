@@ -1,6 +1,6 @@
 /**
  * The one place for human labels shown in admin: channels and booking sources,
- * statuses, payments and money. Views should never print a raw enum value.
+ * statuses and payments. Views should never print a raw enum value.
  */
 
 /** Where a guest, booking or date block came from. `messenger` and `facebook` are the same channel. */
@@ -114,17 +114,6 @@ const CURRENCY_SYMBOLS: Record<string, string> = { THB: "฿", USD: "$", EUR: "�
 /** "฿" for THB; a currency without a symbol is shown by its code ("SGD"). */
 export const currencySymbol = (currency: string) => CURRENCY_SYMBOLS[currency] ?? currency;
 
-const integerMoney = new Intl.NumberFormat("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-const decimalMoney = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-/**
- * `formatMoney(1200000, "THB")` → "฿12,000"; amounts with satang show both decimals ("฿99.50").
- * Unknown currencies read "SGD 12,000".
- */
-export function formatMoney(amount: number, currency = "THB") {
-  const cents = Math.abs(amount);
-  const digits = (cents % 100 ? decimalMoney : integerMoney).format(cents / 100);
-  const symbol = CURRENCY_SYMBOLS[currency];
-  const sign = amount < 0 && cents > 0 ? "-" : "";
-  return symbol ? `${sign}${symbol}${digits}` : `${sign}${currency} ${digits}`;
-}
+// Temporary bridge strictly for untouched `src/components/checkout/**` callers (parallel rewrite).
+// Delete once checkout imports `formatMoney` directly from `@/shared/format`.
+export { formatMoney } from "@/shared/format";

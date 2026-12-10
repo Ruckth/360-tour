@@ -1,4 +1,3 @@
-import { satangToBaht } from 'convex/shared/money';
 import { readRefusalMessage } from 'convex/shared/refuse';
 
 import { useCouponCopy } from "./coupon-copy";
@@ -15,6 +14,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { formatPickerDate } from "@/lib/dates/format";
+import { formatDateTime, formatMoney } from "@/shared/format";
 import { useConvex } from 'convex/react';
 
 type Summary = NonNullable<
@@ -184,7 +184,7 @@ export function ProposalPayClient({ token }: { token: string }) {
               <dd>{summary.guests}</dd>
               <dt>{t("total")}</dt>
               <dd>
-                {summary.currency} {satangToBaht(summary.total).toLocaleString(locale)}
+                {formatMoney(summary.total, summary.currency, { locale })}
               </dd>
             </dl>
             {summary.coupon ? (
@@ -211,7 +211,7 @@ export function ProposalPayClient({ token }: { token: string }) {
             />}
             <p className="text-sm text-muted-foreground">
               {summary.holdExpiresAt
-                ? t("holdUntil", { time: new Date(summary.holdExpiresAt).toLocaleString(locale) })
+                ? t("holdUntil", { time: formatDateTime(summary.holdExpiresAt, { locale }) })
                 : t("holdAfterConfirm", { minutes: summary.unpaidHoldMinutes })}
             </p>
             <Button

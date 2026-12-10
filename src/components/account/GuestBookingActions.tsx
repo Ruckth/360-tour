@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { errorCode, formatResortInstant } from "@/lib/account/account-format";
+import { errorCode } from "@/lib/account/account-format";
+import { formatDate } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import { LoadingBlock, Notice, SectionTitle } from "./AccountParts";
 import { useResortToday } from "./useResortToday";
@@ -86,7 +87,7 @@ function RequestNotices({ actions }: { actions: Actions }) {
     <>
       {rows.map(({ kind, request }) => (
         <Notice key={kind}>
-          {t(request.state === "in_progress" ? `requestInProgress.${kind}` : `requestOpen.${kind}`, { date: formatResortInstant(request.at, locale) })}
+          {t(request.state === "in_progress" ? `requestInProgress.${kind}` : `requestOpen.${kind}`, { date: formatDate(request.at, { locale }) })}
         </Notice>
       ))}
     </>

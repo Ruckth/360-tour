@@ -8,7 +8,7 @@ import { TriangleAlert } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { pluralize, SkeletonRows } from "@/components/admin/admin-bulk";
 import { displayDate } from "@/components/admin/admin-bookings-shared";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Badge } from "@/components/ui/badge";
 import { TierBadge } from "./TierBadge";
 import { useResortBusinessDate } from "@/lib/staff-bookings";

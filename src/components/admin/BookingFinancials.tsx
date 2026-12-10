@@ -29,7 +29,7 @@ import { DisabledReason } from "./DisabledReason";
 import { EffectiveTimeFields, MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
 import { BookingHistory } from "./BookingHistory";
 import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, PICK_REFUND_METHOD, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 import {
   DESK_PAYMENT_METHODS,
   MONEY_METHOD_LABELS,

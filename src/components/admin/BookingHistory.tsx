@@ -7,7 +7,8 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MONEY_METHOD_LABELS, PAYMENT_ORIGIN_LABELS, staffLabel } from "./admin-bookings-shared";
-import { STATUS_LABELS, formatMoney } from "./labels";
+import { STATUS_LABELS } from "./labels";
+import { formatMoney } from "@/shared/format";
 
 const PAGE = 10;
 

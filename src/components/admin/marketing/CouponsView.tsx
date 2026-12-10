@@ -9,7 +9,8 @@ import { StatusBadge } from "../StatusBadge";
 import { EmptyState, SearchBox, SkeletonRows } from "../admin-bulk";
 import { useMarketingAccess } from "./MarketingAccess";
 import { FirstRunEmpty, UsageBar, countTabs } from "./MarketingBits";
-import { COUPON_STATE, benefitLabel, couponState, formatRange, scopeLabel, thb, usageLabel, type CouponState } from "./marketing-format";
+import { formatDateRange, formatMoney } from "@/shared/format";
+import { COUPON_STATE, benefitLabel, couponState, scopeLabel, usageLabel, type CouponState } from "./marketing-format";
 import type { CampaignOption, CouponRow, MarketingProperty } from "./types";
 
 type Tab = "all" | CouponState;
@@ -177,11 +178,11 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                               <td className="px-4 py-3">
                                 <span className="font-medium text-foreground">{benefitLabel(coupon.rules.benefit)}</span>
                                 {coupon.rules.benefit.kind === "percent" && coupon.rules.maxSaving ? (
-                                  <span className="block text-xs text-muted-foreground">up to {thb(coupon.rules.maxSaving)}</span>
+                                  <span className="block text-xs text-muted-foreground">up to {formatMoney(coupon.rules.maxSaving)}</span>
                                 ) : null}
                               </td>
                               <td className="hidden px-4 py-3 text-muted-foreground lg:table-cell">{scopeLabel(coupon.rules.scope, coupon.rules.propertySlugs, villaName, coupon.rules.eligibleKinds)}</td>
-                              <td className="hidden whitespace-nowrap px-4 py-3 text-muted-foreground xl:table-cell">{formatRange(coupon.rules.bookFrom, coupon.rules.bookTo)}</td>
+                              <td className="hidden whitespace-nowrap px-4 py-3 text-muted-foreground xl:table-cell">{formatDateRange(coupon.rules.bookFrom, coupon.rules.bookTo)}</td>
                               <td className="px-4 py-3">
                                 <div className="grid gap-1.5">
                                   <span className="text-xs tabular-nums text-foreground">{usageLabel(coupon.used, coupon.rules.usageLimit)}</span>
@@ -228,7 +229,7 @@ export function CouponsView({ coupons, campaigns, properties, today, couponHref,
                             </span>
                             <span className="grid gap-1.5">
                               <span className="flex justify-between gap-2 text-xs">
-                                <span className="text-muted-foreground">{formatRange(coupon.rules.bookFrom, coupon.rules.bookTo)}</span>
+                                <span className="text-muted-foreground">{formatDateRange(coupon.rules.bookFrom, coupon.rules.bookTo)}</span>
                                 <span className="tabular-nums text-foreground">{usageLabel(coupon.used, coupon.rules.usageLimit)}</span>
                               </span>
                               <UsageBar used={coupon.used} limit={coupon.rules.usageLimit} label={`${coupon.code} uses`} />

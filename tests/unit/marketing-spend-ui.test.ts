@@ -10,7 +10,7 @@ import { CampaignSpendSection } from "@/components/admin/marketing/CampaignSpend
 import { CampaignsView } from "@/components/admin/marketing/CampaignsView";
 import { CouponRefusalsCard, REFUSAL_LABELS, refusalRows } from "@/components/admin/marketing/CouponRefusalsCard";
 import { SpendDialog, type SpendDialogProps } from "@/components/admin/marketing/SpendDialog";
-import { thb } from "@/components/admin/marketing/marketing-format";
+import { formatMoney } from "@/shared/format";
 import type { CampaignRow } from "@/components/admin/marketing/types";
 
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
@@ -115,7 +115,7 @@ describe("SpendDialog", () => {
     expect(props.onSave).toHaveBeenCalledWith({ id: "s1", campaignId: c1, amount: 2800000, from: "2026-10-08", to: "2026-10-31", note: "Meta ads · October invoice" });
 
     await click(button("Delete"));
-    expect(text()).toContain(`Delete ${thb(2700000)} of spend?`);
+    expect(text()).toContain(`Delete ${formatMoney(2700000)} of spend?`);
     await click(button("Delete spend"));
     expect(props.onDelete).toHaveBeenCalledWith("s1");
     expect(props.onOpenChange).toHaveBeenLastCalledWith(false);
@@ -158,18 +158,18 @@ describe("CampaignSpendSection", () => {
     expect(rows[0]).toContain("1–6 Nov 2026");
     expect(rows[0]).toContain("No note");
     expect(rows[1]).toContain("Meta ads · October invoice");
-    expect(text()).toContain(`Total of ${thb(6000000)} budget`);
-    expect(text()).toContain(`${thb(4500000)} (75%)`);
+    expect(text()).toContain(`Total of ${formatMoney(6000000)} budget`);
+    expect(text()).toContain(`${formatMoney(4500000)} (75%)`);
     expect(document.querySelector('[role="meter"]')?.getAttribute("aria-valuenow")).toBe("4500000");
     expect(text()).toContain("Without spend, ROAS is unavailable, never 0×.");
   });
 
   it("shows a plain total without a budget, and says when it's over", async () => {
     await render(section([october], undefined));
-    expect(text()).toContain(`Total${thb(2700000)}`);
+    expect(text()).toContain(`Total${formatMoney(2700000)}`);
     expect(document.querySelector('[role="meter"]')).toBeNull();
     await render(section([october, november], 4000000));
-    expect(text()).toContain(`${thb(500000)} over budget`);
+    expect(text()).toContain(`${formatMoney(500000)} over budget`);
   });
 
   it("has an empty state", async () => {
@@ -187,7 +187,7 @@ describe("CampaignSpendSection", () => {
     await type(amountInput(), "3000");
     await click([...document.querySelectorAll('[role="dialog"] button[type="submit"]')][0]);
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ campaignId: c1, amount: 300000, from: "2026-11-01", to: "2026-11-08" }));
-    expect(text()).toContain(`Added ${thb(300000)} of spend`);
+    expect(text()).toContain(`Added ${formatMoney(300000)} of spend`);
 
     await click(document.querySelector('button[aria-label^="Actions for spend"]'));
     await click(button("Delete"));

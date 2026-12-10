@@ -9,7 +9,8 @@ import type { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import { addDaysIso, isoToDate } from "@/lib/booking/dates";
 import type { ConfirmOptions } from "./ConfirmDialog";
-import { formatMoney, paymentLabel } from "./labels";
+import { paymentLabel } from "./labels";
+import { formatMoney } from "@/shared/format";
 import { CALENDAR_TONE_COLORS, STATUS_TONES, TONES, statusMeta } from "./status-tones";
 
 type ListData = FunctionReturnType<typeof api.bookings.admin.listForAdmin>;

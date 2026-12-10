@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { errorText } from "@/lib/staff-bookings";
+import { formatMoney } from "@/shared/format";
 
 type Settings = FunctionReturnType<typeof api.settings.guestPayments.get>;
 
@@ -22,7 +23,7 @@ const READINESS: Record<Settings["readiness"]["transfer"], string> = {
   no_branch: "Guests are not offered bank transfer until the resort’s main branch is set up for the till.",
 };
 
-const baht = (minor: number) => `฿${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const baht = (minor: number) => formatMoney(minor, "THB", { decimals: "always" });
 
 const PROMPTPAY: Record<Settings["readiness"]["promptpay"], string> = {
   needs_stripe: "Stripe is not set up on this server, so Thai QR cannot be offered.",

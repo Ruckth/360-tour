@@ -7,7 +7,7 @@ import { addDaysIso } from "@/lib/booking/dates";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useSearchParams } from "@/platform/navigation";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 import { canEditBooking, paymentText } from "./admin-bookings-shared";
 
 import { Button } from "@/components/ui/button";

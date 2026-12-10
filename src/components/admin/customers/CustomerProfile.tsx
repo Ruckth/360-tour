@@ -5,7 +5,7 @@ import { maskContact } from "convex/shared/phone";
 import { ChevronLeft, CreditCard, Pencil, Phone, RotateCcw, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { EmptyState, pluralize, SkeletonRows } from "@/components/admin/admin-bulk";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { CheckoutBackendProvider, useCheckoutBackend, type CustomerDetail, type CustomerId } from "@/components/checkout/backend";
 import { customerCheckoutPath, orderPath } from "@/components/checkout/checkout-source";

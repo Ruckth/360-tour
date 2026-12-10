@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localizeHref } from "@/i18n/routing";
 import { resort } from "@/lib/data/resort-config";
+import { formatDate } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
-import { tripDate, tripDay } from "./format";
 import { TripHelp } from "./TripHelp";
 import { TripReceipts } from "./TripReceipts";
 import { TripStayCard } from "./TripStayCard";
@@ -75,11 +75,11 @@ function TripReceiptsOnly({ view }: { view: Extract<TripView, { state: "receipts
     <>
       <TripHeading
         title={t("receiptsTitle")}
-        copy={t(view.reason === "ended" ? "receiptsOnlyCopy" : "receiptLinkCopy", { date: tripDay(view.receiptsUntil, locale) })}
+        copy={t(view.reason === "ended" ? "receiptsOnlyCopy" : "receiptLinkCopy", { date: formatDate(view.receiptsUntil, { locale }) })}
       />
       <section className="mt-6 rounded-2xl border border-border bg-card p-5 text-sm">
         <h2 className="font-serif text-xl font-semibold text-foreground">{view.propertyName}</h2>
-        <p className="mt-1 text-muted-foreground">{t("stayDates", { checkIn: tripDate(view.checkIn, locale), checkOut: tripDate(view.checkOut, locale) })}</p>
+        <p className="mt-1 text-muted-foreground">{t("stayDates", { checkIn: formatDate(view.checkIn, { locale, style: "long" }), checkOut: formatDate(view.checkOut, { locale, style: "long" }) })}</p>
         {view.reference ? <p className="mt-1 text-xs text-muted-foreground">{t("reference", { reference: view.reference })}</p> : null}
       </section>
       <TripReceipts receipts={view.receipts} />

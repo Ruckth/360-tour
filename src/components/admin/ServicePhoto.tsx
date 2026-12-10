@@ -1,7 +1,7 @@
 import type { Doc } from "convex/_generated/dataModel";
 import { X } from "lucide-react";
 import { useRef, useState } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { durationSpan, priceFrom } from "@/lib/service-options";
 import { initials } from "@/lib/staff-bookings";

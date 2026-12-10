@@ -33,7 +33,8 @@ import {
 } from "./MarketingBits";
 import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
 import { parseWhole, wholeText } from "./coupon-form";
-import { CAMPAIGN_STATUS, COUPON_STATE, LINK_STATUS, benefitLabel, countLabel, couponState, formatRange, marketingErrorText, thb } from "./marketing-format";
+import { formatDateRange, formatMoney } from "@/shared/format";
+import { CAMPAIGN_STATUS, COUPON_STATE, LINK_STATUS, benefitLabel, countLabel, couponState, marketingErrorText } from "./marketing-format";
 import type { CampaignOption, CampaignRow, CampaignStatus, CampaignTab, CouponRow, LinkRow, MarketingActions } from "./types";
 
 const PRESETS = [
@@ -172,7 +173,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
     })),
   ];
 
-  const dates = (campaign: CampaignRow) => (campaign.startsOn || campaign.endsOn ? formatRange(campaign.startsOn, campaign.endsOn) : "Ongoing");
+  const dates = (campaign: CampaignRow) => (campaign.startsOn || campaign.endsOn ? formatDateRange(campaign.startsOn, campaign.endsOn) : "Ongoing");
   const sourceMedium = (campaign: CampaignRow) => `${campaign.source} · ${campaign.medium}`;
 
   return (
@@ -320,7 +321,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                             <td className="px-4 py-3 text-right tabular-nums">{countLabel(campaign.linkCount, campaign.countsCapped)}</td>
                             <td className="px-4 py-3 text-right tabular-nums">{countLabel(campaign.couponCount, campaign.countsCapped)}</td>
                             <td className="hidden whitespace-nowrap px-4 py-3 text-right tabular-nums lg:table-cell">
-                              {campaign.budget !== undefined ? thb(campaign.budget) : <span className="text-muted-foreground">—</span>}
+                              {campaign.budget !== undefined ? formatMoney(campaign.budget) : <span className="text-muted-foreground">—</span>}
                             </td>
                             <td className="px-4 py-3 text-right font-semibold tabular-nums">{countLabel(campaign.opens, campaign.countsCapped)}</td>
                             <td className="py-2 pe-3 text-right">

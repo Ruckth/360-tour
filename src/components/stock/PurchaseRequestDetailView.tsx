@@ -33,9 +33,9 @@ import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { BranchStockAccessSheet } from "./BranchStockAccessSheet";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
+import { formatMoney } from "@/shared/format";
 import {
   createOperationKey,
-  formatSatang,
   ORDER_STATUS_META,
   parseStockError,
   parseWholeQuantity,
@@ -569,7 +569,7 @@ function RequestStockContext({ context }: { context: RequestLineRow["context"] }
       <div className="flex gap-1"><dt>On order</dt><dd>{context.onOrder}</dd></div>
       <div className="flex gap-1"><dt>Other open demand</dt><dd>{context.otherDemand}</dd></div>
       {context.lastUnitCost !== undefined ? (
-        <div className="flex gap-1"><dt>Last unit cost</dt><dd>{formatSatang(context.lastUnitCost)}</dd></div>
+        <div className="flex gap-1"><dt>Last unit cost</dt><dd>{context.lastUnitCost == null ? "—" : formatMoney(context.lastUnitCost)}</dd></div>
       ) : null}
     </dl>
   );

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { staffCalendarHref } from "@/lib/staff-links";
 import { canOpenResortDesk } from "./admin-access";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "./staff-access";
 import { todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
 import { useSafeQueueCounts, waitingBadge } from "./waiting-chats";

@@ -54,7 +54,8 @@ import { DisabledReason } from "./DisabledReason";
 import { StatusBadge } from "./StatusBadge";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { GuestCountField } from "./GuestCountField";
-import { formatMoney, sourceLabel } from "./labels";
+import { sourceLabel } from "./labels";
+import { formatMoney } from "@/shared/format";
 import {
   balanceText,
   paidForPreview,

@@ -7,6 +7,7 @@ import qrcode from "qrcode-generator";
 import { useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { formatDateTime, formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import { promptPayPayload, qrAmount } from "@/lib/booking/thai-qr";
 
@@ -166,8 +167,8 @@ export function TransferInstructionsView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [liveNotice, setLiveNotice] = useState("");
-  const time = (ms: number) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(ms);
-  const amount = `${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(check.amountMinor / 100)} ${check.currency}`;
+  const time = (ms: number) => formatDateTime(ms, { locale });
+  const amount = formatMoney(check.amountMinor, check.currency, { locale, decimals: "always", currencyDisplay: "code" });
   const qr = useMemo(
     () => (check.account.promptPayId ? buildQrMatrix(promptPayPayload(check.account.promptPayId, check.amountMinor)) : null),
     [check.account.promptPayId, check.amountMinor],

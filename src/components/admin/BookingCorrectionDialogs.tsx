@@ -12,7 +12,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
 import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, PICK_REFUND_METHOD, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
-import { formatMoney, STATUS_LABELS } from "./labels";
+import { STATUS_LABELS } from "./labels";
+import { formatMoney } from "@/shared/format";
 import { governingPolicy } from "./BookingTermsAccepted";
 import { displayDate, newAttemptKey, parseAmount, type RefundMethod } from "./admin-bookings-shared";
 

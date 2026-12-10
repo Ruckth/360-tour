@@ -1,14 +1,14 @@
 import { accountBookingHref } from "@/lib/account/account-links";
-import { formatBusinessDate, formatResortInstant } from "@/lib/account/account-format";
+import { formatDate, formatDateTime } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import { ItemRow, StatusLabel } from "./AccountParts";
 import type { BookingRow } from "./account-types";
 
 /** "12 Dec – 15 Dec 2026" for a stay; "Tue 12 Dec 2026, 14:00" for a service (resort time). */
 export function bookingWhen(row: Pick<BookingRow, "kind" | "from" | "to" | "startAt">, locale: string) {
-  if (row.kind === "stay" && row.to) return `${formatBusinessDate(row.from, locale, { year: false })} – ${formatBusinessDate(row.to, locale)}`;
-  if (row.startAt !== null) return formatResortInstant(row.startAt, locale, { time: true });
-  return formatBusinessDate(row.from, locale, { weekday: true });
+  if (row.kind === "stay" && row.to) return `${formatDate(row.from, { locale, year: false })} – ${formatDate(row.to, { locale })}`;
+  if (row.startAt !== null) return formatDateTime(row.startAt, { locale });
+  return formatDate(row.from, { locale, weekday: true });
 }
 
 function CalendarChip({ iso, locale }: { iso: string; locale: string }) {

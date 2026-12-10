@@ -5,6 +5,7 @@ import { CreditCard, Landmark } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
+import { formatDateTime } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import { HostedPayChoice, isTermsChangedError } from "./HostedPayChoice";
 import { releasedTransfer, ReleasedTransferNotice } from "./ReleasedTransfer";
@@ -23,7 +24,7 @@ function TransferScreen(props: ComponentProps<typeof TransferInstructions>) {
   const locale = useLocale();
   const { check } = props;
   const message = check.state === "submitted"
-    ? t("checking", { time: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(check.holdUntil) })
+    ? t("checking", { time: formatDateTime(check.holdUntil, { locale }) })
     : check.state === "confirmed" ? t("confirmed", { receipt: check.receiptNumber ?? "" }) : t("loadError");
   return (
     <InlineErrorBoundary message="" renderFallback={() => (

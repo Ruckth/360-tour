@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { accountBookingHref, accountHref, backSection } from "@/lib/account/account-links";
-import { formatBusinessDate, formatPoints, formatSatang } from "@/lib/account/account-format";
+import { formatDate, formatMoney, formatNumber } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
 import { useSearchParams } from "@/platform/navigation";
@@ -125,7 +125,7 @@ function DetailView({ booking, backLink }: { booking: BookingDetail; backLink: R
   const locale = useLocale();
   const from = useAccountFrom();
   const { money, row } = booking;
-  const money$ = (satang: number) => formatSatang(satang, money.currency, locale);
+  const money$ = (satang: number) => formatMoney(satang, money.currency, { locale });
   const active = row.status === "upcoming" || row.status === "in_house" || row.status === "in_progress" || row.status === "pending_payment";
   const chat = localizeHref("/chat", locale);
 
@@ -176,7 +176,7 @@ function DetailView({ booking, backLink }: { booking: BookingDetail; backLink: R
               <ItemRow
                 key={entry.key}
                 title={`${t(`pointsKind.${entry.kind}`)} · ${entry.label}`}
-                detail={formatBusinessDate(entry.businessDate, locale)}
+                detail={formatDate(entry.businessDate, { locale })}
                 value={<span className={entry.points > 0 ? "text-emerald-700 dark:text-emerald-300" : undefined}>{signed(entry.points, locale)}</span>}
               />
             ))}
@@ -225,5 +225,5 @@ function MoneyRow({ label, value, strong, testId }: { label: string; value: stri
 }
 
 export function signed(points: number, locale: string) {
-  return `${points > 0 ? "+" : points < 0 ? "−" : ""}${formatPoints(Math.abs(points), locale)}`;
+  return `${points > 0 ? "+" : points < 0 ? "−" : ""}${formatNumber(Math.abs(points), { locale })}`;
 }

@@ -14,7 +14,8 @@ import { StatusBadge } from "../StatusBadge";
 import { TONES } from "../status-tones";
 import { Callout, FieldError, NumberField, SideCard, nextEditorKey } from "./MarketingBits";
 import { parseWhole } from "./coupon-form";
-import { directOfferApplied, formatDay, marketingErrorText, nightsBetween, quoteVerdict, thb } from "./marketing-format";
+import { formatDate, formatMoney } from "@/shared/format";
+import { directOfferApplied, marketingErrorText, nightsBetween, quoteVerdict } from "./marketing-format";
 import type { CouponScope, MarketingActions, MarketingProperty, OfferResult } from "./types";
 
 type ServiceLine = { key: number; serviceId: string; amount: string };
@@ -151,7 +152,7 @@ export function TestQuotePanel({
                 <SelectContent>
                   {villas.map((property) => (
                     <SelectItem key={property._id} value={property.slug}>
-                      {property.name} · {thb(property.pricePerNight)}
+                      {property.name} · {formatMoney(property.pricePerNight)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -276,7 +277,7 @@ export function TestQuotePanel({
                       {isStale(item) ? ` · ${versionName(item)}` : ""}
                     </span>
                     <StatusBadge tone={verdict.tone} label={verdict.title} />
-                    <span className="w-20 text-right font-semibold tabular-nums">{thb(item.result.total)}</span>
+                    <span className="w-20 text-right font-semibold tabular-nums">{formatMoney(item.result.total)}</span>
                   </li>
                 );
               })}
@@ -317,10 +318,10 @@ function QuoteResult({ tested, stale }: { tested: Tested; stale: boolean }) {
             <dt className="min-w-0">
               Subtotal
               <span className="block text-xs text-muted-foreground">
-                {label}{checkIn ? ` from ${formatDay(checkIn)}` : ""}
+                {label}{checkIn ? ` from ${formatDate(checkIn)}` : ""}
               </span>
             </dt>
-            <dd className="shrink-0 tabular-nums">{thb(result.subtotal)}</dd>
+            <dd className="shrink-0 tabular-nums">{formatMoney(result.subtotal)}</dd>
           </div>
           {checkIn ? <div className={cn("flex items-start justify-between gap-3 px-3 py-2", !directWins && "text-muted-foreground")}>
             <dt className="min-w-0">
@@ -328,7 +329,7 @@ function QuoteResult({ tested, stale }: { tested: Tested; stale: boolean }) {
               {directWins ? <AppliedTag /> : null}
             </dt>
             <dd className={cn("shrink-0 tabular-nums", directWins ? "font-semibold" : result.directDiscount ? "line-through" : "")}>
-              {result.directDiscount ? `−${thb(result.directDiscount)}` : "—"}
+              {result.directDiscount ? `−${formatMoney(result.directDiscount)}` : "—"}
             </dd>
           </div> : null}
           <div className={cn("flex items-start justify-between gap-3 px-3 py-2", !couponWins && "text-muted-foreground")}>
@@ -338,12 +339,12 @@ function QuoteResult({ tested, stale }: { tested: Tested; stale: boolean }) {
               {result.capped ? <span className="block text-xs text-muted-foreground">Capped at the max saving</span> : null}
             </dt>
             <dd className={cn("shrink-0 tabular-nums", couponWins ? "font-semibold" : result.couponDiscount ? "line-through" : "")}>
-              {result.couponStatus === "invalid" ? "Not applied" : result.couponDiscount ? `−${thb(result.couponDiscount)}` : "—"}
+              {result.couponStatus === "invalid" ? "Not applied" : result.couponDiscount ? `−${formatMoney(result.couponDiscount)}` : "—"}
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-3 px-3 py-2.5">
             <dt className="font-semibold">Total</dt>
-            <dd className="text-base font-semibold tabular-nums">{thb(result.total)}</dd>
+            <dd className="text-base font-semibold tabular-nums">{formatMoney(result.total)}</dd>
           </div>
         </dl>
       </div>

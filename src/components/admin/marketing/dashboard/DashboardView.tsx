@@ -15,7 +15,8 @@ import { cn } from "@/lib/utils";
 import { EmptyState } from "../../admin-bulk";
 import { useMarketingAccess } from "../MarketingAccess";
 import { Callout, FirstRunEmpty } from "../MarketingBits";
-import { formatRange, formatStamp } from "../marketing-format";
+import { formatDateRange } from "@/shared/format";
+import { formatStamp } from "../marketing-format";
 import { SpendDialog } from "../SpendDialog";
 import { DashboardBreakdown } from "./DashboardBreakdown";
 import { DashboardChart } from "./DashboardChart";
@@ -80,7 +81,7 @@ function RangePicker({ range, today, onChange, triggerRef }: { range: RangeChoic
   const [from, setFrom] = useState(range.from);
   const [to, setTo] = useState(range.to);
   const [problem, setProblem] = useState<string | null>(null);
-  const label = range.preset === "custom" ? formatRange(range.from, range.to) : PRESETS.find((x) => x.id === range.preset)!.label;
+  const label = range.preset === "custom" ? formatDateRange(range.from, range.to) : PRESETS.find((x) => x.id === range.preset)!.label;
   function apply(event: FormEvent) {
     event.preventDefault();
     const issue = customRangeProblem(from, to, today);
@@ -102,7 +103,7 @@ function RangePicker({ range, today, onChange, triggerRef }: { range: RangeChoic
       }}
     >
       <PopoverTrigger asChild>
-        <Button ref={triggerRef} type="button" variant="outline" className="h-10 w-full min-w-0 justify-start gap-2 px-3 shadow-sm sm:h-10 pointer-coarse:h-12 sm:w-auto" aria-label={`Dates: ${label}, ${formatRange(range.from, range.to)}`}>
+        <Button ref={triggerRef} type="button" variant="outline" className="h-10 w-full min-w-0 justify-start gap-2 px-3 shadow-sm sm:h-10 pointer-coarse:h-12 sm:w-auto" aria-label={`Dates: ${label}, ${formatDateRange(range.from, range.to)}`}>
           <CalendarRange aria-hidden className="size-4 text-muted-foreground" />
           <span className="truncate">{label}</span>
           <ChevronDown aria-hidden className="ml-auto size-4 opacity-75" />
@@ -126,7 +127,7 @@ function RangePicker({ range, today, onChange, triggerRef }: { range: RangeChoic
                 >
                   <span className="flex size-4 items-center justify-center">{selected ? <Check aria-hidden className="size-4" /> : null}</span>
                   <span className={cn("flex-1", selected && "font-semibold")}>{preset.label}</span>
-                  <span className="text-xs text-muted-foreground">{formatRange(r.from, r.to)}</span>
+                  <span className="text-xs text-muted-foreground">{formatDateRange(r.from, r.to)}</span>
                 </button>
               </li>
             );
@@ -496,7 +497,7 @@ export function DashboardView({
       <h2 className="text-base font-semibold">Marketing dashboard</h2>
       {toolbar}
       <section aria-label="Report scope" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <p><strong>{formatRange(request.range.from, request.range.to)}</strong> · Bangkok · {request.basis === "cash" ? "Payments, refunds & coupon settlements in range" : "Sales in range · cash to date"}</p>
+        <p><strong>{formatDateRange(request.range.from, request.range.to)}</strong> · Bangkok · {request.basis === "cash" ? "Payments, refunds & coupon settlements in range" : "Sales in range · cash to date"}</p>
         <ViewOptions touch={touch} onTouch={setTouch} />
         {p && !emptyRange && !emptyWithoutSetup ? <a href="#marketing-breakdown" onClick={(event) => { event.preventDefault(); document.getElementById("marketing-breakdown")?.focus(); }} className="inline-flex items-center rounded underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11">Jump to breakdown</a> : null}
         {context}

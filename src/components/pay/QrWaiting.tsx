@@ -1,9 +1,9 @@
 import { Check, Clock, Copy, Download, QrCode } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import type { PaySheetChoice } from "./PaySheet";
-import { formatMinorMoney } from "./PriceLines";
 import { buildQrMatrix, saveQrPng } from "./TransferInstructions";
 
 export function formatCountdown(remainingMs: number): string {
@@ -72,7 +72,7 @@ export function QrWaiting({
 
   const remainingMs = Math.max(0, validUntil - now);
   const expired = remainingMs <= 0;
-  const formatted = formatMinorMoney(amountMinor, currency, locale);
+  const formatted = formatMoney(amountMinor, currency, { locale });
   const qr = useMemo(() => buildQrMatrix(qrData), [qrData]);
 
   const cardChoice = fallbackChoices.find((choice) => choice.method === "card");

@@ -3,7 +3,7 @@ import type { DisplayOrderState } from 'convex/shared/displayTypes';
 import { TicketPercent } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { cn } from "@/lib/utils";
 import { maskVoucherCodes } from "./voucher-mask";
 

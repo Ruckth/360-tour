@@ -3,7 +3,6 @@ import { ConvexError } from "convex/values";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";
-import { satangToBaht } from "convex/shared/money";
 import { CalendarDays, CheckCircle2, Clock, CreditCard, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import Link from "@/platform/link";
@@ -12,7 +11,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import type { ServicePaymentReturn } from "@/lib/booking/page-params";
-import { currencyPrefix } from "@/lib/villas";
+import { formatDateTime, formatMoney } from "@/shared/format";
 
 type GuestAppointmentPay = NonNullable<FunctionReturnType<typeof api.services.payments.stripe.getForGuestPay>>;
 
@@ -81,15 +80,9 @@ export function ServicePayClient({
     };
   }, [accessToken, appointmentId, convex, checkRun, t]);
 
-  const money = (amount: number, currency: string) =>
-    `${currencyPrefix(currency)}${satangToBaht(amount).toLocaleString(locale, { maximumFractionDigits: 2 })}`;
+  const money = (amount: number, currency: string) => formatMoney(amount, currency, { locale });
 
-  const formatSlot = (timestamp: number) =>
-    new Date(timestamp).toLocaleString(locale, {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone: "Asia/Bangkok",
-    });
+  const formatSlot = (timestamp: number) => formatDateTime(timestamp, { locale });
 
   const depositPayable = appointment?.payState === "deposit_payable";
   const balancePayable = appointment?.payState === "balance_payable";

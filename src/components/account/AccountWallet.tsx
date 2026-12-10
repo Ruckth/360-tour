@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { accountHref } from "@/lib/account/account-links";
-import { formatBusinessDate, formatResortInstant, formatSatang } from "@/lib/account/account-format";
+import { formatDate, formatMoney } from "@/shared/format";
 import { resort } from "@/lib/data/resort-config";
 import { cn } from "@/lib/utils";
 import { useLocale, useTranslations } from "use-intl";
@@ -186,13 +186,13 @@ function CardAmount({ card }: { card: WalletCard }) {
   if (card.kind === "membership") return <>{t("percentOff", { percent: card.membership.discountPercent / 100 })}</>;
   const { item } = card;
   if (item.unit === "sessions") return <>{t("sessionsLeft", { count: item.balance })}</>;
-  return <>{formatSatang(item.balance, item.currency ?? "THB", locale)}</>;
+  return <>{formatMoney(item.balance, item.currency ?? "THB", { locale })}</>;
 }
 
 function CardValidity({ card }: { card: WalletCard }) {
   const t = useTranslations("Account");
   const locale = useLocale();
-  if (card.kind === "membership") return <>{t("validUntilDate", { date: formatBusinessDate(card.membership.endsOn, locale) })}</>;
+  if (card.kind === "membership") return <>{t("validUntilDate", { date: formatDate(card.membership.endsOn, { locale }) })}</>;
   const { item } = card;
   const where = item.branch ? `${item.branch} · ` : "";
   if (item.state !== "active") return <>{where}{t(`walletState.${item.state}`)}</>;
@@ -200,7 +200,7 @@ function CardValidity({ card }: { card: WalletCard }) {
   return (
     <>
       {where}<span className={item.expiringSoon ? "font-semibold text-amber-800 dark:text-amber-300" : undefined}>
-        {t(item.expiringSoon ? "endsSoon" : "endsOn", { date: formatResortInstant(lastUsableAt(item.expiresAt), locale) })}
+        {t(item.expiringSoon ? "endsSoon" : "endsOn", { date: formatDate(lastUsableAt(item.expiresAt), { locale }) })}
       </span>
     </>
   );
@@ -231,14 +231,14 @@ function CardBack({ card }: { card: WalletCard }) {
   const locale = useLocale();
   const facts: [string, string][] = card.kind === "membership"
     ? [
-      [t("validFrom"), formatBusinessDate(card.membership.startsOn, locale)],
-      [t("validUntil"), formatBusinessDate(card.membership.endsOn, locale)],
+      [t("validFrom"), formatDate(card.membership.startsOn, { locale })],
+      [t("validUntil"), formatDate(card.membership.endsOn, { locale })],
       [t("memberDiscount"), t("percentOff", { percent: card.membership.discountPercent / 100 })],
     ]
     : [
       [t("useAt"), card.item.branch ?? t("amountToConfirm")],
-      [t("validUntil"), card.item.expiresAt === null ? t("noExpiry") : formatResortInstant(lastUsableAt(card.item.expiresAt), locale)],
-      [t("lastUsed"), card.item.lastUsedAt === null ? t("notUsedYet") : formatResortInstant(card.item.lastUsedAt, locale)],
+      [t("validUntil"), card.item.expiresAt === null ? t("noExpiry") : formatDate(lastUsableAt(card.item.expiresAt), { locale })],
+      [t("lastUsed"), card.item.lastUsedAt === null ? t("notUsedYet") : formatDate(card.item.lastUsedAt, { locale })],
     ];
   return (
     <>
@@ -265,8 +265,8 @@ function CardDetail({ card }: { card: WalletCard }) {
       <section aria-labelledby="wl-detail" data-testid="wallet-detail">
         <SectionTitle id="wl-detail" as="h2">{membership.name}</SectionTitle>
         <dl className="grid">
-          <Fact label={t("validFrom")} value={formatBusinessDate(membership.startsOn, locale)} />
-          <Fact label={t("validUntil")} value={formatBusinessDate(membership.endsOn, locale)} />
+          <Fact label={t("validFrom")} value={formatDate(membership.startsOn, { locale })} />
+          <Fact label={t("validUntil")} value={formatDate(membership.endsOn, { locale })} />
           <Fact label={t("memberDiscount")} value={t("percentOff", { percent: membership.discountPercent / 100 })} />
           {membership.categories.length ? <Fact label={t("appliesTo")} value={membership.categories.join(", ")} /> : null}
         </dl>
@@ -277,7 +277,7 @@ function CardDetail({ card }: { card: WalletCard }) {
   }
   const { item } = card;
   const percent = item.total > 0 ? Math.round((item.balance / item.total) * 100) : null;
-  const amount = (value: number) => item.unit === "sessions" ? t("sessions", { count: value }) : formatSatang(value, item.currency ?? "THB", locale);
+  const amount = (value: number) => item.unit === "sessions" ? t("sessions", { count: value }) : formatMoney(value, item.currency ?? "THB", { locale });
   return (
     <section aria-labelledby="wl-detail" data-testid="wallet-detail">
       <SectionTitle id="wl-detail" as="h2">{item.label}</SectionTitle>
@@ -292,8 +292,8 @@ function CardDetail({ card }: { card: WalletCard }) {
       ) : null}
       <dl className="mt-3 grid">
         <Fact label={t("useAt")} value={item.branch ?? t("amountToConfirm")} />
-        <Fact label={t("validUntil")} value={item.expiresAt === null ? t("noExpiry") : formatResortInstant(lastUsableAt(item.expiresAt), locale)} />
-        <Fact label={t("lastUsed")} value={item.lastUsedAt === null ? t("notUsedYet") : formatResortInstant(item.lastUsedAt, locale)} />
+        <Fact label={t("validUntil")} value={item.expiresAt === null ? t("noExpiry") : formatDate(lastUsableAt(item.expiresAt), { locale })} />
+        <Fact label={t("lastUsed")} value={item.lastUsedAt === null ? t("notUsedYet") : formatDate(item.lastUsedAt, { locale })} />
         {item.state !== "active" ? <Fact label={t("state")} value={t(`walletState.${item.state}`)} /> : null}
       </dl>
       <p className="mt-2 text-sm text-foreground">{item.kind === "credit" && item.branch ? t("creditUse", { branch: item.branch }) : t("benefitUse")}</p>

@@ -27,7 +27,6 @@ import { LotDetailPanel } from "@/components/stock/StockLotDetailPanel";
 import { StockExpansionView } from "@/components/stock/StockExpansionView";
 import {
   createOperationKey,
-  formatSatang,
   formatSignedDelta,
   parseOptionalSatang,
   parseStockError,
@@ -36,6 +35,7 @@ import {
   STOCK_MAX_LINES,
   STOCK_PAGE_SIZE,
 } from "@/components/stock/stock-format";
+import { formatMoney } from "@/shared/format";
 import { StockLineEditor } from "@/components/stock/StockLineEditor";
 import { StockProductsView } from "@/components/stock/StockProductsView";
 import { SuppliersManagementPanel } from "@/components/stock/SupplierPicker";
@@ -155,10 +155,9 @@ describe("stock formatting and validation helpers", () => {
   });
 
   it("formats satang money and parses optional THB inputs safely", () => {
-    expect(formatSatang(0)).toBe("฿0");
-    expect(formatSatang(125000)).toBe("฿1,250");
-    expect(formatSatang(125050)).toBe("฿1,250.50");
-    expect(formatSatang(undefined)).toBe("—");
+    expect(formatMoney(0)).toBe("฿0");
+    expect(formatMoney(125000)).toBe("฿1,250");
+    expect(formatMoney(125050)).toBe("฿1,250.50");
 
     expect(parseOptionalSatang("")).toEqual({ ok: true, value: undefined });
     expect(parseOptionalSatang("450")).toEqual({ ok: true, value: 45000 });

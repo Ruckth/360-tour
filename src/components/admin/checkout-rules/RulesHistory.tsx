@@ -2,7 +2,7 @@ import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMemo } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { staffDate } from "@/lib/staff-time";
 import type { CommerceCopy, HistoryEntry } from "@/components/checkout/backend";
 import { historyEntry } from "@/components/checkout/commerce-readers";

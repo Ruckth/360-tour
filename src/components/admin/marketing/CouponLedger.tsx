@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
 import { StatusBadge } from "../StatusBadge";
 import { useMarketingAccess } from "./MarketingAccess";
 import { SideCard } from "./MarketingBits";
-import { REDEMPTION_STATE, REDEMPTION_STATES, formatRange, formatStamp, nightsBetween, redemptionCounts, thb } from "./marketing-format";
+import { formatDateRange, formatMoney } from "@/shared/format";
+import { REDEMPTION_STATE, REDEMPTION_STATES, formatStamp, nightsBetween, redemptionCounts } from "./marketing-format";
 import type { RedemptionRow, RedemptionState } from "./types";
 
 const PAGE = 10;
@@ -101,7 +102,7 @@ function LedgerRow({ row }: { row: RedemptionRow }) {
         <span className="text-xs tabular-nums text-muted-foreground">{formatStamp(row.updatedAt)}</span>
         <span className={cn("ms-auto font-semibold tabular-nums text-foreground", gone && "text-muted-foreground line-through")}>
           <span className="sr-only">Discount </span>
-          {thb(row.discount)}
+          {formatMoney(row.discount)}
         </span>
       </div>
       {row.order ? (
@@ -127,7 +128,7 @@ function LedgerRow({ row }: { row: RedemptionRow }) {
             {row.booking.confirmationCode ? <span className="ms-2 font-mono text-xs font-semibold text-muted-foreground">{row.booking.confirmationCode}</span> : null}
           </p>
           <p className="text-xs text-muted-foreground">
-            {formatRange(row.booking.checkIn, row.booking.checkOut)}
+            {formatDateRange(row.booking.checkIn, row.booking.checkOut)}
             {nights ? ` · ${nights} ${nights === 1 ? "night" : "nights"}` : ""} · v{row.couponVersion}
           </p>
         </>

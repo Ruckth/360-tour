@@ -14,7 +14,8 @@ import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { DIRECT_RECEIPT_REASON_CHIPS, formatSatang, overReceiptAllowance, REJECT_REASON_OPTIONS, type RejectReasonCodeValue } from "./stock-format";
+import { DIRECT_RECEIPT_REASON_CHIPS, overReceiptAllowance, REJECT_REASON_OPTIONS, type RejectReasonCodeValue } from "./stock-format";
+import { formatMoney } from "@/shared/format";
 import type { StockLineDraft } from "./stock-types";
 import { StockStaleBanner } from "./StockFormGuard";
 import { StockLineEditor, type StockLineFieldErrors } from "./StockLineEditor";
@@ -344,7 +345,7 @@ export function ReceivePurchaseOrderSection({
                     overage <= allowance ? (
                       <Callout tone="info" role="status" title={`${overage} over-delivered ${overage === 1 ? "unit" : "units"} within the ${tolerancePct}% tolerance`}>
                         Posts {acceptedNow} against {line.due} due
-                        {line.unitCost !== undefined ? ` · extra value ${formatSatang(overage * line.unitCost)}` : ""}. The order records an over-delivery.
+                        {line.unitCost !== undefined ? ` · extra value ${formatMoney(overage * line.unitCost)}` : ""}. The order records an over-delivery.
                       </Callout>
                     ) : (
                       <Callout tone="warning" role="status" title="More than the order allows">

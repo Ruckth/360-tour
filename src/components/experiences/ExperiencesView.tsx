@@ -18,12 +18,12 @@ import {
   experienceAskHref,
   experienceOptionPrice,
   experiencePriceSummary,
-  formatExperienceMoney,
   resolveExperienceService,
   type ExperienceServicesMap,
   type ResolvedExperienceService,
 } from "@/lib/data/experience-services";
 import { getLocalizedResort, type PublicMessages } from "@/lib/i18n/public-content";
+import { formatMoney } from "@/shared/format";
 
 const experienceIcons = {
   car: Car,
@@ -67,7 +67,7 @@ function ExperienceServiceAction({
             options={resolved.options}
             value={activeDuration}
             onChange={setSelectedDuration}
-            formatPrice={(amount) => formatExperienceMoney(amount, resolved.service.currency, locale)}
+            formatPrice={(amount) => formatMoney(amount, resolved.service.currency, { locale })}
             unit={serviceT.minutes}
           />
         ) : (

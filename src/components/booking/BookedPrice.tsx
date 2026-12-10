@@ -1,12 +1,10 @@
-import { satangToBaht } from 'convex/shared/money';
-
 import { Sparkles } from "lucide-react";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { PriceLines } from "@/components/booking/BookingPriceSummary";
 import { bookedPriceView } from "@/lib/booking/coupon";
 import type { PublicBooking } from "@/lib/booking/backend-types";
 import { cn } from "@/lib/utils";
-import { currencyPrefix } from "@/lib/villas";
+import { formatMoney } from "@/shared/format";
 
 /**
  * A booked stay's price on the pay and success pages, from the booking record itself: the stay
@@ -14,10 +12,11 @@ import { currencyPrefix } from "@/lib/villas";
  * A custom price shows only the stay price and the agreed price.
  */
 export function BookedPrice({ booking, showSaving = false, className }: { booking: PublicBooking; showSaving?: boolean; className?: string }) {
+  const locale = useLocale();
   const t = useTranslations("Coupon");
   if (booking.subtotal === undefined) return null;
   const view = bookedPriceView(booking);
-  const money = (amount: number) => `${currencyPrefix(booking.currency)}${satangToBaht(amount).toLocaleString()}`;
+  const money = (amount: number) => formatMoney(amount, booking.currency, { locale });
   return (
     <div className={cn("grid gap-3", className)}>
       <div data-testid="booked-price" className="rounded-xl border border-border p-4 text-left text-sm text-muted-foreground">

@@ -1,5 +1,3 @@
-import { satangToBaht } from 'convex/shared/money';
-
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { ExternalLink } from "lucide-react";
@@ -7,7 +5,7 @@ import { useLocale, useTranslations } from "use-intl";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import { useQuery } from "convex/react";
 import { cn } from "@/lib/utils";
-import { currencyPrefix } from "@/lib/villas";
+import { formatDate, formatMoney } from "@/shared/format";
 
 export type OtaComparison = FunctionReturnType<typeof api.catalog.properties.getOtaComparison>;
 type OtaRate = NonNullable<OtaComparison>["rates"][number];
@@ -51,7 +49,7 @@ export function OtaRateComparison({
   const locale = useLocale();
   if (rates.length === 0) return null;
 
-  const money = (amount: number) => `${currencyPrefix(currency)}${satangToBaht(amount).toLocaleString()}`;
+  const money = (amount: number) => formatMoney(amount, currency, { locale });
   const stayNights = nights && nights > 0 ? nights : 1;
   const directTotal = calculateDirectQuote({ pricePerNight: pricePerNight, directDiscountPercent: discountPercent, currency: currency }, stayNights).directTotal;
   const rows = rates
@@ -61,8 +59,9 @@ export function OtaRateComparison({
     })
     .sort((a, b) => b.total - a.total);
   const bestSavings = Math.max(0, ...rows.map((row) => row.savings));
-  const checkedAt = new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
+  const checkedAt = formatDate(
     Math.min(...rates.map((rate) => rate.updatedAt)),
+    { locale },
   );
 
   return (

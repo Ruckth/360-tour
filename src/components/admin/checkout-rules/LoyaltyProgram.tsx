@@ -2,7 +2,7 @@ import { api } from "convex/_generated/api";
 import { loyaltyRuleError } from "convex/shared/loyalty";
 import { useMutation, useQuery } from "convex/react";
 import { useState, type FormEvent } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";

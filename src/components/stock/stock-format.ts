@@ -1,7 +1,8 @@
 import { isLowStock } from "convex/shared/commerce/stock";
-import { bahtToSatang, MAX_MONEY, satangToBaht } from "convex/shared/money";
+import { bahtToSatang, MAX_MONEY } from "convex/shared/money";
 import type { Tone } from "@/components/admin/status-tones";
 import { errorText } from "@/lib/staff-bookings";
+import { formatMoney, formatNumber } from "@/shared/format";
 import type {
   CatalogueStatus,
   PurchaseHoldStatus,
@@ -89,13 +90,6 @@ export function stripSearchParams(
   return query ? `${pathname}?${query}` : pathname;
 }
 
-/** Format integer satang in THB with tabular figures. */
-export function formatSatang(satang: number | undefined | null): string {
-  if (satang === undefined || satang === null) return "—";
-  const baht = satangToBaht(satang);
-  return `฿${baht.toLocaleString("en-US", { minimumFractionDigits: baht % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
-}
-
 /** Parse a user-entered THB unit cost string into integer satang (or undefined when blank). */
 export function parseOptionalSatang(raw: string): { ok: true; value: number | undefined } | { ok: false; error: string } {
   const trimmed = raw.trim().replaceAll(",", "");
@@ -109,7 +103,7 @@ export function parseOptionalSatang(raw: string): { ok: true; value: number | un
   }
   const satang = bahtToSatang(parsed);
   if (satang > MAX_MONEY) {
-    return { ok: false, error: `Amount cannot exceed ฿${(MAX_MONEY / 100).toLocaleString("en-US")}.` };
+    return { ok: false, error: `Amount cannot exceed ${formatMoney(MAX_MONEY)}.` };
   }
   return { ok: true, value: satang };
 }
@@ -136,7 +130,7 @@ export function parseWholeQuantity(
     return { ok: false, error: `${label} must be at least 1.` };
   }
   if (value > max) {
-    return { ok: false, error: `${label} cannot exceed ${max.toLocaleString("en-US")}.` };
+    return { ok: false, error: `${label} cannot exceed ${formatNumber(max)}.` };
   }
   return { ok: true, value };
 }
@@ -150,8 +144,8 @@ export function createOperationKey(prefix: string): string {
 }
 
 export function formatSignedDelta(delta: number): string {
-  if (delta > 0) return `+${delta.toLocaleString("en-US")}`;
-  if (delta < 0) return `−${Math.abs(delta).toLocaleString("en-US")}`;
+  if (delta > 0) return `+${formatNumber(delta)}`;
+  if (delta < 0) return `−${formatNumber(Math.abs(delta))}`;
   return "0";
 }
 

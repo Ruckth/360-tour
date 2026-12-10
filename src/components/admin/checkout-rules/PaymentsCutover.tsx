@@ -1,6 +1,6 @@
 import { CircleCheck, CircleDashed, ExternalLink } from "lucide-react";
 import { useState } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/admin/StatusBadge";
