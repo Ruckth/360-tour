@@ -10,9 +10,9 @@ import { DISCARDED_ORDER } from '../private/orderLifecycle';
 import { orderLines } from '../private/orderLines';
 import { isOpenOrder } from '../private/orderLinks';
 import { assertTenders, roundMoney } from '../../shared/orderMath';
-import { assertOrderCouponAdmitted, tenderValidator } from '../private/orderModel';
+import { tenderValidator } from '../private/orderModel';
 import { assertNoPendingApprovals } from '../private/staffApprovalState';
-import { assertCustomerReviewed, CUSTOMER_POS_INTEGRATION_ENABLED } from '../private/customerModel';
+import { assertCustomerReviewed } from '../private/customerModel';
 import { closeSettledDirectPanel } from '../private/directPanels';
 import { checkPaymentTotals, isCommerceLine } from '../private/paymentReview';
 import { assertCatalogueCollection } from '../private/catalogueCollection';
@@ -44,7 +44,7 @@ import { writeOrderPayment } from '../private/finalizeOrderPayment';
  * whether a charged stay's confirmation is emailed (default: not for stays that started before
  * today). `expectedCustomerRevision` is the linked customer's profile revision staff reviewed
  * (customers.ts assertCustomerReviewed); it refuses a payment reviewed before a profile correction
- * or merge, and becomes required when customers.ts turns on CUSTOMER_POS_INTEGRATION_ENABLED.
+ * or merge, and is required whenever the order has a customer.
  *
  * During the payments rollout pause only a registered direct panel (`tillId` + `panelKey`) may
  * still settle. Clients without a registration can use direct settlement before the pause.
@@ -91,16 +91,11 @@ export const settleOrder = staffMutation({
     if (!lines.length) throw new ConvexError('Add an item first');
     if (lines.some(isCommerceLine)) paymentError('sale_disabled', 'Commerce rows require the new payments panel.');
     if (!panel.catalogueInstructed) await assertCatalogueCollection(ctx, lines);
-    // An owned direct instruction admitted before switch-off finishes; fresh settlement still checks the switch.
-    const couponAdmitted = order.promotion !== undefined &&
-      panel.admittedCoupon?.couponId === order.promotion.couponId &&
-      panel.admittedCoupon.couponVersion === order.promotion.couponVersion;
-    if (!couponAdmitted) await assertOrderCouponAdmitted(ctx, order);
     const totals = await checkPaymentTotals(ctx, order, lines, { revision: args.expectedRevision, due: roundMoney(args.expectedDue) }, false);
     assertTenders(args.tenders, totals.due);
     const customer = order.customerId ? await ctx.db.get(order.customerId) : null;
     if (order.customerId) {
-      assertCustomerReviewed(customer, args.expectedCustomerRevision ?? (CUSTOMER_POS_INTEGRATION_ENABLED ? undefined : (customer?.revision ?? 0)));
+      assertCustomerReviewed(customer, args.expectedCustomerRevision);
     }
     const appointments = new Map<Doc<'appointments'>['_id'], Promise<Doc<'appointments'> | null>>();
     const appointment = (id: Doc<'appointments'>['_id']) => {

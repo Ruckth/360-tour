@@ -254,7 +254,7 @@ export const marketingTables = {
 		),
 		scope: v.union(v.literal('accommodation'), v.literal('services'), v.literal('accommodation_and_services')),
 		/**
-		 * Shop W12a (switch expandedCouponScopes): the item kinds a services scope covers. Absent = services
+		 * Shop W12a: the item kinds a services scope covers. Absent = services
 		 * only, as every version before it. Never stored for stays-only versions or as services alone.
 		 */
 		eligibleKinds: v.optional(v.array(couponItemKind)),

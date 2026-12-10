@@ -77,7 +77,7 @@ for (const [name, size] of Object.entries(SIZES)) {
 
     await fill(page.getByRole("textbox", { name: "Code", exact: true }), "SPA20");
     await fill(page.getByRole("textbox", { name: "Discount", exact: true }), "20%");
-    await tap(page.getByRole("radio", { name: /^Spa$/ }));
+    await tap(page.getByRole("radio", { name: /^Items$/ }));
     await tap(visible(page, "Save & publish"));
     const confirm = page.getByRole("alertdialog");
     await expect(confirm).toContainText("Publish SPA20?");
@@ -112,7 +112,8 @@ for (const [name, size] of Object.entries(SIZES)) {
     const axe = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
     expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ") + " " + n.failureSummary).join(" | ")}`)).toEqual([]);
     await page.keyboard.press("Escape");
-    await expectAtMostSentences(editor(page), 1);
+    // The quote preview's note, plus the item choices' exclusions now that an Items coupon always shows them.
+    await expectAtMostSentences(editor(page), 2);
   });
 }
 
@@ -123,7 +124,7 @@ test.describe("touchscreen service picker", () => {
     await open(page, { width: 360, height: 780 });
     await page.getByRole("textbox", { name: "Code", exact: true }).fill("SPA20");
     await page.getByRole("textbox", { name: "Discount", exact: true }).fill("20%");
-    await page.getByRole("radio", { name: /^Spa$/ }).click();
+    await page.getByRole("radio", { name: /^Items$/ }).click();
     await page.locator("summary", { hasText: "Test a quote" }).click();
     await expect(page.getByText("Unsaved rules · preview only")).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Villa", exact: true })).toHaveCount(0);

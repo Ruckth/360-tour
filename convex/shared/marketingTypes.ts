@@ -15,7 +15,6 @@ export type LinkRow = Doc<'marketingLinks'> & { campaignName: string; couponCode
 export type CouponRow = Doc<'coupons'> & {
 	rules: Doc<'couponVersions'>; campaignName?: string;
 	/** Shop W12a: the switch is off and the current version has item kinds or branches, so it starts no new use. */
-	scopesOff?: true;
 };
 
 /** Release 2: one coupon use, newest first in CouponDetail. */

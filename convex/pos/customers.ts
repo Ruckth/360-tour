@@ -6,7 +6,7 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
-import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
+import { cleanCustomer, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
 import { orderNetPaid } from './private/orderNet';
 import { valueSummary } from './private/customerValue';
 import { scheduleCustomerPoints } from './private/loyaltyQueue';
@@ -199,7 +199,6 @@ export const getCustomer = adminQuery({
 		return {
 			...customerCard(customer),
 			notes: customer.notes,
-			mergeEnabled: CUSTOMER_POS_INTEGRATION_ENABLED,
 			// Stays are Customers data: staff without company scope don't see how many moved.
 			mergeProgress: canSeeCustomerStays(ctx.operationsAccess) ? job : withoutStayCounts(job)
 		};

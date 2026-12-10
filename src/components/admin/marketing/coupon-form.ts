@@ -22,7 +22,7 @@ export type CouponForm = {
   items: CouponItemKind[];
   allVillas: boolean;
   villas: string[];
-  /** Spa-only coupons can be limited to branches (switch expandedCouponScopes). */
+  /** Spa-only coupons can be limited to branches. */
   allBranches: boolean;
   branches: string[];
   bookFrom: string;

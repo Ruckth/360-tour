@@ -76,8 +76,6 @@ describe("marketing labels", () => {
     expect(couponState(row({}), "2026-10-20")).toBe("scheduled");
     expect(couponState(row({ used: 500 }), "2026-11-07")).toBe("sold_out");
     expect(couponState(row({ discountGranted: 8000000 }), "2026-11-07")).toBe("budget_used");
-    expect(couponState(row({ scopesOff: true }), "2026-11-07")).toBe("scopes_off");
-    expect(couponState(row({ status: "paused", scopesOff: true }), "2026-11-07")).toBe("paused");
     expect(couponState(row({ status: "paused" }), "2026-11-07")).toBe("paused");
   });
 

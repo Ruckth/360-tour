@@ -461,9 +461,7 @@ describe('POS order coupons: review fixes', () => {
 });
 
 describe('POS order coupons: shop W12a item kinds (retail paths in pos/retailCoupons.test.ts)', () => {
-	afterEach(() => { vi.unstubAllEnvs(); });
 	async function shopCoupon(s: Awaited<ReturnType<typeof setup>>, code: string, changes: Record<string, unknown>) {
-		vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
 		const { couponId } = await s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, {
 			code, benefit: { kind: 'percent', percent: 1000 }, scope: 'services', ...changes,
 		});
@@ -478,76 +476,27 @@ describe('POS order coupons: shop W12a item kinds (retail paths in pos/retailCou
 			.rejects.toMatchObject({ data: { code: 'coupon_unavailable', message: 'This code is for products only.', problem: { code: 'not_covered', covers: ['product'] } } });
 		expect((await s.order(orderId)).promotion).toBeNull();
 	});
-	it('refuses direct settlement once the switch closes an applied code, and settles after it reopens', async () => {
-		const s = await setup();
-		const couponId = await shopCoupon(s, 'SPA-ADDON-10', { eligibleKinds: ['service', 'addon'] });
-		const orderId = await s.sale();
-		await s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'SPA-ADDON-10' });
-		vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
-		await expect(s.pay(orderId)).rejects.toMatchObject({ data: { code: 'coupon_unavailable', problem: { code: 'scopes_off' } } });
-		expect((await s.order(orderId)).order.status).toBe('draft');
-		expect(await s.ledger()).toEqual([]);
-		vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
-		await s.pay(orderId);
-		expect(await s.t.run(ctx => ctx.db.get(couponId))).toMatchObject({ used: 1, discountGranted: 18000 });
-	});
-
-	it('refuses opening or changing a direct panel instruction after switch-off, and finishes the exact instruction admitted before switch-off', async () => {
+	it('admits an expanded code on a direct panel instruction and settles it once', async () => {
 		const s = await setup();
 		const rollout = api.commerce.paymentCutover;
 		const settleDirect = api.pos.commands.settleOrder.settleOrder;
 		const couponId = await shopCoupon(s, 'DIRECT-10', { eligibleKinds: ['service', 'addon'] });
-		const admittedOrder = await s.sale();
-		const lateOrder = await s.sale();
-		await s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId: admittedOrder, code: 'DIRECT-10' });
-		await s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId: lateOrder, code: 'DIRECT-10' });
-		const admittedView = await s.order(admittedOrder);
-		const lateView = await s.order(lateOrder);
-		expect(admittedView.promotion?.expandedScope).toBe(true);
+		const orderId = await s.sale();
+		await s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'DIRECT-10' });
+		const view = await s.order(orderId);
+		expect(view.promotion?.expandedScope).toBe(true);
 		const device = { deviceKey: 'direct-coupon-device-0001', tabKey: 'direct-coupon-tab-0001' };
-		const card = { revision: admittedView.order.revision, due: admittedView.totals.due, tenders: [{ method: 'card' as const, amount: admittedView.totals.due }] };
-		const transfer = { revision: admittedView.order.revision, due: admittedView.totals.due, tenders: [{ method: 'transfer' as const, amount: admittedView.totals.due }] };
-
-		// Admit the Card instruction while the switch is ON.
-		const { tillId } = await s.admin.mutation(rollout.openDirectPanel, { orderId: admittedOrder, panelKey: 'admitted-card', ...device, instruction: card });
-		const savedPanels = await s.t.run(ctx => ctx.db.query('directPaymentPanels').take(10));
-		expect(savedPanels).toMatchObject([{ panelKey: 'admitted-card', instruction: { admittedCoupon: { couponId, couponVersion: 1 } } }]);
-
-		// Switch OFF: opening a fresh panel or changing an existing instruction is refused.
-		vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
-		await expect(s.admin.mutation(rollout.openDirectPanel, {
-			orderId: lateOrder, panelKey: 'late-card', ...device,
-			instruction: { revision: lateView.order.revision, due: lateView.totals.due, tenders: [{ method: 'card', amount: lateView.totals.due }] },
-		})).rejects.toMatchObject(unavailable('scopes_off'));
-		await expect(s.admin.mutation(rollout.openDirectPanel, { orderId: lateOrder, panelKey: 'late-split', ...device })).rejects.toMatchObject(unavailable('scopes_off'));
-		await expect(s.admin.mutation(rollout.instructDirectPanel, { orderId: admittedOrder, tillId, panelKey: 'admitted-card', ...device, instruction: transfer }))
-			.rejects.toMatchObject(unavailable('scopes_off'));
-		await expect(s.admin.mutation(rollout.openDirectPanel, { orderId: admittedOrder, panelKey: 'reopen-transfer', ...device, instruction: transfer }))
-			.rejects.toMatchObject(unavailable('scopes_off'));
-		// Re-sending the exact admitted instruction stays accepted.
-		await expect(s.admin.mutation(rollout.instructDirectPanel, { orderId: admittedOrder, tillId, panelKey: 'admitted-card', ...device, instruction: card })).resolves.toBeNull();
-		// No panel was persisted for lateOrder, and admittedOrder still holds Card.
-		expect(await s.t.run(ctx => ctx.db.query('directPaymentPanels').take(10))).toMatchObject([{ orderId: admittedOrder, panelKey: 'admitted-card', instruction: { tenders: [{ method: 'card', amount: admittedView.totals.due }] } }]);
-
-		// Fresh settlement (no registration), another tab, or a different tender are all refused.
-		await expect(s.pay(lateOrder, 'fresh-late-0001')).rejects.toMatchObject(unavailable('scopes_off'));
-		await expect(s.admin.mutation(settleDirect, {
-			orderId: admittedOrder, idempotencyKey: 'wrong-tender-0001', expectedRevision: admittedView.order.revision, expectedDue: admittedView.totals.due,
-			tenders: [{ method: 'transfer', amount: admittedView.totals.due }], tillId, panelKey: 'admitted-card', ...device,
-		})).rejects.toMatchObject(unavailable('scopes_off'));
-		await expect(s.admin.mutation(settleDirect, {
-			orderId: admittedOrder, idempotencyKey: 'other-tab-0001', expectedRevision: admittedView.order.revision, expectedDue: admittedView.totals.due,
-			tenders: [{ method: 'card', amount: admittedView.totals.due }], tillId, panelKey: 'admitted-card', deviceKey: device.deviceKey, tabKey: 'other-browser-tab-0002',
-		})).rejects.toMatchObject(unavailable('scopes_off'));
-
-		// Recording the exact owned Card instruction admitted before switch-off succeeds and replays.
+		const card = { revision: view.order.revision, due: view.totals.due, tenders: [{ method: 'card' as const, amount: view.totals.due }] };
+		const { tillId } = await s.admin.mutation(rollout.openDirectPanel, { orderId, panelKey: 'admitted-card', ...device, instruction: card });
+		expect(await s.t.run(ctx => ctx.db.query('directPaymentPanels').take(10)))
+			.toMatchObject([{ panelKey: 'admitted-card', instruction: { revision: card.revision, due: card.due } }]);
 		const settleArgs = {
-			orderId: admittedOrder, idempotencyKey: 'admitted-card-0001', expectedRevision: admittedView.order.revision, expectedDue: admittedView.totals.due,
-			tenders: [{ method: 'card' as const, amount: admittedView.totals.due }], tillId, panelKey: 'admitted-card', ...device,
+			orderId, idempotencyKey: 'admitted-card-0001', expectedRevision: view.order.revision, expectedDue: view.totals.due,
+			tenders: [{ method: 'card' as const, amount: view.totals.due }], tillId, panelKey: 'admitted-card', ...device,
 		};
 		await expect(s.admin.mutation(settleDirect, settleArgs)).resolves.toMatchObject({ replayed: false });
 		await expect(s.admin.mutation(settleDirect, settleArgs)).resolves.toMatchObject({ replayed: true });
-		expect((await s.order(admittedOrder)).order.status).toBe('paid');
+		expect((await s.order(orderId)).order.status).toBe('paid');
 		expect(await s.t.run(ctx => ctx.db.get(couponId))).toMatchObject({ used: 1, discountGranted: 18000 });
 		expect(await s.t.run(ctx => ctx.db.query('directPaymentPanels').take(10))).toEqual([]);
 	});

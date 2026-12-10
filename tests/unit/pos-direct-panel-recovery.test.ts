@@ -152,8 +152,7 @@ describe("before any pause", () => {
     expect(desk.calls.filter((call) => call.name === SETTLE)).toHaveLength(1);
   }, 30000);
 
-  it("waits for server admission on expanded-coupon orders before cutover, blocks switched-off instructions, and finishes an admitted card instruction", async () => {
-    vi.stubEnv("EXPANDED_COUPON_SCOPES_ENABLED", "true");
+  it("waits for server admission on expanded-coupon orders before cutover, and finishes an admitted card instruction", async () => {
     const desk = await createPayDeskBackend({ mode: "direct", liveAccess: true });
     const serviceId = await desk.t.run((ctx) => ctx.db.insert("services", {
       slug: "thai-massage", name: "Thai massage", description: "", category: "Massage", durationMin: 60, bufferMin: 15,
@@ -171,33 +170,15 @@ describe("before any pause", () => {
       return orderId;
     };
     const admittedOrder = await makeOrder();
-    const lateOrder = await makeOrder();
 
-    // Open Card before switch-off: server admits and persists the instruction with the coupon version.
+    // Open Card: server admits the coupon and persists the instruction.
     const { onPaid } = await mount(desk, admittedOrder, "card");
     expect(text()).toContain(CARD_HINT);
-    expect(await panels(desk)).toMatchObject([{ orderId: admittedOrder, instruction: { admittedCoupon: { couponId, couponVersion: 1 } } }]);
+    expect(await panels(desk)).toMatchObject([{ orderId: admittedOrder, instruction: expect.objectContaining({ tenders: [expect.objectContaining({ method: "card" })] }) }]);
 
-    // Switch OFF while the panel is open: changing to Transfer is refused before showing Transfer's instruction/Confirm.
-    vi.stubEnv("EXPANDED_COUPON_SCOPES_ENABLED", undefined);
-    await tap("Transfer");
-    expect(document.querySelector('[data-testid="instruction-unsaved"]')?.textContent).toContain("switched off");
-    expect(button(/^Confirm ฿1,080 transfer/)).toBeUndefined();
-
-    // Switching back to the admitted Card instruction records the payment cleanly.
-    await tap("Card");
-    expect(text()).toContain(CARD_HINT);
     await tap("Confirm ฿1,080 card");
     expect(onPaid).toHaveBeenCalledOnce();
     expect(await desk.payments()).toMatchObject([{ method: "card", amount: 108000 }]);
-
-    // Opening a fresh panel for another expanded-coupon order after switch-off never shows the card instruction.
-    await leave();
-    await mount(desk, lateOrder, "card");
-    expect(text()).not.toContain(CARD_HINT);
-    expect(button(/^Confirm ฿1,080/)).toBeUndefined();
-    expect(text()).toContain("switched off");
-    expect(await panels(desk)).toEqual([]);
   }, 30000);
 
   it("reports each tender the panel shows, so a later check names the right one", async () => {

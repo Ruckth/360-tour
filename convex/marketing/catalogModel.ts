@@ -8,8 +8,7 @@ import { MAX_QUOTE_SUBTOTAL, evaluateOffer, normalizeCouponCode, type CouponRule
 import { appendRecordHistory } from '../settings/model';
 import { readBranch } from '../branches/model';
 import type { CouponRow, LinkRow, SlugCheck } from '../shared/marketingTypes';
-import { couponItemKind, MAX_COUPON_BRANCHES, normalizeCouponTargets, sameCouponCoverage, usesExpandedTargets, type CouponTargetProblem } from '../shared/guestCouponScope';
-import { admitsNewUses, expandedCouponScopesEnabled } from './couponRedemptions';
+import { couponItemKind, MAX_COUPON_BRANCHES, normalizeCouponTargets, type CouponTargetProblem } from '../shared/guestCouponScope';
 import { refuse } from '../shared/refuse';
 
 export const publishStatus = v.union(v.literal('draft'), v.literal('active'), v.literal('paused'), v.literal('archived'));
@@ -124,23 +123,6 @@ export function normalizeRuleTargets<T extends RuleFields>(rules: T): T {
 	return stored as T;
 }
 
-const SCOPES_OFF = 'Add-on, product and branch limits are switched off. Keep the coupon to stays and services, or ask the owner to switch them on.';
-
-/**
- * Switch expandedCouponScopes on saving: with it off, a version with item kinds or branches must
- * cover exactly what the current one does (same scope, kinds and branches), so a marketer can still
- * lower limits or change dates. Dropping them returns the coupon to a services-only version.
- */
-export function assertCouponTargetsAdmitted(rules: RuleFields, current: RuleFields | null) {
-	if (!usesExpandedTargets(rules) || expandedCouponScopesEnabled() || (current && usesExpandedTargets(current) && sameCouponCoverage(rules, current))) return;
-	throw new ConvexError({ code: 'coupon_scopes_off', message: SCOPES_OFF });
-}
-
-/** Switch expandedCouponScopes on publishing or resuming: a version it closes can't go live. */
-export function assertCouponPublishable(rules: RuleFields) {
-	if (!admitsNewUses(rules)) throw new ConvexError({ code: 'coupon_scopes_off', message: SCOPES_OFF });
-}
-
 /** The version as change history shows it: branch names instead of ids (at most MAX_COUPON_BRANCHES reads). */
 export async function versionHistory(ctx: QueryCtx, rules: RuleFields): Promise<Record<string, unknown>> {
 	const { branchIds, ...rest } = rules;
@@ -192,7 +174,7 @@ export async function enrichLink(ctx: QueryCtx, link: Doc<'marketingLinks'>): Pr
 export async function enrichCoupon(ctx: QueryCtx, coupon: Doc<'coupons'>): Promise<CouponRow> {
 	const campaign = coupon.campaignId ? await ctx.db.get(coupon.campaignId) : null;
 	const rules = await currentRules(ctx, coupon);
-	return { ...coupon, rules, ...(campaign && { campaignName: campaign.name }), ...(admitsNewUses(rules) ? {} : { scopesOff: true as const }) };
+	return { ...coupon, rules, ...(campaign && { campaignName: campaign.name }) };
 }
 
 export async function slugCheck(ctx: QueryCtx, slug: string, linkId?: Id<'marketingLinks'>): Promise<SlugCheck> {
@@ -257,8 +239,8 @@ export async function quote(ctx: QueryCtx, args: TestQuoteArgs, adminTest: boole
 	const testedRules: CouponRules | undefined = rules
 		? {
 			...rules, code, version: coupon?.currentVersion ?? 1,
-			// A guest preview is a new use: a version the switch closes reads as paused. Staff test the rules as written.
-			status: adminTest ? (status !== 'archived' ? 'active' : status) : admitsNewUses(rules) ? status : 'paused',
+			// Staff test the rules as written, even on a coupon that isn't live yet.
+			status: adminTest && status !== 'archived' ? 'active' : status,
 			used: coupon?.used ?? 0, discountGranted: coupon?.discountGranted ?? 0,
 			held: coupon?.held, heldDiscount: coupon?.heldDiscount,
 		}

@@ -14,7 +14,7 @@ import { COUPON_STATE, benefitLabel, couponState, scopeLabel, usageLabel, type C
 import type { CampaignOption, CouponRow, MarketingProperty } from "./types";
 
 type Tab = "all" | CouponState;
-const TAB_ORDER: CouponState[] = ["active", "scheduled", "scopes_off", "sold_out", "budget_used", "expired", "paused", "draft", "archived"];
+const TAB_ORDER: CouponState[] = ["active", "scheduled", "sold_out", "budget_used", "expired", "paused", "draft", "archived"];
 const ALL = "all";
 const NONE = "none";
 

@@ -3,7 +3,7 @@ import type { Id } from '../_generated/dataModel';
 import { evaluateOffer, type CouponRules, type QuoteLine } from './offers';
 import {
 	couponCovers, couponCoversText, couponLineTarget, coveredItemKinds, isCouponLineCovered, normalizeCouponTargets,
-	sameCouponCoverage, usesExpandedTargets,
+	usesExpandedTargets,
 } from './guestCouponScope';
 
 describe('couponLineTarget', () => {
@@ -64,16 +64,11 @@ describe('normalizeCouponTargets', () => {
 		expect(normalizeCouponTargets({ scope: 'services', branchIds: Array.from({ length: 21 }, (_, i) => `b${i}`) })).toEqual({ ok: false, problem: 'too_many_branches' });
 	});
 
-	it('compares and detects expanded targets', () => {
+	it('detects expanded targets', () => {
 		expect(usesExpandedTargets({})).toBe(false);
 		expect(usesExpandedTargets({ branchIds: [] })).toBe(false);
 		expect(usesExpandedTargets({ eligibleKinds: ['product'] })).toBe(true);
 		expect(usesExpandedTargets({ branchIds: ['b1'] })).toBe(true);
-		expect(sameCouponCoverage({ scope: 'services', eligibleKinds: ['service', 'product'] }, { scope: 'services', eligibleKinds: ['product', 'service'] })).toBe(true);
-		expect(sameCouponCoverage({ scope: 'services', eligibleKinds: ['product'] }, { scope: 'services' })).toBe(false);
-		expect(sameCouponCoverage({ scope: 'services', branchIds: [] }, { scope: 'services' })).toBe(true);
-		// Widening a products code to stays and products is a different coverage, though the kinds match.
-		expect(sameCouponCoverage({ scope: 'accommodation_and_services', eligibleKinds: ['product'] }, { scope: 'services', eligibleKinds: ['product'] })).toBe(false);
 	});
 });
 

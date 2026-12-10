@@ -262,7 +262,7 @@ export function QrCardBody({
                 Scanning it opens {link.destination.kind === "home" ? "the home page" : "the page"} without the offer.
               </Callout>
             ) : coupon && state !== "active" && state ? (
-              <Callout tone="warning" title={state === "scopes_off" ? `${coupon.code}: ${COUPON_STATE[state].label}` : `${coupon.code} is ${COUPON_STATE[state].label.toLowerCase()}`}>
+              <Callout tone="warning" title={`${coupon.code} is ${COUPON_STATE[state].label.toLowerCase()}`}>
                 The card shows the direct offer instead. Attach a live coupon to advertise a different saving.
               </Callout>
             ) : null}

@@ -42,9 +42,8 @@ async function fixture() {
   const { tillId } = await owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 0 });
   const load = { tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
 
-  /** Saves and publishes a 10% code with the switch on. */
+  /** Saves and publishes a 10% code. */
   const code = async (couponCode: string, rules: Record<string, unknown>) => {
-    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
     const { couponId } = await owner.mutation(api.marketing.commands.saveCoupon.saveCoupon, { code: couponCode, benefit: { kind: 'percent', percent: 1000 }, scope: 'services', ...rules });
     await owner.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId, status: 'active' });
     return couponId;
@@ -82,8 +81,6 @@ it('pays an odd-satang mixed cart with a services-and-products code, freezes the
   const opened = await f.startPayment(orderId, 'paid');
   if (opened.status !== 'ready') throw new Error(JSON.stringify(opened));
   const attempt = { attemptId: opened.attempt.attemptId, ownerRevision: opened.attempt.ownerRevision, tillId: f.tillId, tabKey };
-  // The switch goes off while this payment is open: the started sale still completes on its frozen split.
-  vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
   await expect(f.owner.mutation(payments.armPaymentLeg.armPaymentLeg, { ...attempt, load: f.load, legKey: 'card' })).resolves.toMatchObject({ status: 'instruct' });
   await f.owner.mutation(payments.recordPaymentLeg.recordPaymentLeg, { ...attempt, legKey: 'card', outcome: 'taken' });
   await expect(f.owner.mutation(payments.settleOrder.settlePaymentAttempt, attempt)).resolves.toMatchObject({ status: 'settled' });
@@ -119,29 +116,6 @@ it('pays an odd-satang mixed cart with a services-and-products code, freezes the
   // A partial return keeps the coupon use and its discount counted.
   expect(returned.coupon).toMatchObject({ used: 1, discountGranted: 18001 });
   expect(returned.redemptions).toMatchObject([{ state: 'consumed', discount: 18001 }]);
-
-  // With the switch off, the same code starts no new sale.
-  const next = await f.cart(f.samui, 'after-off');
-  await expect(f.apply(next.orderId, 'SHOP-10')).rejects.toMatchObject({ data: { code: 'coupon_unavailable', problem: { code: 'scopes_off' } } });
-  expect((await f.view(next.orderId)).order.promotion).toBeUndefined();
-});
-
-it('refuses the first payment of an order whose code the switch closed after it was applied', async () => {
-  const f = await fixture();
-  const couponId = await f.code('SHOP-10', { eligibleKinds: ['service', 'product'] });
-  const { orderId } = await f.cart(f.samui, 'first-payment');
-  await f.apply(orderId, 'SHOP-10');
-  vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
-  await expect(f.startPayment(orderId, 'first-payment')).resolves.toMatchObject({ status: 'refused', code: 'coupon_unavailable' });
-  const state = await f.t.run(async ctx => ({
-    order: await ctx.db.get(orderId),
-    redemptions: await ctx.db.query('couponRedemptions').filter(q => q.eq(q.field('couponId'), couponId)).take(5),
-  }));
-  expect(state.order?.activeAttemptId).toBeUndefined();
-  expect(state.redemptions).toEqual([]);
-  // Switched on again, the same order pays as quoted.
-  vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
-  await expect(f.startPayment(orderId, 'first-payment-on')).resolves.toMatchObject({ status: 'ready' });
 });
 
 it('refuses payment when one satang of the split moves to a typed extra row, totals unchanged', async () => {

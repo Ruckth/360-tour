@@ -12,7 +12,6 @@ import { CampaignsView } from "@/components/admin/marketing/CampaignsView";
 import { TestQuotePanel } from "@/components/admin/marketing/TestQuotePanel";
 import { CouponEditor } from "@/components/admin/marketing/CouponEditor";
 import { LinksView, readLinkFilters, writeLinkFilters } from "@/components/admin/marketing/LinksView";
-import { QrCardDialog } from "@/components/admin/marketing/QrCardDialog";
 import { EMPTY_COUPON_FORM, couponFormErrors, couponFormFrom, couponFormKey, couponRulesFrom, rulesChanged, type CouponForm } from "@/components/admin/marketing/coupon-form";
 import { countLabel, couponItemsLabel, directOfferApplied, generatedTerms, marketingErrorText, offerHeadline, qrDirectPercent, scopeLabel } from "@/components/admin/marketing/marketing-format";
 import type { CampaignRow, CouponDetail, LinkRow } from "@/components/admin/marketing/types";
@@ -392,17 +391,9 @@ describe("change history in the marketing editors", () => {
     expect(document.body.textContent).toContain("No changes");
   });
 
-  it("keeps item kinds and branches hidden while the switch is off", async () => {
-    await render(couponEditor({ isNew: true }));
-    await click(button("Spa"));
-    expect(document.body.textContent).not.toContain("Items it covers");
-    expect(button("Items")).toBeUndefined();
-    expect(button("All branches")).toBeUndefined();
-  });
-
   it("saves the item kinds and branches a marketer chose", async () => {
     const saveCoupon = vi.fn().mockResolvedValue({ couponId: "k9", version: 1 });
-    const scopeOptions = { expanded: true, branches: [{ _id: "b1" as Id<"branches">, name: "Koh Samui" }, { _id: "b2" as Id<"branches">, name: "Phuket" }] };
+    const scopeOptions = { branches: [{ _id: "b1" as Id<"branches">, name: "Koh Samui" }, { _id: "b2" as Id<"branches">, name: "Phuket" }] };
     await render(createElement(CouponEditor, {
       isNew: true, coupons: [], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis", scopeOptions,
       actions: { saveCoupon, setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
@@ -425,7 +416,7 @@ describe("change history in the marketing editors", () => {
   });
 
   it("offers the branch picker with a single branch, and keeps saved and closed branches visible", async () => {
-    const one = { expanded: true, branches: [{ _id: "b1" as Id<"branches">, name: "Koh Samui" }] };
+    const one = { branches: [{ _id: "b1" as Id<"branches">, name: "Koh Samui" }] };
     await render(createElement(CouponEditor, {
       isNew: true, coupons: [], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis", scopeOptions: one,
       actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
@@ -437,14 +428,11 @@ describe("change history in the marketing editors", () => {
 
     const limited = { ...rules, scope: "services", branchIds: ["b1", "b9"] } as CouponDetail["rules"];
     const saved = { ...coupon, rules: limited, versions: [limited] } as CouponDetail;
-    const editor = (scopeOptions: { expanded: boolean; branches: { _id: Id<"branches">; name: string }[] }) => createElement(CouponEditor, {
+    const editor = (scopeOptions: { branches: { _id: Id<"branches">; name: string }[] }) => createElement(CouponEditor, {
       detail: saved, isNew: false, coupons: [saved], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis", scopeOptions,
       actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
     });
-    await render(editor({ ...one, expanded: false }));
-    expect(document.body.textContent).toContain("Branch limits are switched off");
     const boxes = () => [...document.querySelectorAll("label")].filter((el) => /Koh Samui|Closed branch/.test(el.textContent ?? "")).map((el) => el.querySelector("input")!);
-    expect(boxes().map((box) => [box.checked, box.closest("fieldset:disabled") !== null])).toEqual([[true, true], [true, true]]);
     await render(editor(one));
     expect(boxes().map((box) => box.checked)).toEqual([true, true]);
     expect(document.body.textContent).toContain("Closed branch");
@@ -454,42 +442,9 @@ describe("change history in the marketing editors", () => {
     expect(document.body.textContent).not.toContain("Closed branch");
   });
 
-  it("lets staff clear saved item and branch limits while the switch is off, and nothing else", async () => {
-    const limited = { ...rules, scope: "services", eligibleKinds: ["product"], branchIds: ["b1"] } as CouponDetail["rules"];
-    const saved = { ...coupon, rules: limited, versions: [limited] } as CouponDetail;
-    const saveCoupon = vi.fn().mockResolvedValue({ couponId: "k1", version: 2 });
-    await render(createElement(CouponEditor, {
-      detail: saved, isNew: false, coupons: [saved], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis",
-      scopeOptions: { expanded: false, branches: [{ _id: "b1" as Id<"branches">, name: "Koh Samui" }] },
-      actions: { saveCoupon, setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
-    }));
-    expect(document.body.textContent).toContain("Products · 1 branch");
-    await click(button("Remove item and branch limits"));
-    expect(button("Remove item and branch limits")).toBeUndefined();
-    expect(document.body.textContent).not.toContain("Koh Samui");
-    expect(document.body.textContent).toContain("Saving creates version 2");
-    await act(async () => document.querySelector<HTMLFormElement>("form[id$='-form']")!.requestSubmit());
-    expect(saveCoupon).toHaveBeenCalledWith(expect.objectContaining({ couponId: "k1", scope: "services", eligibleKinds: undefined, branchIds: undefined }));
-  });
-
-  it("leaves a coupon the switch closed off the QR offer card and warns staff", async () => {
-    const link = { _id: "l2" as Id<"marketingLinks">, _creationTime: 0, slug: "shop1", name: "Shop post", campaignId: campaign._id, couponId: coupon._id,
-      destination: { kind: "booking" }, entry: "qr", status: "active", opens: 0, createdAt: 0, updatedAt: 0, updatedByEmail: "a@example.com",
-      campaignName: campaign.name, shortUrlPath: "/shop1" } as LinkRow;
-    const live = { ...coupon, status: "active", rules: { ...rules, eligibleKinds: ["product"], scope: "accommodation_and_services" } } as CouponDetail;
-    const card = (row: CouponDetail) => createElement(QrCardDialog, { link, coupons: [row], properties: [], origin: "https://book.example", brand: "Auralis", today: "2026-11-08", onClose: vi.fn() });
-    await render(card(live));
-    expect(document.querySelector("svg")?.textContent).toContain("DCNT-F1-10");
-    expect(document.body.textContent).not.toContain("Scope switched off");
-    await render(card({ ...live, scopesOff: true }));
-    expect(document.querySelector("svg")?.textContent).not.toContain("DCNT-F1-10");
-    expect(document.body.textContent).toContain("None, the direct offer needs no code");
-    expect(document.body.textContent).toContain("DCNT-F1-10: Scope switched off");
-  });
-
-  it("flags an active switched-off coupon on Links list, offer-issues filter, and Link editor while keeping edit controls enabled", async () => {
+  it("flags a paused coupon on Links list, offer-issues filter, and Link editor while keeping edit controls enabled", async () => {
     const liveCoupon = { ...coupon, _id: "k-live" as Id<"coupons">, code: "LIVE-10", status: "active" } as CouponDetail;
-    const offCoupon = { ...coupon, _id: "k-off" as Id<"coupons">, code: "SHOP-OFF", status: "active", scopesOff: true, rules: { ...rules, scope: "services", eligibleKinds: ["product"] } } as CouponDetail;
+    const offCoupon = { ...coupon, _id: "k-off" as Id<"coupons">, code: "SHOP-OFF", status: "paused", rules: { ...rules, scope: "services", eligibleKinds: ["product"] } } as CouponDetail;
     const liveLink = { _id: "l-live" as Id<"marketingLinks">, _creationTime: 0, slug: "stay-post", name: "Stay post", campaignId: campaign._id, couponId: liveCoupon._id, couponCode: liveCoupon.code,
       destination: { kind: "booking" }, entry: "link", status: "active", opens: 5, createdAt: 0, updatedAt: 0, updatedByEmail: "a@example.com",
       campaignName: campaign.name, shortUrlPath: "/stay-post" } as LinkRow;
@@ -507,16 +462,16 @@ describe("change history in the marketing editors", () => {
       campaignsHref: "/admin/marketing/campaigns",
       actions: { saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn() },
     }));
-    // Alert callout flags the switched-off link, and its cell displays "Scope switched off" instead of the live benefit.
+    // Alert callout flags the paused coupon's link, and its cell says so instead of showing the live benefit.
     expect(document.body.textContent).toContain("1 live link suggests an offer guests can’t use");
-    expect(document.body.textContent).toContain("Scope switched off, guests see no discount");
-    // Filtering to offer issues keeps only the switched-off link and drops the live link.
+    expect(document.body.textContent).toContain("Paused, guests see no discount");
+    // Filtering to offer issues keeps only that link and drops the live link.
     await click(button("Show it"));
     expect(document.body.textContent).toContain("Shop post");
     expect(document.body.textContent).not.toContain("Stay post");
-    // Opening the Link editor shows the switched-off warning while keeping the link editable (stored status is still active).
+    // Opening the Link editor shows the warning while keeping the link editable.
     await click(button("Shop post"));
-    expect(document.body.textContent).toContain("SHOP-OFF: Scope switched off");
+    expect(document.body.textContent).toContain("SHOP-OFF is paused");
     expect(button("Save")?.disabled).toBe(false);
   });
 

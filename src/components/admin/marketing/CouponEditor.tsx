@@ -46,7 +46,7 @@ import {
 import type { CampaignOption, CouponDetail, CouponRow, CouponStatus, MarketingActions, MarketingProperty } from "./types";
 
 /** Shop W12a: whether the switch admits item kinds and branch limits, and the branches to choose from. */
-export type CouponScopeOptions = { expanded: boolean; branches: { _id: Id<"branches">; name: string }[] };
+export type CouponScopeOptions = { branches: { _id: Id<"branches">; name: string }[] };
 type CouponEditorProps = {
   /** New coupon, or an existing one: `undefined` while loading, `null` when it doesn't exist. */
   detail?: CouponDetail | null;
@@ -205,20 +205,15 @@ function CouponBuilder({
   const validDiscount = !errors.value && Number(form.value.replace(/,/g, "")) > 0;
   const itemsText = couponItemsLabel(rules.eligibleKinds);
   const summaryScope = form.scope === "accommodation" ? "Stays" : form.scope === "services" ? itemsText : `Stays${afterStays(rules.eligibleKinds)}`;
-  const expanded = scopeOptions?.expanded ?? false;
-  // With the switch off, a coupon that already covers more than services shows what it covers, read-only.
-  const showItems = form.scope !== "accommodation" && (expanded || Boolean(detail?.rules.eligibleKinds));
+  const showItems = form.scope !== "accommodation";
   // Open branches, then any saved branch that has since closed, so staff can still see and remove it.
   const openBranches = scopeOptions?.branches ?? [];
   const branchChoices = [
     ...openBranches,
     ...form.branches.filter((saved) => !openBranches.some((branch) => branch._id === saved)).map((saved) => ({ _id: saved as Id<"branches">, name: "Closed branch" })),
   ];
-  // With the switch off, a coupon limited to branches shows them, read-only.
-  const showBranches = form.scope === "services" && (expanded ? branchChoices.length > 0 : form.branches.length > 0);
+  const showBranches = form.scope === "services" && branchChoices.length > 0;
   const branchCount = rules.branchIds?.length ?? 0;
-  // Switch off: a coupon with item kinds or branches may keep them exactly, or drop them all (saveCoupon).
-  const savedLimits = !expanded && (Boolean(rules.eligibleKinds) || branchCount > 0);
   const code = normalizeCouponCode(form.code);
   const changedRules = detail ? rulesChanged(rules, detail.rules) : true;
   // Compared on what would be saved, so formatting ("1500" vs "1,500"), villa order or spaces aren't edits.
@@ -521,12 +516,9 @@ function CouponBuilder({
               id={id}
               form={form}
               properties={properties}
-              expanded={expanded}
               showItems={showItems}
               showBranches={showBranches}
               branchChoices={branchChoices}
-              savedLimits={savedLimits}
-              onRemoveLimits={() => setForm((current) => ({ ...current, items: ["service"], allBranches: true, branches: [] }))}
               set={set}
               shown={shown}
               err={err}

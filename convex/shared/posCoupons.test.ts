@@ -178,7 +178,7 @@ describe('shop W12a item kinds at the till', () => {
 		expect(posCouponMessage({ code: 'wrong_branch' })).toBe("This code can't be used at this branch.");
 		expect(posCouponMessage({ code: 'wrong_currency' })).toBe('This code is for bills in Thai baht.');
 		expect(posCouponMessage({ code: 'branch_unknown' })).toContain('this order has no branch yet');
-		expect(posCouponMessage({ code: 'scopes_off' })).toContain('switched off');
+		expect(posCouponMessage({ code: 'scopes_off' })).toContain('switched off'); // stored on older orders
 	});
 
 	it('leaves a product or add-on priced by hand out of the split, while an overridden service stays covered', () => {
