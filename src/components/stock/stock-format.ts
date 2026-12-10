@@ -1,3 +1,4 @@
+import { unsafeHref, withSearch, type AppHref, type Href } from "@/platform/href";
 import { isLowStock } from "convex/shared/commerce/stock";
 import { bahtToSatang, MAX_MONEY } from "convex/shared/money";
 import type { Tone } from "@/components/admin/status-tones";
@@ -34,7 +35,7 @@ export function parseVariantIdsParam(raw: string | null): string[] {
 }
 
 /** Validate an internal Stock return path so breadcrumbs only navigate within `/admin/stock`. */
-export function sanitizeStockReturnTo(raw: string | null): string | null {
+export function sanitizeStockReturnTo(raw: string | null): Href | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed.startsWith("/admin/stock")) return null;
@@ -43,7 +44,8 @@ export function sanitizeStockReturnTo(raw: string | null): string | null {
   if (nextChar !== undefined && nextChar !== "/" && nextChar !== "?") return null;
   const url = new URL(trimmed, "https://stock.local");
   if (url.pathname !== "/admin/stock" && !url.pathname.startsWith("/admin/stock/")) return null;
-  return trimmed;
+  // From the URL: a same-site /admin/stock path, checked above.
+  return unsafeHref(trimmed);
 }
 
 /** Human-readable back link label for a sanitized `/admin/stock...` return path. */
@@ -71,23 +73,22 @@ export function stockLotHref(variantId: string, returnTo?: string, lotId?: strin
   const params = new URLSearchParams({ variantId });
   if (lotId) params.set("lotId", lotId);
   if (returnTo) params.set("returnTo", returnTo);
-  return `/admin/stock/expansion?${params}`;
+  return withSearch("/admin/stock/expansion", params);
 }
 
-export function stockDetailHref(path: string, returnTo: string | null) {
-  return returnTo ? `${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams({ returnTo })}` : path;
+export function stockDetailHref(path: AppHref, returnTo: string | null) {
+  return returnTo ? withSearch(path, new URLSearchParams({ returnTo })) : path;
 }
 
 /** Build a clean pathname+search string with consumed auto-open query params stripped. */
 export function stripSearchParams(
-  pathname: string,
+  pathname: AppHref,
   searchParams: URLSearchParams,
   keys: readonly string[],
-): string {
+): AppHref {
   const next = new URLSearchParams(searchParams.toString());
   for (const key of keys) next.delete(key);
-  const query = next.toString();
-  return query ? `${pathname}?${query}` : pathname;
+  return withSearch(pathname, next);
 }
 
 /** Parse a user-entered THB unit cost string into integer satang (or undefined when blank). */

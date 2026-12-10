@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { SelectField } from "@/components/ui/select-field";
 import { useRouter } from "@/platform/navigation";
+import type { AppHref } from "@/platform/href";
 import { CHASE_FILTERS, chasePath, FILTER_LABELS, type ChaseFilter } from "./customer-chase";
 import { DIRECTORY_SORTS, viewPath, type DirectorySort } from "./customer-ui";
 
@@ -15,7 +16,7 @@ const SORT_OPTIONS = [
 const CHASE_OPTIONS = CHASE_FILTERS.map(value => ({ value, label: FILTER_LABELS[value] }));
 
 export function DirectoryFilters({ views, currentView, canSort, sort, chase }: {
-  views: { value: string; label: string; href: string }[];
+  views: { value: string; label: string; href: AppHref }[];
   currentView: string;
   canSort: boolean;
   sort?: DirectorySort;

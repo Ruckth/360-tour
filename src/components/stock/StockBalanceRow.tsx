@@ -1,3 +1,4 @@
+import type { AppHref } from "@/platform/href";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import { SelectCheckbox } from "@/components/admin/admin-bulk";
@@ -35,7 +36,7 @@ export function StockBalanceRow({
   onOpenAdjust: () => void;
   onOpenBin: () => void;
   onPurchasingAction: (action: "receive" | "request" | "order") => void;
-  onNavigate: (href: string) => void;
+  onNavigate: (href: AppHref) => void;
 }) {
   const encodedReturnTo = encodeURIComponent(returnTo);
   const statusBadges = balanceStatusBadges(row);

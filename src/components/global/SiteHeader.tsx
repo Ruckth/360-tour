@@ -1,5 +1,6 @@
 import Link from "@/platform/link";
 import { usePathname, useSearchParams } from "@/platform/navigation";
+import type { AppHref } from "@/platform/href";
 import { CircleUserRound, Menu, X } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useState } from "react";
@@ -25,7 +26,7 @@ const navLinks = [
 ] as const;
 
 /** The booking link for a page: villa pages preselect their villa. */
-function bookingPathFor(path: string) {
+function bookingPathFor(path: string): AppHref {
   const villa = /^\/rooms\/([^/?#]+)\/?$/.exec(path)?.[1];
   return villa ? `/booking?unit=${villa}` : "/booking";
 }

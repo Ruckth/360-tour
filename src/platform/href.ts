@@ -1,0 +1,38 @@
+import type { RegisteredRouter } from "@tanstack/react-router";
+import type { Locale } from "@/i18n/routing";
+
+/**
+ * A route path with each `$param` filled in. A splat route (`/admin/$`) would match any path, so it names
+ * none. The optional `{-$locale}` segment is either left out (the default locale) or a real locale.
+ */
+type FilledPath<P extends string> =
+  P extends `/{-$${string}}${infer Rest}` ? FilledPath<Rest extends "" ? "/" : Rest> | `/${Locale}${FilledPath<Rest>}`
+  : P extends `${infer Head}/$${infer Param}/${infer Rest}` ? Param extends "" ? never : `${Head}/${string}${FilledPath<`/${Rest}`>}`
+  : P extends `${infer Head}/$${infer Param}` ? Param extends "" ? never : `${Head}/${string}`
+  : P;
+/** Registered route paths as links name them (an index route without its trailing slash), from the generated route tree. */
+type AppPath = FilledPath<RegisteredRouter["routeTree"]["types"]["fileRouteTypes"]["to"]>;
+
+/** The path of a registered route, optionally with a `?query` or `#fragment`. Renaming a route breaks every such href at typecheck. */
+export type AppHref = AppPath | `${AppPath}?${string}` | `${AppPath}#${string}`;
+/** A link out of the app (another site, mail, phone) or to a fragment of this page. */
+export type ExternalHref = `https://${string}` | `http://${string}` | `mailto:${string}` | `tel:${string}` | `#${string}`;
+/** What `Link` and `push`/`replace` accept. Build dynamic paths with a typed helper; see `unsafeHref` for stored URLs. */
+export type Href = AppHref | ExternalHref;
+
+/**
+ * For a URL the type system can't see: one read from data or from the address bar (a validated
+ * `returnTo`, the page's own address). The caller vouches that it is an app path or a full URL. Never
+ * use it for a path built in code: write a typed builder that returns `AppHref` instead.
+ */
+export function unsafeHref(url: string): Href {
+  return url as Href;
+}
+
+/** `href` (with no `#fragment`) with `search` added to its query, when there is any. */
+export function withSearch(href: AppHref, search: URLSearchParams | string): AppHref {
+  const query = search.toString();
+  if (!query) return href;
+  // More search params keep an app href an app href.
+  return `${href}${href.includes("?") ? "&" : "?"}${query}` as AppHref;
+}

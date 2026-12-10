@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { unsafeHref } from "@/platform/href";
 import { chooseOption } from "../support/select-field";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -213,7 +214,7 @@ const NAME = "e.g. Facebook · December getaway";
 
 const actions = () => ({ saveCampaign: vi.fn().mockResolvedValue("c2"), setCampaignStatus: vi.fn().mockResolvedValue(null) });
 const campaigns = (a: ReturnType<typeof actions>, row = campaign) =>
-  createElement(CampaignsView, { campaigns: [row], links: [], coupons: [], today: "2026-11-08", linksHref: "/l", couponHref: (id) => `/c/${id}`, actions: a });
+  createElement(CampaignsView, { campaigns: [row], links: [], coupons: [], today: "2026-11-08", linksHref: unsafeHref("/l"), couponHref: (id) => unsafeHref(`/c/${id}`), actions: a });
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -312,7 +313,7 @@ describe("marketing editor sheets", () => {
         origin: "https://book.example",
         brand: "Auralis",
         today: "2026-11-08",
-        campaignsHref: "/c",
+        campaignsHref: unsafeHref("/c"),
         actions: { saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn().mockResolvedValue({ ok: true, slug: "f" }) },
       }),
     );
@@ -345,12 +346,12 @@ describe("change history in the marketing editors", () => {
   } as CouponDetail;
   const couponEditor = (patch: { detail?: CouponDetail; isNew: boolean }) =>
     createElement(CouponEditor, {
-      ...patch, coupons: patch.detail ? [patch.detail] : [], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis",
+      ...patch, coupons: patch.detail ? [patch.detail] : [], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: unsafeHref("/c"), origin: "https://book.example", brand: "Auralis",
       actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(), history,
     });
 
   it("shows a saved campaign's history, not a new one's", async () => {
-    await render(createElement(CampaignsView, { campaigns: [campaign], links: [], coupons: [], today: "2026-11-08", linksHref: "/l", couponHref: (id) => `/c/${id}`, actions: actions(), history }));
+    await render(createElement(CampaignsView, { campaigns: [campaign], links: [], coupons: [], today: "2026-11-08", linksHref: unsafeHref("/l"), couponHref: (id) => unsafeHref(`/c/${id}`), actions: actions(), history }));
     await click(button("New campaign"));
     expect(slot()).toBeUndefined();
     await click(button("Cancel"));
@@ -361,7 +362,7 @@ describe("change history in the marketing editors", () => {
   it("shows a saved link's history, not a new one's", async () => {
     await render(
       createElement(LinksView, {
-        links: [link], campaigns: [campaign], coupons: [], properties: [], origin: "https://book.example", brand: "Auralis", today: "2026-11-08", campaignsHref: "/c",
+        links: [link], campaigns: [campaign], coupons: [], properties: [], origin: "https://book.example", brand: "Auralis", today: "2026-11-08", campaignsHref: unsafeHref("/c"),
         actions: { saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn().mockResolvedValue({ ok: true, slug: "f" }) }, history,
       }),
     );
@@ -395,7 +396,7 @@ describe("change history in the marketing editors", () => {
     const saveCoupon = vi.fn().mockResolvedValue({ couponId: "k9", version: 1 });
     const scopeOptions = { branches: [{ _id: "b1" as Id<"branches">, name: "Koh Samui" }, { _id: "b2" as Id<"branches">, name: "Phuket" }] };
     await render(createElement(CouponEditor, {
-      isNew: true, coupons: [], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis", scopeOptions,
+      isNew: true, coupons: [], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: unsafeHref("/c"), origin: "https://book.example", brand: "Auralis", scopeOptions,
       actions: { saveCoupon, setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
     }));
     await type(document.querySelector<HTMLInputElement>('input[id$="-code"]'), "SHOP-10");
@@ -418,7 +419,7 @@ describe("change history in the marketing editors", () => {
   it("offers the branch picker with a single branch, and keeps saved and closed branches visible", async () => {
     const one = { branches: [{ _id: "b1" as Id<"branches">, name: "Koh Samui" }] };
     await render(createElement(CouponEditor, {
-      isNew: true, coupons: [], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis", scopeOptions: one,
+      isNew: true, coupons: [], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: unsafeHref("/c"), origin: "https://book.example", brand: "Auralis", scopeOptions: one,
       actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
     }));
     await click(button("Items"));
@@ -429,7 +430,7 @@ describe("change history in the marketing editors", () => {
     const limited = { ...rules, scope: "services", branchIds: ["b1", "b9"] } as CouponDetail["rules"];
     const saved = { ...coupon, rules: limited, versions: [limited] } as CouponDetail;
     const editor = (scopeOptions: { branches: { _id: Id<"branches">; name: string }[] }) => createElement(CouponEditor, {
-      detail: saved, isNew: false, coupons: [saved], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis", scopeOptions,
+      detail: saved, isNew: false, coupons: [saved], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: unsafeHref("/c"), origin: "https://book.example", brand: "Auralis", scopeOptions,
       actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
     });
     const boxes = () => [...document.querySelectorAll("label")].filter((el) => /Koh Samui|Closed branch/.test(el.textContent ?? "")).map((el) => el.querySelector("input")!);
@@ -459,7 +460,7 @@ describe("change history in the marketing editors", () => {
       origin: "https://book.example",
       brand: "Auralis",
       today: "2026-11-08",
-      campaignsHref: "/admin/marketing/campaigns",
+      campaignsHref: unsafeHref("/admin/marketing/campaigns"),
       actions: { saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn() },
     }));
     // Alert callout flags the paused coupon's link, and its cell says so instead of showing the live benefit.

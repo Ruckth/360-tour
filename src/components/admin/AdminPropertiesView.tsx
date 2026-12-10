@@ -4,6 +4,7 @@ import { slugify } from "convex/shared/slug";
 import { ChevronRight, Plus } from "lucide-react";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
+import type { AppHref } from "@/platform/href";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,7 +18,7 @@ import { StatusBadge } from "./StatusBadge";
 import { formatMoney } from "@/shared/format";
 import { Field, PROPERTY_STATUS, SaveStatus, Thumb, useSaver, type PropertyStatus } from "./property-form";
 
-function propertyPath(propertyId: string) {
+function propertyPath(propertyId: string): AppHref {
   return `/admin/properties/${propertyId}`;
 }
 

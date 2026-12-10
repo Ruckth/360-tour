@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { unsafeHref } from "@/platform/href";
 import { act, createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -23,7 +24,7 @@ const link: LinkRow = {
 async function render(patch: Partial<ComponentProps<typeof LinkEditor>> = {}) {
   await act(async () => root.render(createElement(LinkEditor, {
     links: [], campaigns: [], coupons: [], properties: [], origin: 'https://example.com',
-    today: '2026-11-17', campaignsHref: '/campaigns', actions,
+    today: '2026-11-17', campaignsHref: unsafeHref('/campaigns'), actions,
     onDone: vi.fn(), onCancel: vi.fn(), onDuplicate: vi.fn(), ...patch,
   })));
 }

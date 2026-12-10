@@ -1,3 +1,4 @@
+import { unsafeHref, type Href } from "@/platform/href";
 import type { StaffAccessView } from "../admin-access";
 
 /** A branch the signed-in person may work in, from `auth/staffAccess.myAccess`. */
@@ -62,13 +63,14 @@ export function branchRouteScope(pathname: string): AdminBranchScope {
  * The same page without the old branch's URL state, or null when nothing needs dropping. A switch
  * replaces the URL with it, so `?session=`, `?q=` or a `?booking=` from the old branch never loads.
  */
-export function branchSwitchHref(pathname: string, search: URLSearchParams): string | null {
+export function branchSwitchHref(pathname: string, search: URLSearchParams): Href | null {
   if (branchReadOnlyRoute(pathname) || branchRouteScope(pathname) !== "branch") return null;
   const destination = /^\/admin\/properties\/[^/]+\/?$/.test(pathname) ? "/admin/properties" : pathname;
   const tab = search.get("tab");
   const query = tab === null ? "" : new URLSearchParams({ tab }).toString();
   if (destination === pathname && query === search.toString()) return null;
-  return query ? `${destination}?${query}` : destination;
+  // The page's own path (or its list), from the router.
+  return unsafeHref(query ? `${destination}?${query}` : destination);
 }
 
 /** URL state a branch return may restore: the view's tab and the record it had open. */
@@ -79,7 +81,7 @@ const RESTORABLE_PARAMS = ["tab", "session", "booking", "appointment"] as const;
  * the switch drops nothing. Only the path, its tab and an open record survive; filters, search and
  * selection are left out because they can't be restored reliably. Destination pages re-check access.
  */
-export function branchReturnHref(pathname: string, search: URLSearchParams): string | null {
+export function branchReturnHref(pathname: string, search: URLSearchParams): Href | null {
   if (branchSwitchHref(pathname, search) === null) return null;
   const kept = new URLSearchParams();
   for (const key of RESTORABLE_PARAMS) {
@@ -87,7 +89,8 @@ export function branchReturnHref(pathname: string, search: URLSearchParams): str
     if (value) kept.set(key, value);
   }
   const query = kept.toString();
-  return query ? `${pathname}?${query}` : pathname;
+  // The page's own path, from the router.
+  return unsafeHref(query ? `${pathname}?${query}` : pathname);
 }
 
 /** Per-person storage keys: this tab's working branch, and the last one used on this device. */

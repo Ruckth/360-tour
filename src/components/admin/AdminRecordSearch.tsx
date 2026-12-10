@@ -1,3 +1,4 @@
+import type { AppHref } from "@/platform/href";
 import { api } from "convex/_generated/api";
 import { Component, type ReactNode } from "react";
 import { useQuery } from "convex/react";
@@ -15,7 +16,7 @@ import { useStaffAccess } from "./staff-access";
 const SHOWN = 5;
 
 /** The Hotel link that opens one stay's sheet (see AdminBookingsView). */
-function stayHref(bookingId: string) {
+function stayHref(bookingId: string): AppHref {
   return `/admin/hotel?booking=${encodeURIComponent(bookingId)}`;
 }
 

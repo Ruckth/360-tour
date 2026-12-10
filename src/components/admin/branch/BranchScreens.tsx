@@ -1,3 +1,4 @@
+import type { AppHref } from "@/platform/href";
 import { ArrowLeft, ChevronRight, Info, LogOut, MapPin, Shield, ShieldAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { SignOutButton } from "@clerk/tanstack-react-start";
@@ -126,7 +127,7 @@ export function BranchReturnBanner() {
  * A record from a branch this person isn't assigned to. Fixed copy only: never the server's
  * message, the guest, an amount or a name.
  */
-export function BranchForbiddenCard({ backHref, backLabel }: { backHref: string; backLabel: string }) {
+export function BranchForbiddenCard({ backHref, backLabel }: { backHref: AppHref; backLabel: string }) {
   return (
     <div className="grid flex-1 place-items-center px-5 py-10">
       <section role="alert" className="w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-sm">

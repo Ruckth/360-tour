@@ -1,3 +1,4 @@
+import { withSearch } from "@/platform/href";
 import Image from "@/platform/image";
 import Link from "@/platform/link";
 import type { FunctionReturnType } from "convex/server";
@@ -35,7 +36,7 @@ export function ServicesView({
       ...values,
     }))
       if (value) search.set(key, value);
-    return localizeHref(`/services${search.size ? `?${search}` : ""}`, locale);
+    return localizeHref(withSearch("/services", search), locale);
   };
   return (
     <section className="mx-auto max-w-7xl px-5 pb-12 pt-20 md:px-8 md:py-24" aria-labelledby="service-directory-title">

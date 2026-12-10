@@ -1,3 +1,4 @@
+import type { AppHref } from "@/platform/href";
 import { useAction, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CheckCircle2, Circle, Copy } from "lucide-react";
@@ -19,7 +20,7 @@ type Item = {
   done: boolean;
   /** What to do when not done (or extra context when done). */
   detail?: string;
-  href: string;
+  href: AppHref;
   linkLabel: string;
   copy?: { label: string; value: string };
   testEmail?: boolean;

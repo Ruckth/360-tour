@@ -2,6 +2,7 @@
 // Opening another admin page must register at once: a top bar from the first frame, the current page
 // kept on screen until the next one renders, then focus on the new page's heading. The real router,
 // navigation adapter and link are used, laid out like the admin shell (sidebar outside <main>).
+import { unsafeHref } from "@/platform/href";
 import { act, createElement, useLayoutEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,7 +57,7 @@ function FrameProbe() {
 /** A list whose "Show all" goes away once it applies, taking focus with it. */
 function FilterPage() {
   const search: Record<string, unknown> = useSearch({ strict: false });
-  return createElement("div", null, createElement("p", null, "Filtered list"), search.q === "all" ? null : createElement(Link, { href: "/admin/filter?q=all" }, "Show all"));
+  return createElement("div", null, createElement("p", null, "Filtered list"), search.q === "all" ? null : createElement(Link, { href: unsafeHref("/admin/filter?q=all") }, "Show all"));
 }
 
 /** Like Approvals in the header: a real dialog whose links open other pages. */
@@ -68,9 +69,9 @@ function ApprovalsDialog() {
       createElement(DialogTitle, null, "Approvals"),
       createElement(DialogDescription, null, "Requests waiting for a manager."),
       // Like Held goods: closes the dialog and opens another page.
-      createElement(Link, { href: "/admin/slow", onClick: () => setOpen(false) }, "Held goods"),
-      createElement(Link, { href: "/admin/hotel", onClick: () => setOpen(false) }, "Hotel, closing"),
-      createElement(Link, { href: "/admin/hotel" }, "Hotel, staying open"),
+      createElement(Link, { href: unsafeHref("/admin/slow"), onClick: () => setOpen(false) }, "Held goods"),
+      createElement(Link, { href: unsafeHref("/admin/hotel"), onClick: () => setOpen(false) }, "Hotel, closing"),
+      createElement(Link, { href: unsafeHref("/admin/hotel") }, "Hotel, staying open"),
     ),
   );
 }
@@ -88,16 +89,16 @@ function Shell({ heading }: { heading: boolean }) {
     createElement(FrameProbe),
     createElement("nav", { "aria-label": "Sidebar" },
       createElement("input", { "aria-label": "Search pages" }),
-      createElement(Link, { href: "/admin/hotel" }, "Hotel bookings"),
-      createElement(Link, { href: "/admin/slow" }, "Slow page"),
-      createElement(Link, { href: "/admin/autofocus" }, "Search"),
+      createElement(Link, { href: unsafeHref("/admin/hotel") }, "Hotel bookings"),
+      createElement(Link, { href: unsafeHref("/admin/slow") }, "Slow page"),
+      createElement(Link, { href: unsafeHref("/admin/autofocus") }, "Search"),
     ),
     createElement(AdminMain, null,
       heading
         ? createElement("header", { "data-admin-chrome": "" }, createElement("h1", { tabIndex: -1 }, LABELS[pathname] ?? "Admin"), createElement(ApprovalsDialog))
         : null,
       createElement(Outlet),
-      createElement("nav", { "aria-label": "Tab bar", "data-admin-chrome": "" }, createElement(Link, { href: "/admin/hotel" }, "Hotel tab")),
+      createElement("nav", { "aria-label": "Tab bar", "data-admin-chrome": "" }, createElement(Link, { href: unsafeHref("/admin/hotel") }, "Hotel tab")),
     ),
   ));
 }
@@ -111,7 +112,7 @@ function adminRouter(initial: string, { heading = true } = {}) {
     path: "/admin/staff",
     // Like the Staff bookings tab strip: it stays mounted (and focused) across its tabs.
     component: () => createElement("div", null,
-      createElement("button", { type: "button", id: "roster-tab", onClick: () => void router.navigate({ href: "/admin/staff/roster" }) }, "Roster"),
+      createElement("button", { type: "button", id: "roster-tab", onClick: () => void router.navigate({ href: unsafeHref("/admin/staff/roster") }) }, "Roster"),
       createElement(Outlet)),
   });
   const router = createRouter({
@@ -122,7 +123,7 @@ function adminRouter(initial: string, { heading = true } = {}) {
         path: "/admin",
         beforeLoad: async () => {
           await new Promise((resolve) => setTimeout(resolve, 100));
-          throw redirect({ href: "/admin/today" });
+          throw redirect({ href: unsafeHref("/admin/today") });
         },
       }),
       page("/admin/today", "Today page"),
@@ -260,7 +261,7 @@ describe("the top progress bar", () => {
   it("never shows for search-only updates such as filters, a chosen chat or typing in search", async () => {
     const router = await open("/admin/filter");
     await act(async () => {
-      void router.navigate({ href: "/admin/filter?q=villa" });
+      void router.navigate({ href: unsafeHref("/admin/filter?q=villa") });
     });
     await wait(300);
     expect(router.state.location.search).toMatchObject({ q: "villa" });
@@ -285,7 +286,7 @@ describe("the top progress bar", () => {
   it("never shows for an alias of the page on screen, such as /admin from Today", async () => {
     const router = await open("/admin/today");
     await act(async () => {
-      void router.navigate({ href: "/admin" });
+      void router.navigate({ href: unsafeHref("/admin") });
     });
     await wait(300);
     expect(router.state.location.pathname).toBe("/admin/today");

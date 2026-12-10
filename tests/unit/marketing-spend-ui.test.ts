@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { unsafeHref } from "@/platform/href";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -258,7 +259,7 @@ describe("spend slot in the campaign sheet", () => {
   it("renders for a saved campaign only", async () => {
     const spend = vi.fn((row: CampaignRow) => createElement("p", { "data-testid": "spend" }, `Spend of ${row.name}`));
     await render(createElement(CampaignsView, {
-      campaigns: [campaign], links: [], coupons: [], today: "2026-11-08", linksHref: "/l", couponHref: (id) => `/c/${id}`,
+      campaigns: [campaign], links: [], coupons: [], today: "2026-11-08", linksHref: unsafeHref("/l"), couponHref: (id) => unsafeHref(`/c/${id}`),
       actions: { saveCampaign: vi.fn(), setCampaignStatus: vi.fn() }, spend,
     }));
     await click(button("New campaign"));

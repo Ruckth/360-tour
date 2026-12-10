@@ -1,3 +1,4 @@
+import type { AppHref } from "@/platform/href";
 /**
  * What `/admin/checkout` opens with: a new order, one order, the order for one booking or
  * appointment, or a new order for one customer. `?bill=` is the old name for `?order=`; it still opens the order (`legacy`), and
@@ -27,7 +28,7 @@ export function parseCheckoutSource(params: URLSearchParams): CheckoutSource {
   return { kind: key, id };
 }
 
-export const orderPath = (orderId: string) => `/admin/checkout?order=${orderId}`;
-export const receiptPath = (orderId: string) => `/admin/receipt/${orderId}`;
+export const orderPath = (orderId: string): AppHref => `/admin/checkout?order=${orderId}`;
+export const receiptPath = (orderId: string): AppHref => `/admin/receipt/${orderId}`;
 /** A new order with this customer linked as the payer. */
-export const customerCheckoutPath = (customerId: string) => `/admin/checkout?customer=${customerId}`;
+export const customerCheckoutPath = (customerId: string): AppHref => `/admin/checkout?customer=${customerId}`;

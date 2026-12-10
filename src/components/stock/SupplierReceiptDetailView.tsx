@@ -27,6 +27,7 @@ import { staffDateTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
+import type { AppHref } from "@/platform/href";
 import { CorrectReceiptLineSheet, ReturnToSupplierSheet, ReverseReturnSheet } from "./SupplierReceiptAdjustmentSheets";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
@@ -129,11 +130,11 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
   const correctingLine = correctingLineId ? lines.find((l) => l._id === correctingLineId) ?? null : null;
   const returningLine = returningLineId ? lines.find((l) => l._id === returningLineId) ?? null : null;
-  const defaultBackHref = receipt.orderId
+  const defaultBackHref: AppHref = receipt.orderId
     ? `/admin/stock/purchasing/orders/${receipt.orderId}`
     : "/admin/stock/purchasing?tab=receipts";
   const defaultBackLabel = receipt.orderId ? (receipt.orderReference ? `Order ${receipt.orderReference}` : "Order") : "Receipts";
-  const receiptPath = `/admin/stock/purchasing/receipts/${receipt._id}`;
+  const receiptPath: AppHref = `/admin/stock/purchasing/receipts/${receipt._id}`;
   const currentReceiptHref = stockDetailHref(receiptPath, returnTo);
   const sourceOrderHref = returnTo?.split("?")[0] === defaultBackHref ? returnTo : stockDetailHref(defaultBackHref, currentReceiptHref);
   // Cost columns and the receipt total are for buyers and stock leads; the server omits them for everyone else.

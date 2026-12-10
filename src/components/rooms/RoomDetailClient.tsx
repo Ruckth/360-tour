@@ -1,6 +1,7 @@
 import Link from "@/platform/link";
 import { useHydrated } from "@tanstack/react-router";
 import { useRouter, useSearchParams } from "@/platform/navigation";
+import { withSearch, type AppHref } from "@/platform/href";
 import { ChevronLeft, ChevronRight, Globe2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
@@ -72,11 +73,11 @@ export function RoomDetailClient({ property, renderer = "three" }: {
     return () => clearChatContext?.();
   }, [clearChatContext, property.id, property.name, setChatContext]);
 
-  const roomPath = `/rooms/${property.id}`;
+  const roomPath: AppHref = `/rooms/${property.id}`;
   const isTrial = renderer === "pannellum";
-  const standardTourHref = localizeHref(`${roomPath}?tour=1`, locale);
-  const tourHref = isTrial ? `${standardTourHref}&tourRenderer=pannellum` : standardTourHref;
-  const closeHref = localizeHref(isTrial ? `${roomPath}?tourRenderer=pannellum` : roomPath, locale);
+  const standardTourHref = localizeHref(withSearch(roomPath, "tour=1"), locale);
+  const tourHref = isTrial ? withSearch(standardTourHref, "tourRenderer=pannellum") : standardTourHref;
+  const closeHref = localizeHref(isTrial ? withSearch(roomPath, "tourRenderer=pannellum") : roomPath, locale);
   const preloadViewer = () => preloadTourRenderer(renderer);
 
   function openTour(event: MouseEvent<HTMLButtonElement>) {

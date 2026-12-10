@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
@@ -31,7 +32,7 @@ const rowBase = "flex min-h-14 w-full items-center gap-3 py-2.5 text-left";
 
 /** One scannable row: title and detail on the left, a value on the right; a link when `href` is set. */
 export function ItemRow({ href, title, detail, value, media, current, className, testId }: {
-  href?: string;
+  href?: Href;
   title: ReactNode;
   detail?: ReactNode;
   value?: ReactNode;

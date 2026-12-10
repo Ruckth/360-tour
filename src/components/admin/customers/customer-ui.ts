@@ -1,12 +1,13 @@
 import type { MaskedContact } from "convex/shared/phone";
+import type { AppHref } from "@/platform/href";
 
 /** Profile links carry the opaque customer id only, never a name or contact. */
-export const customerPath = (customerId: string) => `/admin/customers/${customerId}`;
+export const customerPath = (customerId: string): AppHref => `/admin/customers/${customerId}`;
 
 /** A chat in Chats, which checks its own access. */
-export const chatPath = (conversationId: string) => `/admin/chats?session=${encodeURIComponent(conversationId)}`;
+export const chatPath = (conversationId: string): AppHref => `/admin/chats?session=${encodeURIComponent(conversationId)}`;
 
-export const directoryPath = (archived: boolean) => (archived ? "/admin/customers?view=archived" : "/admin/customers");
+export const directoryPath = (archived: boolean): AppHref => (archived ? "/admin/customers?view=archived" : "/admin/customers");
 
 /** Directory views read from each customer's value: who is in house or arriving today, lapsed guests, and VIP (finance only). */
 export const VALUE_VIEWS = ["inHouse", "arriving", "lapsed", "vip"] as const;
@@ -16,13 +17,13 @@ export const DIRECTORY_SORTS = ["lastStay", "spend"] as const;
 export type DirectorySort = (typeof DIRECTORY_SORTS)[number];
 
 /** A directory view in the URL: `?view=inHouse`, or the All view with `?sort=spend`. */
-export function viewPath(view: ValueView | "all", sort?: DirectorySort) {
+export function viewPath(view: ValueView | "all", sort?: DirectorySort): AppHref {
   if (view !== "all") return `/admin/customers?view=${view}`;
   return sort ? `/admin/customers?sort=${sort}` : "/admin/customers";
 }
 
 /** Stays whose guest contact matched more than one customer (Customers › Needs review). */
-export const REVIEW_PATH = "/admin/customers?view=review";
+export const REVIEW_PATH: AppHref = "/admin/customers?view=review";
 
 /** Link-styled buttons and text links get the 44px target on touch screens; buttons already have it. */
 export const TOUCH = "pointer-coarse:min-h-11";
@@ -77,7 +78,7 @@ export function saveDirectoryState(state: DirectoryState) {
  * chosen, so the breadcrumb and browser Back return to the same queue, filter, page and row. For this
  * staff member on this resort business date only; another account or a new day starts afresh.
  */
-export type ListOrigin = { owner: string; today: string; href: string; label: string; row: string | null; index: number; target?: string };
+export type ListOrigin = { owner: string; today: string; href: AppHref; label: string; row: string | null; index: number; target?: string };
 
 const ORIGIN_KEY = "admin:customers:origin";
 

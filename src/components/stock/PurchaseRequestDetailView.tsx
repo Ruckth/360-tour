@@ -31,6 +31,7 @@ import { staffDateTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
+import { withSearch, type AppHref } from "@/platform/href";
 import { BranchStockAccessSheet } from "./BranchStockAccessSheet";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
 import { formatMoney } from "@/shared/format";
@@ -99,7 +100,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
   if (detail === undefined) return <SkeletonRows label="Loading purchase request" rows={5} />;
 
   const { request, lines, orders, permissions } = detail;
-  const requestPath = `/admin/stock/purchasing/requests/${request._id}`;
+  const requestPath: AppHref = `/admin/stock/purchasing/requests/${request._id}`;
 
   if (request.branchId !== branch.id) {
     const targetBranch = branches.find((b) => b.id === request.branchId);
@@ -472,12 +473,12 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
           // The sheet asks before it closes, and a save keeps the inputs: dropping ?edit=1 never asks again.
           onClose={() => {
             setEditOpen(false);
-            if (searchParams.get("edit") === "1") router.replace(`${requestPath}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`, { ignoreBlocker: true });
+            if (searchParams.get("edit") === "1") router.replace(withSearch(requestPath, returnTo ? `returnTo=${encodeURIComponent(returnTo)}` : ""), { ignoreBlocker: true });
           }}
           onSaved={(_, warning) => {
             // Saved: the sheet closes first, so only other unsaved work asks.
             flushSync(() => setEditOpen(false));
-            if (searchParams.get("edit") === "1") router.replace(`${requestPath}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`, { onlyWhileOn: requestPath });
+            if (searchParams.get("edit") === "1") router.replace(withSearch(requestPath, returnTo ? `returnTo=${encodeURIComponent(returnTo)}` : ""), { onlyWhileOn: requestPath });
             setSubmitWarning(warning);
             show("Request updated.", "success");
           }}

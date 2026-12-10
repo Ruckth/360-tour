@@ -4,6 +4,7 @@ import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { usePagePathname, usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
+import type { Href } from "@/platform/href";
 import {
   branchReadOnlyRoute,
   branchRouteScope,
@@ -141,7 +142,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
   // Keep the closed record on the landing page. A switch from a record route may render
   // once on the original pathname before the router reaches the list.
   const [previous, setPrevious] = useState<{
-    id: AdminBranchId; href: string; landedOn: string; departingFrom?: string;
+    id: AdminBranchId; href: Href; landedOn: string; departingFrom?: string;
   } | null>(null);
   const previousBranch = previous ? branches.find((branch) => branch.id === previous.id) : undefined;
   if (previous) {

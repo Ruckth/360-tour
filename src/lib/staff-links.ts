@@ -1,4 +1,5 @@
 import { isCalendarDate } from "convex/shared/dates";
+import { withSearch, type AppHref } from "@/platform/href";
 
 /**
  * Deep links into the Spa calendar and roster. Both pages read these once on arrival; every value is
@@ -11,9 +12,8 @@ const ID = /^[\w-]{1,64}$/;
 const validDate = (value: string | null) => (value && isCalendarDate(value) ? value : undefined);
 const validId = (value: string | null) => (value && ID.test(value) ? value : undefined);
 
-function withParams(path: string, params: Record<string, string | undefined>) {
-  const query = new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
-  return query ? `${path}?${query}` : path;
+function withParams(path: AppHref, params: Record<string, string | undefined>): AppHref {
+  return withSearch(path, new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1]))));
 }
 
 export function staffCalendarHref(link: StaffCalendarLink = {}) {

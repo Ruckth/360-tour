@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The app's link preloads its page on intent, like TanStack's <Link preload="intent">: on hover or
 // focus after the router's 50 ms delay, at once on touch. Clicks keep anchor semantics. Real router.
+import { unsafeHref } from "@/platform/href";
 import { act, createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +18,7 @@ function MovingLink() {
   useEffect(() => {
     pointTo = setHref;
   }, []);
-  return createElement(Link, { href }, "Moving");
+  return createElement(Link, { href: unsafeHref(href) }, "Moving");
 }
 
 function linkRouter() {
@@ -26,11 +27,11 @@ function linkRouter() {
     getParentRoute: () => root,
     path: "/",
     component: () => createElement("nav", null,
-      createElement(Link, { href: "/target?tab=team" }, "Target"),
-      createElement(Link, { href: "/target", target: "_blank" }, "New tab"),
-      createElement(Link, { href: "/target", download: "" }, "Download"),
-      createElement(Link, { href: "https://example.com/target" }, "Elsewhere"),
-      createElement(Link, { href: "/target", preload: false }, "Opted out"),
+      createElement(Link, { href: unsafeHref("/target?tab=team") }, "Target"),
+      createElement(Link, { href: unsafeHref("/target"), target: "_blank" }, "New tab"),
+      createElement(Link, { href: unsafeHref("/target"), download: "" }, "Download"),
+      createElement(Link, { href: unsafeHref("https://example.com/target") }, "Elsewhere"),
+      createElement(Link, { href: unsafeHref("/target"), preload: false }, "Opted out"),
       createElement(MovingLink),
     ),
   });

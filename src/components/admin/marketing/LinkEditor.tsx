@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import type { Id } from "convex/_generated/dataModel";
 import { BedDouble, CalendarDays, CircleCheck, Home, Link2, Lock, MessageCircle, QrCode, Sparkles } from "lucide-react";
 import Link from "@/platform/link";
@@ -134,7 +135,7 @@ export function LinkEditor({
   properties: MarketingProperty[];
   origin: string;
   today: string;
-  campaignsHref: string;
+  campaignsHref: Href;
   actions: Pick<MarketingActions, "saveLink" | "checkSlug">;
   history?: (linkId: Id<"marketingLinks">) => ReactNode;
   onDone: (message: string) => void;

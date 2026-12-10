@@ -1,3 +1,4 @@
+import type { AppHref, Href } from "@/platform/href";
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { CHANNEL_LABELS, type ConsentChannel } from "convex/shared/customerConsent";
@@ -17,7 +18,7 @@ export type ChaseFilter = (typeof CHASE_FILTERS)[number];
 export const FILTER_LABELS: Record<ChaseFilter, string> = { all: "All", dueNow: "Due now", balances: "Balances", expiring: "Expiring", followUps: "Follow-ups", outreach: "Outreach" };
 
 /** The To chase view in the directory: `?view=chase`, with `&filter=` for one reason. */
-export const chasePath = (filter: ChaseFilter = "all") => (filter === "all" ? "/admin/customers?view=chase" : `/admin/customers?view=chase&filter=${filter}`);
+export const chasePath = (filter: ChaseFilter = "all"): AppHref => (filter === "all" ? "/admin/customers?view=chase" : `/admin/customers?view=chase&filter=${filter}`);
 
 const OUTCOMES = [
   { value: "sent", label: "Message sent" },
@@ -63,9 +64,9 @@ export function outreachNote(item: Pick<ChaseItem, "kind" | "channels">) {
 }
 
 /** The one next action a row offers: open the bill, view the ledger, or log what happened. */
-export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, profileHref = ""): { label: string; href: string } | { label: string; href: null } {
-  if (item.kind === "balance") return { label: "Open checkout", href: item.billId ? orderPath(item.billId) : profileHref || "#" };
-  if (item.kind === "expiring") return { label: "View ledger", href: `${profileHref}#packages` };
+export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, profileHref?: AppHref): { label: string; href: Href } | { label: string; href: null } {
+  if (item.kind === "balance") return { label: "Open checkout", href: item.billId ? orderPath(item.billId) : profileHref ?? "#" };
+  if (item.kind === "expiring") return { label: "View ledger", href: profileHref ? `${profileHref}#packages` : "#packages" };
   return { label: "Log outcome", href: null };
 }
 

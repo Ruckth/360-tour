@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { unsafeHref } from "@/platform/href";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -184,7 +185,7 @@ describe("receiving sheets and queue", () => {
     mockConvex.paginated.mockImplementation(() => ({ results: rows, status: "Exhausted", loadMore: vi.fn() }));
     await render(createElement(HeldGoodsPanel, {
       branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, directOrder: true }, status: "open",
-      onStatusChange: vi.fn(), detailHref: (path: string) => `/admin/stock/purchasing/${path}`, onCreateLinkedOrder: vi.fn(), onNotice: vi.fn(),
+      onStatusChange: vi.fn(), detailHref: (path: string) => unsafeHref(`/admin/stock/purchasing/${path}`), onCreateLinkedOrder: vi.fn(), onNotice: vi.fn(),
     }));
     expect(text()).toContain("6 unresolved");
     expect(text()).toContain("Coastal Supply");
@@ -220,7 +221,7 @@ describe("receiving sheets and queue", () => {
     const onNotice = vi.fn();
     await render(createElement(HeldGoodsPanel, {
       branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, directOrder: false }, status: "open",
-      onStatusChange: vi.fn(), detailHref: (path: string) => path, onCreateLinkedOrder: vi.fn(), onNotice,
+      onStatusChange: vi.fn(), detailHref: (path: string) => unsafeHref(path), onCreateLinkedOrder: vi.fn(), onNotice,
     }));
     const receiptLinks = [...document.querySelectorAll("a")].filter(link => link.textContent?.trim() === "GR-1");
     expect(receiptLinks).toHaveLength(1);

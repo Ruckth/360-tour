@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import { Disclosure } from "@/components/ui/disclosure";
 import type { Id } from "convex/_generated/dataModel";
 import { normalizeCouponCode } from "convex/shared/offers";
@@ -55,7 +56,7 @@ type CouponEditorProps = {
   campaigns?: CampaignOption[];
   properties?: MarketingProperty[];
   today: string;
-  listHref: string;
+  listHref: Href;
   /** Where short links live, and the name printed on the QR card. */
   origin: string;
   brand: string;
@@ -158,7 +159,7 @@ function CouponBuilder({
   campaigns: CampaignOption[];
   properties: MarketingProperty[];
   today: string;
-  listHref: string;
+  listHref: Href;
   origin: string;
   brand: string;
   actions: CouponEditorProps["actions"];

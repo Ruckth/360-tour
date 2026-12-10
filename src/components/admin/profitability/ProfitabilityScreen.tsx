@@ -12,6 +12,7 @@ import { resortTodayIso } from 'convex/shared/time';
 import { MAX_REPORT_DAYS, reportDayCount } from 'convex/shared/marketingReport';
 import Link from '@/platform/link';
 import { useSearchParams } from '@/platform/navigation';
+import { withSearch } from '@/platform/href';
 import { staffDateTime } from '@/lib/staff-time';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -234,7 +235,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       if (v === null) next.delete(k);
       else next.set(k, v);
     }
-    return path + (detail ? '/transactions' : '') + '?' + next.toString();
+    return withSearch(detail ? `${path}/transactions` : path, next);
   };
   const correctionGuardRef = useRef<((navigate: () => void) => void) | null>(null);
   const registerCorrectionGuard = useCallback((guard: ((navigate: () => void) => void) | null) => {
