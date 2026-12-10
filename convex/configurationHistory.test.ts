@@ -284,7 +284,7 @@ describe('configuration history and safe restoration', () => {
 			.toBeLessThan(1024 * 1024);
 	});
 
-	it('keeps oversized room history readable and can delete a referenced room from a legacy tour', async () => {
+	it('keeps oversized room history readable and can delete a referenced room from a full tour', async () => {
 		const { t, admin } = await setup();
 		const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Legacy villa' });
 		const name = '🌴'.repeat(160_000) + 'A';
@@ -298,10 +298,7 @@ describe('configuration history and safe restoration', () => {
 			roomId: large, name: name.slice(0, -1) + 'B'
 		});
 		await t.run(async ctx => {
-			// A partial import must drop an existing certificate before adding scenes.
-			await ctx.db.patch(large, { ordinaryTourCertified: undefined });
-			await ctx.db.patch(destination, { ordinaryTourCertified: undefined });
-			for (let i = 0; i < 49; i++) {
+			for (let i = 0; i < 48; i++) {
 				await ctx.db.insert('tourScenes', {
 					propertyId, slug: `room-${i}`, name: 'Imported', imagePath: '/image.webp', hotspots: []
 				});
@@ -324,7 +321,7 @@ describe('configuration history and safe restoration', () => {
 		});
 		expect(renamed.after.name.auditSha256).not.toBe(renamed.before.name.auditSha256);
 		expect(created.after.name).toBe(name);
-		expect((await admin.query(api.catalog.adminProperties.get, { propertyId }))?.rooms).toHaveLength(50);
+		expect((await admin.query(api.catalog.adminProperties.get, { propertyId }))?.rooms).toHaveLength(49);
 
 		await admin.mutation(api.catalog.adminProperties.deleteRoom, { roomId: large });
 		const deleted = (await readHistory())[0];

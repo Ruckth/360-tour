@@ -99,7 +99,7 @@ it('keeps eval writers guarded, bounded, paused and separate from production adm
   expect(session).not.toHaveProperty('lastStaffAlertAt');
   expect(await t.run(ctx => ctx.db.query('rateLimits').collect())).toEqual([]);
   // Read projection state follows the transcript without creating production inbox tasks.
-  expect(session).toMatchObject({ inboxProjectionVersion: 1, inboxState: 'needs_staff' });
+  expect(session).toMatchObject({ inboxState: 'needs_staff' });
   expect(session).not.toHaveProperty('staffTask');
   expect(await t.run(ctx => ctx.db.system.query('_scheduled_functions').take(1))).toEqual([]);
 });

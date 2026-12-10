@@ -91,12 +91,11 @@ it('keeps durable Web delivery evidence on its event through preparation and acc
   expect(await t.run(ctx => ctx.db.get(eventId))).toMatchObject({ status: 'replied', dispatchState: 'sent' });
 });
 
-it('refreshes an initialized eval transcript without introducing production admission or tasks', async () => {
+it('refreshes an eval transcript without introducing production admission or tasks', async () => {
   const t = convexTest(schema, modules);
   const sessionId = await t.mutation(internal.maintenance.chatEval.createSession, { channel: 'web' });
   await t.mutation(internal.maintenance.chatEval.writeMessage, { sessionId, role: 'user', content: 'First question' });
-  expect(await t.run(ctx => ctx.db.get(sessionId))).toMatchObject({ inboxProjectionVersion: 1, inboxState: 'needs_staff' });
-  await t.mutation(internal.messaging.projectionMaintenance.initializeInbox, { dryRun: false });
+  expect(await t.run(ctx => ctx.db.get(sessionId))).toMatchObject({ inboxState: 'needs_staff' });
   await t.mutation(internal.maintenance.chatEval.writeMessage, { sessionId, role: 'assistant', content: 'Eval answer' });
   await t.run(async ctx => {
     const session = (await ctx.db.get(sessionId))!;

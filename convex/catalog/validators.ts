@@ -39,7 +39,6 @@ export const propertiesFields = {
 	};
 
 export const tourScenesFields = {
-		ordinaryTourCertified: v.optional(v.literal(true)),
 		propertyId: v.id('properties'),
 		slug: v.string(),
 		name: v.string(),
@@ -52,40 +51,6 @@ export const tourScenesFields = {
 				label: v.string()
 			})
 		)
-	};
-
-export const reviewsFields = {
-		propertyId: v.id('properties'),
-		authorName: v.string(),
-		authorCity: v.string(),
-		authorCountry: v.string(),
-		authorAvatarUrl: v.string(),
-		rating: v.number(),
-		title: v.string(),
-		body: v.string(),
-		date: v.string(),
-		verified: v.boolean(),
-		photos: v.optional(v.array(v.string())),
-		/** Customers Phase 4a: the guest who wrote it, linked by staff only (never by author name); audited as `reviewCustomer`. */
-		customerId: v.optional(v.id('customers')),
-		customerLink: v.optional(v.object({ source: v.literal('staff'), at: v.number(), by: v.string() }))
-	};
-
-export const reviewStatsFields = {
-		propertyId: v.id('properties'),
-		overallRating: v.number(),
-		totalReviews: v.number(),
-        ratingTotal: v.optional(v.number()),
-	};
-
-export const tourSnippetsFields = {
-		propertyId: v.id('properties'),
-		roomSlug: v.string(),
-		position: v.array(v.number()),
-		quote: v.string(),
-		authorName: v.string(),
-		authorCity: v.string(),
-		rating: v.number()
 	};
 
 export const otaRatesFields = {
@@ -120,22 +85,8 @@ export const publicProperty = v.object({ ...publicPropertyFields, _id: v.id('pro
 export const propertiesListResult = v.array(publicProperty);
 export const propertiesGetTourRoomsResult = v.union(v.null(), v.array(v.object({ slug: tourScenesFields.slug, name: tourScenesFields.name, imagePath: tourScenesFields.imagePath, hotspots: tourScenesFields.hotspots })));
 export const propertiesGetOtaComparisonResult = v.union(v.null(), v.object({ currency: v.string(), pricePerNight: v.number(), rangedPrice: v.optional(rangedPriceValidator), directDiscountPercent: v.number(), rates: v.array(v.object({ platform: otaRatesFields.platform, nightlyRate: otaRatesFields.nightlyRate, url: otaRatesFields.url, updatedAt: otaRatesFields.updatedAt })) }));
-const publicVilla = v.object({ ...publicPropertyFields, _id: v.id('properties'), translations: v.array(v.object({ locale: v.string(), tagline: v.optional(v.string()), description: v.optional(v.string()), amenities: v.optional(v.array(v.string())) })), contentEditedAt: v.union(v.number(), v.null()), reviewCount: v.number(), averageRating: v.union(v.number(), v.null()) });
-// Retired review fields (W9): the published shapes keep them for previous site builds; they are always empty.
-const reviewCopy = {
-  authorName: reviewsFields.authorName,
-  authorCity: reviewsFields.authorCity,
-  authorCountry: reviewsFields.authorCountry,
-  authorAvatarUrl: reviewsFields.authorAvatarUrl,
-  rating: reviewsFields.rating,
-  title: reviewsFields.title,
-  body: reviewsFields.body,
-  date: reviewsFields.date,
-  verified: reviewsFields.verified,
-};
-const publicReview = v.object({ ...reviewCopy, id: v.id('reviews'), propertySlug: v.string(), photos: v.array(v.string()) });
+const publicVilla = v.object({ ...publicPropertyFields, _id: v.id('properties'), translations: v.array(v.object({ locale: v.string(), tagline: v.optional(v.string()), description: v.optional(v.string()), amenities: v.optional(v.array(v.string())) })), contentEditedAt: v.union(v.number(), v.null()) });
 export const publicPropertiesListResult = v.object({ hasProperties: v.boolean(), villas: v.array(publicVilla) });
-export const publicPropertiesGetBySlugResult = v.union(v.null(), v.object({ villa: publicVilla, reviews: v.array(publicReview) }));
-export const publicPropertiesFeaturedReviewsResult = v.array(publicReview);
+export const publicPropertiesGetBySlugResult = v.union(v.null(), v.object({ villa: publicVilla }));
 
 export const publicVillaSlugsPage = v.object({ page: v.array(propertiesFields.slug), continueCursor: v.string(), isDone: v.boolean() });

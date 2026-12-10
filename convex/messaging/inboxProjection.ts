@@ -5,7 +5,7 @@ import { getAdminChatSortAt } from './adminChatMetadata';
 
 /** Empty read heads are initialized by every session creator, including evals and seeds. */
 export function initialInboxProjection(now: number) {
-  return { inboxProjectionVersion: 1 as const, lastMessagePreview: null, lastDeliveryStatus: null, lastActivityAt: now, inboxState: 'processing' as const };
+  return { lastMessagePreview: null, lastDeliveryStatus: null, lastActivityAt: now, inboxState: 'processing' as const };
 }
 
 /** Internal read heads preserve existing admin fields; Web delivery stays on its event only. */
@@ -15,7 +15,6 @@ export async function inboxProjection(ctx: QueryCtx, session: Doc<'conversations
     session.channel === 'web' || session.channel === 'email' || session.channel === 'sms' ? Promise.resolve(null) : ctx.db.query('channelEvents').withIndex('by_channel_and_sessionId', q => q.eq('channel', session.channel as Doc<'channelEvents'>['channel']).eq('sessionId', session._id)).order('desc').first(),
   ]);
   return {
-    inboxProjectionVersion: 1 as const,
     lastMessagePreview, lastDeliveryStatus,
     lastActivityAt: getAdminChatSortAt(session),
     inboxState: session.inboxState ?? (inboxNeedsStaff(session, lastMessagePreview) ? 'needs_staff' as const : undefined),
@@ -41,9 +40,4 @@ export async function patchChannelEvent(ctx: MutationCtx, id: Id<'channelEvents'
   await ctx.db.patch(id, patch);
   const event = await ctx.db.get(id);
   if (event) await refreshDeliveryProjection(ctx, event.channel, event.sessionId);
-}
-
-/** Missing version is a separate index bucket, so optional undefined never disappears silently. */
-export async function inboxProjectionReady(ctx: QueryCtx) {
-  return !(await ctx.db.query('conversations').withIndex('by_inboxProjectionVersion', q => q.eq('inboxProjectionVersion', undefined)).first());
 }

@@ -15,7 +15,7 @@ export const marketingTables = {
     parentViewId: v.optional(v.id('serviceProfitViews')), scope: v.optional(v.string()),
     assemblyState: v.optional(v.union(v.literal('building'), v.literal('failed'))),
     assemblyKey: v.optional(v.string()),
-  }).index('by_owner_range', ['owner', 'from', 'to', 'named'])
+  })
     .index('by_owner_range_parent', ['owner', 'from', 'to', 'named', 'parentViewId'])
     .index('by_parent_scope', ['parentViewId', 'scope'])
     .index('by_parent_expiry', ['parentViewId', 'expiresAt'])
@@ -60,7 +60,7 @@ export const marketingTables = {
 		createdAt: v.number(),
 		updatedAt: v.number(),
 		updatedByEmail: v.string()
-	}).index('by_slug', ['slug']).index('by_status', ['status']),
+	}).index('by_slug', ['slug']),
 
 	// Net collections and manual referral approval only. These records never calculate a commission or payout.
 	affiliateCredits: defineTable({
@@ -145,7 +145,7 @@ export const marketingTables = {
 		kind: v.literal('open'),
 		bot: v.boolean(),
 		occurredAt: v.number()
-	}).index('by_link_and_time', ['linkId', 'occurredAt']).index('by_occurredAt', ['occurredAt']),
+	}).index('by_occurredAt', ['occurredAt']),
 
 
 	// Release 3a: one consented browser session (see convex/shared/marketingAttribution.ts). No personal data.
@@ -159,7 +159,6 @@ export const marketingTables = {
 		startedAt: v.number()
 	})
 		.index('by_visitorKey_and_startedAt', ['visitorKey', 'startedAt'])
-		.index('by_linkId_and_startedAt', ['linkId', 'startedAt'])
 		.index('by_startedAt', ['startedAt']),
 
 
@@ -242,9 +241,7 @@ export const marketingTables = {
 		createdAt: v.number(),
 		updatedAt: v.number()
 	})
-		.index('by_bookingId', ['bookingId'])
 		.index('by_orderId', ['orderId'])
-		.index('by_couponId_and_state', ['couponId', 'state'])
 		.index('by_couponId_and_createdAt', ['couponId', 'createdAt']),
 
 

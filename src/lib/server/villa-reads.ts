@@ -2,8 +2,6 @@ import { api } from "convex/_generated/api";
 import { getPublicMessages, normalizePublicLocale } from "@/lib/i18n/messages-loader";
 import {
   catalogFrom,
-  detailWithoutRetiredReviews,
-  listWithoutRetiredReviews,
   villaFromDb,
   type DbVillaDetail,
   type DbVillaList,
@@ -72,11 +70,8 @@ export async function readAllSlugs(client: VillaQueryClient) {
   }
 }
 
-/** Origin reads, emptied of retired review content before anything caches them (W9). */
-export const queryList = async (client: VillaQueryClient) =>
-  listWithoutRetiredReviews(await client.query(api.catalog.publicProperties.list, {}));
-export const queryDetail = async (client: VillaQueryClient, slug: string) =>
-  detailWithoutRetiredReviews(await client.query(api.catalog.publicProperties.getBySlug, { slug }));
+export const queryList = (client: VillaQueryClient) => client.query(api.catalog.publicProperties.list, {});
+export const queryDetail = (client: VillaQueryClient, slug: string) => client.query(api.catalog.publicProperties.getBySlug, { slug });
 
 /** Per-read diagnostics, filled by the source and the recovery policy. */
 export type VillaReadTrace = {

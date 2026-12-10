@@ -165,13 +165,13 @@ it('finds legacy variant SKUs, reports archive impact, and restores the same pro
       ...supplier, nameKey: 'catalog supplier', status: 'active', revision: 1, createdAt: 1, updatedAt: 1,
     });
     const orderId = await ctx.db.insert('purchaseOrders', {
-      branchId, reference: 'PO-CATALOG', supplierId, supplier, status: 'ordered', phase: 'open',
+      branchId, reference: 'PO-CATALOG', referenceCode: 'TALOG', supplierId, supplier, status: 'ordered', phase: 'open',
       issuedRevision: 1, revision: 1, lineCount: 1, openLineCount: 1, orderedUnits: 7, acceptedUnits: 0,
       dueUnits: 7, totalCost: 35_000, createdByKey: 'manager', createdByLabel: 'Manager', createdAt: 1, updatedAt: 1,
     });
     await ctx.db.insert('purchaseOrderLines', {
       orderId, branchId, variantId, item: { productName: 'Handwoven Robe', variantLabel: 'Medium' },
-      ordered: 7, cancelled: 0, accepted: 0, corrected: 0, returned: 0, open: true, sort: 0,
+      ordered: 7, cancelled: 0, accepted: 0, rejected: 0, acceptedValue: 0, corrected: 0, returned: 0, open: true, sort: 0,
     });
     await ctx.db.insert('stockIncoming', { branchId, variantId, quantity: 7 });
   });
@@ -523,12 +523,6 @@ it('filters human actor labels and reason codes without exposing legacy tokens',
   await expect(manager.query(stock.listActivity, {
     variantId, ...matched, paginationOpts: { numItems: 1, cursor: firstPage.continueCursor },
   })).resolves.toMatchObject({ page: [{ _id: rows.legacyActor }] });
-  const beforeBackfill = await t.run(ctx => ctx.db.get(rows.legacyActor));
-  await t.mutation(internal.commerce.stock.backfillMovementFilters, { paginationOpts });
-  expect(await t.run(ctx => ctx.db.get(rows.legacyActor))).toEqual({ ...beforeBackfill, actorSearch: 'kamon@example.com' });
-  await expect(manager.query(stock.listActivity, { ...matched, paginationOpts })).resolves.toMatchObject({
-    page: [{ _id: rows.legacyActor, reasonCode: '  ＦＯＵＮＤ ' }],
-  });
   const blank = await manager.query(stock.listActivity, { branchId, actor: ' ', reasonCode: '', paginationOpts });
   expect(blank.page.map(row => row.actorLabel)).toEqual(['Kamon@example.com', 'KAMON@example.com', 'Staff member']);
   expect(JSON.stringify(blank)).not.toContain(token);

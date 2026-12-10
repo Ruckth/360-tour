@@ -20,23 +20,6 @@ export type DbVillaList = FunctionReturnType<typeof api.catalog.publicProperties
 export type DbVillaDetail = NonNullable<FunctionReturnType<typeof api.catalog.publicProperties.getBySlug>>;
 type DbVilla = DbVillaList["villas"][number];
 
-/**
- * Staff-typed reviews are retired (W9). A backend that still returns review text or a rating
- * (before its cutover, or after a backend rollback) is emptied here, before the response is
- * cached or shown. The Convex compatibility fields stay, empty.
- */
-export function listWithoutRetiredReviews(list: DbVillaList): DbVillaList {
-  return { ...list, villas: list.villas.map(withoutRetiredRating) };
-}
-
-export function detailWithoutRetiredReviews(detail: DbVillaDetail | null): DbVillaDetail | null {
-  return detail && { ...detail, villa: withoutRetiredRating(detail.villa), reviews: [] };
-}
-
-function withoutRetiredRating(villa: DbVilla): DbVilla {
-  return { ...villa, reviewCount: 0, averageRating: null };
-}
-
 export function villaFromDb(row: DbVilla, messages: PublicMessages, localeTag: string): PublicVilla {
   return localizePropertyLike(
     {

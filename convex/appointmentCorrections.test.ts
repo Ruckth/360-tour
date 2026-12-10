@@ -269,19 +269,16 @@ describe('admin appointment corrections', () => {
 });
 
 
-it('writes one canonical appointment audit and merges historical-only entries without duplicate history', async () => {
+it('writes one canonical appointment audit and never shows a recordChanges row without one', async () => {
   const { t, admin, book, history, get } = await setup();
   const id = await book();
   await admin.mutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails, { appointmentId: id, expectedRevision: 0, guestName: 'Updated guest', guestPhone: '' });
-  expect(await t.run(ctx => ctx.db.query('appointmentChanges').collect())).toEqual([]);
   const canonical = await history(id);
   expect(canonical).toHaveLength(2);
   expect(canonical.every(row => row.appointmentAudit?.appointmentId === id)).toBe(true);
-  const historical = await t.run(ctx => ctx.db.insert('appointmentChanges', { appointmentId: id, at: now - 1, actor: 'historical-staff', kind: 'payment', currencyBefore: 'THB', currencyAfter: 'THB', changes: [{ field: 'amountPaid', from: 0, to: 10050 }] }));
-  // An old duplicate recordChanges row has no canonical payload and is not shown twice.
+  // A recordChanges row without the appointment payload is not shown.
   await t.run(ctx => ctx.db.insert('recordChanges', { entityType: 'appointment', entityId: id, actor: 'historical-staff', kind: 'payment', recordedAt: now - 1, effectiveAt: now - 1, before: { amountPaid: 0 }, after: { amountPaid: 10050 } }));
   const result = await admin.query(api.services.admin.listAppointmentHistoryPage, { appointmentId: id, paginationOpts: { numItems: 10, cursor: null } });
-  expect(result.page).toHaveLength(3);
-  expect(result.page.find(row => row._id === historical)).toMatchObject({ currencyBefore: 'THB', changes: [{ field: 'amountPaid', from: 0, to: 10050 }] });
+  expect(result.page).toHaveLength(2);
   expect(await get(id)).toMatchObject({ revision: 1, guestName: 'Updated guest', amountPaid: 0 });
 });

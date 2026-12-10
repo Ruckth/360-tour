@@ -4,7 +4,6 @@ import { asTestOwner } from './testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { describe, expect, it } from 'vitest';
 import { api } from './_generated/api';
-import type { Id } from './_generated/dataModel';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -19,36 +18,24 @@ function villa(slug: string, status: Status) {
 	};
 }
 
-function review(propertyId: Id<'properties'>, rating: number, date: string) {
-	return {
-		propertyId, authorName: 'Guest', authorCity: 'Paris', authorCountry: 'France', authorAvatarUrl: '',
-		rating, title: `${rating} stars`, body: 'Lovely', date, verified: true
-	};
-}
-
 async function setup() {
 	const t = convexTest(schema, modules);
 	const ids = await t.run(async (ctx) => {
 		const active = await ctx.db.insert('properties', villa('active-villa', 'active'));
 		const draft = await ctx.db.insert('properties', villa('draft-villa', 'draft'));
 		const archived = await ctx.db.insert('properties', villa('archived-villa', 'archived'));
-		await ctx.db.insert('reviews', review(active, 5, '2026-01-01'));
-		await ctx.db.insert('reviews', review(active, 4, '2026-03-01'));
-		await ctx.db.insert('reviewStats', { propertyId: active, overallRating: 4.5, totalReviews: 2 });
-		await ctx.db.insert('reviews', review(draft, 5, '2026-02-01'));
 		return { active, draft, archived };
 	});
 	return { t, ...ids };
 }
 
 describe('public villa queries', () => {
-	it('lists only active villas with no review summary and no internal fields', async () => {
+	it('lists only active villas with no internal fields', async () => {
 		const { t } = await setup();
 		const result = await t.query(api.catalog.publicProperties.list, {});
 		expect(result.hasProperties).toBe(true);
 		expect(result.villas.map((item) => item.slug)).toEqual(['active-villa']);
-		// Staff-typed reviews are retired (W9): the stored summary is never shown.
-		expect(result.villas[0]).toMatchObject({ reviewCount: 0, averageRating: null, translations: [], contentEditedAt: null });
+		expect(result.villas[0]).toMatchObject({ translations: [], contentEditedAt: null });
 		expect(result.villas[0]).not.toHaveProperty('icalExportToken');
 		expect(result.villas[0]).not.toHaveProperty('status');
 	});
@@ -64,8 +51,7 @@ describe('public villa queries', () => {
 			expect(await t.query(api.catalog.publicProperties.getBySlug, { slug })).toBeNull();
 		}
 		const detail = await t.query(api.catalog.publicProperties.getBySlug, { slug: 'active-villa' });
-		expect(detail?.villa.slug).toBe('active-villa');
-		expect(detail?.reviews).toEqual([]);
+		expect(detail).toMatchObject({ villa: { slug: 'active-villa' } });
 	});
 
 	it('resolves active slugs beyond the featured catalog and enumerates them in disjoint pages', async () => {
@@ -78,7 +64,7 @@ describe('public villa queries', () => {
 		expect(list.villas).toHaveLength(100);
 		expect(list.villas.some(item => item.slug === 'extra-99')).toBe(false);
 		expect(await t.query(api.catalog.publicProperties.getBySlug, { slug: 'extra-99' }))
-			.toMatchObject({ villa: { slug: 'extra-99' }, reviews: [] });
+			.toMatchObject({ villa: { slug: 'extra-99' } });
 		const first = await t.query(api.catalog.publicProperties.listSlugs, { paginationOpts: { numItems: 100, cursor: null } });
 		expect(first).toMatchObject({ isDone: false, page: list.villas.map(item => item.slug) });
 		const second = await t.query(api.catalog.publicProperties.listSlugs, { paginationOpts: { numItems: 100, cursor: first.continueCursor } });
@@ -96,17 +82,6 @@ describe('public villa queries', () => {
 		for (const slug of ['active-villa', 'archived-villa', 'draft-villa', 'missing']) {
 			expect(await getPicker(slug)).toHaveLength(100);
 		}
-	});
-
-	it('never returns stored reviews, ratings or counts', async () => {
-		const { t, active } = await setup();
-		await t.run(async ctx => {
-			for (let i = 0; i < 205; i++) await ctx.db.insert('reviews', review(active, 3, '2027-01-01'));
-		});
-		const detail = await t.query(api.catalog.publicProperties.getBySlug, { slug: 'active-villa' });
-		expect(detail).toMatchObject({ villa: { reviewCount: 0, averageRating: null }, reviews: [] });
-		expect(await t.query(api.catalog.publicProperties.featuredReviews, { limit: 6 })).toEqual([]);
-		expect(await t.query(api.catalog.publicProperties.featuredReviews, {})).toEqual([]);
 	});
 
 	it('marks content as edited only when guest-facing copy changes', async () => {

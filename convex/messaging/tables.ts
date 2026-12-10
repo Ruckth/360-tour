@@ -39,7 +39,6 @@ export const messagingTables = {
 
 	// Phase 3: AI Chat
 	conversations: defineTable({
-        inboxProjectionVersion: v.optional(v.literal(1)),
         lastActivityAt: v.optional(v.number()),
         lastMessagePreview: v.optional(v.union(v.null(), messageDocument)),
         lastDeliveryStatus: v.optional(v.union(v.null(), channelEventDocument)),
@@ -192,18 +191,12 @@ export const messagingTables = {
 	})
 		.index('by_customerId_and_createdAt', ['customerId', 'createdAt'])
 		.index('by_property', ['propertyId'])
-		.index('by_last_seen', ['lastSeenAt'])
-		.index('by_property_last_seen', ['propertyId', 'lastSeenAt'])
 		.index('by_visitor', ['visitorId'])
 		.index('by_channel_and_channelAccountId_and_channelRecipientId', ['channel', 'channelAccountId', 'channelRecipientId'])
 		.index('by_adminSortAt', ['adminSortAt'])
         .index('by_inboxState_and_adminStatus_and_latestMessageAt', ['inboxState', 'adminStatus', 'latestMessageAt'])
         .index('by_inboxState_and_lastActivityAt', ['inboxState', 'lastActivityAt'])
-        .index('by_inboxProjectionVersion', ['inboxProjectionVersion'])
 		.index('by_latestMessageAt', ['latestMessageAt'])
-		.index('by_messageCount_and_adminSortAt', ['messageCount', 'adminSortAt'])
-		.index('by_propertyId_and_adminSortAt', ['propertyId', 'adminSortAt'])
-		.index('by_propertyId_and_latestMessageAt', ['propertyId', 'latestMessageAt'])
 		// Filtered admin inbox: resolved/archived chats and one channel's chats are sparse in by_latestMessageAt.
 		.index('by_adminStatus_and_latestMessageAt', ['adminStatus', 'latestMessageAt'])
 		.index('by_channel_and_latestMessageAt', ['channel', 'latestMessageAt'])
@@ -215,7 +208,6 @@ export const messagingTables = {
 	messages: defineTable(messagesFields)
     .index('by_sessionId_and_role_and_timestamp', ['sessionId', 'role', 'timestamp'])
     .index('by_replyToMessageId', ['replyToMessageId'])
-    .index('by_sessionId_and_source_and_timestamp', ['sessionId', 'source', 'timestamp'])
 		.index('by_sessionId_and_role', ['sessionId', 'role'])
     .index('by_session', ['sessionId', 'timestamp'])
 		.searchIndex('search_content', {
@@ -250,7 +242,6 @@ export const messagingTables = {
 		createdAt: v.number()
 	})
 		.index('by_token', ['token'])
-		.index('by_expires_at', ['expiresAt'])
 		.index('by_sessionId', ['sessionId']),
 
 
@@ -316,7 +307,6 @@ export const messagingTables = {
 		updatedAt: v.number()
 	})
 		.index('by_accountAddress_and_phoneE164', ['accountAddress', 'phoneE164'])
-		.index('by_phoneE164_and_updatedAt', ['phoneE164', 'updatedAt'])
 		.index('by_status_and_updatedAt', ['status', 'updatedAt'])
 		.index('by_updatedAt', ['updatedAt']),
 

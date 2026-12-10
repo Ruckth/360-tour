@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { properties } from "@/lib/data/properties";
 import { getPublicMessages } from "@/lib/i18n/messages-loader";
 import { localizePropertyLike } from "@/lib/i18n/server-content";
-import { catalogFrom, detailWithoutRetiredReviews, listWithoutRetiredReviews, type DbVillaList } from "@/lib/villas";
+import { catalogFrom, type DbVillaList } from "@/lib/villas";
 
 // The catalog helpers now take the active locale's message object; these tests exercise
 // the English catalog, so bind the English dictionary once.
@@ -31,8 +31,6 @@ function dbVilla(overrides: Partial<DbVillaList["villas"][number]> = {}): DbVill
     directDiscountPercent: 1000,
     translations: [],
     contentEditedAt: null,
-    reviewCount: 0,
-    averageRating: null,
     ...overrides,
   };
 }
@@ -79,23 +77,11 @@ describe("backend villa catalog", () => {
     }
   });
 
-  it("never carries a retired review aggregate or review text into public villa data (W9)", () => {
-    const legacy = dbVilla({ reviewCount: 6, averageRating: 4.83 });
-    const pool = catalogEn({ hasProperties: true, villas: [legacy] }).villas[0];
-    expect(pool).not.toHaveProperty("rating");
-    expect(JSON.stringify(pool)).not.toContain("4.83");
-    expect(listWithoutRetiredReviews({ hasProperties: true, villas: [legacy] }).villas[0]).toMatchObject({ reviewCount: 0, averageRating: null });
-    const review = { id: "r1", propertySlug: "pool-villa", authorName: "Nadia", authorCity: "", authorCountry: "", authorAvatarUrl: "", rating: 5, title: "Unforgettable view", body: "Body", date: "2026-09-01", verified: true, photos: [] };
-    const detail = detailWithoutRetiredReviews({ villa: legacy, reviews: [review as never] });
-    expect(detail).toMatchObject({ villa: { slug: "pool-villa", reviewCount: 0, averageRating: null }, reviews: [] });
-    expect(detailWithoutRetiredReviews(null)).toBeNull();
-  });
-
   it("serves DB villas once the database has properties, even if none are active", () => {
     expect(catalogEn({ hasProperties: true, villas: [] })).toEqual({ source: "db", villas: [] });
 
     const catalog = catalogEn(
-      { hasProperties: true, villas: [dbVilla({ reviewCount: 2, averageRating: 4.5 }), dbVilla({ slug: "new", name: "New" })] },
+      { hasProperties: true, villas: [dbVilla(), dbVilla({ slug: "new", name: "New" })] },
     );
     expect(catalog.source).toBe("db");
     expect(catalog.villas[0]).toMatchObject({ id: "pool-villa", pricePerNight: 900000, directDiscountPercent: 1000 });

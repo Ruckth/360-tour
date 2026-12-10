@@ -205,6 +205,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           const orderId = await ctx.db.insert('purchaseOrders', {
             branchId: setup.hotBranchId,
             reference: `PO-${batchTag}-${i}`,
+            referenceCode: `PO-${batchTag}-${i}`.slice(-5),
             status: isOpen ? 'ordered' : 'received',
             phase: isOpen ? 'open' : 'closed',
             supplierId: setup.supplierId,
@@ -232,6 +233,8 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
               ordered: 10,
               cancelled: 0,
               accepted: isOpen ? 0 : 10,
+              rejected: 0,
+              acceptedValue: isOpen ? 0 : 50_000,
               corrected: 0,
               returned: 0,
               unitCost: 5000,
@@ -313,6 +316,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       const orderId = await ctx.db.insert('purchaseOrders', {
         branchId: setup.hotBranchId,
         reference: 'PO-50-BUDGET',
+        referenceCode: 'UDGET',
         status: 'ordered',
         phase: 'open',
         supplierId: setup.supplierId,
@@ -341,6 +345,8 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           ordered: 5,
           cancelled: 0,
           accepted: 0,
+          rejected: 0,
+          acceptedValue: 0,
           corrected: 0,
           returned: 0,
           unitCost: 5000,
@@ -378,7 +384,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     // rounded: <= 350 docs read, <= 500 ranges, <= 500 writes. Measured 255 / 458 / 455.
     const trackedStats = await t.run(async (ctx) => {
       const orderId = await ctx.db.insert('purchaseOrders', {
-        branchId: setup.hotBranchId, reference: 'PO-50-TRACKED', status: 'ordered', phase: 'open', supplierId: setup.supplierId,
+        branchId: setup.hotBranchId, reference: 'PO-50-TRACKED', referenceCode: 'ACKED', status: 'ordered', phase: 'open', supplierId: setup.supplierId,
         supplier: { name: 'Coastal Supply' }, issuedRevision: 1, revision: 2, lineCount: 50, openLineCount: 50, orderedUnits: 250,
         acceptedUnits: 0, dueUnits: 250, totalCost: 1_250_000, createdByKey: 'test|buyer20', createdByLabel: 'buyer20@example.com',
         issuedAt: now, createdAt: now, updatedAt: now,
@@ -394,7 +400,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         await ctx.db.insert('stockTracking', { variantId, enabledBy: 'owner', enabledAt: now });
         const orderLineId = await ctx.db.insert('purchaseOrderLines', {
           orderId, branchId: setup.hotBranchId, variantId, item: { productName: 'Item', variantLabel: '50ml' },
-          ordered: 5, cancelled: 0, accepted: 0, corrected: 0, returned: 0, unitCost: 5000, open: true, sort,
+          ordered: 5, cancelled: 0, accepted: 0, rejected: 0, acceptedValue: 0, corrected: 0, returned: 0, unitCost: 5000, open: true, sort,
         });
         await ctx.db.insert('stockIncoming', { branchId: setup.hotBranchId, variantId, quantity: 5 });
         lines.push({ orderLineId, accepted: 5, lotReceipt: { code: `LOT-${sort}`, expiresAt: now + 90 * 86_400_000 } });

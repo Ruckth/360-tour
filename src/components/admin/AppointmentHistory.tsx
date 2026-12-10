@@ -2,13 +2,14 @@ import { staffDateTime } from "@/lib/staff-time";
 import { Disclosure } from "@/components/ui/disclosure";
 import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import type { Doc, Id } from "convex/_generated/dataModel";
+import type { Id } from "convex/_generated/dataModel";
+import type { FunctionReturnType } from "convex/server";
 import { STATUS_LABELS } from "@/components/admin/labels";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
-type Change = Doc<"appointmentChanges">;
+type Change = FunctionReturnType<typeof api.services.admin.listAppointmentHistoryPage>["page"][number];
 type Value = Change["changes"][number]["from"];
 
 const KIND_LABELS: Record<Change["kind"], string> = {

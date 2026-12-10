@@ -269,12 +269,12 @@ export const completeCheckout = internalMutation({
 
 /** In a nested mutation, failed ledger/occupancy writes roll back before the review is committed. */
 export const receiveCheckout = internalMutation({
-  args: { ...captureArgs, priorToCutover: v.boolean(), event: v.optional(stripeEventArg) },
-  handler: async (ctx, { priorToCutover, event, ...args }): Promise<{ orphaned?: boolean } | null> => {
+  args: { ...captureArgs, event: v.optional(stripeEventArg) },
+  handler: async (ctx, { event, ...args }): Promise<{ orphaned?: boolean } | null> => {
     // W1a-2: a redelivered event replays its first result.
     const seen = event ? await findGatewayEvent(ctx, event.eventId) : null;
     if (seen) return seen.orphaned ? { orphaned: true } : null;
-    const { review, ...result } = await receiveCapture(ctx, priorToCutover, args);
+    const { review, ...result } = await receiveCapture(ctx, args);
     if (event) await recordCaptureEvent(ctx, event, args, result.orphaned === true, review);
     return result.orphaned ? { orphaned: true } : null;
   },

@@ -695,8 +695,8 @@ export const completeCheckout = internalMutation({
 
 /** Nested mutation: failed capture/slot checks roll back cleanly before persisting a capture review. */
 export const receiveCheckout = internalMutation({
-	args: { ...captureArgs, priorToCutover: v.boolean() },
-	handler: async (ctx, { priorToCutover, ...args }): Promise<{ orphaned?: boolean } | null> => {
+	args: captureArgs,
+	handler: async (ctx, args): Promise<{ orphaned?: boolean } | null> => {
 		const previous = await ctx.db.query('serviceStripeCaptureReviews').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
 		if (previous) {
 			if (
@@ -712,7 +712,7 @@ export const receiveCheckout = internalMutation({
 		let reason: string;
 		try {
 			const result = await ctx.runMutation(internal.services.payments.stripe.completeCheckout, args);
-			if (!result?.orphaned || priorToCutover) return result ?? null;
+			if (!result?.orphaned) return result ?? null;
 			reason = 'Appointment missing';
 		} catch (error) {
 			if (!(error instanceof ConvexError) || error.data?.code !== 'STRIPE_CAPTURE_REVIEW') throw error;

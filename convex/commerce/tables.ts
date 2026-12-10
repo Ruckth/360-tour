@@ -63,7 +63,7 @@ export const commerceTables = {
     variantCount: v.number(),
     sort: v.number(),
     revision: v.number(),
-  }).index('by_status_and_categoryId_and_sort', ['status', 'categoryId', 'sort'])
+  })
     .index('by_status_and_sort', ['status', 'sort'])
     .searchIndex('search_name', { searchField: 'name', filterFields: ['status', 'categoryId'] }),
 
@@ -83,7 +83,7 @@ export const commerceTables = {
     searchText: v.optional(v.string()),
     productStatus: v.optional(catalogueStatus),
     lotTracked: v.optional(v.literal(true)),
-  }).index('by_productId', ['productId']).index('by_barcode', ['barcode'])
+  }).index('by_productId', ['productId'])
     .index('by_normalizedSku_and_sku', ['normalizedSku', 'sku'])
     .index('by_active_product', ['status', 'productStatus'])
     .searchIndex('search_stock', { searchField: 'searchText', filterFields: ['status', 'productStatus'] }),
@@ -91,7 +91,7 @@ export const commerceTables = {
   stockLevels: defineTable({
     branchId: v.id('branches'), productId: v.id('products'), variantId: v.id('productVariants'),
     onHand: v.number(), revision: v.number(), needsRecount: v.optional(v.boolean()),
-  }).index('by_branchId_and_productId', ['branchId', 'productId'])
+  })
     .index('by_variantId_and_branchId', ['variantId', 'branchId'])
     .index('by_branchId_and_needsRecount', ['branchId', 'needsRecount']),
 
@@ -109,8 +109,6 @@ export const commerceTables = {
     .index('by_variantId_and_branchId_and_createdAt', ['variantId', 'branchId', 'createdAt'])
     .index('by_branch_and_date', ['branchId', 'createdAt'])
     .index('by_branch_and_kind_and_date', ['branchId', 'kind', 'createdAt'])
-    .index('by_branch_and_actor_and_date', ['branchId', 'actorSearch', 'createdAt'])
-    .index('by_branch_and_reason_and_date', ['branchId', 'reasonCode', 'createdAt'])
     .index('by_branch_and_source', ['branchId', 'sourceId'])
     .index('by_originalMovementId', ['originalMovementId']),
 
@@ -131,7 +129,7 @@ export const commerceTables = {
     movementIds: v.array(v.id('stockMovements')),
     clientKey: v.string(),
     revision: v.number(),
-  }).index('by_orderId_and_status', ['orderId', 'status']).index('by_bookingId_and_status', ['bookingId', 'status'])
+  }).index('by_orderId_and_status', ['orderId', 'status'])
     .index('by_orderId_and_lineId', ['orderId', 'lineId'])
     .index('by_successorOrderId_and_status', ['successorOrderId', 'status'])
     .index('by_successorOrderId_and_successorLineId', ['successorOrderId', 'successorLineId']),
@@ -139,7 +137,7 @@ export const commerceTables = {
   packages: defineTable({
     name: v.string(), currentVersionId: v.optional(v.id('packageVersions')),
     status: catalogueStatus, sort: v.number(), revision: v.number(),
-  }).index('by_status_and_sort', ['status', 'sort']),
+  }),
 
   packageVersions: defineTable({
     packageId: v.id('packages'),
@@ -171,7 +169,7 @@ export const commerceTables = {
     grantServiceIds: v.array(v.id('grantServices')),
     pendingReturnId: v.optional(v.id('orderReturns')),
     revision: v.number(),
-  }).index('by_lineId_and_contentKey', ['lineId', 'contentKey'])
+  })
     // A customer's packages, latest expiry first (the profile's Packages & vouchers and timeline).
     .index('by_ownerId_and_expiresAt', ['ownerId', 'expiresAt']),
 
@@ -201,14 +199,13 @@ export const commerceTables = {
   grantServices: defineTable({
     grantId: v.id('sessionGrants'), ownerId: v.id('customers'), serviceId: v.id('services'),
     branchId: v.id('branches'), usable: v.boolean(), expiresAt: v.number(),
-  }).index('by_ownerId_and_serviceId_and_branchId_and_usable_and_expiresAt',
-    ['ownerId', 'serviceId', 'branchId', 'usable', 'expiresAt']),
+  }),
 
   // Presets for future sales. Custom amounts skip the template and issued vouchers keep their terms.
   voucherTemplates: defineTable({
     name: v.string(), faceValue: v.number(), validityDays: v.number(),
     status: catalogueStatus, sort: v.number(), revision: v.number(),
-  }).index('by_status_and_sort', ['status', 'sort']),
+  }),
 
   vouchers: defineTable({
     faceValue: v.number(), paidBalance: v.number(), goodwillBalance: v.number(),
@@ -220,7 +217,6 @@ export const commerceTables = {
     settingsRevision: v.number(), terms: commerceTerms,
   // A customer's vouchers by status and end (the profile's Packages & vouchers reads usable ones first).
   }).index('by_customerId_and_status_and_effectiveExpiresAt', ['customerId', 'status', 'effectiveExpiresAt'])
-    .index('by_status_and_effectiveExpiresAt', ['status', 'effectiveExpiresAt'])
     // A customer's prepaid credit account at a branch (one per customer and branch; a merge can leave two).
     .index('by_customerId_and_sourceKind_and_branchId', ['customerId', 'source.kind', 'branchId']),
 
@@ -245,13 +241,5 @@ export const commerceTables = {
 
   commerceSettings: defineTable({
     key: v.literal('default'), ...commerceSettingsFields,
-  }).index('by_key', ['key']),
-
-  frequentPins: defineTable({
-    key: v.literal('default'),
-    pins: v.array(v.union(
-      v.object({ kind: v.literal('product'), productId: v.id('products') }),
-      v.object({ kind: v.literal('package'), packageId: v.id('packages') }),
-    )),
   }).index('by_key', ['key']),
 };

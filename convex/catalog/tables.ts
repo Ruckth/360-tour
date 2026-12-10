@@ -1,4 +1,4 @@
-import { propertiesFields, reviewsFields, reviewStatsFields, tourScenesFields, tourSnippetsFields, otaRatesFields } from './validators';
+import { propertiesFields, tourScenesFields, otaRatesFields } from './validators';
 import { v } from 'convex/values';
 import { defineTable } from 'convex/server';
 
@@ -19,22 +19,7 @@ export const catalogTables = {
 
 
 	tourScenes: defineTable(tourScenesFields)
-		.index('by_property', ['propertyId'])
-		.index('by_slug', ['slug']),
-
-
-	reviews: defineTable(reviewsFields)
-		.index('by_property', ['propertyId'])
-		.index('by_property_date', ['propertyId', 'date'])
-		.index('by_rating', ['rating'])
-		.index('by_date', ['date'])
-		.index('by_customerId_and_date', ['customerId', 'date']),
-
-
-	reviewStats: defineTable(reviewStatsFields).index('by_property', ['propertyId']),
-
-
-	tourSnippets: defineTable(tourSnippetsFields).index('by_property', ['propertyId']),
+		.index('by_property', ['propertyId']),
 
 
 	// Owner-entered OTA nightly rates for the guest "book direct vs OTA" comparison.

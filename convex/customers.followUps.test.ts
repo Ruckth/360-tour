@@ -255,7 +255,7 @@ describe('follow-ups', () => {
 	});
 });
 
-describe('chat and review links', () => {
+describe('chat links', () => {
 	const chat = (ctx: MutationCtx, fields: Partial<Doc<'conversations'>>) => ctx.db.insert('conversations', { channel: 'whatsapp', createdAt: Date.now(), adminSearchText: [fields.visitorId, fields.visitorPhone, fields.visitorEmail].filter(Boolean).join(' '), ...fields });
 
 	it('never links a chat by itself: a WhatsApp number that is exactly one customer’s phone is only a one-tap suggestion', async () => {
@@ -285,43 +285,24 @@ describe('chat and review links', () => {
 		expect(choices.map(choice => choice._id)).toEqual([ids.typed]);
 	});
 
-	it('lets staff link and unlink chats and reviews, audited, refusing a stale screen; reviews never link by author name', async () => {
+	it('lets staff link and unlink chats, audited, refusing a stale screen', async () => {
 		const s = await setup();
 		const mia = await s.create('Mia', { phone: '0812345678' });
-		const ids = await s.t.run(async ctx => {
-			const propertyId = await ctx.db.insert('properties', {
-				slug: 'pool-villa', name: 'Pool Villa', tagline: '', description: '', pricePerNight: 1, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 1, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
-			});
-			return {
-				chat: await chat(ctx, { visitorId: 'whatsapp:66812345678', visitorPhone: '66812345678' }),
-				review: await ctx.db.insert('reviews', { propertyId, authorName: 'Mia', authorCity: '', authorCountry: '', authorAvatarUrl: '', rating: 5, title: 'Lovely stay', body: '', date: '2026-11-20', verified: true }),
-			};
-		});
-		// No automatic link from a review's author name.
-		expect((await s.owner.query(api.pos.customerLinks.customerReviews, { customerId: mia })).items).toEqual([]);
+		const chatId = await s.t.run(ctx => chat(ctx, { visitorId: 'whatsapp:66812345678', visitorPhone: '66812345678' }));
 		const none = { customerId: null, source: null };
-		await s.owner.mutation(api.pos.customerLinks.linkConversation, { conversationId: ids.chat, customerId: mia, expected: none });
-		await expect(s.owner.mutation(api.pos.customerLinks.unlinkConversation, { conversationId: ids.chat, expected: none })).rejects.toThrow('changed');
-		await s.owner.mutation(api.pos.customerLinks.linkReview, { reviewId: ids.review, customerId: mia, expected: none });
-		expect((await s.owner.query(api.pos.customerLinks.customerReviews, { customerId: mia })).items).toMatchObject([{ rating: 5, date: '2026-11-20', status: 'verified', property: 'Pool Villa' }]);
-		// Both show on the timeline, as their own sources.
+		await s.owner.mutation(api.pos.customerLinks.linkConversation, { conversationId: chatId, customerId: mia, expected: none });
+		await expect(s.owner.mutation(api.pos.customerLinks.unlinkConversation, { conversationId: chatId, expected: none })).rejects.toThrow('changed');
+		// The chat shows on the timeline, as its own source.
 		const timeline = await s.owner.query(api.pos.customerHistory.customerTimeline, { customerId: mia, cursor: null });
-		expect(timeline.events.map(event => event.kind).filter(kind => kind === 'chat' || kind === 'review').sort()).toEqual(['chat', 'review']);
+		expect(timeline.events.map(event => event.kind).filter(kind => kind === 'chat')).toEqual(['chat']);
 		expect(parseCursor(JSON.stringify([1, 1, `h-chat:${mia}`]))).toMatchObject({ source: `h-chat:${mia}` });
-		expect(parseCursor(JSON.stringify([1, 1, `i-review:${mia}`]))).toMatchObject({ source: `i-review:${mia}` });
 		expect(() => parseCursor(JSON.stringify([1, 1, `h-chats:${mia}`]))).toThrow('out of date');
-		const staff = { customerId: mia, source: 'staff' as const };
-		await s.owner.mutation(api.pos.customerLinks.unlinkConversation, { conversationId: ids.chat, expected: staff });
-		await s.owner.mutation(api.pos.customerLinks.unlinkReview, { reviewId: ids.review, expected: { customerId: mia, source: 'staff' } });
+		await s.owner.mutation(api.pos.customerLinks.unlinkConversation, { conversationId: chatId, expected: { customerId: mia, source: 'staff' } });
 		// Once staff decided, the number no longer suggests anyone.
-		expect(await s.owner.query(api.pos.customerLinks.conversationCustomer, { conversationId: ids.chat })).toMatchObject({ customer: null, suggestion: null });
-		const audit = await s.t.run(async ctx => [
-			...await ctx.db.query('recordChanges').withIndex('by_entityType_and_recordedAt', q => q.eq('entityType', 'conversationCustomer')).collect(),
-			...await ctx.db.query('recordChanges').withIndex('by_entityType_and_recordedAt', q => q.eq('entityType', 'reviewCustomer')).collect(),
-		]);
+		expect(await s.owner.query(api.pos.customerLinks.conversationCustomer, { conversationId: chatId })).toMatchObject({ customer: null, suggestion: null });
+		const audit = await s.t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_recordedAt', q => q.eq('entityType', 'conversationCustomer')).collect());
 		expect(audit.map(entry => [entry.entityType, entry.kind, entry.actor])).toEqual([
 			['conversationCustomer', 'linked', 'owner@example.com'], ['conversationCustomer', 'unlinked', 'owner@example.com'],
-			['reviewCustomer', 'linked', 'owner@example.com'], ['reviewCustomer', 'unlinked', 'owner@example.com'],
 		]);
 	});
 });
@@ -362,25 +343,6 @@ describe('Phase 4a audit fixes', () => {
 		slug: 'pool-villa', name: 'Pool Villa', tagline: '', description: '', pricePerNight: 1, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 1, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
 	});
 	const followUp = (s: Awaited<ReturnType<typeof setup>>, customerId: Id<'customers'>) => s.t.run(async ctx => (await ctx.db.query('followUps').collect()).find(task => task.customerId === customerId && task.kind === 'balance')!);
-
-	it("never shows a linked review, or its customer link, on the public villa pages (W9 retired the review editor)", async () => {
-		const s = await setup();
-		const mia = await s.create('Mia');
-		const { propertyId, reviewId } = await s.t.run(async ctx => {
-			const propertyId = await property(ctx);
-			return { propertyId, reviewId: await ctx.db.insert('reviews', { propertyId, authorName: 'Mia', authorCity: '', authorCountry: '', authorAvatarUrl: '', rating: 5, title: 'Lovely', body: '', date: '2026-11-20', verified: true }) };
-		});
-		await s.owner.mutation(api.pos.customerLinks.linkReview, { reviewId, customerId: mia, expected: { customerId: null, source: null } });
-		const villa = await s.t.query(api.catalog.publicProperties.getBySlug, { slug: 'pool-villa' });
-		expect(villa).toMatchObject({ villa: { _id: propertyId, reviewCount: 0, averageRating: null }, reviews: [] });
-		const featured = await s.t.query(api.catalog.publicProperties.featuredReviews, {});
-		expect(featured).toEqual([]);
-		for (const response of [villa, featured]) {
-			expect(JSON.stringify(response)).not.toContain(reviewId);
-			expect(JSON.stringify(response)).not.toContain(mia);
-			expect(JSON.stringify(response)).not.toContain('owner@example.com');
-		}
-	});
 
 	it('keeps a claimed balance with its owner while its bill waits for approval, and brings it back when the request is rejected', async () => {
 		const s = await setup();
@@ -507,26 +469,6 @@ describe('Phase 4a audit fixes, round 2', () => {
 			expect(text).not.toContain(mia);
 			expect(text).not.toContain('owner@example.com');
 		}
-	});
-
-	it('pages review choices with fixed cursors, so a newer review added while browsing never drops a row', async () => {
-		const s = await setup();
-		const propertyId = await s.t.run(ctx => ctx.db.insert('properties', {
-			slug: 'pool-villa', name: 'Pool Villa', tagline: '', description: '', pricePerNight: 1, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 1, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
-		}));
-		const review = (ctx: MutationCtx, n: number, date: string) => ctx.db.insert('reviews', { propertyId, authorName: `Guest ${n}`, authorCity: '', authorCountry: '', authorAvatarUrl: '', rating: 5, title: `Review ${n}`, body: '', date, verified: true });
-		await s.t.run(async ctx => { for (let n = 0; n < 15; n++) await review(ctx, n, `2026-10-${String(n + 1).padStart(2, '0')}`); });
-		const choices = (cursor: string | null) => s.owner.query(api.pos.customerLinks.reviewChoices, { cursor });
-		const first = await choices(null);
-		expect(first.page).toHaveLength(10);
-		// A newer review arrives while staff look at page one; Older then follows that page's own cursor.
-		await s.t.run(ctx => review(ctx, 99, '2026-11-25'));
-		const firstAgain = await choices(null);
-		const second = await choices(firstAgain.continueCursor);
-		const seen = [...firstAgain.page, ...second.page].map(row => row.title);
-		expect(new Set(seen).size).toBe(16);
-		// The page staff already moved to keeps its rows: nothing slides off it.
-		expect((await choices(first.continueCursor)).page.map(row => row.title)).toEqual(['Review 4', 'Review 3', 'Review 2', 'Review 1', 'Review 0']);
 	});
 
 	it('keeps a claimed expiry with its owner while the voucher is paused, and brings it back when resumed', async () => {

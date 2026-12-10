@@ -12,7 +12,7 @@ import {
   actorOf, adjustIncoming, assertReplacementLines, assertSafeTotals, availableApproval, draftChanges, expectRevision, fail, futureIsoDate, ISSUED_OPEN, itemLabel, lineCount, lineDue,
   newReference, orderSummary, otherHoldReplacement, purchasingAccess, quantity, readItem, readOrderLines, readRequestLines, reason,
   recordEvent, referenceCode, refreshFullyOrdered, requireActiveItems, requireSupplier, runOnce, shiftCommitment, supplierSnapshot, text, uniqueBy, unitCost,
-  isLegacyLine, LEGACY_RECEIPT_SCAN, lineAcceptedValue, receiptValuation, seedLegacyLine, type Actor, type StockAccess,
+  type Actor, type StockAccess,
 } from './purchasingCore';
 
 type DraftLine = {
@@ -225,8 +225,8 @@ async function saveSummary(ctx: MutationCtx, order: Doc<'purchaseOrders'>, patch
   const summary = orderSummary({ ...order, ...patch }, lines);
   const revision = order.revision + 1;
   reserveWrites(ctx, 1);
-  const projection = await projectSupplierOrder(ctx, order, summary.phase);
-  await ctx.db.patch(order._id, { ...patch, ...summary, ...projection, revision, updatedAt: Date.now() });
+  await projectSupplierOrder(ctx, order, summary.phase);
+  await ctx.db.patch(order._id, { ...patch, ...summary, revision, updatedAt: Date.now() });
   return { lines, revision, summary };
 }
 
@@ -241,7 +241,7 @@ export function directCommitment(order: Pick<Doc<'purchaseOrders'>, 'forHoldId' 
   for (const line of lines) {
     if (line.requestLineId) continue;
     const committed = line.ordered - line.cancelled;
-    value += lineAcceptedValue(line) + Math.max(0, lineDue(line)) * (line.unitCost ?? 0);
+    value += line.acceptedValue + Math.max(0, lineDue(line)) * (line.unitCost ?? 0);
     if (committed > 0 && line.unitCost === undefined && !order.forHoldId && !order.replacesReturnId) {
       unknown++;
       // More units of an unpriced line is more unvalued commitment, even with the same number of unpriced lines.
@@ -382,18 +382,7 @@ export function amendOrder(ctx: MutationCtx, staff: StaffActor, args: AmendArgs)
     const added = args.addLines ?? [];
     if (args.lines.length > 50) fail('TOO_MANY_LINES', 'An order can hold at most 50 lines.');
     uniqueBy(args.lines, line => line.orderLineId, 'Each line can be amended once.');
-    let current = await readOrderLines(ctx, order._id);
-    if (access.policy.directOrderLimit !== null && current.some(line => !line.requestLineId && isLegacyLine(line))) {
-      // The cap compares exact values on both sides: value pre-feature direct lines from their receipt evidence first
-      // (exact values are persisted; a long history fails with the retryable VALUATION_PENDING).
-      current = await Promise.all(current.map(async line => {
-        if (line.requestLineId || !isLegacyLine(line)) return line;
-        const seeded = await seedLegacyLine(ctx, line);
-        reserveWrites(ctx, 1);
-        await ctx.db.patch(line._id, { acceptedValue: seeded.acceptedValue, rejected: seeded.rejected });
-        return seeded;
-      }));
-    }
+    const current = await readOrderLines(ctx, order._id);
     const lines = new Map(current.map(line => [line._id, line]));
     if (lines.size + added.length > 50) fail('TOO_MANY_LINES', 'An order can hold at most 50 lines.');
     uniqueBy([...lines.values(), ...added], line => line.variantId, 'Each item can appear once per order. Amend the existing line instead.');
@@ -461,10 +450,7 @@ export function amendOrder(ctx: MutationCtx, staff: StaffActor, args: AmendArgs)
       const line = lines.get(change.orderLineId)!;
       const patch: Partial<Doc<'purchaseOrderLines'>> = {};
       if (change.unitCost !== undefined && change.unitCost !== line.unitCost) {
-        // Repricing changes only the open commitment: fix the accepted value from receipt evidence first.
-        const seeded = await seedLegacyLine(ctx, line);
-        if (line.acceptedValue === undefined) patch.acceptedValue = seeded.acceptedValue;
-        if (line.rejected === undefined) patch.rejected = seeded.rejected;
+        // Repricing changes only the open commitment: the accepted value stays at the recorded receipt costs.
         patch.unitCost = change.unitCost;
         if (line.priceTbc) patch.priceTbc = undefined;
         diff.push({ field: `lines[${itemLabel(line.item)}].unitCost`, before: line.unitCost ?? null, after: change.unitCost });
@@ -561,79 +547,4 @@ export function closeOrderRemainder(ctx: MutationCtx, staff: StaffActor, args: O
       changes: [{ field: 'status', before: order.status, after: summary.status }] });
     return { id: order._id, reference: order.reference, revision };
   });
-}
-
-/** Rows processed per backfill call. Order lines read ≤ 101 receipt lines each; order headers read ≤ 50 lines. */
-const BACKFILL_PAGE = { purchaseRequests: 50, purchaseOrders: 10, supplierReceipts: 50, purchaseOrderLines: 20 } as const;
-/** Receipt lines per chunk of the exact rebuild of one long-history order line. */
-const REBUILD_CHUNK = 200;
-
-/**
- * One page of the purchasing legacy backfill (idempotent; rows that already carry the fields are left unchanged).
- * - purchaseOrderLines: exact accepted value and rejections from receipt evidence; a line with more than
- *   LEGACY_RECEIPT_SCAN receipts is listed in `pending` for `rebuildLineValuationChunk` instead (never estimated).
- * - purchaseOrders: the 5-character reference code, and the value summary once every line is valued.
- * - purchaseRequests: the reference code. supplierReceipts: the exceptions flag.
- * Run lines first, rebuild every pending line, then orders, requests and receipts.
- */
-export async function backfillLegacyPage(ctx: MutationCtx, table: keyof typeof BACKFILL_PAGE, cursor: string | null) {
-  const result = await ctx.db.query(table).paginate({ numItems: BACKFILL_PAGE[table], cursor });
-  let updated = 0;
-  const pending: Id<'purchaseOrderLines'>[] = [];
-  for (const row of result.page) {
-    if (table === 'purchaseOrderLines') {
-      const line = row as Doc<'purchaseOrderLines'>;
-      if (!isLegacyLine(line)) continue;
-      const receipts = await ctx.db.query('supplierReceiptLines').withIndex('by_orderLineId', q => q.eq('orderLineId', line._id))
-        .take(LEGACY_RECEIPT_SCAN + 1);
-      if (receipts.length > LEGACY_RECEIPT_SCAN) { pending.push(line._id); continue; }
-      const exact = receiptValuation(receipts);
-      await ctx.db.patch(line._id, { acceptedValue: line.acceptedValue ?? exact.acceptedValue, rejected: line.rejected ?? exact.rejected });
-      updated++;
-    } else if (table === 'supplierReceipts') {
-      const receipt = row as Doc<'supplierReceipts'>;
-      if (receipt.hasExceptions !== undefined) continue;
-      await ctx.db.patch(receipt._id, { hasExceptions: receipt.rejectedUnits > 0 || receipt.heldUnits > 0 });
-      updated++;
-    } else if (table === 'purchaseOrders') {
-      const order = row as Doc<'purchaseOrders'>;
-      const lines = await readOrderLines(ctx, order._id);
-      const patch: Partial<Doc<'purchaseOrders'>> = order.referenceCode === undefined ? { referenceCode: referenceCode(order.reference) } : {};
-      if (!lines.some(isLegacyLine)) {
-        const { receivedValue, outstandingValue, unpricedLines, rejectedUnits, totalCost } = orderSummary(order, lines);
-        const values = { receivedValue, outstandingValue, unpricedLines, rejectedUnits, totalCost };
-        const stale = (Object.keys(values) as (keyof typeof values)[]).some(field => order[field] !== values[field]);
-        if (stale) Object.assign(patch, values);
-      }
-      if (Object.keys(patch).length) { await ctx.db.patch(order._id, patch); updated++; }
-    } else {
-      const request = row as Doc<'purchaseRequests'>;
-      if (request.referenceCode !== undefined) continue;
-      await ctx.db.patch(request._id, { referenceCode: referenceCode(request.reference) });
-      updated++;
-    }
-  }
-  return { updated, pending, isDone: result.isDone, continueCursor: result.continueCursor };
-}
-
-/**
- * Exact, resumable valuation of one pre-feature order line with a long receipt history: sums REBUILD_CHUNK receipt
- * lines per call and returns the running totals with the next cursor; pass them back until `isDone`, which writes the
- * line. Costing writes on the line fail with VALUATION_PENDING until then, so its receipt lines cannot change mid-rebuild.
- */
-export async function rebuildLineValuationChunk(ctx: MutationCtx, args: {
-  orderLineId: Id<'purchaseOrderLines'>; cursor: string | null; acceptedValue: number; rejected: number;
-}) {
-  const line = await ctx.db.get(args.orderLineId);
-  if (!line) fail('ORDER_LINE_NOT_FOUND', 'This order line no longer exists.');
-  if (!isLegacyLine(line)) return { isDone: true, continueCursor: '', acceptedValue: line.acceptedValue!, rejected: line.rejected! };
-  const page = await ctx.db.query('supplierReceiptLines').withIndex('by_orderLineId', q => q.eq('orderLineId', line._id))
-    .paginate({ numItems: REBUILD_CHUNK, cursor: args.cursor });
-  const chunk = receiptValuation(page.page);
-  const acceptedValue = args.acceptedValue + chunk.acceptedValue;
-  const rejected = args.rejected + chunk.rejected;
-  if (page.isDone) {
-    await ctx.db.patch(line._id, { acceptedValue: line.acceptedValue ?? acceptedValue, rejected: line.rejected ?? rejected });
-  }
-  return { isDone: page.isDone, continueCursor: page.continueCursor, acceptedValue, rejected };
 }

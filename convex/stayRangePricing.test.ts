@@ -121,7 +121,7 @@ it('returns a delayed deposit through its original payment after the nights are 
   vi.setSystemTime(request.expiresAt + 1);
   await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId, sessionId: 'cs_late' });
   const replacement = await create();
-  const late = { bookingId, sessionId: 'cs_late', amountTotal: request.total, currency: 'thb', paymentIntentId: 'pi_late', priorToCutover: false };
+  const late = { bookingId, sessionId: 'cs_late', amountTotal: request.total, currency: 'thb', paymentIntentId: 'pi_late' };
   await t.mutation(internal.bookings.payments.stripe.receiveCheckout, late);
   await t.mutation(internal.bookings.payments.stripe.receiveCheckout, late);
   const payments = () => t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).take(3));
@@ -247,7 +247,7 @@ it('queues a delayed superseded top-up for review separately from another captur
 
   const receive = (sessionId: string) => t.mutation(internal.bookings.payments.stripe.receiveCheckout, {
     bookingId, sessionId, amountTotal: topup.total, currency: 'thb',
-    paymentIntentId: `pi_${sessionId}`, priorToCutover: false,
+    paymentIntentId: `pi_${sessionId}`,
   });
   await receive('cs_other_review');
   vi.setSystemTime(topup.expiresAt);

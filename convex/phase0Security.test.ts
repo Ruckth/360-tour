@@ -77,23 +77,18 @@ it('rejects respond for a session the caller does not own', async () => {
 	expect(await t.run(ctx => ctx.db.query('rateLimits').withIndex('by_key', q => q.eq('key', `chat:${owner.sessionId}`)).unique())).toBeNull();
 });
 
-it('hides rooms and reviews of draft properties', async () => {
+it('hides rooms of draft properties', async () => {
 	const t = createHarness(convexTest);
 	const admin = await asAdmin(t);
 	const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Draft Villa' });
 	await t.run(async ctx => {
 		await ctx.db.insert('tourScenes', { propertyId, slug: 'room', name: 'Room', imagePath: '/room.webp', hotspots: [] });
-		await ctx.db.insert('reviews', { propertyId, authorName: 'Guest', authorCity: '', authorCountry: '', authorAvatarUrl: '', rating: 5, title: 'Review', body: 'Draft review', date: '2026-11-12', verified: true });
-		await ctx.db.insert('reviewStats', { propertyId, overallRating: 5, totalReviews: 1 });
 	});
 	for (const status of ['draft', 'archived', 'active'] as const) {
 		await t.run(ctx => ctx.db.patch(propertyId, { status }));
 		const property = await t.run(ctx => ctx.db.get(propertyId));
 		const detail = await t.query(api.catalog.publicProperties.getBySlug, { slug: property!.slug });
 		expect(detail === null).toBe(status !== 'active');
-		// Staff-typed reviews are retired from every public read (W9), active villas included.
-		expect(detail?.reviews ?? []).toEqual([]);
-		expect(await t.query(api.catalog.publicProperties.featuredReviews, {})).toEqual([]);
 	}
 });
 

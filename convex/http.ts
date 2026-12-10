@@ -6,11 +6,6 @@ import { internal } from './_generated/api';
 import { routeGatewayEvent, verifyStripeWebhook } from './bookings/model';
 
 const http = httpRouter();
-// Only known pre-cutover financial orphans are acknowledged; newer captures stay visible as failed deliveries for reconciliation.
-function isCutoverReplay(created: number | undefined) {
-  const cutoff = Number(process.env.ARCH_MONEY_CUTOVER_AT);
-  return Number.isSafeInteger(cutoff) && cutoff > 0 && Number.isSafeInteger(created) && created! > 0 && created! < Math.floor(cutoff / 1000);
-}
 const compactDate = (date: string) => date.replace(/-/g, '');
 
 http.route({
@@ -69,7 +64,6 @@ http.route({
       try {
         const result = service
           ? await ctx.runMutation(internal.services.payments.stripe.receiveCheckout, {
-            priorToCutover: isCutoverReplay(event.created),
             appointmentId: session.metadata?.appointmentId ?? session.client_reference_id,
             sessionId: session.id,
             amountTotal: session.amount_total!,
@@ -77,7 +71,6 @@ http.route({
             paymentIntentId: session.payment_intent,
           })
           : await ctx.runMutation(internal.bookings.payments.stripe.receiveCheckout, {
-            priorToCutover: isCutoverReplay(event.created),
             bookingId: session.client_reference_id,
             sessionId: session.id,
             amountTotal: session.amount_total!,
@@ -87,7 +80,8 @@ http.route({
             ...(Array.isArray(session.payment_method_types) ? { methodTypes: session.payment_method_types.filter(type => typeof type === 'string') } : {}),
             ...(stripeEvent ? { event: stripeEvent } : {}),
           });
-        if (result?.orphaned && !isCutoverReplay(event.created)) return new Response('Payment requires reconciliation', { status: 500 });
+        // Orphaned money stays visible as a failed delivery for reconciliation.
+        if (result?.orphaned) return new Response('Payment requires reconciliation', { status: 500 });
       } catch (error) {
         console.error('Stripe checkout could not confirm booking', error);
         return new Response('Could not confirm booking', { status: 500 });
@@ -133,7 +127,7 @@ http.route({
         const result = isServiceRefund
           ? await ctx.runMutation(internal.services.payments.stripe.recordRefund, refundPayload)
           : await ctx.runMutation(internal.bookings.payments.stripe.recordRefund, refundPayload);
-        if (result?.orphaned && !isCutoverReplay(event.created)) return new Response('Refund requires reconciliation', { status: 500 });
+        if (result?.orphaned) return new Response('Refund requires reconciliation', { status: 500 });
       } catch (error) {
         console.error('Stripe refund could not update booking', error);
         return new Response('Could not reconcile refund', { status: 500 });

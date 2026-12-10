@@ -1,6 +1,6 @@
-import { ConvexError } from 'convex/values';
+import { ConvexError, type Infer } from 'convex/values';
 import { appointmentHoldExpiresAt, needsServiceDeposit } from '../../shared/serviceRange';
-import { mergedStream, stream, type QueryStream } from 'convex-helpers/server/stream';
+import { stream } from 'convex-helpers/server/stream';
 import type { PaginationOptions } from 'convex/server';
 import schema from '../../schema';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -13,6 +13,7 @@ import { assertBeforeServiceComplete } from './intake';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
 import { markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { refuse } from '../../shared/refuse';
+import type { appointmentAudit } from '../../shared/appointmentAudit';
 
 /**
  * Shared recording for calendar edits and guest cancellations. Each tracked change
@@ -21,7 +22,7 @@ import { refuse } from '../../shared/refuse';
 
 type Appointment = Doc<'appointments'>;
 
-type ChangeKind = Doc<'appointmentChanges'>['kind'];
+type ChangeKind = Infer<typeof appointmentAudit>['kind'];
 
 export const STALE_APPOINTMENT = 'This appointment changed since you opened it. Review the latest details and try again.';
 
@@ -150,15 +151,12 @@ export async function recordRebooked(ctx: MutationCtx, original: Appointment, co
 	await appendRecordHistory(ctx, { appointmentAudit: audit, entityType: 'appointment', entityId: original._id, actor, kind: 'rebooked', after: { rebookedAs: confirmationCode } });
 }
 
-export type AppointmentHistoryEntry = Omit<Doc<'appointmentChanges'>, '_id'> & { _id: Id<'appointmentChanges'> | Id<'recordChanges'> };
+export type AppointmentHistoryEntry = Infer<typeof appointmentAudit> & { _id: Id<'recordChanges'>; _creationTime: number };
 
 function historyStream(ctx: QueryCtx | MutationCtx, appointmentId: Id<'appointments'>) {
-  const historical: QueryStream<AppointmentHistoryEntry> = stream(ctx.db, schema).query('appointmentChanges')
-    .withIndex('by_appointmentId_and_at', q => q.eq('appointmentId', appointmentId)).order('desc');
-  const canonical: QueryStream<AppointmentHistoryEntry> = stream(ctx.db, schema).query('recordChanges')
+  return stream(ctx.db, schema).query('recordChanges')
     .withIndex('by_appointmentId_and_at', q => q.eq('appointmentId', appointmentId)).order('desc')
-    .map(async row => row.appointmentAudit ? { ...row.appointmentAudit, _id: row._id, _creationTime: row._creationTime } : null);
-  return mergedStream([historical, canonical], ['at']);
+    .map(async (row): Promise<AppointmentHistoryEntry | null> => row.appointmentAudit ? { ...row.appointmentAudit, _id: row._id, _creationTime: row._creationTime } : null);
 }
 
 export async function appointmentHistory(ctx: QueryCtx | MutationCtx, appointmentId: Id<'appointments'>) {

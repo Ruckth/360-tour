@@ -13,8 +13,8 @@ const villa = {
   images: [], amenities: [], tourRoomIds: [], contentEditedAt: null, directDiscountPercent: 0,
   reviewCount: 0, averageRating: null, translations: [],
 };
-type Detail = { villa: typeof villa; reviews: never[] };
-const named = (name: string): Detail => ({ villa: { ...villa, name }, reviews: [] });
+type Detail = { villa: typeof villa };
+const named = (name: string): Detail => ({ villa: { ...villa, name } });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** Committed rows; `hold()` makes the next detail query wait until released. */

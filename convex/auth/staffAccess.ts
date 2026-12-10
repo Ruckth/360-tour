@@ -1,7 +1,6 @@
-import { internal } from '../_generated/api';
 import { staffAccessListPeopleResult, staffAccessMyAccessResult } from './validators';
 import { ConvexError, v, type Infer } from 'convex/values';
-import { authenticatedMutation, internalMutation, internalQuery, publicQuery, staffMutation, staffQuery } from './model';
+import { authenticatedMutation, internalQuery, publicQuery, staffMutation, staffQuery } from './model';
 import { listAssignedBranches, listBranchesForAccess, readBranch } from '../branches/model';
 import { hasBranchStockRole } from '../commerce/model';
 import { STAFF_INVITATION_TTL_MS, staffDisplayName, staffRole } from '../shared/staffTypes';
@@ -79,7 +78,7 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   const branchIds = invite.role === 'owner' ? [] : invite.branchIds;
   await ctx.db.patch(invite._id, {
     tokenIdentifier: identity.tokenIdentifier,
-    displayName: displayName ?? staffDisplayName((await ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', identity.tokenIdentifier)).unique())?.name),
+    displayName,
     ...(invite.role === 'owner' ? { inviteExpiresAt: undefined, branchIds } : {}),
     revision: (invite.revision ?? 0) + 1, updatedAt: now,
   });
@@ -179,18 +178,3 @@ export const updateInvitation = staffMutation({
   return { expiresAt };
 } });
 
-
-/** Populate names for grants claimed before the invitation started capturing the identity's name. */
-export const populateDisplayNames = internalMutation({
-  args: { cursor: v.optional(v.string()) },
-  handler: async (ctx, { cursor }) => {
-    const batch = await ctx.db.query('staffGrants').paginate({ cursor: cursor ?? null, numItems: 100 });
-    for (const grant of batch.page) {
-      if (grant.displayName !== undefined || !grant.tokenIdentifier) continue;
-      const token = grant.tokenIdentifier;
-      const user = await ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', token)).unique();
-      await ctx.db.patch(grant._id, { displayName: staffDisplayName(user?.name) });
-    }
-    if (!batch.isDone) await ctx.scheduler.runAfter(0, internal.auth.staffAccess.populateDisplayNames, { cursor: batch.continueCursor });
-  },
-});

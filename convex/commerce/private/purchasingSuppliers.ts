@@ -1,5 +1,5 @@
 import { normalizeGuestPhone } from '../../shared/phone';
-import { readSupplierActivity, supplierOrderActivityReady } from './supplierActivity';
+import { readSupplierActivity } from './supplierActivity';
 /** Shared supplier master. Organization owners steward changes to supplier availability; issued orders and receipts keep their own snapshots. */
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { Infer } from 'convex/values';
@@ -101,9 +101,6 @@ export async function updateSupplier(ctx: MutationCtx, staff: StaffActor, args: 
     const statusChanged = fields.status !== supplier.status;
     if (statusChanged && staff.role !== 'owner') fail('STOCK_FORBIDDEN', 'Only an organization owner can change supplier status.');
     const statusReason = statusChanged ? reason(args.statusReason) : undefined;
-    if (statusChanged && !(await supplierOrderActivityReady(ctx))) {
-      fail('SUPPLIER_IMPACT_UPDATING', 'Open order totals are updating. Review the totals once they are ready.');
-    }
     if (fields.nameKey !== supplier.nameKey) await assertUniqueName(ctx, fields.nameKey, supplier._id);
     const revision = supplier.revision + 1;
     reserveWrites(ctx, 1);
@@ -118,11 +115,10 @@ export async function updateSupplier(ctx: MutationCtx, staff: StaffActor, args: 
 }
 
 /** Keep display values intact. Recognizable numbers use E.164, short/local extensions use compact digits. */
-export function supplierContactKeys(args: Pick<SupplierInput, 'email' | 'phone'>) {
+function supplierContactKeys(args: Pick<SupplierInput, 'email' | 'phone'>) {
   const phone = args.phone?.normalize('NFKC').trim() ?? '';
   const compact = phone.replace(/[\s().-]/g, '');
   return {
-    contactKeysApplied: true,
     emailKey: args.email?.normalize('NFKC').trim().toLowerCase() || undefined,
     phoneKey: normalizeGuestPhone(phone) ?? (/^\+?\d+$/.test(compact) ? compact : undefined),
   };
@@ -148,7 +144,6 @@ export async function supplierStatusImpact(ctx: QueryCtx, staff: StaffActor, bra
   await purchasingAccess(ctx, staff, branchId, 'buyer');
   const organizationWide = staff.role === 'owner';
   const scope = organizationWide ? undefined : branchId;
-  const ready = await supplierOrderActivityReady(ctx, scope);
-  const activity = ready ? await readSupplierActivity(ctx, supplierId, scope) : null;
-  return { organizationWide, openOrders: ready ? activity?.openOrders ?? 0 : undefined };
+  const activity = await readSupplierActivity(ctx, supplierId, scope);
+  return { organizationWide, openOrders: activity?.openOrders ?? 0 };
 }

@@ -364,8 +364,8 @@ export function SuppliersManagementPanel({
                   </td>
                   <td data-label="Status" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled)}>
                     <StatusBadge {...SUPPLIER_STATUS_META[supplier.status]} />
-                    <div className="text-xs">Open POs · {supplier.openOrders ?? "Updating…"}</div>
-                    <div className="text-xs">Last delivery · {supplier.lastDeliveryAt ? staffDateTime(supplier.lastDeliveryAt) : supplier.datedDeliveries === undefined ? "Updating…" : "—"}</div>
+                    <div className="text-xs">Open POs · {supplier.openOrders ?? 0}</div>
+                    <div className="text-xs">Last delivery · {supplier.lastDeliveryAt ? staffDateTime(supplier.lastDeliveryAt) : "—"}</div>
                     {supplier.datedDeliveries !== undefined && supplier.datedDeliveries > 0 && (
                       <div className="text-xs">On time · {supplier.onTimeDeliveries ?? 0}/{supplier.datedDeliveries} dated deliveries</div>
                     )}
@@ -552,10 +552,6 @@ function SupplierEditorSheet({
       setError("This supplier changed while open. Review the updated revision above before saving.");
       return;
     }
-    if (statusChanging && impact?.openOrders === undefined) {
-      setError("Open order totals are updating. Review them before changing supplier status.");
-      return;
-    }
     if ((statusChanging || requestDeactivation) && (!impact || !statusReason.trim())) {
       setError("Review the open orders and enter a reason.");
       return;
@@ -691,9 +687,7 @@ function SupplierEditorSheet({
         {(statusChanging || requestDeactivation) && impact && (
           <div className="grid gap-2">
             <p className="text-sm">
-              {impact.openOrders === undefined
-                ? "Open order totals are updating."
-                : `${impact.openOrders} open POs ${impact.organizationWide ? "across the organization" : "at this branch"}.`}
+              {`${impact.openOrders} open POs ${impact.organizationWide ? "across the organization" : "at this branch"}.`}
             </p>
             <Label htmlFor="sup-status-reason">Reason</Label>
             <Input id="sup-status-reason" required value={statusReason} onChange={(event) => setStatusReason(event.target.value)} />

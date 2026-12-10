@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { buildAdminSearchText } from './messaging/adminChatMetadata';
+import { inboxProjection } from './messaging/inboxProjection';
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -965,14 +966,16 @@ describe("adminChat inbox lifecycle", () => {
     role: "user" | "assistant",
     timestamp: number,
   ) {
-    return await t.run((ctx) =>
-      ctx.db.insert("messages", {
+    return await t.run(async (ctx) => {
+      const id = await ctx.db.insert("messages", {
         sessionId,
         role,
         content: role === "user" ? "Guest question" : "Reply",
         timestamp,
-      }),
-    );
+      });
+      await ctx.db.patch(sessionId, await inboxProjection(ctx, { ...(await ctx.db.get(sessionId))!, inboxState: undefined }));
+      return id;
+    });
   }
 
   it("filters by admin status and needs reply", async () => {
@@ -1249,9 +1252,11 @@ describe("adminChat read optimizations", () => {
     role: "user" | "assistant",
     timestamp: number,
   ) {
-    return await t.run((ctx) =>
-      ctx.db.insert("messages", { sessionId, role, content: `${role} ${timestamp}`, timestamp }),
-    );
+    return await t.run(async (ctx) => {
+      const id = await ctx.db.insert("messages", { sessionId, role, content: `${role} ${timestamp}`, timestamp });
+      await ctx.db.patch(sessionId, await inboxProjection(ctx, { ...(await ctx.db.get(sessionId))!, inboxState: undefined }));
+      return id;
+    });
   }
 
   /** Inserts `count` events into every channel's event table; returns each table's newest id. */
@@ -1313,7 +1318,7 @@ describe("adminChat read optimizations", () => {
     const t = convexTest(schema, modules);
     const admin = await adminTest(t);
     const base = 1_700_000_000_000;
-    // 105 chats, newest first; the Waiting matches are spread over the first 100-row source page
+    // 105 chats, newest first; the matches (one villa) are spread over the first 100-row source page
     // so page 1 overflows, and one more match sits in the second source page.
     const waitingIndexes = new Set([0, 3, 4, 9, 17, 18, 30, 44, 61, 62, 77, 90, 99, 102]);
     const ids: Id<"conversations">[] = [];
@@ -1323,14 +1328,15 @@ describe("adminChat read optimizations", () => {
         visitorName: `Chat ${index}`,
         messageCount: 1,
         latestMessageAt,
+        propertySlug: waitingIndexes.has(index) ? "villa-match" : "villa-other",
       });
       ids.push(sessionId);
-      await insertMessage(t, sessionId, waitingIndexes.has(index) ? "user" : "assistant", latestMessageAt);
+      await insertMessage(t, sessionId, "user", latestMessageAt);
     }
     const names = (indexes: number[]) => indexes.map((index) => `Chat ${index}`);
     const listWaiting = (cursor: string | null) =>
       admin.query(api.messaging.adminChat.listSessions, {
-        status: "needs_reply",
+        propertySlug: "villa-match",
         now: base,
         paginationOpts: { numItems: 10, cursor },
       });

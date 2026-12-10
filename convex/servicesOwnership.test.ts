@@ -21,7 +21,7 @@ it('keeps model creation, linked order and the canonical audit atomic in the cal
     category: 'Wellness', durationMin: 60, bufferMin: 15, price: 120000, currency: 'THB', staffIds: [staffId] });
   const input = { serviceId, staffId, start: localDateTimeUtc('2026-11-02', '09:00'), guestName: 'Guest', guestPhone: '+66812345678', source: 'web' as const };
   const snapshot = () => t.run(async ctx => ({ appointments: await ctx.db.query('appointments').collect(), orders: await ctx.db.query('orders').collect(),
-    changes: await ctx.db.query('appointmentChanges').collect(), history: await ctx.db.query('recordChanges').collect() }));
+    history: await ctx.db.query('recordChanges').collect() }));
   const before = await snapshot();
   await expect(t.run(async ctx => { await createAppointmentRecord(ctx, input); throw new Error('outer transaction aborted'); })).rejects.toThrow('outer transaction aborted');
   expect(await snapshot()).toEqual(before);
@@ -35,7 +35,6 @@ it('keeps model creation, linked order and the canonical audit atomic in the cal
   expect(after.orders).toHaveLength(1);
   expect(after.orders[0].appointmentId).toBe(appointmentId);
   expect(after.appointments[0]).toMatchObject({ revision: 2, notes: 'Model edit', status: 'cancelled', price: 120000 });
-  expect(after.changes).toEqual([]);
   expect(after.history.filter(row => row.appointmentAudit?.appointmentId === appointmentId)).toHaveLength(3);
   expect(after.history.filter(row => row.entityType === 'appointment' && row.entityId === appointmentId)).toHaveLength(3);
   expect(await t.run(ctx => appointmentHistory(ctx, appointmentId))).toHaveLength(3);
