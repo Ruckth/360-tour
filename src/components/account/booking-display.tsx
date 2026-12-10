@@ -13,7 +13,7 @@ export function bookingWhen(row: Pick<BookingRow, "kind" | "from" | "to" | "star
 }
 
 function CalendarChip({ iso, locale }: { iso: string; locale: string }) {
-  const d = Number(iso.split("-")[2]);
+  const [, , d] = iso.split("-").map(Number);
   const month = isoMonthShort(iso, locale);
   return (
     <span aria-hidden="true" className="grid size-12 shrink-0 place-content-center rounded-md bg-muted text-center leading-none">
