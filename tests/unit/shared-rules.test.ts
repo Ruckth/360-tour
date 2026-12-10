@@ -121,7 +121,7 @@ it.each([
   const { balanceText } = await import('@/components/admin/admin-bookings-shared');
   const { toAdminBooking } = await import('convex/bookings/private/stays');
   const { checkoutBalance } = await import('convex/bookings/payments/stripe');
-  const { formatMoney } = await import('@/components/admin/labels');
+  const { formatMoney } = await import('@/shared/format');
   const { TONES } = await import('@/components/admin/status-tones');
   const booking: import('convex/_generated/dataModel').Doc<'bookings'> = {
     ...row, _id: 'stay' as import('convex/_generated/dataModel').Id<'bookings'>, _creationTime: 0,

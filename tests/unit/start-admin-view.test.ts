@@ -171,14 +171,8 @@ describe("Start admin route components wiring", () => {
       useSelectedLayoutSegment: () => null,
     }));
 
-    vi.doMock("@/components/checkout/convex-backend", () => {
-      const actions = { reportCouponRefusal: vi.fn() };
-      return { convexCheckoutBackend: { useActions: () => actions } };
-    });
-
     vi.doMock("@/components/checkout/timing-gate", () => ({
-      useCheckoutTiming: (backend: unknown) => ({
-        backend,
+      useCheckoutTiming: () => ({
         readout: React.createElement("span", { "data-testid": "timing-readout" }),
         timed: (page: unknown) => page,
       }),
@@ -217,7 +211,6 @@ describe("Start admin route components wiring", () => {
     vi.doUnmock("@/components/admin/AdminStaffBookingsView");
     vi.doUnmock("@/platform/navigation");
     vi.doUnmock("@clerk/tanstack-react-start");
-    vi.doUnmock("@/components/checkout/convex-backend");
     vi.doUnmock("@/components/checkout/timing-gate");
     vi.doUnmock("@/components/checkout/ReceiptView");
     vi.unstubAllGlobals();

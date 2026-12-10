@@ -1,5 +1,5 @@
 import { roundMoney, type TenderMethod } from "convex/shared/orderMath";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { cashNotes } from "./checkout-ui";

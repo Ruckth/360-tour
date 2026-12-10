@@ -2,10 +2,11 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import type { Id } from "convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { useReturnsDesk, type OrderLine, type OrderView } from "./backend";
+import type { OrderLine, OrderView } from "./types";
 import { ReplacementSlipList } from "./ReplacementSlipList";
 import { useCommerceCopy } from "./commerce-copy";
 import { rowReturnable } from "./returnable-parts";
+import { useReturn } from "./commerce";
 
 /*
  * The receipt's way into Return items. Only this light part loads with checkout: the sheet, the
@@ -17,12 +18,11 @@ const ReturnItemsSheet = lazy(() => import("./ReturnItemsSheet"));
 /** Return items on a receipt that now routes its refunds there (RefundForm after USE_RETURN_ITEMS). */
 export function MovedToReturns({ view, line, code }: { view: OrderView; line: OrderLine; code: string }) {
   const { t } = useCommerceCopy();
-  const desk = useReturnsDesk();
   const [open, setOpen] = useState(false);
   return (
     <>
       <p role="alert" className="text-sm text-destructive">{t(code === "USE_RETURN_ITEMS" ? "returns.refusals.useReturnItems" : "refusals.returnInProgress")}</p>
-      {desk ? <Button type="button" variant="outline" className="h-11" onClick={() => setOpen(true)}>{t("buttons.returnItems")}</Button> : null}
+      <Button type="button" variant="outline" className="h-11" onClick={() => setOpen(true)}>{t("buttons.returnItems")}</Button>
       {open ? <LazyReturnItemsSheet view={view} lineId={line._id} onClose={() => setOpen(false)} /> : null}
     </>
   );
@@ -39,8 +39,7 @@ export function LazyReturnItemsSheet(props: { view: OrderView; lineId: Id<"order
 
 /** Return items on one receipt row, as Refund sits on rows today. Nothing on pre-commerce receipts. */
 export function ReturnItemsAction({ view, line, onCompleted }: { view: OrderView; line: OrderLine; onCompleted?: (message: string) => void }) {
-  const desk = useReturnsDesk();
-  const eligible = useMemo(() => Boolean(desk) && rowReturnable(view, line._id), [desk, view, line._id]);
+  const eligible = useMemo(() => rowReturnable(view, line._id), [view, line._id]);
   const [open, setOpen] = useState(false);
   if (!eligible && !open) return null;
   return <ReturnItemsButton view={view} line={line} eligible={eligible} open={open} onOpenChange={setOpen} onCompleted={onCompleted} />;
@@ -68,22 +67,20 @@ function ReturnItemsButton({ view, line, eligible, open, onOpenChange: setOpen, 
  * read it, whether or not any cash was refunded (a voucher-only return refunds none).
  */
 export function ReplacementVouchers({ view }: { view: OrderView }) {
-  const desk = useReturnsDesk();
-  if (!desk || view.activeReturn || !view.commerce?.hasReplacementSlips) return null;
+  if (view.activeReturn || !view.commerce?.hasReplacementSlips) return null;
   return <ReplacementSlips view={view} />;
 }
 
 function ReplacementSlips({ view }: { view: OrderView }) {
-  const record = useReturnsDesk()!.useReturn({ orderId: view.order._id, completed: true });
+  const record = useReturn({ orderId: view.order._id, completed: true });
   if (!record?.giftSlips.length) return null;
   return <ReplacementSlipList slips={record.giftSlips} view={view} onReceipt />;
 }
 
 /** "Return in progress · Open the return" on a receipt whose return is still open. */
 export function ReturnInProgressNotice({ view, onCompleted }: { view: OrderView; onCompleted?: (message: string) => void }) {
-  const desk = useReturnsDesk();
   const [open, setOpen] = useState(false);
-  if (!desk || (!view.activeReturn && !open)) return null;
+  if (!view.activeReturn && !open) return null;
   return <OpenReturn view={view} open={open} onOpenChange={setOpen} onCompleted={onCompleted} />;
 }
 

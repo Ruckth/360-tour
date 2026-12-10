@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Disclosure } from "@/components/ui/disclosure";
-import type { OrderId } from "./backend";
+import type { OrderId } from "./types";
 
 /** Keep opened subscriptions and cursors alive until a different order is selected. */
 export function HistoryDetails({ orderId, ...props }: { orderId: OrderId; title: string; hint?: string; children: ReactNode }) {

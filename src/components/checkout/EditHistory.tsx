@@ -5,11 +5,13 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "@/componen
 import { Spinner } from "@/components/ui/spinner";
 import { maskVoucherCodes } from "@/components/display/voucher-mask";
 import { lastUsableAt } from "convex/shared/commerce/validity";
-import { guestFactText, useCommerce, type AdjustTarget, type ChangeValue, type CommerceCopy, type CustomerPage, type FieldChange, type HistoryAudience, type HistoryBalance, type HistoryEntry, type PartValue, type StockReason } from "./backend";
+import { guestFactText } from "./commerce-refusals";
+import type { AdjustTarget, ChangeValue, CommerceCopy, CustomerPage, FieldChange, HistoryAudience, HistoryBalance, HistoryEntry, PartValue, StockReason } from "./types";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { formatResort } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
 import { fieldChanges } from "./history-changes";
+import { useHistory } from "./commerce";
 
 /**
  * Edit · History for one sold or catalogue item (D19): its history, newest first, 20 at a time, with
@@ -119,7 +121,7 @@ function staffText(staff: NonNullable<HistoryEntry["staff"]>, copy: CommerceCopy
 /** The entries, as staff or as the guest sees them. */
 export function HistoryList({ target, audience }: { target: AdjustTarget; audience: HistoryAudience }) {
   const copy = useCommerceCopy();
-  const page = useCommerce().useHistory(target, audience);
+  const page = useHistory(target, audience);
   return <HistoryEntries page={page} copy={copy} audience={audience} />;
 }
 

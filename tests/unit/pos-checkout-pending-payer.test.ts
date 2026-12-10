@@ -2,14 +2,13 @@
 import { act } from "../support/checkout-act";
 // Checkout's ?customer= payer: nothing is written until the first item, which links them.
 import { createElement, StrictMode, useEffect, useState } from "react";
-import { getFunctionName, type FunctionReference } from "convex/server";
-import { payDeskCommerce, resetPinnedAccess, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
+import { resetPinnedAccess } from "@/components/checkout/pay-desk-backend";
 import { rememberTill } from "@/components/checkout/pay-desk";
 import { claimTabKey, resetTabKey } from "@/components/checkout/pay-desk-tab";
 import type { Id } from "convex/_generated/dataModel";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { COMMERCE_OFF, type CustomerId, type OrderId } from "@/components/checkout/backend";
+import type { CustomerId, OrderId } from "@/components/checkout/types";
 import { api } from "convex/_generated/api";
 import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
@@ -39,6 +38,14 @@ const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); }
 const byLabel = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 const tile = () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Thai massage 60"))!;
 
+/** Payments use attempts and this staff member may sell prepaid credit. */
+function creditOn(backend: CheckoutFixture) {
+  backend.override(api.commerce.settings.getAccess, (args, next) => {
+    const access = next(args);
+    return access && { ...access, paymentsMode: "attempts" as const, tillReady: true, canSell: { ...access.canSell, credit: true } };
+  });
+}
+
 async function setup() {
   const backend = await createFixtureBackend();
   const actions = backend.useActions();
@@ -57,6 +64,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
   vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();
+  resetPinnedAccess();
 });
 
 it("shows the payer until the first item, then links them to the one order two quick taps make", { timeout: 30_000 }, async () => {
@@ -83,13 +91,10 @@ it("opens the top-up form from an empty phone checkout and starts the sale with 
   }));
   const { backend, customerId } = await setup();
   const orderId = "fxbill000002" as OrderId;
-  const addCreditTopUp = vi.fn(async () => ({ orderId, lineId: "fxline000009" as Id<"orderLines"> }));
-  const off = COMMERCE_OFF.useAccess()!;
-  const commerce = { ...COMMERCE_OFF,
-    useAccess: () => ({ ...off, paymentsMode: "attempts" as const, canSell: { ...off.canSell, credit: true } }),
-    useActions: () => ({ ...COMMERCE_OFF.useActions(), addCreditTopUp }),
-  };
-  await showPage({ ...backend, commerce }, customerId);
+  const addCreditTopUp = vi.fn<(args: unknown) => Promise<unknown>>(async () => ({ orderId, lineId: "fxline000009" as Id<"orderLines"> }));
+  creditOn(backend);
+  backend.override(api.pos.checkoutCredit.addCreditTopUp, (args) => addCreditTopUp(args) as never);
+  await showPage(backend, customerId);
   await settle();
   expect(shown.orderId).toBeNull();
   await act(async () => byLabel("Add credit for this guest")!.click());
@@ -114,21 +119,16 @@ it("sells a membership as the first item on a phone checkout opened from a custo
   const { backend, customerId } = await setup();
   const orderId = "fxbill000002" as OrderId;
   const planId = "fxmembershipplan" as Id<"membershipPlans">;
-  const addMembershipSale = vi.fn(async () => ({ orderId, lineId: "fxline000009" as Id<"orderLines"> }));
+  const addMembershipSale = vi.fn<(args: unknown) => Promise<unknown>>(async () => ({ orderId, lineId: "fxline000009" as Id<"orderLines"> }));
   const quote = {
     memberships: [], stale: false, selling: false, merging: false,
     plans: [{ _id: planId, name: "Gold", price: 300000, durationMonths: 12, discountPercent: 1000,
       categories: ["services" as const], benefit: "10% off services", archived: false }],
   };
-  const readMembership = vi.fn((args: unknown) => args === "skip" ? undefined : quote);
-  const transport: PayDeskTransport = {
-    useQuery: ((ref: FunctionReference<"query">, args: unknown) =>
-      getFunctionName(ref) === "pos/memberships:orderMembership" ? readMembership(args) : undefined) as PayDeskTransport["useQuery"],
-    useMutation: ((ref: FunctionReference<"mutation">) =>
-      getFunctionName(ref) === "pos/memberships:addMembershipSale" ? addMembershipSale : vi.fn()) as PayDeskTransport["useMutation"],
-  };
-  const commerce = payDeskCommerce(transport);
-  await showPage({ ...backend, commerce }, customerId);
+  const readMembership = vi.fn<(args: unknown) => unknown>(() => quote);
+  backend.override(api.pos.memberships.orderMembership, (args) => readMembership(args) as never);
+  backend.override(api.pos.memberships.addMembershipSale, (args) => addMembershipSale(args) as never);
+  await showPage(backend, customerId);
   await settle();
   expect(shown.orderId).toBeNull();
   expect(addMembershipSale).not.toHaveBeenCalled();
@@ -154,18 +154,15 @@ it("shows both membership and credit actions for a linked payer on an empty save
   const created = actions.createOrder({ customerId });
   await settle();
   const { orderId } = await created;
-  const off = COMMERCE_OFF.useAccess()!;
-  const commerce = { ...COMMERCE_OFF,
-    useAccess: () => ({ ...off, paymentsMode: "attempts" as const, canSell: { ...off.canSell, credit: true } }),
-    usePayerCredit: (target: OrderId | null) => target === orderId
-      ? { customerId, branchId: "fxbranch" as Id<"branches">, available: 0, goodwill: 0, merging: false } : null,
-    useOrderMembership: (target: OrderId | null) => target === orderId ? {
-      memberships: [], stale: false, selling: false, merging: false,
-      plans: [{ _id: "fxmembershipplan" as Id<"membershipPlans">, name: "Gold", price: 300000, durationMonths: 12, discountPercent: 1000,
-        categories: ["services" as const], benefit: "10% off services", archived: false }],
-    } : null,
-  };
-  await showPage({ ...backend, commerce }, customerId);
+  creditOn(backend);
+  backend.override(api.pos.checkoutCredit.payerCredit, (args) => args.orderId === orderId
+    ? { customerId, branchId: "fxbranch" as Id<"branches">, available: 0, goodwill: 0, merging: false } : null);
+  backend.override(api.pos.memberships.orderMembership, (args) => args.orderId === orderId ? {
+    memberships: [], stale: false, selling: false, merging: false,
+    plans: [{ _id: "fxmembershipplan" as Id<"membershipPlans">, name: "Gold", price: 300000, durationMonths: 12, discountPercent: 1000,
+      categories: ["services" as const], benefit: "10% off services", archived: false }],
+  } : null);
+  await showPage(backend, customerId);
   await act(async () => external.go!(orderId));
   await settle();
   await act(async () => byLabel("Membership and credit")!.click());
@@ -205,14 +202,8 @@ it("refreshes stale member prices with the owning tab’s credentials during pay
   const { orderId } = await created;
   const tillId = "fx-till-member" as Id<"tills">;
   const attemptId = "fx-attempt-member" as Id<"paymentAttempts">;
-  const refreshMemberPrices = vi.fn(async () => null);
-  const transport: PayDeskTransport = {
-    useQuery: (() => undefined) as PayDeskTransport["useQuery"],
-    useMutation: ((ref: FunctionReference<"mutation">) =>
-      getFunctionName(ref) === "pos/memberships:refreshMemberPrices" ? refreshMemberPrices : vi.fn()) as PayDeskTransport["useMutation"],
-  };
-  const ownership = { mine: false };
-  const adapter = payDeskCommerce(transport);
+  const refreshMemberPrices = vi.fn<(args: unknown) => Promise<unknown>>(async () => null);
+  backend.override(api.pos.memberships.refreshMemberPrices, (args) => refreshMemberPrices(args) as never);
   backend.override(api.pos.orders.getOrder, (args, next) => {
     const view = next(args);
     if (!view || args.orderId !== orderId) return view;
@@ -222,29 +213,31 @@ it("refreshes stale member prices with the owning tab’s credentials during pay
         refusal: { code: "swap_requested", message: "Review the cart after the swap." }, updatedAt: 0, due: 10000, voucherAmount: 0,
       } };
   });
-  const decorated: CheckoutFixture = {
-    ...backend,
-    commerce: {
-      ...adapter,
-      useOrderMembership: (target) => target === orderId
-        ? { membership: null, memberships: [], plans: [], stale: true, selling: false, merging: false } : null,
-      usePaymentAttempt: (target) => target === orderId ? {
-        orderId, attemptId, status: "refused", mine: ownership.mine, ownerRevision: 0, due: 10000, legs: [], vouchers: [],
-        refusal: { code: "SERVER", reason: "swap_requested", message: "Review the cart after the swap." },
-        recovery: null, startedAt: 0, staffName: "Till operator", tillLabel: "Desk",
-      } : null,
-    },
-  };
+  backend.override(api.pos.memberships.orderMembership, (args) => args.orderId === orderId
+    ? { membership: null, memberships: [], plans: [], stale: true, selling: false, merging: false } : null);
+  // Another tab's swap, then this tab's own (the resume read names whose it is).
+  const elsewhere = { status: "in_progress_elsewhere", owner: "Till operator", ownerDisplayName: "Till operator", ownerRevision: 0, tillId, tillLabel: "Desk" };
+  const resumed = { status: "resume", attempt: {
+    attemptId, orderId, status: "refused", ownerRevision: 0, owner: "Till operator", ownerDisplayName: "Till operator", tillLabel: "Desk", legs: [], giveBackLegs: [],
+    reviewedRequest: { due: 10000, vouchers: [] }, refusal: { code: "swap_requested", message: "Review the cart after the swap." },
+  } };
+  const resume = (mine: boolean) => backend.override(api.pos.commands.resumePaymentAttempt.resumePaymentAttempt, (args) => (args.orderId === orderId ? (mine ? resumed : elsewhere) : { status: "none" }) as never);
+  resume(false);
+  // This till is a made-up id: access answers for the device alone, as an admitted attempts till.
+  backend.override(api.commerce.settings.getAccess, (args, next) => {
+    const access = next({ deviceKey: args.deviceKey });
+    return access && { ...access, paymentsMode: "attempts" as const, tillReady: true };
+  });
   resetPinnedAccess({ mode: "attempts", revision: 0 });
   rememberTill(tillId);
   try {
-    await showPage(decorated, customerId);
+    await showPage(backend, customerId);
     await act(async () => external.go!(orderId));
     await settle();
     const refreshButton = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Update member prices")!;
     expect(refreshButton().disabled).toBe(true);
-    ownership.mine = true;
-    await showPage(decorated, customerId);
+    resume(true);
+    await settle();
     expect(refreshButton().disabled).toBe(false);
     await act(async () => refreshButton().click());
     await settle();

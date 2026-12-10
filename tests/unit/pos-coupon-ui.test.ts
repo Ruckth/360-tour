@@ -12,7 +12,7 @@ import { createElement, useState, type ComponentProps, type ReactNode, useEffect
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../messages/display/en.json";
-import { type OrderId, type OrderView } from "@/components/checkout/backend";
+import type { OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
 import { receiptText } from "@/components/checkout/checkout-ui";
 import { CheckoutView } from "@/components/checkout/CheckoutView";

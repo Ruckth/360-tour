@@ -7,7 +7,7 @@ import { api } from "convex/_generated/api";
 import type { Doc, Id, TableNames } from "convex/_generated/dataModel";
 import type { CashierRules, ApprovalPayload } from "convex/shared/staffTypes";
 import type { CouponRules } from "convex/shared/offers";
-import type { CheckoutActions, CheckoutBackend, OrderView, FinancialRows, FinancialStream } from "@/components/checkout/backend";
+import type { CheckoutActions, OrderView, FinancialRows, FinancialStream } from "@/components/checkout/types";
 import type { FixtureBooking, FixtureAppointment } from "./checkout-data";
 import { checkoutSeed } from "./checkout-seed";
 import { CATALOG } from "./checkout-data";
@@ -168,7 +168,7 @@ export async function createFixtureBackend(options: Options = {}) {
   };
   const convex = createTestConvex({ query, mutation: mutate });
   // The commerce readers and returns desk are off unless a test sets them.
-  const backend: typeof convex & CheckoutBackend & { useActions: () => typeof actions } = { ...convex, useActions: () => actions };
+  const backend: typeof convex & { useActions: () => typeof actions } = { ...convex, useActions: () => actions };
   const imported = new Set<string>();
   async function importHistory() {
     await t.run(async (ctx) => {

@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckoutBackendProvider, type OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/types";
 import { orderPath } from "@/components/checkout/checkout-source";
-import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { useRouter } from "@/platform/navigation";
@@ -15,9 +14,9 @@ export const Route = createFileRoute("/admin/receipt/$orderId")({
 function StartAdminReceiptRoute() {
   const router = useRouter();
   const { orderId } = Route.useParams();
-  const timing = useCheckoutTiming(convexCheckoutBackend);
+  const timing = useCheckoutTiming();
   return (
-    <CheckoutBackendProvider backend={timing.backend}>
+    <>
       {timing.timed(
         <ReceiptView
           orderId={orderId as OrderId}
@@ -27,6 +26,6 @@ function StartAdminReceiptRoute() {
         />,
       )}
       {timing.readout}
-    </CheckoutBackendProvider>
+    </>
   );
 }

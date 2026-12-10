@@ -6,7 +6,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { IntlProvider } from "use-intl";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { CheckoutBackendProvider, type OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/types";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { createFixtureBackend } from "./checkout-transport";
@@ -139,7 +139,7 @@ function Harness() {
   const [orderId, setOrderId] = useState<OrderId | null>(initialOrder);
   const [receiptId, setReceiptId] = useState<OrderId | null>(null);
   return (
-    <CheckoutBackendProvider backend={backend}>
+    <>
       <div className="flex h-dvh flex-col bg-background text-foreground" data-fixture-ready="">
         {receiptId ? (
           <div className="flex min-h-0 flex-1 overflow-y-auto" data-testid="receipt-screen">
@@ -149,7 +149,7 @@ function Harness() {
           <CheckoutView orderId={orderId} onOrderChange={setOrderId} onPaid={setReceiptId} retail={rangedProducts} />
         )}
       </div>
-    </CheckoutBackendProvider>
+    </>
   );
 }
 

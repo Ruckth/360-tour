@@ -3,7 +3,7 @@ import { act } from '../support/checkout-act';
 import { createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { parseCheckoutSource } from "@/components/checkout/checkout-source";

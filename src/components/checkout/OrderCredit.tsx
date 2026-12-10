@@ -3,17 +3,18 @@ import { eligibleGoodwill } from "convex/shared/membership";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { Wallet } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
-import { useCommerce, type CommerceBackend, type CustomerId, type OrderView } from "./backend";
+import type { CustomerId, OrderView } from "./types";
 import type { Run } from "./useOrderWrites";
+import { usePayActions, type usePayerCredit } from "./pay-desk-backend";
 
 /** The order's payer's credit, as `payerCredit` reads it: whose, where, and how much. */
-export type PayerCredit = NonNullable<ReturnType<CommerceBackend["usePayerCredit"]>>;
+export type PayerCredit = NonNullable<ReturnType<typeof usePayerCredit>>;
 
 export type TopUpTarget = { customerId: CustomerId; branchId?: Id<"branches"> };
 
@@ -67,7 +68,7 @@ export function AddCredit({ customerId, branchId, run, disabled, initiallyOpen =
   run: Run; disabled?: boolean; initiallyOpen?: boolean; className?: string;
 }) {
   const id = useId();
-  const actions = useCommerce().useActions();
+  const actions = usePayActions();
   const [adding, setAdding] = useState(initiallyOpen);
   const submitting = useRef(false);
   const [amount, setAmount] = useState("");

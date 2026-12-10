@@ -1,6 +1,6 @@
 import { tz } from "@date-fns/tz";
 import { format } from "date-fns";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { RESORT_ZONE, resortIsoDate, resortMidnight } from "@/lib/staff-bookings";
 import { staffDate, staffDateTime, staffTime } from "@/lib/staff-time";
 import type { ServiceSchedule } from "convex/shared/serviceSchedule";
@@ -8,7 +8,7 @@ import { MAX_ORDER, changeDue, formatReceiptNumber, lineCouponDiscount, lineMemb
 import { posCouponMessage, type PosCouponProblem } from "convex/shared/posCoupons";
 import type { Id } from "convex/_generated/dataModel";
 import { maskVoucherCodes } from "@/components/display/voucher-mask";
-import type { AdjustTarget, CommerceCopy, OrderView } from "./backend";
+import type { AdjustTarget, CommerceCopy, OrderView } from "./types";
 
 /**
  * One name per method everywhere in checkout: PromptPay, Transfer, Cash, Card. `confirm` names the

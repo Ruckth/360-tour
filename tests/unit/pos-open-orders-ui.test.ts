@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
-import type { OrderId, OrderRow } from "@/components/checkout/backend";
+import type { OrderId, OrderRow } from "@/components/checkout/types";
 import { FixtureProvider, pageOf } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";

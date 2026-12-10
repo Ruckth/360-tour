@@ -14,7 +14,7 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
-import { CheckoutBackendProvider, type OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/types";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "./checkout-transport";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
@@ -423,7 +423,7 @@ function Desk({ checkout }: { checkout: DeskCheckout }) {
           <AdminBookingsView />
         )
       ) : (
-        <CheckoutBackendProvider backend={checkout}>
+        <>
           {route.kind === "receipt" ? (
             <div className="flex min-h-0 flex-1 overflow-y-auto">
               <ReceiptView orderId={route.orderId} onNewSale={() => setRoute({ kind: "order", orderId: null })} onOpenOrder={(orderId) => setRoute({ kind: "order", orderId })} />
@@ -433,7 +433,7 @@ function Desk({ checkout }: { checkout: DeskCheckout }) {
               <CheckoutView orderId={route.orderId} onOrderChange={(orderId) => setRoute({ kind: "order", orderId })} onPaid={(orderId) => setRoute({ kind: "receipt", orderId })} />
             </div>
           )}
-        </CheckoutBackendProvider>
+        </>
       )}
     </div>
   );

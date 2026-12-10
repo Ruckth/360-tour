@@ -1,6 +1,6 @@
 import { lastUsableAt } from "convex/shared/commerce/validity";
 import { cn } from "@/lib/utils";
-import type { OrderView, ReturnRecord } from "./backend";
+import type { OrderView, ReturnRecord } from "./types";
 import { voucherMasks } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
 

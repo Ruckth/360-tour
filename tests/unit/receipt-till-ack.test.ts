@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import commerceEn from "../../messages/commerce/en.json";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { COMMERCE_OFF, type OrderId, type OrderView } from "@/components/checkout/backend";
+import type { OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
@@ -16,7 +16,7 @@ import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-
 /*
  * PR #93 round-1 audit, major 9: the payments cutover leaves staff on the just-paid receipt and
  * asks each till to reload once. Reloading that receipt must acknowledge the till, as opening the
- * checkout workspace does: the receipt reads commerce access (cutoverAccess acknowledges there).
+ * checkout workspace does: the receipt reads commerce access (useCommerceAccess acknowledges there).
  */
 
 vi.mock("@/platform/localized-navigation", () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
@@ -50,10 +50,10 @@ it("reads commerce access on the receipt, so a reloaded till acknowledges from w
   await show(fixture, createElement(Probe, { orderId }));
   await run(actions.settleOrder({ orderId, expectedRevision: view!.order.revision, expectedDue: 65000, idempotencyKey: "ack-receipt-0001", tenders: [{ method: "card", amount: 65000 }] }));
 
-  const useAccess = vi.fn(COMMERCE_OFF.useAccess);
-  const backend: CheckoutFixture = { ...fixture, commerce: { ...COMMERCE_OFF, useAccess } };
-  await show(backend, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }));
+  const getAccess = vi.fn((args: unknown, next: (args: never) => unknown) => next(args as never));
+  fixture.override(api.commerce.settings.getAccess, getAccess as never);
+  await show(fixture, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }));
   await tick();
   expect(document.querySelector('[aria-label="Receipt"]')).not.toBeNull();
-  expect(useAccess).toHaveBeenCalled();
+  expect(getAccess).toHaveBeenCalled();
 });

@@ -4,7 +4,7 @@ import { creditAmounts } from "@/components/checkout/OrderCredit";
 import { deskStep, funded, stillToCharge } from "@/components/checkout/pay-desk-rules";
 import { destinations } from "@/components/checkout/returns-desk";
 import { destinationText } from "@/components/checkout/returns-desk-copy";
-import type { PaymentAttemptView } from "@/components/checkout/backend";
+import type { PaymentAttemptView } from "@/components/checkout/types";
 
 const attempt = (extra: Partial<PaymentAttemptView> = {}) => ({
   attemptId: "a1", orderId: "o1", status: "collecting", ownerRevision: 0, tillLabel: "", staffName: "", mine: true, due: 100000,

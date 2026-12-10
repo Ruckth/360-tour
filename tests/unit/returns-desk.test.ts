@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { OrderView, ReturnClaim, ReturnLotOptions } from '@/components/checkout/backend';
+import type { OrderView, ReturnClaim, ReturnLotOptions } from '@/components/checkout/types';
 import { returnableParts, returnRefusal, rowReturnable } from '@/components/checkout/returnable-parts';
 import {
   canCancel, chosenParts, coveredByWhole, destinations, freshInstruction, initialChoices, missingCondition, payoutStep, quoteDueAt, skippedTopUpRows,

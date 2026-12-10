@@ -2,7 +2,7 @@ import { useConvex, useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useCallback, useMemo } from "react";
 import { createCouponRefusalReporter } from "@/lib/booking/coupon-refusals";
-import type { CheckoutActions, OrderId } from "./backend";
+import type { CheckoutActions, OrderId } from "./types";
 import { withSwapOwner } from "./pay-desk-backend";
 import { useTimedActions } from "./timing-gate";
 

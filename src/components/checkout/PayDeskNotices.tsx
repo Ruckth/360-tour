@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { newAttemptKey, useCommerce, type OrderId, type OrderView } from "./backend";
+import { newAttemptKey } from "./pay-desk";
+import type { OrderId, OrderView } from "./types";
 import type { PayMode } from "./pay-desk";
 import { reviewedCustomers, todayBusinessDate } from "./pay-desk-rules";
 import { payCopy } from "./pay-desk-copy";
 import { CheckoutPaused, ConnectionNotice, PaymentLock, ProblemNotice, TillReload, payProblem, type Problem } from "./PayRecovery";
+import { usePayActions, usePaymentAttempt } from "./pay-desk-backend";
 
 /*
  * What the order panel shows in place of its pay buttons outside the direct flow: the payment
@@ -25,7 +27,7 @@ export function OrderPayNotice({ view, mode, onResume, autoResume, onCheckPrevio
   onCheckPrevious?: () => void;
 }) {
   const active = view.paymentAttempt?._id;
-  const attempt = useCommerce().usePaymentAttempt(active ? view.order._id : null, active);
+  const attempt = usePaymentAttempt(active ? view.order._id : null, active);
   const resumed = useRef<string | null>(null);
   // Only money in flight reopens by itself: leaving a panel with nothing taken releases the order.
   const mine = Boolean(active && attempt?.mine && mode === "attempts" &&
@@ -50,7 +52,7 @@ export function OrderPayNotice({ view, mode, onResume, autoResume, onCheckPrevio
 
 /** Close ฿0: one keyed attempt with no parts, settled at once. A retry closes it once. */
 export function CloseWithAttempt({ view, disabled, onPaid, onReview, mode }: { view: OrderView; disabled: boolean; onPaid: (orderId: OrderId) => void; onReview: () => void; mode: PayMode }) {
-  const actions = useCommerce().useActions();
+  const actions = usePayActions();
   const key = useRef<{ key: string; revision: number } | null>(null);
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);

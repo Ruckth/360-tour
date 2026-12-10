@@ -2,7 +2,7 @@
 import { act, createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { Catalog, OrderLine } from '@/components/checkout/backend';
+import type { Catalog, OrderLine } from '@/components/checkout/types';
 import { CatalogPane } from '@/components/checkout/CatalogPane';
 
 const thai = {

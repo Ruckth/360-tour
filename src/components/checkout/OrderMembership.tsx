@@ -1,13 +1,14 @@
 import type { Id } from "convex/_generated/dataModel";
 import { BadgePercent } from "lucide-react";
 import { useState } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { staffDate } from "@/lib/staff-time";
 import { resortMidnight } from "convex/shared/time";
 import { cn } from "@/lib/utils";
-import { useCommerce, type OrderMembership, type OrderId } from "./backend";
+import type { OrderMembership, OrderId } from "./types";
 import type { Run } from "./useOrderWrites";
+import { usePayActions } from "./pay-desk-backend";
 
 /** Whether the bill's member prices must be updated before payment (the server refuses otherwise). */
 export const memberPricesStale = (membership: OrderMembership | null | undefined) => Boolean(membership?.stale);
@@ -20,7 +21,7 @@ export const memberPricesStale = (membership: OrderMembership | null | undefined
 export function OrderMembershipPanel({ orderId, customerId, membership, run, disabled, refreshDisabled = disabled, className }: {
   orderId?: OrderId; customerId?: Id<"customers">; membership: OrderMembership | null | undefined; run: Run; disabled?: boolean; refreshDisabled?: boolean; className?: string;
 }) {
-  const actions = useCommerce().useActions();
+  const actions = usePayActions();
   const [choosing, setChoosing] = useState(false);
   if (!membership) return null;
   const sell = (planId: Id<"membershipPlans">) => {

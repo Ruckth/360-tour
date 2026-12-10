@@ -1,5 +1,5 @@
 import { basisPointsToPercent } from 'convex/shared/money';
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
 
 /**

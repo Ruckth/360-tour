@@ -4,7 +4,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { OrderLine } from "./backend";
+import type { OrderLine } from "./types";
 import { errorText } from "@/lib/staff-bookings";
 
 type PackingOptions = FunctionReturnType<typeof api.pos.orders.packedLotOptions>;

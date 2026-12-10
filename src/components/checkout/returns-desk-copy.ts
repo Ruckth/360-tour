@@ -1,8 +1,8 @@
 import { createTranslator } from "use-intl";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { staffDate, staffTime } from "@/lib/staff-time";
 import commerceEn from "../../../messages/commerce/en.json";
-import type { CommerceCopy, ExternalMethod } from "./backend";
+import type { CommerceCopy, ExternalMethod } from "./types";
 import type { ReturnRefusal } from "./returnable-parts";
 import type { Destination } from "./returns-desk";
 

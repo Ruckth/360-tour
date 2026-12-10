@@ -17,8 +17,6 @@ import { AdminBranchProvider, useAdminBranch } from "@/components/admin/branch/b
 import { BranchChooser, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
 import { ADMIN_MARKETING_PAGES, adminNavItem } from "@/components/admin/admin-routes";
 import { ROLE_LABELS, StaffAccessProvider, useStaffAccess } from "@/components/admin/staff-access";
-import type { CheckoutBackend } from "@/components/checkout/backend";
-import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -160,9 +158,9 @@ function ClaimInvitation({ access }: { access: StaffAccessView }) {
 /**
  * The admin's frame for the signed-in person: navigation and the page, with no top bar. Cashiers
  * get the till alone, with their account in its bar. Approvers get Approvals in the navigation on
- * every page. `checkoutBackend` feeds approvals (Convex; browser fixtures pass their own).
+ * every page.
  */
-export function AdminFrame(props: { userEmail?: string; checkoutBackend?: CheckoutBackend; children: ReactNode }) {
+export function AdminFrame(props: { userEmail?: string; children: ReactNode }) {
   // Above the sidebar and header too, so the branch switcher can ask before discarding changes.
   // The one unsaved-changes blocker for every admin page, so nested editors ask once per navigation.
   return (
@@ -177,7 +175,7 @@ export function AdminFrame(props: { userEmail?: string; checkoutBackend?: Checko
   );
 }
 
-function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, children }: { userEmail?: string; checkoutBackend?: CheckoutBackend; children: ReactNode }) {
+function AdminFrameBody({ userEmail, children }: { userEmail?: string; children: ReactNode }) {
   const pathname = usePathname();
   const branch = useAdminBranch();
   const tab = useSearchParams().get("tab");
@@ -279,7 +277,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
         {tillOnly ? null : <AdminTabBar />}
       </AdminMain>
       {/* One approvals queue and panel; the sidebar, rail or phone menu shows its button. */}
-      {access.capabilities.approve ? <AdminApprovalsQueue backend={checkoutBackend} /> : null}
+      {access.capabilities.approve ? <AdminApprovalsQueue /> : null}
     </SidebarProvider>
   );
 }

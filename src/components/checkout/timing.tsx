@@ -3,7 +3,6 @@ import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import type { CheckoutBackend } from "./backend";
 
 /**
  * ?timing=1 on checkout or a receipt: every checkout write (sale, payment, refund, approval and the
@@ -75,12 +74,6 @@ export function timedActions<T extends object>(actions: T, prefix: string): T {
   }])) as T;
   timed.set(actions, wrapped);
   return wrapped;
-}
-
-/** The backend with timed commerce writers. Adds no hooks, so swapping it in keeps every component's hook order. */
-export function withTiming(backend: CheckoutBackend): CheckoutBackend {
-  const commerce = backend.commerce;
-  return commerce ? { ...backend, commerce: { ...commerce, useActions: () => timedActions(commerce.useActions(), "commerce.") } } : backend;
 }
 
 const subscribe = (listener: () => void) => {

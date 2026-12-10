@@ -1,5 +1,5 @@
 import { stillToCollect } from "convex/shared/orderMath";
-import type { OrderView } from "./backend";
+import type { OrderView } from "./types";
 
 /**
  * What the order panel's header shows while paying: the bill's due, or, once a payment in progress

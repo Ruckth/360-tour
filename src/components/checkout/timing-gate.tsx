@@ -1,6 +1,5 @@
 import { useSearchParams } from "@/platform/navigation";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { CheckoutBackend } from "./backend";
 
 type TimingModule = typeof import("./timing");
 type Timer = TimingModule["timedActions"];
@@ -32,11 +31,11 @@ export function timingOptIn(param: string | null): boolean {
 }
 
 /**
- * The checkout backend, timed when this tab opted in with ?timing=1 (staff pages only), and the
- * readout to show; `timed` wraps the page so its checkout writes are timed too. Off, it costs one
- * URL and one session-storage read: the timing code is a separate chunk loaded only when asked for.
+ * Whether this tab opted in with ?timing=1 (staff pages only): the readout to show, and `timed`,
+ * which wraps the page so its checkout writes are timed. Off, it costs one URL and one
+ * session-storage read: the timing code is a separate chunk loaded only when asked for.
  */
-export function useCheckoutTiming(backend: CheckoutBackend): { backend: CheckoutBackend; readout: ReactNode; timed: (page: ReactNode) => ReactNode } {
+export function useCheckoutTiming(): { readout: ReactNode; timed: (page: ReactNode) => ReactNode } {
   const param = useSearchParams().get("timing");
   const on = useMemo(() => timingOptIn(param), [param]);
   const [timing, setTiming] = useState<TimingModule | null>(null);
@@ -44,10 +43,8 @@ export function useCheckoutTiming(backend: CheckoutBackend): { backend: Checkout
     if (on && !timing) void import("./timing").then(setTiming);
   }, [on, timing]);
   const active = on ? timing : null;
-  const timed = useMemo(() => (active ? active.withTiming(backend) : backend), [active, backend]);
   const timer = active ? active.timedActions : null;
   return {
-    backend: timed,
     readout: active ? <active.TimingReadout /> : null,
     timed: (page) => <ActionTiming.Provider value={timer}>{page}</ActionTiming.Provider>,
   };

@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { errorText } from "@/lib/staff-bookings";
-import type { CustomerId, OrderId } from "./backend";
+import type { CustomerId, OrderId } from "./types";
 
 /** What a write that starts the order adds to its arguments: the sale's payer, when it has one. */
 export type PayerArgs = { customerId?: CustomerId };

@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { useEffect, useId, useRef, useState, type FocusEvent, type MouseEvent } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,25 +14,14 @@ import { cn } from "@/lib/utils";
 import { satangToBaht } from "convex/shared/money";
 import type { Id } from "convex/_generated/dataModel";
 import { TENDER_METHODS } from "convex/shared/orderMath";
-import {
-  newAttemptKey,
-  useCommerce,
-  type ExternalMethod,
-  type InHandConfirmation,
-  type LegOutcome,
-  type OrderId,
-  type OrderView,
-  type PayLegPlan,
-  type PaymentAttemptView,
-  type PaymentLeg,
-  type RecoveryPreview,
-  type RecoveryStep,
-} from "./backend";
+import { newAttemptKey } from "./pay-desk";
+import type { ExternalMethod, InHandConfirmation, LegOutcome, OrderId, OrderView, PayLegPlan, PaymentAttemptView, PaymentLeg, RecoveryPreview, RecoveryStep } from "./types";
 import { amountInput, cashNotes } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
 import { collected, deskStep, externalTenderSlots, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
+import { useConnected, usePayActions, usePaymentAttempt } from "./pay-desk-backend";
 
 /*
  * The pay panel once payments go through attempts (paymentsMode "attempts"). The order is quoted,
@@ -72,16 +61,15 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
   onSubmittingChange?: (submitting: boolean) => void;
   onOpenOrder?: (orderId: OrderId) => void;
 }) {
-  const commerce = useCommerce();
-  const actions = commerce.useActions();
+  const actions = usePayActions();
   const orderId = view.order._id;
   const active = view.paymentAttempt?._id;
-  const live = commerce.usePaymentAttempt(active ? orderId : null, active);
+  const live = usePaymentAttempt(active ? orderId : null, active);
   const attempt = active ? live ?? null : null;
   // An attempt already running (a reload, the sheet reopening) shows once the server's copy is in,
   // so a split reopens exactly as planned rather than as a fresh one.
   const loadingAttempt = Boolean(active) && live === undefined;
-  const connected = commerce.useConnected();
+  const connected = useConnected();
   const [mode, setMode] = useState<Mode>(opened);
   const [businessDate, setBusinessDate] = useState(todayBusinessDate);
   const [dateOpen, setDateOpen] = useState(false);
@@ -597,7 +585,7 @@ function Recovery({ attempt, view, busy, run, nextKey, arm, onLeave }: {
   attempt: PaymentAttemptView; view: OrderView; busy: boolean; run: (work: () => Promise<unknown>) => Promise<void>;
   nextKey: () => string; arm: (legKey: string, call: () => Promise<boolean>) => Promise<void>; onLeave: () => void;
 }) {
-  const actions = useCommerce().useActions();
+  const actions = usePayActions();
   const [preview, setPreview] = useState<RecoveryPreview | null>(() => attempt.recovery ? fromView(attempt) : null);
   const [choosing, setChoosing] = useState(false);
   const review = { orderRevision: view.order.revision, customers: reviewedCustomers(view), vouchers: attempt.vouchers.map(({ voucherId, paid, goodwill }) => ({ voucherId, paid, goodwill })) };

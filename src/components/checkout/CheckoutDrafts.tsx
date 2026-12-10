@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import type { ApprovalRequest, OrderId, OrderLine, OrderView } from "./backend";
+import type { ApprovalRequest, OrderId, OrderLine, OrderView } from "./types";
 import { discountText } from "./discount-input";
 import { flushSync } from "react-dom";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";

@@ -1,5 +1,5 @@
 import type { Id, TableNames } from "convex/_generated/dataModel";
-import type { OrderLine, OrderView } from "../backend";
+import type { OrderLine, OrderView } from "../types";
 import type { ReceiptCommerceFields } from "../checkout-ui";
 import paid from "./coupon-paid.json";
 

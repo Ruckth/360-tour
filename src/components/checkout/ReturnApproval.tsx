@@ -5,12 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useNow } from "@/lib/staff-bookings";
-import { useReturnsDesk, type ReturnPreview, type ReturnQueueRow } from "./backend";
+import type { ReturnPreview, ReturnQueueRow } from "./types";
 import { returnRefusal } from "./returnable-parts";
 import { destinations, quoteDueAt, returnsTillId } from "./returns-desk";
 import { voucherMasks } from "./checkout-ui";
 import { authorizeLabel, destinationText, returnRefusalText, returnsCopy } from "./returns-desk-copy";
 import { minutesLeft, orderRef, personName } from "./staff-approvals";
+import { useReturnActions } from "./commerce";
 
 const { t, money, date } = returnsCopy;
 
@@ -40,7 +41,7 @@ export function ReturnQueueItem({ request, onSelect }: { request: ReturnQueueRow
  * the money back at their own till. Approving authorizes it for that cashier.
  */
 export default function ReturnApprovalItem({ request, onResult }: { request: ReturnQueueRow; onResult: (text: string) => void }) {
-  const actions = useReturnsDesk()!.useActions();
+  const actions = useReturnActions();
   const order = useQuery(api.pos.orders.getOrder, { orderId: request.orderId });
   const detail = useQuery(api.pos.staffApprovals.detail, { requestId: request._id });
   const now = useNow(10_000);

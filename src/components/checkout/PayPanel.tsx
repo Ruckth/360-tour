@@ -6,7 +6,7 @@ import { satangToBaht } from "convex/shared/money";
 import { ArrowLeft, Check, Plus, TicketPercent, TriangleAlert, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +17,7 @@ import { errorText } from "@/lib/staff-bookings";
 import { paymentDateInput, paymentDateValue } from "./payment-time";
 import { ReceivedAt } from "./ReceivedAt";
 import { SplitCashChange, keptNote } from "./SplitCashChange";
-import { deviceKey, newPanelKey, payMode, serverTillId } from "./pay-desk";
+import { deviceKey, newPanelKey, serverTillId } from "./pay-desk";
 import { cn } from "@/lib/utils";
 import {
   MAX_TENDERS,
@@ -26,17 +26,8 @@ import {
   type Tender,
   type TenderMethod,
 } from "convex/shared/orderMath";
-import {
-  COMMERCE_OFF,
-  newAttemptKey,
-  useCommerce,
-  type CheckoutActions,
-  type DirectInstruction,
-  type DirectPanelPrevious,
-  type DirectPanelRegistration,
-  type OrderId,
-  type OrderView,
-} from "./backend";
+import { newAttemptKey } from "./pay-desk";
+import type { CheckoutActions, DirectInstruction, DirectPanelPrevious, DirectPanelRegistration, OrderId, OrderView } from "./types";
 import { useCheckoutActions, useOrderCouponRefusal } from "./checkout-actions";
 import {
   TENDER_LABELS,
@@ -47,6 +38,7 @@ import {
   tenderConfirmLabel,
   tendersText,
 } from "./checkout-ui";
+import { usePayActions, usePayMode } from "./pay-desk-backend";
 
 type PayMode = TenderMethod | "split";
 type PayPanelProps = {
@@ -74,10 +66,8 @@ const TillReload = lazy(() => import("./PayRecovery").then((module) => ({ defaul
  * reloads first.
  */
 export function PayPanel(props: PayPanelProps) {
-  const commerce = useCommerce();
-  const access = commerce.useAccess();
-  const mode = payMode(access, commerce);
-  if (mode === "direct" || mode === "paused") return commerce === COMMERCE_OFF ? <DirectPayPanel {...props} /> : <RegisteredDirectPanel key={props.view.order._id} paused={mode === "paused"} started={mode === "paused" || Boolean(access?.cutoverStarted) || props.view.lines.some(line => line.bookingId) || Boolean(props.view.promotion?.expandedScope)} {...props} />;
+  const { access, mode } = usePayMode();
+  if (mode === "direct" || mode === "paused") return <RegisteredDirectPanel key={props.view.order._id} paused={mode === "paused"} started={mode === "paused" || Boolean(access?.cutoverStarted) || props.view.lines.some(line => line.bookingId) || Boolean(props.view.promotion?.expandedScope)} {...props} />;
   const fallback = <div className="grid flex-1 place-items-center"><Spinner /></div>;
   if (mode === "loading") return fallback;
   return (
@@ -120,7 +110,7 @@ type InstructionGuard = { saved: (instruction: DirectInstruction) => boolean; fa
  * is saved on the registration before it is shown, so a later check names exactly it.
  */
 function RegisteredDirectPanel({ paused, started, ...props }: PayPanelProps & { paused: boolean; started: boolean }) {
-  const actions = useCommerce().useActions();
+  const actions = usePayActions();
   const orderId = props.view.order._id;
   // Settled once per panel: the pause starting meanwhile doesn't take today's panel away.
   const [dormant] = useState(!started);

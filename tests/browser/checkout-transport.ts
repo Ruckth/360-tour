@@ -1,8 +1,5 @@
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
-import { useMutation, useQuery } from "convex/react";
-import type { CheckoutBackend } from "@/components/checkout/backend";
-import { cutoverAccess, payDeskCommerce, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
 import type { createFixtureBackend as createServerBackend } from "../support/checkout-backend";
 import { notifyFixtureStore, registerFixtureBackend } from "./convex-mock";
 type ServerBackend = Awaited<ReturnType<typeof createServerBackend>>;
@@ -90,10 +87,7 @@ export async function createFixtureBackend(
       return result;
     },
   }) as ReturnType<ServerBackend["useActions"]>;
-  // The pay desk over the same database, wired as the live checkout wires it.
-  const payTransport: PayDeskTransport = { useMutation, useQuery: useQuery as PayDeskTransport["useQuery"] };
-  const backend: CheckoutBackend = { commerce: payDeskCommerce(payTransport, cutoverAccess(payTransport)) };
-  return Object.assign(backend, {
+  return {
     /** True when this page reopened an existing fixture database (a reload). */
     reused: kept !== null,
     async setCommerceSettings(patch: Parameters<ServerBackend["setCommerceSettings"]>[0]) {
@@ -150,5 +144,5 @@ export async function createFixtureBackend(
       // This lets refund-cap tests exercise the server after an unseen payment at another till.
       await call("refundFromAnotherTill", [lineName, satang]);
     },
-  });
+  };
 }

@@ -6,7 +6,7 @@ import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import { Button } from "@/components/ui/button";
 import commerceEn from "../../../messages/commerce/en.json";
 import { CheckoutStaffControls } from "./ApprovalsPanel";
-import { CheckoutBackendProvider, type OrderId } from "./backend";
+import type { OrderId } from "./types";
 import { CheckoutView } from "./CheckoutView";
 import { CommerceMessages } from "./commerce-messages";
 import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID, commerceReceipt, commerceRedemptionReceipt } from "./design/commerce-receipt";
@@ -18,7 +18,7 @@ import { ReceiptView } from "./ReceiptView";
  * Dev-only: the real checkout and receipt on canned view states, no sign-in or Convex needed.
  * `embedded` drops the preview banner so it can sit in the admin shell like the real page.
  * Commerce picks one of the plan's commerce states (every switch Off in the dark state, as production
- * ships); without one the backend has no commerce, exactly as today's checkout.
+ * ships); without one every switch is Off and payments are direct.
  */
 // The pickers are touch targets too: at least 44 × 44 px, label and select alike.
 const PICKER_LABEL = "flex min-h-11 items-center gap-2";
@@ -39,7 +39,6 @@ export function CheckoutPreview({ embedded = false, initial }: { embedded?: bool
     {/* Standalone, nothing else asks before leaving; embedded, the admin frame's blocker does. */}
     {embedded ? null : <UnsavedChangesBlocker />}
     <ConvexProvider client={backend.client}>
-    <CheckoutBackendProvider backend={backend}>
       {/* Checkout and receipt follow the app's light or dark theme, as under the admin shell. */}
       <div className={embedded ? "flex min-h-0 flex-1 flex-col" : "flex h-dvh flex-col bg-background text-foreground"}>
         {embedded ? null : (
@@ -93,7 +92,6 @@ export function CheckoutPreview({ embedded = false, initial }: { embedded?: bool
           <CheckoutView orderId={orderId} onOrderChange={setOrderId} onPaid={setReceiptId} />
         )}
       </div>
-    </CheckoutBackendProvider>
     </ConvexProvider>
     </ConfirmProvider>
     </CommerceMessages>

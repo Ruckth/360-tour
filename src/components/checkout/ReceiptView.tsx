@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { Check, Plus, Printer, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -18,7 +18,7 @@ import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, lineMemb
 import { cn } from "@/lib/utils";
 import { OrderApprovalStatus } from "./ApprovalRequest";
 import { ReservationActions } from "./RangePickups";
-import { useCheckoutBackend, useCommerce, type CommerceCopy, type OrderId } from "./backend";
+import type { CommerceCopy, OrderId } from "./types";
 import { RefundForm } from "./RefundForm";
 import { ReplacementVouchers, ReturnInProgressNotice, ReturnItemsAction } from "./ReturnItemsEntry";
 import { hasLineRefunds, refundElsewhere, refundedSatang, satangMoney } from "./refunds";
@@ -30,6 +30,7 @@ import { staffDateTime } from "@/lib/staff-time";
 import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, formatResort, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText } from "./checkout-ui";
 import { CommerceReceiptRow, CommerceReceiptStatus, GoodwillTotals, NotTaxInvoice, RowHistory, ShareCopyBridge, VoucherTenderRows } from "./ReceiptCommerce";
 import { LineLink, linkTarget, useCanLink } from "./AfterPayment";
+import { useCommerceAccess } from "./pay-desk-backend";
 
 type Paper = "58" | "80";
 /** Paper width is a per-device setting: each till has one printer. */
@@ -99,11 +100,10 @@ const serverReceiptViewport = () => "pending";
  * one closed History holds every ledger. The printed receipt never changes.
  */
 export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: OrderId; onNewSale: () => void; onOpenOrder: (orderId: OrderId) => void }) {
-  const backend = useCheckoutBackend();
   const loaded = useQuery(api.pos.orders.getOrder, { orderId });
   // The payments cutover leaves staff on this receipt and asks each till to reload once: reading
   // access here acknowledges the reloaded till, as the checkout workspace does (W2A till admission).
-  useCommerce().useAccess();
+  useCommerceAccess();
   // A voucher code typed into a name never prints in full (maskReceiptCodes).
   const view = useMemo(() => loaded && maskReceiptCodes(loaded), [loaded]);
   const business = useQuery(api.settings.settings.publicProfile, {})?.businessName ?? "";
@@ -239,9 +239,6 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const shownTask = paid ? task : null;
   // Products, packages, vouchers, session cover or goodwill: null for every receipt from before commerce.
   const commerce = receiptCommerce(view);
-  // Edit · History and payment or return status need the commerce readers; without them (every
-  // sale switch Off) only the receipt's own rows show.
-  const commerceReaders = backend.commerce !== undefined;
 
   /** Focus the notice once it renders, or the ⋯ / a fallback control. */
   function focusAfter(target: HTMLElement | null | undefined) {
@@ -504,7 +501,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
         ) : null}
         <OrderApprovalStatus requests={approvals} lines={lines} decide />
         {commerce ? <ShareCopyBridge copyRef={shareCopy} /> : null}
-        {commerceReaders ? <CommerceReceiptStatus orderId={order._id} /> : null}
+        <CommerceReceiptStatus orderId={order._id} />
         <ReturnInProgressNotice view={view} onCompleted={(message) => setCompletedReturn({ orderId: order._id, message })} />
         <ReplacementVouchers view={view} />
         {shownTask === "correct" ? <CorrectPayment key={`${order._id}:correct`} view={view} onDone={closeTask} onBusyChange={setTaskBusy} onDraftChange={setTaskDirty} /> : null}
@@ -526,7 +523,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                   <p className="text-[15px] font-medium">{line.name}{line.qty > 1 ? ` ×${line.qty}` : ""}</p>
                   <p className="shrink-0 text-[15px] font-medium font-sans tabular-nums">{formatMoney(line.net)}</p>
                 </div>
-                {commerce && commerceReaders && commerce.rows.has(line._id) ? <RowHistory line={line} extras={commerce.rows.get(line._id)!} receipt={commerce} /> : null}
+                {commerce && commerce.rows.has(line._id) ? <RowHistory line={line} extras={commerce.rows.get(line._id)!} receipt={commerce} /> : null}
                 {paid && line.retailRange && line.retailRangeState === "reserved" ? <div className="mt-3 grid gap-2 text-sm">
                   <p>{line.detail}</p>
                   <ReservationActions branchId={line.retailRange.branchId}

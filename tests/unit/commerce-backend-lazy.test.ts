@@ -1,10 +1,10 @@
 import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
-import { createElement } from "react";
+import { createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { CustomerPage, HistoryEntry } from "@/components/checkout/backend";
-import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
+import type { CustomerPage, HistoryEntry } from "@/components/checkout/types";
+import { useHistory, useReceiptAttempt } from "@/components/checkout/commerce";
 
 /** The live History hook loads its mappers with the History sheet, then draws the staff rows. */
 const { usePaginatedQuery, useQueries, useQuery } = vi.hoisted(() => ({ usePaginatedQuery: vi.fn(), useQueries: vi.fn(), useQuery: vi.fn() }));
@@ -14,9 +14,8 @@ let root: Root;
 let page: CustomerPage<HistoryEntry>;
 let attempt: unknown;
 function Probe() {
-  const commerce = convexCheckoutBackend.commerce!;
-  page = commerce.useHistory({ targetType: "package", targetId: "pkg" as never }, "staff");
-  attempt = commerce.usePaymentAttempt("order" as never);
+  const read = { page: useHistory({ targetType: "package", targetId: "pkg" as never }, "staff"), attempt: useReceiptAttempt("order" as never) };
+  useEffect(() => { ({ page, attempt } = read); });
   return null;
 }
 

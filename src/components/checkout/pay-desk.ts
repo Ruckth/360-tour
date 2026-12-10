@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Id } from "convex/_generated/dataModel";
-import type { CommerceAccess, ExternalMethod, PaymentsMode } from "./backend";
+import type { CommerceAccess, ExternalMethod, PaymentsMode } from "./types";
 
 /*
  * What every checkout needs from the pay desk, whatever the payments mode: which panel this page
@@ -103,4 +103,9 @@ export function resumeMode(legs: readonly { method: ExternalMethod; state: strin
   const live = legs.filter((leg) => leg.state !== "declined");
   if (!live.length) return legs.length ? legs[legs.length - 1].method : "none";
   return live.length === 1 ? live[0].method : "split";
+}
+
+/** A key per payment attempt, reused if that attempt is retried. randomUUID needs a secure context. */
+export function newAttemptKey() {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }

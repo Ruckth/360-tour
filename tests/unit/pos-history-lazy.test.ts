@@ -4,7 +4,7 @@ import { FixtureProvider, pageOf } from "../support/convex-client";
 import { createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { OrderId } from '@/components/checkout/backend';
+import type { OrderId } from '@/components/checkout/types';
 import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 import { OrderHistory, OrderHistoryList } from '@/components/checkout/OrderHistory';
 import { HistoryDetails } from '@/components/checkout/HistoryDetails';

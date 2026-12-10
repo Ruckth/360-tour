@@ -1,6 +1,6 @@
 // @vitest-environment edge-runtime
 import { expect, it } from 'vitest';
-import type { OrderView } from '@/components/checkout/backend';
+import type { OrderView } from '@/components/checkout/types';
 import { returnableParts } from '@/components/checkout/returnable-parts';
 import { chosenParts, destinations, initialChoices } from '@/components/checkout/returns-desk';
 import { authorizeLabel } from '@/components/checkout/returns-desk-copy';

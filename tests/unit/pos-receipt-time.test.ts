@@ -7,7 +7,7 @@ import type { ComponentProps as ReceiptProps } from "react";
 import { createElement, type ReactElement, type ReactNode, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { type OrderId, type OrderView } from "@/components/checkout/backend";
+import type { OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
 import { orderTime, receiptText } from "@/components/checkout/checkout-ui";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";

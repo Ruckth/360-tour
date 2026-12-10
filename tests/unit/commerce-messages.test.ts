@@ -3,20 +3,8 @@ import { join } from "node:path";
 import { createTranslator } from "use-intl";
 import { describe, expect, it } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
-import {
-  COMMERCE_REFUSAL_MESSAGES,
-  guestFactText,
-  refusalText,
-  type CommerceCopy,
-  type CommerceRefusal,
-  type CommerceRefusalCode,
-  type EditReason,
-  type GuestFact,
-  type GuestFactKey,
-  type SaleKind,
-  type SaleSwitch,
-  type StockReason,
-} from "@/components/checkout/backend";
+import { COMMERCE_REFUSAL_MESSAGES, guestFactText, refusalText } from "@/components/checkout/commerce-refusals";
+import type { CommerceCopy, CommerceRefusal, CommerceRefusalCode, EditReason, GuestFact, GuestFactKey, SaleKind, SaleSwitch, StockReason } from "@/components/checkout/types";
 import { locales } from "@/i18n/routing";
 
 /**

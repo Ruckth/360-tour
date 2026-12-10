@@ -5,7 +5,7 @@ import { createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
-import type { OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/types";
 import { FixtureProvider, overCanned } from "../support/convex-client";
 import { api } from "convex/_generated/api";
 import { previewBackend } from "@/components/checkout/CheckoutPreview";

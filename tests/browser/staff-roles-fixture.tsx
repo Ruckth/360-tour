@@ -15,7 +15,7 @@ import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
-import { CheckoutBackendProvider, type OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/types";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "./checkout-transport";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
@@ -169,7 +169,7 @@ function CheckoutHarness({ initial }: { initial: { orderId: OrderId | null; rece
   const [receiptId, setReceiptId] = useState<OrderId | null>(initial.receipt ? initial.orderId : null);
   return (
     <StaffAccessProvider access={current}>
-    <CheckoutBackendProvider backend={backend}>
+    <>
       <div className="flex h-dvh flex-col bg-background text-foreground" data-fixture-ready="" data-role={current.role ?? ""}>
         <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border bg-card/95 px-4 sm:px-6">
           <h1 className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold tracking-tight text-foreground">Checkout</h1>
@@ -183,7 +183,7 @@ function CheckoutHarness({ initial }: { initial: { orderId: OrderId | null; rece
           <CheckoutView orderId={orderId} onOrderChange={setOrderId} onPaid={setReceiptId} />
         )}
       </div>
-    </CheckoutBackendProvider>
+    </>
     </StaffAccessProvider>
   );
 }
