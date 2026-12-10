@@ -128,13 +128,9 @@ http.route({
         const result = isServiceRefund
           ? await ctx.runMutation(internal.services.payments.stripe.recordRefund, refundPayload)
           : await ctx.runMutation(internal.bookings.payments.stripe.recordRefund, refundPayload);
-        // No stay or appointment matches: staff see it under Stripe payment issues, and Stripe stops retrying.
-        if (result?.orphaned) {
-          await ctx.runMutation(internal.bookings.payments.stripe.recordUnmatchedRefund, {
-            event: { eventId: event.id, type: event.type, created: event.created, ...(event.api_version ? { apiVersion: event.api_version } : {}) },
-            paymentIntentId: charge.payment_intent, chargeId: charge.id, amountRefunded: charge.amount_refunded!, currency: charge.currency,
-          });
-        }
+        // Keep failing an unmatched refund: a card refund that beats its payment reaches the stay's ledger only through
+        // Stripe's retry once the payment lands (stripeRefundLedger.ts). Phase B's event inbox replaces this.
+        if (result?.orphaned) return new Response('Refund requires reconciliation', { status: 500 });
       } catch (error) {
         console.error('Stripe refund could not update booking', error);
         return new Response('Could not reconcile refund', { status: 500 });

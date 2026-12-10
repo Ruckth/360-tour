@@ -326,22 +326,6 @@ export const recordRefund = internalMutation({
   handler: async (ctx, snapshot) => applyRecordRefund(ctx, snapshot),
 });
 
-/**
- * A signed `charge.refunded` that matches no stay or appointment goes to staff (Stripe payment
- * issues, in review) and is acknowledged, instead of failing the endpoint for Stripe's 3-day retry.
- * The row carries no payment intent or charge field, so it never joins refund status or ledger math.
- */
-export const recordUnmatchedRefund = internalMutation({
-  args: { event: stripeEventArg, paymentIntentId: v.string(), chargeId: v.string(), amountRefunded: v.number(), currency: v.string() },
-  handler: async (ctx, { event, paymentIntentId, chargeId, amountRefunded, currency }) => {
-    if (await findGatewayEvent(ctx, event.eventId)) return;
-    await recordGatewayEvent(ctx, event, {
-      kind: 'refund_succeeded', objectId: chargeId, amountMinor: amountRefunded, currency: currency.toLowerCase(), state: 'review', orphaned: true,
-      note: `Stripe refunded charge ${chargeId} (payment ${paymentIntentId}), but no stay or appointment matches it. Check it in Stripe, then mark it done.`,
-    });
-  },
-});
-
 /** An early refund row whose payment never became a stay's (often another product's) is dropped. */
 export const dropUnclaimedRefund = internalMutation({
   args: { id: v.id('stayGatewayEvents') },

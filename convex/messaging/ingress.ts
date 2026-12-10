@@ -158,8 +158,6 @@ export const accept = internalMutation({
   },
 });
 
-const MAX_EVENTS_PER_DELIVERY = 100;
-
 export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx, 'runMutation'>, request: Request) {
     if (request.method === 'GET') {
       if (channel === 'line') return Response.json({ ok: true, webhook: '/line/webhook' });
@@ -179,12 +177,10 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
     } catch {
       return Response.json({ ok: true, processed: 0, ignored: 'unsupported' });
     }
-    const dropped = Math.max(0, events.length - MAX_EVENTS_PER_DELIVERY);
-    // Do not log raw payloads, provider secrets, reply tokens or guest content.
-    if (dropped) console.warn(`${channel} webhook: dropped ${dropped} events over the ${MAX_EVENTS_PER_DELIVERY}-event limit`);
     // One mutation per event: a bad event cannot undo the others. Saved events dedupe on a provider retry.
     let processed = 0, failed = 0;
-    for (const event of events.slice(0, MAX_EVENTS_PER_DELIVERY)) {
+    // The 500 KB body limit bounds the work; every event is kept (read receipts and echoes count too).
+    for (const event of events) {
       try {
         processed += (await ctx.runMutation(internal.messaging.ingress.accept, { channel, events: [event] })).accepted;
       } catch {
@@ -193,7 +189,7 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
     }
     // Retry only when a save itself failed.
     if (failed) return new Response('Could not persist delivery', { status: 503 });
-    return Response.json({ ok: true, processed, ...(dropped ? { dropped } : {}) });
+    return Response.json({ ok: true, processed });
 }
 export function webhook(channel: SocialChannel) {
   return httpAction((ctx, request) => handleWebhook(channel, ctx, request));

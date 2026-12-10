@@ -89,8 +89,8 @@ it('acknowledges signed deliveries it cannot use and keeps the first 100 events 
   expect(unsupported.status).toBe(200); expect(await unsupported.json()).toMatchObject({ ok: true, processed: 0 });
   const messaging = Array.from({ length: 105 }, (_, i) => ({ sender: { id: `fb-guest-${i}` }, recipient: { id: 'page' }, timestamp: Date.now(), message: { mid: `bulk-${i}`, text: 'Hello' } }));
   const bulk = await post({ object: 'page', entry: [{ messaging }] });
-  expect(bulk.status).toBe(200); expect(await bulk.json()).toEqual({ ok: true, processed: 100, dropped: 5 });
-  expect(await t.run(ctx => ctx.db.query('channelEvents').take(200))).toHaveLength(100);
+  expect(bulk.status).toBe(200); expect(await bulk.json()).toEqual({ ok: true, processed: 105 });
+  expect(await t.run(ctx => ctx.db.query('channelEvents').take(200))).toHaveLength(105);
 });
 it('saves each event on its own, so one failed save keeps the others and asks for a retry', async () => {
   const { handleWebhook } = await import('./ingress');
