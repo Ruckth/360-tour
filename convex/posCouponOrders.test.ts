@@ -489,7 +489,7 @@ describe('POS order coupons: shop W12a item kinds (retail paths in pos/retailCou
 		const card = { revision: view.order.revision, due: view.totals.due, tenders: [{ method: 'card' as const, amount: view.totals.due }] };
 		const { tillId } = await s.admin.mutation(rollout.openDirectPanel, { orderId, panelKey: 'admitted-card', ...device, instruction: card });
 		expect(await s.t.run(ctx => ctx.db.query('directPaymentPanels').take(10)))
-			.toMatchObject([{ panelKey: 'admitted-card', instruction: { admittedCoupon: { couponId, couponVersion: 1 } } }]);
+			.toMatchObject([{ panelKey: 'admitted-card', instruction: { revision: card.revision, due: card.due } }]);
 		const settleArgs = {
 			orderId, idempotencyKey: 'admitted-card-0001', expectedRevision: view.order.revision, expectedDue: view.totals.due,
 			tenders: [{ method: 'card' as const, amount: view.totals.due }], tillId, panelKey: 'admitted-card', ...device,

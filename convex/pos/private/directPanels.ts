@@ -36,7 +36,7 @@ export const directInstructionArgs = v.object({
 export const directInstruction = v.object({
   ...directInstructionArgs.fields,
   at: v.number(),
-  /** Coupon version admitted when this instruction was saved (shop W12a). */
+  /** Retired: written by older panels, no longer read or written. Drop on the next data wipe. */
   admittedCoupon: v.optional(v.object({ couponId: v.id('coupons'), couponVersion: v.number() })),
 });
 export type DirectInstruction = Infer<typeof directInstruction>;

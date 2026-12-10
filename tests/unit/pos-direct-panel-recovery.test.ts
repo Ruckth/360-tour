@@ -171,10 +171,10 @@ describe("before any pause", () => {
     };
     const admittedOrder = await makeOrder();
 
-    // Open Card: server admits and persists the instruction with the coupon version.
+    // Open Card: server admits the coupon and persists the instruction.
     const { onPaid } = await mount(desk, admittedOrder, "card");
     expect(text()).toContain(CARD_HINT);
-    expect(await panels(desk)).toMatchObject([{ orderId: admittedOrder, instruction: { admittedCoupon: { couponId, couponVersion: 1 } } }]);
+    expect(await panels(desk)).toMatchObject([{ orderId: admittedOrder, instruction: expect.objectContaining({ tenders: [expect.objectContaining({ method: "card" })] }) }]);
 
     await tap("Confirm ฿1,080 card");
     expect(onPaid).toHaveBeenCalledOnce();

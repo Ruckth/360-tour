@@ -84,13 +84,10 @@ export const activate = staffMutation({
 const instruction = v.object({ ...directInstructionArgs.fields, at: v.number() });
 const publicInstruction = ({ revision, due, tenders, at }: DirectPanelInstruction) => ({ revision, due, tenders, at });
 
+/** Reads the order's coupon version (refusing one that's gone); true when it targets add-ons, products or branches. */
 async function admitOrderCoupon(ctx: QueryCtx, order: NonNullable<Awaited<ReturnType<typeof readPaymentOrder>>>) {
-  if (!order.promotion) return { admittedCoupon: undefined, expanded: false };
-  const version = await couponVersion(ctx, order.promotion.couponId, order.promotion.couponVersion);
-  return {
-    admittedCoupon: { couponId: order.promotion.couponId, couponVersion: order.promotion.couponVersion },
-    expanded: usesExpandedTargets(version),
-  };
+  if (!order.promotion) return false;
+  return usesExpandedTargets(await couponVersion(ctx, order.promotion.couponId, order.promotion.couponVersion));
 }
 /**
  * `check`: from the cutover's first pause on, the desk checks the earlier panel before any
@@ -154,8 +151,8 @@ export const openDirectPanel = staffMutation({
         if (order.revision !== instruction.revision || order.due !== instruction.due) {
           throw new ConvexError('Review the current order before taking payment.');
         }
-        const { admittedCoupon } = await admitOrderCoupon(ctx, order);
-        return { ...instruction, at, ...(admittedCoupon ? { admittedCoupon } : {}) };
+        await admitOrderCoupon(ctx, order);
+        return { ...instruction, at };
       }
       await admitOrderCoupon(ctx, order);
       return undefined;
@@ -247,7 +244,6 @@ export const instructDirectPanel = staffMutation({
     // A panel never shows or keeps an instruction while a guest pays the bill online.
     if (order) assertNoOnlinePayment(order);
     let stays: Id<'bookings'>[] = [];
-    let admittedCoupon: { couponId: Id<'coupons'>; couponVersion: number } | undefined;
     let expandedCoupon = false;
     if (instruction) {
       if (!order || !isOpenOrder(order) || !canReadCheckoutOrder(ctx.staff, order)) throw new ConvexError('This order is unavailable for payment.');
@@ -255,9 +251,7 @@ export const instructDirectPanel = staffMutation({
         throw new ConvexError('Review the current order before taking payment.');
       }
       if (!panel || changed) {
-        const admitted = await admitOrderCoupon(ctx, order);
-        admittedCoupon = admitted.admittedCoupon;
-        expandedCoupon = admitted.expanded;
+        expandedCoupon = await admitOrderCoupon(ctx, order);
       }
       if (instruction.due) {
         const holder = stayCollectionPanel(await orderDirectPanels(ctx, order._id, undefined, 'all'));
@@ -277,7 +271,7 @@ export const instructDirectPanel = staffMutation({
     const claimChanged = stayCollection !== panel.stayCollection;
     const patch = {
       ...(claimChanged ? { stayCollection } : {}),
-      ...(changed ? { instruction: instruction ? { ...instruction, at: Date.now(), ...(admittedCoupon ? { admittedCoupon } : {}) } : undefined } : {}),
+      ...(changed ? { instruction: instruction ? { ...instruction, at: Date.now() } : undefined } : {}),
       ...(changed || claimChanged ? { revision: panelRevision(panel) + 1 } : {}),
       ...(notifyGuest !== undefined && notifyGuest !== panel.notifyGuest ? { notifyGuest } : {}),
     };
