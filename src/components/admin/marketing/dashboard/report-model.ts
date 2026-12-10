@@ -575,7 +575,7 @@ export type ChartSeries = { key: string; label: string; color: string };
 export type ChartBucket = { from: string; to: string; label: string; long: string; values: Record<string, number>; total: number };
 export type ChartData = { interval: "day" | "week"; series: ChartSeries[]; buckets: ChartBucket[] };
 
-/** Validated categorical slots from the design (docs/previews/marketing/src/dashboard.html). */
+/** Validated categorical chart colour slots. */
 export const CHART_COLOR_VARS =
   "[--chart-s1:#3568b2] [--chart-s2:#d58d25] [--chart-s3:#009589] [--chart-s4:#d45b3d] [--chart-s5:#8c5cad] [--chart-s0:#b3aea6] dark:[--chart-s1:#5589d7] dark:[--chart-s2:#c68627] dark:[--chart-s3:#00998c] dark:[--chart-s4:#c9593d] dark:[--chart-s5:#9868ba] dark:[--chart-s0:#5c6068]";
 const SOURCE_COLORS = ["var(--chart-s1)", "var(--chart-s2)", "var(--chart-s3)", "var(--chart-s4)"];

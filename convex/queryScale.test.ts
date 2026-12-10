@@ -4,7 +4,7 @@ import { listSessions } from './messaging/adminChat';
 import { inboxProjection } from './messaging/inboxProjection';
 import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
-// Regressions for reads that used to stop at a fixed row count (see docs/plans/convex-query-optimization-audit.md).
+// Regressions for reads that used to stop at a fixed row count.
 
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -2,8 +2,8 @@ import type { Id } from "convex/_generated/dataModel";
 import type { ReportBasis, ReportData, ReportMoneyEvent, ReportSale, ReportTouch } from "convex/shared/marketingReport";
 
 /*
- * A getReport answer built from docs/previews/marketing/kit/data.md: Last 30 days = 8 Oct–6 Nov 2026,
- * as of Sat 7 Nov 2026, 06:00 Bangkok. Per link: sessions, paid and net match the data.md links table;
+ * A getReport answer built from the marketing design data: Last 30 days = 8 Oct–6 Nov 2026,
+ * as of Sat 7 Nov 2026, 06:00 Bangkok. Per link: sessions, paid and net match its links table;
  * unknown 41 paid · ฿352,800, staff-entered 9 paid · ฿71,400; refunds ฿38,400 of which ฿9,600 on /a1.
  * /q1 (Spa week poster) sales are checkout orders from a scanned link, so they count in money, not in
  * paid stays. Shared by the unit tests and the browser fixture.

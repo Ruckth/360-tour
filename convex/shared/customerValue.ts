@@ -2,7 +2,7 @@ import { v, type Infer } from 'convex/values';
 import { utcMidnightMs } from './dates';
 
 /**
- * Customer value rules (docs/plans/customer-pages/metrics.md, README "Decided"): earned tier,
+ * Customer value rules: earned tier,
  * lifecycle, stay state and the 0–100 score. Pure: the pos domain reads the records and stores
  * facts in `customerMetrics`; everything that depends on today (stay status, lifecycle, the score)
  * is worked out from those facts when read (`valueToday`, `scoreToday`), so none of it goes stale.

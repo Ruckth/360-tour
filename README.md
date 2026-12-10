@@ -18,7 +18,7 @@ Use Bun 1.4.5 (see `.bun-version`) with Node 22.
 
 ```sh
 bun install --frozen-lockfile
-bun run dev                 # persistent isolated local Convex + Next; configure .env.dev.local
+bun run dev                 # persistent isolated local Convex + TanStack Start; configure .env.dev.local
 bun run check:fast          # TS 7 types + typed oxlint + cached untyped ESLint
 bun check                   # public gate with all three TS 7 projects and both linters
 bun run knip
@@ -43,11 +43,4 @@ On a Vercel Preview, open `/rooms/pool-villa?tour=1&tourRenderer=pannellum` to t
 
 When guests opt in to measurement, PostHog records `guest_performance` timings for the first interactive tour frame, the homepage calendar opening, and two booking milestones. Booking durations start when the funnel mounts. The first villa change includes the time the guest spends deciding. The date controls count as ready once mounted and the requested months have loaded. Timing properties exclude URLs, coupon codes, and booking details.
 
-Run the renderer and fallback checks against the seeded local app:
-
-```sh
-START_PANNELLUM_TRIAL=1 node scripts/heavy.mjs node scripts/local-integration.mjs -- \
-  bun run playwright test tests/e2e/tour-renderer-trial.spec.ts --project=chromium --no-deps
-```
-
-For the timed mobile comparison use the same harness with `BENCH_START_WIRE_GZIP=1`. Run the existing `tour-open-interaction` benchmark for each renderer with matching `BENCH_RUNS` and separate `BENCH_OUT` files. Pass `BENCH_TOUR_RENDERER=pannellum` for the trial. Judge the result by a rendered frame that responds to a trusted drag, and check the click and reopen paths as well as the direct link.
+`tests/e2e/tour-renderer-trial.spec.ts` covers the trial renderer and its fallback in the `e2e-anon` Playwright project; builds include the trial only with `START_PANNELLUM_TRIAL=1`.

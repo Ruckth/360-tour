@@ -21,8 +21,6 @@ import { bangkokToday, marketingErrorText } from "./marketing-format";
 /**
  * Release 3b contract: add or edit one spend entry. Used from the campaign sheet's Spend section and
  * from the dashboard's "Add spend". Validation is `validateSpend` from convex/shared/marketingReport.
- * Layout follows the "Add spend" dialog in docs/previews/marketing/src/dashboard.html and the
- * "Edit · spend" state in coupons-campaigns.html.
  */
 export type SpendDialogProps = {
   open: boolean;

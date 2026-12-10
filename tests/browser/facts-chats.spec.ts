@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectAtMostSentences } from "./helpers/sentence-budget";
 
 /*
- * P6 · Facts and Chats. Each task counts taps through one recorder and asserts the target from
- * docs/plans/ux-simplification-plan.md. Measured before the change (same fixtures):
+ * P6 · Facts and Chats. Each task counts taps through one recorder and asserts its target.
+ * Measured before the change (same fixtures):
  *   Reach the Missing information queue: 2 taps (Questions, then the tab) → now 1 (Questions).
  *   Resolve a report with an existing fact: 3 taps (open picker, fact, Resolve) → now 2.
  *   Clear a chat (desktop): 2 taps (⋯, No reply needed) and 1 more to open the next chat → now 1.
