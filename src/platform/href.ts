@@ -4,6 +4,7 @@ import type { Locale } from "@/i18n/routing";
 /**
  * A route path with each `$param` filled in. A splat route (`/admin/$`) would match any path, so it names
  * none. The optional `{-$locale}` segment is either left out (the default locale) or a real locale.
+ * A `$param` is any string, so the type can't stop a value with an extra `/`; build such paths with a helper.
  */
 type FilledPath<P extends string> =
   P extends `/{-$${string}}${infer Rest}` ? FilledPath<Rest extends "" ? "/" : Rest> | `/${Locale}${FilledPath<Rest>}`
@@ -29,10 +30,12 @@ export function unsafeHref(url: string): Href {
   return url as Href;
 }
 
-/** `href` (with no `#fragment`) with `search` added to its query, when there is any. */
+/** `href` with `search` added to its query (before any `#fragment`), when there is any. */
 export function withSearch(href: AppHref, search: URLSearchParams | string): AppHref {
   const query = search.toString();
   if (!query) return href;
+  const hashAt = href.indexOf("#");
+  const [base, hash] = hashAt === -1 ? [href, ""] : [href.slice(0, hashAt), href.slice(hashAt)];
   // More search params keep an app href an app href.
-  return `${href}${href.includes("?") ? "&" : "?"}${query}` as AppHref;
+  return `${base}${base.includes("?") ? "&" : "?"}${query}${hash}` as AppHref;
 }

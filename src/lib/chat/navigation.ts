@@ -58,8 +58,11 @@ export function getSafeChatReturnTo(value: string | null): Href | null {
     if (url.origin !== CHAT_RETURN_ORIGIN) return null;
     // An older chat link may point back at a secret-link page: never reuse its address.
     if (stripLocalePrefix(url.pathname) === "/chat" || isSecretPath(url.pathname)) return null;
+    const path = `${url.pathname}${url.search}${url.hash}`;
+    // Parsing can fold "/./\\host" into "//host": check the final path again.
+    if (path.startsWith("//") || path.startsWith("/\\")) return null;
     // From the URL: a same-site path, checked above.
-    return unsafeHref(`${url.pathname}${url.search}${url.hash}`);
+    return unsafeHref(path);
   } catch {
     return null;
   }

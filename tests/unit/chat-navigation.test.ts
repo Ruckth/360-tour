@@ -43,6 +43,8 @@ describe("chat navigation helpers", () => {
     );
     expect(getSafeChatReturnTo("/th/chat?returnTo=%2Fth")).toBeNull();
     expect(getSafeChatReturnTo("//evil.test/path")).toBeNull();
+    expect(getSafeChatReturnTo("/.//evil.test/path")).toBeNull();
+    expect(getSafeChatReturnTo("/a/..//evil.test")).toBeNull();
     expect(getSafeChatReturnTo("https://evil.test/path")).toBeNull();
   });
 });

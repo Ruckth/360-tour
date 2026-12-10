@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { localizeHref } from "@/i18n/routing";
 import { canOptimizeImage, imageSources, vercelImageConfig } from "@/platform/image-config";
-import type { Href } from "@/platform/href";
+import { withSearch, type Href } from "@/platform/href";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 
 it("keeps locale changes and Start search round trips compatible with URLSearchParams", () => {
@@ -97,4 +97,10 @@ it("does not fetch a client-only island when rendering the shell on the server",
   );
   expect(html).toContain("Loading");
   expect(load).not.toHaveBeenCalled();
+});
+
+it("adds search params before a fragment", () => {
+  expect(withSearch("/rooms/pool-villa#details", "tour=1")).toBe("/rooms/pool-villa?tour=1#details");
+  expect(withSearch("/rooms/pool-villa?a=1#details", "tour=1")).toBe("/rooms/pool-villa?a=1&tour=1#details");
+  expect(withSearch("/rooms/pool-villa", "")).toBe("/rooms/pool-villa");
 });
