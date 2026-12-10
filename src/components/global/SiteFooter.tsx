@@ -29,7 +29,7 @@ function ReviewsLink() {
 }
 
 /**
- * On every guest page, and in the entry chunk admin pages share: keep its imports small.
+ * On every guest page, in the guest shell chunk (admin pages never load it); keep its imports small anyway.
  * The switch-gated links stay hidden until their live setting answers, and a failed read just
  * leaves that link out: an optional link never takes a guest page down. The footer stays mounted
  * across client navigation, so each new page lets a failed link try again.
