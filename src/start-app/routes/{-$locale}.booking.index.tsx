@@ -13,6 +13,7 @@ export const Route = createFileRoute("/{-$locale}/booking/")({
   loader: ({ context }) =>
     loadRouteMessagesServerFn({ data: { locale: context.guestLocale, group: "goodToKnow" } }),
   staleTime: Infinity,
+  preloadStaleTime: Infinity,
   head: ({ matches }) => guestHead(matches, (messages) => ({ title: messages.SEO.bookingTitle })),
   pendingComponent: BookingLoading,
   component: StartBooking,

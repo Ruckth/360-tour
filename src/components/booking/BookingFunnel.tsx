@@ -578,7 +578,7 @@ function LiveBookingFunnel({
               />
 
               {/* Select step only: the details step already shows the policy in BookingTermsAgreement. Flat inside the Card. */}
-              <GoodToKnow className="shadow-none" />
+              <GoodToKnow className="rounded-xl bg-muted/40 shadow-none" />
             </div>
           ) : null}
 
