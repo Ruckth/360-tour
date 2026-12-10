@@ -1,18 +1,15 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { getCache, waitUntil } from "@vercel/functions";
 import { ConvexHttpClient } from "convex/browser";
 import {
   createBoundedMemoryCache,
   createRuntimeCacheSource,
-  type RuntimeCacheSourceOptions,
   type VillaCacheScope,
   type VillaInvalidation,
   type VillaRuntimeCache,
 } from "@/lib/server/villa-runtime-cache";
 import { createVillaReader, type VillaPage, type VillaReadTrace } from "@/lib/server/villa-reads";
 import type { VillaCatalog } from "@/lib/villas";
-import { villaBenchmarkNamespace, villaBenchmarkReaders, type VillaCacheObservation } from "@/lib/server/villa-cache-benchmark";
-import { faultableVillaCache, faultableVillaClient, markVillaFaultResponse } from "@/lib/server/villa-read-fault";
+import type { VillaCacheObservation } from "@/start-app/guest/room-route";
 
 // Start server villa reads. Anonymous raw DTOs are cached for 60 s in the Vercel Runtime
 // Cache (bounded in-memory elsewhere) and localized per request. Never import next/* or
@@ -22,7 +19,7 @@ export { VillaUnavailableError } from "@/lib/server/villa-reads";
 export type { VillaPage } from "@/lib/server/villa-reads";
 
 let runtimeCache: VillaRuntimeCache | undefined;
-const cache = () => (runtimeCache ??= faultableVillaCache(process.env.VERCEL === "1" ? getCache() : createBoundedMemoryCache()));
+const cache = () => (runtimeCache ??= process.env.VERCEL === "1" ? getCache() : createBoundedMemoryCache());
 
 /**
  * Where the runtime cache lives for this request. Hosted: shared when the Vercel request
@@ -46,36 +43,15 @@ export function villaCacheScope(env: Record<string, string | undefined> = proces
   }
 }
 
-const cacheSource = (getRuntimeCache: () => VillaRuntimeCache, benchmark?: RuntimeCacheSourceOptions["benchmark"]) => createRuntimeCacheSource({
-  cache: getRuntimeCache,
-  client: (url) => faultableVillaClient(new ConvexHttpClient(url)),
+const source = createRuntimeCacheSource({
+  cache,
+  client: (url) => new ConvexHttpClient(url),
   waitUntil: (pending) => {
     if (process.env.VERCEL === "1") waitUntil(pending);
   },
   scope: () => villaCacheScope(),
-  verifyWrites: Boolean(benchmark),
-  benchmark,
 });
-const source = cacheSource(cache);
 const reader = createVillaReader(source);
-const benchmarkTrace = new AsyncLocalStorage<{ unavailable?: boolean }>();
-const benchmarkReader = villaBenchmarkReaders((namespace) => {
-  const deployment = process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_URL ?? "local";
-  return createVillaReader(cacheSource(() => ({
-    async get(key) {
-      try {
-        return await cache().get(key);
-      } catch (error) {
-        const trace = benchmarkTrace.getStore();
-        if (trace) trace.unavailable = true;
-        throw error;
-      }
-    },
-    set: (key, value, options) => cache().set(key, value, options),
-    delete: (key) => cache().delete(key),
-    expireTag: (tag) => cache().expireTag(tag),
-  }), { deployment, dataNamespace: namespace }));
-});
 
 export type StartVillaRead = {
   page: VillaPage | null;
@@ -92,34 +68,13 @@ export type StartVillaRead = {
  * `page: null` is an authoritative miss (404). Throws `VillaUnavailableError` (status 503,
  * `retryAfterSeconds`) when a cold outage has no saved data, and a plain Error when unconfigured.
  */
-export async function getStartVilla(slug: string, locale: string, benchmarkNamespace?: string): Promise<StartVillaRead> {
-  const timeLocalRead = process.env.BENCH_LOCAL_SSR === "1" &&
-    /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.VITE_CONVEX_URL ?? "");
-  let transportMs: number | undefined;
-  const started = timeLocalRead ? performance.now() : 0;
-  const trace: VillaReadTrace = timeLocalRead
-    ? { observeTransportMs: (duration) => { transportMs = duration; } }
-    : {};
-  const namespace = villaBenchmarkNamespace(benchmarkNamespace);
-  const runtime: { unavailable?: boolean } = {};
-  let cacheState: VillaCacheObservation = "bypass";
-  try {
-    const page = namespace
-      ? await benchmarkTrace.run(runtime, () => benchmarkReader(namespace).getVilla(slug, locale, trace))
-      : await reader.getVilla(slug, locale, trace);
-    cacheState = trace.fallback ? "stale"
-      : runtime.unavailable || trace.storage === "unavailable" || trace.storage === "process" ? "bypass"
-      : trace.runtimeCache === "miss" && trace.storage === "unconfirmed" ? "unconfirmed"
-      : trace.runtimeCache ?? "miss";
-    return trace.recovery ? { page, cache: cacheState, recovery: trace.recovery } : { page, cache: cacheState };
-  } finally {
-    markVillaFaultResponse();
-    if (timeLocalRead) {
-      console.log("BENCH_VILLA_SSR", JSON.stringify({
-        cache: cacheState, recovery: trace.recovery, durationMs: performance.now() - started, transportMs,
-      }));
-    }
-  }
+export async function getStartVilla(slug: string, locale: string): Promise<StartVillaRead> {
+  const trace: VillaReadTrace = {};
+  const page = await reader.getVilla(slug, locale, trace);
+  const cacheState: VillaCacheObservation = trace.fallback ? "stale"
+    : trace.storage ? "bypass"
+    : trace.runtimeCache ?? "miss";
+  return trace.recovery ? { page, cache: cacheState, recovery: trace.recovery } : { page, cache: cacheState };
 }
 
 /** Value for a Preview-only diagnostic response header, e.g. `x-villa-cache`. */

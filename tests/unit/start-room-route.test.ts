@@ -86,15 +86,7 @@ describe("start room contract & validation", () => {
     expect(VILLA_CACHE_HEADER).toBe("x-villa-cache");
     expect(isPreviewCacheHeaderEnabled({})).toBe(false);
     expect(isPreviewCacheHeaderEnabled({ VERCEL_ENV: "preview" })).toBe(true);
-    expect(isPreviewCacheHeaderEnabled({ START_EXPOSE_CACHE_HEADER: "1" })).toBe(true);
-    expect(isPreviewCacheHeaderEnabled({ BENCH_LOCAL_SSR: "1" })).toBe(true);
-    expect(
-      isPreviewCacheHeaderEnabled({
-        VERCEL_ENV: "production",
-        START_EXPOSE_CACHE_HEADER: "1",
-        BENCH_LOCAL_SSR: "1",
-      }),
-    ).toBe(false);
+    expect(isPreviewCacheHeaderEnabled({ VERCEL_ENV: "production" })).toBe(false);
   });
 
   it("detects /_serverFn RPC requests vs document SSR requests", () => {
@@ -312,45 +304,6 @@ describe("start room server orchestration (loadStartRoomData)", () => {
     expect(buildRoomHeaders(result.data)).toEqual({ "x-villa-cache": "stale; backoff" });
   });
 
-  it.each([
-    { state: "miss", recovery: undefined, expected: "miss" },
-    { state: "stale", recovery: undefined, expected: "stale" },
-    { state: "stale", recovery: "read-error", expected: "recovery" },
-    { state: "stale", recovery: "backoff", expected: "recovery" },
-  ] as const)("publishes the verified Preview cache class for $state/$recovery", async ({ state, recovery, expected }) => {
-    const getStartVilla = vi.fn().mockResolvedValue({
-      page: { villa: sampleVilla }, cache: state, recovery,
-    } satisfies StartVillaRead);
-    const setResponseHeader = vi.fn();
-    const result = await loadStartRoomData(
-      { slug: "pool-villa", locale: "en" },
-      {
-        getStartVilla,
-        villaCacheHeader: mockVillaCacheHeader,
-        hasSharedVillaCache: () => true,
-        isVillaUnavailableError: (e): e is MockVillaUnavailableError => e instanceof MockVillaUnavailableError,
-        getLocalizedResort,
-        getPublicMessages,
-        siteUrl: () => "https://tour.helpgueststay.com",
-        getRequest: () => new Request("https://tour.helpgueststay.com/rooms/pool-villa", {
-          headers: { "X-Villa-Bench-Namespace": "start-run-1" },
-        }),
-        setResponseStatus: vi.fn(),
-        setResponseHeader,
-        env: { VERCEL_ENV: "preview", VILLA_BENCH_NAMESPACE: "1" },
-      },
-    );
-    expect(getStartVilla).toHaveBeenCalledExactlyOnceWith("pool-villa", "en", "start-run-1");
-    expect(result.status).toBe("ok");
-    if (result.status !== "ok") throw new Error("expected ok");
-    const headers = buildRoomHeaders(result.data);
-    expect(headers).toEqual({
-      "x-villa-cache-namespace": "start-run-1", "x-villa-cache": expected, "Cache-Control": "private, no-store",
-      "x-villa-cache-storage": "shared",
-    });
-    for (const [name, value] of Object.entries(headers)) expect(setResponseHeader).toHaveBeenCalledWith(name, value);
-  });
-
   it("returns localized 404 on authoritative page: null and only stamps HTTP 404 on document SSR", async () => {
     const getStartVilla = vi.fn().mockResolvedValue({
       page: null,
@@ -545,7 +498,6 @@ describe("start room route static boundary and wiring", () => {
       }));
 
       vi.doMock("@/start-app/villas.server", () => ({
-        villaCacheScope: () => "shared",
         getStartVilla,
         villaCacheHeader: mockVillaCacheHeader,
         VillaUnavailableError: MockVillaUnavailableError,

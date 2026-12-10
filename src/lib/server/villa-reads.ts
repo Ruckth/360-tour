@@ -77,17 +77,15 @@ export const queryDetail = (client: VillaQueryClient, slug: string) => client.qu
 export type VillaReadTrace = {
   /** Set by a source that has its own runtime cache. */
   runtimeCache?: "hit" | "stale" | "miss";
-  /** Isolated benchmark callback for a backend request this read starts. */
-  observeTransportMs?: (duration: number) => void;
   /** Set when the backend was skipped (backoff) or failed, so saved data answered. */
   recovery?: "backoff" | "read-error";
   /** Which saved data answered during recovery. */
   fallback?: "detail" | "catalog";
   /**
-   * Shared storage state when known: unreachable, a fresh write read back (or not, or a suspected
-   * dropped read), or `process` when a hosted worker only has per-process SDK memory.
+   * Shared storage state when known: unreachable, or `process` when a hosted worker only has
+   * per-process SDK memory. Either way the response counts as a cache `bypass`.
    */
-  storage?: "unavailable" | "confirmed" | "unconfirmed" | "process";
+  storage?: "unavailable" | "process";
   /**
    * Set by a cache-backed source when a cached value answered: the epoch ms at which its origin
    * read started. Absent for values this read obtained from the origin itself.

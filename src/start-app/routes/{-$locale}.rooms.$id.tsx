@@ -31,7 +31,7 @@ export const loadStartRoomServerFn = createServerFn({ method: "GET" })
     // Dynamic imports keep server-only Convex reads, response helpers and the all-locale
     // dictionary loader inside the server boundary and out of browser bundles.
     const [
-      { getStartVilla, villaCacheScope, villaCacheHeader, VillaUnavailableError },
+      { getStartVilla, villaCacheHeader, VillaUnavailableError },
       { getLocalizedResort, getPublicMessages, getRouteScopedMessages },
       { siteUrl },
       { getRequest, setResponseHeader, setResponseStatus },
@@ -45,7 +45,6 @@ export const loadStartRoomServerFn = createServerFn({ method: "GET" })
     const result = await loadStartRoomData(data, {
       getStartVilla,
       villaCacheHeader,
-      hasSharedVillaCache: () => villaCacheScope() === "shared",
       isVillaUnavailableError: (error): error is InstanceType<typeof VillaUnavailableError> =>
         error instanceof VillaUnavailableError,
       getLocalizedResort,

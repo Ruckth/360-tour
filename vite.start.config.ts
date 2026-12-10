@@ -16,18 +16,6 @@ const publicKeys = [
   "POSTHOG_HOST", "POSTHOG_KEY", "SENTRY_DSN", "SITE_URL",
 ] as const;
 
-function rejectNextImports(): Plugin {
-  return {
-    name: "start-framework-boundary",
-    enforce: "pre",
-    resolveId(source, importer) {
-      if (/^(next(?:\/|$)|next-intl(?:\/|$)|@(?:clerk|sentry)\/nextjs(?:\/|$))/.test(source)) {
-        this.error(`Start cannot load ${source} from ${importer}`);
-      }
-    },
-  };
-}
-
 // Private source-map upload, as in the Next build: only with SENTRY_AUTH_TOKEN (plus SENTRY_ORG/
 // SENTRY_PROJECT, and SENTRY_URL for a self-hosted server). The official plugin emits hidden client
 // and final Nitro server maps with debug IDs, uploads them and deletes them, so no map or
@@ -73,15 +61,10 @@ export default defineConfig(({ mode }) => {
       alias: [
         { find: /^tailwindcss$/, replacement: here("./node_modules/tailwindcss/index.css") },
         { find: /^convex\/(shared|_generated)\//, replacement: here("./convex/") + "$1/" },
-        // Disposable Preview outage fixture only; see docs/plans/benchmarks/start-villa-cache-study.md.
-        ...(process.env.START_VILLA_FAULT_FIXTURE === "1" && vercel
-          ? [{ find: "@/lib/server/villa-read-fault", replacement: here("./src/lib/server/villa-read-fault.fixture.ts") }]
-          : []),
         { find: "@", replacement: here("./src") },
       ],
     },
     plugins: [
-      rejectNextImports(),
       tanstackStart({ srcDirectory: "src/start-app" }),
       startRouteJsManifest(),
       startTourModulePreloads(),
@@ -90,10 +73,6 @@ export default defineConfig(({ mode }) => {
         preset: vercel ? "vercel" : "node-server",
         // Private headers on the errors Nitro answers before Start (a malformed secret-link path).
         errorHandler: here("./src/start-app/nitro-errors.ts"),
-        // Match Next's local wire encoding only in the isolated Start tour benchmark.
-        ...(!vercel && process.env.BENCH_START_WIRE_GZIP === "1" && {
-          compressPublicAssets: { gzip: true },
-        }),
         vercel: {
           functions: { runtime: (process.env.START_SSR_RUNTIME || "bun") === "bun" ? "bun1.4.x" : "nodejs22.x" },
           config: {

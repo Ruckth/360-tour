@@ -102,10 +102,6 @@ export type RuntimeCacheSourceOptions = {
   waitUntil?: (pending: Promise<unknown>) => void;
   /** Where `cache()` lives for this request. Default `shared`. */
   scope?: () => VillaCacheScope;
-  /** Await each fresh write and read it back, recording `trace.storage`. Benchmark use only. */
-  verifyWrites?: boolean;
-  /** Isolate benchmark storage from ordinary data and reuse generation metadata across data-entry namespaces. */
-  benchmark?: { deployment: string; dataNamespace: string };
   env?: Env;
 };
 
@@ -138,8 +134,6 @@ const MAX_REFRESH_BACKOFF_KEYS = 256;
 
 /** Generations outlive data (fresh + stale); an evicted generation only causes a fresh generation. */
 const GENERATION_TTL_SECONDS = 7 * 24 * 60 * 60;
-/** Benchmark-only: data keys this process saw present, so a later miss before expiry is suspect. */
-const MAX_OBSERVED_KEYS = 256;
 /** After storage fails to read back a generation, bypass it (fresh reads only) this long. */
 export const VILLA_STORAGE_RETRY_MS = 5_000;
 const ROTATION_ATTEMPTS = 3;
@@ -208,8 +202,6 @@ export function createRuntimeCacheSource({
   client,
   waitUntil,
   scope = () => "shared",
-  verifyWrites = false,
-  benchmark,
   env = process.env,
 }: RuntimeCacheSourceOptions): VillaSource & { expire(slug?: string): Promise<VillaInvalidation> } {
   const inFlight = new Map<string, Flight>();
@@ -219,19 +211,9 @@ export function createRuntimeCacheSource({
   const bootstraps = new Map<string, Promise<Generation | undefined>>();
   const rotations = new Map<string, Promise<boolean>>();
   let storageRetryAt = 0;
-  const benchmarkScope = benchmark ? `:bench-scope:${benchmark.deployment}` : "";
-  const namespace = (url: string, version = VILLA_DTO_VERSION) => villaCacheNamespace(url, env, version) + benchmarkScope;
-  const scopedTags = (tags: string[]) => benchmarkScope ? tags.map((tag) => tag + benchmarkScope) : tags;
-  const dataSuffix = benchmark ? `:bench-data:${benchmark.dataNamespace}` : "";
+  const namespace = (url: string, version = VILLA_DTO_VERSION) => villaCacheNamespace(url, env, version);
   /** Keys whose background refresh failed recently: full data key -> retry time. */
   const refreshRetryAt = new Map<string, number>();
-  /** Benchmark-only positive guard: full data key -> expiry of its last confirmed write. */
-  const observed = new Map<string, number>();
-  const observeWrite = (fullKey: string, expiresAt: number) => {
-    observed.delete(fullKey);
-    observed.set(fullKey, expiresAt);
-    if (observed.size > MAX_OBSERVED_KEYS) observed.delete(observed.keys().next().value!);
-  };
 
   async function safeGet(key: string, trace?: VillaReadTrace) {
     try {
@@ -287,7 +269,7 @@ export function createRuntimeCacheSource({
       if (trace) trace.storage = "unavailable";
       return undefined;
     }
-    return { key: `${namespace(url)}:${key}@${all.g}.${own.g}${dataSuffix}`, negative: own.n === true };
+    return { key: `${namespace(url)}:${key}@${all.g}.${own.g}`, negative: own.n === true };
   }
 
   async function peek(url: string, key: string, trace?: VillaReadTrace) {
@@ -307,15 +289,11 @@ export function createRuntimeCacheSource({
     `${namespace(url)}:gen:${key.startsWith("detail:") ? `slug:${key.slice("detail:".length)}` : "index"}`;
 
   async function store(url: string, key: string, fullKey: string, value: unknown, observedAt: number) {
-    const now = Date.now();
-    const stored = await safeSet(fullKey, { v: value, f: now + VILLA_REVALIDATE_SECONDS * 1000, o: observedAt } satisfies Envelope, {
+    return safeSet(fullKey, { v: value, f: Date.now() + VILLA_REVALIDATE_SECONDS * 1000, o: observedAt } satisfies Envelope, {
       ttl: ENTRY_TTL_SECONDS,
-      tags: scopedTags(villaCacheTags(url, key, env)),
+      tags: villaCacheTags(url, key, env),
       name: key,
     });
-    const confirmed = stored && (!verifyWrites || isEnvelope(await safeGet(fullKey)));
-    if (verifyWrites && confirmed) observeWrite(fullKey, now + ENTRY_TTL_SECONDS * 1000);
-    return confirmed;
   }
 
   /** Holds the key in flight until storage settles (bounded), and keeps that work alive. */
@@ -362,15 +340,14 @@ export function createRuntimeCacheSource({
     key: string,
     slot: Slot,
     fresh: (client: VillaQueryClient) => Promise<T>,
-    options: { observe?: (duration: number) => void; report?: Report; depth?: number } = {},
+    options: { report?: Report; depth?: number } = {},
   ): Flight {
     const existing = inFlight.get(slot.key);
     if (existing) return existing;
-    const { observe, report, depth = 0 } = options;
+    const { report, depth = 0 } = options;
     const observedAt = Date.now();
     const seq = ++originSeq;
-    const started = performance.now();
-    const result = observe ? fresh(client(url)).finally(() => observe(performance.now() - started)) : fresh(client(url));
+    const result = fresh(client(url));
     const fence = Promise.withResolvers<void>();
     const written = result.then(async (fetched) => {
       const transition = contradicts(key, fetched, slot.negative);
@@ -452,11 +429,9 @@ export function createRuntimeCacheSource({
 
   /**
    * `trace.runtimeCache`: `hit` (fresh), `stale` (answered from cache, refresh in background) or
-   * `miss` (the request waited on the origin). `observeTransportMs` reports only reads the
-   * request waited on; background refreshes are never attributed to a response.
+   * `miss` (the request waited on the origin).
    */
   async function cached<T>(url: string, key: string, fresh: (client: VillaQueryClient) => Promise<T>, trace?: VillaReadTrace): Promise<T> {
-    const observe = trace?.observeTransportMs;
     const slot = await dataKey(url, key, trace);
     if (slot === undefined) {
       if (trace) {
@@ -464,8 +439,7 @@ export function createRuntimeCacheSource({
         trace.observedAt = Date.now();
         trace.observedSeq = ++originSeq;
       }
-      const started = performance.now();
-      return observe ? fresh(client(url)).finally(() => observe(performance.now() - started)) : fresh(client(url));
+      return fresh(client(url));
     }
     if (trace && scope() === "hosted-process") trace.storage = "process";
     const fullKey = slot.key;
@@ -486,11 +460,7 @@ export function createRuntimeCacheSource({
       return value.v as T;
     }
     if (trace) trace.runtimeCache = "miss";
-    // The SDK reports a failed GET as null. A miss on a key this probe saw present (or wrote)
-    // within its storage TTL is likely a dropped read, not a natural miss. The guard is
-    // conservative: an early eviction is also counted as uncertain rather than as a miss.
-    const suspect = verifyWrites && (observed.get(fullKey) ?? 0) > Date.now();
-    const flight = startFlight(url, key, slot, fresh, { observe });
+    const flight = startFlight(url, key, slot, fresh);
     // Order this answer by when the origin read it joined actually started, not by request start.
     if (trace) {
       trace.observedAt = flight.observedAt;
@@ -500,10 +470,6 @@ export function createRuntimeCacheSource({
     // Settled immediately unless this answer is a polarity transition, which waits (bounded)
     // until the slug has rotated to it, so no later reader sees the opposite polarity.
     await waitAtMost(flight.fence, VILLA_NEGATIVE_FENCE_WAIT_MS);
-    if (verifyWrites) {
-      const written = await flight.written;
-      if (trace && trace.storage !== "process") trace.storage = written && !suspect ? "confirmed" : "unconfirmed";
-    }
     return result;
   }
 
@@ -546,7 +512,7 @@ export function createRuntimeCacheSource({
       scopes.map((scope) => rotate(`${namespace(url, version)}:gen:${scope}`))));
     // Storage cleanup only; the SDK resolves this even when the request failed.
     const tags = versions.flatMap((version) => villaExpiryTags(url, slug, env, version));
-    const cleanup = cache().expireTag(scopedTags(tags)).catch((error: unknown) =>
+    const cleanup = cache().expireTag(tags).catch((error: unknown) =>
       console.warn("[villas] runtime cache tag expiry failed", error));
     waitUntil?.(cleanup);
     const where = scope();
