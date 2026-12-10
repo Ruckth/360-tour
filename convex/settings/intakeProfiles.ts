@@ -5,10 +5,10 @@ import {
   appointmentBaseline, appointmentPresetPreferences, baselineAppointmentPlacements, commonAppointmentQuestions, changedIntakePreferences, effectiveIntakeFields,
   intakePlacementsValidator, intakePreferencesValidator, propertyIntakePolicyValidator, type IntakePlacements, type IntakePreferences, type PropertyIntakePolicy,
 } from "../shared/intakeCatalog";
-import { intakeDocumentTypeValidator, intakeFieldValidator, validateIntakeFields, type IntakeField } from "../shared/intakeRules";
+import { intakeFieldValidator, validateIntakeFields, type IntakeField } from "../shared/intakeRules";
 import {
   appointmentDefaultsTarget, latestIntakeRevision, profileRevision, propertyTarget,
-  qualifiedScannerDocuments, readAppointmentProfile, readPropertyProfile, serviceTarget,
+  readAppointmentProfile, readPropertyProfile, serviceTarget,
 } from "./intakeProfileStore";
 
 const draft = { expectedRevision: v.string(), preferences: intakePreferencesValidator };
@@ -118,11 +118,11 @@ export const publishServiceProfile = staffMutation({
 export const getPropertyProfile = staffQuery({
   capability: "manageTeam",
   args: { propertyId: v.id("properties") },
-  returns: v.union(v.object({ ...view, policy: propertyIntakePolicyValidator, qualifiedScannerDocuments: v.array(intakeDocumentTypeValidator) }), v.null()),
+  returns: v.union(v.object({ ...view, policy: propertyIntakePolicyValidator }), v.null()),
   handler: async (ctx, { propertyId }) => {
     const property = await ctx.db.get(propertyId);
     if (!property || property.status === "archived") return null;
-    return { ...await readPropertyProfile(ctx, propertyId), qualifiedScannerDocuments: property.status === "active" ? qualifiedScannerDocuments(propertyId) : [] };
+    return await readPropertyProfile(ctx, propertyId);
   },
 });
 

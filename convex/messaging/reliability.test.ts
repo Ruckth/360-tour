@@ -121,7 +121,7 @@ it.each(['facebook', 'instagram'] as const)('uses the correct %s graph host', as
   expect(transport.mock.calls[0][0]).toContain(channel === 'facebook' ? 'graph.facebook.com' : 'graph.instagram.com');
 });
 it('keeps uncertain or partially accepted WhatsApp sends for reconciliation', async () => {
-  vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'test-only'); vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'phone'); vi.stubEnv('MESSAGING_RICH_CARDS', 'whatsapp');
+  vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'test-only'); vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'phone');
   const { event } = await queued('whatsapp');
   const transport = vi.fn().mockResolvedValueOnce(new Response('{}')).mockRejectedValueOnce(new Error('timeout'));
   expect(await adapters.whatsapp.send({ event, text: 'Hello', siteUrl: 'https://example.test', transport, card: { kind: 'services', items: [], catalog: { label: 'Browse', url: 'https://example.test/services' } } })).toMatchObject({ state: 'uncertain' });
@@ -189,7 +189,7 @@ it('rechecks staff takeover before each multipart provider request', async () =>
   expect(await t.mutation(internal.messaging.worker.authorizeDispatch, { eventId: event._id, claimToken: 'first' })).toBe(false);
 });
 it.each([{ code: 100, calls: 2 }, { code: 131009, calls: 2 }, { code: 131047, calls: 1 }])('falls back from a rejected WhatsApp card only for known payload errors ($code)', async ({ code, calls }) => {
-  vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'test-only'); vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'phone'); vi.stubEnv('MESSAGING_RICH_CARDS', 'whatsapp');
+  vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'test-only'); vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'phone');
   const { event } = await queued('whatsapp');
   const transport = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ error: { code } }), { status: 400 })).mockResolvedValueOnce(new Response('{}'));
   const result = await adapters.whatsapp.send({ event, text: 'Hello', siteUrl: 'https://example.test', transport,

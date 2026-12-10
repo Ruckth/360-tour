@@ -35,8 +35,6 @@ async function setup() {
     createdAt: 0, updatedAt: 0, updatedByEmail: "owner@example.com",
   }));
   const desk = t.withIdentity({ email, tokenIdentifier, emailVerified: true });
-  vi.stubEnv("GUEST_OCR_PILOT_PROPERTY_ID", propertyId);
-  vi.stubEnv("GUEST_OCR_QUALIFIED_DOCUMENTS", "passport");
   const current = await owner.query(profiles.getPropertyProfile, { propertyId });
   if (!current) throw new Error("Missing pilot property.");
   await owner.mutation(profiles.publishPropertyProfile, {

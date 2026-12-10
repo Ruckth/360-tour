@@ -834,27 +834,15 @@ describe("Desk attendance", () => {
     expect(result.bookings).toEqual(expect.arrayContaining([expect.objectContaining({ _id: bookingId })]));
   });
 
-  it("records legacy exceptions once and rejects stale transitions without changing booking finances", async () => {
+  it("records attendance once and rejects stale transitions without changing booking finances", async () => {
     const { t, admin } = await setup();
     const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, confirmed: true });
     const record = api.bookings.commands.updateBooking.recordStayStatus;
     const detail = () => admin.query(api.bookings.admin.getForAdmin, { bookingId });
-    vi.stubEnv("HOTEL_STAY_ATTENDANCE_ENABLED", undefined);
     const before = (await detail())!;
     expect(before.stayStatus).toBeUndefined();
     const checkIn = { bookingId, expectedRevision: before.revision, status: "checked_in" as const };
-    expect(before.stayAttendanceEnabled).toBe(false);
     await expect(t.mutation(record, checkIn)).rejects.toThrow();
-    await expect(admin.mutation(record, checkIn)).rejects.toThrow(/disabled/i);
-    const managerIdentity = { email: "manager@example.com", emailVerified: true, tokenIdentifier: "manager-token" };
-    await t.run(async (ctx) => {
-      const branchId = await seedTestBranch(ctx);
-      await ctx.db.insert("staffGrants", { role: "manager", email: managerIdentity.email, tokenIdentifier: managerIdentity.tokenIdentifier, branchIds: [branchId], createdAt: 0, updatedAt: 0, updatedByEmail: adminEmail });
-    });
-    const manager = t.withIdentity(managerIdentity);
-    await expect(manager.mutation(record, checkIn)).rejects.toThrow(/disabled/i);
-    vi.stubEnv("HOTEL_STAY_ATTENDANCE_ENABLED", "true");
-    expect((await detail())?.stayAttendanceEnabled).toBe(true);
     await expect(admin.mutation(record, checkIn)).rejects.toThrow(/reason/i);
     await Promise.all([
       admin.mutation(record, { ...checkIn, reason: "Guest arrived early" }),
@@ -888,7 +876,6 @@ describe("Desk review", () => {
     };
     const quote = api.bookings.admin.quoteBookingEdit;
     await expect(admin.query(quote, { ...target, revision })).resolves.toMatchObject({ currency: "THB" });
-    vi.stubEnv("HOTEL_STAY_ATTENDANCE_ENABLED", "true");
     await admin.mutation(api.bookings.commands.updateBooking.recordStayStatus, {
       bookingId, expectedRevision: revision, status: "checked_in", reason: "Guest arrived early",
     });

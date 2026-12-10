@@ -1,5 +1,4 @@
 // invariant-only: plain Errors here are provider API failures and channel configuration. User-facing refusals use shared/refuse.
-import { richCardsEnabled } from './richCardsEnabled';
 import { array, eventDigest, graphVersion, number, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent, type SendResult } from './adapter';
 import { detectReplyLocale, parseLineLocaleFromPostback, questionFromLinePostback } from '../../shared/conciergeCopy';
 import { cardBrowseLocale, cardBrowseMessage } from '../../shared/replyCards';
@@ -60,12 +59,11 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
       const account = resolveMetaAccount(channel, event.accountId, process.env);
       if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
       const url = `https://${graphHost}/${graphVersion(process.env[`${prefix}_GRAPH_API_VERSION`])}/${account.pathId}/messages`;
-      const rich = richCardsEnabled(channel);
       const resolvedLocale = locale
         ?? parseLineLocaleFromPostback(event.postbackData)
         ?? cardBrowseLocale(event.postbackData)
         ?? detectReplyLocale(event.messageText);
-      const messages = metaReplyMessages(channel, text, card, { richCards: rich, locale: resolvedLocale });
+      const messages = metaReplyMessages(channel, text, card, resolvedLocale);
 
       const dispatch = (message: MetaMessagePayload): Promise<SendResult> => providerRequest(url, account.token, {
         ...(channel === 'facebook' ? { messaging_type: 'RESPONSE' } : {}),

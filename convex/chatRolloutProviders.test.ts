@@ -29,7 +29,6 @@ async function socialEvent(channel: 'instagram' | 'facebook') {
 }
 
 it('sends all Instagram text in complete UTF-8 chunks at or below 1,000 bytes', async () => {
-  vi.stubEnv('MESSAGING_RICH_CARDS', '');
   const event = await socialEvent('instagram');
   const text = 'ก'.repeat(332) + '🏖️' + 'ข'.repeat(68);
   const parts: string[] = [];
@@ -48,7 +47,6 @@ it('sends all Instagram text in complete UTF-8 chunks at or below 1,000 bytes', 
 });
 
 it.each(['facebook', 'instagram'] as const)('falls back from a known %s template rejection to usable text', async channel => {
-  vi.stubEnv('MESSAGING_RICH_CARDS', channel);
   const event = await socialEvent(channel);
   const villaUrl = 'https://example.test/villas/pool';
   const payloads: unknown[] = [];
@@ -98,7 +96,6 @@ it('keeps WhatsApp events for one BSUID together when the phone is omitted or la
 });
 
 it.each([1, 2, 10])('keeps %i Messenger card items and sends labels within the provider limit', async count => {
-  vi.stubEnv('MESSAGING_RICH_CARDS', 'facebook');
   const event = await socialEvent('facebook');
   const titles = Array.from({ length: count }, (_, index) => `Villa ${index + 1}`);
   const longLabel = 'Explore all the details for this villa';
@@ -136,7 +133,6 @@ it.each([1, 2, 10])('keeps %i Messenger card items and sends labels within the p
 });
 
 it('does not try a second Messenger delivery after an ambiguous provider failure', async () => {
-  vi.stubEnv('MESSAGING_RICH_CARDS', 'facebook');
   const event = await socialEvent('facebook');
   const transport = vi.fn(async () => new Response('{}', { status: 503 }));
   const result = await adapters.facebook.send({

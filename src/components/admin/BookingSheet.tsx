@@ -353,7 +353,7 @@ function BookingDetails({
       ) : null}
       <section className="grid gap-2 rounded-lg border p-3" aria-label="Guest stay status">
         <p className="text-sm font-medium">{booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled · attendance unrecorded"}</p>
-        {booking.stayAttendanceEnabled && booking.status === "confirmed" ? (
+        {booking.status === "confirmed" ? (
           <>
             <label className="grid gap-1 text-xs">
               Reason for early, late or out-of-order changes

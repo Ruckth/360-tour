@@ -154,31 +154,22 @@ it('withdraws a guest through an audited correction and deletes the restricted r
   expect(JSON.stringify(events)).not.toContain('P12345');
 });
 
-it('exposes only qualified document readers for the configured villa while keeping manual entry', async () => {
+it('exposes the document readers each active villa asks for while keeping manual entry', async () => {
   const { t, owner, target, second } = await setup();
   try {
-    vi.stubEnv('GUEST_OCR_PILOT_PROPERTY_ID', '');
-    vi.stubEnv('GUEST_OCR_QUALIFIED_DOCUMENTS', '');
-    for (const { propertyId } of [target, second]) {
+    for (const [{ propertyId }, documents] of [[target, ['thaiId', 'passport']], [second, []]] as const) {
       const profile = await owner.query(profiles.getPropertyProfile, { propertyId });
       if (!profile) throw new Error('Missing test villa registration profile.');
       await owner.mutation(profiles.publishPropertyProfile, {
         expectedRevision: profile.revision, preferences: {}, propertyId,
-        policy: { ...policy, scanner: { enabled: true, documents: ['thaiId', 'passport'] } },
+        policy: { ...policy, scanner: { enabled: documents.length > 0, documents: [...documents] } },
       });
     }
     const guest = { ...target, occupantId: await owner.mutation(register.addGuest, { ...target, requestId: crypto.randomUUID() }) };
     const pending = await owner.mutation(register.openForEdit, guest);
-    expect(pending.scannerDocuments).toEqual([]);
-    await expect(owner.query(register.roster, target)).resolves.toMatchObject({ canEdit: true, scannerDocuments: [] });
-    vi.stubEnv('GUEST_OCR_PILOT_PROPERTY_ID', target.propertyId);
-    vi.stubEnv('GUEST_OCR_QUALIFIED_DOCUMENTS', 'passport,unsupported');
-    await expect(owner.query(register.roster, target)).resolves.toMatchObject({ canEdit: true, scannerDocuments: ['passport'] });
-    await expect(owner.mutation(register.openForEdit, guest)).resolves.toMatchObject({ scannerDocuments: ['passport'] });
+    expect(pending.scannerDocuments).toEqual(['passport', 'thaiId']);
+    await expect(owner.query(register.roster, target)).resolves.toMatchObject({ canEdit: true, scannerDocuments: ['passport', 'thaiId'] });
     await expect(owner.query(register.roster, second)).resolves.toMatchObject({ canEdit: true, scannerDocuments: [] });
-    await expect(owner.query(profiles.getPropertyProfile, { propertyId: target.propertyId })).resolves.toMatchObject({
-      policy: { scanner: { enabled: true, documents: ['passport', 'thaiId'] } }, qualifiedScannerDocuments: ['passport'],
-    });
     await expect(owner.mutation(register.confirmRegistration, {
       ...guest, expectedRevision: 0, profileRevision: pending.profileRevision, requestId: crypto.randomUUID(),
       answers: { legalName: 'Manually entered guest', documentType: 'thaiId', documentNumber: 'SYNTHETIC' },

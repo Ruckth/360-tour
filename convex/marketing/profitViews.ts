@@ -42,8 +42,6 @@ export const openView = marketingMutation({
     } catch (error) {
       if (!(error instanceof ReadBudgetExceeded)) throw error;
     }
-    if (data === null && process.env.PROFIT_PREPARATION_PAUSED === '1')
-      throw new ConvexError('This report exceeds the source read limit. Choose a shorter period.');
     if (data && new TextEncoder().encode(data).length > snapshotLimit)
       throw new ConvexError('Choose a shorter period to open this report.');
     const key = data === null ? crypto.randomUUID() + crypto.randomUUID() : null;
@@ -237,27 +235,5 @@ export const expireView = internalMutation({
       await ctx.scheduler.runAfter(0, internal.marketing.profitViews.expireView, { id });
     else await ctx.db.delete(id);
     return null;
-  },
-});
-
-
-// Run before rolling back to code that does not understand prepared children and their expiry jobs.
-export const drainPreparedViews = internalMutation({
-  args: {},
-  returns: v.boolean(),
-  handler: async (ctx) => {
-    if (process.env.PROFIT_PREPARATION_PAUSED !== '1')
-      throw new ConvexError('Pause profitability preparation before draining snapshots.');
-    const child = await ctx.db.query('serviceProfitViews')
-      .withIndex('by_parent_scope', (q) => q.gt('parentViewId', undefined)).first() ??
-      await ctx.db.query('serviceProfitViews')
-        .withIndex('by_assembly_state', (q) => q.gt('assemblyState', undefined)).first();
-    if (!child) return true;
-    const parts = await ctx.db.query('serviceProfitViewChunks')
-      .withIndex('by_view', (q) => q.eq('viewId', child._id)).take(32);
-    for (const part of parts) await ctx.db.delete(part._id);
-    if (parts.length < 32) await ctx.db.delete(child._id);
-    else if (child.expiresAt > Date.now()) await ctx.db.patch(child._id, { expiresAt: Date.now() });
-    return false;
   },
 });
