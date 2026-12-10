@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { act } from '../support/checkout-act';
-import { createElement, type ComponentProps } from 'react';
+import { FixtureProvider, pageOf } from "../support/convex-client";
+import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderId } from '@/components/checkout/backend';
+import type { CustomerId, OrderId } from '@/components/checkout/backend';
 import { CheckoutView } from '@/components/checkout/CheckoutView';
-import { createFixtureBackend } from '../support/checkout-backend';
+import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
+import { api } from 'convex/_generated/api';
 
 let root: Root;
 const customerId = 'fxcust000002' as CustomerId;
@@ -20,8 +22,8 @@ const type = (selector: string, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
   el.dispatchEvent(new Event('input', { bubbles: true }));
 });
-async function show(backend: CheckoutBackend, orderId: OrderId) {
-  await act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(CheckoutView, { orderId, onOrderChange: () => {}, onPaid: () => {} }))));
+async function show(backend: CheckoutFixture, orderId: OrderId) {
+  await act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(CheckoutView, { orderId, onOrderChange: () => {}, onPaid: () => {} }))));
 }
 async function setup() {
   const backend = await createFixtureBackend();
@@ -109,9 +111,9 @@ it('archives without a reason prompt, leaves archived profiles out of the search
 it('recovers a paginated search failure, and results have no Details button', async () => {
   const { backend, orderId } = await setup();
   let down = true;
-  const flaky: CheckoutBackend = { ...backend, useCustomerPage: (query, archived) => { if (down && query.length >= 2) throw new Error('Disconnected'); return backend.useCustomerPage(query, archived); } };
+  backend.override(api.pos.customers.browseCustomers, (args, next) => { if (down && args.query.length >= 2) throw new Error('Disconnected'); return next(args); });
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  await show(flaky, orderId);
+  await show(backend, orderId);
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label^="Customer:"]')!.click());
   await type('[aria-label="Search customers"]', 'Anna');
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn't search customers");
@@ -138,9 +140,9 @@ it('enables deliberate duplicate merging with destination/reason review and visi
 
 it('uses both reviewed revisions and reuses the merge attempt key after a failed submission', async () => {
   const { backend, actions, orderId } = await setup();
-  const integrated: CheckoutBackend = { ...backend, useCustomer: (id) => { const profile = backend.useCustomer(id); return profile ? { ...profile, mergeEnabled: true } : profile; } };
+  backend.override(api.pos.customers.getCustomer, (args, next) => { const profile = next(args); return profile ? { ...profile, mergeEnabled: true } : profile; });
   const merge = vi.spyOn(actions, 'mergeCustomers').mockRejectedValueOnce(new Error('Connection dropped')).mockRejectedValueOnce(new Error('Still offline'));
-  await show(integrated, orderId); await openDetails(); await click('Merge into another profile…'); await type('[aria-label="Find customer to keep"]', '');
+  await show(backend, orderId); await openDetails(); await click('Merge into another profile…'); await type('[aria-label="Find customer to keep"]', '');
   await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Anna Schmidt · Phone ending 6789'))!.click());
   expect(button('Merge into kept customer').disabled).toBe(true);
   await type('#customer-merge-reason', 'Verified same person by phone'); await submit(); await settle();
@@ -155,8 +157,12 @@ it('uses both reviewed revisions and reuses the merge attempt key after a failed
 it('keeps pagination accessible even when an archive-filtered search page is empty', async () => {
   const { backend, orderId } = await setup();
   const loadMore = vi.fn();
-  const paginated: CheckoutBackend = { ...backend, useCustomerPage: () => ({ results: [], status: 'CanLoadMore', loadMore }) };
-  await show(paginated, orderId);
+  backend.override(api.pos.customers.browseCustomers, (args) => {
+    if (args.paginationOpts.cursor === null) return pageOf([], { isDone: false, continueCursor: 'next' });
+    loadMore(args.paginationOpts.numItems);
+    return undefined;
+  });
+  await show(backend, orderId);
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label^="Customer:"]')!.click());
   expect(document.body.textContent).not.toContain('No active customers.');
   await click('Load more customers');
@@ -166,11 +172,16 @@ it('keeps pagination accessible even when an archive-filtered search page is emp
 it('offers independent full order and history pagination in customer details', async () => {
   const { backend, orderId } = await setup();
   const moreOrders = vi.fn(); const moreHistory = vi.fn();
-  const paginated: CheckoutBackend = { ...backend,
-    useCustomerOrders: (id) => ({ ...backend.useCustomerOrders(id), status: 'CanLoadMore', loadMore: moreOrders }),
-    useCustomerHistory: (id) => ({ ...backend.useCustomerHistory(id), status: 'CanLoadMore', loadMore: moreHistory })
-  };
-  await show(paginated, orderId); await openDetails();
+  // Both first pages say more follow; an older page is only recorded.
+  backend.override(api.pos.customers.listCustomerOrders, (args, next) => {
+    if (args.paginationOpts.cursor !== null) { moreOrders(args.paginationOpts.numItems); return undefined; }
+    const page = next(args); return page && { ...page, isDone: false, continueCursor: 'next' };
+  });
+  backend.override(api.pos.customers.customerHistory, (args, next) => {
+    if (args.paginationOpts.cursor !== null) { moreHistory(args.paginationOpts.numItems); return undefined; }
+    const page = next(args); return page && { ...page, isDone: false, continueCursor: 'next' };
+  });
+  await show(backend, orderId); await openDetails();
   await click('Load more customer orders'); await click('Load more customer history');
   expect(moreOrders).toHaveBeenCalledWith(20); expect(moreHistory).toHaveBeenCalledWith(20);
 });

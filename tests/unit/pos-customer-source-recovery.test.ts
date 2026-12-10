@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { act } from '../support/checkout-act';
-import { createElement, useState, type ComponentProps } from "react";
+import { createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId } from "@/components/checkout/backend";
+import { type OrderId } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { parseCheckoutSource } from "@/components/checkout/checkout-source";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
 let root: Root;
 const button = (name: string) => [...document.querySelectorAll("button")].find(el => el.textContent?.trim() === name)!;
@@ -29,8 +30,8 @@ function Page({ query }: { query: string }) {
     onPaid: () => {},
   });
 }
-async function show(backend: CheckoutBackend, query = "") {
-  await act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { query }))));
+async function show(backend: CheckoutFixture, query = "") {
+  await act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(Page, { query }))));
 }
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

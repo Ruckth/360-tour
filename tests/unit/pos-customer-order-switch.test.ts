@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { act } from '../support/checkout-act';
+import { FixtureProvider } from "../support/convex-client";
 // Checks customer recovery and writes across order switches.
-import { createElement, useState, type ComponentProps } from 'react';
+import { createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderId } from '@/components/checkout/backend';
+import type { CustomerId, OrderId } from '@/components/checkout/backend';
 import { CheckoutView } from '@/components/checkout/CheckoutView';
-import { createFixtureBackend } from '../support/checkout-backend';
+import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 
 let root: Root;
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === text)!;
@@ -19,12 +20,12 @@ const type = (id: string, value: string) => act(async () => {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 });
 const changes = vi.fn();
-async function show(backend: CheckoutBackend, orderId: OrderId) {
-  await act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(CheckoutView, { orderId, onOrderChange: changes, onPaid: () => {} }))));
+async function show(backend: CheckoutFixture, orderId: OrderId) {
+  await act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(CheckoutView, { orderId, onOrderChange: changes, onPaid: () => {} }))));
 }
-function NavigableCheckout({ backend, initialOrder }: { backend: CheckoutBackend; initialOrder: OrderId }) {
+function NavigableCheckout({ backend, initialOrder }: { backend: CheckoutFixture; initialOrder: OrderId }) {
   const [orderId, setOrderId] = useState<OrderId | null>(initialOrder);
-  return createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(CheckoutView, { orderId, onOrderChange: (id) => { changes(id); setOrderId(id); }, onPaid: () => {} }));
+  return createElement(FixtureProvider, { backend }, createElement(CheckoutView, { orderId, onOrderChange: (id) => { changes(id); setOrderId(id); }, onPaid: () => {} }));
 }
 async function setup() {
   const backend = await createFixtureBackend();

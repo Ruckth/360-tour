@@ -2,29 +2,11 @@
 import { act } from "../support/checkout-act";
 import { ConvexError } from "convex/values";
 import type { Doc } from "convex/_generated/dataModel";
-import { createElement, useEffect, type ComponentProps, type ReactElement } from "react";
+import { createElement, useEffect, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import {
-  COMMERCE_OFF,
-  CheckoutBackendProvider,
-  commerceRefusal,
-  useCommerce,
-  type AdjustKind,
-  type AdjustInput,
-  type AdjustTarget,
-  type AttemptStatus,
-  type CheckoutBackend,
-  type CheckoutTerms,
-  type CommerceBackend,
-  type ExternalMethod,
-  type LegState,
-  type PayoutState,
-  type ReturnPart,
-  type ReturnStatus,
-  type SaleKind,
-  type SaleSwitch,
-} from "@/components/checkout/backend";
+import { COMMERCE_OFF, commerceRefusal, useCommerce, type AdjustKind, type AdjustInput, type AdjustTarget, type AttemptStatus, type CheckoutTerms, type CommerceBackend, type ExternalMethod, type LegState, type PayoutState, type ReturnPart, type ReturnStatus, type SaleKind, type SaleSwitch } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { checkoutDesignStates, commerceDesignStates, createCommerceFixture, createFixtureBackend, type CommerceDesignState } from "@/components/checkout/fixture-backend";
 
@@ -66,8 +48,8 @@ afterEach(async () => {
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
-const mount = (backend: CheckoutBackend, child: ReactElement) =>
-  act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, child)));
+const mount = (backend: ReturnType<typeof createFixtureBackend>, child: ReactElement) =>
+  act(async () => root.render(createElement(FixtureProvider, { backend }, child)));
 
 /** Every commerce reader, called the way a screen would, so the fixture's hooks really run. */
 const seen: { current: Record<string, unknown> } = { current: {} };
@@ -110,7 +92,7 @@ type Views = {
   giftSlip: ReturnType<C["useGiftSlip"]>; attempt: ReturnType<C["usePaymentAttempt"]>; returnable: ReturnType<C["useReturnable"]>; quote: ReturnType<C["useReturnQuote"]>;
   card: ReturnType<C["useBenefitCard"]>; staffHistory: ReturnType<C["useHistory"]>["results"]; guestHistory: ReturnType<C["useHistory"]>["results"]; preview: ReturnType<C["useEditPreview"]>;
 };
-const read = async (backend: CheckoutBackend) => {
+const read = async (backend: ReturnType<typeof createFixtureBackend>) => {
   await mount(backend, createElement(ReadEverything));
   return seen.current as Views;
 };

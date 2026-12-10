@@ -1,3 +1,5 @@
+import { usePaginatedQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { roundMoney } from "convex/shared/orderMath";
 import { useId, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -6,7 +8,7 @@ import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Spinner } from "@/components/ui/spinner";
-import { useCheckoutBackend, type CustomerPage, type FinancialRows, type OrderId, type OrderView } from "./backend";
+import { type CustomerPage, type FinancialRows, type OrderId, type OrderView } from "./backend";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { OrderHistoryList, historyTime } from "./OrderHistory";
 import { PaymentFacts } from "./PaymentRecord";
@@ -106,7 +108,7 @@ function linkSummary(view: OrderView, change: OrderView["corrections"][number]) 
   return `${row} → ${link?.target.reference ?? "its booking"}${change.amount !== undefined ? ` · ${formatMoney(change.amount)}` : ""}`;
 }
 function Corrections({ orderId, view }: { orderId: OrderId; view?: OrderView }) {
-  const page = useCheckoutBackend().useCorrectionHistory(orderId);
+  const page = usePaginatedQuery(api.pos.orderHistoryPages.corrections, { orderId }, { initialNumItems: 20 });
   return <Page page={page} label="payment corrections" render={r => <>
     <p className="font-medium">{correctionTitle(r.kind)} · #{r.sequence}</p>{view && (r.kind === "linked" || r.kind === "unlinked") ? <p>{linkSummary(view, r)}</p> : r.amount !== undefined ? <p>Applied {formatMoney(r.amount)}</p> : null}<p>{r.reason}</p><p>Recorded {historyTime(r.recordedAt)} by {r.actor}</p>
     {r.tendersBefore ? <p>Before: {r.tendersBefore.map(t => `${TENDER_LABELS[t.method].short} ${formatMoney(t.amount)}${t.received !== undefined ? ` (handed over ${formatMoney(t.received)})` : ""}`).join(" + ")}</p> : null}
@@ -126,7 +128,7 @@ function TechnicalDetails({ children }: { children: ReactNode }) {
   return <Disclosure label="Technical details" contentClassName="pb-0"><div className="grid gap-1 text-xs text-muted-foreground">{children}</div></Disclosure>;
 }
 function Audit({ orderId, view }: { orderId: OrderId; view?: OrderView }) {
-  const page = useCheckoutBackend().useAuditHistory(orderId);
+  const page = usePaginatedQuery(api.pos.orderHistoryPages.audit, { orderId }, { initialNumItems: 20 });
   return <Page page={page} label="receipt activity" render={r => <><p className="font-medium capitalize">{r.kind.replaceAll("_", " ")}</p><p>{r.note}</p>{r.fromPrice !== undefined ? <p>Before: {formatMoney(r.fromPrice)}</p> : null}{r.toPrice !== undefined ? <p>After: {formatMoney(r.toPrice)}</p> : null}{r.customerId ? <><p>{view?.customer?._id === r.customerId ? view.customer.name : "Customer"}</p><TechnicalDetails><p>Customer reference: {r.customerId}</p></TechnicalDetails></> : null}<p>Recorded {historyTime(r.at)} by {r.actor}</p></>} />;
 }
 function Refund({ row, view }: { row: FinancialRows["bookingRefunds"] | FinancialRows["appointmentRefunds"]; view?: OrderView }) {
@@ -135,11 +137,11 @@ function Refund({ row, view }: { row: FinancialRows["bookingRefunds"] | Financia
   return <><p className="font-medium">Recorded · {formatMoney(row.amount, row.currency)} · {row.method}</p><p>{row.reason}</p><p>Effective {historyTime(row.effectiveAt)} · Recorded {historyTime(row.recordedAt)} by {row.recordedBy}</p><p>{linkedSourceLabel(view, id, kind)}</p>{row.netBefore !== undefined && row.netAfter !== undefined ? <p>Net balance after this return: {formatMoney(row.netBefore, row.currency)} → {formatMoney(row.netAfter, row.currency)}</p> : null}<TechnicalDetails><p>{kind === "booking" ? "Stay" : "Appointment"} reference: {id}</p>{"providerRefundId" in row && row.providerRefundId ? <p>Provider refund: {row.providerRefundId}</p> : null}</TechnicalDetails></>;
 }
 function BookingRefunds({ orderId, view }: { orderId: OrderId; view?: OrderView }) {
-  const page = useCheckoutBackend().useBookingRefundHistory(orderId);
+  const page = usePaginatedQuery(api.pos.orderHistoryPages.bookingRefunds, { orderId }, { initialNumItems: 20 });
   return <><RefundBalances view={view} rows={page.results} complete={page.status === "Exhausted"} kind="booking" /><Page page={page} label="stay refunds" render={row => <Refund row={row} view={view} />} /></>;
 }
 function AppointmentRefunds({ orderId, view }: { orderId: OrderId; view?: OrderView }) {
-  const page = useCheckoutBackend().useAppointmentRefundHistory(orderId);
+  const page = usePaginatedQuery(api.pos.orderHistoryPages.appointmentRefunds, { orderId }, { initialNumItems: 20 });
   return <><RefundBalances view={view} rows={page.results} complete={page.status === "Exhausted"} kind="appointment" /><Page page={page} label="appointment refunds" render={row => <Refund row={row} view={view} />} /></>;
 }
 
@@ -160,7 +162,7 @@ function RefundBalances({ view, rows, complete, kind }: { view?: OrderView; rows
 
 /** POS line refunds (orderHistoryPages.orderRefunds): amounts in satang, dated by the Bangkok business day. */
 function LineRefunds({ orderId, view }: { orderId: OrderId; view?: OrderView }) {
-  const page = useCheckoutBackend().useOrderRefundHistory(orderId);
+  const page = usePaginatedQuery(api.pos.orderHistoryPages.orderRefunds, { orderId }, { initialNumItems: 20 });
   return <Page page={page} label="line refunds" render={row => <>
     <p className="font-medium">Refunded · {satangMoney(row.amount, row.currency)} · {"credit" in row && row.credit ? "Credit" : refundMethodName(row.method)}</p>
     <p>{view?.lines.find(line => line._id === row.lineId)?.name ?? "Receipt line"}</p>

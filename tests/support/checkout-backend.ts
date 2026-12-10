@@ -1,30 +1,18 @@
 /// <reference types="vite/client" />
 import { seedTestBranch } from '../../convex/testing/staff.test-support';
 import { convexTest } from "convex-test";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import {
-  getFunctionName,
-  makeFunctionReference,
-  type FunctionArgs,
-  type FunctionReference,
-  type FunctionReturnType,
-} from "convex/server";
+import { getFunctionName, makeFunctionReference, type FunctionArgs } from "convex/server";
 import schema from "../../convex/schema";
 import { api } from "convex/_generated/api";
 import type { Doc, Id, TableNames } from "convex/_generated/dataModel";
 import type { CashierRules, ApprovalPayload } from "convex/shared/staffTypes";
 import type { CouponRules } from "convex/shared/offers";
-import type {
-  CheckoutBackend,
-  CheckoutActions,
-  OrderView,
-  FinancialRows,
-  FinancialStream,
-} from "@/components/checkout/backend";
+import type { CheckoutActions, CheckoutBackend, OrderView, FinancialRows, FinancialStream } from "@/components/checkout/backend";
 import type { FixtureBooking, FixtureAppointment } from "./checkout-data";
 import { checkoutSeed } from "./checkout-seed";
 import { CATALOG } from "./checkout-data";
 import { track } from "./checkout-act";
+import { createTestConvex } from "./convex-client";
 
 export type FixtureStaff = {
   role: "owner" | "manager" | "cashier";
@@ -104,113 +92,21 @@ export async function createFixtureBackend(options: Options = {}) {
       );
     return value;
   };
-  let version = 0;
-  const listeners = new Set<() => void>();
-  const subscribe = (fn: () => void) => {
-    listeners.add(fn);
-    return () => {
-      listeners.delete(fn);
-    };
+  const query = async (name: string, args: Record<string, unknown>) => {
+    const value = translate(await t.withIdentity(identity()).query(makeFunctionReference<"query">(name), translate(args) as Record<string, unknown>), true);
+    if (name === "pos/catalog:recentCatalogRanking") return CATALOG.frequent;
+    if (name === "pos/catalog:stableCatalog") return { ...(value as object), extras: CATALOG.extras };
+    return value;
   };
-  const notify = () => {
-    version++;
-    for (const fn of listeners) fn();
-  };
-  type Q = FunctionReference<"query">;
-  const cache = new Map<
-    string,
-    { ref: Q; args: Record<string, unknown>; value: unknown; error?: unknown }
-  >();
-  async function load(entry: ReturnType<typeof cache.get>) {
-    if (!entry) return;
-    try {
-      entry.value = translate(
-        await t
-          .withIdentity(identity())
-          .query(entry.ref, translate(entry.args) as FunctionArgs<Q>),
-        true,
-      );
-      if (getFunctionName(entry.ref) === "pos/catalog:recentCatalogRanking") entry.value = CATALOG.frequent;
-      if (getFunctionName(entry.ref) === "pos/catalog:stableCatalog")
-        entry.value = {
-          ...(entry.value as object),
-          extras: CATALOG.extras,
-        };
-      entry.error = undefined;
-    } catch (e) {
-      entry.error = e;
-    }
-  }
-  async function refresh() {
-    await Promise.all([...cache.values()].map(load));
-    notify();
-  }
-  function useRead<R extends Q>(
-    ref: R,
-    args: FunctionArgs<R> | "skip",
-  ): FunctionReturnType<R> | undefined {
-    useSyncExternalStore(
-      subscribe,
-      () => version,
-      () => version,
-    );
-    const key =
-      args === "skip" ? "" : JSON.stringify([getFunctionName(ref), args]);
-    let entry = cache.get(key);
-    if (key && !entry && args !== "skip") {
-      entry = { ref, args, value: undefined };
-      cache.set(key, entry);
-    }
-    useEffect(() => {
-      if (entry && entry.value === undefined && !entry.error)
-        void track(load(entry).then(notify));
-    }, [entry]);
-    if (entry?.error) throw entry.error;
-    return entry?.value as FunctionReturnType<R> | undefined;
-  }
-  function usePage<R extends Q>(
-    ref: R,
-    args: Omit<FunctionArgs<R>, "paginationOpts"> | "skip",
-  ) {
-    const key = JSON.stringify([getFunctionName(ref), args]);
-    const [state, setState] = useState({
-      key,
-      cursor: null as string | null,
-      numItems: 20,
-      older: [] as unknown[],
-    });
-    const active = state.key === key ? state : { key, cursor: null, numItems: 20, older: [] };
-    const value = useRead(ref, args === "skip" ? "skip" : {
-      ...args,
-      paginationOpts: { numItems: active.numItems, cursor: active.cursor },
-    } as FunctionArgs<R>) as
-      | { page: unknown[]; isDone: boolean; continueCursor: string }
-      | undefined;
-    return {
-      results: [...active.older, ...(value?.page ?? [])],
-      status:
-        args === "skip"
-          ? ("Exhausted" as const)
-          : value === undefined
-          ? active.older.length
-            ? ("LoadingMore" as const)
-            : ("LoadingFirstPage" as const)
-          : value.isDone
-            ? ("Exhausted" as const)
-            : ("CanLoadMore" as const),
-      loadMore: (numItems = 20) => {
-        if (value && !value.isDone)
-          setState({
-            key,
-            cursor: value.continueCursor,
-            numItems,
-            older: [...active.older, ...value.page],
-          });
-      },
-    };
+  /** Any registered mutation as the current staff member, then every read again. */
+  async function write(name: string, args: Record<string, unknown>) {
+    const result = await t.withIdentity(identity()).mutation(makeFunctionReference<"mutation">(name), translate(args) as Record<string, unknown>);
+    await convex.refresh();
+    return translate(result, true);
   }
   const refundAttempts: Parameters<CheckoutActions["refundLine"]>[0][] = [];
   let loseRefund = false;
+  // Checkout's writes by the names tests spy on (vi.spyOn(backend.useActions(), "addItem")).
   const refs = {
     noteCouponRefusal: api.marketing.report.noteCouponRefusal,
     discardOrder: api.pos.commands.discardOrder.discardOrder,
@@ -225,12 +121,10 @@ export async function createFixtureBackend(options: Options = {}) {
     updateSourceLine: api.pos.commands.updateSourceLine.updateSourceLine,
     linkCustomer: api.pos.commands.linkCustomer.linkCustomer,
     unlinkCustomer: api.pos.commands.unlinkCustomer.unlinkCustomer,
-    saveOrder: api.pos.commands.saveOrder.saveOrder,
     clearOrder: api.pos.commands.clearOrder.clearOrder,
     settleOrder: api.pos.commands.settleOrder.settleOrder,
     amendOrderPayment: api.pos.commands.amendOrderPayment.amendOrderPayment,
-    voidUnreceivedOrder:
-      api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder,
+    voidUnreceivedOrder: api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder,
     linkPaidLine: api.pos.commands.linkPaidLine.linkPaidLine,
     unlinkPaidLine: api.pos.commands.unlinkPaidLine.unlinkPaidLine,
     refundLine: api.pos.commands.refundLine.refundLine,
@@ -249,129 +143,32 @@ export async function createFixtureBackend(options: Options = {}) {
     rejectApproval: api.pos.staffApprovals.reject,
     cancelApproval: api.pos.staffApprovals.cancel,
   };
+  const named = new Map(Object.entries(refs).map(([key, ref]) => [getFunctionName(ref), key as keyof typeof refs]));
   const actions = Object.fromEntries(
     Object.entries(refs).map(([key, ref]) => [
       key,
-      (args: Record<string, unknown>) =>
+      (args: Record<string, unknown> = {}) =>
         track(
           (async () => {
-            if (key === "refundLine")
-              refundAttempts.push(
-                args as Parameters<CheckoutActions["refundLine"]>[0],
-              );
-            const result = await t
-              .withIdentity(identity())
-              .mutation(
-                ref as FunctionReference<"mutation">,
-                translate(args) as Record<string, unknown>,
-              );
-            await refresh();
+            if (key === "refundLine") refundAttempts.push(args as Parameters<CheckoutActions["refundLine"]>[0]);
+            const result = await write(getFunctionName(ref), args);
             if (key === "refundLine" && loseRefund) {
               loseRefund = false;
               throw new Error("Connection lost. Try again.");
             }
-            return translate(result, true);
+            return result;
           })(),
         ),
     ]),
-  ) as unknown as CheckoutActions;
-  const backend: CheckoutBackend = {
-    useActions: () => actions,
-    useCatalog: () => {
-      const items = useRead(api.pos.catalog.stableCatalog, {});
-      const frequent = useRead(api.pos.catalog.recentCatalogRanking, {});
-      return useMemo(() => items === undefined || frequent === undefined ? undefined : { ...items, frequent }, [items, frequent]);
-    },
-    useOrder: (id) =>
-      useRead(api.pos.orders.getOrder, id ? { orderId: id } : "skip"),
-    useRestoreCheck: (id) =>
-      useRead(api.pos.orders.restoreCheck, { orderId: id }),
-    useAppointmentFees: (id) =>
-      useRead(api.pos.orders.appointmentFees, { appointmentId: id }),
-    useOrderApprovals: (id) =>
-      useRead(api.pos.staffApprovals.forOrder, id ? { orderId: id } : "skip"),
-    usePendingApprovals: () =>
-      // Only approvers read the queue (a cashier is refused), as the live backend skips it.
-      usePage(api.pos.staffApprovals.pendingPage, staff.role === "cashier" ? "skip" : {}) as ReturnType<CheckoutBackend["usePendingApprovals"]>,
-    useApprovalDetail: (requestId) =>
-      useRead(api.pos.staffApprovals.detail, requestId ? { requestId } : "skip"),
-    useFindOrder: (n, receipt) =>
-      useRead(
-        api.pos.orders.findOrderByNumber,
-        n === null ? "skip" : { orderNumber: n, receipt },
-      ),
-    useBusinessName: () =>
-      useRead(api.settings.settings.publicProfile, {})?.businessName,
-    useCustomerSearch: (query) =>
-      useRead(
-        api.pos.customers.searchCustomers,
-        query.trim().length < 2 ? "skip" : { query },
-      ),
-    useCustomer: (id) =>
-      useRead(api.pos.customers.getCustomer, { customerId: id }),
-    usePayerPreview: (id) => {
-      const preview = useRead(api.pos.customers.payerPreview, id ? { customerId: id } : "skip");
-      return id ? preview : null;
-    },
-    useAttachable: ({ orderId, query }) =>
-      useRead(api.pos.sourceReads.listAttachable, {
-        orderId: orderId ?? undefined,
-        query: query || undefined,
-      }),
-    useAttachLookupStatus: ({ orderId, query }) =>
-      useRead(api.pos.sourceReads.attachLookupStatus, {
-        orderId: orderId ?? undefined,
-        query: query || undefined,
-      }),
-    useLinkCandidates: ({ orderId, lineId, query }) =>
-      useRead(api.pos.sourceReads.linkCandidates, {
-        orderId,
-        lineId,
-        query: query || undefined,
-      }),
-    useOpenOrders: () => usePage(api.pos.orders.listOpenOrders, {}) as ReturnType<CheckoutBackend["useOpenOrders"]>,
-    useOrders: (filter) =>
-      usePage(api.pos.orders.listOrders, { filter }) as ReturnType<
-        CheckoutBackend["useOrders"]
-      >,
-    useOrderHistory: (orderId) =>
-      usePage(api.pos.orders.orderHistory, { orderId }) as ReturnType<
-        CheckoutBackend["useOrderHistory"]
-      >,
-    useCustomerPage: (query, archived) =>
-      usePage(api.pos.customers.browseCustomers, {
-        query,
-        archived,
-      }) as ReturnType<CheckoutBackend["useCustomerPage"]>,
-    useCustomerHistory: (customerId) =>
-      usePage(api.pos.customers.customerHistory, { customerId }) as ReturnType<
-        CheckoutBackend["useCustomerHistory"]
-      >,
-    useCustomerOrders: (customerId) =>
-      usePage(api.pos.customers.listCustomerOrders, {
-        customerId,
-      }) as ReturnType<CheckoutBackend["useCustomerOrders"]>,
-    useCorrectionHistory: (orderId) =>
-      usePage(api.pos.orderHistoryPages.corrections, { orderId }) as ReturnType<
-        CheckoutBackend["useCorrectionHistory"]
-      >,
-    useAuditHistory: (orderId) =>
-      usePage(api.pos.orderHistoryPages.audit, { orderId }) as ReturnType<
-        CheckoutBackend["useAuditHistory"]
-      >,
-    useBookingRefundHistory: (orderId) =>
-      usePage(api.pos.orderHistoryPages.bookingRefunds, {
-        orderId,
-      }) as ReturnType<CheckoutBackend["useBookingRefundHistory"]>,
-    useAppointmentRefundHistory: (orderId) =>
-      usePage(api.pos.orderHistoryPages.appointmentRefunds, {
-        orderId,
-      }) as ReturnType<CheckoutBackend["useAppointmentRefundHistory"]>,
-    useOrderRefundHistory: (orderId) =>
-      usePage(api.pos.orderHistoryPages.orderRefunds, {
-        orderId,
-      }) as ReturnType<CheckoutBackend["useOrderRefundHistory"]>,
+  ) as unknown as CheckoutActions & { noteCouponRefusal: (args: FunctionArgs<typeof api.marketing.report.noteCouponRefusal>) => Promise<null> };
+  // The components' writes go through the named actions, so a spy on one sees the call.
+  const mutate = (name: string, args: Record<string, unknown>) => {
+    const key = named.get(name);
+    return key ? (actions[key] as (args: Record<string, unknown>) => Promise<unknown>)(args) : track(write(name, args));
   };
+  const convex = createTestConvex({ query, mutation: mutate });
+  // The commerce readers and returns desk are off unless a test sets them.
+  const backend: typeof convex & CheckoutBackend & { useActions: () => typeof actions } = { ...convex, useActions: () => actions };
   const imported = new Set<string>();
   async function importHistory() {
     await t.run(async (ctx) => {
@@ -491,7 +288,7 @@ export async function createFixtureBackend(options: Options = {}) {
       });
     });
     await importHistory();
-    await refresh();
+    await convex.refresh();
   }
   async function setBookingSnapshot(
     id: Id<"bookings">,
@@ -555,7 +352,7 @@ export async function createFixtureBackend(options: Options = {}) {
           : {}),
       });
     });
-    await refresh();
+    await convex.refresh();
   }
   for (const patch of options.appointments ?? [])
     if (patch.appointmentId)
@@ -565,23 +362,9 @@ export async function createFixtureBackend(options: Options = {}) {
   return Object.assign(backend, {
     setAppointmentSnapshot,
     setBookingSnapshot,
-    async readFixtureQuery(name: string, args: Record<string, unknown>) {
-      const value = translate(
-        await t
-          .withIdentity(identity())
-          .query(
-            makeFunctionReference<"query">(name),
-            translate(args) as Record<string, unknown>,
-          ),
-        true,
-      );
-      return name === "pos/catalog:recentCatalogRanking" ? CATALOG.frequent : name === "pos/catalog:stableCatalog" ? { ...(value as object), extras: CATALOG.extras } : value;
-    },
-    /** Any registered mutation as the current staff member (the pay desk's attempt commands). */
-    async runFixtureMutation(name: string, args: Record<string, unknown>) {
-      const value = await t.withIdentity(identity()).mutation(makeFunctionReference<"mutation">(name), translate(args) as Record<string, unknown>);
-      return translate(value, true);
-    },
+    /** Any registered query or mutation as the current staff member (the browser fixture's transport). */
+    readFixtureQuery: query,
+    runFixtureMutation: mutate,
     /** Test data: the D20 settings row (payments mode, checkout pause). */
     async setCommerceSettings(patch: { paymentsMode?: "direct" | "attempts"; paused?: boolean; revision?: number }) {
       await t.run(async (ctx) => {
@@ -607,18 +390,18 @@ export async function createFixtureBackend(options: Options = {}) {
         else await ctx.db.insert("commerceSettings", fields);
         void _id;
       });
-      await refresh();
+      await convex.refresh();
     },
     /** Test data rows for scenarios no registered writer creates yet (products before W3). */
     async insertFixtureRows(rows: { alias: string; table: TableNames; fields: Record<string, unknown> }[]) {
       await t.run(async (ctx) => {
         for (const row of rows) aliases.set(row.alias, await ctx.db.insert(row.table, translate(row.fields) as never));
       });
-      await refresh();
+      await convex.refresh();
     },
     async patchFixtureRow(table: TableNames, id: string, patch: Record<string, unknown>) {
       await t.run((ctx) => ctx.db.patch(translate(id) as Id<typeof table>, translate(patch) as never));
-      await refresh();
+      await convex.refresh();
     },
     async fixtureRows(table: TableNames) {
       return translate(await t.run((ctx) => ctx.db.query(table).take(50)), true) as Record<string, unknown>[];
@@ -649,7 +432,7 @@ export async function createFixtureBackend(options: Options = {}) {
           .unique();
         if (version) await ctx.db.patch(version._id, rules);
       });
-      await refresh();
+      await convex.refresh();
     },
     async appointmentSnapshot(id: Id<"appointments">) {
       const row = await t.run((ctx) =>
@@ -669,7 +452,7 @@ export async function createFixtureBackend(options: Options = {}) {
     async setStaff(next: FixtureStaff) {
       staff = next;
       await grant();
-      await refresh();
+      await convex.refresh();
     },
     async seedApproval(request: {
       orderId: Id<"orders">;
@@ -723,3 +506,5 @@ export async function createFixtureBackend(options: Options = {}) {
     },
   });
 }
+
+export type CheckoutFixture = Awaited<ReturnType<typeof createFixtureBackend>>;

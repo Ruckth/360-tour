@@ -1,13 +1,16 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { ComponentProps as ReceiptProps } from "react";
 import type { Id } from "convex/_generated/dataModel";
-import { createElement, type ComponentProps } from "react";
+import { createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderId, type OrderView } from "@/components/checkout/backend";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { type CustomerId, type OrderId, type OrderView } from "@/components/checkout/backend";
+import { FixtureProvider, pageOf } from "../support/convex-client";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { PayPanel } from "@/components/checkout/PayPanel";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { OrderHistory, OrderHistoryList } from "@/components/checkout/OrderHistory";
@@ -28,16 +31,16 @@ const input = (selector: string, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
 });
-const provide = (backend: CheckoutBackend, child: ReturnType<typeof createElement>) => createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, child);
+const provide = (backend: CheckoutFixture, child: ReturnType<typeof createElement>) => createElement(FixtureProvider, { backend }, child);
 async function run<T>(promise: Promise<T>) { await tick(); return await promise; }
-function Probe({ backend, orderId, paying = false, onPaid = () => {} }: { backend: CheckoutBackend; orderId: OrderId; paying?: boolean; onPaid?: () => void }) {
-  const view = backend.useOrder(orderId);
+function Probe({ orderId, paying = false, onPaid = () => {} }: { orderId: OrderId; paying?: boolean; onPaid?: () => void }) {
+  const view = useQuery(api.pos.orders.getOrder, { orderId });
+  useEffect(() => { if (view) current = view; });
   if (!view) return null;
-  current = view;
   return paying ? createElement(PayPanel, { view, mode: "card", onBack: () => {}, onPaid }) : null;
 }
-const show = (backend: CheckoutBackend, orderId: OrderId, paying = false, onPaid?: () => void) => act(async () => root.render(provide(backend, createElement(Probe, { backend, orderId, paying, onPaid }))));
-const receipt = (backend: CheckoutBackend, orderId: OrderId) => act(async () => root.render(provide(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale: () => {}, onOpenOrder: () => {} }))));
+const show = (backend: CheckoutFixture, orderId: OrderId, paying = false, onPaid?: () => void) => act(async () => root.render(provide(backend, createElement(Probe, { orderId, paying, onPaid }))));
+const receipt = (backend: CheckoutFixture, orderId: OrderId) => act(async () => root.render(provide(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale: () => {}, onOpenOrder: () => {} }))));
 async function sale(link = false, backend?: Awaited<ReturnType<typeof createFixtureBackend>>) {
   backend ??= await createFixtureBackend();
   const actions = backend.useActions();
@@ -72,14 +75,11 @@ afterEach(async () => { await act(async () => root.unmount()); document.body.inn
 
 it("directs staff to refund and reissue when the membership was sold to the wrong guest", async () => {
   const { backend, orderId } = await paidSale(true);
-  const sale: CheckoutBackend = {
-    ...backend,
-    useOrder(id) {
-      const paid = backend.useOrder(id);
-      return paid && { ...paid, lines: paid.lines.map(line => ({ ...line, membershipPlanId: "plan" as Id<"membershipPlans"> })) };
-    },
-  };
-  await receipt(sale, orderId);
+  backend.override(api.pos.orders.getOrder, (args, next) => {
+    const paid = next(args);
+    return paid && { ...paid, lines: paid.lines.map(line => ({ ...line, membershipPlanId: "plan" as Id<"membershipPlans"> })) };
+  });
+  await receipt(backend, orderId);
   await correctPayment();
   await openMore();
   expect(document.querySelector('[data-testid="correct-payment"]')?.textContent).toContain("refund the membership");
@@ -270,20 +270,22 @@ it("shows paginated readable item history, cleared contents, actor and dates fro
 it("recovers order history errors and displays loading, empty and continuation states", async () => {
   const { backend, orderId } = await sale();
   let fail = true;
-  const loadMore = vi.fn();
-  const broken: CheckoutBackend = { ...backend, useOrderHistory: () => { if (fail) throw new Error("History offline"); return { results: [], status: "LoadingFirstPage", loadMore }; } };
+  backend.override(api.pos.orders.orderHistory, () => { if (fail) throw new Error("History offline"); return undefined; });
   vi.spyOn(console, "error").mockImplementation(() => {});
-  await act(async () => root.render(provide(broken, createElement(OrderHistoryList, { orderId }))));
+  await act(async () => root.render(provide(backend, createElement(OrderHistoryList, { orderId }))));
   expect(document.body.textContent).toContain("Couldn't load order history");
   fail = false; await click("Try again");
   expect(document.querySelector('[aria-label="Loading order history"]')).toBeTruthy();
-  for (const status of ["Exhausted", "CanLoadMore", "LoadingMore"] as const) {
-    const paged = { ...backend, useOrderHistory: () => ({ results: [], status, loadMore }) };
-    await act(async () => root.render(provide(paged, createElement(OrderHistoryList, { orderId }))));
-    if (status === "Exhausted") expect(document.body.textContent).toContain("No recorded item changes");
-    if (status === "CanLoadMore") { await click("Load older order changes"); expect(loadMore).toHaveBeenCalledWith(20); }
-    if (status === "LoadingMore") expect(button("Loading older changes…").disabled).toBe(true);
-  }
+  backend.override(api.pos.orders.orderHistory, () => pageOf([]));
+  await act(async () => root.render(provide(backend, createElement(OrderHistoryList, { orderId }))));
+  expect(document.body.textContent).toContain("No recorded item changes");
+  // A first page with more after it; the next page is still loading.
+  const pages = vi.fn((args: { paginationOpts: { cursor: string | null } }) => (args.paginationOpts.cursor === null ? pageOf([], { isDone: false, continueCursor: "next" }) : undefined));
+  backend.override(api.pos.orders.orderHistory, (args) => pages(args));
+  await act(async () => root.render(provide(backend, createElement(OrderHistoryList, { orderId: "other" as OrderId }))));
+  await click("Load older order changes");
+  expect(pages).toHaveBeenLastCalledWith(expect.objectContaining({ paginationOpts: expect.objectContaining({ cursor: "next", numItems: 20 }) }));
+  expect(button("Loading older changes…").disabled).toBe(true);
 });
 
 it("parses received dates independently of the device timezone and rejects invalid dates", () => {

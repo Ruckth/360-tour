@@ -6,7 +6,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { customerPhoneError, looksLikePhone } from "convex/shared/phone";
-import { useCheckoutBackend, type Customer, type CustomerId, type NewCustomer } from "./backend";
+import { type Customer, type CustomerId, type NewCustomer } from "./backend";
+import { useCustomerPage } from "./customer-page";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 
 /** The result of Add and link: an error to show, and the profile's id once it was saved (even if linking failed). */
@@ -151,8 +152,7 @@ const NO_MATCH = "@none";
 
 /** Rendered only once there is a phone or email to match, so it never lists every customer. */
 function ContactMatches({ phone, email, disabled, onPick }: MatchesProps) {
-  const backend = useCheckoutBackend();
-  const pages = [backend.useCustomerPage(phone || NO_MATCH, false), backend.useCustomerPage(email || NO_MATCH, false)];
+  const pages = [useCustomerPage(phone || NO_MATCH, false), useCustomerPage(email || NO_MATCH, false)];
   const matches = [...new Map(pages.flatMap((page) => page.results).map((customer) => [customer._id, customer])).values()];
   const loading = pages.some((page) => page.status === "LoadingFirstPage");
   const more = pages.filter((page) => page.status === "CanLoadMore" || page.status === "LoadingMore");
@@ -173,7 +173,7 @@ function ContactMatches({ phone, email, disabled, onPick }: MatchesProps) {
 
 /** Archived name pages are filtered after reading and can be empty, so more can be asked for. */
 export function ArchivedMatches({ query, disabled, onOpen }: { query: string; disabled: boolean; onOpen: (id: CustomerId) => void }) {
-  const { results, status, loadMore } = useCheckoutBackend().useCustomerPage(query, true);
+  const { results, status, loadMore } = useCustomerPage(query, true);
   const more = status === "CanLoadMore" || status === "LoadingMore";
   if (!results.length && !more) return status === "Exhausted" ? <p className="px-3 text-sm text-muted-foreground">No archived matches</p> : null;
   return (

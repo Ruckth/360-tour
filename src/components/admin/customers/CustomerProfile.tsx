@@ -7,7 +7,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { EmptyState, pluralize, SkeletonRows } from "@/components/admin/admin-bulk";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
-import { CheckoutBackendProvider, useCheckoutBackend, type CustomerDetail, type CustomerId } from "@/components/checkout/backend";
+import { CheckoutBackendProvider, type CustomerDetail, type CustomerId } from "@/components/checkout/backend";
+import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { customerCheckoutPath, orderPath } from "@/components/checkout/checkout-source";
 import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
 import { CustomerHistory, EditCustomer, MergeCustomer, MergeProgress, useCustomerWrite } from "@/components/checkout/CustomerDetails";
@@ -69,7 +70,7 @@ export function CustomerProfile({ customerId }: { customerId: string }) {
 }
 
 function ProfileLoader({ customerId }: { customerId: CustomerId }) {
-  const profile = useCheckoutBackend().useCustomer(customerId);
+  const profile = useQuery(api.pos.customers.getCustomer, { customerId });
   if (profile === undefined) return <><Breadcrumb customerId={customerId} /><SkeletonRows label="Loading customer" rows={5} /></>;
   if (profile === null) return <><Breadcrumb customerId={customerId} /><EmptyState action={<BackLink customerId={customerId} />}>Customer not found. Check the link, or find them in Customers.</EmptyState></>;
   return <Profile profile={profile} />;
@@ -155,7 +156,7 @@ function SectionNav({ merged }: { merged: boolean }) {
 }
 
 function Profile({ profile }: { profile: CustomerDetail }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   // Below 640px the header's Edit button is hidden, so Edit moves into the menu.
   const phone = useIsMobile(640);
   const contactId = useId();

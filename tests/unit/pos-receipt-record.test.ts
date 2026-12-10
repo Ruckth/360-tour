@@ -1,14 +1,17 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { ComponentProps as ReceiptProps } from "react";
 import type { Id } from "convex/_generated/dataModel";
-import { createElement, useEffect, type ComponentProps } from "react";
+import { createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type FinancialRows, type OrderId, type OrderView } from "@/components/checkout/backend";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { type FinancialRows, type OrderId, type OrderView } from "@/components/checkout/backend";
+import { FixtureProvider, pageOf } from "../support/convex-client";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { historyTime } from "@/components/checkout/OrderHistory";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
@@ -35,15 +38,15 @@ const input = (selector: string, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
 });
-const provide = (backend: CheckoutBackend, child: ReturnType<typeof createElement>) =>
-  createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, child);
-function Probe({ backend, orderId }: { backend: CheckoutBackend; orderId: OrderId }) {
-  const view = backend.useOrder(orderId);
-  if (view) current = view;
+const provide = (backend: CheckoutFixture, child: ReturnType<typeof createElement>) =>
+  createElement(FixtureProvider, { backend }, child);
+function Probe({ orderId }: { orderId: OrderId }) {
+  const view = useQuery(api.pos.orders.getOrder, { orderId });
+  useEffect(() => { if (view) current = view; });
   return null;
 }
-const probe = (backend: CheckoutBackend, orderId: OrderId) => act(async () => root.render(provide(backend, createElement(Probe, { backend, orderId }))));
-const receipt = (backend: CheckoutBackend, orderId: OrderId, onNewSale = () => {}) =>
+const probe = (backend: CheckoutFixture, orderId: OrderId) => act(async () => root.render(provide(backend, createElement(Probe, { orderId }))));
+const receipt = (backend: CheckoutFixture, orderId: OrderId, onNewSale = () => {}) =>
   act(async () => root.render(provide(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale, onOpenOrder: () => {} }))));
 const record = () => document.querySelector<HTMLElement>('[aria-label="Payment record"]')!;
 const paper = () => document.querySelector<HTMLElement>(".pos-receipt")!;
@@ -148,27 +151,23 @@ it("states a mistaken-entry void visibly, without calling the entry money receiv
 });
 
 it("has one closed History, and each tab's ledgers load only when first shown", async () => {
-  const { backend: base, orderId } = await paidSale();
-  const hooks = ["useOrderHistory", "useCorrectionHistory", "useAuditHistory", "useBookingRefundHistory", "useAppointmentRefundHistory", "useOrderRefundHistory"] as const;
-  const mounted = vi.fn();
-  const backend: CheckoutBackend = { ...base };
-  for (const hook of hooks) {
-    const real = base[hook] as (id: OrderId) => unknown;
-    (backend as Record<string, unknown>)[hook] = (id: OrderId) => {
-      // eslint-disable-next-line react-hooks/rules-of-hooks -- a hook wrapper, called as a hook
-      useEffect(() => { mounted(hook); }, []);
-      return real(id);
-    };
-  }
+  const { backend, orderId } = await paidSale();
+  const ledgers = {
+    orderHistory: api.pos.orders.orderHistory, corrections: api.pos.orderHistoryPages.corrections, audit: api.pos.orderHistoryPages.audit,
+    bookingRefunds: api.pos.orderHistoryPages.bookingRefunds, appointmentRefunds: api.pos.orderHistoryPages.appointmentRefunds, orderRefunds: api.pos.orderHistoryPages.orderRefunds,
+  };
+  // The ledgers read so far.
+  const mounted = new Set<string>();
+  for (const [name, ref] of Object.entries(ledgers)) backend.override(ref, (args, next) => { mounted.add(name); return next(args); });
   await receipt(backend, orderId);
-  expect(mounted).not.toHaveBeenCalled();
+  expect(mounted.size).toBe(0);
   // One closed History plus the phone receipt preview; no repeated ledgers.
   expect([...document.querySelectorAll("summary")].map(s => s.textContent)).toEqual(["Receipt preview", "History"]);
   expect(document.querySelector('[aria-label="Payment record"]')).toBeNull();
 
   await toggle("History");
   expect([...document.querySelectorAll('[role="tab"]')].map(t => t.textContent)).toEqual(["Items", "Payments", "Refunds"]);
-  expect(mounted.mock.calls.map(c => c[0]).sort()).toEqual(["useAuditHistory", "useOrderHistory"]);
+  expect([...mounted].sort()).toEqual(["audit", "orderHistory"]);
   const tabs = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   for (const trigger of tabs) {
     const panel = document.getElementById(trigger.getAttribute("aria-controls")!);
@@ -180,18 +179,18 @@ it("has one closed History, and each tab's ledgers load only when first shown", 
   });
   await pressKey("ArrowDown");
   expect(document.activeElement).toBe(tabs[0]);
-  expect(mounted).toHaveBeenCalledTimes(2);
+  expect(mounted.size).toBe(2);
   await pressKey("ArrowRight");
   expect(document.activeElement).toBe(tabs[1]);
-  expect(mounted).toHaveBeenLastCalledWith("useCorrectionHistory");
+  expect(mounted.has("corrections")).toBe(true);
   await pressKey("End");
   expect(document.activeElement).toBe(tabs[2]);
-  expect(mounted).toHaveBeenLastCalledWith("useOrderRefundHistory");
+  expect(mounted.has("orderRefunds")).toBe(true);
   // A plain sale paid for no stay or appointment: their ledgers don't load.
-  expect(mounted).toHaveBeenCalledTimes(4);
+  expect(mounted.size).toBe(4);
   // Visited tabs stay mounted.
   await tab("Items"); await tab("Payments");
-  expect(mounted).toHaveBeenCalledTimes(4);
+  expect(mounted.size).toBe(4);
 });
 
 it("updates the current record, its count and the open history together; the issued receipt stays the same", async () => {
@@ -314,7 +313,7 @@ it("shows cashiers no History; Correct payment and Void… stay, as requests", a
 function ReceiptWithConfirm(props: ReceiptProps<typeof ReceiptView>) { return createElement(ConfirmProvider, null, createElement(ReceiptView, props)); }
 
 it("keeps raw ledger references in closed Technical details while showing human source labels", async () => {
-  const { backend: base, orderId } = await paidSale();
+  const { backend, orderId } = await paidSale();
   const now = Date.now();
   const stayId = "internal-stay-id" as Id<"bookings">;
   const appointmentId = "internal-appointment-id" as Id<"appointments">;
@@ -333,16 +332,13 @@ it("keeps raw ledger references in closed Technical details while showing human 
     _id: "customer-activity" as Id<"orderAudit">, _creationTime: now, orderId: orderId, at: now,
     kind: "customer_linked", actor: "manager@example.com", note: "Customer selected", customerId,
   };
-  const backend: CheckoutBackend = {
-    ...base,
-    useOrder(id) {
-      const view = base.useOrder(id);
-      return view ? { ...view, sources: [{ kind: "booking", id: stayId, reference: "Stay #2042", name: "Ocean villa", guestName: "Anna", guestPhone: "", guestEmail: "", linked: false }] } : view;
-    },
-    useAuditHistory: () => ({ results: [audit], status: "Exhausted", loadMore: vi.fn() }),
-    useBookingRefundHistory: () => ({ results: [stay], status: "Exhausted", loadMore: vi.fn() }),
-    useAppointmentRefundHistory: () => ({ results: [appointment], status: "Exhausted", loadMore: vi.fn() }),
-  };
+  backend.override(api.pos.orders.getOrder, (args, next) => {
+    const view = next(args);
+    return view ? { ...view, sources: [{ kind: "booking", id: stayId, reference: "Stay #2042", name: "Ocean villa", guestName: "Anna", guestPhone: "", guestEmail: "", linked: false } as const] } : view;
+  });
+  backend.override(api.pos.orderHistoryPages.audit, () => pageOf([audit]));
+  backend.override(api.pos.orderHistoryPages.bookingRefunds, () => pageOf([stay]) as never);
+  backend.override(api.pos.orderHistoryPages.appointmentRefunds, () => pageOf([{ ...appointment, sourceType: "appointment" as const }]));
   await receipt(backend, orderId);
   await toggle("History");
   const activity = document.querySelector('[aria-label="Receipt activity"]')!;

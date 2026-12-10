@@ -1,3 +1,4 @@
+import { ConvexProvider } from "convex/react";
 import { SelectField } from "@/components/ui/select-field";
 import { useMemo, useState } from "react";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
@@ -5,12 +6,12 @@ import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import { Button } from "@/components/ui/button";
 import commerceEn from "../../../messages/commerce/en.json";
 import { CheckoutStaffControls } from "./ApprovalsPanel";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId } from "./backend";
+import { CheckoutBackendProvider, type OrderId } from "./backend";
 import { CheckoutView } from "./CheckoutView";
 import { CommerceMessages } from "./commerce-messages";
 import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID, commerceReceipt, commerceRedemptionReceipt } from "./design/commerce-receipt";
 import { previewDetails, previewQueue } from "./design/commerce-approvals";
-import { checkoutDesignStates, commerceDesignStates, createFixtureBackend, type CheckoutDesignState, type CommerceDesignState } from "./fixture-backend";
+import { checkoutDesignStates, commerceDesignStates, createFixtureBackend, type CannedAnswer, type CheckoutDesignState, type CommerceDesignState } from "./fixture-backend";
 import { ReceiptView } from "./ReceiptView";
 
 /**
@@ -37,6 +38,7 @@ export function CheckoutPreview({ embedded = false, initial }: { embedded?: bool
     <ConfirmProvider>
     {/* Standalone, nothing else asks before leaving; embedded, the admin frame's blocker does. */}
     {embedded ? null : <UnsavedChangesBlocker />}
+    <ConvexProvider client={backend.client}>
     <CheckoutBackendProvider backend={backend}>
       {/* Checkout and receipt follow the app's light or dark theme, as under the admin shell. */}
       <div className={embedded ? "flex min-h-0 flex-1 flex-col" : "flex h-dvh flex-col bg-background text-foreground"}>
@@ -92,6 +94,7 @@ export function CheckoutPreview({ embedded = false, initial }: { embedded?: bool
         )}
       </div>
     </CheckoutBackendProvider>
+    </ConvexProvider>
     </ConfirmProvider>
     </CommerceMessages>
   );
@@ -101,13 +104,13 @@ export function CheckoutPreview({ embedded = false, initial }: { embedded?: bool
  * The fixture backend, plus (with a commerce state) the commerce receipt and approvals of both
  * shapes, until W1·L1 and W1·L3's readers land in the fixture itself.
  */
-export function previewBackend(state: CheckoutDesignState, commerce: CommerceDesignState | null): CheckoutBackend {
-  const base = createFixtureBackend(state, commerce ?? undefined);
-  if (!commerce || !base.commerce) return base;
-  return {
-    ...base,
-    useOrder: (id, view) => (id === COMMERCE_RECEIPT_ID ? commerceReceipt : id === COMMERCE_REDEMPTION_ID ? commerceRedemptionReceipt : base.useOrder(id, view)),
-    usePendingApprovals: () => ({ results: previewQueue, status: "Exhausted", loadMore: () => {} }),
-    useApprovalDetail: (requestId) => (requestId ? previewDetails[requestId] ?? null : null),
-  };
+/** `answers` replaces the preview's answer for those functions (by name). */
+export function previewBackend(state: CheckoutDesignState, commerce: CommerceDesignState | null, answers: Record<string, CannedAnswer> = {}) {
+  if (!commerce) return createFixtureBackend(state, undefined, answers);
+  return createFixtureBackend(state, commerce, {
+    "pos/orders:getOrder": (args, canned) => (args.orderId === COMMERCE_RECEIPT_ID ? commerceReceipt : args.orderId === COMMERCE_REDEMPTION_ID ? commerceRedemptionReceipt : canned(args)),
+    "pos/staffApprovals:pendingPage": () => ({ page: previewQueue, isDone: true, continueCursor: "" }),
+    "pos/staffApprovals:detail": (args) => previewDetails[args.requestId as string] ?? null,
+    ...answers,
+  });
 }

@@ -1,14 +1,19 @@
+import type { ConvexReactClient } from "convex/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { useState } from "react";
 import type { Id, TableNames } from "convex/_generated/dataModel";
 import {
   COMMERCE_OFF,
   type AdjustTarget,
-  type CheckoutActions,
+  type Attachable,
+  type Catalog,
   type CheckoutBackend,
   type CommerceAccess,
   type CommerceBackend,
   type CustomerPage,
   type HistoryEntry,
+  type OrderRow,
+  type OrderView,
   type PackageTile,
   type ProductTile,
   type PaymentAttemptView,
@@ -42,10 +47,10 @@ const states = {
 };
 export type CheckoutDesignState = keyof typeof states;
 type View = {
-  catalog: ReturnType<CheckoutBackend["useCatalog"]>;
-  view: ReturnType<CheckoutBackend["useOrder"]>;
-  orders: ReturnType<CheckoutBackend["useOrders"]>["results"];
-  attachable: ReturnType<CheckoutBackend["useAttachable"]>;
+  catalog: Catalog | undefined;
+  view: OrderView | null | undefined;
+  orders: OrderRow[];
+  attachable: Attachable[] | undefined;
   businessName: string;
 };
 export const checkoutDesignStates = (Object.keys(states) as CheckoutDesignState[]).map((key) => ({
@@ -65,78 +70,84 @@ const noWrite = async () => {
     "Choose a canned design state, or use the signed-in local checkout to change an order.",
   );
 };
-/** Canned presentation only. No database, money calculations, business transitions or authorization. */
+
+/** A canned answer for one Convex function, by its arguments; `canned` is the design state's own answer. */
+export type CannedAnswer = (args: Record<string, unknown>, canned: (args: Record<string, unknown>) => unknown) => unknown;
+type Pages = { numItems: number; cursor: string | null };
+/** One page of canned rows, as a paginated Convex query returns it (the cursor is an offset). */
+const pageOf = (rows: unknown[], { numItems, cursor }: Pages) => {
+  const end = Number(cursor ?? 0) + numItems;
+  return { page: rows.slice(Number(cursor ?? 0), end), isDone: end >= rows.length, continueCursor: String(end) };
+};
+const paged = (rows: unknown[]) => (args: Record<string, unknown>) => pageOf(rows, args.paginationOpts as Pages);
+
+/**
+ * A Convex client that answers from canned design states: every read at once, never a write. The
+ * preview's checkout reads Convex as the live one does, through convex/react under this client.
+ */
+function cannedClient(answers: Record<string, (args: Record<string, unknown>) => unknown>): ConvexReactClient {
+  const client = {
+    logger: { log: () => {}, logVerbose: () => {}, warn: () => {}, error: () => {} },
+    watchQuery: (query: FunctionReference<"query">, args: Record<string, unknown> = {}) => ({
+      onUpdate: () => () => {},
+      localQueryResult: () => answers[getFunctionName(query)]?.(args),
+      localQueryLogs: () => undefined,
+      journal: () => undefined,
+    }),
+    query: async (query: FunctionReference<"query">, args: Record<string, unknown> = {}) => answers[getFunctionName(query)]?.(args),
+    mutation: noWrite,
+    action: noWrite,
+    connectionState: () => ({ isWebSocketConnected: true, hasEverConnected: true, hasInflightRequests: false, timeOfOldestInflightRequest: null, connectionCount: 1, connectionRetries: 0, inflightMutations: 0, inflightActions: 0 }),
+    subscribeToConnectionState: () => () => {},
+  };
+  return client as unknown as ConvexReactClient;
+}
+
+/**
+ * Canned presentation only. No database, money calculations, business transitions or authorization.
+ * `answers` replaces the canned answer of any Convex function by name ("pos/orders:getOrder").
+ */
 export function createFixtureBackend(
   state: CheckoutDesignState = "empty",
   commerce?: CommerceDesignState,
-): CheckoutBackend {
+  answers: Record<string, CannedAnswer> = {},
+): CheckoutBackend & { client: ConvexReactClient } {
   const snapshot = states[state] as unknown as View;
-  const actions: CheckoutActions = {
-    noteCouponRefusal: noWrite,
-    discardOrder: noWrite,
-    restoreOrder: noWrite,
-    addAppointmentFee: noWrite,
-    openOrderFor: noWrite,
-    addItem: noWrite,
-    attach: noWrite,
-    updateLine: noWrite,
-    overrideLinePrice: noWrite,
-    removeLine: noWrite,
-    updateSourceLine: noWrite,
-    linkCustomer: noWrite,
-    unlinkCustomer: noWrite,
-    clearOrder: noWrite,
-    settleOrder: noWrite,
-    amendOrderPayment: noWrite,
-    voidUnreceivedOrder: noWrite,
-    linkPaidLine: noWrite,
-    unlinkPaidLine: noWrite,
-    refundLine: noWrite,
-    applyOrderCoupon: noWrite,
-    removeOrderCoupon: noWrite,
-    recheckOrderCoupon: noWrite,
-    createCustomer: noWrite,
-    updateCustomer: noWrite,
-    setCustomerArchived: noWrite,
-    mergeCustomers: noWrite,
-    resumeCustomerMerge: noWrite,
-    voidOrder: noWrite,
-    createOrder: noWrite,
-    createApproval: noWrite,
-    approveApproval: noWrite,
-    rejectApproval: noWrite,
-    cancelApproval: noWrite,
+  const empty = paged([]);
+  const canned: Record<string, (args: Record<string, unknown>) => unknown> = {
+    "pos/catalog:stableCatalog": () => snapshot.catalog,
+    "pos/catalog:recentCatalogRanking": () => snapshot.catalog?.frequent,
+    "pos/orders:getOrder": (args) => (args.orderId ? snapshot.view : null),
+    "pos/orders:listOrders": paged(snapshot.orders),
+    "pos/orders:listOpenOrders": paged(snapshot.orders.filter((order) => order.state === "unpaid")),
+    "pos/orders:orderHistory": empty,
+    "pos/orderHistoryPages:corrections": paged(snapshot.view?.corrections ?? []),
+    "pos/orderHistoryPages:audit": paged(snapshot.view?.audit ?? []),
+    "pos/orderHistoryPages:bookingRefunds": empty,
+    "pos/orderHistoryPages:appointmentRefunds": empty,
+    "pos/orderHistoryPages:orderRefunds": empty,
+    "pos/orders:appointmentFees": () => [],
+    "pos/customers:browseCustomers": empty,
+    "pos/customers:getCustomer": () => null,
+    "pos/customers:payerPreview": () => null,
+    "pos/customers:customerHistory": empty,
+    "pos/customers:listCustomerOrders": empty,
+    "pos/sourceReads:listAttachable": () => snapshot.attachable,
+    "pos/sourceReads:attachLookupStatus": () => ({ complete: true }),
+    "pos/sourceReads:linkCandidates": () => [],
+    "settings/settings:publicProfile": () => ({ businessName: snapshot.businessName }),
+    "pos/staffApprovals:forOrder": () => [],
+    "pos/staffApprovals:pendingPage": empty,
+    "pos/staffApprovals:queueStatus": () => "pending",
+    "pos/staffApprovals:recentExpired": () => [],
+    "pos/staffApprovals:detail": () => null,
+    "pos/orders:findOrderByNumber": () => null,
   };
-  return {
-    useActions: () => actions,
-    useCatalog: () => snapshot.catalog,
-    useOrder: (id) => (id ? snapshot.view : null),
-    useOrders: () => usePage(snapshot.orders),
-    useOpenOrders: () => usePage(snapshot.orders.filter(order => order.state === "unpaid")),
-    useOrderHistory: () => usePage([]),
-    useCorrectionHistory: () => usePage(snapshot.view?.corrections ?? []),
-    useAuditHistory: () => usePage(snapshot.view?.audit ?? []),
-    useBookingRefundHistory: () => usePage([]),
-    useAppointmentRefundHistory: () => usePage([]),
-    useOrderRefundHistory: () => usePage([]),
-    useAppointmentFees: () => [],
-    useRestoreCheck: () => undefined,
-    useCustomerSearch: () => [],
-    useCustomerPage: () => usePage([]),
-    useCustomer: () => null,
-    usePayerPreview: () => null,
-    useCustomerHistory: () => usePage([]),
-    useCustomerOrders: () => usePage([]),
-    useAttachable: () => snapshot.attachable,
-    useAttachLookupStatus: () => ({ complete: true }),
-    useLinkCandidates: () => [],
-    useBusinessName: () => snapshot.businessName,
-    useOrderApprovals: () => [],
-    usePendingApprovals: () => usePage([]),
-    useApprovalDetail: () => null,
-    useFindOrder: () => null,
-    ...(commerce ? { commerce: createCommerceFixture(commerce) } : {}),
-  };
+  const client = cannedClient({
+    ...canned,
+    ...Object.fromEntries(Object.entries(answers).map(([name, answer]) => [name, (args: Record<string, unknown>) => answer(args, canned[name] ?? (() => undefined))])),
+  });
+  return { client, ...(commerce ? { commerce: createCommerceFixture(commerce) } : {}) };
 }
 
 // ─── Commerce design states ───────────────────────────────────────────────────────────────────

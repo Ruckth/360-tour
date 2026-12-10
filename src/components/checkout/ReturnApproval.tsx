@@ -1,9 +1,11 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { ApprovalRow } from "./ApprovalRow";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useNow } from "@/lib/staff-bookings";
-import { useCheckoutBackend, useReturnsDesk, type ReturnPreview, type ReturnQueueRow } from "./backend";
+import { useReturnsDesk, type ReturnPreview, type ReturnQueueRow } from "./backend";
 import { returnRefusal } from "./returnable-parts";
 import { destinations, quoteDueAt, returnsTillId } from "./returns-desk";
 import { voucherMasks } from "./checkout-ui";
@@ -38,10 +40,9 @@ export function ReturnQueueItem({ request, onSelect }: { request: ReturnQueueRow
  * the money back at their own till. Approving authorizes it for that cashier.
  */
 export default function ReturnApprovalItem({ request, onResult }: { request: ReturnQueueRow; onResult: (text: string) => void }) {
-  const backend = useCheckoutBackend();
   const actions = useReturnsDesk()!.useActions();
-  const order = backend.useOrder(request.orderId);
-  const detail = backend.useApprovalDetail(request._id);
+  const order = useQuery(api.pos.orders.getOrder, { orderId: request.orderId });
+  const detail = useQuery(api.pos.staffApprovals.detail, { requestId: request._id });
   const now = useNow(10_000);
   const title = order?.order.title ?? "Order";
   const amount = money(request.summary.amount);

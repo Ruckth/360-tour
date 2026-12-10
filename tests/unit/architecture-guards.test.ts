@@ -330,6 +330,7 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/purchasing:backfillSupplierData": "Operator migration for existing supplier activity and contact search, documented in stock-dashboard-rollout.md.",
   "marketing/profitViews:drainPreparedViews": "Operator rollback command documented in profitability-snapshot-rollback.md.",
   "commerce/stock:backfillMovementFilters": "Optional operator command to refresh historical staff search keys without altering movement evidence.",
+  "pos/commands/saveOrder:saveOrder": "No checkout screen saves an order on its own any more (Wave D1c-2a); remove the endpoint with the backend cleanup.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 };
 

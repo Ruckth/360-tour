@@ -1,23 +1,21 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { ConvexError } from "convex/values";
-import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { getFunctionName, type FunctionReturnType } from "convex/server";
+import { getFunctionName } from "convex/server";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
-import {
-  COMMERCE_OFF, CheckoutBackendProvider, returnArgs, type CheckoutActions, type CheckoutBackend, type OrderId, type ReturnsDesk, type ReturnsDeskActions,
-} from "@/components/checkout/backend";
+import { COMMERCE_OFF, CheckoutBackendProvider, returnArgs, type CheckoutBackend, type OrderId, type ReturnsDesk, type ReturnsDeskActions } from "@/components/checkout/backend";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { cutoverAccess, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
 import { deviceKey, rememberTill } from "@/components/checkout/pay-desk";
 import "@/app.css";
 import commerceEn from "../../messages/commerce/en.json";
+import { notifyFixtureStore, registerFixtureBackend, registerFixtureFunctions } from "./convex-mock";
 
 /*
  * Return items on real Convex functions: tests/support/returns-desk-harness.ts seeds journey 7's
@@ -59,7 +57,7 @@ type Entry = { name: string; args: unknown; value: unknown; error?: unknown };
 const cache = new Map<string, Entry>();
 let version = 0;
 const listeners = new Set<() => void>();
-const notify = () => { version++; listeners.forEach((fn) => fn()); };
+const notify = () => { version++; listeners.forEach((fn) => fn()); notifyFixtureStore(); };
 async function load(entry: Entry) {
   try {
     entry.value = await call("query", [role, entry.name, entry.args]);
@@ -73,19 +71,21 @@ async function refresh() {
   notify();
 }
 setInterval(() => void refresh(), 1000);
-function useRead<T>(name: string, args: unknown | "skip"): T | undefined {
-  useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => version);
-  const key = args === "skip" ? "" : JSON.stringify([name, args]);
+/** The cached answer (undefined while the first read loads); a failed read is thrown. */
+function read(name: string, args: unknown) {
+  const key = JSON.stringify([name, args]);
   let entry = cache.get(key);
-  if (key && !entry) {
+  if (!entry) {
     entry = { name, args, value: undefined };
     cache.set(key, entry);
+    void load(entry).then(notify);
   }
-  useEffect(() => {
-    if (entry && entry.value === undefined && !entry.error) void load(entry).then(notify);
-  }, [entry]);
-  if (entry?.error) throw entry.error;
-  return entry?.value as T | undefined;
+  if (entry.error) throw entry.error;
+  return entry.value;
+}
+function useRead<T>(name: string, args: unknown | "skip"): T | undefined {
+  useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => version);
+  return args === "skip" ? undefined : read(name, args) as T | undefined;
 }
 async function write<T>(name: string, args: unknown): Promise<T> {
   window.fixtureTaps?.push(`write:${name}`);
@@ -110,8 +110,6 @@ const transport: PayDeskTransport = {
   useMutation: ((ref) => (args: unknown) => write(getFunctionName(ref), args)) as PayDeskTransport["useMutation"],
 };
 
-const nothing = { results: [], status: "Exhausted" as const, loadMore: () => {} };
-const notHere = new Proxy({}, { get: (_, name) => async () => { throw new Error(`${String(name)} isn't part of the returns fixture`); } }) as CheckoutActions;
 const R = "pos/commands/returnItems:";
 const returnActions: ReturnsDeskActions = {
   preview: (args) => call("query", [role, `${R}preview`, args]),
@@ -131,38 +129,10 @@ const returns: ReturnsDesk = {
   useRequestStatus: (requestId) => useRead("pos/staffApprovals:myStatus", requestId ? { requestId } : "skip"),
   useActions: () => returnActions,
 };
+// Checkout's reads (the receipt, approvals) come from the same database; the business is named here.
+registerFixtureBackend({ handles: (name) => name.startsWith("pos/"), read, write });
+registerFixtureFunctions({ queries: { "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove Retreat" }) } });
 const backend: CheckoutBackend = {
-  useOrder: (id) => useRead("pos/orders:getOrder", id ? { orderId: id } : "skip"),
-  useBusinessName: () => "Auralis Cove Retreat",
-  useOrderApprovals: (id) => useRead("pos/staffApprovals:forOrder", id ? { orderId: id } : "skip"),
-  // One page of the managers' queue (staffApprovals.pendingPage), as the live backend pages it.
-  usePendingApprovals: () => {
-    const page = useRead<FunctionReturnType<typeof api.pos.staffApprovals.pendingPage>>("pos/staffApprovals:pendingPage", role === "cashier" ? "skip" : { paginationOpts: { numItems: 20, cursor: null } });
-    return useMemo(() => ({ results: page?.page ?? [], status: page === undefined && role !== "cashier" ? "LoadingFirstPage" as const : "Exhausted" as const, loadMore: () => {} }), [page]);
-  },
-  useApprovalDetail: (requestId) => useRead("pos/staffApprovals:detail", requestId ? { requestId } : "skip"),
-  useActions: () => notHere,
-  useRestoreCheck: () => undefined,
-  useAppointmentFees: () => [],
-  useCorrectionHistory: () => nothing,
-  useAuditHistory: () => nothing,
-  useBookingRefundHistory: () => nothing,
-  useAppointmentRefundHistory: () => nothing,
-  useOrderRefundHistory: () => nothing,
-  useCatalog: () => undefined,
-  useOrderHistory: () => nothing,
-  useOrders: () => nothing,
-  useOpenOrders: () => nothing,
-  useCustomerSearch: () => [],
-  useCustomerPage: () => nothing,
-  useCustomer: () => null,
-  usePayerPreview: () => null,
-  useCustomerHistory: () => nothing,
-  useCustomerOrders: () => nothing,
-  useAttachable: () => [],
-  useAttachLookupStatus: () => ({ complete: true }),
-  useLinkCandidates: () => [],
-  useFindOrder: () => null,
   // Commerce receipts exist only after the payments cutover.
   commerce: settingsPage ? { ...COMMERCE_OFF, useAccess: cutoverAccess(transport) } : { ...COMMERCE_OFF, useAccess: () => ({ ...COMMERCE_OFF.useAccess()!, paymentsMode: "attempts" }) },
   returns,

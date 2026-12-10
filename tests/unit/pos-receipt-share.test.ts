@@ -1,13 +1,16 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { ComponentProps as ReceiptProps } from "react";
-import { createElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import { createElement, type ReactElement, type ReactNode, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type OrderView } from "@/components/checkout/backend";
+import { type OrderId, type OrderView } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { receiptText } from "@/components/checkout/checkout-ui";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { RECEIPT_PAPER_KEY, ReceiptView } from "@/components/checkout/ReceiptView";
 import type { Id } from "convex/_generated/dataModel";
 import { pickReceiptAction } from "./receipt-menu";
@@ -20,8 +23,8 @@ let root: Root;
 let view: OrderView | null | undefined;
 const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(200); });
 async function run<T>(promise: Promise<T>) { await tick(); return await promise; }
-function Probe({ backend, orderId }: { backend: CheckoutBackend; orderId: OrderId }) { view = backend.useOrder(orderId); return null; }
-const show = (backend: CheckoutBackend, child: ReactElement) => act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, child)));
+function Probe({ orderId }: { orderId: OrderId }) { const read = useQuery(api.pos.orders.getOrder, { orderId }); useEffect(() => { view = read; }); return null; }
+const show = (backend: CheckoutFixture, child: ReactElement) => act(async () => root.render(createElement(FixtureProvider, { backend }, child)));
 const button = (name: string) => [...document.querySelectorAll("button")].find((el) => el.textContent?.trim() === name || el.getAttribute("aria-label") === name) as HTMLButtonElement | undefined;
 const status = () => document.querySelector('[role="status"]')?.textContent ?? "";
 
@@ -30,7 +33,7 @@ async function paidReceipt() {
   const backend = await createFixtureBackend();
   const actions = backend.useActions();
   const { orderId } = await run(actions.addItem({ item: { kind: "extra", name: "Massage", price: 120000 } }));
-  await show(backend, createElement(Probe, { backend, orderId }));
+  await show(backend, createElement(Probe, { orderId }));
   await run(actions.settleOrder({ orderId, expectedRevision: view!.order.revision, expectedDue: 120000, idempotencyKey: "share-receipt-0001", tenders: [{ method: "cash", amount: 120000 }] }));
   await show(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }));
 }
@@ -127,11 +130,11 @@ it("calls money paid before checkout Paid in advance on the receipt and its shar
   const actions = backend.useActions();
   // The fixture stay has a 10,000 deposit taken online.
   const { orderId } = await run(actions.openOrderFor({ bookingId: "fxbkg000001" as Id<"bookings"> }));
-  await show(backend, createElement(Probe, { backend, orderId }));
+  await show(backend, createElement(Probe, { orderId }));
   expect(view!.totals.deposit).toBe(1_000_000);
   const due = view!.totals.due;
   await run(actions.settleOrder({ orderId, expectedRevision: view!.order.revision, expectedDue: due, idempotencyKey: "deposit-receipt-01", tenders: [{ method: "cash", amount: due }] }));
-  await show(backend, createElement(Probe, { backend, orderId }));
+  await show(backend, createElement(Probe, { orderId }));
   const text = receiptText(view!, "Resort");
   expect(text).toContain("Paid in advance  -฿10,000");
   expect(text).not.toMatch(/before checkout|paid online/i);

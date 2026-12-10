@@ -62,7 +62,7 @@ export function timingRows(from: Samples = samples) {
 
 const timed = new WeakMap<object, object>();
 /** The same actions, each timed from call to its answer (or refusal). One wrapper per actions object. */
-function timedActions<T extends object>(actions: T, prefix: string): T {
+export function timedActions<T extends object>(actions: T, prefix: string): T {
   const known = timed.get(actions);
   if (known) return known as T;
   const wrapped = Object.fromEntries(Object.entries(actions).map(([name, action]) => [name, typeof action !== "function" ? action : (...args: unknown[]) => {
@@ -77,14 +77,10 @@ function timedActions<T extends object>(actions: T, prefix: string): T {
   return wrapped;
 }
 
-/** The backend with timed writers. Adds no hooks, so swapping it in keeps every component's hook order. */
+/** The backend with timed commerce writers. Adds no hooks, so swapping it in keeps every component's hook order. */
 export function withTiming(backend: CheckoutBackend): CheckoutBackend {
   const commerce = backend.commerce;
-  return {
-    ...backend,
-    useActions: () => timedActions(backend.useActions(), ""),
-    ...(commerce ? { commerce: { ...commerce, useActions: () => timedActions(commerce.useActions(), "commerce.") } } : {}),
-  };
+  return commerce ? { ...backend, commerce: { ...commerce, useActions: () => timedActions(commerce.useActions(), "commerce.") } } : backend;
 }
 
 const subscribe = (listener: () => void) => {

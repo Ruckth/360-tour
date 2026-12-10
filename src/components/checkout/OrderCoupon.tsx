@@ -11,7 +11,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { couponInputMessage, parseCouponInput, posCouponMessage } from "convex/shared/posCoupons";
-import { useCheckoutBackend, useOrderCouponRefusal, type OrderView } from "./backend";
+import type { OrderView } from "./backend";
+import { useCheckoutActions, useOrderCouponRefusal } from "./checkout-actions";
 import { couponRefusalDetails } from "@/lib/booking/coupon-refusals";
 import { couponRefusal } from "./checkout-ui";
 import type { Run } from "./useOrderWrites";
@@ -42,7 +43,7 @@ export const canAddCoupon = (view: OrderView | null | undefined): view is OrderV
  * Only open orders with items have one. Writes go through `run`, after any edit still saving.
  */
 export function OrderCoupon({ view, run, busy, open, onOpenChange: setOpen, hideAdd = false }: { view: OrderView; run: Run; busy: boolean; open: boolean; onOpenChange: (open: boolean) => void; hideAdd?: boolean }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");

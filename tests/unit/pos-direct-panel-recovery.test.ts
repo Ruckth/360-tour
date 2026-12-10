@@ -1,10 +1,12 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery } from "convex/react";
 import { createElement, Fragment, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "convex/_generated/api";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type OrderView } from "@/components/checkout/backend";
+import { type OrderId, type OrderView } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { PayPanel } from "@/components/checkout/PayPanel";
 import { resetLoadedPayMode } from "@/components/checkout/pay-desk";
 import { resetTabKey } from "@/components/checkout/pay-desk-tab";
@@ -42,8 +44,8 @@ const tap = async (label: string | RegExp) => {
 };
 const panels = (desk: Desk) => desk.t.run((ctx) => ctx.db.query("directPaymentPanels").take(10));
 
-function Probe({ backend, orderId, mode, onBack, onPaid }: { backend: CheckoutBackend; orderId: OrderId; mode: ComponentProps<typeof PayPanel>["mode"]; onBack: () => void; onPaid: () => void }) {
-  const view: OrderView | null | undefined = backend.useOrder(orderId);
+function Probe({ orderId, mode, onBack, onPaid }: { orderId: OrderId; mode: ComponentProps<typeof PayPanel>["mode"]; onBack: () => void; onPaid: () => void }) {
+  const view: OrderView | null | undefined = useQuery(api.pos.orders.getOrder, { orderId });
   if (!view) return null;
   // The order panel's entry during the pause, which focus returns to.
   return createElement(Fragment, null,
@@ -54,8 +56,8 @@ function Probe({ backend, orderId, mode, onBack, onPaid }: { backend: CheckoutBa
 async function mount(desk: Desk, orderId: OrderId, mode: ComponentProps<typeof PayPanel>["mode"]) {
   const onBack = vi.fn();
   const onPaid = vi.fn();
-  const provider = { backend: desk as CheckoutBackend } as ComponentProps<typeof CheckoutBackendProvider>;
-  await act(async () => root.render(createElement(CheckoutBackendProvider, provider, createElement(Probe, { backend: desk, orderId, mode, onBack, onPaid }))));
+  const provider = { backend: desk };
+  await act(async () => root.render(createElement(FixtureProvider, provider, createElement(Probe, { orderId, mode, onBack, onPaid }))));
   await settle();
   return { onBack, onPaid };
 }

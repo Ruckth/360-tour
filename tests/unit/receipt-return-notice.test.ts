@@ -5,7 +5,9 @@ import { createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/backend";
+import { FixtureProvider, overCanned } from "../support/convex-client";
+import { api } from "convex/_generated/api";
 import { previewBackend } from "@/components/checkout/CheckoutPreview";
 import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID } from "@/components/checkout/design/commerce-receipt";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
@@ -31,11 +33,11 @@ vi.mock("@/components/checkout/ReturnItemsEntry", async (original) => ({
 let root: Root;
 const gone = new Set<string>();
 const intl = { locale: "en", messages: { ...en, ...commerceEn }, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
-const base = previewBackend("empty", "dark");
+const backend = overCanned(previewBackend("empty", "dark"));
 // Once its return finishes, a prior-day receipt is no longer readable by the cashier.
-const backend: CheckoutBackend = { ...base, useOrder: (id, view) => { const read = base.useOrder(id, view); return id && gone.has(id) ? null : read; } };
+backend.override(api.pos.orders.getOrder, (args, next) => (gone.has(args.orderId) ? null : next(args)));
 const show = (orderId: OrderId) => act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null,
-  createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>,
+  createElement(FixtureProvider, { backend },
     createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }))))));
 const notice = () => document.querySelector('[data-testid="receipt-return-completed"]');
 
@@ -60,6 +62,7 @@ it("never shows a late payout answer from receipt A on receipt B, and shows B's 
   // A's payout answer arrives late, while B is open; then B's receipt leaves the cashier's reach.
   await act(async () => finishA("Return completed · refund recorded."));
   gone.add(COMMERCE_REDEMPTION_ID);
+  await act(async () => backend.refresh());
   await show(COMMERCE_REDEMPTION_ID);
   expect(notice()).toBeNull();
   // B's own completion shows on B.

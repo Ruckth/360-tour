@@ -7,13 +7,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { useNow } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
-import { useCheckoutBackend, type ApprovalRequest, type OrderId } from "./backend";
+import { type ApprovalRequest, type OrderId } from "./backend";
+import { useCheckoutActions } from "./checkout-actions";
 import { checkoutErrorText } from "./refunds";
 import { approvalDecisionWhat, approvalOutcome, approvalResultText, approvalWhat, shownRequest } from "./staff-approvals";
 
 /** Sends one cashier request; resolves to an error message, or null once it is waiting for a manager. */
 export function useSendApproval() {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   return async (orderId: OrderId, payload: ApprovalPayload, reason: string): Promise<string | null> => {
     try {
       await actions.createApproval({ orderId, payload, reason });
@@ -85,7 +86,7 @@ export function ApprovalRequestForm({
  * server checks the approver, the order's revision and the expiry, and writes the audit trail.
  */
 export function useApprovalDecision(request: Pick<ApprovalRequest, "_id" | "payload" | "amount">, lineName?: string, title = "Order") {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const [busy, setBusy] = useState<"approve" | "decline" | null>(null);
   const [error, setError] = useState("");
   const lock = useRef(false);
@@ -156,7 +157,7 @@ export function ApprovalInline({
   className?: string;
 }) {
   const access = useStaffAccess();
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const decision = useApprovalDecision(request, lineName, orderTitle);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");

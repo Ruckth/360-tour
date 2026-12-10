@@ -1,3 +1,5 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { OrderLineRow } from "./OrderLineRow";
 import { CloseNothingDue } from "./CloseNothingDue";
@@ -16,7 +18,8 @@ import { cn } from "@/lib/utils";
 import { roundMoney, type OrderTotals, type TenderMethod } from "convex/shared/orderMath";
 import { ApprovalInline } from "./ApprovalRequest";
 import { OrderLifecycle } from "./OrderLifecycle";
-import { useCheckoutBackend, useCommerce, type Catalog, type OrderId, type OrderMembership, type OrderLine, type OrderView } from "./backend";
+import { useCommerce, type Catalog, type OrderId, type OrderMembership, type OrderLine, type OrderView } from "./backend";
+import { useCheckoutActions } from "./checkout-actions";
 import { TENDER_LABELS, couponLabel } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { FinancialHistory } from "./FinancialHistory";
@@ -26,12 +29,16 @@ import { RecollectionTakeBack } from "./RecollectionTakeBack";
 import { OrderHistory } from "./OrderHistory";
 import { DiscardOrderDialog } from "./OrderLifecycle";
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
-import { preloadPayDesk } from "./pay-desk-backend";
+import { loadAttempts } from "./pay-desk-backend";
 import { payMode, resumeMode } from "./pay-desk";
 import { shownRequest } from "./staff-approvals";
 import { headerDue } from "./order-due";
 import type { Run } from "./useOrderWrites";
 
+/** Warm the new panel before its first payment, including when the till later loses its connection. */
+function preloadPayDesk() {
+  void Promise.all([import("./PayPanel"), import("./PayDeskPanel"), import("./PayDeskNotices"), import("./PayRecovery"), loadAttempts()]).catch(() => undefined);
+}
 const PayPanel = lazy(() => import("./PayPanel").then((module) => ({ default: module.PayPanel })));
 const OrderPayNotice = lazy(() => import("./PayDeskNotices").then((module) => ({ default: module.OrderPayNotice })));
 
@@ -46,7 +53,7 @@ export function usePayState(view: OrderView | null | undefined) {
   const stale = lines.filter((line) => line.sourceIssue).length;
   // A coupon that no longer fits must be fixed or removed first; settleOrder refuses it too.
   const couponBlocked = Boolean(view?.promotion?.problem) && lines.length > 0;
-  const approvals = useCheckoutBackend().useOrderApprovals(view?.order._id ?? null);
+  const approvals = useQuery(api.pos.staffApprovals.forOrder, view ? { orderId: view.order._id } : "skip");
   const waiting = approvals?.some((request) => request.status === "pending") ?? false;
   // A payment in progress (on any till), the checkout pause, or a till that must reload first.
   const commerce = useCommerce();
@@ -107,8 +114,7 @@ export function OrderPanel({
   const panelRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<HTMLDivElement>(null);
   const [moreBelow, setMoreBelow] = useState(false);
-  const backend = useCheckoutBackend();
-  const actions = backend.useActions();
+  const actions = useCheckoutActions();
   const access = useStaffAccess();
   const [confirm, setConfirm] = useState<"clear" | "discard" | null>(null);
   const [expanded, setExpanded] = useCheckoutDraftState<string | null>(`${view?.order._id ?? "new"}:expanded`, null);

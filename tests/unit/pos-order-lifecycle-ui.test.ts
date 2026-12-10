@@ -1,11 +1,14 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery, usePaginatedQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import { FixtureProvider, pageOf } from "../support/convex-client";
 import { gateResponse } from '../support/checkout-act';
-import { createElement, useState, type ComponentProps, type ReactNode, type ReactElement } from 'react';
+import { createElement, useState, type ReactNode, type ReactElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type OrderView, type RestoreReview } from '@/components/checkout/backend';
-import { createFixtureBackend } from '../support/checkout-backend';
+import type { OrderId, OrderView, RestoreReview } from '@/components/checkout/backend';
+import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 import { CheckoutView } from '@/components/checkout/CheckoutView';
 import { OrdersBrowser } from '@/components/checkout/OrderStrip';
 import { DiscardOrderDialog, OrderLifecycle } from '@/components/checkout/OrderLifecycle';
@@ -31,9 +34,13 @@ const confirmDiscard = async () => {
 };
 const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(200); });
 async function run<T>(promise: Promise<T>) { await tick(); return await promise; }
-async function show(backend: CheckoutBackend, child: ReactElement) { await act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, child))); }
-function Probe({ backend, id }: { backend: CheckoutBackend; id: OrderId }) { current = backend.useOrder(id)!; review = backend.useRestoreCheck(id); return null; }
-const probe = (backend: CheckoutBackend, id = saved) => show(backend, createElement(Probe, { backend, id }));
+async function show(backend: CheckoutFixture, child: ReactElement) { await act(async () => root.render(createElement(FixtureProvider, { backend }, child))); }
+function Probe({ id }: { id: OrderId }) {
+  const view = useQuery(api.pos.orders.getOrder, { orderId: id }), check = useQuery(api.pos.orders.restoreCheck, { orderId: id });
+  useEffect(() => { current = view!; review = check; });
+  return null;
+}
+const probe = (backend: CheckoutFixture, id = saved) => show(backend, createElement(Probe, { id }));
 function Harness({ id }: { id: OrderId }) { const [orderId, setOrderId] = useState<OrderId | null>(id); return createElement(CheckoutView, { orderId, onOrderChange: setOrderId, onPaid: vi.fn() }); }
 const input = (selector: string, value: string) => act(async () => {
   const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
@@ -93,8 +100,8 @@ it('reviews source conflicts and explicitly restores without competing rows, pre
   await click('Restore without 1 conflicting row'); await tick();
   await click('Open restored order'); expect(onOpen).toHaveBeenCalledWith(orderId);
   await probe(backend, orderId); expect(current.order.state).toBe('unpaid'); expect(current.lines.map(l => l.name)).toEqual(['Keep me']); expect(current.order.appointmentId).toBe(appt);
-  let history: ReturnType<CheckoutBackend['useOrderHistory']>;
-  function HistoryProbe() { history = backend.useOrderHistory(orderId); return null; }
+  let history: ReturnType<typeof usePaginatedQuery<typeof api.pos.orders.orderHistory>>;
+  function HistoryProbe() { const page = usePaginatedQuery(api.pos.orders.orderHistory, { orderId }, { initialNumItems: 20 }); useEffect(() => { history = page; }); return null; }
   await show(backend, createElement(HistoryProbe)); expect(history!.results.some(r => r.kind === 'line_removed' && r.before)).toBe(true);
 });
 it('refuses an all-conflict restore and restores a source paid elsewhere as a retained warning that blocks payment', async () => {
@@ -150,14 +157,19 @@ it('requires whole-satang amount, reason and renewed review when appointment rev
 it('pages financial ledgers beyond 20/50 and retries a failed continuation independently', async () => {
   const now = Date.now();
   const corrections: Doc<'orderCorrections'>[] = Array.from({ length: 61 }, (_, i) => ({ _id: `correction-${i}` as Id<'orderCorrections'>, _creationTime: i, orderId: saved, sequence: i + 1, kind: 'amended', reason: `Reason ${i + 1}`, actor: 'cashier@example.com', recordedAt: now + i, idempotencyKey: `history-${i}` }));
-  const base = await createFixtureBackend({ financialHistory: { corrections } });
+  const backend = await createFixtureBackend({ financialHistory: { corrections } });
   let down = false;
-  const backend: CheckoutBackend = { ...base, useCorrectionHistory: id => { const page = base.useCorrectionHistory(id); if (down) throw new Error('Network'); return { ...page, loadMore: n => { down = true; page.loadMore(n); } }; } };
+  // Older pages fail while the network is down.
+  const undo = backend.override(api.pos.orderHistoryPages.corrections, (args, next) => {
+    if (down && args.paginationOpts.cursor !== null) throw new Error('Network');
+    return next(args);
+  });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   await show(backend, createElement(FinancialHistory, { orderId: saved }));
   await expandHistory("History · all ledgers");
   const section = () => document.querySelector('[aria-label="Payment corrections"]')!;
   expect(section().textContent).toContain('#61'); expect(section().textContent).not.toContain('Reason 1Recorded');
+  down = true;
   await click('Load older payment corrections'); expect(section().textContent).toContain("Couldn't load");
   down = false;
   await act(async () => { const details = document.querySelector('details')!; details.open = false; details.dispatchEvent(new Event('toggle')); });
@@ -165,7 +177,7 @@ it('pages financial ledgers beyond 20/50 and retries a failed continuation indep
   expect(section().textContent).toContain("Couldn't load");
   await click('Try again');
   // Retry remount starts a new cursor, then can continue normally.
-  backend.useCorrectionHistory = base.useCorrectionHistory;
+  undo();
   await show(backend, createElement(FinancialHistory, { orderId: saved }));
   await expandHistory("History · all ledgers");
   for (let i = 0; i < 3; i++) await click('Load older payment corrections');
@@ -202,10 +214,11 @@ it('shows appointment refunds with source, provenance and net snapshot while pag
   expect(document.querySelectorAll('[aria-label="All receipt activity"] li')).toHaveLength(61);
 });
 it('keeps empty filtered pages pageable instead of incorrectly announcing exhausted Orders', async () => {
-  const base = await createFixtureBackend(), loadMore = vi.fn();
-  const backend: CheckoutBackend = { ...base, useOrders: () => ({ results: [], status: 'CanLoadMore', loadMore }) };
+  const backend = await createFixtureBackend(), orders = vi.fn();
+  backend.override(api.pos.orders.listOrders, (args) => { orders(args.paginationOpts); return pageOf([], { isDone: false, continueCursor: 'next' }); });
   await show(backend, createElement(OrdersBrowser, { currentId: saved, onOpen: vi.fn() }));
-  expect(document.body.textContent).not.toContain('No unpaid orders'); await click('Load more'); expect(loadMore).toHaveBeenCalledExactlyOnceWith(20);
+  expect(document.body.textContent).not.toContain('No unpaid orders'); await click('Load more');
+  expect(orders).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'next', numItems: 20 }));
 });
 it('keeps fees charged after an ordinary void and releases only a proven mistaken entry', async () => {
   const backend = await createFixtureBackend({ appointments: [{ appointmentId: appt, status: 'no_show' }] }), actions = backend.useActions();

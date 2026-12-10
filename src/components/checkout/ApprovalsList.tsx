@@ -1,3 +1,5 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { ApprovalRow } from "./ApprovalRow";
 import { lazy, Suspense } from "react";
 import { formatMoney } from "@/components/admin/labels";
@@ -10,7 +12,7 @@ import { useNow } from "@/lib/staff-bookings";
 import { orderTitle } from "convex/shared/orderMath";
 import { orderTime } from "./checkout-ui";
 import { ApprovalDecisionButtons, useApprovalDecision } from "./ApprovalRequest";
-import { useCheckoutBackend, useCommerce, useReturnsDesk, type ApprovalDetail, type ApprovalId, type ApprovalQueueRow, type ApprovalQueueStatus, type ApprovalRequest, type ExpiredApprovalQueueRow } from "./backend";
+import { useCommerce, useReturnsDesk, type ApprovalDetail, type ApprovalId, type ApprovalQueueRow, type ApprovalQueueStatus, type ApprovalRequest, type ExpiredApprovalQueueRow } from "./backend";
 import { approvalAsk, minutesLeft, personName, queueAsk } from "./staff-approvals";
 
 /*
@@ -144,13 +146,13 @@ function QueueRow({ row, onSelect }: { row: OrderRow; onSelect: () => void }) {
 
 /** The open return or edit: its one detail read. */
 function SelectedTarget({ row }: { row: Extract<ApprovalQueueRow, { kind: "adjustment" | "returnItems" }> }) {
-  const detail = useCheckoutBackend().useApprovalDetail(row._id);
+  const detail = useQuery(api.pos.staffApprovals.detail, { requestId: row._id });
   return <TargetApprovalItem row={row} detail={detail} />;
 }
 
 /** The open order request: its one detail read, then the reason, totals and Decline · Approve. */
 function SelectedOrderRequest({ row, onResult }: { row: OrderRow; onResult: (text: string) => void }) {
-  const view = orderRequest(useCheckoutBackend().useApprovalDetail(row._id));
+  const view = orderRequest(useQuery(api.pos.staffApprovals.detail, { requestId: row._id }));
   if (view === undefined) return <li data-testid="approval-request" data-approval-selected="true"><Card className="grid gap-2 p-4"><Spinner label="Loading request" /></Card></li>;
   if (view === null) {
     return (

@@ -1,3 +1,5 @@
+import { useQuery, usePaginatedQuery, useQueries } from "convex/react";
+import { api } from "convex/_generated/api";
 import Link from "@/platform/link";
 import { keepFocusOnClose } from "@/lib/focus-return";
 import { useNow } from "@/lib/staff-bookings";
@@ -10,7 +12,7 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } f
 import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
-import { useCheckoutBackend, type ApprovalId, type ApprovalQueueRow } from "./backend";
+import { useCheckoutBackend, type ApprovalId, type ApprovalQueueRow, type ApprovalQueueStatus } from "./backend";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 
 // The request list, its cards and the return and edit approvals load when the panel first opens.
@@ -59,6 +61,15 @@ export const isActionable = (row: ApprovalQueueRow) => row.actionable !== false;
  */
 export const AUTO_PAGES = 5;
 
+/** Each request's live status (staffApprovals.queueStatus), so a request decided elsewhere drops out at once. */
+function useQueueStates(rows: ApprovalQueueRow[]) {
+  const ids = rows.map((row) => row._id).join(",");
+  const requests = useMemo(() => Object.fromEntries(
+    (ids ? ids.split(",") : []).map((id) => [id, { query: api.pos.staffApprovals.queueStatus, args: { requestId: id as ApprovalId } }]),
+  ), [ids]);
+  return useQueries(requests) as Record<string, ApprovalQueueStatus | Error | undefined>;
+}
+
 /**
  * The queue is one cursor-paged list of compact rows (staffApprovals.pendingPage), newest first.
  * Only the selected request reads its detail, so the panel never fans out to orders or details.
@@ -66,15 +77,16 @@ export const AUTO_PAGES = 5;
  */
 function ApprovalsButton({ heldGoods, publish }: { heldGoods: string | null; publish?: (handle: ApprovalsHandle | null) => void }) {
   const backend = useCheckoutBackend();
-  const page = backend.usePendingApprovals();
+  // One cursor-paged compact list; only the selected request's detail is read (no per-row order or detail reads).
+  const page = usePaginatedQuery(api.pos.staffApprovals.pendingPage, useStaffAccess().capabilities.approve ? {} : "skip", { initialNumItems: APPROVAL_PAGE });
   // Returns and edits need the commerce readers; without them only today's requests show.
   const commerce = backend.commerce !== undefined;
   const rows = useMemo(() => (commerce ? page.results : page.results.filter((row) => !isTarget(row))), [commerce, page.results]);
   const [open, setOpen] = useState(false);
   const now = useNow(10_000);
   const candidates = useMemo(() => rows.filter(row => row.expiresAt > now && isActionable(row)), [rows, now]);
-  const states = backend.useApprovalQueueStates?.(candidates);
-  const history = backend.useExpiredApprovals?.(open);
+  const states = useQueueStates(candidates);
+  const history = useQuery(api.pos.staffApprovals.recentExpired, open ? {} : "skip");
   const checking = !!states && candidates.some(row => states[row._id] === undefined);
   const actionable = useMemo(() => candidates.filter(row => !states || states[row._id] === "pending"), [candidates, states]);
   const sortedRows = useMemo(() => {

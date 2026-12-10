@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { useShowOrderOnDisplay } from "@/components/admin/useShowOrderOnDisplay";
 import { CheckoutBackendProvider, type OrderId } from "@/components/checkout/backend";
+import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { orderPath, parseCheckoutSource, receiptPath } from "@/components/checkout/checkout-source";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
@@ -16,7 +17,7 @@ export default function AdminCheckoutPage() {
   const timing = useCheckoutTiming(convexCheckoutBackend);
   return (
     <CheckoutBackendProvider backend={timing.backend}>
-      <CheckoutPage />
+      {timing.timed(<CheckoutPage />)}
       {timing.readout}
     </CheckoutBackendProvider>
   );
@@ -29,7 +30,7 @@ function CheckoutPage() {
   const ordersFilterScope = sessionId && userId ? JSON.stringify([sessionId, userId, workingBranch?.id ?? null]) : undefined;
   const params = useSearchParams();
   const source = parseCheckoutSource(params);
-  const { openOrderFor } = convexCheckoutBackend.useActions();
+  const { openOrderFor } = useCheckoutActions();
   // The refused link's message, shown only while that link is the page's URL.
   const [openError, setOpenError] = useState<{ target: string; message: string } | null>(null);
   const opened = useRef<{ target: string } | null>(null);

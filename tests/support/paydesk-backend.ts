@@ -1,21 +1,23 @@
 /// <reference types="vite/client" />
 import { seedTestBranch } from '../../convex/testing/staff.test-support';
 import { convexTest } from "convex-test";
-import { useEffect, useSyncExternalStore } from "react";
-import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
+import { useConvexConnectionState, useMutation, useQuery } from "convex/react";
+import { useSyncExternalStore } from "react";
+import { resolveCommerceSettings } from "../../convex/commerce/model";
+import { makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
 import schema from "../../convex/schema";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { resolveCommerceSettings } from "../../convex/commerce/model";
-import type { CheckoutBackend, CommerceAccess } from "@/components/checkout/backend";
-import { cutoverAccess, payDeskCommerce, pinLoadedAccess } from "@/components/checkout/pay-desk-backend";
+import type { CommerceAccess } from "@/components/checkout/backend";
+import { cutoverAccess, payDeskCommerce, pinLoadedAccess, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
 import { deviceKey, randomKey } from "@/components/checkout/pay-desk";
 import { track } from "./checkout-act";
+import { createTestConvex } from "./convex-client";
 
 /*
  * The pay desk on the real backend, in process: the registered Convex functions over a convex-test
- * database, with the same adapter the live checkout uses (payDeskCommerce). Only the reads and
- * writes the pay panel needs are wired. Settings rows are test data; every payment step crosses a
+ * database (tests/support/convex-client.ts), with the same adapter the live checkout uses
+ * (payDeskCommerce over convex/react). Settings rows are test data; every payment step crosses a
  * registered function. `loseNext(name)` drops one answer after the write commits, like a dropped
  * connection.
  */
@@ -40,58 +42,29 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     ...(options.cutover ? { cutover: { pausedAt: Date.now() - 60_000, activatedAt: Date.now(), actor: "owner", revision: options.cutover.revision } } : {}),
   }));
 
-  let version = 0;
-  const listeners = new Set<() => void>();
-  const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
-  type Q = FunctionReference<"query">;
-  const cache = new Map<string, { ref: Q; args: Record<string, unknown>; value: unknown; error?: unknown }>();
-  async function load(entry: NonNullable<ReturnType<typeof cache.get>>) {
-    try {
-      entry.value = await t.withIdentity(identity()).query(entry.ref, entry.args as FunctionArgs<Q>);
-      entry.error = undefined;
-    } catch (error) {
-      entry.error = error;
-    }
-  }
-  async function refresh() {
-    await Promise.all([...cache.values()].map(load));
-    version++;
-    for (const fn of listeners) fn();
-  }
-  function useRead<R extends Q>(ref: R, args: FunctionArgs<R> | "skip"): FunctionReturnType<R> | undefined {
-    useSyncExternalStore(subscribe, () => version, () => version);
-    const key = args === "skip" ? "" : JSON.stringify([getFunctionName(ref), args]);
-    let entry = cache.get(key);
-    if (key && !entry && args !== "skip") {
-      entry = { ref, args: args as Record<string, unknown>, value: undefined };
-      cache.set(key, entry);
-    }
-    useEffect(() => {
-      if (entry && entry.value === undefined && !entry.error) void track(load(entry).then(() => { version++; for (const fn of listeners) fn(); }));
-    }, [entry]);
-    if (entry?.error) throw entry.error;
-    return entry?.value as FunctionReturnType<R> | undefined;
-  }
-
   const lose = new Set<string>();
   const first = new Map<string, (args: unknown) => Promise<unknown>>();
   const calls: { name: string; args: unknown }[] = [];
-  const mutate = <F extends FunctionReference<"mutation">>(ref: F) => (args: FunctionArgs<F>) => track((async () => {
-    const name = getFunctionName(ref);
-    const other = first.get(name);
-    if (other) { first.delete(name); await other(args); }
-    calls.push({ name, args });
-    const result = await t.withIdentity(identity()).mutation(ref as FunctionReference<"mutation">, args as Record<string, unknown>);
-    await refresh();
-    if (lose.delete(name)) throw new Error("Connection lost");
-    return result as FunctionReturnType<F>;
-  })());
+  const convex = createTestConvex({
+    query: (name, args) => t.withIdentity(identity()).query(makeFunctionReference<"query">(name), args),
+    mutation: (name, args) => track((async () => {
+      const other = first.get(name);
+      if (other) { first.delete(name); await other(args); }
+      calls.push({ name, args });
+      const result = await t.withIdentity(identity()).mutation(makeFunctionReference<"mutation">(name), args);
+      await convex.refresh();
+      if (lose.delete(name)) throw new Error("Connection lost");
+      return result;
+    })()),
+  });
+  const refresh = convex.refresh;
   let access: CommerceAccess = {
     settingsRevision: 0, switches: { products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off" },
     canSell: { products: false, vouchers: false, sessionPackages: false, mixedPackages: false },
     paymentsMode: options.mode ?? "attempts", paused: Boolean(options.paused), tillReady: true,
   };
-  const transport = { useMutation: mutate, useQuery: useRead };
+  // The live checkout's transport: convex/react under this test's client.
+  const transport: PayDeskTransport = { useConnectionState: useConvexConnectionState, useMutation, useQuery: useQuery as PayDeskTransport["useQuery"] };
   // liveAccess: the cutover lane's reader and acknowledgement, exactly as the live checkout wires them.
   // Otherwise: this page loaded on an acknowledged till, as the cutover reader leaves it.
   const revision = options.cutover?.revision ?? 0;
@@ -101,23 +74,13 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     return tillId;
   }
   if (!options.liveAccess && (options.mode ?? "attempts") === "attempts") localStorage.setItem("checkout.tillId", await acknowledgedTill());
+  const accessVersion = { value: 0, listeners: new Set<() => void>() };
   const commerce = payDeskCommerce(transport, options.liveAccess ? cutoverAccess(transport) : () => {
-    useSyncExternalStore(subscribe, () => version, () => version);
+    useSyncExternalStore((fn) => { accessVersion.listeners.add(fn); return () => { accessVersion.listeners.delete(fn); }; }, () => accessVersion.value);
     pinLoadedAccess(access.paymentsMode, access.paymentsMode === "attempts" ? revision : null);
     return access;
   });
-  const core = {
-    settleOrder: mutate(api.pos.commands.settleOrder.settleOrder),
-    noteCouponRefusal: mutate(api.marketing.report.noteCouponRefusal),
-    recheckOrderCoupon: mutate(api.pos.commands.recheckOrderCoupon.recheckOrderCoupon),
-    removeOrderCoupon: mutate(api.pos.commands.removeOrderCoupon.removeOrderCoupon),
-  };
-  const backend = {
-    useActions: () => core,
-    useOrder: (orderId: Id<"orders"> | null) => useRead(api.pos.orders.getOrder, orderId ? { orderId } : "skip"),
-    useOrderApprovals: (orderId: Id<"orders"> | null) => useRead(api.pos.staffApprovals.forOrder, orderId ? { orderId } : "skip"),
-    commerce,
-  } as unknown as CheckoutBackend;
+  const backend = { ...convex, commerce };
 
   const as = () => t.withIdentity(identity());
   return Object.assign(backend, {
@@ -134,8 +97,6 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     /** As the same staff member, without refreshing this page's reads. */
     rawMutation: <F extends FunctionReference<"mutation">>(ref: F, args: FunctionArgs<F>) =>
       t.withIdentity(identity()).mutation(ref as FunctionReference<"mutation">, args as Record<string, unknown>) as Promise<FunctionReturnType<F>>,
-    /** A new page load: nothing read so far is kept, so every reader starts from loading. */
-    forget: () => { cache.clear(); version++; },
     async order(items: { name: string; price: number }[]) {
       let orderId: Id<"orders"> | undefined;
       for (const item of items) ({ orderId } = await as().mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: "extra", ...item } }));
@@ -149,6 +110,8 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     },
     async setAccess(patch: Partial<CommerceAccess>) {
       access = { ...access, ...patch };
+      accessVersion.value++;
+      accessVersion.listeners.forEach((fn) => fn());
       await t.run((ctx) => ctx.db.patch(settingsId, { paymentsMode: access.paymentsMode }));
       await refresh();
     },
@@ -183,3 +146,5 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     },
   });
 }
+
+export type PayDeskFixture = Awaited<ReturnType<typeof createPayDeskBackend>>;

@@ -1,18 +1,18 @@
 // @vitest-environment happy-dom
 import { getFunctionName, type FunctionReference } from 'convex/server';
-import { act, createElement, Component, type ReactNode, type ComponentProps } from 'react';
+import { act, createElement, Component, type ReactNode, type ComponentProps, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { convexCheckoutBackend } from '@/components/checkout/convex-backend';
+import { useCatalog } from '@/components/checkout/CheckoutView';
 import type { Catalog } from '@/components/checkout/backend';
 const state = vi.hoisted(() => ({ values: {} as Record<string, unknown>, calls: vi.fn() }));
-vi.mock('convex/react', () => ({ useQuery: (ref: FunctionReference<'query'>) => {
+vi.mock('convex/react', async (original) => ({ ...await original<object>(), useQuery: (ref: FunctionReference<'query'>) => {
   const name = getFunctionName(ref); state.calls(name);
   const value = state.values[name]; if (value instanceof Error) throw value; return value;
 } }));
 let root: Root, current: Catalog | undefined;
 const items = { services: [], rooms: [], extras: [], staff: [] };
-function Probe() { current = convexCheckoutBackend.useCatalog(); return createElement('p', null, current ? current.frequent.join(',') : 'Loading'); }
+function Probe() { const catalog = useCatalog(); useEffect(() => { current = catalog; }); return createElement('p', null, catalog ? catalog.frequent.join(',') : 'Loading'); }
 class Boundary extends Component<{ children: ReactNode }, { error: boolean }> {
   state = { error: false };
   static getDerivedStateFromError() { return { error: true }; }

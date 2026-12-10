@@ -1,25 +1,25 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
-import { createElement } from 'react';
+import { act } from "../support/checkout-act";
+import { usePaginatedQuery, useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import { createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { api } from 'convex/_generated/api';
-import type { CheckoutBackend, OrderId, OrdersPage, OrderView } from '@/components/checkout/backend';
-import { convexCheckoutBackend } from '@/components/checkout/convex-backend';
-import { createFixtureBackend } from '../support/checkout-backend';
-
-const { usePaginatedQuery } = vi.hoisted(() => ({ usePaginatedQuery: vi.fn() }));
-vi.mock('convex/react', () => ({ usePaginatedQuery, useQuery: vi.fn(), useMutation: vi.fn() }));
+import type { OrderId, OrdersPage, OrderView } from '@/components/checkout/backend';
+import { FixtureProvider } from "../support/convex-client";
+import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 
 let root: Root;
 let page: OrdersPage;
 let currentOrder: OrderView | null | undefined;
-function Probe({ backend, orderId = null }: { backend: CheckoutBackend; orderId?: OrderId | null }) {
-	page = backend.useOpenOrders();
-	currentOrder = backend.useOrder(orderId);
+// The open orders list's own read (OrderStrip): 20 per page.
+function Probe({ orderId = null }: { orderId?: OrderId | null }) {
+	const orders = usePaginatedQuery(api.pos.orders.listOpenOrders, {}, { initialNumItems: 20 });
+	const order = useQuery(api.pos.orders.getOrder, orderId ? { orderId } : 'skip');
+	useEffect(() => { page = orders; currentOrder = order; });
 	return null;
 }
-const render = (backend: CheckoutBackend, orderId?: OrderId) => act(async () => root.render(createElement(Probe, { backend, orderId })));
+const render = (backend: CheckoutFixture, orderId?: OrderId) => act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(Probe, { orderId }))));
 
 beforeEach(() => {
 	vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -30,14 +30,6 @@ afterEach(async () => {
 	document.body.innerHTML = '';
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
-});
-
-it('subscribes to the checkout query with an initial page of 20', async () => {
-	const result: OrdersPage = { results: [], status: 'LoadingFirstPage', loadMore: vi.fn() };
-	usePaginatedQuery.mockReturnValue(result);
-	await render(convexCheckoutBackend);
-	expect(usePaginatedQuery).toHaveBeenCalledWith(api.pos.orders.listOpenOrders, {}, { initialNumItems: 20 });
-	expect(page).toBe(result);
 });
 
 it('pages fixture open orders, preserves cross-staff recall and reacts to discarded orders', async () => {

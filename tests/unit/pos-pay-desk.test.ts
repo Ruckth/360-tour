@@ -1,13 +1,15 @@
-import { seedTestBranch } from '../../convex/testing/staff.test-support';
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { seedTestBranch } from '../../convex/testing/staff.test-support';
+import { useQuery } from "convex/react";
+import { act } from "../support/checkout-act";
 import { createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "convex/_generated/api";
 import type { FunctionArgs } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type OrderView, type PaymentAttemptView } from "@/components/checkout/backend";
+import { CheckoutBackendProvider, type OrderId, type OrderView, type PaymentAttemptView } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { PayPanel } from "@/components/checkout/PayPanel";
 import { deviceKey, payMode, resetLoadedPayMode, resumeMode } from "@/components/checkout/pay-desk";
 import { claimTabKey, resetTabKey } from "@/components/checkout/pay-desk-tab";
@@ -61,8 +63,8 @@ const count = (desk: Desk, name: string) => desk.calls.filter((call) => call.nam
 
 type CreditProps = Pick<ComponentProps<typeof PayPanel>, "credit" | "paidCreditTender">;
 
-function Probe({ backend, orderId, mode, onBack, onPaid, resume, credit }: { backend: CheckoutBackend; orderId: OrderId; mode: ComponentProps<typeof PayPanel>["mode"]; onBack: () => void; onPaid: () => void; resume?: boolean; credit?: CreditProps }) {
-  const view: OrderView | null | undefined = backend.useOrder(orderId);
+function Probe({ orderId, mode, onBack, onPaid, resume, credit }: { orderId: OrderId; mode: ComponentProps<typeof PayPanel>["mode"]; onBack: () => void; onPaid: () => void; resume?: boolean; credit?: CreditProps }) {
+  const view: OrderView | null | undefined = useQuery(api.pos.orders.getOrder, { orderId });
   if (!view) return null;
   // The order panel reopens an attempt in its own mode (resumeMode), as after a reload.
   const opened = resume && view.paymentAttempt ? resumeMode(view.paymentAttempt.legs) : mode;
@@ -72,8 +74,8 @@ function Probe({ backend, orderId, mode, onBack, onPaid, resume, credit }: { bac
 async function mount(desk: Desk, orderId: OrderId, mode: ComponentProps<typeof PayPanel>["mode"], resume = false, credit?: CreditProps) {
   const onBack = vi.fn();
   const onPaid = vi.fn();
-  const provider = { backend: desk as CheckoutBackend } as ComponentProps<typeof CheckoutBackendProvider>;
-  await act(async () => root.render(createElement(CheckoutBackendProvider, provider, createElement(Probe, { backend: desk, orderId, mode, onBack, onPaid, resume, credit }))));
+  const provider = { backend: desk };
+  await act(async () => root.render(createElement(FixtureProvider, provider, createElement(Probe, { orderId, mode, onBack, onPaid, resume, credit }))));
   await settle();
   return { onBack, onPaid };
 }
@@ -268,7 +270,7 @@ describe("another till's payment (astra r1 m9)", () => {
     expect(tillLabelOf({ tillId: "t1" })).toBe("");
     const { InProgressElsewhere } = await import("@/components/checkout/PayRecovery");
     const attempt = { attemptId: "a1", orderId: "o1", status: "collecting", ownerRevision: 0, staffName: "Nok", mine: false, due: 0, legs: [], vouchers: [], refusal: null, recovery: null, startedAt: 0 } as unknown as PaymentAttemptView;
-    const render = (tillLabel: string) => act(async () => root.render(createElement(CheckoutBackendProvider, { backend: { useActions: () => ({}) } as unknown as CheckoutBackend } as ComponentProps<typeof CheckoutBackendProvider>,
+    const render = (tillLabel: string) => act(async () => root.render(createElement(CheckoutBackendProvider, { backend: { useActions: () => ({}) } as unknown } as ComponentProps<typeof CheckoutBackendProvider>,
       createElement(InProgressElsewhere, { attempt: { ...attempt, tillLabel } }))));
     await render("Front desk iPad");
     expect(text()).toContain("Payment in progress on Front desk iPad · Nok");

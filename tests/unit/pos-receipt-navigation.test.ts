@@ -4,6 +4,8 @@ import { createElement, useSyncExternalStore, type ComponentProps, type ReactNod
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrderId } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
+import type { CheckoutFixture } from "../support/checkout-backend";
 import { IntlProvider } from "use-intl";
 import commerceEn from "../../messages/commerce/en.json";
 
@@ -50,7 +52,7 @@ vi.mock("@/components/admin/CustomerDisplayDialog", () => ({ CustomerDisplayCont
 vi.mock("@/platform/localized-navigation", () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
 
 const { default: AdminCheckoutPage } = await import("@/components/checkout/AdminCheckoutPage");
-const { convexCheckoutBackend: backend } = await import("@/components/checkout/convex-backend");
+const { convexCheckoutBackend: backend } = await import("@/components/checkout/convex-backend") as unknown as { convexCheckoutBackend: CheckoutFixture };
 
 /** Which page the browser shows; the checkout page remounts whenever its entry comes back. */
 function Browser() {
@@ -69,7 +71,7 @@ function Browser() {
 let root: Root;
 const intl = { locale: "en", messages: commerceEn, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
 const renderBrowser = () => act(async () => root.render(
-  createElement(IntlProvider, intl, createElement(Browser)),
+  createElement(FixtureProvider, { backend }, createElement(IntlProvider, intl, createElement(Browser))),
 ));
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(500); });
 const back = async () => {

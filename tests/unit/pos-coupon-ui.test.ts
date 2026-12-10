@@ -1,19 +1,22 @@
-import { act } from "../support/checkout-act";
-import { gateResponse } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import { gateResponse } from "../support/checkout-act";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { ComponentProps as ReceiptProps } from "react";
 import type { Id } from "convex/_generated/dataModel";
 import type { DisplayOrderState } from 'convex/shared/displayTypes';
 import { IntlProvider } from "use-intl";
-import { createElement, useState, type ComponentProps, type ReactNode } from "react";
+import { createElement, useState, type ComponentProps, type ReactNode, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../messages/display/en.json";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type OrderView } from "@/components/checkout/backend";
+import { type OrderId, type OrderView } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { receiptText } from "@/components/checkout/checkout-ui";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { HistoryValues } from "@/components/checkout/OrderHistory";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { Screen } from "@/components/display/DisplayScreens";
@@ -26,8 +29,8 @@ function Page({ start }: { start: OrderId | null }) {
   return createElement(CheckoutView, { orderId, onOrderChange: setOrderId, onPaid: () => {} });
 }
 const render = (node: ReactNode) => act(async () => root.render(node));
-const show = (backend: CheckoutBackend, start: OrderId | null) =>
-  render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { start })));
+const show = (backend: CheckoutFixture, start: OrderId | null) =>
+  render(createElement(FixtureProvider, { backend }, createElement(Page, { start })));
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(400); });
 const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
 const panel = () => document.querySelector<HTMLElement>('aside[aria-label="Order"]')!;
@@ -49,7 +52,7 @@ async function enter(value: string) {
 
 const svc = (n: number) => ({ kind: "service" as const, serviceId: `fxsvc${String(n).padStart(6, "0")}` as Id<"services"> });
 /** Thai massage 60 ฿1,200 + Foot spa 45 ฿600 + Breakfast basket ฿450 (kit/data.md). */
-async function spaOrder(backend: CheckoutBackend) {
+async function spaOrder(backend: CheckoutFixture) {
   const actions = backend.useActions();
   const first = actions.addItem({ item: svc(1) });
   await vi.advanceTimersByTimeAsync(200);
@@ -63,14 +66,15 @@ async function write<T>(promise: Promise<T>) {
   await vi.advanceTimersByTimeAsync(200);
   return promise;
 }
-async function readOrder(backend: CheckoutBackend, orderId: OrderId) {
+async function readOrder(backend: CheckoutFixture, orderId: OrderId) {
   const read: { view?: OrderView | null } = {};
   function Read() {
-    read.view = backend.useOrder(orderId);
+    const view = useQuery(api.pos.orders.getOrder, { orderId });
+    useEffect(() => { read.view = view; });
     return null;
   }
   const reader = createRoot(document.createElement("div"));
-  await act(async () => reader.render(createElement(Read)));
+  await act(async () => reader.render(createElement(FixtureProvider, { backend }, createElement(Read))));
   await act(async () => reader.unmount());
   return read.view!;
 }
@@ -356,7 +360,7 @@ describe("receipts with a coupon", () => {
 
   it("prints a coupon line per row, apart from the staff discount, and in the totals", async () => {
     const { fixture, orderId } = await paidOrder();
-    await render(createElement(CheckoutBackendProvider, { backend: fixture as CheckoutBackend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(ReceiptWithConfirm, { orderId, onNewSale: () => {}, onOpenOrder: () => {} })));
+    await render(createElement(FixtureProvider, { backend: fixture }, createElement(ReceiptWithConfirm, { orderId, onNewSale: () => {}, onOpenOrder: () => {} })));
     const receipt = document.querySelector("article.pos-receipt")!;
     expect([...receipt.querySelectorAll('[data-testid="receipt-line-coupon"]')].map((el) => el.textContent)).toEqual(["Coupon DCNT-SPA-500-฿333.33", "Coupon DCNT-SPA-500-฿166.67"]);
     expect(receipt.textContent).not.toContain("Discount-");

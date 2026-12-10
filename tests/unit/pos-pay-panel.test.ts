@@ -1,10 +1,13 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type OrderView } from "@/components/checkout/backend";
-import { createFixtureBackend } from "../support/checkout-backend";
+import type { OrderId, OrderView } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { PayPanel } from "@/components/checkout/PayPanel";
 import { cashConfirmLabel, cashNotes } from "@/components/checkout/checkout-ui";
 
@@ -30,8 +33,8 @@ const confirmText = () => {
   return control?.getAttribute("aria-label") ?? control?.textContent?.trim();
 };
 
-function Probe({ backend, orderId, mode, onBack, onPaid }: { backend: CheckoutBackend; orderId: OrderId; mode: ComponentProps<typeof PayPanel>["mode"]; onBack: () => void; onPaid: () => void }) {
-  const view: OrderView | null | undefined = backend.useOrder(orderId);
+function Probe({ orderId, mode, onBack, onPaid }: { orderId: OrderId; mode: ComponentProps<typeof PayPanel>["mode"]; onBack: () => void; onPaid: () => void }) {
+  const view: OrderView | null | undefined = useQuery(api.pos.orders.getOrder, { orderId });
   return view ? createElement(PayPanel, { view, mode, onBack, onPaid }) : null;
 }
 
@@ -43,14 +46,14 @@ async function openPanel(mode: ComponentProps<typeof PayPanel>["mode"], price = 
   const { orderId } = await added;
   const onBack = vi.fn();
   const onPaid = vi.fn();
-  const provider = { backend: backend as CheckoutBackend } as ComponentProps<typeof CheckoutBackendProvider>;
-  await act(async () => root.render(createElement(CheckoutBackendProvider, provider, createElement(Probe, { backend, orderId, mode, onBack, onPaid }))));
+  const provider = { backend: backend };
+  await act(async () => root.render(createElement(FixtureProvider, provider, createElement(Probe, { orderId, mode, onBack, onPaid }))));
   await tick();
   return { actions, onBack, onPaid };
 }
 
 /** The first settle records the payment but its answer is lost, as on a dropped connection. */
-function loseFirstAnswer(actions: ReturnType<CheckoutBackend["useActions"]>) {
+function loseFirstAnswer(actions: ReturnType<CheckoutFixture["useActions"]>) {
   const original = actions.settleOrder;
   return vi.spyOn(actions, "settleOrder").mockImplementationOnce(async (args) => { await original(args); throw new Error("Response lost"); });
 }

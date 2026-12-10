@@ -19,11 +19,15 @@ vi.mock("@/components/checkout/backend", () => ({
       return seen.previewResult ? Promise.resolve(seen.previewResult) : new Promise(() => {});
     },
   }) }),
-  useCheckoutBackend: () => ({
-    useOrder: (id: string) => { seen.orders.push(id); return { order: { _id: id, title: `#${id}`, revision: 1 }, paymentRecord: { correctionRevision: 0 }, lines: [] }; },
-    useApprovalDetail: (id: string) => { seen.details.push(id); return { kind: "returnItems", request: { reason: "Changed mind", parts: [] } }; },
-  }),
 }));
+vi.mock("convex/react", async (original) => {
+  const { getFunctionName } = await import("convex/server");
+  const reads: Record<string, (args: { orderId: string; requestId: string }) => unknown> = {
+    "pos/orders:getOrder": ({ orderId: id }) => { seen.orders.push(id); return { order: { _id: id, title: `#${id}`, revision: 1 }, paymentRecord: { correctionRevision: 0 }, lines: [] }; },
+    "pos/staffApprovals:detail": ({ requestId: id }) => { seen.details.push(id); return { kind: "returnItems", request: { reason: "Changed mind", parts: [] } }; },
+  };
+  return { ...await original<typeof import("convex/react")>(), useQuery: (ref: never, args: never) => reads[getFunctionName(ref)]?.(args) };
+});
 
 const rows = Array.from({ length: 20 }, (_, i) => ({
   _id: `request${i}`, kind: "returnItems", orderId: `order${i}`, lineId: `line${i}`, label: "returnItems", requesterEmail: "mint@example.com",

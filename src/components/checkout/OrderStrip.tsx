@@ -1,3 +1,5 @@
+import { useQuery, usePaginatedQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CalendarDays, ChevronRight, Link2, ListOrdered, Plus, Search, UserRound, UserRoundPlus, X } from "lucide-react";
 import { useDeferredValue, useEffect, useRef, useState, type FormEvent } from "react";
@@ -18,7 +20,9 @@ import { CustomerDisplayControl } from "@/components/admin/CustomerDisplayDialog
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { formatReceiptNumber } from "convex/shared/orderMath";
-import { useCheckoutBackend, type Attachable, type CustomerId, type NewCustomer, type OrderFilter, type OrderId, type OrderView, type PayerPreview } from "./backend";
+import { type Attachable, type CustomerId, type NewCustomer, type OrderFilter, type OrderId, type OrderView, type PayerPreview } from "./backend";
+import { useCustomerPage } from "./customer-page";
+import { useCheckoutActions } from "./checkout-actions";
 import { orderTime } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { InlineErrorBoundary } from "./ErrorBoundary";
@@ -60,7 +64,7 @@ export function OrderStrip({
   /** The sale on screen (useOrderWrites): changes only when a new sale starts. */
   saleId?: number;
 }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
   const access = useStaffAccess();
   const cashier = access.role === "cashier";
@@ -377,7 +381,7 @@ function CustomerPicker({
  * matches on request, which open the profile to restore.
  */
 function CustomerResults({ query, currentId, disabled, onPick, onOpenArchived }: { query: string; currentId: CustomerId | undefined; disabled: boolean; onPick: (id: CustomerId) => void; onOpenArchived?: (id: CustomerId) => void }) {
-  const { results, status, loadMore } = useCheckoutBackend().useCustomerPage(query, false);
+  const { results, status, loadMore } = useCustomerPage(query, false);
   const typed = query.trim();
   const [showArchived, setShowArchived] = useState(false);
   return (
@@ -435,10 +439,10 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
   const live = useRef(true);
   // Set on mount too: StrictMode's rehearsal unmount would otherwise leave it false.
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const backend = useCheckoutBackend();
-  const actions = backend.useActions();
-  const rows = backend.useAttachable({ orderId, query });
-  const lookup = backend.useAttachLookupStatus({ orderId, query });
+  const actions = useCheckoutActions();
+  const text = query.trim();
+  const rows = useQuery(api.pos.sourceReads.listAttachable, orderId || text.length >= 2 ? { orderId: orderId ?? undefined, query: text || undefined } : "skip");
+  const lookup = useQuery(api.pos.sourceReads.attachLookupStatus, { orderId: orderId ?? undefined, query: text || undefined });
   const searching = query.trim().length >= 2;
 
   // Stays open while there is more to add, so a stay and its appointment take one visit.
@@ -523,7 +527,7 @@ export function OpenOrders({ currentId, onOpen }: { currentId: OrderId | undefin
 }
 
 function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void }) {
-  const { results, status, loadMore } = useCheckoutBackend().useOpenOrders();
+  const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOpenOrders, {}, { initialNumItems: 20 });
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
   if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders.</p>;
@@ -603,7 +607,7 @@ function OrderNumberLookup({ cashier = false, onOpen }: { cashier?: boolean; onO
 
 /** Query failures stay inside the result, preserving the number typed in the form. */
 function OrderLookupResult({ number, receipt, cashier, onOpen }: { number: number; receipt: boolean; cashier: boolean; onOpen: (id: OrderId) => void }) {
-  const found = useCheckoutBackend().useFindOrder(number, receipt);
+  const found = useQuery(api.pos.orders.findOrderByNumber, { orderNumber: number, receipt });
   const opened = useRef<number | null>(null);
   useEffect(() => {
     if (!found || opened.current === number) return;
@@ -665,7 +669,7 @@ export function OrdersBrowser({ currentId, onOpen, onPending = () => {}, filter:
 const PAGE = 20;
 
 function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFilter; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void; onRestore: (id: OrderId) => void }) {
-  const { results, status, loadMore } = useCheckoutBackend().useOrders(filter);
+  const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOrders, { filter }, { initialNumItems: 20 });
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
   if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">{FILTERS.find((f) => f.value === filter)!.empty}</p>;
