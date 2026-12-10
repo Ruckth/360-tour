@@ -18,16 +18,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Cache the Gitleaks download
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/360-tour/gitleaks
+          key: gitleaks-8.30.1-linux-x64
       - name: Install checksum-verified Gitleaks
         shell: bash
         run: |
-          cd "$RUNNER_TEMP"
           archive=gitleaks_8.30.1_linux_x64.tar.gz
-          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+          mkdir -p ~/.cache/360-tour/gitleaks "$RUNNER_TEMP/gitleaks-bin"
+          cd ~/.cache/360-tour/gitleaks
+          [ -f "$archive" ] || curl --fail --silent --show-error --location --retry 3 --output "$archive" \
             "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/$archive"
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum --check
-          mkdir -p gitleaks-bin
-          tar -xzf "$archive" -C gitleaks-bin gitleaks
+          tar -xzf "$archive" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: Scan commits for secrets
         env:
@@ -35,7 +40,25 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/scripts/gitleaks-range.sh "$BASE_SHA" "$HEAD_SHA"
       - uses: ./.github/actions/setup
-      - run: bun run audit:deps
+      # Pull requests audit dependencies only when the lockfile or audit config changes; deps-weekly.yml
+      # catches new advisories against unchanged dependencies.
+      - name: Check whether dependencies changed
+        id: deps
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] || ! git diff --quiet "$BASE_SHA...$HEAD_SHA" -- bun.lock osv-scanner.toml scripts/audit-deps.sh; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache the OSV-Scanner download
+        if: steps.deps.outputs.changed == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/360-tour/osv-scanner
+          key: osv-scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/audit-deps.sh') }}
+      - if: steps.deps.outputs.changed == 'true'
+        run: bun run audit:deps
       - name: Run typecheck, eslint, oxlint, knip and cycle check in parallel
         run: node scripts/run-checks.mjs --parallel typecheck:app typecheck:tests typecheck:convex lint:eslint lint:types knip check:cycles
 

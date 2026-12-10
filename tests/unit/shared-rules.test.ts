@@ -137,4 +137,4 @@ it.each([
     text: `${owed > 0 ? 'Balance due' : 'Credit'} ${formatMoney(Math.abs(owed), booking.currency)}`,
     tone: owed > 0 ? TONES.warning.text : TONES.success.text,
   });
-});
+}, 20_000); // cold dynamic imports; runs in the parallel unit project

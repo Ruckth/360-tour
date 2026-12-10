@@ -28,12 +28,14 @@ case "$(uname -sm)" in
     ;;
 esac
 
-download_dir=$(mktemp -d)
-trap 'rm -rf "$download_dir"' EXIT
-
-curl --fail --silent --show-error --location --retry 2 --max-time 90 \
-  "https://github.com/google/osv-scanner/releases/download/$version/$asset" \
-  --output "$download_dir/$asset"
-(cd "$download_dir" && printf '%s  %s\n' "$sha256" "$asset" | shasum -a 256 --check)
+# Kept between runs (CI caches this folder); the checksum is verified every time.
+download_dir="${XDG_CACHE_HOME:-$HOME/.cache}/360-tour/osv-scanner/$version"
+mkdir -p "$download_dir"
+if ! (cd "$download_dir" && printf '%s  %s\n' "$sha256" "$asset" | shasum -a 256 --check --status 2>/dev/null); then
+  curl --fail --silent --show-error --location --retry 2 --max-time 90 \
+    "https://github.com/google/osv-scanner/releases/download/$version/$asset" \
+    --output "$download_dir/$asset"
+  (cd "$download_dir" && printf '%s  %s\n' "$sha256" "$asset" | shasum -a 256 --check)
+fi
 chmod +x "$download_dir/$asset"
 "$download_dir/$asset" scan source --lockfile=bun.lock
