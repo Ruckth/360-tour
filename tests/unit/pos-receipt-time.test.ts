@@ -1,13 +1,16 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { ComponentProps as ReceiptProps } from "react";
-import { createElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import { createElement, type ReactElement, type ReactNode, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type OrderView } from "@/components/checkout/backend";
+import { type OrderId, type OrderView } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { orderTime, receiptText } from "@/components/checkout/checkout-ui";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import type { Id } from "convex/_generated/dataModel";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 
@@ -28,8 +31,8 @@ let root: Root;
 let view: OrderView | null | undefined;
 const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(200); });
 async function run<T>(promise: Promise<T>) { await tick(); return await promise; }
-function Probe({ backend, orderId }: { backend: CheckoutBackend; orderId: OrderId }) { view = backend.useOrder(orderId); return null; }
-const show = (backend: CheckoutBackend, child: ReactElement) => act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, child)));
+function Probe({ orderId }: { orderId: OrderId }) { const read = useQuery(api.pos.orders.getOrder, { orderId }); useEffect(() => { view = read; }); return null; }
+const show = (backend: CheckoutFixture, child: ReactElement) => act(async () => root.render(createElement(FixtureProvider, { backend }, child)));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -54,13 +57,13 @@ it("prints the receipt, its share text and the void note in Bangkok time", async
   const backend = await createFixtureBackend();
   const actions = backend.useActions();
   const { orderId } = await run(actions.addItem({ item: { kind: "extra", name: "Massage", price: 120000 } }));
-  await show(backend, createElement(Probe, { backend, orderId }));
+  await show(backend, createElement(Probe, { orderId }));
   await run(actions.settleOrder({ orderId, expectedRevision: view!.order.revision, expectedDue: 120000, idempotencyKey: "tz-receipt-0001", tenders: [{ method: "cash", amount: 120000 }] }));
 
   await show(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }));
   expect(document.querySelector('[aria-label="Receipt"]')!.textContent).toContain("Issued 2 Nov 2026, 05:30");
 
-  await show(backend, createElement(Probe, { backend, orderId }));
+  await show(backend, createElement(Probe, { orderId }));
   expect(receiptText(view!, "Resort").split("\n")).toContain("2 Nov 2026, 05:30");
 
   vi.setSystemTime(new Date("2026-11-01T22:45:00Z"));
@@ -82,7 +85,7 @@ it("keeps coupon savings and Bangkok issue time together on the receipt and shar
   const { orderId } = await run(actions.addItem({ item: { kind: "service", serviceId: "fxsvc000001" as Id<"services"> } }));
   await run(actions.addItem({ orderId, item: { kind: "service", serviceId: "fxsvc000007" as Id<"services"> } }));
   await run(actions.applyOrderCoupon({ orderId, code: "DCNT-SPA-500" }));
-  await show(backend, createElement(Probe, { backend, orderId }));
+  await show(backend, createElement(Probe, { orderId }));
   expect(view!.totals).toMatchObject({ total: 130000, coupon: 50000 });
   await run(actions.settleOrder({ orderId, expectedRevision: view!.order.revision, expectedDue: 130000, idempotencyKey: "tz-coupon-receipt", tenders: [{ method: "cash", amount: 130000 }] }));
   await show(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }));
@@ -90,7 +93,7 @@ it("keeps coupon savings and Bangkok issue time together on the receipt and shar
   expect(receipt).toContain("Issued 2 Nov 2026, 05:30");
   expect(receipt).toContain("Coupon DCNT-SPA-500");
   expect(receipt).toContain("1,300");
-  await show(backend, createElement(Probe, { backend, orderId }));
+  await show(backend, createElement(Probe, { orderId }));
   expect(receiptText(view!, "Resort")).toContain("2 Nov 2026, 05:30");
   expect(receiptText(view!, "Resort")).toContain("Coupon DCNT-SPA-500");
 });

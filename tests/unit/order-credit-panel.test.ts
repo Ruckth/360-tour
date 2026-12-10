@@ -1,17 +1,21 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CheckoutDraftProvider } from "@/components/checkout/CheckoutDrafts";
-import { COMMERCE_OFF, CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderView } from "@/components/checkout/backend";
+import { COMMERCE_OFF, type CustomerId, type OrderView } from "@/components/checkout/backend";
+import { useCatalog } from "@/components/checkout/CheckoutView";
+import { FixtureProvider } from "../support/convex-client";
 import type { Id } from "convex/_generated/dataModel";
 import { OrderPanel } from "@/components/checkout/OrderPanel";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
 /** Prepaid credit on the order panel (Customers Phase 4c): a top-up for any linked payer, the tender only with payable rows. */
 let root: Root;
-let backend: CheckoutBackend;
+let backend: CheckoutFixture;
 const orderId = "fxbill000002" as OrderView["order"]["_id"];
 const alice = "alice" as CustomerId;
 const bob = "bob" as CustomerId;
@@ -21,18 +25,18 @@ const addCreditTopUp = vi.fn(async () => ({ orderId, lineId: "fxline000009" as O
 
 /** The fixture order as `shape` changes it, in the order panel. */
 function Harness({ shape }: { shape: (view: OrderView) => OrderView }) {
-  const current = backend.useOrder(orderId);
-  const catalog = backend.useCatalog();
+  const current = useQuery(api.pos.orders.getOrder, { orderId });
+  const catalog = useCatalog();
   if (!current) return null;
   const view = shape(current);
   return createElement(OrderPanel, { view, payerCredit: credit, topUp: credit, title: view.order.title, catalog, run: async (task) => { await task(orderId, {}); return true; }, onPaid: () => {} });
 }
 function render(shape: (view: OrderView) => OrderView) {
-  const withCredit: CheckoutBackend = {
+  const withCredit = {
     ...backend,
     commerce: { ...COMMERCE_OFF, usePayerCredit: () => credit, useActions: () => ({ ...COMMERCE_OFF.useActions(), addCreditTopUp }) },
   };
-  return act(async () => root.render(createElement(CheckoutBackendProvider, { backend: withCredit } as ComponentProps<typeof CheckoutBackendProvider>,
+  return act(async () => root.render(createElement(FixtureProvider, { backend: withCredit },
     createElement(CheckoutDraftProvider, {} as ComponentProps<typeof CheckoutDraftProvider>, createElement(Harness, { shape })))));
 }
 const text = () => document.body.textContent ?? "";

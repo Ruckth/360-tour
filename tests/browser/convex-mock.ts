@@ -1,6 +1,6 @@
 // Browser-only fixtures: no backend connection or writes.
-import { getFunctionName } from "convex/server";
-import { useCallback, useSyncExternalStore } from "react";
+import { getFunctionName, makeFunctionReference } from "convex/server";
+import { createContext, createElement, useCallback, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 import { appointmentBaseline, arrivalBaseline, arrivalQuestionCatalog, baselineAppointmentPlacements, commonAppointmentQuestions, defaultPropertyIntakePolicy, intakeCatalogVersion } from "convex/shared/intakeCatalog";
 
 /*
@@ -21,6 +21,36 @@ export function registerFixtureFunctions(handlers: { queries?: Record<string, Ha
   for (const [name, handler] of Object.entries(handlers.mutations ?? {})) mutationHandlers.set(name, handler);
   for (const [name, handler] of Object.entries(handlers.actions ?? {})) actionHandlers.set(name, handler);
 }
+/**
+ * A whole fixture database behind the page (checkout-transport): the functions it `handles` are read
+ * from its cache (undefined while the first read loads, a failed read thrown) and written through it.
+ * A function a fixture registers itself still answers first.
+ */
+type FixtureBackend = {
+  handles: (name: string) => boolean;
+  read: (name: string, args: Record<string, unknown>) => unknown;
+  write: (name: string, args: Record<string, unknown>) => Promise<unknown>;
+};
+let fixtureBackend: FixtureBackend | undefined;
+export function registerFixtureBackend(backend: FixtureBackend) {
+  fixtureBackend = backend;
+}
+/** A client a page provides (the checkout preview's canned one): it answers every function the fixture doesn't register. */
+type ProvidedClient = {
+  watchQuery(query: unknown, args: unknown): { localQueryResult(): unknown };
+  mutation(mutation: unknown, args: unknown): Promise<unknown>;
+};
+const Provided = createContext<ProvidedClient | null>(null);
+export function ConvexProvider({ client, children }: { client: ProvidedClient; children?: ReactNode }) {
+  return createElement(Provided.Provider, { value: client }, children);
+}
+const fromClient = (client: ProvidedClient): FixtureBackend => ({
+  handles: () => true,
+  read: (name, args) => client.watchQuery(makeFunctionReference<"query">(name), args).localQueryResult(),
+  write: (name, args) => client.mutation(makeFunctionReference<"mutation">(name), args),
+});
+const backendFor = (name: string, registered: Map<string, Handler>, provided?: ProvidedClient | null) =>
+  registered.has(name) ? undefined : provided ? fromClient(provided) : fixtureBackend?.handles(name) ? fixtureBackend : undefined;
 export function notifyFixtureStore() {
   storeVersion += 1;
   storeListeners.forEach((listener) => listener());
@@ -60,6 +90,15 @@ const client = {
   },
   async query(_query: unknown, args: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
     const name = getFunctionName(_query as Parameters<typeof getFunctionName>[0]);
+    const backend = backendFor(name, queryHandlers);
+    if (backend) {
+      // A one-shot read: wait for the cached answer.
+      for (;;) {
+        const value = backend.read(name, args);
+        if (value !== undefined) return value as never;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
     // A fixture that registers a function answers one-shot client queries too.
     const registered = queryHandlers.get(name);
     if (registered) return registered(args) as never;
@@ -78,6 +117,8 @@ const client = {
   /** One-shot client writes: only registered mutations answer; each accepted write is counted on the page. */
   async mutation(_mutation: unknown, args: unknown) {
     const name = getFunctionName(_mutation as Parameters<typeof getFunctionName>[0]);
+    const backend = backendFor(name, mutationHandlers);
+    if (backend) return await backend.write(name, args as Record<string, unknown>);
     const handler = mutationHandlers.get(name);
     if (!handler) throw new Error(`Fixture mutation ${name} is not registered`);
     // This endpoint uses a mutation for fresh server time and performs no write.
@@ -94,13 +135,38 @@ const client = {
   },
 };
 
-export function useConvex() { return client; }
-/** A registered query handler answers the whole list at once; anything else pages empty. */
-export function usePaginatedQuery(query?: Parameters<typeof getFunctionName>[0], args?: unknown) {
+export function useConvex() { return useContext(Provided) ?? client; }
+type Page = { page: unknown[]; isDone: boolean; continueCursor: string };
+/**
+ * A registered query handler answers the whole list at once; the fixture database pages as Convex
+ * does (cursor by cursor, loading while a page is read); anything else pages empty.
+ */
+export function usePaginatedQuery(query?: Parameters<typeof getFunctionName>[0], args?: unknown, options?: { initialNumItems: number }) {
   useSyncExternalStore(subscribeStore, readStoreVersion, readStoreVersion);
-  const handler = query && args !== "skip" ? queryHandlers.get(getFunctionName(query)) : undefined;
-  const results = handler ? (handler(args as never) as unknown[]) : [];
-  return { results, status: "Exhausted", isLoading: false, loadMore: () => undefined };
+  const name = query ? getFunctionName(query) : "";
+  const key = JSON.stringify([name, args]);
+  const [state, setState] = useState({ key, pages: [{ cursor: null as string | null, numItems: options?.initialNumItems ?? 20 }] });
+  const provided = useContext(Provided);
+  const backend = query ? backendFor(name, queryHandlers, provided) : undefined;
+  if (!backend) {
+    const handler = query && args !== "skip" ? queryHandlers.get(name) : undefined;
+    const results = handler ? (handler(args as never) as unknown[]) : [];
+    return { results, status: "Exhausted", isLoading: false, loadMore: () => undefined };
+  }
+  if (args === "skip") return { results: [], status: "LoadingFirstPage", isLoading: true, loadMore: () => undefined };
+  const requested = state.key === key ? state.pages : [{ cursor: null, numItems: options?.initialNumItems ?? 20 }];
+  const pages = requested.map(({ cursor, numItems }) => backend.read(name, { ...(args as object), paginationOpts: { numItems, cursor } }) as Page | undefined);
+  const loaded = pages.filter((page): page is Page => page !== undefined);
+  const last = pages.at(-1);
+  const status = last === undefined ? (pages.length === 1 ? "LoadingFirstPage" : "LoadingMore") : last.isDone ? "Exhausted" : "CanLoadMore";
+  return {
+    results: loaded.flatMap((page) => page.page),
+    status,
+    isLoading: last === undefined,
+    loadMore: (numItems: number) => {
+      if (last && !last.isDone) setState({ key, pages: [...requested, { cursor: last.continueCursor, numItems }] });
+    },
+  };
 }
 
 const contactOnlyIntake = { revision: intakeCatalogVersion, fields: [] };
@@ -195,21 +261,28 @@ export function useConvexAuth() { return { isLoading: false, isAuthenticated: tr
 export function useConvexConnectionState() { return { isWebSocketConnected: true, hasEverConnected: true }; }
 export function useQuery(query: Parameters<typeof getFunctionName>[0], args: unknown) {
   useSyncExternalStore(subscribeStore, readStoreVersion, readStoreVersion);
+  const backend = backendFor(getFunctionName(query), queryHandlers, useContext(Provided));
+  if (backend) return args === "skip" ? undefined : backend.read(getFunctionName(query), args as Record<string, unknown>);
   const handler = args === "skip" ? undefined : queryHandlers.get(getFunctionName(query));
   return handler ? handler(args) : fixtureQuery(query, args);
 }
 export function useQueries(requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: unknown }>) {
   useSyncExternalStore(subscribeStore, readStoreVersion, readStoreVersion);
+  const provided = useContext(Provided);
   return Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => {
     const handler = queryHandlers.get(getFunctionName(query));
+    const backend = backendFor(getFunctionName(query), queryHandlers, provided);
     try {
-      return [key, handler ? handler(args) : fixtureQuery(query, args)];
+      return [key, backend ? backend.read(getFunctionName(query), args as Record<string, unknown>) : handler ? handler(args) : fixtureQuery(query, args)];
     } catch (error) {
       return [key, error];
     }
   }));
 }
 export function useMutation(mutation?: Parameters<typeof getFunctionName>[0]) {
+  const provided = useContext(Provided);
+  const backend = mutation ? backendFor(getFunctionName(mutation), mutationHandlers, provided) : undefined;
+  if (backend) return (args: Record<string, unknown>) => backend.write(getFunctionName(mutation!), args);
   const handler = mutation ? mutationHandlers.get(getFunctionName(mutation)) : undefined;
   if (handler) return async (args: unknown) => {
     document.body.dataset.submission = JSON.stringify(args);

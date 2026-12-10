@@ -1,8 +1,10 @@
+import { usePaginatedQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { formatMoney } from "@/components/admin/labels";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { staffDateTime } from "@/lib/staff-time";
-import { useCheckoutBackend, type OrderId } from "./backend";
+import type { CustomerPage, OrderHistoryRow, OrderId } from "./backend";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { discountText } from "./discount-input";
 import type { LineDiscount } from "convex/shared/orderMath";
@@ -158,11 +160,11 @@ export function OrderHistoryList({ orderId, intro = true }: { orderId: OrderId; 
   );
 }
 function HistoryPage({ orderId, intro }: { orderId: OrderId; intro: boolean }) {
-  const page = useCheckoutBackend().useOrderHistory(orderId);
+  const page = usePaginatedQuery(api.pos.orders.orderHistory, { orderId }, { initialNumItems: 20 });
   return <HistoryPageContent page={page} intro={intro} />;
 }
 
-function HistoryPageContent({ page, intro }: { page: ReturnType<ReturnType<typeof useCheckoutBackend>["useOrderHistory"]>; intro: boolean }) {
+function HistoryPageContent({ page, intro }: { page: CustomerPage<OrderHistoryRow>; intro: boolean }) {
   return (
     <section aria-label="Order history" className="grid gap-3 pb-3">
       {intro ? (

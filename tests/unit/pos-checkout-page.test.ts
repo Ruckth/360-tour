@@ -14,9 +14,10 @@ vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push }),
   useSearchParams: () => nav.params,
 }));
-vi.mock("@/components/checkout/convex-backend", () => {
+vi.mock("@/components/checkout/convex-backend", () => ({ convexCheckoutBackend: {} }));
+vi.mock("@/components/checkout/checkout-actions", () => {
   const actions = { openOrderFor };
-  return { convexCheckoutBackend: { useActions: () => actions } };
+  return { useCheckoutActions: () => actions };
 });
 vi.mock("@/components/admin/useShowOrderOnDisplay", () => ({ useShowOrderOnDisplay: showOnDisplay }));
 vi.mock("@/components/checkout/CheckoutView", () => ({

@@ -1,8 +1,17 @@
 import { useSearchParams } from "@/platform/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CheckoutBackend } from "./backend";
 
 type TimingModule = typeof import("./timing");
+type Timer = TimingModule["timedActions"];
+
+const ActionTiming = createContext<Timer | null>(null);
+
+/** The same writes, each timed from call to answer while this tab opted in (useCheckoutTiming). */
+export function useTimedActions<T extends object>(actions: T, prefix = ""): T {
+  const time = useContext(ActionTiming);
+  return useMemo(() => (time ? time(actions, prefix) : actions), [time, actions, prefix]);
+}
 
 const SESSION_KEY = "checkout-timing-on";
 
@@ -24,10 +33,10 @@ export function timingOptIn(param: string | null): boolean {
 
 /**
  * The checkout backend, timed when this tab opted in with ?timing=1 (staff pages only), and the
- * readout to show. Off, it costs one URL and one session-storage read: the timing code is a
- * separate chunk loaded only when asked for.
+ * readout to show; `timed` wraps the page so its checkout writes are timed too. Off, it costs one
+ * URL and one session-storage read: the timing code is a separate chunk loaded only when asked for.
  */
-export function useCheckoutTiming(backend: CheckoutBackend): { backend: CheckoutBackend; readout: ReactNode } {
+export function useCheckoutTiming(backend: CheckoutBackend): { backend: CheckoutBackend; readout: ReactNode; timed: (page: ReactNode) => ReactNode } {
   const param = useSearchParams().get("timing");
   const on = useMemo(() => timingOptIn(param), [param]);
   const [timing, setTiming] = useState<TimingModule | null>(null);
@@ -36,5 +45,10 @@ export function useCheckoutTiming(backend: CheckoutBackend): { backend: Checkout
   }, [on, timing]);
   const active = on ? timing : null;
   const timed = useMemo(() => (active ? active.withTiming(backend) : backend), [active, backend]);
-  return { backend: timed, readout: active ? <active.TimingReadout /> : null };
+  const timer = active ? active.timedActions : null;
+  return {
+    backend: timed,
+    readout: active ? <active.TimingReadout /> : null,
+    timed: (page) => <ActionTiming.Provider value={timer}>{page}</ActionTiming.Provider>,
+  };
 }

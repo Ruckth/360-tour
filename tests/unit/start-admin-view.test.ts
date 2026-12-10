@@ -3,12 +3,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {} from "@/start-app/routeTree.gen";
-import {
-  AdminClerkSetupRequired,
-  AdminViewErrorCard,
-  StartAdminNotFound,
-} from "@/start-app/admin/AdminBoundaries";
+import { AdminClerkSetupRequired, AdminViewErrorCard, StartAdminNotFound } from "@/start-app/admin/AdminBoundaries";
 
 const state = vi.hoisted(() => ({
   loaderData: { clerkConfigured: true, locale: "en", commerce: { Commerce: { ok: "OK" } } } as Record<string, unknown>,
@@ -185,6 +180,7 @@ describe("Start admin route components wiring", () => {
       useCheckoutTiming: (backend: unknown) => ({
         backend,
         readout: React.createElement("span", { "data-testid": "timing-readout" }),
+        timed: (page: unknown) => page,
       }),
     }));
 

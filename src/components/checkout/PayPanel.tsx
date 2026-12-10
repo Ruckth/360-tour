@@ -29,9 +29,7 @@ import {
 import {
   COMMERCE_OFF,
   newAttemptKey,
-  useCheckoutBackend,
   useCommerce,
-  useOrderCouponRefusal,
   type CheckoutActions,
   type DirectInstruction,
   type DirectPanelPrevious,
@@ -39,6 +37,7 @@ import {
   type OrderId,
   type OrderView,
 } from "./backend";
+import { useCheckoutActions, useOrderCouponRefusal } from "./checkout-actions";
 import {
   TENDER_LABELS,
   amountInput,
@@ -372,7 +371,7 @@ function PayAttempt({
   onBack: () => void;
   onPaid: (orderId: OrderId) => void;
 }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const reportRefusal = useOrderCouponRefusal(view.order._id);
   // Recording an earlier instruction: exactly the order and amount it was shown for.
   const [due] = useState(recording?.due ?? view.totals.due);

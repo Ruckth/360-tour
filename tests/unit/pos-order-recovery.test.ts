@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { act } from '../support/checkout-act';
 // Failed customer and booking lookups and writes stay recoverable inside their dialog.
-import { createElement, type ComponentProps } from "react";
+import { api } from "convex/_generated/api";
+import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
 let root: Root;
 const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
@@ -23,9 +25,9 @@ function type(el: HTMLInputElement, value: string) {
 }
 const typeInto = (selector: string, value: string) => act(async () => type(input(selector), value));
 
-async function render(backend: CheckoutBackend, orderId: OrderId) {
+async function render(backend: CheckoutFixture, orderId: OrderId) {
   await act(async () =>
-    root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(CheckoutView, { orderId, onOrderChange: () => {}, onPaid: () => {} }))),
+    root.render(createElement(FixtureProvider, { backend }, createElement(CheckoutView, { orderId, onOrderChange: () => {}, onPaid: () => {} }))),
   );
 }
 async function setup() {
@@ -137,8 +139,8 @@ describe("lookup failures stay in their dialog", () => {
     const { backend, orderId } = await setup();
     vi.spyOn(console, "error").mockImplementation(() => {});
     let down = true;
-    const flaky: CheckoutBackend = { ...backend, useCustomerPage: (query, archived) => { if (down && query.trim().length >= 2) throw new Error("Search unavailable"); return backend.useCustomerPage(query, archived); } };
-    await render(flaky, orderId);
+    backend.override(api.pos.customers.browseCustomers, (args, next) => { if (down && args.query.trim().length >= 2) throw new Error("Search unavailable"); return next(args); });
+    await render(backend, orderId);
     await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Customer"]')!.click());
     await typeInto('[aria-label="Search customers"]', "Somchai");
     expect(alertText()).toContain("Couldn't search customers");
@@ -155,8 +157,8 @@ describe("lookup failures stay in their dialog", () => {
     const create = vi.spyOn(actions, "createCustomer");
     const link = vi.spyOn(actions, "linkCustomer");
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const flaky: CheckoutBackend = { ...backend, useCustomerPage: (query, archived) => { if (/\d{4}/.test(query)) throw new Error("Search unavailable"); return backend.useCustomerPage(query, archived); } };
-    await render(flaky, orderId);
+    backend.override(api.pos.customers.browseCustomers, (args, next) => { if (/\d{4}/.test(args.query)) throw new Error("Search unavailable"); return next(args); });
+    await render(backend, orderId);
     await openNewCustomerForm("Check down", "0899998888");
     expect(alertText()).toContain("Couldn't check for an existing customer");
     expect(button("Try again")).toBeTruthy();
@@ -173,8 +175,8 @@ describe("lookup failures stay in their dialog", () => {
     const { backend, orderId } = await setup();
     vi.spyOn(console, "error").mockImplementation(() => {});
     let down = true;
-    const flaky: CheckoutBackend = { ...backend, useAttachable: (args) => { if (down) throw new Error("Suggestions unavailable"); return backend.useAttachable(args); } };
-    await render(flaky, orderId);
+    backend.override(api.pos.sourceReads.listAttachable, (args, next) => { if (down) throw new Error("Suggestions unavailable"); return next(args); });
+    await render(backend, orderId);
     await click("Add booking");
     expect(alertText()).toContain("Couldn't load bookings");
     expect(input('[aria-label="Search bookings"]')).toBeTruthy();
@@ -188,15 +190,18 @@ describe("lookup failures stay in their dialog", () => {
 
   it("says when phone and email search doesn't reach older appointments yet", async () => {
     const { backend, orderId } = await setup();
-    await render({ ...backend, useAttachLookupStatus: () => ({ complete: false }) }, orderId);
+    backend.override(api.pos.sourceReads.attachLookupStatus, () => ({ complete: false }));
+    await render(backend, orderId);
     await click("Add booking");
     expect(document.body.textContent).toContain("Some older appointments can't be found by phone or email yet.");
   });
 
   it("uses the same payer/query for completeness and announces a capped stay search", async () => {
     const { backend, orderId } = await setup();
-    const lookup = vi.fn(() => ({ complete: false, bookingsIncomplete: true }));
-    await render({ ...backend, useAttachable: () => [], useAttachLookupStatus: lookup }, orderId);
+    const lookup = vi.fn<(args: { orderId?: OrderId; query?: string }) => { complete: boolean; bookingsIncomplete: boolean }>(() => ({ complete: false, bookingsIncomplete: true }));
+    backend.override(api.pos.sourceReads.listAttachable, () => []);
+    backend.override(api.pos.sourceReads.attachLookupStatus, (args) => lookup(args));
+    await render(backend, orderId);
     await click("Add booking");
     await typeInto('[aria-label="Search bookings"]', "regular@example.com");
     expect(lookup).toHaveBeenLastCalledWith({ orderId, query: "regular@example.com" });
@@ -207,7 +212,9 @@ describe("lookup failures stay in their dialog", () => {
 
   it("waits for lookup completeness before claiming there are no matches", async () => {
     const { backend, orderId } = await setup();
-    await render({ ...backend, useAttachable: () => [], useAttachLookupStatus: () => undefined }, orderId);
+    backend.override(api.pos.sourceReads.listAttachable, () => []);
+    backend.override(api.pos.sourceReads.attachLookupStatus, () => undefined);
+    await render(backend, orderId);
     await click("Add booking");
     expect(document.querySelector('[aria-label="Loading bookings"]')).toBeTruthy();
     expect(document.body.textContent).not.toContain("No unpaid bookings or appointments found.");

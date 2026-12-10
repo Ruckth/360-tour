@@ -1,3 +1,5 @@
+import { useQuery, usePaginatedQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { useDeferredValue, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -13,7 +15,9 @@ import Link from "@/platform/link";
 import { customerPhoneError, maskContact } from "convex/shared/phone";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { errorText } from "@/lib/staff-bookings";
-import { newAttemptKey, useCheckoutBackend, type CheckoutActions, type CustomerDetail, type CustomerId, type CustomerPage, type OrderId, type NewCustomer } from "./backend";
+import { newAttemptKey, type CheckoutActions, type CustomerDetail, type CustomerId, type CustomerPage, type OrderId, type NewCustomer } from "./backend";
+import { useCustomerPage } from "./customer-page";
+import { useCheckoutActions } from "./checkout-actions";
 import { historyTime } from "./OrderHistory";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { mergeStoppedMessage } from "convex/shared/customerMerge";
@@ -21,7 +25,7 @@ import { mergeStoppedMessage } from "convex/shared/customerMerge";
 export function CustomerDetails({ customerId, onBack, onOpen, onOpenOrder, onPending }: {
   customerId: CustomerId; onBack: () => void; onOpen: (id: CustomerId) => void; onOpenOrder?: (id: OrderId) => void; onPending: (pending: boolean) => void;
 }) {
-  const profile = useCheckoutBackend().useCustomer(customerId);
+  const profile = useQuery(api.pos.customers.getCustomer, { customerId });
   return <>
     <DialogHeader><DialogTitle>Customer details</DialogTitle><DialogDescription>Correct this profile without creating a duplicate. Issued receipts keep their original details.</DialogDescription></DialogHeader>
     {profile === undefined ? <Spinner label="Loading customer" /> : profile === null ? <p role="alert">Customer not found.</p> : <Profile key={customerId} profile={profile} onBack={onBack} onOpen={onOpen} onOpenOrder={onOpenOrder} onPending={onPending} />}
@@ -58,7 +62,7 @@ export function MergeProgress({ profile, pending, onResume }: { profile: Custome
 }
 
 function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile: CustomerDetail; onBack: () => void; onOpen: (id: CustomerId) => void; onOpenOrder?: (id: OrderId) => void; onPending: (pending: boolean) => void }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const [mode, setMode] = useState<"view" | "edit" | "merge">("view");
   const { pending, error, notice, setError, write: save } = useCustomerWrite(onPending);
   const write = async (task: () => Promise<unknown>, success: string) => { if (await save(task, success)) setMode("view"); };
@@ -124,7 +128,7 @@ const ORDER_STATE = { unpaid: "Unpaid", paid: "Paid", void: "Void", discarded: "
  * standalone profile) or button (`onOpenOrder`, Checkout's dialog).
  */
 export function CustomerOrders({ customerId, onOpenOrder, orderHref, headingClassName }: { customerId: CustomerId; onOpenOrder?: (id: OrderId) => void; orderHref?: (id: OrderId) => string; headingClassName?: string }) {
-  const page = useCheckoutBackend().useCustomerOrders(customerId);
+  const page = usePaginatedQuery(api.pos.customers.listCustomerOrders, { customerId }, { initialNumItems: 20 });
   return <section aria-label="Customer orders" className="grid gap-2"><h3 className={`font-semibold ${headingClassName ?? ""}`}>Orders</h3>
     {page.status === "LoadingFirstPage" ? <Spinner label="Loading customer orders" /> : null}
     {page.results.length === 0 && page.status === "Exhausted" ? <p className="text-sm text-muted-foreground">No orders linked to this profile.</p> : null}
@@ -158,7 +162,7 @@ function businessFields(value: unknown, previous?: unknown): string {
 }
 
 export function CustomerHistory({ customerId, heading: Heading = "h3" }: { customerId: CustomerId; heading?: "h3" | "h4" }) {
-  const page = useCheckoutBackend().useCustomerHistory(customerId);
+  const page = usePaginatedQuery(api.pos.customers.customerHistory, { customerId }, { initialNumItems: 20 });
   return <section aria-label="Customer history" className="grid gap-2"><Heading className="font-semibold">History</Heading>
     <p className="text-xs text-muted-foreground">History begins when recording was enabled; earlier changes may not be listed.</p>
     {page.status === "LoadingFirstPage" ? <Spinner label="Loading customer history" /> : null}
@@ -172,7 +176,7 @@ export function MergeCustomer({ source, pending, onMerge }: { source: CustomerDe
   const [query, setQuery] = useState(source.name);
   const [destinationId, setDestinationId] = useState<CustomerId | null>(null);
   const deferred = useDeferredValue(query);
-  const page = useCheckoutBackend().useCustomerPage(deferred, false);
+  const page = useCustomerPage(deferred, false);
   return <div className="grid gap-3">
     <h3 className="font-semibold">Choose the profile to keep</h3>
     <p className="text-sm">“{source.name}” will be archived and its orders moved to the profile you choose. Names and contact matches do not prove these are the same person.</p>
@@ -185,7 +189,7 @@ export function MergeCustomer({ source, pending, onMerge }: { source: CustomerDe
 }
 
 function MergeReview({ source, destinationId, pending, onMerge }: { source: CustomerDetail; destinationId: CustomerId; pending: boolean; onMerge: (args: Parameters<CheckoutActions["mergeCustomers"]>[0]) => Promise<void> }) {
-  const destination = useCheckoutBackend().useCustomer(destinationId);
+  const destination = useQuery(api.pos.customers.getCustomer, { customerId: destinationId });
   if (destination === undefined) return <Spinner label="Loading kept profile" />;
   if (!destination || destination.archivedAt || destination.mergedInto) return <p role="alert">This profile is no longer available. Choose another customer.</p>;
   return <ReviewedMerge source={source} destination={destination} pending={pending} onMerge={onMerge} />;

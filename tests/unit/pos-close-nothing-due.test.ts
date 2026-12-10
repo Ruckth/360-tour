@@ -1,18 +1,19 @@
 import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
-import { createElement, type ComponentProps } from "react";
+import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId } from "@/components/checkout/backend";
+import { type OrderId } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
 let root: Root;
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
 const order = () => document.querySelector<HTMLElement>('aside[aria-label="Order"]')!;
 const button = (text: string) => [...order().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
-const show = (backend: CheckoutBackend, orderId: OrderId, onPaid: (id: OrderId) => void) =>
-  act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(CheckoutView, { orderId, onOrderChange: () => {}, onPaid }))));
+const show = (backend: CheckoutFixture, orderId: OrderId, onPaid: (id: OrderId) => void) =>
+  act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(CheckoutView, { orderId, onOrderChange: () => {}, onPaid }))));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

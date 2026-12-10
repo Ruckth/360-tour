@@ -3,8 +3,10 @@ import { parseMoneyInput } from '@/lib/money-input';
 import { useRef, useState } from "react";
 import type { Doc } from "convex/_generated/dataModel";
 import { appointmentRevision } from "convex/shared/appointmentWindow";
-import { CheckoutBackendProvider, newAttemptKey, useCheckoutBackend, type CheckoutActions, type OrderId } from "@/components/checkout/backend";
-import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import { newAttemptKey, type CheckoutActions, type OrderId } from "@/components/checkout/backend";
+import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { orderPath, receiptPath } from "@/components/checkout/checkout-source";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Link } from "@/platform/localized-navigation";
@@ -18,13 +20,12 @@ import { formatMoney } from "@/shared/format";
 type Appointment = Pick<Doc<"appointments">, "_id" | "status" | "paymentStatus" | "price" | "currency" | "revision" | "start" | "confirmationCode">;
 /** Mount in AppointmentSheet with its actual appointment document. Never uses the ordinary attachment path. */
 export function AppointmentFeeAction({ appointment, onPendingChange }: { appointment: Appointment; onPendingChange?: (pending: boolean) => void }) {
-  return <CheckoutBackendProvider backend={convexCheckoutBackend}><InlineErrorBoundary resetKey={appointment._id} message="Couldn't load appointment fees. Try again."><AppointmentFeeControls key={appointment._id} appointment={appointment} onPendingChange={onPendingChange} /></InlineErrorBoundary></CheckoutBackendProvider>;
+  return <InlineErrorBoundary resetKey={appointment._id} message="Couldn't load appointment fees. Try again."><AppointmentFeeControls key={appointment._id} appointment={appointment} onPendingChange={onPendingChange} /></InlineErrorBoundary>;
 }
 /** Same controls run against the fixture provider in local behavioral tests. */
 export function AppointmentFeeControls({ appointment, onPendingChange }: { appointment: Appointment; onPendingChange?: (pending: boolean) => void }) {
-  const backend = useCheckoutBackend();
-  const fees = backend.useAppointmentFees(appointment._id);
-  const actions = backend.useActions();
+  const fees = useQuery(api.pos.orders.appointmentFees, { appointmentId: appointment._id });
+  const actions = useCheckoutActions();
   const [reviewed, setReviewed] = useState(appointment);
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -35,7 +36,7 @@ export function AppointmentFeeControls({ appointment, onPendingChange }: { appoi
   const [attempt, setAttempt] = useState<Parameters<CheckoutActions["addAppointmentFee"]>[0] | null>(null);
   const kind = reviewed.status === "no_show" ? "no_show" : "late_cancellation";
   const voidFee = fees?.find(f => f.order.state === "void");
-  const voidView = backend.useOrder(voidFee?.order._id ?? null);
+  const voidView = useQuery(api.pos.orders.getOrder, voidFee ? { orderId: voidFee.order._id } : "skip");
   const active = fees?.find(f => f.order.state === "unpaid" || f.order.state === "paid") ?? (voidFee && voidView && !voidView.paymentRecord.voidUnreceived ? voidFee : undefined);
   const checking = fees === undefined || Boolean(voidFee && voidView === undefined);
   const changed = appointmentRevision(appointment) !== appointmentRevision(reviewed) || appointment.status !== reviewed.status || appointment.price !== reviewed.price || appointment.paymentStatus !== reviewed.paymentStatus || appointment.currency !== reviewed.currency;

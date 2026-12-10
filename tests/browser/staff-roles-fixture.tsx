@@ -1,4 +1,5 @@
 import { percentToBasisPoints } from "convex/shared/money";
+import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { mergeSiteSettings } from "convex/shared/siteSettings";
 import { DEFAULT_CASHIER_RULES, type CashierRules } from "convex/shared/staffTypes";
@@ -213,24 +214,22 @@ declare global {
 }
 // Hold a blur write across the following tap, independently of browser/machine speed.
 const fixtureActions = backend.useActions();
-const updateLine = fixtureActions.updateLine;
 let holdDiscount = false;
 let finishDiscount: ((fail?: boolean) => void) | undefined;
-fixtureActions.updateLine = async (args) => {
+backend.intercept(api.pos.commands.updateLine.updateLine, async (args, next) => {
   if (holdDiscount && args.discount !== undefined) {
     holdDiscount = false;
     await new Promise<void>((resolve, reject) => {
       finishDiscount = (fail) => { finishDiscount = undefined; if (fail) reject(new Error("Discount write failed")); else resolve(); };
     });
   }
-  return updateLine(args);
-};
-const settleOrder = fixtureActions.settleOrder;
+  return next(args);
+});
 let holdPayment = false;
 let finishPayment: ((loseAnswer?: boolean) => void) | undefined;
 const paymentAttempts: string[] = [];
 const settledTenders: unknown[][] = [];
-fixtureActions.settleOrder = async (args) => {
+backend.intercept(api.pos.commands.settleOrder.settleOrder, async (args, next) => {
   paymentAttempts.push(args.idempotencyKey);
   settledTenders.push(args.tenders);
   if (holdPayment) {
@@ -243,8 +242,8 @@ fixtureActions.settleOrder = async (args) => {
       };
     });
   }
-  return settleOrder(args);
-};
+  return next(args);
+});
 window.fixture = {
   setRole: async (next) => {
     await backend.setStaff({ role: next, email: EMAILS[next], rules: serverRules });
@@ -265,7 +264,7 @@ window.fixture = {
   finishDiscountWrite: (fail) => { if (!finishDiscount) throw new Error("No discount write is waiting"); finishDiscount(fail); },
   discountFromAnotherTill: (value) => {
     if (!spaLineId) throw new Error("No seeded spa line");
-    return updateLine({ lineId: spaLineId, discount: { type: "percent", value: percentToBasisPoints(value) } });
+    return fixtureActions.updateLine({ lineId: spaLineId, discount: { type: "percent", value: percentToBasisPoints(value) } });
   },
   requestFromAnotherTill: () => {
     if (!spaLineId || !spaOrderId) throw new Error("No seeded spa line");

@@ -1,11 +1,15 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import { FixtureProvider } from "../support/convex-client";
 import { createElement, useEffect, useState, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CheckoutDraftProvider, useCheckoutDraft, useCheckoutDraftOrder, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from '@/components/checkout/CheckoutDrafts';
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderView } from '@/components/checkout/backend';
+import type { OrderView } from '@/components/checkout/backend';
 import { createFixtureBackend } from '../support/checkout-backend';
+import { useCatalog } from '@/components/checkout/CheckoutView';
 import { OrderPanel } from '@/components/checkout/OrderPanel';
 import { hasDirtyUnsavedGuard } from '@/hooks/use-unsaved-guard';
 
@@ -25,11 +29,11 @@ function Editor() {
   return createElement('p', { 'data-draft': true }, value);
 }
 function Harness({ panel = false }: { panel?: boolean }) {
-  const current = backend.useOrder(orderId)!;
-  useCheckoutDraftOrder(orderId, current, backend.useOrderApprovals(orderId));
+  const current = useQuery(api.pos.orders.getOrder, { orderId })!;
+  useCheckoutDraftOrder(orderId, current, useQuery(api.pos.staffApprovals.forOrder, { orderId }));
   const currentNotice = useCheckoutDiscountNotice();
   const currentPayment = useCheckoutPaymentSubmitting();
-  const catalog = backend.useCatalog();
+  const catalog = useCatalog();
   const [mounted, set] = useState(true);
   useEffect(() => {
     if (current) view = current; notice = currentNotice; payment = currentPayment; setMounted = set;
@@ -38,9 +42,7 @@ function Harness({ panel = false }: { panel?: boolean }) {
   return panel ? createElement(OrderPanel, { view: current, title: current.order.title, catalog, run: async task => { await task(orderId, {}); return true; }, onPaid: () => {} }) : mounted ? createElement(Editor) : null;
 }
 const show = async (panel = false) => {
-  const providerBackend: CheckoutBackend = backend;
-  await act(async () => root.render(createElement(CheckoutBackendProvider,
-    { backend: providerBackend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(CheckoutDraftProvider,
+  await act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(CheckoutDraftProvider,
       {} as ComponentProps<typeof CheckoutDraftProvider>, createElement(Harness, { panel })))));
 };
 // The leave guard's registry: the admin frame's blocker asks before navigation and reload while it is dirty.

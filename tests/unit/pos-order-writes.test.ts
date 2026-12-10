@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { act } from '../support/checkout-act';
-import { createElement, useEffect, useState, type ComponentProps } from "react";
+import { createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderId } from "@/components/checkout/backend";
+import { type CustomerId, type OrderId } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { useOrderWrites } from "@/components/checkout/useOrderWrites";
 
 const A = "order-a" as OrderId;
@@ -21,9 +22,9 @@ function Harness({ orderId }: { orderId: OrderId | null }) {
   return null;
 }
 const render = (orderId: OrderId | null) => act(async () => root.render(createElement(Harness, { orderId })));
-const provide = (backend: CheckoutBackend, child: ReturnType<typeof createElement>) =>
-  createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, child);
-const showOrder = (backend: CheckoutBackend, orderId: OrderId) =>
+const provide = (backend: CheckoutFixture, child: ReturnType<typeof createElement>) =>
+  createElement(FixtureProvider, { backend }, child);
+const showOrder = (backend: CheckoutFixture, orderId: OrderId) =>
   act(async () => root.render(provide(backend, createElement(CheckoutView, { orderId, onOrderChange: () => {}, onPaid: () => {} }))));
 
 /** The checkout page's URL state: the order on screen follows onOrderChange, like the router. */
@@ -33,7 +34,7 @@ function Page() {
   useEffect(() => { shown.orderId = orderId; });
   return createElement(CheckoutView, { orderId, onOrderChange: setOrderId, onPaid: () => {} });
 }
-const showPage = (backend: CheckoutBackend) => act(async () => root.render(provide(backend, createElement(Page))));
+const showPage = (backend: CheckoutFixture) => act(async () => root.render(provide(backend, createElement(Page))));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -52,7 +53,7 @@ function type(input: HTMLInputElement, value: string) {
   setter.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
-async function create(backend: CheckoutBackend, name = "Gift", price = 100000) {
+async function create(backend: CheckoutFixture, name = "Gift", price = 100000) {
   const added = backend.useActions().addItem({ item: { kind: "extra", name, price } });
   await vi.advanceTimersByTimeAsync(200);
   return await added;

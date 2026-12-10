@@ -5,6 +5,13 @@ import { bookingUIPort } from '../../scripts/worktree-ports.mjs';
 
 export default defineConfig({
   plugins: [{
+    // Pages read the fixture store; the test database behind /__checkout-fixture (SSR) keeps the real client.
+    name: 'browser-convex-react',
+    enforce: 'pre',
+    resolveId(id, _importer, options) {
+      if (id === "convex/react" && !options?.ssr) return path.resolve("tests/browser/convex-mock.ts");
+    },
+  }, {
     name: 'checkout-real-function-fixtures',
     async configurePreviewServer(preview) {
       // Only the test database RPC needs Vite's SSR loader. Chromium receives
@@ -68,10 +75,6 @@ export default defineConfig({
   },
   resolve: {
     alias: [
-      {
-        find: "convex/react",
-        replacement: path.resolve("tests/browser/convex-mock.ts"),
-      },
       // Checkout's camera coupon scanner reads codes from a spec, not a camera.
       { find: /^qr-scanner$/, replacement: path.resolve("tests/browser/qr-scanner-mock.ts") },
       // Outside the router and Clerk: the route comes from the page URL, and no one signs in.

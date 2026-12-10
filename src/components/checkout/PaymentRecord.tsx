@@ -24,11 +24,12 @@ import { cn } from "@/lib/utils";
 import { TENDER_METHODS, formatReceiptNumber, roundMoney, type TenderMethod } from "convex/shared/orderMath";
 import {
   newAttemptKey,
-  useCheckoutBackend,
   type CheckoutActions,
   type Customer,
   type OrderView,
 } from "./backend";
+import { useCustomerPage } from "./customer-page";
+import { useCheckoutActions } from "./checkout-actions";
 import { TOUCH_TARGETS, amountInput, TENDER_LABELS } from "./checkout-ui";
 import { useSendApproval } from "./ApprovalRequest";
 import { needsApproval } from "./staff-approvals";
@@ -144,7 +145,7 @@ type TenderRow = { method: TenderMethod; amount: number; received?: number; amou
  * attempt. A cashier whose rules keep payment fixes for managers sends the change as a request.
  */
 export function CorrectPayment({ view, onDone, onBusyChange, onDraftChange }: TaskProps) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const access = useStaffAccess();
   const send = useSendApproval();
   const { panel, title } = usePanelFocus<HTMLFormElement>();
@@ -362,7 +363,7 @@ export function CorrectPayment({ view, onDone, onBusyChange, onDraftChange }: Ta
 
 function PayerChoice({ selected, onSelect }: { selected: Customer | null | undefined; onSelect: (customer: Customer | null | undefined) => void }) {
   const [query, setQuery] = useState("");
-  const page = useCheckoutBackend().useCustomerPage(query, false);
+  const page = useCustomerPage(query, false);
   return (
     <div className="grid gap-2">
       <Label htmlFor="corrected-payer">Customer</Label>
@@ -417,7 +418,7 @@ type VoidChoice = "received" | "unreceived";
  * that choice for managers sends it as a request instead.
  */
 export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }: TaskProps & { waiting: boolean }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const access = useStaffAccess();
   const send = useSendApproval();
   const { panel, title } = usePanelFocus<HTMLElement>();

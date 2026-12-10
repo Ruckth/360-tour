@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
 import { act } from '../support/checkout-act';
-import { createElement, useState, type ComponentProps } from "react";
+import { createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
-import { CheckoutBackendProvider, type CheckoutActions, type CheckoutBackend, type OrderId } from "@/components/checkout/backend";
+import type { CheckoutActions, OrderId } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { serviceScheduleValue, serviceStartLabel } from "@/components/checkout/service-row-dates";
 import { receiptSchedule, scheduleLabel } from "@/components/checkout/checkout-ui";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { changeSchedule } from "convex/shared/serviceSchedule";
 
 /** A resort (Bangkok, UTC+7) wall-clock time, whatever zone the test machine runs in. */
@@ -57,8 +58,8 @@ function Page({ start }: { start: OrderId | null }) {
   const [orderId, setOrderId] = useState<OrderId | null>(start);
   return createElement(CheckoutView, { orderId, onOrderChange: setOrderId, onPaid: () => {} });
 }
-const show = (backend: CheckoutBackend, start: OrderId | null) =>
-  act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { start }))));
+const show = (backend: CheckoutFixture, start: OrderId | null) =>
+  act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(Page, { start }))));
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(200); });
 const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
 const panel = () => document.querySelector<HTMLElement>('aside[aria-label="Order"]')!;
@@ -82,11 +83,9 @@ async function pickDate(iso: string) {
 
 /** The fixture backend, with every `updateLine` call recorded. */
 async function recordingBackend() {
-  const base = await createFixtureBackend();
-  const real = base.useActions();
-  const updateLine = vi.fn<CheckoutActions["updateLine"]>((args) => real.updateLine(args));
-  const actions: CheckoutActions = { ...real, updateLine };
-  return { backend: { ...base, useActions: () => actions } as CheckoutBackend, actions, updateLine };
+  const backend = await createFixtureBackend();
+  const actions = backend.useActions();
+  return { backend, actions, updateLine: vi.spyOn(actions, "updateLine") };
 }
 
 async function orderWithMassage(actions: CheckoutActions) {

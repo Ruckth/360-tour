@@ -1,12 +1,15 @@
-import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { createElement, useEffect, useState, type ComponentProps } from "react";
+import { createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type OrderView } from "@/components/checkout/backend";
+import type { OrderId, OrderView } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { OrdersBrowser } from "@/components/checkout/OrderStrip";
 
 /*
@@ -27,16 +30,16 @@ const type = (el: HTMLInputElement | HTMLTextAreaElement | null, value: string) 
   Object.getOwnPropertyDescriptor(el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(el, value);
   el!.dispatchEvent(new Event("input", { bubbles: true }));
 });
-const provide = (backend: CheckoutBackend, ...children: ReturnType<typeof createElement>[]) =>
-  createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, ...children);
+const provide = (backend: CheckoutFixture, ...children: ReturnType<typeof createElement>[]) =>
+  createElement(FixtureProvider, { backend }, ...children);
 
-function Checkout({ backend, start }: { backend: CheckoutBackend; start: OrderId | null }) {
+function Checkout({ start }: { start: OrderId | null }) {
   const [orderId, setOrderId] = useState<OrderId | null>(start);
-  const view = backend.useOrder(orderId);
+  const view = useQuery(api.pos.orders.getOrder, orderId ? { orderId } : "skip");
   useEffect(() => { read.view = view; });
   return createElement(CheckoutView, { orderId, onOrderChange: setOrderId, onPaid: () => {} });
 }
-const showCheckout = (backend: CheckoutBackend, start: OrderId | null) => act(async () => root.render(provide(backend, createElement(Checkout, { backend, start }))));
+const showCheckout = (backend: CheckoutFixture, start: OrderId | null) => act(async () => root.render(provide(backend, createElement(Checkout, { start }))));
 const panel = () => document.querySelector<HTMLElement>('aside[aria-label="Order"]')!;
 const row = (name: string) => [...panel().querySelectorAll("li")].find(li => li.querySelector("button")?.textContent?.startsWith(name));
 const line = (name: string) => read.view!.lines.find(l => l.name === name);
@@ -201,7 +204,8 @@ it("lists unpaid orders without a Discard button and offers Restore… beside ea
 
 it('hides History on an untouched empty order and subscribes only when its first recorded change is expanded', async () => {
   const backend = await createFixtureBackend();
-  const history = vi.spyOn(backend, 'useOrderHistory');
+  const history = vi.fn();
+  backend.override(api.pos.orders.orderHistory, (args, next) => { history(args.orderId); return next(args); });
   const { orderId } = await run(backend.useActions().createOrder({}));
   await showCheckout(backend, orderId);
   expect(historyDetails(panel())).toBeUndefined();

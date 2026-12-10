@@ -22,7 +22,8 @@ import { cn } from "@/lib/utils";
 import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineAppliedDeposit, lineCouponDiscount, lineMemberDiscount, retailRangeDiscountAllowed, roundMoney } from "convex/shared/orderMath";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
-import { useCheckoutBackend, type ApprovalRequest, type Catalog, type OrderLine } from "./backend";
+import { type ApprovalRequest, type Catalog, type OrderLine } from "./backend";
+import { useCheckoutActions } from "./checkout-actions";
 import { amountInput, depositSurplusLabel, scheduleLabel } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
 import { CheckoutPhoto } from "./CheckoutPhoto";
@@ -75,7 +76,7 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
   takeBack: ReactNode;
   canEditProductQuantity: boolean;
 }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const send = useSendApproval();
   const cashier = useStaffAccess().role === "cashier";
   // A cashier updating a repriced booking row may need a manager (customPrice).
@@ -164,7 +165,7 @@ const STEPPER_WORDS = {
 
 /** A room's nights or an extra's quantity, stepped on the server so quick taps add up. Removing the row is in its editor. */
 function QtyStepper({ line, run }: { line: OrderLine; run: Run }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const words = STEPPER_WORDS[line.kind === "room" ? "room" : "extra"];
   const unit = words.unit(line.qty);
   const step = (qtyChange: 1 | -1) => run(() => actions.updateLine({ lineId: line._id, qtyChange }));
@@ -267,7 +268,7 @@ function reveal(el: HTMLElement, oversized: "top" | "bottom" = "top") {
  * sales leave them as they are, so the discount and price stay in view. Each part saves on its own.
  */
 function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; eligible: Catalog["staff"]; catalogLoaded: boolean; run: Run }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const now = useNow();
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -323,7 +324,7 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
 }
 
 function LineEditor({ line, catalog, run, waiting, onSent }: { line: OrderLine; catalog: Catalog | undefined; run: Run; waiting: boolean; onSent: () => void }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const access = useStaffAccess();
   const cashier = access.role === "cashier";
   const send = useSendApproval();
@@ -469,7 +470,7 @@ function LineEditor({ line, catalog, run, waiting, onSent }: { line: OrderLine; 
  * approves. The server's NEEDS_APPROVAL opens the same request.
  */
 function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: Run; waiting: boolean; onSent: () => void }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const access = useStaffAccess();
   const cashier = access.role === "cashier";
   const send = useSendApproval();

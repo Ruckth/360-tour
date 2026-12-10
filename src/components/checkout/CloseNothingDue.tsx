@@ -2,7 +2,8 @@ import { Suspense, lazy, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/lib/staff-bookings";
-import { useCheckoutBackend, useCommerce, newAttemptKey, type CheckoutActions, type OrderId, type OrderView } from "./backend";
+import { useCommerce, newAttemptKey, type CheckoutActions, type OrderId, type OrderView } from "./backend";
+import { useCheckoutActions } from "./checkout-actions";
 import { payMode } from "./pay-desk";
 
 type Props = { view: OrderView; disabled: boolean; onPaid: (orderId: OrderId) => void; onReview: () => void };
@@ -17,7 +18,7 @@ export function CloseNothingDue(props: Props) {
 }
 
 function DirectClose({ view, disabled, onPaid, onReview }: Props) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const attempt = useRef<Parameters<CheckoutActions["settleOrder"]>[0] | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");

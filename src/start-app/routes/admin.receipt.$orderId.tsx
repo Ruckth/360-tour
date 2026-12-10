@@ -18,12 +18,14 @@ function StartAdminReceiptRoute() {
   const timing = useCheckoutTiming(convexCheckoutBackend);
   return (
     <CheckoutBackendProvider backend={timing.backend}>
-      <ReceiptView
-        orderId={orderId as OrderId}
-        // New sale asks before discarding a refund or task draft.
-        onNewSale={() => router.push("/admin/checkout", { ignoreBlocker: true })}
-        onOpenOrder={(id) => router.push(orderPath(id))}
-      />
+      {timing.timed(
+        <ReceiptView
+          orderId={orderId as OrderId}
+          // New sale asks before discarding a refund or task draft.
+          onNewSale={() => router.push("/admin/checkout", { ignoreBlocker: true })}
+          onOpenOrder={(id) => router.push(orderPath(id))}
+        />,
+      )}
       {timing.readout}
     </CheckoutBackendProvider>
   );

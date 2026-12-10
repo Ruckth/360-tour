@@ -3,10 +3,11 @@ import { act } from "../support/checkout-act";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { ComponentProps as ReceiptProps } from "react";
 import type { Id } from "convex/_generated/dataModel";
-import { createElement, type ComponentProps } from "react";
+import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type CustomerId } from "@/components/checkout/backend";
+import { type CustomerId } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { createFixtureBackend } from "../support/checkout-backend";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 
@@ -40,8 +41,8 @@ async function paidMassage() {
   const { orderId } = await pending(actions.addItem({ item: { kind: "service", serviceId: THAI_90 } }));
   await pending(actions.linkCustomer({ orderId, customerId: SOMCHAI }));
   await pending(actions.settleOrder({ orderId, idempotencyKey: "paid-massage-01", expectedDue: 160000, expectedRevision: 2, expectedCustomerRevision: 0, tenders: [{ method: "cash", amount: 160000 }] }));
-  const provider = { backend: backend as CheckoutBackend } as ComponentProps<typeof CheckoutBackendProvider>;
-  await act(async () => root.render(createElement(CheckoutBackendProvider, provider, createElement(ReceiptWithConfirm, { orderId, onNewSale: () => {}, onOpenOrder: () => {} }))));
+  const provider = { backend: backend };
+  await act(async () => root.render(createElement(FixtureProvider, provider, createElement(ReceiptWithConfirm, { orderId, onNewSale: () => {}, onOpenOrder: () => {} }))));
   return { backend, orderId };
 }
 

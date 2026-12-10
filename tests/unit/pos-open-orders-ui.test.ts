@@ -1,13 +1,15 @@
 import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
-import { createElement, useState, type ComponentProps } from "react";
+import { api } from "convex/_generated/api";
+import { createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type OrderRow, type OrdersPage } from "@/components/checkout/backend";
+import type { OrderId, OrderRow } from "@/components/checkout/backend";
+import { FixtureProvider, pageOf } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { OpenOrders, OrdersBrowser } from "@/components/checkout/OrderStrip";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 
@@ -25,8 +27,8 @@ const CASHIER: StaffAccessView = {
 };
 
 let root: Root;
-const provide = (backend: CheckoutBackend, child: ReturnType<typeof createElement>) =>
-  createElement(StaffAccessProvider, { access: CASHIER }, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, child));
+const provide = (backend: CheckoutFixture, child: ReturnType<typeof createElement>) =>
+  createElement(StaffAccessProvider, { access: CASHIER }, createElement(FixtureProvider, { backend }, child));
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>("button")];
 const button = (text: string, scope?: ParentNode) => buttons(scope).find((el) => el.textContent?.trim() === text);
 const list = () => document.querySelector<HTMLElement>('ul[aria-label="Open orders"]');
@@ -40,13 +42,20 @@ function row(n: number, extra: Partial<OrderRow> = {}): OrderRow {
   } as OrderRow;
 }
 
-/** The list on a backend whose open orders page is whatever the test sets. */
-async function showList(page: OrdersPage, currentId?: OrderId) {
+type PageArgs = { paginationOpts: { cursor: string | null; numItems: number } };
+/**
+ * The list on a backend whose first open orders page is `rows` (undefined: still loading), with a
+ * next page when `more`; that next page never answers, so it stays loading.
+ */
+async function showList(rows: OrderRow[] | undefined, { more = false, currentId }: { more?: boolean; currentId?: OrderId } = {}) {
   const onOpen = vi.fn();
-  const backend: CheckoutBackend = { ...await createFixtureBackend(), useOpenOrders: () => page };
+  const backend = await createFixtureBackend();
+  const pages = vi.fn((args: PageArgs) => (args.paginationOpts.cursor === null && rows ? pageOf(rows, { isDone: !more, continueCursor: "next" }) : undefined));
+  backend.override(api.pos.orders.listOpenOrders, (args) => pages(args as PageArgs));
   await act(async () => root.render(provide(backend, createElement(OpenOrders, { currentId, onOpen }))));
-  return onOpen;
+  return { onOpen, pages };
 }
+const askedForNextPage = expect.objectContaining({ paginationOpts: expect.objectContaining({ cursor: "next", numItems: 20 }) });
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -61,25 +70,25 @@ afterEach(async () => {
 
 describe("open orders list", () => {
   it("lets a manager page past orders without returns", async () => {
-    const loadMore = vi.fn();
-    const useOrders = vi.fn<CheckoutBackend["useOrders"]>().mockReturnValue({ results: [], status: "CanLoadMore", loadMore });
-    const backend = { ...await createFixtureBackend(), useOrders };
+    const backend = await createFixtureBackend();
+    const orders = vi.fn((args: PageArgs & { filter: unknown }) => (args.paginationOpts.cursor === null ? pageOf([], { isDone: false, continueCursor: "next" }) : undefined));
+    backend.override(api.pos.orders.listOrders, (args) => orders(args as PageArgs & { filter: unknown }));
     await act(async () => root.render(provide(backend, createElement(OrdersBrowser, { currentId: undefined, onOpen: vi.fn(), filter: "returned" }))));
-    expect(useOrders).toHaveBeenCalledWith("returned");
+    expect(orders).toHaveBeenCalledWith(expect.objectContaining({ filter: "returned" }));
     expect(document.body.textContent).toContain("No returns in these orders");
     await act(async () => button("Load more")!.click());
-    expect(loadMore).toHaveBeenCalledWith(20);
+    expect(orders).toHaveBeenLastCalledWith(askedForNextPage);
   });
 
   it("shows a spinner while the first page loads", async () => {
-    await showList({ results: [], status: "LoadingFirstPage", loadMore: vi.fn() });
+    await showList(undefined);
     expect(document.querySelector('[role="status"][aria-label="Loading orders"]')).toBeTruthy();
     expect(list()).toBeNull();
     expect(button("Load more")).toBeUndefined();
   });
 
   it("says so in one short line when there are none", async () => {
-    await showList({ results: [], status: "Exhausted", loadMore: vi.fn() });
+    await showList([]);
     expect(list()).toBeNull();
     expect(document.body.textContent).toContain("No open orders.");
     // The receipt lookup stays, for today's paid orders.
@@ -92,7 +101,7 @@ describe("open orders list", () => {
       row(1044, { bookingReference: "CONF-B", otherBookings: 1, itemCount: 1, due: 2600000 }),
       row(1043),
     ];
-    const onOpen = await showList({ results: rows, status: "Exhausted", loadMore: vi.fn() }, rows[1]._id);
+    const { onOpen } = await showList(rows, { currentId: rows[1]._id });
     const items = [...list()!.querySelectorAll("li")];
     expect(items.map((li) => li.querySelector("span span")?.textContent)).toEqual(["Order #1045", "Order #1044Current", "Order #1043"]);
     const visibleLabels = (item: HTMLElement) => [...item.querySelectorAll("span")].filter((span) => !span.children.length).map((span) => span.textContent);
@@ -111,12 +120,11 @@ describe("open orders list", () => {
   });
 
   it("offers Load more while there are more, and disables it while they load", async () => {
-    const loadMore = vi.fn();
-    await showList({ results: [row(1050)], status: "CanLoadMore", loadMore });
+    const { pages } = await showList([row(1050)], { more: true });
     await act(async () => button("Load more")!.click());
-    expect(loadMore).toHaveBeenCalledExactlyOnceWith(20);
+    expect(pages).toHaveBeenLastCalledWith(askedForNextPage);
 
-    await showList({ results: [row(1050)], status: "LoadingMore", loadMore });
+    // The next page is still loading.
     const more = buttons().find((el) => el.textContent?.includes("Load more"))!;
     expect(more.disabled).toBe(true);
     expect(more.querySelector('[aria-label="Loading more orders"]')).toBeTruthy();

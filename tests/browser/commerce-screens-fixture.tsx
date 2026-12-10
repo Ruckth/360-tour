@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
-import { CheckoutBackendProvider, type ApprovalQueueRow } from "@/components/checkout/backend";
+import { CheckoutBackendProvider } from "@/components/checkout/backend";
+import { ConvexProvider } from "convex/react";
+import { notifyFixtureStore } from "./convex-mock";
 import { CheckoutPreview, previewBackend } from "@/components/checkout/CheckoutPreview";
 import { CommerceMessages } from "@/components/checkout/commerce-messages";
 import { historyEntry } from "@/components/checkout/commerce-readers";
@@ -109,19 +111,25 @@ function ColdHistory({ empty }: { empty: boolean }) {
 }
 
 const waiting = previewQueue.filter((row) => row.kind === "discount");
-/** The server's pages for a promoted manager: their own 20 newer requests filter to nothing. */
-function useFilteredQueue() {
-  const [pages, setPages] = useState(1);
-  return pages === 1
-    ? { results: [] as ApprovalQueueRow[], status: "CanLoadMore" as const, loadMore: () => setTimeout(() => setPages(2), 300) }
-    : { results: waiting, status: "Exhausted" as const, loadMore: () => {} };
-}
+/** The server's pages for a promoted manager: their own 20 newer requests filter to nothing; the next page takes 300 ms. */
+let nextAskedAt: number | undefined;
+const filteredQueue = previewBackend("empty", "live", {
+  "pos/staffApprovals:pendingPage": (args) => {
+    if ((args.paginationOpts as { cursor: string | null }).cursor === null) return { page: [], isDone: false, continueCursor: "older" };
+    if (nextAskedAt === undefined) {
+      nextAskedAt = Date.now();
+      setTimeout(notifyFixtureStore, 300);
+    }
+    return Date.now() - nextAskedAt < 300 ? undefined : { page: waiting, isDone: true, continueCursor: "" };
+  },
+});
 
 function FilteredQueue() {
-  const backend = { ...previewBackend("empty", "live"), usePendingApprovals: useFilteredQueue };
+  const backend = filteredQueue;
   return (
     <CommerceMessages messages={commerceEn}>
       <ConfirmProvider>
+        <ConvexProvider client={backend.client}>
         <CheckoutBackendProvider backend={backend}>
           <div className="flex h-dvh flex-col bg-background text-foreground">
             <header className="flex h-16 items-center gap-3 border-b border-border px-4">
@@ -130,6 +138,7 @@ function FilteredQueue() {
             </header>
           </div>
         </CheckoutBackendProvider>
+        </ConvexProvider>
       </ConfirmProvider>
     </CommerceMessages>
   );

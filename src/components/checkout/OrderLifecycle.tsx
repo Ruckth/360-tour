@@ -1,9 +1,12 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/lib/staff-bookings";
-import { newAttemptKey, useCheckoutBackend, type CheckoutActions, type OrderView, type OrderId } from "./backend";
+import { newAttemptKey, type CheckoutActions, type OrderView, type OrderId } from "./backend";
+import { useCheckoutActions } from "./checkout-actions";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { historyTime } from "./OrderHistory";
 
@@ -18,7 +21,7 @@ export function discardQuestion(title: string) {
  * order on screen turns read only (its contents, customer, links and history are kept).
  */
 export function DiscardOrderDialog({ view, onClose }: { view: Pick<OrderView, "order">; onClose: () => void }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const attempt = useRef<Parameters<CheckoutActions["discardOrder"]>[0] | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -58,10 +61,9 @@ export function OrderLifecycle({ orderId, onDone, onPending, onOpen }: {
   orderId: OrderId; onDone: () => void;
   onPending: (pending: boolean) => void; onOpen: (id: OrderId) => void;
 }) {
-  const backend = useCheckoutBackend();
-  const view = backend.useOrder(orderId);
-  const review = backend.useRestoreCheck(orderId);
-  const actions = backend.useActions();
+  const view = useQuery(api.pos.orders.getOrder, { orderId });
+  const review = useQuery(api.pos.orders.restoreCheck, { orderId });
+  const actions = useCheckoutActions();
   const [attempt, setAttempt] = useState<Parameters<CheckoutActions["restoreOrder"]>[0] | null>(null);
   const sending = useRef(false);
   const [pending, setPending] = useState(false);

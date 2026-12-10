@@ -2,12 +2,13 @@
 import { act } from '../support/checkout-act';
 // Real shell/sidebar, with only auth, transport and router boundaries mocked.
 import type { Window as HappyDOMWindow } from 'happy-dom';
-import { createElement, type ComponentProps } from 'react';
+import { createElement } from 'react';
+import type { FunctionReference } from 'convex/server';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { CheckoutPhoto } from '@/components/checkout/CheckoutPhoto';
-import { CheckoutBackendProvider } from '@/components/checkout/backend';
+import { FixtureProvider } from '../support/convex-client';
 import { CheckoutView } from '@/components/checkout/CheckoutView';
 import { createFixtureBackend } from '../support/checkout-backend';
 
@@ -17,7 +18,21 @@ vi.mock('@clerk/tanstack-react-start', () => ({
   UserButton: () => null,
   SignInButton: () => null,
 }));
-vi.mock('convex/react', async (importOriginal) => ({ ...await importOriginal<typeof import('convex/react')>(), useConvex: () => ({}), useConvexAuth: () => ({ isAuthEnabled: true, isAuthenticated: true }), ...await (async () => (await import('./admin-shell-convex')).shellConvex({ role: 'owner' }))() }));
+vi.mock('convex/react', async (importOriginal) => {
+  const real = await importOriginal<typeof import('convex/react')>();
+  const shell = (await import('./admin-shell-convex')).shellConvex({ role: 'owner' });
+  // The shell alone reads canned answers; checkout under the test's client reads its database.
+  const live = () => real.useConvex() !== undefined;
+  return {
+    ...real,
+    useConvexAuth: () => ({ isAuthEnabled: true, isAuthenticated: true }),
+    useConvex: () => real.useConvex() ?? {},
+    useQuery: ((ref: FunctionReference<"query">, args: unknown) => (live() ? real.useQuery(ref, args as never) : shell.useQuery(ref, args))) as typeof real.useQuery,
+    useQueries: ((queries) => (live() ? real.useQueries(queries) : shell.useQueries())) as typeof real.useQueries,
+    useMutation: ((ref) => (live() ? real.useMutation(ref) : shell.useMutation())) as typeof real.useMutation,
+    usePaginatedQuery: ((ref, args, options) => (live() ? real.usePaginatedQuery(ref, args, options) : shell.usePaginatedQuery())) as typeof real.usePaginatedQuery,
+  };
+});
 vi.mock('@/platform/navigation', () => ({
   useSettledEntry: () => 0,
   usePathname: () => route.pathname,
@@ -134,7 +149,7 @@ it('enforces the new inline stepper bounds and keeps totals correct at 99 and on
   const actions = backend.useActions();
   const { orderId, lineId } = await actions.addItem({ item: { kind: 'extra', name: 'Bounded extra', price: 10000 } });
   await actions.updateLine({ lineId, qtyChange: 98 });
-  await act(async () => root.render(createElement(CheckoutBackendProvider, { backend, children: null } as ComponentProps<typeof CheckoutBackendProvider>,
+  await act(async () => root.render(createElement(FixtureProvider, { backend },
     createElement(CheckoutView, { orderId, onOrderChange: () => {}, onPaid: () => {} }))));
   const panel = () => document.querySelector('aside')!;
   expect(panel().querySelector('output')?.textContent).toBe('99');
@@ -184,9 +199,9 @@ for (const theme of ['light', 'dark'] as const) {
 
   it(`${theme}: the checkout Orders dialog and its blurred backdrop take the app theme`, async () => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    await act(async () => root.render(createElement(CheckoutBackendProvider, {
-      backend: await createFixtureBackend(), children: null,
-    } as ComponentProps<typeof CheckoutBackendProvider>, createElement(CheckoutView, { orderId: null, onOrderChange: () => {}, onPaid: () => {} }))));
+    await act(async () => root.render(createElement(FixtureProvider, {
+      backend: await createFixtureBackend(),
+    }, createElement(CheckoutView, { orderId: null, onOrderChange: () => {}, onPaid: () => {} }))));
     await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Orders')!.click());
     const content = document.querySelector('[role=dialog]')!;
     const overlay = content.previousElementSibling!;

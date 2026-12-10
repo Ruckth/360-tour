@@ -1,3 +1,5 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { CalendarClock, Check, Link2, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { formatMoney } from "@/components/admin/labels";
@@ -15,7 +17,8 @@ import { formatReceiptNumber } from "convex/shared/orderMath";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { cn } from "@/lib/utils";
 import type { Id } from "convex/_generated/dataModel";
-import { newAttemptKey, useCheckoutBackend, type LinkCandidate, type OrderLine, type OrderLink, type OrderView } from "./backend";
+import { newAttemptKey, type LinkCandidate, type OrderLine, type OrderLink, type OrderView } from "./backend";
+import { useCheckoutActions } from "./checkout-actions";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { checkoutErrorText } from "./refunds";
 
@@ -93,15 +96,14 @@ function useOnceWrite() {
 }
 
 function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: OrderLine; target: "appointment" | "booking"; onClose: () => void }) {
-  const backend = useCheckoutBackend();
-  const actions = backend.useActions();
+  const actions = useCheckoutActions();
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<LinkCandidate | null>(null);
   const [reason, setReason] = useState("");
   const [notifyGuest, setNotifyGuest] = useState(false);
   const [selectionEdited, setSelectionEdited] = useState(false);
   const { confirmDiscard } = useUnsavedGuard(selectionEdited || Boolean(query.trim() || reason.trim()) || notifyGuest);
-  const candidates = backend.useLinkCandidates({ orderId: view.order._id, lineId: line._id, query });
+  const candidates = useQuery(api.pos.sourceReads.linkCandidates, { orderId: view.order._id, lineId: line._id, query: query.trim() || undefined });
   const cashier = useStaffAccess().role === "cashier";
   // The only appointment or stay that fits opens straight on its review; Back still shows the list.
   const [autoPicked, setAutoPicked] = useState(false);
@@ -230,7 +232,7 @@ function Review({ view, line, chosen }: { view: OrderView; line: OrderLine; chos
 }
 
 function UnlinkDialog({ view, line, link, onClose }: { view: OrderView; line: OrderLine; link: OrderLink; onClose: () => void }) {
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const [reason, setReason] = useState("");
   const { confirmDiscard } = useUnsavedGuard(Boolean(reason.trim()));
   const { saving, error, save } = useOnceWrite();

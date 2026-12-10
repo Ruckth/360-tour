@@ -2,12 +2,17 @@ import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
 import { IntlProvider } from "use-intl";
 import { useCommerceCopy } from "@/components/checkout/commerce-copy";
-import { createElement, useState, type ComponentProps, type ReactNode } from "react";
+import { createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { AUTO_PAGES, CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
-import { CheckoutBackendProvider, COMMERCE_OFF, type CheckoutBackend, type HistoryEntry } from "@/components/checkout/backend";
+import { COMMERCE_OFF, type CheckoutBackend, type HistoryEntry } from "@/components/checkout/backend";
+import { FixtureProvider, overCanned, pageOf } from "../support/convex-client";
+import { ConvexProvider } from "convex/react";
+import { api } from "convex/_generated/api";
+import { useCheckoutActions } from "@/components/checkout/checkout-actions";
+import type { CheckoutActions } from "@/components/checkout/backend";
 import { previewBackend } from "@/components/checkout/CheckoutPreview";
 import { maskReceiptCodes, receiptCommerce, receiptText, type IssuedBenefit } from "@/components/checkout/checkout-ui";
 import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID, commerceReceipt, commerceRedemptionReceipt } from "@/components/checkout/design/commerce-receipt";
@@ -15,7 +20,7 @@ import { HistoryList } from "@/components/checkout/EditHistory";
 import { createFixtureBackend } from "@/components/checkout/fixture-backend";
 import { OrderLineRow } from "@/components/checkout/OrderLineRow";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
-import { PAGE_TOOLS, p95, resetTiming, TimingReadout, timingRows, withTiming } from "@/components/checkout/timing";
+import { PAGE_TOOLS, p95, resetTiming, TimingReadout, timedActions, timingRows } from "@/components/checkout/timing";
 import { timingOptIn, useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { historyEntry, receiptAttempt, receiptReturnable } from "@/components/checkout/commerce-readers";
 import { fieldChanges } from "@/components/checkout/history-changes";
@@ -41,10 +46,12 @@ let root: Root;
 const messages = { ...en, ...commerceEn, ...displayEn };
 const intl = { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
 const thaiIntl = { ...intl, locale: "th", messages: { ...th, ...commerceTh } };
-const render = (backend: CheckoutBackend, node: ReactNode, options = intl) => act(async () => root.render(
-  createElement(IntlProvider, options, createElement(ConfirmProvider, null, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, node))),
+/** A canned backend: the preview's, or one a test overrides (overCanned). */
+type Canned = CheckoutBackend & { client: ReturnType<typeof createFixtureBackend>["client"] };
+const render = (backend: Canned, node: ReactNode, options = intl) => act(async () => root.render(
+  createElement(IntlProvider, options, createElement(ConfirmProvider, null, createElement(FixtureProvider, { backend }, node))),
 ));
-const receipt = (backend: CheckoutBackend, orderId = COMMERCE_RECEIPT_ID, options = intl) => render(backend, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }), options);
+const receipt = (backend: Canned, orderId = COMMERCE_RECEIPT_ID, options = intl) => render(backend, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }), options);
 const article = () => document.querySelector<HTMLElement>("article.pos-receipt")!;
 const text = () => document.body.textContent ?? "";
 const buttons = (name: string) => [...document.querySelectorAll("button")].filter((el) => el.textContent?.trim() === name);
@@ -71,10 +78,13 @@ afterEach(async () => {
 /** The commerce receipt with the commerce readers on, as the dark state ships (every switch Off). */
 const dark = () => previewBackend("empty", "dark");
 /** The same receipt document, read by a backend without commerce readers (COMMERCE_OFF). */
-function offBackend(): CheckoutBackend {
-  const base = createFixtureBackend("coupon-paid");
-  return { ...base, useOrder: (id, view) => (id === COMMERCE_RECEIPT_ID ? commerceReceipt : base.useOrder(id, view)) };
+function offBackend() {
+  return createFixtureBackend("coupon-paid", undefined, { "pos/orders:getOrder": (args, canned) => (args.orderId === COMMERCE_RECEIPT_ID ? commerceReceipt : canned(args)) });
 }
+/** A canned order view, read at once (the canned client answers synchronously). */
+const cannedOrder = (backend: Canned, orderId: string) => backend.client.watchQuery(api.pos.orders.getOrder, { orderId }).localQueryResult()!;
+/** The dark receipt state with the order read answering `read`. */
+const darkReading = (read: (orderId: string) => unknown) => createFixtureBackend("empty", "dark", { "pos/orders:getOrder": (args) => read(args.orderId as string) });
 const rowOf = (name: string) => [...article().querySelectorAll<HTMLElement>("ul > li")].find((li) => li.firstElementChild?.textContent?.startsWith(name));
 
 describe("commerce receipt", () => {
@@ -108,7 +118,7 @@ describe("commerce receipt", () => {
       ? { ...line, depositSurplus: 10000, depositReceiptNumber: 42 }
       : line);
     const view = { ...commerceReceipt, lines };
-    await receipt({ ...dark(), useOrder: () => view }, COMMERCE_RECEIPT_ID, thaiIntl);
+    await receipt(darkReading(() => view), COMMERCE_RECEIPT_ID, thaiIntl);
     expect(rowOf("Spa robe · Blue / L")?.querySelector('[data-testid="receipt-line-deposit-surplus"]')?.textContent)
       .toBe("เงินมัดจำส่วนเกินในใบเสร็จ R-000042฿100");
     expect(article().querySelectorAll('[data-testid="receipt-line-deposit-surplus"]')).toHaveLength(1);
@@ -147,13 +157,13 @@ describe("commerce receipt", () => {
     expect(extras.history).toEqual(finite.editHistory);
     const copy = { t: (key: string, values?: Record<string, string | number>) => `${key}${values ? JSON.stringify(values) : ""}`, money: String, date: String };
     expect(receiptText(unlimited, "Auralis Cove Retreat", copy)).toContain(`  ${finite.codeMask}`);
-    const base = dark();
+    const base = darkReading(() => unlimited);
     const targets: unknown[] = [];
     const useHistory: NonNullable<CheckoutBackend["commerce"]>["useHistory"] = (target) => {
       targets.push(target);
       return { results: [], status: "Exhausted", loadMore: () => {} };
     };
-    await receipt({ ...base, useOrder: () => unlimited, commerce: { ...base.commerce!, useHistory } });
+    await receipt({ ...base, commerce: { ...base.commerce!, useHistory } });
     const voucher = rowOf("Gift voucher")!;
     expect(voucher.querySelector("[data-voucher-mask]")?.textContent).toBe(finite.codeMask);
     expect(voucher.textContent).toContain("No expiry");
@@ -167,7 +177,7 @@ describe("commerce receipt", () => {
   it("lists the member discount separately from goodwill in receipt totals", async () => {
     const original = commerceRedemptionReceipt.totals;
     const totals = { ...original, member: 5000, discount: original.discount + 5000, total: original.total - 5000 };
-    await receipt({ ...dark(), useOrder: () => ({ ...commerceRedemptionReceipt, totals }) }, COMMERCE_REDEMPTION_ID);
+    await receipt(darkReading(() => ({ ...commerceRedemptionReceipt, totals })), COMMERCE_REDEMPTION_ID);
     const summary = article().querySelector("dl")!;
     expect(summary.textContent).toContain("Member discount-฿50");
     expect(summary.textContent).toContain("Goodwill credit-฿100");
@@ -219,16 +229,14 @@ describe("commerce receipt", () => {
 
   it("marks a voucher-only sale as not a tax invoice (D9)", async () => {
     const voucherOnly = { ...commerceReceipt, lines: commerceReceipt.lines.filter((line) => line.kind === "voucher"), voucherPayments: [] };
-    const base = dark();
-    await receipt({ ...base, useOrder: (id) => (id === COMMERCE_RECEIPT_ID ? voucherOnly : null) });
+    await receipt(darkReading((id) => (id === COMMERCE_RECEIPT_ID ? voucherOnly : null)));
     expect(document.querySelector('[data-testid="receipt-not-tax-invoice"]')?.textContent).toBe("Voucher sale · not a tax invoice");
     expect(article().textContent).not.toContain("VAT 7% included");
   });
 
   it("never shows a full voucher code, even if one reached the receipt by mistake", async () => {
     const leaked = { ...commerceRedemptionReceipt, voucherPayments: [{ ...commerceRedemptionReceipt.voucherPayments![0], codeMask: "GV-7K2M-7PAX" }] };
-    const base = dark();
-    await receipt({ ...base, useOrder: (id) => (id === COMMERCE_RECEIPT_ID ? leaked : null) });
+    await receipt(darkReading((id) => (id === COMMERCE_RECEIPT_ID ? leaked : null)));
     expect(text()).toContain("Gift voucher GV-••••-7PAX");
     expect(text()).not.toMatch(FULL_CODE);
   });
@@ -245,8 +253,7 @@ describe("commerce receipt", () => {
         ...rest.map((line) => (line.kind === "service" ? { ...line, staffName: `Ploy ${code}` } : line)),
       ],
     };
-    const base = dark();
-    await receipt({ ...base, useOrder: (id) => (id === COMMERCE_RECEIPT_ID ? typed : null) });
+    await receipt(darkReading((id) => (id === COMMERCE_RECEIPT_ID ? typed : null)));
     expect(article().textContent).toContain("Gold Wellness GV-••••-Q9XD");
     expect(article().textContent).toContain("Customer: Maya GV-••••-Q9XD");
     expect(text()).not.toMatch(FULL_CODE);
@@ -255,8 +262,7 @@ describe("commerce receipt", () => {
   // Audit r2 blocker 1: the dark receipt, a code appended to the item name in each spelling.
   it.each(SPELLINGS)("masks %s typed into an item name on the paper and in the shared text", async (code) => {
     const typed = { ...commerceReceipt, lines: commerceReceipt.lines.map((line, index) => (index ? line : { ...line, name: `${line.name} ${code}` })) };
-    const base = dark();
-    await receipt({ ...base, useOrder: (id) => (id === COMMERCE_RECEIPT_ID ? typed : null) });
+    await receipt(darkReading((id) => (id === COMMERCE_RECEIPT_ID ? typed : null)));
     expect(article().textContent).toContain("Gold Wellness GV-••••-Q9XD");
     expect(text()).not.toMatch(FULL_CODE);
     const shared = receiptText(typed, "Auralis Cove Retreat");
@@ -266,7 +272,7 @@ describe("commerce receipt", () => {
 
   it("leaves room numbers, phone numbers, amounts and names on the paper as they are", () => {
     const plain = createFixtureBackend("coupon-paid");
-    const view = plain.useOrder("fxbill000011" as typeof COMMERCE_RECEIPT_ID)!;
+    const view = cannedOrder(plain, "fxbill000011");
     const ordinary = ["Room 1204 minibar", "Call +66 81 234 5678", "Tip ฿2,600.00", "Mia Tanaka", "Gvantsa Beridze", "Booking SPA-2026-AB12CD"];
     const typed = { ...view, receiptCustomer: { name: "Maya Lin" }, lines: view.lines.map((line, index) => ({ ...line, name: ordinary[index % ordinary.length] })) };
     expect(maskReceiptCodes(typed)).toBe(typed);
@@ -274,10 +280,10 @@ describe("commerce receipt", () => {
 
   it("masks a full code typed into an extra on a receipt from before commerce, and changes nothing else", async () => {
     const plain = createFixtureBackend("coupon-paid");
-    const view = plain.useOrder("fxbill000011" as typeof COMMERCE_RECEIPT_ID)!;
+    const view = cannedOrder(plain, "fxbill000011");
     expect(maskReceiptCodes(view)).toBe(view);
     const typed = { ...view, lines: view.lines.map((line, index) => (index ? line : { ...line, name: "Gift for GV-7K2M-Q9XD" })) };
-    await receipt({ ...plain, useOrder: (id) => (id ? typed : null) }, view.order._id);
+    await receipt(createFixtureBackend("coupon-paid", undefined, { "pos/orders:getOrder": () => typed }), view.order._id);
     expect(article().textContent).toContain("Gift for GV-••••-Q9XD");
     expect(text()).not.toMatch(FULL_CODE);
     expect(receiptText(typed, "Auralis Cove Retreat")).toContain("Gift for GV-••••-Q9XD");
@@ -380,8 +386,8 @@ describe("live receipt status (getOrder's projection)", () => {
 
     const render = async (open: object) => {
       const view = plain({ activeReturn: open });
-      const base = dark();
-      await receipt({ ...base, useOrder: () => view, commerce: { ...base.commerce!, useReturnable: () => receiptReturnable(view) } } as CheckoutBackend);
+      const base = darkReading(() => view);
+      await receipt({ ...base, commerce: { ...base.commerce!, useReturnable: () => receiptReturnable(view) } });
       return document.querySelector('[data-testid="receipt-open-return"]')!.textContent;
     };
     expect(await render(existing)).toContain("฿100 back to voucher GV-••••-7PAX");
@@ -393,8 +399,8 @@ describe("live receipt status (getOrder's projection)", () => {
 
   it("renders the live cards on the real receipt from the same order read", async () => {
     const view = projected({ paymentAttempt: attempt, activeReturn });
-    const base = dark();
-    const live = { ...base, useOrder: () => view, commerce: { ...base.commerce!, usePaymentAttempt: () => receiptAttempt(view), useReturnable: () => receiptReturnable(view) } } as CheckoutBackend;
+    const base = darkReading(() => view);
+    const live = { ...base, commerce: { ...base.commerce!, usePaymentAttempt: () => receiptAttempt(view), useReturnable: () => receiptReturnable(view) } };
     await receipt(live);
     expect(document.querySelector('[data-testid="receipt-attempt"]')?.textContent).toContain("Money taken · sale not saved");
     const open = document.querySelector('[data-testid="receipt-open-return"]')!;
@@ -408,9 +414,9 @@ describe("live receipt status (getOrder's projection)", () => {
 describe("receipts from before commerce", () => {
   it("render without the Commerce copy, exactly as today, whatever the switches", async () => {
     const plain = createFixtureBackend("coupon-paid");
-    const orderId = plain.useOrder("fxbill000011" as typeof COMMERCE_RECEIPT_ID)!.order._id;
+    const orderId = cannedOrder(plain, "fxbill000011").order._id;
     // No intl provider at all: today's receipt never reads commerce copy.
-    await act(async () => root.render(createElement(ConfirmProvider, null, createElement(CheckoutBackendProvider, { backend: plain } as ComponentProps<typeof CheckoutBackendProvider>, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() })))));
+    await act(async () => root.render(createElement(ConfirmProvider, null, createElement(FixtureProvider, { backend: plain }, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() })))));
     const today = article().innerHTML;
     expect(article().querySelector("[data-receipt-kind]")).toBeNull();
     await act(async () => root.unmount());
@@ -421,7 +427,7 @@ describe("receipts from before commerce", () => {
   });
 
   it("share the same text with or without commerce copy", () => {
-    const view = createFixtureBackend("coupon-paid").useOrder("fxbill000011" as typeof COMMERCE_RECEIPT_ID)!;
+    const view = cannedOrder(createFixtureBackend("coupon-paid"), "fxbill000011");
     expect(receiptCommerce(view)).toBeNull();
     const copy = { t: (key: string) => key, money: String, date: String };
     expect(receiptText(view, "Auralis Cove Retreat", copy)).toBe(receiptText(view, "Auralis Cove Retreat"));
@@ -511,7 +517,7 @@ describe("customer display", () => {
 });
 
 describe("Approvals", () => {
-  async function openPanel(backend: CheckoutBackend) {
+  async function openPanel(backend: Canned) {
     await render(backend, createElement(CheckoutStaffControls));
     const trigger = document.querySelector<HTMLElement>('[data-testid="approvals-button"]')!;
     await act(async () => trigger.click());
@@ -519,17 +525,26 @@ describe("Approvals", () => {
   }
   const items = () => [...document.querySelectorAll<HTMLElement>('[data-testid="approval-request"]')];
   /** Counts what the panel reads: the queue once, a detail per selected request, never an order. */
-  function counted(backend: CheckoutBackend) {
+  function counted(canned: Canned, queue?: ReturnType<typeof pageOf>) {
     const details = new Set<string>();
     const orders = vi.fn();
-    return {
-      details, orders,
-      backend: {
-        ...backend,
-        useOrder: (id: Parameters<CheckoutBackend["useOrder"]>[0], view?: Parameters<CheckoutBackend["useOrder"]>[1]) => { orders(id); return backend.useOrder(id, view); },
-        useApprovalDetail: (id: Parameters<CheckoutBackend["useApprovalDetail"]>[0]) => { if (id) details.add(id); return backend.useApprovalDetail(id); },
-      } satisfies CheckoutBackend,
-    };
+    const backend = overCanned(canned);
+    if (queue) backend.override(api.pos.staffApprovals.pendingPage, () => queue as never);
+    backend.override(api.pos.orders.getOrder, (args, next) => { orders(args.orderId); return next(args); });
+    backend.override(api.pos.staffApprovals.detail, (args, next) => { details.add(args.requestId); return next(args); });
+    return { details, orders, backend };
+  }
+  /** The canned queue's first page, as the panel reads it. */
+  const queueOf = (backend: Canned) => backend.client.query(api.pos.staffApprovals.pendingPage, { paginationOpts: { numItems: 20, cursor: null } });
+  /** The queue as pages: `page(cursor)` answers each, recording every cursor asked for after the first. */
+  function paged(canned: Canned, page: (cursor: string | null) => ReturnType<typeof pageOf>) {
+    const backend = overCanned(canned);
+    const asked = new Set<string>();
+    backend.override(api.pos.staffApprovals.pendingPage, (args) => {
+      if (args.paginationOpts.cursor !== null) asked.add(args.paginationOpts.cursor);
+      return page(args.paginationOpts.cursor) as never;
+    });
+    return { backend, asked };
   }
 
   it("lists every request as one compact page and opens only the selected one's detail", async () => {
@@ -573,28 +588,23 @@ describe("Approvals", () => {
 
   it("loads the next cursor page on Show more requests", async () => {
     const base = previewBackend("spa", "live");
-    const loadMore = vi.fn();
-    await openPanel({ ...base, usePendingApprovals: () => ({ ...base.usePendingApprovals(), status: "CanLoadMore", loadMore }) });
+    const queue = await queueOf(base);
+    const { backend, asked } = paged(base, (cursor) => (cursor === null ? { ...queue, isDone: false, continueCursor: "older" } : pageOf([])));
+    await openPanel(backend);
     expect(document.querySelector("[data-approval-count]")?.textContent).toBe("3+ waiting");
     const more = buttons("Show more requests")[0];
     await act(async () => more.click());
-    expect(loadMore).toHaveBeenCalledWith(20);
+    expect([...asked]).toEqual(["older"]);
   });
 
   // Audit r2 blocker 2: a promoted cashier's own newer requests fill the first page.
   it("reads past a first page with nothing to approve and never says Nothing waiting while pages remain", async () => {
     const base = previewBackend("spa", "live");
-    const waiting = base.usePendingApprovals().results.filter((row) => row.kind === "discount");
-    const loadMore = vi.fn();
-    function usePendingApprovals() {
-      const [pages, setPages] = useState(1);
-      return pages === 1
-        ? { results: [], status: "CanLoadMore" as const, loadMore: (n: number) => { loadMore(n); setPages(2); } }
-        : { results: waiting, status: "Exhausted" as const, loadMore };
-    }
-    await render({ ...base, usePendingApprovals }, createElement(CheckoutStaffControls));
+    const waiting = (await queueOf(base)).page.filter((row) => row.kind === "discount");
+    const { backend, asked } = paged(base, (cursor) => (cursor === null ? pageOf([], { isDone: false, continueCursor: "older" }) : pageOf(waiting)));
+    await render(backend, createElement(CheckoutStaffControls));
     await settle();
-    expect(loadMore).toHaveBeenCalledWith(20);
+    expect([...asked]).toEqual(["older"]);
     expect(document.querySelector("[data-approval-count]")?.textContent).toBe("1 waiting");
     await act(async () => document.querySelector<HTMLElement>('[data-testid="approvals-button"]')!.click());
     await until(() => items().length === 1);
@@ -604,18 +614,19 @@ describe("Approvals", () => {
 
   it(`stops reading on its own after ${AUTO_PAGES} pages and offers Show more requests instead of Nothing waiting`, async () => {
     const base = previewBackend("spa", "live");
-    const loadMore = vi.fn();
-    await render({ ...base, usePendingApprovals: () => ({ results: [], status: "CanLoadMore" as const, loadMore }) }, createElement(CheckoutStaffControls));
+    // Every page is empty with more behind it.
+    const { backend, asked } = paged(base, (cursor) => pageOf([], { isDone: false, continueCursor: `${cursor ?? ""}+` }));
+    await render(backend, createElement(CheckoutStaffControls));
     await settle();
-    expect(loadMore).toHaveBeenCalledTimes(AUTO_PAGES);
+    expect(asked.size).toBe(AUTO_PAGES);
     expect(document.querySelector("[data-approval-count]")).toBeNull();
     await act(async () => document.querySelector<HTMLElement>('[data-testid="approvals-button"]')!.click());
     expect(text()).not.toContain("Nothing waiting");
     expect(document.querySelector('[data-testid="approvals-none-loaded"]')?.textContent).toBe("None you can approve in the newest requests.");
     await act(async () => buttons("Show more requests")[0].click());
-    expect(loadMore).toHaveBeenCalledTimes(AUTO_PAGES + 1);
+    expect(asked.size).toBe(AUTO_PAGES + 1);
     // Exhausted and empty: now it is nothing.
-    await render({ ...base, usePendingApprovals: () => ({ results: [], status: "Exhausted" as const, loadMore }) }, createElement(CheckoutStaffControls));
+    await act(async () => { backend.override(api.pos.staffApprovals.pendingPage, () => pageOf([]) as never); });
     expect(text()).toContain("Nothing waiting.");
     expect(buttons("Show more requests")).toHaveLength(0);
   });
@@ -623,10 +634,10 @@ describe("Approvals", () => {
   // Sol r2: stale requests from before commerce don't count as waiting or open first.
   it("counts only requests that can still be decided and opens the first of those", async () => {
     const base = previewBackend("spa", "live");
-    const rows = base.usePendingApprovals().results;
-    const soonest = rows.reduce((a, b) => (a.expiresAt < b.expiresAt ? a : b));
-    const marked = rows.map((row) => (row._id === soonest._id ? { ...row, actionable: false } : row));
-    const { backend, details } = counted({ ...base, usePendingApprovals: () => ({ ...base.usePendingApprovals(), results: marked }) });
+    const queue = await queueOf(base);
+    const soonest = queue.page.reduce((a, b) => (a.expiresAt < b.expiresAt ? a : b));
+    const marked = queue.page.map((row) => (row._id === soonest._id ? { ...row, actionable: false } : row));
+    const { backend, details } = counted(base, { ...queue, page: marked });
     await openPanel(backend);
     expect(document.querySelector("[data-approval-count]")?.textContent).toBe("2 waiting");
     expect(items()).toHaveLength(2);
@@ -854,13 +865,13 @@ describe("Edit · History", () => {
 describe("?timing=1", () => {
   it("records each checkout write and reports its p95 on this device", async () => {
     resetTiming();
-    const base = createFixtureBackend("spa");
-    const actions = withTiming(base).useActions();
-    await actions.addItem({ item: { kind: "extra", name: "Tea", price: 10000 } }).catch(() => undefined);
-    await actions.addItem({ item: { kind: "extra", name: "Tea", price: 10000 } }).catch(() => undefined);
+    const writes = { addItem: async () => { throw new Error("Preview only"); } };
+    const actions = timedActions(writes, "");
+    await actions.addItem().catch(() => undefined);
+    await actions.addItem().catch(() => undefined);
     expect(timingRows()).toEqual([{ action: "addItem", runs: 2, p95: expect.any(Number) }]);
     // The same actions object always gets the same timed wrapper, so memoized consumers stay stable.
-    expect(withTiming(base).useActions()).toBe(actions);
+    expect(timedActions(writes, "")).toBe(actions);
   });
 
   // Audit r1 finding 3: creating the order drops ?timing=1; the tab stays opted in through settlement.
@@ -878,11 +889,14 @@ describe("?timing=1", () => {
     resetTiming();
     const base = createFixtureBackend("spa");
     let param: string | null = "1";
-    let actions: ReturnType<CheckoutBackend["useActions"]> | null = null;
+    let actions: CheckoutActions | null = null;
+    function Writes() {
+      actions = useCheckoutActions();
+      return null;
+    }
     function Page() {
-      const { backend, readout } = useCheckoutTiming(base);
-      actions = backend.useActions();
-      return readout;
+      const { readout, timed } = useCheckoutTiming(base);
+      return createElement(ConvexProvider, { client: base.client }, readout, timed(createElement(Writes)));
     }
     searchParams.get = () => param;
     await act(async () => root.render(createElement(Page)));
@@ -890,7 +904,6 @@ describe("?timing=1", () => {
     // New order: the URL becomes /admin/checkout?order=… without timing.
     param = null;
     await act(async () => root.render(createElement(Page)));
-    await until(() => actions !== base.useActions());
     await actions!.addItem({ item: { kind: "extra", name: "Tea", price: 10000 } }).catch(() => undefined);
     await actions!.settleOrder({} as never).catch(() => undefined);
     expect(timingRows().map((row) => row.action).sort()).toEqual(["addItem", "settleOrder"]);

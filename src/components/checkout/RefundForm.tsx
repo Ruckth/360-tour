@@ -6,7 +6,8 @@ import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { newAttemptKey, useCheckoutBackend, type OrderLine, type OrderView } from "./backend";
+import { newAttemptKey, type OrderLine, type OrderView } from "./backend";
+import { useCheckoutActions } from "./checkout-actions";
 import { TOUCH_TARGETS, amountInput } from "./checkout-ui";
 import {
   REFUND_METHODS, answeredRefusal, checkoutErrorText, defaultRefundMethod, refundAmountSatang, refundButtonLabel, remainingFromError, satangInput, satangMoney, type RefundMethod,
@@ -31,7 +32,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
   onBusyChange: (busy: boolean) => void;
 }) {
   const id = useId();
-  const actions = useCheckoutBackend().useActions();
+  const actions = useCheckoutActions();
   const access = useStaffAccess();
   const cashier = access.role === "cashier";
   const [refused, setRefused] = useState(false);

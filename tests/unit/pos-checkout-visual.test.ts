@@ -3,13 +3,15 @@ import { act } from '../support/checkout-act';
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Id } from "convex/_generated/dataModel";
-import { createElement, useEffect, useState, type ComponentProps } from "react";
+import { createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/backend";
+import { api } from "convex/_generated/api";
+import { FixtureProvider } from "../support/convex-client";
 import { sectionCount } from "@/components/checkout/CatalogPane";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
 let root: Root;
 const shown: { orderId: OrderId | null } = { orderId: null };
@@ -18,8 +20,8 @@ function Page({ start = null }: { start?: OrderId | null }) {
   useEffect(() => { shown.orderId = orderId; });
   return createElement(CheckoutView, { orderId, onOrderChange: setOrderId, onPaid: () => {} });
 }
-const show = (backend: CheckoutBackend, start: OrderId | null = null) =>
-  act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { start }))));
+const show = (backend: CheckoutFixture, start: OrderId | null = null) =>
+  act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(Page, { start }))));
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(200); });
 const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
 const catalog = () => document.querySelector<HTMLElement>("#checkout-catalog")!;
@@ -72,7 +74,9 @@ describe("checkout catalog photos", () => {
   });
 
   it("shows loading tiles until the catalog arrives", async () => {
-    await show({ ...await createFixtureBackend(), useCatalog: () => undefined });
+    const backend = await createFixtureBackend();
+    backend.override(api.pos.catalog.stableCatalog, () => undefined);
+    await show(backend);
     expect(document.querySelector('[role="status"][aria-label="Loading items"]')).toBeTruthy();
   });
 });

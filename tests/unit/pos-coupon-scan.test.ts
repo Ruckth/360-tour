@@ -6,10 +6,11 @@ import { createElement, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../messages/en.json";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId } from "@/components/checkout/backend";
+import { type OrderId } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { scanProblem } from "@/components/checkout/CouponScanDialog";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
 type Decode = (result: { data: string }) => void;
 const scanners = vi.hoisted(() => {
@@ -50,9 +51,9 @@ function Page({ start }: { start: OrderId | null }) {
   const [orderId, setOrderId] = useState<OrderId | null>(start);
   return createElement(CheckoutView, { orderId, onOrderChange: setOrderId, onPaid: () => {} });
 }
-const show = (backend: CheckoutBackend, start: OrderId) =>
+const show = (backend: CheckoutFixture, start: OrderId) =>
   act(async () =>
-    root.render(createElement(IntlProvider, intl, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { start })))),
+    root.render(createElement(IntlProvider, intl, createElement(FixtureProvider, { backend }, createElement(Page, { start })))),
   );
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(400); });
 const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
@@ -66,7 +67,7 @@ const problem = () => dialog()?.querySelector('[data-testid="coupon-scan-problem
 
 const service = (n: number) => ({ kind: "service" as const, serviceId: `fxsvc${String(n).padStart(6, "0")}` as Id<"services"> });
 /** Thai massage 60 ฿1,200 + Foot spa 45 ฿600 + Breakfast basket ฿450, as in pos-coupon-ui. */
-async function spaOrder(backend: CheckoutBackend) {
+async function spaOrder(backend: CheckoutFixture) {
   const actions = backend.useActions();
   const first = actions.addItem({ item: service(1) });
   await vi.advanceTimersByTimeAsync(200);

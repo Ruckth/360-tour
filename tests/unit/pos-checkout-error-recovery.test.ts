@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { act } from '../support/checkout-act';
-import { Component, createElement, type ComponentProps, type ReactNode } from 'react';
+import { FixtureProvider, pageOf } from "../support/convex-client";
+import { Component, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId } from '@/components/checkout/backend';
+import type { OrderId } from '@/components/checkout/backend';
+import { api } from 'convex/_generated/api';
 import { OpenOrders } from "@/components/checkout/OrderStrip";
 import { CheckoutView } from '@/components/checkout/CheckoutView';
-import { createFixtureBackend } from '../support/checkout-backend';
+import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 
 let root: Root;
 class PageBoundary extends Component<{ children?: ReactNode }, { failed: boolean }> {
@@ -19,8 +21,8 @@ function type(input: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
-async function render(backend: CheckoutBackend, orderId: OrderId) {
-  await act(async () => root.render(createElement(PageBoundary, {}, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(CheckoutView, { orderId, onOrderChange: () => {}, onPaid: () => {} })))));
+async function render(backend: CheckoutFixture, orderId: OrderId) {
+  await act(async () => root.render(createElement(PageBoundary, {}, createElement(FixtureProvider, { backend }, createElement(CheckoutView, { orderId, onOrderChange: () => {}, onPaid: () => {} })))));
 }
 async function setup() {
   const backend = await createFixtureBackend();
@@ -43,10 +45,9 @@ describe('Checkout error recovery', () => {
   it.each(['customer', 'booking'] as const)('keeps checkout usable when the %s search query fails', async kind => {
     const { backend, orderId } = await setup();
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const failed: CheckoutBackend = kind === 'customer'
-      ? { ...backend, useCustomerPage: () => { throw new Error('Search unavailable'); } }
-      : { ...backend, useAttachable: ({ query }) => { if (query.trim().length >= 2) throw new Error('Search unavailable'); return []; } };
-    await render(failed, orderId);
+    if (kind === 'customer') backend.override(api.pos.customers.browseCustomers, () => { throw new Error('Search unavailable'); });
+    else backend.override(api.pos.sourceReads.listAttachable, (args, next) => { if ((args.query ?? '').trim().length >= 2) throw new Error('Search unavailable'); return next(args); });
+    await render(backend, orderId);
     await act(async () => button(kind === 'customer' ? 'Customer' : 'Add booking').click());
     await act(async () => type(document.querySelector<HTMLInputElement>(`input[aria-label="Search ${kind === 'customer' ? 'customers' : 'bookings'}"]`)!, 'Guest'));
     // A query error should be recoverable inside its dialog, like Orders, without losing the order UI.
@@ -74,11 +75,11 @@ describe('Checkout error recovery', () => {
     const { backend, orderId } = await setup();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     let failed = true;
-    const recoverable: CheckoutBackend = { ...backend, useOrders: () => {
+    backend.override(api.pos.orders.listOrders, () => {
       if (failed) throw new Error('Orders unavailable');
-      return { results: [], status: 'Exhausted', loadMore: () => {} };
-    } };
-    await render(recoverable, orderId);
+      return pageOf([]);
+    });
+    await render(backend, orderId);
     await act(async () => button('Orders').click());
     expect(document.querySelector('[data-testid="page-error"]')).toBeNull();
     expect(document.querySelector('[data-testid="order-title"]')?.textContent).toBe('Order #1043');
@@ -92,24 +93,28 @@ describe('Checkout error recovery', () => {
     const { backend, orderId } = await setup();
     const loadMore = vi.fn();
     let loaded = false;
-    const paginated: CheckoutBackend = { ...backend, useOrders: () => ({
-      results: loaded ? [{ _id: orderId, title: 'Order #1043', orderNumber: 1043, state: 'unpaid', itemCount: 1, total: 10000, due: 10000, currency: 'THB', updatedAt: Date.now(), receiptNumber: undefined, customerName: undefined, bookingReference: 'QA-MOCK-SOURCE', otherBookings: 0, discarded: null }] : [],
-      status: loaded ? 'CanLoadMore' : 'LoadingFirstPage', loadMore,
-    }) };
-    await render(paginated, orderId);
+    // The first page loads (with more behind it) only once `loaded`; the next page stays loading.
+    backend.override(api.pos.orders.listOrders, (args, next) => {
+      if (args.paginationOpts.cursor !== null) { loadMore(args.paginationOpts.numItems, args.paginationOpts.id); return undefined; }
+      const page = loaded ? next(args) : undefined;
+      return page && { ...page, isDone: false, continueCursor: 'next' };
+    });
+    await render(backend, orderId);
     await act(async () => button('Orders').click());
     expect(document.querySelector('[aria-label="Loading orders"]')).toBeTruthy();
     expect(document.body.textContent).not.toContain('No unpaid orders.');
     loaded = true;
-    await render(paginated, orderId);
+    await act(async () => backend.refresh());
     await act(async () => button('Load more').click());
-    expect(loadMore).toHaveBeenCalledExactlyOnceWith(20);
+    expect(loadMore).toHaveBeenCalledWith(20, expect.anything());
+    // The override runs on every render; one tap must still open exactly one next-page request.
+    expect(new Set(loadMore.mock.calls.map(([, id]) => id)).size).toBe(1);
   });
 
   it('shows a query loading state and keeps customer separate from booking', async () => {
     const { backend, orderId } = await setup();
-    const pending: CheckoutBackend = { ...backend, useCustomerPage: () => ({ results: [], status: 'LoadingFirstPage', loadMore: () => {} }) };
-    await render(pending, orderId);
+    backend.override(api.pos.customers.browseCustomers, () => undefined);
+    await render(backend, orderId);
     await act(async () => button('Customer').click());
     await act(async () => type(document.querySelector<HTMLInputElement>('[aria-label="Search customers"]')!, 'Anna'));
     expect(document.querySelector('[aria-label="Searching"]')).toBeTruthy();
@@ -123,12 +128,11 @@ it("keeps an order number through a failed lookup and retries only the result", 
   vi.spyOn(console, "error").mockImplementation(() => {});
   let failed = true;
   const onOpen = vi.fn();
-  const recoverable: CheckoutBackend = { ...backend, useFindOrder: (number) => {
-    if (number === null) return undefined;
+  backend.override(api.pos.orders.findOrderByNumber, () => {
     if (failed) throw new Error("Lookup unavailable");
     return orderId;
-  } };
-  await act(async () => root.render(createElement(CheckoutBackendProvider, { backend: recoverable } as ComponentProps<typeof CheckoutBackendProvider>, createElement(OpenOrders, { currentId: orderId, onOpen }))));
+  });
+  await act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(OpenOrders, { currentId: orderId, onOpen }))));
   await act(async () => type(document.querySelector<HTMLInputElement>("#order-lookup")!, "1043"));
   await act(async () => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(document.querySelector<HTMLInputElement>("#order-lookup")!.value).toBe("1043");

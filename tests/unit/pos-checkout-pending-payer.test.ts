@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "../support/checkout-act";
 // Checkout's ?customer= payer: nothing is written until the first item, which links them.
-import { createElement, StrictMode, useEffect, useState, type ComponentProps } from "react";
+import { createElement, StrictMode, useEffect, useState } from "react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { payDeskCommerce, resetPinnedAccess, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
 import { rememberTill } from "@/components/checkout/pay-desk";
@@ -9,9 +9,11 @@ import { claimTabKey, resetTabKey } from "@/components/checkout/pay-desk-tab";
 import type { Id } from "convex/_generated/dataModel";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { COMMERCE_OFF, CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderId } from "@/components/checkout/backend";
+import { COMMERCE_OFF, type CustomerId, type OrderId } from "@/components/checkout/backend";
+import { api } from "convex/_generated/api";
+import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { staffAccessFor } from "./admin-shell-convex";
 
@@ -31,8 +33,8 @@ function Page({ payer }: { payer: string }) {
   });
 }
 // StrictMode, as the app renders (src/start-app/client.tsx): effects run twice on mount.
-const showPage = (backend: CheckoutBackend, payer: string) =>
-  act(async () => root.render(createElement(StrictMode, null, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer })))));
+const showPage = (backend: CheckoutFixture, payer: string) =>
+  act(async () => root.render(createElement(StrictMode, null, createElement(FixtureProvider, { backend }, createElement(Page, { payer })))));
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
 const byLabel = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 const tile = () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Thai massage 60"))!;
@@ -177,15 +179,12 @@ it("keeps Remove item available while hiding price changes on membership rows", 
   const created = actions.addItem({ customerId, item: { kind: "extra", name: "Gold membership", price: 300000 } });
   await settle();
   const { orderId } = await created;
-  const decorated: CheckoutBackend = {
-    ...backend,
-    useOrder: (target, mode) => {
-      const order = backend.useOrder(target, mode);
-      if (!order || target !== orderId) return order;
-      return { ...order, lines: order.lines.map(line => ({ ...line, membershipPlanId: "fxmembershipplan" as Id<"membershipPlans"> })) };
-    },
-  };
-  await showPage(decorated, customerId);
+  backend.override(api.pos.orders.getOrder, (args, next) => {
+    const order = next(args);
+    if (!order || args.orderId !== orderId) return order;
+    return { ...order, lines: order.lines.map(line => ({ ...line, membershipPlanId: "fxmembershipplan" as Id<"membershipPlans"> })) };
+  });
+  await showPage(backend, customerId);
   await act(async () => external.go!(orderId));
   await settle();
   const row = [...document.querySelectorAll("li")].find(item => item.textContent?.includes("Gold membership"))!;
@@ -214,17 +213,17 @@ it("refreshes stale member prices with the owning tab’s credentials during pay
   };
   const ownership = { mine: false };
   const adapter = payDeskCommerce(transport);
-  const decorated: CheckoutBackend = {
-    ...backend,
-    useOrder: (target, mode) => {
-      const view = backend.useOrder(target, mode);
-      if (!view || target !== orderId) return view;
-      return { ...view, paymentAttempt: {
-        _id: attemptId, status: "refused", legs: [], owner: "Till operator", ownerRevision: 0, tillId,
+  backend.override(api.pos.orders.getOrder, (args, next) => {
+    const view = next(args);
+    if (!view || args.orderId !== orderId) return view;
+    return { ...view, paymentAttempt: {
+        _id: attemptId, status: "refused" as const, legs: [], owner: "Till operator", ownerRevision: 0, tillId,
         tillLabel: "Desk", ownerDisplayName: "Till operator", parentAttemptId: undefined, resolution: undefined,
         refusal: { code: "swap_requested", message: "Review the cart after the swap." }, updatedAt: 0, due: 10000, voucherAmount: 0,
       } };
-    },
+  });
+  const decorated: CheckoutFixture = {
+    ...backend,
     commerce: {
       ...adapter,
       useOrderMembership: (target) => target === orderId
@@ -286,8 +285,8 @@ it("explains a payer who can't be linked and still sells without them", { timeou
 it("disables every control that would start the order while the payer is checked, then links them on the next tap", { timeout: 30_000 }, async () => {
   const { backend, customerId } = await setup();
   const gate = { closed: true };
-  const gated: CheckoutBackend = { ...backend, usePayerPreview: (id) => { const preview = backend.usePayerPreview(id); return gate.closed && id ? undefined : preview; } };
-  await showPage(gated, customerId);
+  backend.override(api.pos.customers.payerPreview, (args, next) => (gate.closed ? undefined : next(args)));
+  await showPage(backend, customerId);
   await settle();
   // Said once, in the payer chip, which takes no catalog space: the grid doesn't move when it ends.
   expect(byLabel("Customer for this sale")!.textContent).toContain("Loading customer…");
@@ -303,7 +302,7 @@ it("disables every control that would start the order while the payer is checked
   expect(shown.payer).toBe(customerId);
   expect(document.body.textContent!.split("Customer is still loading").length - 1).toBe(1);
   gate.closed = false;
-  await showPage(gated, customerId);
+  await act(async () => backend.refresh());
   await settle();
   expect(tile().closest("fieldset")!.disabled).toBe(false);
   // The refusal clears itself once the payer is known.
@@ -322,15 +321,13 @@ it("keeps a write tapped for the payer on its own order when the payer is remove
   const held = new Promise<void>((done) => { release = done; });
   let first = true;
   const linked: string[] = [];
-  const slow: CheckoutBackend = { ...backend, useActions: () => {
-    const actions = backend.useActions();
-    return { ...actions, addItem: async (args) => {
-      if (first) { first = false; await held; }
-      if (args.customerId) linked.push(args.customerId);
-      return await actions.addItem(args);
-    } };
-  } };
-  await showPage(slow, customerId);
+  const actions = backend.useActions(), addItem = actions.addItem;
+  vi.spyOn(actions, "addItem").mockImplementation(async (args) => {
+    if (first) { first = false; await held; }
+    if (args.customerId) linked.push(args.customerId);
+    return await addItem(args);
+  });
+  await showPage(backend, customerId);
   await settle();
   await act(async () => tile().click());
   await act(async () => (byLabel("Remove customer from this sale") as HTMLButtonElement).click());
@@ -346,8 +343,9 @@ it("keeps a write tapped for the payer on its own order when the payer is remove
 });
 
 /** The payer check held open, so the sale stays in "Loading customer…". */
-function gatedBackend(backend: CheckoutBackend) {
-  return { ...backend, usePayerPreview: (id: string | null) => { const preview = backend.usePayerPreview(id); return id ? undefined : preview; } } as CheckoutBackend;
+function gatedBackend(backend: CheckoutFixture) {
+  backend.override(api.pos.customers.payerPreview, () => undefined);
+  return backend;
 }
 
 it("ignores Enter in the catalog search while the payer is checked: no item, no manager form", { timeout: 30_000 }, async () => {
@@ -389,9 +387,9 @@ it("opens a late custom-item approval prompt only on the sale it was asked for",
   const cashier = { ...access, cashierRules: { ...access.cashierRules, customPrice: "cashier" as const } };
   let reject!: () => void;
   const late = () => new Promise<never>((_, fail) => { reject = () => fail(Object.assign(new Error("Needs approval"), { data: { code: "NEEDS_APPROVAL", kind: "customPrice" } })); });
-  const asking: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), addItem: late }) };
+  vi.spyOn(backend.useActions(), "addItem").mockImplementation(late);
   const show = () => act(async () => root.render(createElement(StrictMode, null, createElement(StaffAccessProvider, { access: cashier },
-    createElement(CheckoutBackendProvider, { backend: asking } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer: customerId }))))));
+    createElement(FixtureProvider, { backend }, createElement(Page, { payer: customerId }))))));
   const water = async () => {
     const search = byLabel("Search all items") as HTMLInputElement;
     await act(async () => {
@@ -428,9 +426,9 @@ it("keeps a custom-item request's prompt and error when its write is what create
   // Custom items need a manager: the prompt opens first, and sending it starts the order.
   const access = staffAccessFor("cashier");
   const cashier = { ...access, cashierRules: { ...access.cashierRules, customPrice: "manager" as const } };
-  const refusing: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), createApproval: async () => { throw new Error("Approvals are offline"); } }) };
+  vi.spyOn(backend.useActions(), "createApproval").mockRejectedValue(new Error("Approvals are offline"));
   await act(async () => root.render(createElement(StrictMode, null, createElement(StaffAccessProvider, { access: cashier },
-    createElement(CheckoutBackendProvider, { backend: refusing } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer: customerId }))))));
+    createElement(FixtureProvider, { backend }, createElement(Page, { payer: customerId }))))));
   await settle();
   const search = byLabel("Search all items") as HTMLInputElement;
   await act(async () => {
@@ -457,9 +455,8 @@ it("closes dialogs opened for the pending sale when another order opens from out
   const made = actions.addItem({ item: { kind: "extra", name: "Other sale", price: 10000 } });
   await vi.advanceTimersByTimeAsync(200);
   const other = (await made).orderId;
-  const attach = vi.fn();
-  const watching: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), attach }) };
-  await showPage(watching, customerId);
+  const attach = vi.spyOn(backend.useActions(), "attach");
+  await showPage(backend, customerId);
   await settle();
   await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Add booking"))!.click());
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Add a booking");
@@ -474,10 +471,9 @@ it("closes the custom-item editor opened for the pending sale when another order
   const made = actions.addItem({ item: { kind: "extra", name: "Other sale", price: 10000 } });
   await vi.advanceTimersByTimeAsync(200);
   const other = (await made).orderId;
-  const addItem = vi.fn();
-  const createApproval = vi.fn();
-  const watching: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), addItem, createApproval }) };
-  await showPage(watching, customerId);
+  const addItem = vi.spyOn(actions, "addItem");
+  const createApproval = vi.spyOn(actions, "createApproval");
+  await showPage(backend, customerId);
   await settle();
   const search = byLabel("Search all items") as HTMLInputElement;
   await act(async () => {
@@ -500,9 +496,9 @@ it("keeps an earlier failed save's error when the manager prompt opens", { timeo
   const cashier = { ...access, cashierRules: { ...access.cashierRules, customPrice: "manager" as const } };
   let fail!: () => void;
   const held = new Promise<never>((_, reject) => { fail = () => reject(new Error("Thai massage is off today")); });
-  const failing: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), addItem: () => held }) };
+  vi.spyOn(backend.useActions(), "addItem").mockReturnValue(held);
   await act(async () => root.render(createElement(StrictMode, null, createElement(StaffAccessProvider, { access: cashier },
-    createElement(CheckoutBackendProvider, { backend: failing } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer: customerId }))))));
+    createElement(FixtureProvider, { backend }, createElement(Page, { payer: customerId }))))));
   await settle();
   await act(async () => tile().click());
   const search = byLabel("Search all items") as HTMLInputElement;

@@ -61,10 +61,6 @@ export function loadAttempts() {
   });
   return loadingAttempts;
 }
-/** Warm the new panel before its first payment, including when the till later loses its connection. */
-export function preloadPayDesk() {
-  void Promise.all([import("./PayPanel"), import("./PayDeskPanel"), import("./PayDeskNotices"), import("./PayRecovery"), loadAttempts()]).catch(() => undefined);
-}
 /** The attempt flow once loaded; asking for it starts the load. */
 function useAttempts(wanted: boolean) {
   const flow = useSyncExternalStore((fn) => { attemptListeners.add(fn); return () => { attemptListeners.delete(fn); }; }, () => attempts, () => null);

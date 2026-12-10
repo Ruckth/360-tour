@@ -1,7 +1,9 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { TONES } from "@/components/admin/status-tones";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronUp, ReceiptText, X } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatMoney } from "@/components/admin/labels";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Dialog, DialogTitle } from "@/components/ui/dialog";
@@ -9,7 +11,8 @@ import { Sheet, SheetDescription, SheetTitle, SheetTrigger } from "@/components/
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
-import { useCheckoutBackend, useCommerce, type CatalogItem, type OrderId } from "./backend";
+import { useCommerce, type Catalog, type CatalogItem, type OrderId } from "./backend";
+import { useCheckoutActions } from "./checkout-actions";
 import { CatalogPane } from "./CatalogPane";
 import { TOUCH_TARGETS } from "./checkout-ui";
 import { CheckoutDialogContent, CheckoutSheetContent } from "./CheckoutLayers";
@@ -73,14 +76,14 @@ function CheckoutContent({
 }: CheckoutViewProps & { retailLabels?: { products: string; loading: string } }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
-  const backend = useCheckoutBackend();
   const commerce = useCommerce();
   const commerceAccess = commerce.useAccess();
-  const catalog = backend.useCatalog();
-  const view = backend.useOrder(orderId, "checkout");
-  const actions = backend.useActions();
+  const catalog = useCatalog();
+  const view = useQuery(api.pos.orders.getOrder, orderId ? { orderId, view: "checkout" } : "skip");
+  const actions = useCheckoutActions();
   const payerKey = orderId === null ? pendingPayer?.customerId ?? null : null;
-  const payerPreview = backend.usePayerPreview(payerKey);
+  const preview = useQuery(api.pos.customers.payerPreview, payerKey ? { customerId: payerKey } : "skip");
+  const payerPreview = payerKey ? preview : null;
   // Only a payer who can be linked is sent; a refused one is shown in the strip and never blocks selling.
   // While the payer is checked, controls that would start the order are disabled and run refuses such writes.
   const payerLoading = payerKey !== null && payerPreview === undefined;
@@ -379,10 +382,17 @@ function Backdrop({ src }: { src?: string }) {
   );
 }
 
+/** The till's catalog: items and the live "frequent" ranking (pos.catalog); undefined until both load. */
+export function useCatalog(): Catalog | undefined {
+  const items = useQuery(api.pos.catalog.stableCatalog, {});
+  const frequent = useQuery(api.pos.catalog.recentCatalogRanking, {});
+  return useMemo(() => (items === undefined || frequent === undefined ? undefined : { ...items, frequent }), [items, frequent]);
+}
+
 /** A late refusal can belong to another order; validate it without moving the cashier there. */
 function DiscountNoticeTarget({ orderId }: { orderId: OrderId }) {
-  const view = useCheckoutBackend().useOrder(orderId, "checkout");
-  const approvals = useCheckoutBackend().useOrderApprovals(orderId);
+  const view = useQuery(api.pos.orders.getOrder, { orderId, view: "checkout" });
+  const approvals = useQuery(api.pos.staffApprovals.forOrder, { orderId });
   useCheckoutDraftOrder(orderId, view, approvals);
   return null;
 }

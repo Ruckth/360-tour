@@ -1,3 +1,5 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
 import { Check, Plus, Printer, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
@@ -98,17 +100,17 @@ const serverReceiptViewport = () => "pending";
  */
 export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: OrderId; onNewSale: () => void; onOpenOrder: (orderId: OrderId) => void }) {
   const backend = useCheckoutBackend();
-  const loaded = backend.useOrder(orderId);
+  const loaded = useQuery(api.pos.orders.getOrder, { orderId });
   // The payments cutover leaves staff on this receipt and asks each till to reload once: reading
   // access here acknowledges the reloaded till, as the checkout workspace does (W2A till admission).
   useCommerce().useAccess();
   // A voucher code typed into a name never prints in full (maskReceiptCodes).
   const view = useMemo(() => loaded && maskReceiptCodes(loaded), [loaded]);
-  const business = backend.useBusinessName() ?? "";
+  const business = useQuery(api.settings.settings.publicProfile, {})?.businessName ?? "";
   const access = useStaffAccess();
   const cashier = access.role === "cashier";
   const canLink = useCanLink();
-  const approvals = backend.useOrderApprovals(view ? view.order._id : null);
+  const approvals = useQuery(api.pos.staffApprovals.forOrder, view ? { orderId: view.order._id } : "skip");
   const [storedPaper, setStoredPaper] = useStoredState(RECEIPT_PAPER_KEY, "80");
   const paper: Paper = storedPaper === "58" ? "58" : "80";
   const [notice, setNotice] = useState("");

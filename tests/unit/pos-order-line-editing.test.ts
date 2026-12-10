@@ -1,19 +1,22 @@
 // @vitest-environment happy-dom
 import { act, gateResponse } from '../support/checkout-act';
-import { createElement, useState, type ComponentProps } from "react";
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import { createElement, useState, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type OrderId } from "@/components/checkout/backend";
+import type { OrderId, OrderView } from "@/components/checkout/backend";
+import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
-import { createFixtureBackend } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
 let root: Root;
 function Page({ start }: { start: OrderId | null }) {
   const [orderId, setOrderId] = useState<OrderId | null>(start);
   return createElement(CheckoutView, { orderId, onOrderChange: setOrderId, onPaid: () => {} });
 }
-const show = (backend: CheckoutBackend, start: OrderId | null) =>
-  act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { start }))));
+const show = (backend: CheckoutFixture, start: OrderId | null) =>
+  act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(Page, { start }))));
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(200); });
 const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
 const panel = () => document.querySelector<HTMLElement>('aside[aria-label="Order"]')!;
@@ -27,7 +30,7 @@ function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
 const priceInput = () => panel().querySelector<HTMLInputElement>('input[id^="price-"]')!;
 const reasonInput = () => panel().querySelector<HTMLTextAreaElement>('textarea[aria-label="Reason for the price change"]')!;
 
-async function orderWithGift(backend: CheckoutBackend) {
+async function orderWithGift(backend: CheckoutFixture) {
   const adding = backend.useActions().addItem({ item: { kind: "extra", name: "Gift basket", price: 100000 } });
   await vi.advanceTimersByTimeAsync(200);
   return (await adding).orderId;
@@ -72,12 +75,13 @@ describe("editing a changed price", () => {
     expect(panel().querySelector('[data-testid="order-due"]')?.textContent).toBe("฿750");
 
     // One audit entry per change, the correction going from the earlier changed price; nothing restored in between.
-    const read: { view?: ReturnType<CheckoutBackend["useOrder"]> } = {};
+    const read: { view?: OrderView | null } = {};
     function Read() {
-      read.view = backend.useOrder(orderId);
+      const view = useQuery(api.pos.orders.getOrder, { orderId });
+      useEffect(() => { read.view = view; });
       return null;
     }
-    await act(async () => root.render(createElement(Read)));
+    await act(async () => root.render(createElement(FixtureProvider, { backend }, createElement(Read))));
     const changes = read.view?.audit.filter((entry) => entry.kind === "price_override").reverse();
     expect(changes?.map(({ fromPrice, toPrice, note }) => ({ fromPrice, toPrice, note }))).toEqual([
       { fromPrice: 100000, toPrice: 80000, note: "Loyal guets" },
@@ -133,10 +137,10 @@ describe("editing a changed price", () => {
 
 describe("write errors and order switches", () => {
   it("drops a failed write's banner when the cashier moves on to a new order", async () => {
-    const base = await createFixtureBackend();
-    const actions = { ...base.useActions(), addItem: () => Promise.reject(new Error("Network down")) };
-    const backend: CheckoutBackend = { ...base, useActions: () => actions };
-    await show(backend, await orderWithGift(base));
+    const backend = await createFixtureBackend();
+    const orderId = await orderWithGift(backend);
+    vi.spyOn(backend.useActions(), "addItem").mockRejectedValue(new Error("Network down"));
+    await show(backend, orderId);
 
     await click([...document.querySelectorAll("button")].find((el) => el.textContent?.trim().startsWith("Foot spa 45")));
     await settle();

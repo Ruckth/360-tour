@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import commerceEn from "../../messages/commerce/en.json";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, returnArgs, type CheckoutBackend, type OrderView, type ReturnLookup, type ReturnsDesk } from "@/components/checkout/backend";
+import { CheckoutBackendProvider, returnArgs, type OrderView, type ReturnLookup, type ReturnsDesk } from "@/components/checkout/backend";
 import { rememberTill } from "@/components/checkout/pay-desk";
 import { ReplacementVouchers } from "@/components/checkout/ReturnItemsEntry";
 import { returnsTillId } from "@/components/checkout/returns-desk";
@@ -60,7 +60,7 @@ it("shows Replacement vouchers on a returned receipt: each names the voucher it 
   const voucherPayments = [{ _id: "p2", voucherId: "o2", amount: 25000, codeMask: "GV-••••-Q9XD" }, { _id: "p3", voucherId: "o3", amount: 25000, codeMask: "GV-••••-R8TB" }];
   const view = (fields: Record<string, unknown>) => ({ order: { _id: "order1", returnedTotal: 0 }, commerce: { hasReplacementSlips: true }, activeReturn: null, voucherPayments, ...fields }) as unknown as OrderView;
   const show = (receipt: OrderView) => act(async () => root.render(createElement(
-    CheckoutBackendProvider, { backend: { returns: desk, useActions: () => ({}) } as unknown as CheckoutBackend } as ComponentProps<typeof CheckoutBackendProvider>,
+    CheckoutBackendProvider, { backend: { returns: desk } } as ComponentProps<typeof CheckoutBackendProvider>,
     createElement(IntlProvider, { locale: "en", timeZone: "Asia/Bangkok", messages: commerceEn } as unknown as ComponentProps<typeof IntlProvider>,
       createElement(ReplacementVouchers, { view: receipt }) as ReactNode),
   )));
