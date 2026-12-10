@@ -1,11 +1,12 @@
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
-import { type QueryCtx, type StaffActor, canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffQuery } from '../auth/model';
+import { type QueryCtx, type StaffActor, staffQuery } from '../auth/model';
 import { orderRefundView } from './private/orderRefunds';
 import { openOrderReturn } from './private/orderLifecycle';
 import { isCredit } from '../shared/commerce';
 import { maskedCorrections } from './private/creditViews';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 
 const args = { orderId: v.id('orders'), paginationOpts: paginationOptsValidator };
 

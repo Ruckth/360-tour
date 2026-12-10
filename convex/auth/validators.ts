@@ -4,6 +4,13 @@ import { marketingRole } from '../shared/affiliateTypes';
 import { resolvedCashierRulesValidator, staffRole } from '../shared/staffTypes';
 
 export const grantRole = v.union(v.literal('owner'), staffRole);
+export const stockGrantRoles = v.object({
+  requester: v.boolean(),
+  approver: v.boolean(),
+  buyer: v.boolean(),
+  receiver: v.boolean(),
+  lead: v.boolean(),
+});
 const branchIds = v.array(v.id('branches'));
 const invitedBranches = v.array(v.object({ id: v.id('branches'), name: v.string() }));
 const expiry = v.union(v.null(), v.number());

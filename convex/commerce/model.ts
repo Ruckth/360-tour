@@ -9,7 +9,6 @@ export {
   type AdjustmentChange, type AdjustmentWriter,
 } from './private/adjustments';
 export { writeStockMovement } from './private/stockLedger';
-export { hasBranchStockRole } from './private/stockAccess';
 export { placeCheckoutHolds, releaseCheckoutHolds, reserveStock, consumeStock, releaseStock, extendPaidPickupHold } from './private/stockReservations';
 export { readStockAvailability } from './private/stockAvailability';
 export { readStockReturnLots } from './private/stockExpansionLedger';

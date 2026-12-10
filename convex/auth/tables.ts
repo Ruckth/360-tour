@@ -1,4 +1,5 @@
-import { grantRole } from './validators';
+import { grantRole, stockGrantRoles } from './validators';
+import { marketingRole } from '../shared/affiliateTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 
@@ -11,4 +12,31 @@ export const authTables = {
   inviteExpiresAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(), updatedByEmail: v.string()
  }).index('by_email', ['email']).index('by_tokenIdentifier', ['tokenIdentifier'])
    .index('by_role', ['role']).index('by_role_and_tokenIdentifier', ['role', 'tokenIdentifier']),
+ // Marketing grants bind an explicit email invitation to the authenticated canonical identity.
+ marketingGrants: defineTable({
+  email: v.string(),
+  role: marketingRole,
+  revision: v.optional(v.number()),
+  inviteExpiresAt: v.optional(v.number()),
+  tokenIdentifier: v.optional(v.string()),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+  updatedByEmail: v.string()
+ }).index('by_email', ['email']).index('by_tokenIdentifier', ['tokenIdentifier']),
+ stockGrants: defineTable({
+  branchId: v.id('branches'), staffGrantId: v.id('staffGrants'), roles: stockGrantRoles,
+  revision: v.number(), changedBy: v.string(), changedAt: v.number(),
+ }).index('by_branch_staff', ['branchId', 'staffGrantId']),
+ stockBranchPolicies: defineTable({
+  branchId: v.id('branches'), directOrder: v.boolean(), directReceipt: v.boolean(),
+  /** Purchasing policies (optional; absent = off). The order issuer may not receive it. */
+  separateReceiving: v.optional(v.boolean()),
+  /** Satang. Direct orders above it need a different approver before they are issued. */
+  directOrderLimit: v.optional(v.number()),
+  /** Whole percent of a line's ordered quantity that may be accepted beyond due (absent = 0, off). Above it, hold the excess. */
+  overReceiptTolerancePct: v.optional(v.number()),
+  /** Printed on supplier copies of purchase orders. */
+  receivingContact: v.optional(v.string()), receivingPhone: v.optional(v.string()),
+  revision: v.number(), changedBy: v.string(), changedAt: v.number(),
+ }).index('by_branch', ['branchId']),
 };

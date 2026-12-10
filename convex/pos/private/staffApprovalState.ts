@@ -3,7 +3,7 @@ import { validate } from 'convex-helpers/validators';
 import { ConvexError, convexToJson, v, type Infer } from 'convex/values';
 import type { Doc, Id, TableNames } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, type requireStaff, type StaffActor } from '../../auth/model';
+import { type requireStaff, type StaffActor } from '../../auth/model';
 import { listAssignedBranches } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
@@ -14,6 +14,7 @@ import { orderLines } from './orderLines';
 import { readOrderProjection } from './orderLifecycle';
 import { orderRefunds } from './orderRefunds';
 import { isCredit } from '../../shared/commerce';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './checkoutAccess';
 
 /** Stable serialization includes optional fields, revisions, coupons and source records. */
 function canonical(value: unknown): string {

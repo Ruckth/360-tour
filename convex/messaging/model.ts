@@ -1,5 +1,4 @@
 // Backend messaging interface: plain implementations only. Never import registrations here.
-export { createGuestToken, hashGuestToken, requireGuestToken } from './guestToken';
 export { LEASE_MS, MAX_ATTEMPTS, recordGuest, nextEvent, scheduleNext, reconcile } from './pipeline';
 export { startDurablePreparation, currentClaim, withDurableTool, durableToolValidator, durableTurnValidator, type DurableTool } from './claims';
 export { asksForStaff, queueStaffAlert } from './staffRequests';

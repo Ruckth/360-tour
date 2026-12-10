@@ -2,7 +2,7 @@ import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { canAccessCheckoutOrderBranch, type StaffActor } from '../../auth/model';
+import { type StaffActor } from '../../auth/model';
 import {
   completeOrderTransferSettlement, gatewayFor, prepareOrderTransferSettlement, type CreateOutcome, type FrozenCreateInput, type LookupOutcome,
   type ProviderStatus, type RefundOutcome, type TransferSettlementInput,
@@ -10,6 +10,7 @@ import {
 import { appendRecordHistory, recordEmbeddedPromptPayProof, stripeConfigKey } from '../../settings/model';
 import { finishPaidOrder } from './finalizeOrderPayment';
 import { closeOnlineAttemptUnpaid, noteOnlineAttemptPending, noteOnlineAttemptPresented, readOnlineAttempt } from './onlinePayment';
+import { canAccessCheckoutOrderBranch } from './checkoutAccess';
 
 /**
  * W1b-2: recovery and refunds for guests' online order payments behind the gateway contract

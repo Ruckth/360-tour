@@ -1,12 +1,13 @@
 import { assertStayRowsRemovable } from '../private/directPanels';
 import { ConvexError, v } from 'convex/values';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
-import { canAccessCheckoutOrderBranch, staffMutation } from '../../auth/model';
+import { staffMutation } from '../../auth/model';
 import { attemptKey } from '../../shared/bookingMoney';
 import { orderLines } from '../private/orderLines';
 import { isOpenOrder } from '../private/orderLinks';
 import { discardedInfo, restoreConflicts } from '../private/lifecycleModel';
 import { lifecycleArgs, lineSnapshot, logOrder, refreshOrder } from '../private/orderModel';
+import { canAccessCheckoutOrderBranch } from '../private/checkoutAccess';
 
 /**
  * Makes a discarded order an unpaid order again, with its rows, links and customer as they were.

@@ -9,7 +9,7 @@ import type { QueryCtx } from '../_generated/server';
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
-import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffMutation, staffQuery } from '../auth/model';
+import { staffMutation, staffQuery } from '../auth/model';
 import { appointmentMoney } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
@@ -33,6 +33,7 @@ import { fundedAmounts } from './private/creditSpend';
 import { creditIds, maskedCorrections, withoutCreditIds, withoutCreditTenders } from './private/creditViews';
 import { receiptVisitReturnParts } from './private/returnPlan';
 import { paymentLocked } from './private/orderPaymentClaim';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 
 const RECEIPT_REFUNDS = 50;
 

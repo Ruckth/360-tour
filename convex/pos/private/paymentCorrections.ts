@@ -21,13 +21,14 @@ import { prepareCommerceVoid } from './commerceVoid';
 import { activeSourceLink, orderLineLinks } from './lineLinks';
 import { assertTenders, lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { assertNoPosRefunds } from './orderRefunds';
-import { canReadCheckoutOrder, requireCashierAction, type StaffActor } from '../../auth/model';
+import { type StaffActor } from '../../auth/model';
 import { assertCustomerCanLink } from './customerAccess';
 import { assertCustomerReviewed } from './customerModel';
 import { markCustomerValueStale, markOrderValueStale } from './customerValueQueue';
 import { Line, MISSING_PAYMENT_EVIDENCE, Order, amendOrderPaymentArgs, assertCorrectionRevision, cleanTender, correctionReplay, sourceRows, voidUnreceivedOrderArgs } from './orderModel';
 import { linkReversal } from './paidLinkModel';
 import { readOrderProjection } from './orderLifecycle';
+import { canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 
 type Amendment = Infer<typeof amendOrderPaymentArgs>;
 type AmendmentInput = Pick<Amendment, 'tenders' | 'effectiveAt' | 'customer'>;

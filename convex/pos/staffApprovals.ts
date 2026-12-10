@@ -4,7 +4,7 @@ import { markOrderChaseStale } from './private/customerChaseQueue';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { QueryCtx } from '../_generated/server';
-import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, internalMutation, type MutationCtx, requireCashierAction, staffMutation, staffQuery, type StaffActor } from '../auth/model';
+import { internalMutation, type MutationCtx, staffMutation, staffQuery, type StaffActor } from '../auth/model';
 import { readBudget, reserveWrites } from '../lib/readBudget';
 import { appendRecordHistory, cashierRules } from '../settings/model';
 import {
@@ -18,6 +18,7 @@ import { assertReceiptCorrectionSupported, openOrderReturn, readOrderProjection 
 import { orderTitle } from '../shared/orderMath';
 import { resortTodayIso } from '../shared/time';
 import { refuse } from '../shared/refuse';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
 
 function cleanReason(reason: string) {
   const value = reason.trim();

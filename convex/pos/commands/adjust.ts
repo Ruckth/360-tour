@@ -1,6 +1,6 @@
 import { validate } from 'convex-helpers/validators';
 import { ConvexError, v } from 'convex/values';
-import { staffMutation, staffQuery, canReadCheckoutOrder } from '../../auth/model';
+import { staffMutation, staffQuery } from '../../auth/model';
 import { preparePropertyPriceEdit } from '../../catalog/model';
 import { adjust as dispatchAdjustment, adjustmentEffect, adjustmentKind, adjustmentTarget, type AdjustmentWriter } from '../../commerce/model';
 import { prepareServicePriceEdit } from '../../services/model';
@@ -13,6 +13,7 @@ import { checkoutPaymentSettings } from '../private/paymentAttempt';
 import { prepareAmendOrderPayment } from '../private/paymentCorrections';
 import { assertNoOpenReturn } from '../private/returnGuards';
 import { returnLotAllocation, returnLotOption } from '../validators';
+import { canReadCheckoutOrder } from '../private/checkoutAccess';
 
 const paymentInput = v.object({
   tenders: v.optional(v.array(correctedTender)),

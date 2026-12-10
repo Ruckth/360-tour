@@ -10,10 +10,11 @@ import { createBookingRecord, recordStayPayment, blockBookingDates, writeBooking
 
 
 import { insertOrder } from '../pos/model';
-import { createGuestToken, hashGuestToken, initialInboxProjection, inboxProjection } from '../messaging/model';
+import { initialInboxProjection, inboxProjection } from '../messaging/model';
 import { resolveCommerceSettings } from '../commerce/model';
 import { cleanBranchProfile, insertBranch, PRIMARY_BRANCH } from '../branches/model';
 import { DEFAULT_CASHIER_RULES, STAFF_INVITATION_TTL_MS } from '../shared/staffTypes';
+import { createGuestToken, hashGuestToken } from '../auth/model';
 
 export type ScenarioName = 'empty' | 'new-resort' | 'demo-resort' | 'busy-weekend' | 'two-branch';
 const tables = Object.keys(schema.tables) as TableNames[];

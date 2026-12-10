@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { canReadCheckoutOrder, requireCashierAction, type StaffActor } from '../../auth/model';
+import { type StaffActor } from '../../auth/model';
 import { resortTodayIso } from '../../shared/time';
 import { MAX_ORDER_REFUNDS, lineNet } from '../../shared/orderMath';
 import { readBudget } from '../../lib/readBudget';
@@ -12,6 +12,7 @@ import { orderLines } from './orderLines';
 import { assertNoOpenReturn } from './returnGuards';
 import { activeLineLink } from './lineLinks';
 import { markOrderValueStale } from './customerValueQueue';
+import { canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 
 type ReadCtx = QueryCtx | MutationCtx;
 

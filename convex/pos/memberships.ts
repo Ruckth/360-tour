@@ -1,6 +1,6 @@
 import { ConvexError, v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
-import { canReadCheckoutOrder, staffMutation, staffQuery } from '../auth/model';
+import { staffMutation, staffQuery } from '../auth/model';
 import { readCommerceSettings } from '../commerce/model';
 import { checkPlanTerms, membershipBenefit, membershipCategory, MEMBERSHIP_CATEGORIES, memberShares, memberSharesMatch } from '../shared/membership';
 import { resortTodayIso } from '../shared/time';
@@ -11,6 +11,7 @@ import {
 } from './private/membershipModel';
 import { orderLines } from './private/orderLines';
 import { assertRoom, CURRENCY, editableOrder, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
+import { canReadCheckoutOrder } from './private/checkoutAccess';
 
 /**
  * Paid memberships (Customers Phase 4d): the owner's plans (Settings › Checkout rules), the sale at

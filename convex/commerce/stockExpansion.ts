@@ -7,7 +7,7 @@ import { MAX_TRANSFER_LINES } from '../shared/commerce/caps';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { sha256 } from '../shared/displayTokens';
-import { canReadCheckoutOrder, internalMutation, staffMutation, staffQuery } from '../auth/model';
+import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, transferEventKind, transferState } from './stockExpansionTables';
 import { requireStockAccess } from './private/stockAccess';
 import { activeReservations, allocateStockLots, expansionError, expansionRead, maxActiveLots, physicalLots, readBinPositions, readsTracking, stockAvailability, stockText, stockUnits } from './private/stockAvailability';
@@ -18,6 +18,7 @@ import { expireStockReservation, reserveCheckoutHolds } from './private/stockRes
 import {
   closeStockTransfer, createTransferDraft, editTransferDraft, loadTransfer, receiveStockTransfer, sendStockTransfer, transferLines,
 } from './private/stockTransfers';
+import { canReadCheckoutOrder } from '../pos/model';
 
 const scope = { branchId: v.id('branches'), variantId: v.id('productVariants') };
 const transferId = v.id('stockTransfers');

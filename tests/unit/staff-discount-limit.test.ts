@@ -3,9 +3,10 @@ import { createHarness } from "../../convex/testing/harness";
 // The cashier's "over your limit" hint must agree with the server's refusal, satang for satang.
 import { describe, expect, it } from "vitest";
 import type { LineDiscount } from "convex/shared/orderMath";
-import { assertCashierDiscount, type StaffActor } from "convex/auth/model";
+import { type StaffActor } from "convex/auth/model";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { approvalAsk, discountOverLimit, formatPercent, type ApprovalView } from "@/components/checkout/staff-approvals";
+import { assertCashierDiscount } from "convex/pos/model";
 
 const cashier = { role: "cashier", email: "mint@example.com", tokenIdentifier: "mint" } as StaffActor;
 type Line = { unitPrice: number; qty: number; catalogUnitPrice?: number; priceOverride?: { price: number }; couponDiscount?: number };

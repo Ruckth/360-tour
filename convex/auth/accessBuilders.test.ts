@@ -6,16 +6,9 @@ import { makeFunctionReference, type FunctionType } from 'convex/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import schema from '../schema';
 import { api, internal } from '../_generated/api';
-import { hashGuestToken } from '../messaging/guestToken';
 import { sha256 } from '../shared/displayTokens';
 import { issueTripLink } from '../bookings/private/tripAccess';
-import {
-  publicQuery, publicMutation, publicAction,
-  guestQuery, guestMutation, deviceQuery, deviceMutation,
-  authenticatedQuery, authenticatedMutation, authenticatedAction,
-  adminQuery, adminMutation, adminAction, staffQuery, staffMutation, staffAction,
-  marketingQuery, marketingMutation,
-} from './model';
+import { publicQuery, publicMutation, publicAction, guestQuery, guestMutation, deviceQuery, deviceMutation, authenticatedQuery, authenticatedMutation, authenticatedAction, adminQuery, adminMutation, adminAction, staffQuery, staffMutation, staffAction, marketingQuery, marketingMutation, hashGuestToken } from './model';
 
 // Test-only registrations: not deployed and not added to the public function inventory.
 const probes = {

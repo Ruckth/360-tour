@@ -5,7 +5,7 @@ import ts from 'typescript';
 import { ESLint, Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import architecture from '../../scripts/eslint-architecture.mjs';
-import { inspectArchitecture, SOURCE_EXTENSION, isConvexEntryFile, isTestSource, modulePath } from '../../scripts/lib/architecture.mjs';
+import { inspectArchitecture, LEAF_EXCEPTIONS, SOURCE_EXTENSION, isConvexEntryFile, isTestSource, modulePath, sourceImports, importTarget } from '../../scripts/lib/architecture.mjs';
 import { inspectRuntimeGraph } from '../../scripts/lib/architecture-graph.mjs';
 import { inspectEndpointReferences } from '../../scripts/lib/endpoint-references';
 import { inspectConvexAccess } from '../../scripts/lib/convex-access.mjs';
@@ -262,6 +262,27 @@ it.each([
   "export * from '../../../tests';",
 ])('keeps browser production code off test infrastructure: %s', source => {
   expect(issues('src/components/admin/feature.tsx', source)).not.toEqual([]);
+});
+
+it.each([
+  ['convex/auth/private/staffAccess.ts', "import { isOpenOrder } from '../../pos/model';"],
+  ['convex/auth/model.ts', "import type { Doc } from '../messaging/model';"],
+  ['convex/branches/private/read.ts', "import { cashierRules } from '../../settings/model';"],
+  ['convex/lib/helper.ts', "import { requireStaff } from '../auth/model';"],
+])('keeps the bottom layers off business domains: %s', (path, source) => {
+  expect(inspectArchitecture(path, source)).toEqual(expect.arrayContaining([expect.objectContaining({ rule: 'leaf' })]));
+});
+
+it('lets auth and branches use each other and lists only live leaf exceptions', () => {
+  expect(inspectArchitecture('convex/auth/private/staffAccess.ts', "import { readBranchByKey } from '../../branches/model';")).toEqual([]);
+  expect(inspectArchitecture('convex/branches/branches.ts', "import { staffQuery } from '../auth/model';")).toEqual([]);
+  expect(inspectArchitecture('convex/auth/staffAccess.test.ts', "import { isOpenOrder } from '../pos/model';")).toEqual([]);
+  for (const edge of LEAF_EXCEPTIONS.keys()) {
+    const [from, to] = edge.split('>');
+    const path = `${from}.ts`;
+    const file = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
+    expect(sourceImports(file).some(i => i.specifier && importTarget(path, i.specifier) === to), edge).toBe(true);
+  }
 });
 
 it('refuses invalid syntax and registrations behind model interfaces', () => {

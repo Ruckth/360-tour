@@ -1,10 +1,11 @@
 import type { Id } from '../../_generated/dataModel';
-import { canAccessCheckoutOrderBranch, type StaffActor } from '../../auth/model';
+import { type StaffActor } from '../../auth/model';
 import { liveFees } from './orderLifecycle';
 import { isOpenOrder } from './orderLinks';
 import { linkedOpenOrder, openOrderCharging, type OrderSource } from './orderLinks';
 import { orderTitle } from '../../shared/orderMath';
 import { Line, Order, ReadCtx, isSourceRow, sourceIssue } from './orderModel';
+import { canAccessCheckoutOrderBranch } from './checkoutAccess';
 
 /** Who, when and why an order was discarded, as the lists and the order screen show it. */
 export type RestoreConflict = {
