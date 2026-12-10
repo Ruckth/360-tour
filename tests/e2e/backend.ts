@@ -88,9 +88,10 @@ export async function signedInBackend(
 ) {
   const reusedOwnerState = role === "OWNER" && (await hasOwnerSessionCookie(page));
   if (reusedOwnerState) {
+    // Callers expect the page on the app origin (they read sessionStorage, for example).
+    await page.goto("/admin/chats");
     const adminClient = localBackendAs("OWNER");
     if (adminClient) return adminClient;
-    await page.goto("/admin/chats");
     await waitForClerkLoaded(page);
     const hasSession = await page.evaluate(() => Boolean(window.Clerk?.session));
     if (!hasSession) {

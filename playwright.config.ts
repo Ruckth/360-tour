@@ -14,6 +14,7 @@ process.env.E2E_OWNER_STATE ??= ownerStatePath;
 const anonSpecs = [
   "chat-launcher",
   "chat-server",
+  "guest-completion",
   "guest-consent",
   "guest-order-pay",
   "hero-reduced-motion",
@@ -33,6 +34,7 @@ const deskSpecs = [
   "admin-today-search",
   "booking",
   "customer-directory-return",
+  "guest-ranged-pay",
   "hotel-calendar-tools",
   "leads-desk",
   "marketing-dashboard-scope",
@@ -71,7 +73,7 @@ export default defineConfig({
       testMatch: anonSpecs,
       fullyParallel: true,
       use: desktop,
-      workers: 2,
+      workers: ci ? 3 : 2,
     },
     {
       name: "e2e-desk",

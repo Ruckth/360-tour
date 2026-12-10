@@ -2,7 +2,7 @@ import { test as consentTest } from "@playwright/test";
 import en from "../../messages/en.json" with { type: "json" };
 import th from "../../messages/th.json" with { type: "json" };
 import { api } from "../../convex/_generated/api";
-import { localBackend, signedInBackend } from "./backend";
+import { localBackend } from "./backend";
 import { expect, test } from "./fixtures";
 
 /**
@@ -291,44 +291,6 @@ test.describe("G30 + G31 pay summary and confirmation states", () => {
     await page.goto(`/th/booking/pay?bookingId=${bookingId}&token=wrong`);
     await expect(page.getByRole("button", { name: th.Booking.pay, exact: true })).toBeDisabled();
     await expect(page.getByTestId("pay-stay-summary")).toHaveCount(0);
-  });
-
-  test("a real ranged stay pay link shows the current deposit and terms before Stripe", async ({ page }) => {
-    const owner = await signedInBackend(page);
-    const slug = `guest-range-${crypto.randomUUID()}`;
-    const propertyId = await owner.mutation(api.catalog.adminProperties.create, { name: "Ranged villa", slug });
-    const guest = localBackend();
-    const offer = { minimum: 300000, maximum: 450000, deposit: 50000, conditions: "ราคาขึ้นอยู่กับการเข้าใช้สระว่ายน้ำ" };
-    try {
-      await owner.mutation(api.catalog.properties.update, { propertyId, rangedPrice: offer, currency: "THB" });
-      await owner.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: "active" });
-      const { bookingId, accessToken } = await guest.mutation(api.bookings.bookings.create, {
-        propertySlug: slug, checkIn: isoDaysFromNow(62), checkOut: isoDaysFromNow(65), guests: 2,
-        guestName: "Range Guest", guestEmail: `${slug}@example.com`, guestPhone: "+66812345692",
-      });
-      try {
-        const href = `/th/booking/pay?bookingId=${bookingId}&token=${accessToken}`;
-        await page.goto(href);
-        const pay = page.getByRole("button", { name: th.Booking.stayPayDeposit.replace("{amount}", "฿1,500"), exact: true });
-        await expect(page.getByText(offer.conditions, { exact: true })).toBeVisible();
-        await expect(page.getByText(th.Booking.stayPriceRange.replace("{range}", "฿9,000 – ฿13,500"), { exact: true })).toBeVisible();
-        await expect(pay).toBeDisabled();
-        await page.locator("#payment-terms-agree").check();
-        await expect(pay).toBeEnabled();
-
-        const revised = { ...offer, conditions: "ราคาขึ้นอยู่กับห้องพักและการเข้าใช้สระว่ายน้ำ" };
-        await owner.mutation(api.catalog.properties.update, { propertyId, rangedPrice: revised });
-        await page.reload();
-        await expect(page.getByText(revised.conditions, { exact: true })).toBeVisible();
-        await expect(page.getByText(offer.conditions, { exact: true })).toHaveCount(0);
-        await expect(pay).toBeDisabled();
-      } finally {
-        const booking = await owner.query(api.bookings.admin.getForAdmin, { bookingId });
-        if (booking) await owner.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId, expectedRevision: booking.revision, notifyGuest: false });
-      }
-    } finally {
-      await owner.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: "archived" });
-    }
   });
 
   test("an unpaid success link shows progress, then offers Check again without a warning during polling", async ({ page }) => {
