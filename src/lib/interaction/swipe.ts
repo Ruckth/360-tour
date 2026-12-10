@@ -18,7 +18,3 @@ export function swipeDirection(start: SwipePoint, end: SwipePoint): -1 | 1 {
 export function clampIndex(index: number, length: number): number {
   return Math.max(0, Math.min(length - 1, index));
 }
-
-export function wrapIndex(index: number, length: number): number {
-  return (index + length) % length;
-}

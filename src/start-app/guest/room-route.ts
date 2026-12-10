@@ -26,7 +26,7 @@ export type StartVillaRead = {
   recovery?: "backoff" | "read-error";
 };
 
-export type StartRoomMetadata = {
+type StartRoomMetadata = {
   title: string;
   description: string;
   resortName: string;

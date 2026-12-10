@@ -29,7 +29,7 @@ export function MovedToReturns({ view, line, code }: { view: OrderView; line: Or
 }
 
 /** The sheet, loaded on first open. */
-export function LazyReturnItemsSheet(props: { view: OrderView; lineId: Id<"orderLines"> | null; onClose: () => void; onCompleted?: (message: string) => void }) {
+function LazyReturnItemsSheet(props: { view: OrderView; lineId: Id<"orderLines"> | null; onClose: () => void; onCompleted?: (message: string) => void }) {
   return (
     <Suspense fallback={<span role="status" className="inline-flex items-center gap-2 text-sm text-muted-foreground"><Spinner label="Loading" /></span>}>
       <ReturnItemsSheet {...props} />

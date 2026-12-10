@@ -116,7 +116,7 @@ export function checkoutErrorText(err: unknown, fallback: string) {
 }
 
 /** A typed refusal's code: the server answered and wrote nothing. Absent for a lost or unknown answer. */
-export function errorCode(err: unknown) {
+function errorCode(err: unknown) {
   const code = errorData(err)?.code;
   return typeof code === "string" ? code : null;
 }

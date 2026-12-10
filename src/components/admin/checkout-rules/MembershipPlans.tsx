@@ -18,7 +18,7 @@ type Draft = { name: string; price: string; months: string; percent: string; cat
 const EMPTY: Draft = { name: "", price: "", months: "12", percent: "10", categories: ["services"] };
 
 /** The form's plan, or a problem to show. Whole months and whole percents, as the server checks. */
-export function readPlanDraft(draft: Draft) {
+function readPlanDraft(draft: Draft) {
   const price = parseMoneyInput(draft.price);
   const durationMonths = Number(draft.months);
   const percent = Number(draft.percent);

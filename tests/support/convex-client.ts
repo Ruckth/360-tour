@@ -25,8 +25,6 @@ export type Override<F extends FunctionReference<"query" | "mutation">> = (
   next: (args: FunctionArgs<F>) => F extends FunctionReference<"query"> ? FunctionReturnType<F> | undefined : Promise<FunctionReturnType<F>>,
 ) => F extends FunctionReference<"query"> ? FunctionReturnType<F> | undefined : Promise<FunctionReturnType<F>>;
 
-export type TestConvex = ReturnType<typeof createTestConvex>;
-
 export function createTestConvex(run: Runner) {
   const cache = new Map<string, Entry>();
   const listeners = new Set<() => void>();

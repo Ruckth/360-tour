@@ -1,7 +1,7 @@
 import type { api } from "convex/_generated/api";
 import { editReasons, stockReasons } from "convex/shared/commerce/reasons";
 import type { FunctionReturnType } from "convex/server";
-import { maskVoucherCodes } from "@/components/display/voucher-mask";
+import { maskVoucherCodes } from "convex/shared/voucherCode";
 import { COMMERCE_REFUSAL_MESSAGES } from "./commerce-refusals";
 import type { CommerceRefusal, EditReason, GuestFact, GuestFactKey, HistoryEntry, PaymentAttemptView, PaymentLeg, Returnable, StockReason } from "./types";
 

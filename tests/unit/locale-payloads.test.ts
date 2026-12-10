@@ -415,7 +415,6 @@ describe("route-scoped loader message payloads", () => {
     "ServicePayment",
     "Tour",
     "TourConclusions",
-    "TourSnippets",
     "Trip",
   ] as const;
 

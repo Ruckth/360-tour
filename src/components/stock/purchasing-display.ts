@@ -2,13 +2,12 @@
  * Pure display rules for Stock › Purchasing: resort-time relative dates and urgency, request item summaries and
  * human-readable history entries. No React, no Convex; tested directly.
  */
-import { addDays } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 
 export type Urgency = "overdue" | "soon" | "later" | "none";
 
 /** Whole days from `from` to `to` (ISO dates). */
-export function daysBetween(from: string, to: string) {
+function daysBetween(from: string, to: string) {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
@@ -48,11 +47,6 @@ export function latenessLabel(lateDays: number | null) {
   if (lateDays === null) return "No expected date";
   if (lateDays === 0) return "On time";
   return lateDays > 0 ? `${lateDays} d late` : `${-lateDays} d early`;
-}
-
-/** Default expected date from a lead time (days), in resort time. */
-export function expectedFromLeadTime(leadTimeDays: number | undefined, today = resortTodayIso()) {
-  return leadTimeDays && leadTimeDays > 0 ? addDays(today, leadTimeDays) : "";
 }
 
 // ---------- History ----------

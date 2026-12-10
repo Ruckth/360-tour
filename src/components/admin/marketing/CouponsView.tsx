@@ -4,7 +4,7 @@ import Link from "@/platform/link";
 import { useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { SegmentedTabs } from "../SegmentedTabs";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { StatusBadge } from "../StatusBadge";
 import { EmptyState, SearchBox, SkeletonRows } from "../admin-bulk";
 import { useMarketingAccess } from "./MarketingAccess";

@@ -9,7 +9,7 @@ import type { ApprovalId, OrderLine, OrderView, ReturnablePart, ReturnableVisitP
  */
 
 /** Sessions and voucher value come back as a whole package or one by one; goods also ask their condition; a visit is refunded or its session restored. */
-export type DeskPartKind = "whole" | "sessions" | "voucher" | "goods" | "units" | "visit" | "restore";
+type DeskPartKind = "whole" | "sessions" | "voucher" | "goods" | "units" | "visit" | "restore";
 export type DeskPart = ReturnablePart & {
   kind: DeskPartKind;
   lineId: Id<"orderLines">;

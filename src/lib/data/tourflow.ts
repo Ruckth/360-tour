@@ -6,7 +6,7 @@ export interface TourConclusion {
 	closingLine: string;
 }
 
-export const tourConclusions: TourConclusion[] = [
+const tourConclusions: TourConclusion[] = [
 	{
 		propertyId: 'pool-villa',
 		headline: 'Your Stay Awaits',

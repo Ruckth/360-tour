@@ -8,7 +8,6 @@ import {
   getLocalizedResort,
   getLocalizedRooms,
   getLocalizedTourConclusion,
-  getLocalizedTourSnippets,
 } from "@/lib/i18n/server-content";
 import { properties } from "@/lib/data/properties";
 
@@ -176,12 +175,6 @@ describe("localized public content overlays", () => {
     expect(getLocalizedRooms("ja").find((room) => room.id === "pv-living")?.name).toBe("リビングエリア");
     // The pickup perk carries its condition (W11): free only from the minimum stay.
     expect(getLocalizedPricingByPropertyId("pool-villa", "ko")?.directBenefits[0]?.benefit).toBe("직접 예약 3박 이상 숙박 시 도착 공항 픽업 무료");
-
-    // The 360 tour snippets stay; the sample reviews are retired (W9).
-    const germanSnippets = getLocalizedTourSnippets("pool-villa", "de");
-    expect(germanSnippets.map((snippet) => snippet.id)).toEqual(["pv-ts1", "pv-ts2"]);
-    expect(germanSnippets[0]?.quote).not.toBe("The infinity pool at sunrise is absolutely magical!");
-    expect(getLocalizedTourSnippets("missing", "de")).toEqual([]);
 
     const thaiConclusion = getLocalizedTourConclusion("garden-suite", "th");
     expect(thaiConclusion?.headline).toBe("สถานที่พักผ่อนของคุณรออยู่");

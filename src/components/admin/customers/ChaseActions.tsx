@@ -166,7 +166,7 @@ export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
 }
 
 /** `until`: outreach's last useful day (the review window, the occasion, the return offer's 30 days); a snooze can't pass it. */
-export function SnoozeForm({ name, due, until: lastDay, pending, error, onCancel, onSave }: { name: string; due: string; until: string | null; pending: boolean; error: string; onCancel: () => void; onSave: (until: string) => void }) {
+function SnoozeForm({ name, due, until: lastDay, pending, error, onCancel, onSave }: { name: string; due: string; until: string | null; pending: boolean; error: string; onCancel: () => void; onSave: (until: string) => void }) {
   const today = useResortBusinessDate();
   // After today and after the current due date: a snooze only moves the due date later (the server checks it too).
   const earliest = addDays(due > today ? due : today, 1);

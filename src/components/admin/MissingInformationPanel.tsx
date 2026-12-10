@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger } from "@/components/ui/combobox";
 import { Button } from "@/components/ui/button";
-import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import {
   BusinessFactFormDialog,
   type FactFormTarget,

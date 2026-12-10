@@ -4,7 +4,7 @@
  */
 
 /** Where a guest, booking or date block came from. `messenger` and `facebook` are the same channel. */
-export const SOURCE_LABELS: Record<string, string> = {
+const SOURCE_LABELS: Record<string, string> = {
   web: "Website",
   whatsapp: "WhatsApp",
   messenger: "Facebook Messenger",

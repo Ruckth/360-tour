@@ -13,7 +13,7 @@ import { TOUCH } from "./customer-ui";
 type Count = FunctionReturnType<typeof api.pos.customerFollowUps.chaseDueCount>;
 
 /** "To chase: 3 due now" (due today or overdue), "99+", or just "To chase" while the count loads or if it fails. */
-export function chaseDueText(count: Count | Error | undefined) {
+function chaseDueText(count: Count | Error | undefined) {
   if (!count || count instanceof Error) return "To chase";
   return `To chase: ${count.more ? "99+" : count.count} due now`;
 }

@@ -8,9 +8,10 @@ import type { PublicVilla } from "@/lib/villas";
 import { PriceComparison } from "@/components/pricing/PriceComparison";
 import { HomeHero } from "@/components/home/HomeHero";
 import { HomeQuickBooking } from "@/components/home/HomeQuickBooking";
+// Loaded up front, so the quick-booking form's lazy date picker resolves within one render.
+import "@/components/booking/BookingDatePicker";
 import { LocationMapPreview, RESORT_DIRECTIONS_URL } from "@/components/home/LocationMapPreview";
 import { VillaCard } from "@/components/home/VillaCard";
-import { BookingRangePicker } from "@/components/booking/BookingDatePicker";
 import { MobileStickyBar } from "@/components/booking/MobileStickyBar";
 import { RoomDetailClient } from "@/components/rooms/RoomDetailClient";
 import { LeadCapture } from "@/components/tour/LeadCapture";
@@ -56,12 +57,6 @@ vi.mock("convex/react", async (importOriginal) => ({
 
 vi.mock("@/lib/tour/use-live-tour-rooms", () => ({
   useLiveTourRooms: () => ({ rooms: mocks.liveRooms, fresh: true }),
-}));
-
-vi.mock("@/components/booking/LazyBookingRangePicker", () => ({
-  default: function LazyRangePickerWrapper(props: ComponentProps<typeof BookingRangePicker>) {
-    return React.createElement(BookingRangePicker, props);
-  },
 }));
 
 const sampleVilla: PublicVilla = {

@@ -8,7 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { marketingErrorText } from "./marketing-format";
 
 export type MarketingRole = "admin" | "manager" | "marketer" | "finance" | "viewer";
-export type MarketingCapabilities = Record<"view" | "draft" | "publish" | "spend" | "partners" | "reviewCredits" | "manageAccess", boolean>;
+type MarketingCapabilities = Record<"view" | "draft" | "publish" | "spend" | "partners" | "reviewCredits" | "manageAccess", boolean>;
 export type MarketingAccess = {
   email: string | null;
   role: MarketingRole | null;

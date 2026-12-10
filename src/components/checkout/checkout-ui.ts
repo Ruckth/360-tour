@@ -7,7 +7,7 @@ import type { ServiceSchedule } from "convex/shared/serviceSchedule";
 import { MAX_ORDER, changeDue, formatReceiptNumber, lineCouponDiscount, lineMemberDiscount, roundMoney, type TenderMethod } from "convex/shared/orderMath";
 import { posCouponMessage, type PosCouponProblem } from "convex/shared/posCoupons";
 import type { Id } from "convex/_generated/dataModel";
-import { maskVoucherCodes } from "@/components/display/voucher-mask";
+import { maskVoucherCodes } from "convex/shared/voucherCode";
 import type { AdjustTarget, CommerceCopy, OrderView } from "./types";
 
 /**
@@ -67,12 +67,6 @@ export const TOUCH_TARGETS =
  */
 export const DESK_TARGETS =
   "[&_button]:min-h-11 [&_button]:min-w-11 [&_input:not([type=checkbox])]:min-h-11 [&_textarea]:min-h-11 [&_[data-slot=sheet-close]]:size-11 [&_[data-slot=dialog-close]]:size-11";
-
-/**
- * A row of up to four equal buttons (tenders, cash shortcuts): four columns while each can be
- * 4rem wide, fewer and wider ones when enlarged text needs the room, so labels never overlap.
- */
-export const UP_TO_FOUR_COLUMNS = "grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(4rem,calc((100%_-_1.5rem)/4_-_1px))),1fr))] gap-2";
 
 /** Money typed at the till (or set by a shortcut): digits, one decimal point, two decimals, and at most `max`. */
 export function amountInput(value: string, max = MAX_ORDER / 100) {

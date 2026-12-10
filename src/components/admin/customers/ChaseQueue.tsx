@@ -108,7 +108,7 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
 
 const DUE_STYLE = { overdue: "font-medium text-destructive", today: "font-medium text-emerald-700 dark:text-emerald-400", upcoming: "" } as const;
 
-export function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: string) => void }) {
+function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: string) => void }) {
   const { item } = row;
   const action = nextAction(item, customerPath(row.customerId));
   const outcome = lastOutcomeText(item);

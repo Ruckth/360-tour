@@ -53,7 +53,7 @@ export function retryFromHistory(): GuestRetry | null {
     && Number.isSafeInteger(value.quoted) && Date.now() < value.startedAt + 86_400_000 ? value : null;
 }
 
-export function rememberRetry(value: GuestRetry | null) {
+function rememberRetry(value: GuestRetry | null) {
   // This history entry survives reload and Back, without attaching the capability to any URL or a new visit.
   window.history.replaceState({ ...window.history.state, guestBookingRetry: value }, "");
 }

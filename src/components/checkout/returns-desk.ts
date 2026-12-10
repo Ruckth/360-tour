@@ -97,7 +97,7 @@ export const missingCondition = (parts: DeskPart[], choices: Choices) =>
 // ─── Payout ──────────────────────────────────────────────────────────────────────────────────────
 
 /** An instruction already sent (instructed) or not known (unknown): checked before anything else. */
-export const awaitingCheck = (claim: ReturnClaim) => claim.state === "instructed" || claim.state === "unknown";
+const awaitingCheck = (claim: ReturnClaim) => claim.state === "instructed" || claim.state === "unknown";
 
 /**
  * The one instruction this screen was handed by a successful authorize or arm answer: that

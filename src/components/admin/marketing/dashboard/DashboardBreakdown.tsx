@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { SegmentedTabs, tabPanelProps } from "../../SegmentedTabs";
+import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { StatusBadge } from "../../StatusBadge";
 import type { Tone } from "../../status-tones";
 import { useMarketingAccess } from "../MarketingAccess";
@@ -28,7 +28,7 @@ import {
 // where the section is wide enough to show every column (TABLE / CARDS, a container query, since the
 // admin sidebar takes 16rem of a laptop screen), cards everywhere else.
 
-export const VIEWS: { value: BreakdownView; label: string }[] = [
+const VIEWS: { value: BreakdownView; label: string }[] = [
   { value: "source", label: "Source" },
   { value: "campaign", label: "Campaign" },
   { value: "link", label: "Link" },

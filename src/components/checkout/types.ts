@@ -10,7 +10,7 @@ type Pos = { openOrderFor: typeof api.pos.commands.openOrderForLink.openOrderFor
 export type RestoreReview = FunctionReturnType<Pos["restoreCheck"]>;
 export type FinancialStream = "corrections" | "audit" | "bookingRefunds" | "appointmentRefunds" | "orderRefunds";
 /** A POS line refund (orderHistoryPages.orderRefunds, pos.refundLine). Its amount is integer satang. */
-export type LineRefund = FunctionReturnType<typeof api.pos.orderHistoryPages.orderRefunds>["page"][number];
+type LineRefund = FunctionReturnType<typeof api.pos.orderHistoryPages.orderRefunds>["page"][number];
 export type FinancialRows = { corrections: FunctionReturnType<typeof api.pos.orderHistoryPages.corrections>["page"][number]; audit: import("convex/_generated/dataModel").Doc<"orderAudit">; bookingRefunds: Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "_id" | "orderId" | "bookingId" | "amount" | "currency" | "method" | "reason" | "effectiveAt" | "recordedAt" | "recordedBy"> & Partial<Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "netBefore" | "netAfter" | "providerRefundId">>; appointmentRefunds: import("convex/_generated/dataModel").Doc<"appointmentRefunds">; orderRefunds: LineRefund };
 type Customers = typeof api.pos.customers;
 export type Catalog = FunctionReturnType<typeof api.pos.catalog.stableCatalog> & { frequent: FunctionReturnType<typeof api.pos.catalog.recentCatalogRanking> };
@@ -101,7 +101,6 @@ export type InHandConfirmation = { variantId: Id<"productVariants">; quantity: n
 
 // Paying (D11, D18) ─────────────────────────────────────────────────────────────────────────────
 export type ExternalMethod = Doc<"paymentAttempts">["legs"][number]["method"];
-export type TenderMethod = ExternalMethod | "voucher";
 export type LegState = Doc<"paymentAttempts">["legs"][number]["state"];
 export type AttemptStatus = Doc<"paymentAttempts">["status"];
 /** One external leg. Vouchers are not legs: settlement debits them. */
@@ -125,7 +124,7 @@ export type PaymentLeg = {
   checkPrevious?: boolean;
 };
 /** The one next step once the cart can be sold again; only Swap or Give back while the refusal applies. */
-export type RecoveryAction =
+type RecoveryAction =
   | { kind: "collectRest"; amount: Satang; methods: ExternalMethod[] }
   | { kind: "finishSale" }
   | { kind: "finishSwap" }
@@ -154,10 +153,10 @@ export type PaymentAttemptView = {
   /** The cashier's booking payment confirmation email choice, kept on the attempt across reloads and handovers. */
   notifyGuest?: boolean;
 };
-export type PlannedVoucher = { voucherId: Id<"vouchers">; paid: Satang; goodwill: Satang };
+type PlannedVoucher = { voucherId: Id<"vouchers">; paid: Satang; goodwill: Satang };
 /** "notTaken" and "declined" record the same thing; "unknown" keeps the part locked until checked. */
 export type LegOutcome = "taken" | "declined" | "notTaken" | "unknown";
-export type SettleResult = { status: "settled"; orderId: OrderId; receiptNumber?: number } | { status: "refused"; refusal: PayRefusal };
+type SettleResult = { status: "settled"; orderId: OrderId; receiptNumber?: number } | { status: "refused"; refusal: PayRefusal };
 
 // ─── Pay desk (W2A·L3) ────────────────────────────────────────────────────────────────────────
 // The attempt flow's own requests. A payment is quoted, started (which locks the order on every
@@ -166,14 +165,14 @@ export type SettleResult = { status: "settled"; orderId: OrderId; receiptNumber?
 // a second charge. Only reachable once paymentsMode is "attempts" (the owner's cutover).
 
 /** A refusal the server words itself, for codes outside CommerceRefusal (order_changed, pay_room_first…). */
-export type ServerRefusal = { code: "SERVER"; reason: string; message: string };
+type ServerRefusal = { code: "SERVER"; reason: string; message: string };
 export type PayRefusal = CommerceRefusal | ServerRefusal;
 /** One planned external part, keyed so arming and recording it can be retried. */
 export type PayLegPlan = { key: string; method: ExternalMethod; amount: Satang };
 /** The reviewed customers on the order (payer, package owners, visit attendees). */
 export type ReviewedCustomer = { customerId: CustomerId; revision: number };
 /** What staff reviewed before the first instruction; frozen by the server under a fingerprint. */
-export type AttemptQuote = {
+type AttemptQuote = {
   orderId: OrderId;
   orderRevision: number;
   due: Satang;
@@ -185,9 +184,9 @@ export type AttemptQuote = {
   /** Prepaid credit to use (Customers Phase 4c): an amount; the server finds the payer's own credit. */
   credit?: { amount: Satang; customerId?: CustomerId; branchId?: Id<"branches"> };
 };
-export type AttemptRef = { attemptId: Id<"paymentAttempts">; ownerRevision: number };
+type AttemptRef = { attemptId: Id<"paymentAttempts">; ownerRevision: number };
 /** The order as reviewed now, sent with every recovery step. */
-export type RecoveryReview = { orderRevision: number; customers: ReviewedCustomer[]; vouchers: PlannedVoucher[] };
+type RecoveryReview = { orderRevision: number; customers: ReviewedCustomer[]; vouchers: PlannedVoucher[] };
 /** What was verified as kept, what is still due, and the one next step (D18). */
 export type RecoveryPreview = {
   paidFundingRows: number;
@@ -204,7 +203,7 @@ export type RecoveryStep =
   | { action: "giveBack"; leg: PayLegPlan; cancelSale?: boolean }
   | { action: "swap" };
 /** An armed part: the attempt, and whether this call (not an earlier one) gave the instruction. */
-export type Armed = { attempt: PaymentAttemptView; instructed: boolean };
+type Armed = { attempt: PaymentAttemptView; instructed: boolean };
 type Keyed = { clientKey: string };
 export type PayActions = {
   /** Claims the order with the reviewed quote. Same key, same quote: the same attempt. */
@@ -263,7 +262,7 @@ export type PayActions = {
 
 /** What a direct panel asks staff to collect, against the order revision and due it shows. */
 export type DirectInstruction = { revision: number; due: number; tenders: { method: ExternalMethod; amount: number }[] };
-export type DirectPanelRequest = { orderId: OrderId; panelKey: string; tillId?: Id<"tills">; tabKey?: string };
+type DirectPanelRequest = { orderId: OrderId; panelKey: string; tillId?: Id<"tills">; tabKey?: string };
 export type DirectPanelPrevious = DirectPanelRegistration & { tillId: Id<"tills">; openedAt: number; check: boolean; matches: boolean; instruction?: DirectInstruction & { at: number }; notifyGuest?: boolean };
 
 /** The rollout registration a direct panel settles under. */
@@ -296,7 +295,7 @@ export type ReturnableVisitPart = {
   part: Extract<ReturnPart, { kind: "restoreSession" }> | Extract<ReturnPart, { kind: "line" }>;
 };
 /** Money to a card, cash drawer or account, with its own state; one person gives it back. */
-export type ReturnClaimView = {
+type ReturnClaimView = {
   key: string;
   method: ExternalMethod;
   amount: Satang;
@@ -308,9 +307,9 @@ export type ReturnClaimView = {
 };
 /** Back onto a voucher first (D8), or onto a new 90-day voucher when that one can't take it. */
 /** A voucher credit on an open return. existingVoucher: the return said it goes back onto this voucher, even with no mask to show. */
-export type VoucherCreditView = { voucherId: Id<"vouchers">; maskedCode: string; paid: Satang; goodwill: Satang; newVoucher: boolean; existingVoucher?: boolean };
+type VoucherCreditView = { voucherId: Id<"vouchers">; maskedCode: string; paid: Satang; goodwill: Satang; newVoucher: boolean; existingVoucher?: boolean };
 /** Each part and destination with its amount, shown before anything is recorded. */
-export type ReturnQuote = {
+type ReturnQuote = {
   parts: { partKey: string; label: string; units: number; amount: Satang }[];
   claims: ReturnClaimView[];
   voucherCredits: VoucherCreditView[];
@@ -341,11 +340,11 @@ type TargetTables = {
 };
 /** What an edit is about: one typed id per stored target kind. */
 export type AdjustTarget = { [T in Adjustment["targetType"]]: { targetType: T; targetId: Id<TargetTables[T]> } }[Adjustment["targetType"]];
-export type AdjustTargetType = AdjustTarget["targetType"];
+type AdjustTargetType = AdjustTarget["targetType"];
 export type AdjustKind = Adjustment["kind"];
 export type EditReason = (typeof editReasons)[number];
 export type StockReason = (typeof stockReasons)[number];
-export type GuestConsent = NonNullable<Adjustment["consent"]>;
+type GuestConsent = NonNullable<Adjustment["consent"]>;
 /** One typed input per edit kind; Take back and payment fixes keep their own commands. */
 export type AdjustInput =
   | { kind: "extend"; until: number }
@@ -396,7 +395,7 @@ export type HistoryEntry = {
   /** Checkout rules rows only: each changed rule before → after (`refundDueDays.card`, `saleSwitches.vouchers`). */
   ruleChanges?: SettingsChange[];
 };
-export type SettingsChange = { field: string; before: string | number | boolean | null; after: string | number | boolean | null };
+type SettingsChange = { field: string; before: string | number | boolean | null; after: string | number | boolean | null };
 /** An edit's stored fields as the server sends them: values, lists, settings groups or package parts. */
 export type StoredFields = Record<string, StoredValue>;
 type StoredScalar = string | number | boolean | null;
@@ -471,7 +470,6 @@ type ReturnFns = typeof api.pos.commands.returnItems;
 /** What a return request names: the receipt as reviewed, the till, the reason and the parts. */
 export type ReturnRequestArgs = FunctionArgs<ReturnFns["preview"]>;
 export type ReturnPreview = FunctionReturnType<ReturnFns["preview"]>;
-export type ReturnLotsLookup = FunctionArgs<ReturnFns["lots"]>;
 export type ReturnLotOptions = FunctionReturnType<ReturnFns["lots"]>[number];
 /** The open (or just finished) return as its operator or a manager reads it. */
 export type ReturnRecord = NonNullable<FunctionReturnType<ReturnFns["get"]>>;

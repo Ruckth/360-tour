@@ -40,7 +40,7 @@ export type HeartbeatOptions = {
   clock?: HeartbeatClock;
 };
 
-export function createBrowserHeartbeatClock(): HeartbeatClock {
+function createBrowserHeartbeatClock(): HeartbeatClock {
   return {
     setInterval: (handler, ms) => window.setInterval(handler, ms),
     clearInterval: (id) => window.clearInterval(id),

@@ -11,7 +11,7 @@ const prepared = new WeakSet<Texture>();
  * width / (2π cos L) texels per radian. Include the most distant corner, a sphere
  * segment and a margin for the mesh's interpolated UVs and slightly off-center camera.
  */
-export function magnifiesPanorama(width: number, height: number, aspect: number, verticalFov: number, pitch: number) {
+function magnifiesPanorama(width: number, height: number, aspect: number, verticalFov: number, pitch: number) {
   if (!(width > 0 && height > 0 && aspect > 0 && verticalFov > 0 && verticalFov < Math.PI)) return false;
   const tangent = Math.tan(verticalFov / 2);
   const cornerAngle = Math.atan(tangent * Math.hypot(1, aspect));

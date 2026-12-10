@@ -5,7 +5,7 @@ import {
 } from "@/lib/i18n/public-content";
 import type { LivePropertyRow } from "@/lib/booking/backend-types";
 
-export const chatVillaBackgrounds: Record<string, string> = {
+const chatVillaBackgrounds: Record<string, string> = {
   "pool-villa": "/pool-villa-veranda-view.webp",
   "garden-suite": "/garden-image.webp",
   penthouse: "/canopy-loft-bedroom-photo.jpg",

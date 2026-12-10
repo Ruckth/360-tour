@@ -148,15 +148,3 @@ export function LinePushQuotaView({
     </div>
   );
 }
-
-/** Self-contained LINE push quota indicator for any desk view mounted inside ConvexProvider. */
-export function LinePushQuotaNotice({
-  sessionId,
-  className,
-}: {
-  sessionId?: Id<"conversations">;
-  className?: string;
-}) {
-  const { status, refresh } = useLinePushQuota(true, sessionId);
-  return <LinePushQuotaView status={status} onRefresh={refresh} className={className} />;
-}

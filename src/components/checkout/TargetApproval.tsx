@@ -32,7 +32,7 @@ export type TargetApproval = {
   revisions: { expected: number; current: number | null }[];
 };
 
-export const isStale = (request: Pick<TargetApproval, "status" | "revisions">) =>
+const isStale = (request: Pick<TargetApproval, "status" | "revisions">) =>
   request.status === "stale" || request.revisions.some((revision) => revision.current !== revision.expected);
 
 /**

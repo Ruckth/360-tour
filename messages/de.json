@@ -674,23 +674,6 @@
       "noPolicySet": "Für diese Buchung wurden keine Stornierungsbedingungen festgelegt."
     }
   },
-  "TourSnippets": {
-    "pv-ts1": {
-      "quote": "Der Infinity-Pool bei Sonnenaufgang ist magisch!"
-    },
-    "pv-ts2": {
-      "quote": "Offenes Wohnen fühlt sich unglaublich luxuriös an."
-    },
-    "gs-ts1": {
-      "quote": "Ein so ruhiger Rückzugsort mitten in der Natur."
-    },
-    "gs-ts2": {
-      "quote": "Frühstück auf der Terrasse war unser Lieblingsteil!"
-    },
-    "ph-ts1": {
-      "quote": "Das Morgenlicht durch die hohen Fenster ist wunderschön."
-    }
-  },
   "ServiceCatalog": {
     "title": "Unsere Angebote entdecken",
     "intro": "Nach Kategorie stöbern, aktuelle Preise vergleichen und beim Concierge nach Datum und Uhrzeit fragen.",

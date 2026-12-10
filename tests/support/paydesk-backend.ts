@@ -134,5 +134,3 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     },
   });
 }
-
-export type PayDeskFixture = Awaited<ReturnType<typeof createPayDeskBackend>>;

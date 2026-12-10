@@ -149,11 +149,6 @@ export function formatSignedDelta(delta: number): string {
   return "0";
 }
 
-export function formatItemDisplay(item: { productName?: string; variantLabel?: string; sku?: string }): string {
-  const name = [item.productName, item.variantLabel].filter(Boolean).join(" · ") || "Unnamed item";
-  return item.sku ? `${name} (${item.sku})` : name;
-}
-
 /** Attention badges for a stock balance row; omits healthy tracked rows so problems stand out. */
 export function balanceStatusBadges(row: {
   hasBalance: boolean;

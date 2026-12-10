@@ -11,7 +11,7 @@ export const SPHERE_ROTATION_Y = Math.PI;
 export const HOTSPOT_RADIUS = 360;
 
 /** Elevation clamp (degrees) so keyboard positioning never reaches the degenerate ±90° poles. */
-export const MAX_HOTSPOT_ELEVATION_DEG = 85;
+const MAX_HOTSPOT_ELEVATION_DEG = 85;
 
 /**
  * A world-space point on (or towards) the panorama → the stored hotspot position:
@@ -27,7 +27,7 @@ export function toHotspotPosition([x, y, z]: readonly number[]): HotspotPosition
 }
 
 /** Normalizes compass heading degrees into [0, 360). */
-export function normalizeHeading(degrees: number): number {
+function normalizeHeading(degrees: number): number {
   if (!Number.isFinite(degrees)) return 0;
   const wrapped = ((degrees % 360) + 360) % 360;
   const rounded = round(wrapped);
@@ -35,7 +35,7 @@ export function normalizeHeading(degrees: number): number {
 }
 
 /** Clamps elevation degrees into [-85, 85]. */
-export function clampElevation(degrees: number): number {
+function clampElevation(degrees: number): number {
   if (!Number.isFinite(degrees)) return 0;
   return round(Math.max(-MAX_HOTSPOT_ELEVATION_DEG, Math.min(MAX_HOTSPOT_ELEVATION_DEG, degrees)));
 }

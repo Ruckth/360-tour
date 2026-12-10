@@ -13,12 +13,6 @@ export interface Property {
 	tourRoomIds: string[];
 }
 
-export const defaultTourPropertyId = 'garden-suite';
-
-export function getTourHref(propertyId = defaultTourPropertyId): string {
-	return `/rooms/${propertyId}?tour=1`;
-}
-
 export const properties: Property[] = [
 	{
 		id: 'pool-villa',

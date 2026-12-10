@@ -19,7 +19,7 @@ type TranscriptRow = { _id: string; role: 'user' | 'assistant'; content: string;
  * Guest-visible rows carry no speaker: AI and staff replies share the resort's voice. An accepted
  * handoff adds one neutral notice under the latest guest message, unless a later reply already said it.
  */
-export function transcriptMessages(rows: TranscriptRow[], notice: string | null): ChatMessage[] {
+function transcriptMessages(rows: TranscriptRow[], notice: string | null): ChatMessage[] {
   const latestGuest = rows.findLastIndex(row => row.role === 'user');
   const alreadySaid = !notice || rows.slice(latestGuest + 1).some(row => row.content.includes(notice));
   return rows.map((row, index) => ({ id: row._id, role: row.role, content: row.content,

@@ -29,7 +29,7 @@ import {
 
 export type Touch = "last" | "first";
 export type BreakdownView = "source" | "campaign" | "link" | "coupon";
-export type PropertyFilter = "all" | string;
+type PropertyFilter = "all" | string;
 export type ReportFilters = { property: PropertyFilter; touch: Touch };
 export type DrillStep = { level: "source"; id: string } | { level: "campaign"; id: string };
 export type SortKey = "name" | "sessions" | "paid" | "conv" | "discount" | "collected" | "refunded" | "net" | "roas";
@@ -71,7 +71,7 @@ export type Roas =
   /** A property is selected: spend isn't split by property. */
   | { kind: "all_properties_only" };
 
-export type RowKind = "tracked" | "unknown" | "staff" | "messaging" | "none";
+type RowKind = "tracked" | "unknown" | "staff" | "messaging" | "none";
 
 export type BreakdownRow = Money & {
   key: string;
@@ -107,7 +107,7 @@ export type Breakdown = {
   showRoas: boolean;
 };
 
-export const BUCKET_LABEL: Record<Exclude<RowKind, "tracked">, { name: string; sub: string }> = {
+const BUCKET_LABEL: Record<Exclude<RowKind, "tracked">, { name: string; sub: string }> = {
   unknown: { name: "Not tracked", sub: "Web bookings with no tracked link" },
   staff: { name: "Staff-entered", sub: "Admin bookings, checkout orders and desk payments" },
   messaging: { name: "Messaging", sub: "Stays booked through LINE, WhatsApp, Messenger or Instagram" },
@@ -369,7 +369,7 @@ function trackedRow(p: Prepared, base: Omit<BreakdownRow, keyof Money | "kind" |
 /** Only rows with something to show, plus active setup that hasn't had results yet. */
 const hasActivity = (row: BreakdownRow) => row.lines.length > 0 || !!row.sessions || row.roas?.kind === "value";
 
-export function utmSourceLabel(source: string) {
+function utmSourceLabel(source: string) {
   const known: Record<string, string> = { facebook: "Facebook", google: "Google", line: "LINE", instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube" };
   return known[source.toLowerCase()] ?? source.replace(/(^|[ _-])(\w)/g, (_, separator: string, letter: string) => `${separator ? " " : ""}${letter.toUpperCase()}`);
 }
@@ -481,7 +481,7 @@ function sortValue(row: BreakdownRow, key: SortKey): number | string {
   return row[key] ?? -1;
 }
 
-export function sortRows(rows: BreakdownRow[], sort: Sort): BreakdownRow[] {
+function sortRows(rows: BreakdownRow[], sort: Sort): BreakdownRow[] {
   const sign = sort.dir === "asc" ? 1 : -1;
   return [...rows].sort((a, b) => {
     // Rows with nothing yet sink to the bottom whatever the sort.
@@ -571,8 +571,8 @@ export function sheetLines(lines: readonly SaleLine[]) {
 // ---------------------------------------------------------------- chart
 
 export type ChartMetric = "net" | "paid" | "collected" | "refunds";
-export type ChartSeries = { key: string; label: string; color: string };
-export type ChartBucket = { from: string; to: string; label: string; long: string; values: Record<string, number>; total: number };
+type ChartSeries = { key: string; label: string; color: string };
+type ChartBucket = { from: string; to: string; label: string; long: string; values: Record<string, number>; total: number };
 export type ChartData = { interval: "day" | "week"; series: ChartSeries[]; buckets: ChartBucket[] };
 
 /** Validated categorical chart colour slots. */

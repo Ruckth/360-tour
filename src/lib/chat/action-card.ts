@@ -62,7 +62,7 @@ const RANKED_TOPIC_ACTIONS: Record<string, ChatActionHint> = {
   villa_fit: "none",
 };
 
-export function hasChatTourIntent(text: string) {
+function hasChatTourIntent(text: string) {
   return TOUR_INTENT_PATTERNS.some((pattern) => pattern.test(text));
 }
 

@@ -24,7 +24,7 @@ export const REFUSAL_LABELS: Record<CouponRefusalProblem, string> = {
   coupon_worse: "Not used: the direct offer was better",
 };
 
-export const REFUSAL_SURFACES: Record<CouponRefusalSurface, string> = {
+const REFUSAL_SURFACES: Record<CouponRefusalSurface, string> = {
   booking: "Booking site",
   admin_booking: "Staff booking",
   pos: "Checkout",

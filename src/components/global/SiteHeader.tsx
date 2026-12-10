@@ -25,7 +25,7 @@ const navLinks = [
 ] as const;
 
 /** The booking link for a page: villa pages preselect their villa. */
-export function bookingPathFor(path: string) {
+function bookingPathFor(path: string) {
   const villa = /^\/rooms\/([^/?#]+)\/?$/.exec(path)?.[1];
   return villa ? `/booking?unit=${villa}` : "/booking";
 }

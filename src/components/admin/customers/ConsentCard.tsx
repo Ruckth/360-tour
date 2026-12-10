@@ -18,10 +18,10 @@ type ChannelState = Consent["channels"][number];
 type Dialogs = { kind: "record" } | { kind: "withdraw"; channel: ConsentChannel; refusal: boolean } | null;
 
 /** "Agreed", "Withdrawn" or "Not asked". */
-export const consentStatus = (state: Pick<ChannelState, "granted">) => (state.granted === null ? "Not asked" : state.granted ? "Agreed" : "Withdrawn");
+const consentStatus = (state: Pick<ChannelState, "granted">) => (state.granted === null ? "Not asked" : state.granted ? "Agreed" : "Withdrawn");
 
 /** How and when it was recorded: "3 Dec · In person · Mali". */
-export function consentDetail(state: Pick<ChannelState, "at" | "source" | "by">) {
+function consentDetail(state: Pick<ChannelState, "at" | "source" | "by">) {
   if (state.at === null || !state.source) return null;
   return [staffDate(state.at), SOURCE_LABELS[state.source], state.by].filter(Boolean).join(" · ");
 }

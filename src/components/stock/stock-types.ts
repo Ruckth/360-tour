@@ -10,12 +10,6 @@ export type StockRoles = {
   lead: boolean;
 };
 
-export type StockBranchAccess = StockRoles & {
-  read: boolean;
-  directOrder: boolean;
-  directReceipt: boolean;
-};
-
 export type StockMovementKind =
   | "opening"
   | "sale"
@@ -55,39 +49,6 @@ export type StockSupplierSnapshot = {
   email?: string;
 };
 
-export type StockBalanceRow = {
-  variantId: Id<"productVariants">;
-  productId: Id<"products">;
-  productName: string;
-  variantLabel: string;
-  sku?: string;
-  barcode?: string;
-  price?: number;
-  status?: CatalogueStatus;
-  productStatus?: CatalogueStatus;
-  onHand: number;
-  onOrder: number;
-  revision: number;
-  needsRecount: boolean;
-  lotTracked?: boolean;
-  stockLevelId?: Id<"stockLevels">;
-};
-
-export type StockCatalogVariant = {
-  variantId: Id<"productVariants">;
-  productId: Id<"products">;
-  productName: string;
-  variantLabel: string;
-  sku?: string;
-  barcode?: string;
-  price?: number;
-  status?: CatalogueStatus;
-  onHand?: number;
-  onOrder?: number;
-  revision?: number;
-  lotTracked?: boolean;
-};
-
 export type PurchaseRequestStatus =
   | "draft"
   | "awaiting_approval"
@@ -110,15 +71,8 @@ export type PurchaseOrderStatus =
 export type SupplierStatus = "active" | "inactive";
 export type SupplierReceiptKind = "order" | "direct" | "rejected";
 export type PurchaseHoldStatus = "open" | "accepted" | "declined";
-export type ReceiptAdjustmentKind = "correction" | "supplier_return" | "return_reversal";
 
 export type StockProblemStatus = "open" | "resolved";
-
-export type StockHistoryChange = {
-  field: string;
-  before: string | number | boolean | null;
-  after: string | number | boolean | null;
-};
 
 export type StockPurchaseEvent = FunctionReturnType<typeof api.commerce.purchasing.history>["page"][number];
 

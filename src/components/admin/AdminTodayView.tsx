@@ -22,7 +22,7 @@ import { ChaseDueLink } from "./customers/ChaseDueLink";
 const DAY_MS = 86_400_000;
 
 /** A link to the exact list a count describes: Hotel opens with that Today group expanded. */
-export function hotelTodayHref(group: TodayGroup) {
+function hotelTodayHref(group: TodayGroup) {
   return `/admin/hotel?today=${group}`;
 }
 

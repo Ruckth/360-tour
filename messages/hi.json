@@ -674,23 +674,6 @@
       "noPolicySet": "इस बुकिंग के लिए रद्द करने की कोई नीति तय नहीं की गई थी।"
     }
   },
-  "TourSnippets": {
-    "pv-ts1": {
-      "quote": "sunrise पर infinity pool सच में magical है!"
-    },
-    "pv-ts2": {
-      "quote": "open-plan living बहुत luxurious लगता है।"
-    },
-    "gs-ts1": {
-      "quote": "nature से घिरा बहुत peaceful retreat।"
-    },
-    "gs-ts2": {
-      "quote": "terrace पर breakfast हमारा favorite हिस्सा था!"
-    },
-    "ph-ts1": {
-      "quote": "ऊँची windows से आती morning light बहुत सुंदर है।"
-    }
-  },
   "ServiceCatalog": {
     "title": "हमारी सेवाएँ देखें",
     "intro": "श्रेणी के अनुसार देखें, मौजूदा कीमतों की तुलना करें और तारीख व समय के बारे में पूछें।",

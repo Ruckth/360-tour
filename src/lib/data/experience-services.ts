@@ -37,7 +37,7 @@ function isPositiveMinor(amount: unknown): amount is number {
 }
 
 /** True when a service option carries a valid positive duration and positive integer server price. */
-export function isValidExperienceOption(option: ServiceOption): boolean {
+function isValidExperienceOption(option: ServiceOption): boolean {
   if (!Number.isInteger(option.durationMin) || option.durationMin <= 0) return false;
   if (option.rangedPrice) {
     return (

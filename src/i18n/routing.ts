@@ -30,12 +30,6 @@ export const localeLabels: Record<Locale, string> = {
   hi: "हिन्दी",
 };
 
-export const routing = {
-  locales,
-  defaultLocale,
-  localePrefix: "as-needed",
-} as const;
-
 export function isLocale(value: string): value is Locale {
   return (locales as readonly string[]).includes(value);
 }

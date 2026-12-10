@@ -5,7 +5,7 @@ import {
   parseLineIntentFromPostback,
   parseLineLocaleFromPostback,
   questionFromLinePostback,
-} from "@/lib/line/quick-answers";
+} from "convex/shared/conciergeCopy";
 import { createLineSignature, verifyLineSignature } from "@/lib/line/signature";
 
 describe("LINE webhook helpers", () => {

@@ -30,7 +30,7 @@ import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
 type OperationPreviewResult = FunctionReturnType<typeof api.commerce.stock.previewOperation>;
 
-export function blindCountStorageKey(staffKey?: string | null): string {
+function blindCountStorageKey(staffKey?: string | null): string {
   const normalized = staffKey?.trim().toLowerCase();
   return normalized ? `stock:blind-count-pref:${normalized}` : "stock:blind-count-pref";
 }

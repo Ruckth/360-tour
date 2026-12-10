@@ -88,7 +88,7 @@ export function AppointmentFinancials({ appointment }: { appointment: Appointmen
  * controls and guest payment link for ranged appointments.
  */
 /** What is still due on the appointment (0 while loading), and its financial record. */
-export function useAppointmentOwed(appointment: Appointment) {
+function useAppointmentOwed(appointment: Appointment) {
   const data = useQuery(api.services.admin.getAppointmentFinancials, { appointmentId: appointment._id });
   const chargeable = appointment.paymentStatus === "unpaid" && appointment.status !== "cancelled" && appointment.status !== "no_show";
   return { data, owed: data && chargeable ? data.money.owed : 0 };

@@ -674,23 +674,6 @@
       "noPolicySet": "No se estableció ninguna política de cancelación para esta reserva."
     }
   },
-  "TourSnippets": {
-    "pv-ts1": {
-      "quote": "¡La piscina infinita al amanecer es mágica!"
-    },
-    "pv-ts2": {
-      "quote": "La sala abierta se siente realmente lujosa."
-    },
-    "gs-ts1": {
-      "quote": "Un retiro muy tranquilo rodeado de naturaleza."
-    },
-    "gs-ts2": {
-      "quote": "¡Desayunar en la terraza fue lo mejor!"
-    },
-    "ph-ts1": {
-      "quote": "La luz de la mañana por las ventanas altas es preciosa."
-    }
-  },
   "ServiceCatalog": {
     "title": "Explora nuestros servicios",
     "intro": "Busca por categoría, compara precios actuales y consulta fechas y horarios con nuestro conserje.",

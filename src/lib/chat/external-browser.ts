@@ -1,8 +1,8 @@
-export const CHAT_EXTERNAL_BROWSER_PARAM = "external";
+const CHAT_EXTERNAL_BROWSER_PARAM = "external";
 export const CHAT_CONTINUE_IN_APP_PARAM = "continueInApp";
 export const CHAT_HANDOFF_PARAM = "handoff";
 
-export type InAppBrowserKind =
+type InAppBrowserKind =
   | "facebook"
   | "instagram"
   | "line"
