@@ -1,6 +1,6 @@
 import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Landmark, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, UsersRound, type LucideIcon } from "lucide-react";
 import type { RegisteredRouter } from "@tanstack/react-router";
-import type { AppHref } from "@/platform/navigation";
+import type { AppHref } from "@/platform/href";
 
 /**
  * The Staff bookings tab hrefs, when `RoutePaths` (the generated route paths) has the exact tab route
@@ -87,7 +87,7 @@ export function adminPropertyTab(value: string | null | undefined): AdminPropert
   return ADMIN_PROPERTY_TABS.find(([id]) => id === value)?.[0] ?? "details";
 }
 
-export function adminPropertyTabPath(propertyId: string, tab: AdminPropertyTab): string {
+export function adminPropertyTabPath(propertyId: string, tab: AdminPropertyTab): AdminHref {
   return tab === "details" ? `/admin/properties/${propertyId}` : `/admin/properties/${propertyId}?tab=${tab}`;
 }
 
@@ -129,6 +129,11 @@ export function isAdminMarketingPage(value: string): value is AdminMarketingPage
 
 export function adminMarketingPath(page: AdminMarketingPage): AdminHref {
   return `/admin/marketing/${page}`;
+}
+
+/** A coupon's page; `new` opens the create form. */
+export function adminCouponPath(couponId: string): AdminHref {
+  return `/admin/marketing/coupons/${couponId}`;
 }
 
 /** Sidebar sections, in order. Add a route `src/start-app/routes/admin.<section>.tsx` and list it here. */
@@ -216,8 +221,8 @@ export function adminStaffTabPath(tab: AdminStaffTab): AdminHref {
 }
 
 /** Where unknown admin URLs land. `/admin` itself opens Today (people it doesn't open are sent on to their own landing). */
-const ADMIN_HOME = "/admin/chats";
-export const ADMIN_LANDING = "/admin/today";
+const ADMIN_HOME: AdminHref = "/admin/chats";
+export const ADMIN_LANDING: AdminHref = "/admin/today";
 
 /**
  * Used by the request middleware (site-redirect.server.ts): where to send an `/admin` URL whose section doesn't exist

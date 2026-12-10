@@ -20,6 +20,7 @@ import { useAdminChatNavigation } from "@/components/admin/useAdminChatNavigatio
 import { hasDirtyUnsavedGuard, UnsavedChangesBlocker, useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import Link from "@/platform/link";
 import { createGuardedHistory, useRouter } from "@/platform/navigation";
+import { unsafeHref } from "@/platform/href";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 
 // Opening a stay's checkout is one mutation; the test decides when it answers.
@@ -109,7 +110,7 @@ function Editor() {
           onSaved: () => {
             // As the Stock pages do: close the saved sheet first, so only other unsaved work asks.
             flushSync(() => setSheetOpen(false));
-            platformRouter.push("/admin/hotel", { onlyWhileOn: "/admin/editor" });
+            platformRouter.push(unsafeHref("/admin/hotel"), { onlyWhileOn: "/admin/editor" });
           },
         })
       : null,
@@ -262,7 +263,7 @@ describe("leaving a page with unsaved changes", () => {
   it("blocks browser Back and Forward until Discard", async () => {
     window.history.replaceState(null, "", "/admin/hotel");
     await open("/admin/hotel");
-    await act(async () => platformRouter.push("/admin/editor"));
+    await act(async () => platformRouter.push(unsafeHref("/admin/editor")));
     await settle();
     expect(heading()).toBe("Editor");
     await type("Late checkout");
@@ -286,7 +287,7 @@ describe("leaving a page with unsaved changes", () => {
     await act(async () => window.history.forward());
     await settle();
     expect(heading()).toBe("Editor");
-    await act(async () => platformRouter.push("/admin/hotel"));
+    await act(async () => platformRouter.push(unsafeHref("/admin/hotel")));
     await settle();
     await act(async () => window.history.back());
     await settle();
@@ -303,9 +304,9 @@ describe("leaving a page with unsaved changes", () => {
   it("a second Back while the question is open stays put, and the address returns to the page", async () => {
     window.history.replaceState(null, "", "/admin/hotel");
     await open("/admin/hotel");
-    await act(async () => platformRouter.push("/admin/reports"));
+    await act(async () => platformRouter.push(unsafeHref("/admin/reports")));
     await settle();
-    await act(async () => platformRouter.push("/admin/editor"));
+    await act(async () => platformRouter.push(unsafeHref("/admin/editor")));
     await settle();
     await type("Late checkout");
     // Each press is its own task, as in a browser. Real-browser timing: tests/browser/leave-guard.spec.ts.
@@ -335,14 +336,14 @@ describe("leaving a page with unsaved changes", () => {
   it("asks before code navigates (⌘K, redirects), but not with ignoreBlocker", async () => {
     await open();
     await type("Late checkout");
-    await act(async () => platformRouter.push("/admin/hotel"));
+    await act(async () => platformRouter.push(unsafeHref("/admin/hotel")));
     await settle();
     expect(dialogs()).toHaveLength(1);
     await act(async () => button("Keep editing").click());
     await settle();
     expect(router.state.location.pathname).toBe("/admin/editor");
     // Save-then-navigate and closing after confirmDiscard() already asked.
-    await act(async () => platformRouter.push("/admin/hotel", { ignoreBlocker: true }));
+    await act(async () => platformRouter.push(unsafeHref("/admin/hotel"), { ignoreBlocker: true }));
     await settle();
     expect(dialogs()).toHaveLength(0);
     expect(router.state.location.pathname).toBe("/admin/hotel");
@@ -364,10 +365,10 @@ describe("leaving a page with unsaved changes", () => {
   it("asks for search-only changes unless the editor keeps its state across them", async () => {
     await open();
     await type("Late checkout");
-    await act(async () => platformRouter.push("/admin/editor#notes"));
+    await act(async () => platformRouter.push(unsafeHref("/admin/editor#notes")));
     await settle();
     expect(dialogs()).toHaveLength(0);
-    await act(async () => platformRouter.push("/admin/editor?tab=rates"));
+    await act(async () => platformRouter.push(unsafeHref("/admin/editor?tab=rates")));
     await settle();
     expect(dialogs()).toHaveLength(1);
     await act(async () => button("Keep editing").click());
@@ -380,7 +381,7 @@ describe("leaving a page with unsaved changes", () => {
     page.search = false;
     await open();
     await type("Late checkout");
-    await act(async () => platformRouter.push("/admin/editor?tab=rates"));
+    await act(async () => platformRouter.push(unsafeHref("/admin/editor?tab=rates")));
     await settle();
     expect(dialogs()).toHaveLength(0);
     expect(router.state.location.search).toEqual({ tab: "rates" });
@@ -393,11 +394,11 @@ describe("leaving a page with unsaved changes", () => {
     page.search = ["session"];
     await open("/admin/editor?session=a");
     await type("Late checkout");
-    await act(async () => platformRouter.replace("/admin/editor?session=a&q=villa"));
+    await act(async () => platformRouter.replace(unsafeHref("/admin/editor?session=a&q=villa")));
     await settle();
     expect(dialogs()).toHaveLength(0);
     expect(router.state.location.search).toEqual({ session: "a", q: "villa" });
-    await act(async () => platformRouter.replace("/admin/editor?session=b&q=villa"));
+    await act(async () => platformRouter.replace(unsafeHref("/admin/editor?session=b&q=villa")));
     await settle();
     expect(dialogs()).toHaveLength(1);
     await act(async () => button("Keep editing").click());
@@ -409,13 +410,13 @@ describe("leaving a page with unsaved changes", () => {
     await open();
     await type("Late checkout");
     const navigate = vi.spyOn(router, "navigate").mockResolvedValue(undefined);
-    await act(async () => platformRouter.push("https://example.com/help"));
+    await act(async () => platformRouter.push(unsafeHref("https://example.com/help")));
     await settle();
     expect(dialogs()).toHaveLength(1);
     await act(async () => button("Keep editing").click());
     await settle();
     expect(navigate).not.toHaveBeenCalled();
-    await act(async () => platformRouter.push("https://example.com/help"));
+    await act(async () => platformRouter.push(unsafeHref("https://example.com/help")));
     await settle();
     await act(async () => button("Discard").click());
     await settle();
@@ -426,8 +427,8 @@ describe("leaving a page with unsaved changes", () => {
     await open();
     await type("Late checkout");
     const navigate = vi.spyOn(router, "navigate").mockResolvedValue(undefined);
-    await act(async () => platformRouter.push("mailto:mia@example.com"));
-    await act(async () => platformRouter.push("tel:+6681234567"));
+    await act(async () => platformRouter.push(unsafeHref("mailto:mia@example.com")));
+    await act(async () => platformRouter.push(unsafeHref("tel:+6681234567")));
     await settle();
     expect(dialogs()).toHaveLength(0);
     expect(navigate.mock.calls.map(([options]) => options)).toEqual([
@@ -437,13 +438,13 @@ describe("leaving a page with unsaved changes", () => {
     navigate.mockRestore();
 
     // Only the hash differs: the page and the text stay, so nothing asks.
-    await act(async () => platformRouter.push(`${window.location.origin}/admin/editor#notes`));
+    await act(async () => platformRouter.push(unsafeHref(`${window.location.origin}/admin/editor#notes`)));
     await settle();
     expect(dialogs()).toHaveLength(0);
     expect(router.state.location.href).toBe("/admin/editor#notes");
     expect(noteValue()).toBe("Late checkout");
     // Another document on this site still asks.
-    await act(async () => platformRouter.push(`${window.location.origin}/admin/hotel`));
+    await act(async () => platformRouter.push(unsafeHref(`${window.location.origin}/admin/hotel`)));
     await settle();
     expect(dialogs()).toHaveLength(1);
     await act(async () => button("Keep editing").click());
@@ -457,7 +458,7 @@ describe("leaving a page with unsaved changes", () => {
     await type("Late checkout");
     await clickSidebar();
     expect(dialogs()).toHaveLength(1);
-    await act(async () => platformRouter.replace("/admin/checkout", { ignoreBlocker: true }));
+    await act(async () => platformRouter.replace(unsafeHref("/admin/checkout"), { ignoreBlocker: true }));
     await settle();
     expect(dialogs()).toHaveLength(0);
     expect(address()).toEqual({ router: "/admin/checkout", browser: "/admin/checkout" });
@@ -472,7 +473,7 @@ describe("leaving a page with unsaved changes", () => {
     await type("Late checkout");
     await clickSidebar();
     expect(dialogs()).toHaveLength(1);
-    await act(async () => platformRouter.push("/admin/editor?session=a&q=villa"));
+    await act(async () => platformRouter.push(unsafeHref("/admin/editor?session=a&q=villa")));
     await settle();
     expect(dialogs()).toHaveLength(1);
     expect(router.state.location.search).toEqual({ session: "a", q: "villa" });
@@ -482,7 +483,7 @@ describe("leaving a page with unsaved changes", () => {
     // A search the editor guards, written without asking (after a save), closes it.
     await clickSidebar();
     expect(dialogs()).toHaveLength(1);
-    await act(async () => platformRouter.push("/admin/editor?session=b&q=villa", { ignoreBlocker: true }));
+    await act(async () => platformRouter.push(unsafeHref("/admin/editor?session=b&q=villa"), { ignoreBlocker: true }));
     await afterMoves();
     expect(dialogs()).toHaveLength(0);
     expect(window.location.search).toBe("?session=b&q=villa");

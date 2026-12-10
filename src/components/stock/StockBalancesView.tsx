@@ -30,6 +30,7 @@ import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { staffDateTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
+import { withSearch } from "@/platform/href";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
 import { StockBalanceRow, type BalanceRow } from "./StockBalanceRow";
@@ -101,7 +102,7 @@ export function StockBalancesView() {
   const returnParams = new URLSearchParams();
   if (view !== "catalog") returnParams.set("view", view);
   else if (search.trim()) returnParams.set("q", search.trim());
-  const currentBalancesHref = returnParams.size ? `${balancesPath}?${returnParams}` : balancesPath;
+  const currentBalancesHref = withSearch(balancesPath, returnParams);
   const encodedReturnTo = encodeURIComponent(currentBalancesHref);
 
   /** This page's URL: the committed one, with the search staff see now (and `view`, if given). */

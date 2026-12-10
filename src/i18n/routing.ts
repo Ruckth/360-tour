@@ -1,3 +1,5 @@
+import type { AppHref, Href } from "@/platform/href";
+
 export const locales = [
   "en",
   "th",
@@ -42,6 +44,10 @@ export function stripLocalePrefix(pathname: string) {
   return pathname || "/";
 }
 
+/** An app path stays an app path, with the locale's prefix; any other link is returned as it is. */
+export function localizeHref(href: AppHref, locale: string): AppHref;
+export function localizeHref(href: Href, locale: string): Href;
+export function localizeHref(href: string, locale: string): string;
 export function localizeHref(href: string, locale: string) {
   if (/^(?:https?:\/\/|mailto:|tel:|\/\/)/i.test(href)) {
     return href;

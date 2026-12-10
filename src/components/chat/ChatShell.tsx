@@ -1,3 +1,4 @@
+import type { AppHref } from "@/platform/href";
 import Link from "@/platform/link";
 import { MessageCircle, RotateCcw, X } from "lucide-react";
 import { useTranslations } from "use-intl";
@@ -29,7 +30,7 @@ export function ChatShell({
   hydrated: boolean;
   mounted: boolean;
   title: string;
-  chatHref: string;
+  chatHref: AppHref;
   hideFloatingTriggerOnMobile: boolean;
   keyboardLayoutMode: string;
   chatPanelStyle?: CSSProperties;

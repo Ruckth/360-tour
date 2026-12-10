@@ -1,3 +1,4 @@
+import { withSearch, type AppHref } from "@/platform/href";
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { localizeHref, type Locale } from "@/i18n/routing";
@@ -117,7 +118,7 @@ export function experienceAskHref(
   resolved: ResolvedExperienceService | null,
   durationMin?: number,
   returnTo?: string,
-): string {
+): AppHref {
   if (!resolved) return localizeHref("/chat", locale);
   const search = new URLSearchParams();
   search.set("service", resolved.service.slug);
@@ -128,5 +129,5 @@ export function experienceAskHref(
     search.set("duration", String(validDuration));
   }
   if (returnTo) search.set(CHAT_RETURN_TO_PARAM, returnTo);
-  return localizeHref(`/chat?${search.toString()}`, locale);
+  return localizeHref(withSearch("/chat", search), locale);
 }

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { unsafeHref } from "@/platform/href";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -35,9 +36,9 @@ async function render(sales: ReportSale[], events: ReportData["events"] = [], ac
   const p = prepareReport(report, { property: "all", touch: "last" });
   const sort = { key: "net", dir: "desc" } as const;
   const content = createElement(Fragment, null,
-    createElement(DashboardTiles, { p, totals: businessTotals(p), onAddSpend() {}, definitionsAction: null, campaignsHref: "/admin/marketing/campaigns" }),
+    createElement(DashboardTiles, { p, totals: businessTotals(p), onAddSpend() {}, definitionsAction: null, campaignsHref: unsafeHref("/admin/marketing/campaigns") }),
     createElement(DashboardBreakdown, { p, b: buildBreakdown(p, "source", [], sort), sort, onSort() {}, onView() {}, onPath() {}, onOpen() {}, onAddSpend() {} }),
-    createElement(SalesSheet, { p, target: { title: "Sales", lines: p.lines }, onClose() {}, onOpenStay() {}, orderHref: id => `/orders/${id}` }),
+    createElement(SalesSheet, { p, target: { title: "Sales", lines: p.lines }, onClose() {}, onOpenStay() {}, orderHref: id => unsafeHref(`/orders/${id}`) }),
   );
   await act(async () => root.render(access ? createElement(MarketingAccessProvider, { value: access }, content) : content));
 }

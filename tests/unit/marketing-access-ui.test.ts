@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { unsafeHref } from "@/platform/href";
 import { act, createElement, useEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getFunctionName } from "convex/server";
@@ -63,7 +64,7 @@ it("keeps children unmounted while checking, signed out, denied and awaiting inv
 
 const campaign: CampaignRow = { _id: "campaign" as Id<"marketingCampaigns">, _creationTime: 0, name: "Campaign", source: "print", medium: "qr", status: "draft", createdAt: 0, updatedAt: 0, updatedByEmail: "admin@example.com", linkCount: 0, couponCount: 0, opens: 0, countsCapped: false };
 const campaignActions = { saveCampaign: vi.fn<(args: { budget?: number }) => Promise<Id<"marketingCampaigns">>>().mockResolvedValue("campaign" as Id<"marketingCampaigns">), setCampaignStatus: vi.fn().mockResolvedValue(null) };
-const campaigns = (status: CampaignRow["status"] = "draft") => createElement(CampaignsView, { campaigns: [{ ...campaign, status }], links: [], coupons: [], today: "2026-11-09", linksHref: "/l", couponHref: () => "/c", actions: campaignActions });
+const campaigns = (status: CampaignRow["status"] = "draft") => createElement(CampaignsView, { campaigns: [{ ...campaign, status }], links: [], coupons: [], today: "2026-11-09", linksHref: unsafeHref("/l"), couponHref: () => unsafeHref("/c"), actions: campaignActions });
 
 it("lets marketers save drafts without budget or publishing controls and inspect live campaigns read-only", async () => {
   campaignActions.saveCampaign.mockClear();
@@ -77,9 +78,9 @@ it("lets marketers save drafts without budget or publishing controls and inspect
 
 it.each(["viewer", "finance"] as const)("lets %s inspect campaigns and hides all draft creation controls", async role => {
   await render(campaigns(), role); expect(button("New campaign")).toBeUndefined(); await click(button("Campaign")); expect(button("Save")).toBeUndefined(); expect(button("Start")).toBeUndefined();
-  await render(createElement(LinksView, { links: [], campaigns: [], coupons: [], properties: [], origin: "https://example.com", brand: "Resort", today: "2026-11-09", campaignsHref: "/c", actions: { saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn() } }), role); expect(button("New link")).toBeUndefined(); expect(document.body.textContent).toContain("No short links yet");
-  await render(createElement(CouponsView, { coupons: [], campaigns: [], properties: [], today: "2026-11-09", couponHref: () => "/c", newCouponHref: "/c/new" }), role); expect(document.querySelector('a[href="/c/new"]')).toBeNull();
-  await render(createElement(CouponEditor, { isNew: true, coupons: [], campaigns: [], properties: [], today: "2026-11-09", listHref: "/c", origin: "https://example.com", brand: "Resort", onCreated() {}, actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() } }), role); expect(button("Save & publish")).toBeUndefined(); expect(button("Save draft")).toBeUndefined(); expect(document.body.textContent).toContain("requires draft access");
+  await render(createElement(LinksView, { links: [], campaigns: [], coupons: [], properties: [], origin: "https://example.com", brand: "Resort", today: "2026-11-09", campaignsHref: unsafeHref("/c"), actions: { saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn() } }), role); expect(button("New link")).toBeUndefined(); expect(document.body.textContent).toContain("No short links yet");
+  await render(createElement(CouponsView, { coupons: [], campaigns: [], properties: [], today: "2026-11-09", couponHref: () => unsafeHref("/c"), newCouponHref: unsafeHref("/c/new") }), role); expect(document.querySelector('a[href="/c/new"]')).toBeNull();
+  await render(createElement(CouponEditor, { isNew: true, coupons: [], campaigns: [], properties: [], today: "2026-11-09", listHref: unsafeHref("/c"), origin: "https://example.com", brand: "Resort", onCreated() {}, actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() } }), role); expect(button("Save & publish")).toBeUndefined(); expect(button("Save draft")).toBeUndefined(); expect(document.body.textContent).toContain("requires draft access");
 });
 
 it.each(["viewer", "marketer", "finance", "manager"] as const)("shows spend editing only to permitted roles (%s)", async role => {
@@ -105,7 +106,7 @@ it.each([
   const couponId = "coupon" as Id<"coupons">;
   const rules: CouponDetail["rules"] = { _id: "version" as Id<"couponVersions">, _creationTime: 0, couponId, version: 1, benefit: { kind: "fixed", amount: 500 }, scope: "services", createdAt: 0, createdByEmail: "admin@example.com" };
   const detail: CouponDetail = { _id: couponId, _creationTime: 0, code: "SERVICE500", status, currentVersion: 1, used: 1, discountGranted: 500, createdAt: 0, updatedAt: 0, updatedByEmail: "admin@example.com", rules, versions: [rules], links: [], redemptions: [{ _id: "redemption" as Id<"couponRedemptions">, _creationTime: 0, couponId, couponVersion: 1, code: "SERVICE500", state: "consumed", discount: 500, createdAt: 0, updatedAt: 0, order: { orderId: "order" as Id<"orders">, title: "Order #1", receiptNumber: "R-000001", customerName: "Guest" } }] };
-  await render(createElement(CouponEditor, { detail, isNew: false, coupons: [detail], campaigns: [], properties: [], today: "2026-11-09", listHref: "/c", origin: "https://example.com", brand: "Resort", onCreated() {}, actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() } }), role);
+  await render(createElement(CouponEditor, { detail, isNew: false, coupons: [detail], campaigns: [], properties: [], today: "2026-11-09", listHref: unsafeHref("/c"), origin: "https://example.com", brand: "Resort", onCreated() {}, actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() } }), role);
   expect(!!button("Save")).toBe(editable);
   expect(button("Publish")).toBeUndefined(); expect(button("Pause")).toBeUndefined();
   expect(document.querySelector('a[href^="/admin/receipt/"]')).toBeNull();
@@ -116,7 +117,7 @@ it.each([
 const partnerLink: LinkRow = { _id: "partner-link" as Id<"marketingLinks">, _creationTime: 0, slug: "r/anna", name: "Anna", campaignId: campaign._id, affiliateId: "anna" as Id<"marketingAffiliates">, destination: { kind: "home" }, entry: "link", status: "active", opens: 0, createdAt: 0, updatedAt: 0, updatedByEmail: "admin@example.com", campaignName: campaign.name, shortUrlPath: "/r/anna" };
 it("routes canonical partner links to Affiliates and retains copy and QR actions", async () => {
   const saveLink = vi.fn<MarketingActions["saveLink"]>();
-  await render(createElement(LinksView, { links: [partnerLink], campaigns: [campaign], coupons: [], properties: [], origin: "https://example.com", brand: "Resort", today: "2026-11-09", campaignsHref: "/c", actions: { saveLink, setLinkStatus: vi.fn(), checkSlug: vi.fn() } }), "manager");
+  await render(createElement(LinksView, { links: [partnerLink], campaigns: [campaign], coupons: [], properties: [], origin: "https://example.com", brand: "Resort", today: "2026-11-09", campaignsHref: unsafeHref("/c"), actions: { saveLink, setLinkStatus: vi.fn(), checkSlug: vi.fn() } }), "manager");
   expect(document.querySelector('a[href="/admin/marketing/affiliates?partner=anna"]')?.textContent).toBe("Manage partner");
   expect(document.querySelector('[aria-label="QR offer card for /r/anna"]')).not.toBeNull();
   await click(button("Anna")); expect(mocked.routerPush).toHaveBeenCalledWith("/admin/marketing/affiliates?partner=anna"); expect(document.querySelector('[role="dialog"]')).toBeNull(); expect(saveLink).not.toHaveBeenCalled();
@@ -124,7 +125,7 @@ it("routes canonical partner links to Affiliates and retains copy and QR actions
 it("shows matching links when a saved campaign filter no longer exists", async () => {
   await render(createElement(LinksView, {
     links: [partnerLink], campaigns: [campaign], coupons: [], properties: [], today: "2026-11-09",
-    origin: "https://example.com", brand: "Resort", campaignsHref: "/c",
+    origin: "https://example.com", brand: "Resort", campaignsHref: unsafeHref("/c"),
     filters: { tab: "active", query: "Anna", campaignFilter: "j".repeat(32), offerIssuesOnly: false },
     actions: { saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn() },
   }));
@@ -133,13 +134,13 @@ it("shows matching links when a saved campaign filter no longer exists", async (
 it("preserves an affiliate alias association when a manager saves details", async () => {
   const alias: LinkRow = { ...partnerLink, slug: "anna-extra", shortUrlPath: "/anna-extra", status: "draft" };
   const saveLink = vi.fn<MarketingActions["saveLink"]>().mockResolvedValue(alias._id);
-  await render(createElement(LinkEditor, { link: alias, links: [alias], campaigns: [campaign], coupons: [], properties: [], origin: "https://example.com", today: "2026-11-09", campaignsHref: "/c", actions: { saveLink, checkSlug: vi.fn() }, onDone() {}, onCancel() {}, onDuplicate() {} }), "manager");
+  await render(createElement(LinkEditor, { link: alias, links: [alias], campaigns: [campaign], coupons: [], properties: [], origin: "https://example.com", today: "2026-11-09", campaignsHref: unsafeHref("/c"), actions: { saveLink, checkSlug: vi.fn() }, onDone() {}, onCancel() {}, onDuplicate() {} }), "manager");
   await click(button("Save")); expect(saveLink).toHaveBeenCalledWith(expect.objectContaining({ linkId: alias._id, affiliateId: alias.affiliateId }));
 });
 it("copies a partner alias as an explicit ordinary draft for marketers", async () => {
   const saveLink = vi.fn<MarketingActions["saveLink"]>().mockResolvedValue("copy" as Id<"marketingLinks">);
   const checkSlug = vi.fn<MarketingActions["checkSlug"]>().mockResolvedValue({ ok: true, slug: "anna-copy" });
-  await render(createElement(LinkEditor, { preset: { from: partnerLink }, links: [partnerLink], campaigns: [campaign], coupons: [], properties: [], origin: "https://example.com", today: "2026-11-09", campaignsHref: "/c", actions: { saveLink, checkSlug }, onDone() {}, onCancel() {}, onDuplicate() {} }), "marketer");
+  await render(createElement(LinkEditor, { preset: { from: partnerLink }, links: [partnerLink], campaigns: [campaign], coupons: [], properties: [], origin: "https://example.com", today: "2026-11-09", campaignsHref: unsafeHref("/c"), actions: { saveLink, checkSlug }, onDone() {}, onCancel() {}, onDuplicate() {} }), "marketer");
   expect(document.body.textContent).toContain("partner association is not copied");
   await type(document.querySelector<HTMLInputElement>('input[placeholder="f2"]')!, "anna-copy");
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });

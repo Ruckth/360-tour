@@ -1,3 +1,4 @@
+import { withSearch, type AppHref } from "@/platform/href";
 import { sanitizeStockReturnTo } from "./stock-format";
 
 export const PURCHASING_HUB_PATH = "/admin/stock/purchasing";
@@ -44,16 +45,15 @@ export function validatePurchasingSearch(search: Record<string, unknown>) {
   };
 }
 
-export function purchasingDetailHref(path: string, params: URLSearchParams) {
+export function purchasingDetailHref(path: AppHref, params: URLSearchParams) {
   const queue = validatePurchasingSearch(Object.fromEntries(params));
   const search = new URLSearchParams();
   for (const [name, value] of Object.entries(queue)) {
     if (value && name !== "new" && name !== "receive" && name !== "variants") search.set(name, value);
   }
-  const returnTo = search.size ? `${PURCHASING_HUB_PATH}?${search}` : PURCHASING_HUB_PATH;
-  return `${path}?${new URLSearchParams({ returnTo })}`;
+  return withSearch(path, new URLSearchParams({ returnTo: withSearch(PURCHASING_HUB_PATH, search) }));
 }
 
 export function supplierActivityHref(tab: "orders" | "receipts", supplierId: string) {
-  return `${PURCHASING_HUB_PATH}?${new URLSearchParams({ tab, orderFilter: "supplier", supplierId })}`;
+  return withSearch(PURCHASING_HUB_PATH, new URLSearchParams({ tab, orderFilter: "supplier", supplierId }));
 }

@@ -4,6 +4,7 @@ import Link from "@/platform/link";
 import { useLocale, useTranslations } from "use-intl";
 import { localizeHref } from "@/i18n/routing";
 import { usePathname } from "@/platform/navigation";
+import type { AppHref } from "@/platform/href";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { GoogleReviewLink, useGoogleReviewLinks } from "@/components/social/GoogleReviewLink";
 import { buildEmailHref } from "@/lib/contact-links";
@@ -11,13 +12,13 @@ import { getLocalizedResort } from "@/lib/i18n/public-content";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 
 /** "My trip" opens Find my trip only while it can email a link (`guestTripRecovery`, which needs `guestTripView`). */
-function MyTripLink({ href, label }: { href: string; label: string }) {
+function MyTripLink({ href, label }: { href: AppHref; label: string }) {
   const findTrip = useQuery(api.bookings.tripRecovery.status, {});
   return findTrip?.available === true ? <Link className="transition hover:text-foreground" href={href}>{label}</Link> : null;
 }
 
 /** "FAQ" only while the owner's `guestFaq` switch is on: /faq answers 404 otherwise. */
-function FaqLink({ href, label }: { href: string; label: string }) {
+function FaqLink({ href, label }: { href: AppHref; label: string }) {
   const profile = useQuery(api.settings.settings.publicProfile, {});
   return profile?.guestFaq === true ? <Link className="transition hover:text-foreground" href={href}>{label}</Link> : null;
 }

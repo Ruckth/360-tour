@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import { Info } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -106,7 +107,7 @@ function AddSpendLink({ onClick, label = "Add spend" }: { onClick: () => void; l
   );
 }
 
-function RoasTile({ roas, eligible, campaignsHref, onAddSpend, inlineDefinitions }: { roas: Roas; eligible: string[]; campaignsHref: string; onAddSpend: (campaignIds: string[]) => void; inlineDefinitions: boolean }) {
+function RoasTile({ roas, eligible, campaignsHref, onAddSpend, inlineDefinitions }: { roas: Roas; eligible: string[]; campaignsHref: Href; onAddSpend: (campaignIds: string[]) => void; inlineDefinitions: boolean }) {
   const { capabilities } = useMarketingAccess();
   const info = roas.kind === "all_properties_only" ? "All properties only: spend isn’t split by property."
     : roas.kind === "missing" ? `No spend entered for these dates.${capabilities.spend ? " Record it from Campaigns → Spend." : ""}`
@@ -128,7 +129,7 @@ function RoasTile({ roas, eligible, campaignsHref, onAddSpend, inlineDefinitions
 
 const ALL_ONLY = "All properties only";
 
-export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campaignsHref }: { p: Prepared; totals: BusinessTotals; onAddSpend: (campaignIds: string[]) => void; definitionsAction: ReactNode; campaignsHref: string }) {
+export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campaignsHref }: { p: Prepared; totals: BusinessTotals; onAddSpend: (campaignIds: string[]) => void; definitionsAction: ReactNode; campaignsHref: Href }) {
   const { tracked, unknown, staff, messaging, all } = totals;
   const isPhone = useIsMobile(640);
   const eligible = p.report.campaigns.filter((campaign) => campaign.status === "active").map((campaign) => campaign.id);

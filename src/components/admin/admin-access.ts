@@ -1,7 +1,7 @@
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { ADMIN_LANDING, ADMIN_NAV, ADMIN_TAB_BAR, adminNavItem, adminSettingsTab, isOwnerOnlySettingsTab, type AdminNavItem } from "./admin-routes";
+import { ADMIN_LANDING, ADMIN_NAV, ADMIN_TAB_BAR, adminNavItem, adminSettingsTab, isOwnerOnlySettingsTab, type AdminHref, type AdminNavItem } from "./admin-routes";
 
 /** auth/staffAccess.myAccess: the signed-in person's role, capabilities and the cashier rules. */
 export type StaffAccessView = FunctionReturnType<typeof api.auth.staffAccess.myAccess>;
@@ -18,7 +18,7 @@ export function canOpenResortDesk(
     access.branches.some(branch => branch.key === RESORT_BRANCH_KEY && branch.state !== "archived"));
 }
 
-export const CASHIER_HOME = "/admin/checkout";
+export const CASHIER_HOME: AdminHref = "/admin/checkout";
 
 /**
  * Only owners see everything. Managers and cashiers get their role's sections; a signed-in person
@@ -104,7 +104,7 @@ export function adminNoAccess(access: AccessWithBranches): boolean {
  * manager on Settings › Team goes to Settings. A manager without Marketing access stays, so the
  * Marketing gate can say why. A marketing-only person goes to Marketing.
  */
-export function adminAccessRedirect(pathname: string, tab: string | null, access: Access | null | undefined): string | null {
+export function adminAccessRedirect(pathname: string, tab: string | null, access: Access | null | undefined): AdminHref | null {
   if (!restricted(access) || adminPageAllowed(pathname, tab, access.capabilities, access.companyScope)) return null;
   if (access.role === "cashier") return CASHIER_HOME;
   // A branch manager has no Customers yet; there is no gate page to explain it.

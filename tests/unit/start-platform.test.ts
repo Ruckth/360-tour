@@ -4,6 +4,7 @@ import { renderToString } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { localizeHref } from "@/i18n/routing";
 import { canOptimizeImage, imageSources, vercelImageConfig } from "@/platform/image-config";
+import { withSearch, type Href } from "@/platform/href";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 
 it("keeps locale changes and Start search round trips compatible with URLSearchParams", () => {
@@ -19,6 +20,31 @@ it("keeps locale changes and Start search round trips compatible with URLSearchP
   expect(result.get("empty")).toBe("");
   expect(result.get("note")).toBe("a?b");
   expect(parseUrlSearch("?__proto__=data")).toHaveProperty("__proto__", "data");
+});
+
+// Checked by `bun run typecheck`: Link and push/replace take only registered routes or full URLs.
+it("types links against the route tree, guest pages with or without a locale", () => {
+  const hrefs: Href[] = [
+    "/",
+    "/th",
+    "/rooms/pool-villa?tour=1",
+    "/ja/rooms/pool-villa",
+    "/#villas",
+    "/admin/customers/customer-1",
+    "https://example.com",
+    "mailto:stay@example.com",
+    "tel:+6677000000",
+    "#contact",
+    // @ts-expect-error "/room/x" is no registered route.
+    "/room/pool-villa",
+    // @ts-expect-error "xx" is no locale.
+    "/xx/booking",
+    // @ts-expect-error A protocol-relative URL is another site.
+    "//evil.example",
+    // @ts-expect-error Neither is a bare word.
+    "booking",
+  ];
+  expect(hrefs).toHaveLength(14);
 });
 
 it("emits only supported Vercel image widths and scopes optimizer requests to allowed sources", () => {
@@ -71,4 +97,10 @@ it("does not fetch a client-only island when rendering the shell on the server",
   );
   expect(html).toContain("Loading");
   expect(load).not.toHaveBeenCalled();
+});
+
+it("adds search params before a fragment", () => {
+  expect(withSearch("/rooms/pool-villa#details", "tour=1")).toBe("/rooms/pool-villa?tour=1#details");
+  expect(withSearch("/rooms/pool-villa?a=1#details", "tour=1")).toBe("/rooms/pool-villa?a=1&tour=1#details");
+  expect(withSearch("/rooms/pool-villa", "")).toBe("/rooms/pool-villa");
 });

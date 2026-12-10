@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import { parseMoneyInput } from "@/lib/money-input";
 import type { Id } from "convex/_generated/dataModel";
 import { reportDayCount, spendInRange, validateSpend, type ReportSpend, type SpendDraft } from "convex/shared/marketingReport";
@@ -31,7 +32,7 @@ export type SpendDialogProps = {
   entry?: ReportSpend;
   /** Prefill when adding. Default: this month so far in Bangkok, the first campaign, no amount. */
   defaults?: Partial<SpendDraft>;
-  reportScope?: { from: string; to: string; campaignsHref: string; entries: ReportSpend[] };
+  reportScope?: { from: string; to: string; campaignsHref: Href; entries: ReportSpend[] };
   /** Resolves when saved; rejects with the server's message, which the dialog shows. */
   onSave: (draft: SpendDraft & { id?: Id<"marketingSpend"> }) => Promise<void>;
   /** Shown only when editing. */

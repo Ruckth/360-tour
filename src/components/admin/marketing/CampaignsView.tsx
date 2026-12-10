@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import type { Id } from "convex/_generated/dataModel";
 import { Archive, CircleStop, Megaphone, Pause, Pencil, Play, Plus, Send, Undo2 } from "lucide-react";
 import Link from "@/platform/link";
@@ -63,8 +64,8 @@ type CampaignsViewProps = {
   links?: LinkRow[];
   coupons?: CouponRow[];
   today: string;
-  linksHref: string;
-  couponHref: (couponId: Id<"coupons">) => string;
+  linksHref: Href;
+  couponHref: (couponId: Id<"coupons">) => Href;
   actions: Pick<MarketingActions, "saveCampaign" | "setCampaignStatus">;
   /** Renders the change history of a saved record (MarketingScreens passes RecordHistoryPanel). */
   history?: (campaignId: Id<"marketingCampaigns">) => ReactNode;
@@ -436,8 +437,8 @@ type CampaignEditorProps = {
   links?: LinkRow[];
   coupons?: CouponRow[];
   today: string;
-  linksHref: string;
-  couponHref: (couponId: Id<"coupons">) => string;
+  linksHref: Href;
+  couponHref: (couponId: Id<"coupons">) => Href;
   pending: boolean;
   actions: CampaignsViewProps["actions"];
   history?: CampaignsViewProps["history"];

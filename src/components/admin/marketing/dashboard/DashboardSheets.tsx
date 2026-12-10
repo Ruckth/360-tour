@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Download, ExternalLink, Undo2 } from "lucide-react";
 import { canReadMarketingPersonalData } from "convex/shared/marketingPrivacy";
@@ -24,7 +25,7 @@ const KIND_LABEL = { stay: "Stay", order: "Checkout order", appointment: "Desk p
 const CHANNEL_LABEL = { web: "Website", web_chat: "Website chat", messaging: "Messaging", admin: "Admin booking", pos: "Checkout", desk: "Desk" } as const;
 const SHEET_LIMIT = 25;
 
-function SaleItem({ line, p, onOpenStay, orderHref }: { line: SaleLine; p: Prepared; onOpenStay: (id: string) => void; orderHref: (id: string) => string }) {
+function SaleItem({ line, p, onOpenStay, orderHref }: { line: SaleLine; p: Prepared; onOpenStay: (id: string) => void; orderHref: (id: string) => Href }) {
   const { sale, touch } = line;
   const { role } = useMarketingAccess();
   const property = sale.propertyId ? p.report.properties.find((x) => x.id === sale.propertyId)?.name : undefined;
@@ -98,7 +99,7 @@ export function SalesSheet({
   p: Prepared;
   onClose: () => void;
   onOpenStay: (id: string) => void;
-  orderHref: (id: string) => string;
+  orderHref: (id: string) => Href;
 }) {
   const [limit, setLimit] = useState(SHEET_LIMIT);
   const { role } = useMarketingAccess();

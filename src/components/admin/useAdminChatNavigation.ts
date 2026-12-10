@@ -1,6 +1,7 @@
 import type { Id } from "convex/_generated/dataModel";
 import { useCallback, useEffect, useRef } from "react";
 import { useNavigationStayed, usePageSearchParams, useRouter } from "@/platform/navigation";
+import { withSearch } from "@/platform/href";
 import { FILTER_DEFAULTS, type FilterParam } from "./admin-chat-filters";
 
 /** Keeps the queue URL in sync with the phone conversation dialog. Reply drafts are kept, so nothing here asks. */
@@ -47,11 +48,10 @@ export function useAdminChatNavigation(compact: boolean) {
         if (!value || value === fallback) params.delete(key);
         else params.set(key, value);
       }
-      const query = params.toString();
-      navigationQueryRef.current = query;
+      navigationQueryRef.current = params.toString();
       const navigate = push ? router.push : router.replace;
       // Dropped once staff have left Chats, so a late write can't pull them back.
-      navigate(`/admin/chats${query ? `?${query}` : ""}`, { scroll: false, onlyWhileOn: "/admin/chats" });
+      navigate(withSearch("/admin/chats", params), { scroll: false, onlyWhileOn: "/admin/chats" });
     },
     [router],
   );

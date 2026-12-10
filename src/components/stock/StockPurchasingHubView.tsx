@@ -92,7 +92,7 @@ export function StockPurchasingHubView() {
     }
     router.replace(next.size ? `${PURCHASING_HUB_PATH}?${next}` : PURCHASING_HUB_PATH, { scroll: false });
   }
-  const detailHref = (path: string) => purchasingDetailHref(`${PURCHASING_HUB_PATH}/${path}`, searchParams);
+  const detailHref = (path: `${"requests" | "orders" | "receipts"}/${string}`) => purchasingDetailHref(`${PURCHASING_HUB_PATH}/${path}`, searchParams);
 
   const { notice, show, clear } = useNotice();
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");

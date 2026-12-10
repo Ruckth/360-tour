@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import Link from "@/platform/link";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
@@ -63,7 +64,7 @@ export function ButtonLink({
   ...props
 }: AnchorHTMLAttributes<HTMLAnchorElement> &
   VariantProps<typeof buttonVariants> & {
-    href: string;
+    href: Href;
     children: ReactNode;
   }) {
   return (

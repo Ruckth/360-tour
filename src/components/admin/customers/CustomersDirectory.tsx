@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
+import type { AppHref } from "@/platform/href";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phone";
@@ -240,7 +241,7 @@ function Directory({ archived, review = false, chase, view, sort, owner, reviewC
  */
 function CustomerTable({ source, stale, restore, fallback, today, origin, cursors, onCursors, empty }: {
   /** `stale`: the typed search differs from the one shown (still debouncing), so the rows shown are about to change. */
-  source: Source; stale: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: string; label: string }; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
+  source: Source; stale: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
 }) {
   const paginationOpts = { numItems: PAGE_SIZE, cursor: cursors.at(-1) ?? null };
   const searched = useQuery(api.pos.customers.listCustomers, source.kind === "search" ? { query: source.query, archived: source.archived, today, paginationOpts } : "skip");

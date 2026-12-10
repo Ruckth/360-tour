@@ -1,3 +1,4 @@
+import type { AppHref } from "@/platform/href";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
@@ -12,7 +13,7 @@ import { clearOrigin, readOrigin, saveOrigin, type ListOrigin } from "./customer
  * `data-return-focus`; the returned `onClickCapture` records the one chosen.
  */
 export function useListReturn({ href, label, ids, container, fallback }: {
-  href: string; label: string; ids: readonly string[] | undefined;
+  href: AppHref; label: string; ids: readonly string[] | undefined;
   container: RefObject<HTMLElement | null>; fallback: RefObject<HTMLElement | null>;
 }) {
   const owner = useStaffAccess().email ?? "";

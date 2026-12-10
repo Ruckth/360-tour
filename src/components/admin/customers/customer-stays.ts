@@ -1,3 +1,4 @@
+import type { AppHref } from "@/platform/href";
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { displayDate } from "@/components/admin/admin-bookings-shared";
@@ -9,7 +10,7 @@ export type LinkState = StayRow["state"];
 type StayFields = Pick<StayRow, "checkIn" | "checkOut" | "status" | "stayStatus">;
 
 /** Booking detail in Hotel: the stay's own page, by its opaque id. */
-export const bookingPath = (bookingId: string) => `/admin/hotel?booking=${encodeURIComponent(bookingId)}`;
+export const bookingPath = (bookingId: string): AppHref => `/admin/hotel?booking=${encodeURIComponent(bookingId)}`;
 
 /**
  * Current, upcoming or past on the resort day `today`. A recorded check-in is current until a

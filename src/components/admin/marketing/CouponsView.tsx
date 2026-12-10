@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronRight, Plus, TicketPercent } from "lucide-react";
 import Link from "@/platform/link";
@@ -23,8 +24,8 @@ type CouponsViewProps = {
   campaigns?: CampaignOption[];
   properties?: MarketingProperty[];
   today: string;
-  couponHref: (couponId: Id<"coupons">) => string;
-  newCouponHref: string;
+  couponHref: (couponId: Id<"coupons">) => Href;
+  newCouponHref: Href;
 };
 
 export function CouponsView({ coupons, campaigns, properties, today, couponHref, newCouponHref }: CouponsViewProps) {

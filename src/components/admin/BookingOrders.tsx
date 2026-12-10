@@ -1,3 +1,4 @@
+import type { AppHref } from "@/platform/href";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -21,7 +22,7 @@ const STATE_LABELS = { unpaid: "Unpaid", paid: "Paid", void: "Voided", discarded
  */
 export function BookingOrders({ source, currency, closed, history: historyOnly = false }: { source: Source; currency: string; closed: boolean; history?: boolean }) {
   const summary = useQuery(api.pos.orders.ordersForBooking, source);
-  const openHref = "bookingId" in source ? `/admin/checkout?booking=${source.bookingId}` : `/admin/checkout?appointment=${source.appointmentId}`;
+  const openHref: AppHref = "bookingId" in source ? `/admin/checkout?booking=${source.bookingId}` : `/admin/checkout?appointment=${source.appointmentId}`;
 
   if (summary === undefined) return <Skeleton className="h-16 w-full" aria-label="Loading orders" />;
   if (summary === null) return <p className="text-sm text-muted-foreground">Not found.</p>;

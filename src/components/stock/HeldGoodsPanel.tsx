@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
@@ -41,7 +42,7 @@ export function HeldGoodsPanel({
   access: { buyer: boolean; directOrder: boolean };
   status: HoldStatus;
   onStatusChange: (status: HoldStatus) => void;
-  detailHref: (path: string) => string;
+  detailHref: (path: `${"orders" | "receipts"}/${string}`) => Href;
   onCreateLinkedOrder: (hold: HeldGoodsRow) => void;
   onNotice: (message: string) => void;
 }) {

@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { useNow } from "@/lib/staff-bookings";
-import { adminMarketingPath } from "../admin-routes";
+import { adminCouponPath as couponPath, adminMarketingPath } from "../admin-routes";
 import { HistoryDisclosure, RecordHistoryPanel } from "../RecordHistoryPanel";
 import { CampaignSpendSection } from "./CampaignSpendSection";
 import { CampaignEditor, CampaignsView } from "./CampaignsView";
@@ -11,13 +11,13 @@ import { CouponEditor } from "./CouponEditor";
 import { CouponRefusalsCard } from "./CouponRefusalsCard";
 import { CouponsView } from "./CouponsView";
 import { useRouter, useSearchParams } from "@/platform/navigation";
+import { withSearch } from "@/platform/href";
 import { LinksView, readLinkFilters, writeLinkFilters } from "./LinksView";
 import { bangkokToday, campaignPage } from "./marketing-format";
 import type { CampaignRow, CampaignTab, MarketingActions } from "./types";
 
 // The admin pages: Convex queries and mutations wired into the prop-driven views.
 
-const couponPath = (couponId: Id<"coupons"> | "new") => `${adminMarketingPath("coupons")}/${couponId}`;
 
 /** Closed until opened, so an editor doesn't subscribe to history nobody reads. */
 function History({ entityType, entityId, title }: { entityType: string; entityId: string; title: string }) {
@@ -109,8 +109,7 @@ export function MarketingLinksScreen() {
     <LinksView
       filters={filters}
       onFiltersChange={(next) => {
-        const params = writeLinkFilters(next).toString();
-        router.replace(adminMarketingPath("links") + (params ? "?" + params : ""), { scroll: false });
+        router.replace(withSearch("/admin/marketing/links", writeLinkFilters(next)), { scroll: false });
       }}
       links={links}
       campaigns={campaigns}

@@ -1,3 +1,5 @@
+import { unsafeHref } from "@/platform/href";
+
 const CHAT_EXTERNAL_BROWSER_PARAM = "external";
 export const CHAT_CONTINUE_IN_APP_PARAM = "continueInApp";
 export const CHAT_HANDOFF_PARAM = "handoff";
@@ -78,10 +80,11 @@ export function appendChatExternalParams(
   return url.toString();
 }
 
+/** `pathWithSearch` is the page's own address. */
 export function stripChatHandoffParam(pathWithSearch: string) {
   const url = new URL(pathWithSearch, "https://example.test");
   url.searchParams.delete(CHAT_HANDOFF_PARAM);
-  return `${url.pathname}${url.search}${url.hash}`;
+  return unsafeHref(`${url.pathname}${url.search}${url.hash}`);
 }
 
 export function buildExternalBrowserTarget(

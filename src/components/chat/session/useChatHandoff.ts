@@ -2,6 +2,7 @@ import { getStoredGuestToken } from '@/components/chat/session/credentials';
 import { api } from 'convex/_generated/api';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from '@/platform/navigation';
+import { unsafeHref } from '@/platform/href';
 import { useConvex } from 'convex/react';
 
 import type { GuestCredentials } from './useGuestSession';
@@ -132,7 +133,8 @@ export function useChatHandoff(mode: 'page' | 'overlay', hydrated: boolean, ensu
     url.searchParams.set(CHAT_CONTINUE_IN_APP_PARAM, "1");
     url.searchParams.delete(CHAT_HANDOFF_PARAM);
     setBrowserGateVisible(false);
-    router.replace(`${url.pathname}${url.search}${url.hash}`);
+    // This page's own address.
+    router.replace(unsafeHref(`${url.pathname}${url.search}${url.hash}`));
   }, [router]);
 
   const copyBrowserLink = useCallback(async () => {

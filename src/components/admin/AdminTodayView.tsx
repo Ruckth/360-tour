@@ -1,3 +1,4 @@
+import type { AppHref } from "@/platform/href";
 import { api } from "convex/_generated/api";
 import { useQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -22,7 +23,7 @@ import { ChaseDueLink } from "./customers/ChaseDueLink";
 const DAY_MS = 86_400_000;
 
 /** A link to the exact list a count describes: Hotel opens with that Today group expanded. */
-function hotelTodayHref(group: TodayGroup) {
+function hotelTodayHref(group: TodayGroup): AppHref {
   return `/admin/hotel?today=${group}`;
 }
 
@@ -39,7 +40,7 @@ function Tile({ title, icon: Icon, className, children }: { title: string; icon:
 }
 
 /** One count as a tappable stat: the label stays first so the link reads "Arriving 2". */
-function CountLink({ href, label, count }: { href: string; label: string; count: number | string | undefined }) {
+function CountLink({ href, label, count }: { href: AppHref; label: string; count: number | string | undefined }) {
   return (
     <Link href={href} className="flex min-h-16 min-w-0 flex-col justify-between gap-1 rounded-lg bg-muted/40 px-3 py-2 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <span className="text-muted-foreground">{label}</span>

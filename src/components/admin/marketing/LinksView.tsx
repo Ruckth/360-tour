@@ -2,7 +2,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { Archive, CopyPlus, Facebook, Instagram, Link2, MapPin, MessageCircle, Pause, Pencil, Play, Plus, QrCode, Send, TriangleAlert } from "lucide-react";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
-import { adminMarketingPath } from "../admin-routes";
+import { type Href, withSearch } from "@/platform/href";
 import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -71,7 +71,7 @@ type LinksViewProps = {
   brand: string;
   /** YYYY-MM-DD in Asia/Bangkok. */
   today: string;
-  campaignsHref: string;
+  campaignsHref: Href;
   actions: Pick<MarketingActions, "saveLink" | "setLinkStatus" | "checkSlug">;
   /** Renders the change history of a saved record (MarketingScreens passes RecordHistoryPanel). */
   history?: (linkId: Id<"marketingLinks">) => ReactNode;
@@ -123,7 +123,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
   }
 
   const openNew = (preset?: LinkPreset) => { if (access.capabilities.draft) sheet.open({ preset }); };
-  const partnerHref = (link: LinkRow) => adminMarketingPath("affiliates") + "?" + new URLSearchParams({ partner: link.affiliateId ?? "" });
+  const partnerHref = (link: LinkRow) => withSearch("/admin/marketing/affiliates", new URLSearchParams({ partner: link.affiliateId ?? "" }));
   const openEdit = (link: LinkRow) => { if (canonicalPartnerLink(link)) router.push(partnerHref(link)); else sheet.open({ link }); };
   function openQr(event: MouseEvent<HTMLButtonElement>, link: LinkRow) {
     qrTrigger.current = event.currentTarget;

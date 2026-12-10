@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import { Card } from "@/components/ui/card";
 
 import type { Id } from "convex/_generated/dataModel";
@@ -59,9 +60,9 @@ export type DashboardViewProps = {
   onRetry: () => void;
   /** Today in Asia/Bangkok (YYYY-MM-DD). */
   today: string;
-  campaignsHref: string;
-  linksHref: string;
-  orderHref: (orderId: string) => string;
+  campaignsHref: Href;
+  linksHref: Href;
+  orderHref: (orderId: string) => Href;
   onOpenStay: (bookingId: string) => void;
   onSaveSpend: (draft: SpendDraft & { id?: Id<"marketingSpend"> }) => Promise<void>;
   /** Fixed clock for the spend dialog in tests. */

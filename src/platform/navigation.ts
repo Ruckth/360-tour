@@ -1,18 +1,8 @@
-import { createBrowserHistory, deepEqual, useBlocker, useRouter as useTanstackRouter, useRouterState, useSearch, type AnyRouter, type HistoryLocation, type RegisteredRouter } from "@tanstack/react-router";
+import { createBrowserHistory, deepEqual, useBlocker, useRouter as useTanstackRouter, useRouterState, useSearch, type AnyRouter, type HistoryLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { isSecretPath } from "@/start-app/guest/secret-route";
+import type { Href } from "./href";
 import { stringifyUrlSearch } from "./search";
-
-/** A route path with each `$param` filled in. A splat route (`/admin/$`) would match any path, so it names none. */
-type FilledPath<P extends string> =
-  P extends `${infer Head}/$${infer Param}/${infer Rest}` ? Param extends "" ? never : `${Head}/${string}${FilledPath<`/${Rest}`>}`
-  : P extends `${infer Head}/$${infer Param}` ? Param extends "" ? never : `${Head}/${string}`
-  : P;
-/** Registered route paths as links name them (an index route without its trailing slash), from the generated route tree. */
-type AppPath = FilledPath<RegisteredRouter["routeTree"]["types"]["fileRouteTypes"]["to"]>;
-
-/** The path of a registered route, optionally with a `?query`. Renaming a route breaks every such href at typecheck. */
-export type AppHref = AppPath | `${AppPath}?${string}`;
 
 /**
  * `onlyWhileOn`: drop the navigation once the router has left that path or is on its way to another.
@@ -533,11 +523,11 @@ export function useRouter() {
     }
 
     return {
-      push: (href: string, options?: NavigationOptions) => navigate(href, false, options),
-      replace: (href: string, options?: NavigationOptions) => navigate(href, true, options),
+      push: (href: Href, options?: NavigationOptions) => navigate(href, false, options),
+      replace: (href: Href, options?: NavigationOptions) => navigate(href, true, options),
       /** Where the router is, or is heading during a pending navigation. `search` has no leading "?". */
       latestLocation,
-      prefetch(href: string) {
+      prefetch(href: Href) {
         const url = new URL(href, router.origin);
         // Never prefetch a secret-link page, nor anything from one, not even the page itself.
         if (url.origin !== router.origin || touchesSecretPage(url)) return;
