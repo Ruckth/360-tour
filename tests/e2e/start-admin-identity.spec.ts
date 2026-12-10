@@ -4,7 +4,7 @@ import { expect, test, type Page } from "./fixtures";
 test.skip(process.env.E2E_START_ADMIN_IDENTITY !== "1", "Requires the isolated Start integration entry");
 
 const anonymousAdminPaths = [
-  "/admin/chats", "/admin/checkout", "/admin/checkout/preview", "/admin/hotel", "/admin/leads",
+  "/admin/chats", "/admin/checkout", "/admin/hotel", "/admin/leads",
   "/admin/marketing/access", "/admin/marketing/affiliates", "/admin/marketing/campaigns",
   "/admin/marketing/coupons/anonymous-placeholder", "/admin/marketing/coupons",
   "/admin/marketing/dashboard", "/admin/marketing/links", "/admin/properties/anonymous-placeholder",
@@ -16,8 +16,7 @@ test("anonymous admin documents omit commerce messages and preserve route status
   test.setTimeout(90_000);
   for (const path of anonymousAdminPaths) {
     const response = await request.get(path, { maxRedirects: 0 });
-    // The isolated production-mode server does not enable the checkout design fixture.
-    expect(response.status(), path).toBe(path === "/admin/checkout/preview" ? 404 : 200);
+    expect(response.status(), path).toBe(200);
     expect(response.headers()["cache-control"], path).toContain("no-store");
     const html = await response.text();
     expect(html, path).not.toContain("Money taken · sale not saved");

@@ -13,11 +13,10 @@ import { ConvexProvider } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import type { CheckoutActions } from "@/components/checkout/types";
-import { previewBackend } from "@/components/checkout/CheckoutPreview";
 import { maskReceiptCodes, receiptCommerce, receiptText, type IssuedBenefit } from "@/components/checkout/checkout-ui";
-import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID, commerceReceipt, commerceRedemptionReceipt } from "@/components/checkout/design/commerce-receipt";
+import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID, commerceReceipt, commerceRedemptionReceipt } from "../support/checkout-design/commerce-receipt";
 import { HistoryList } from "@/components/checkout/EditHistory";
-import { createFixtureBackend } from "@/components/checkout/fixture-backend";
+import { cannedCheckout } from "../support/canned-checkout";
 import { OrderLineRow } from "@/components/checkout/OrderLineRow";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { PAGE_TOOLS, p95, resetTiming, TimingReadout, timedActions, timingRows } from "@/components/checkout/timing";
@@ -46,7 +45,7 @@ let root: Root;
 const messages = { ...en, ...commerceEn, ...displayEn };
 const intl = { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
 const thaiIntl = { ...intl, locale: "th", messages: { ...th, ...commerceTh } };
-/** A canned backend: the preview's, or one a test overrides (overCanned). */
+/** A canned backend (tests/support/canned-checkout), or one a test overrides (overCanned). */
 type Canned = { client: ConvexReactClient };
 const render = (backend: Canned, node: ReactNode, options = intl) => act(async () => root.render(
   createElement(IntlProvider, options, createElement(ConfirmProvider, null, createElement(FixtureProvider, { backend }, node))),
@@ -76,15 +75,15 @@ afterEach(async () => {
 });
 
 /** The commerce receipt with the commerce readers on, as the dark state ships (every switch Off). */
-const dark = () => previewBackend("empty", "dark");
+const dark = () => cannedCheckout("empty", "dark");
 /** The same receipt document, read without a commerce state (every switch Off, payments direct). */
 function offBackend() {
-  return createFixtureBackend("coupon-paid", undefined, { "pos/orders:getOrder": (args, canned) => (args.orderId === COMMERCE_RECEIPT_ID ? commerceReceipt : canned(args)) });
+  return cannedCheckout("coupon-paid", undefined, { "pos/orders:getOrder": (args, canned) => (args.orderId === COMMERCE_RECEIPT_ID ? commerceReceipt : canned(args)) });
 }
 /** A canned order view, read at once (the canned client answers synchronously). */
 const cannedOrder = (backend: Canned, orderId: string) => backend.client.watchQuery(api.pos.orders.getOrder, { orderId }).localQueryResult()!;
 /** The dark receipt state with the order read answering `read`. */
-const darkReading = (read: (orderId: string) => unknown) => createFixtureBackend("empty", "dark", { "pos/orders:getOrder": (args) => read(args.orderId as string) });
+const darkReading = (read: (orderId: string) => unknown) => cannedCheckout("empty", "dark", { "pos/orders:getOrder": (args) => read(args.orderId as string) });
 const rowOf = (name: string) => [...article().querySelectorAll<HTMLElement>("ul > li")].find((li) => li.firstElementChild?.textContent?.startsWith(name));
 
 describe("commerce receipt", () => {
@@ -271,7 +270,7 @@ describe("commerce receipt", () => {
   });
 
   it("leaves room numbers, phone numbers, amounts and names on the paper as they are", () => {
-    const plain = createFixtureBackend("coupon-paid");
+    const plain = cannedCheckout("coupon-paid");
     const view = cannedOrder(plain, "fxbill000011");
     const ordinary = ["Room 1204 minibar", "Call +66 81 234 5678", "Tip ฿2,600.00", "Mia Tanaka", "Gvantsa Beridze", "Booking SPA-2026-AB12CD"];
     const typed = { ...view, receiptCustomer: { name: "Maya Lin" }, lines: view.lines.map((line, index) => ({ ...line, name: ordinary[index % ordinary.length] })) };
@@ -279,11 +278,11 @@ describe("commerce receipt", () => {
   });
 
   it("masks a full code typed into an extra on a receipt from before commerce, and changes nothing else", async () => {
-    const plain = createFixtureBackend("coupon-paid");
+    const plain = cannedCheckout("coupon-paid");
     const view = cannedOrder(plain, "fxbill000011");
     expect(maskReceiptCodes(view)).toBe(view);
     const typed = { ...view, lines: view.lines.map((line, index) => (index ? line : { ...line, name: "Gift for GV-7K2M-Q9XD" })) };
-    await receipt(createFixtureBackend("coupon-paid", undefined, { "pos/orders:getOrder": () => typed }), view.order._id);
+    await receipt(cannedCheckout("coupon-paid", undefined, { "pos/orders:getOrder": () => typed }), view.order._id);
     expect(article().textContent).toContain("Gift for GV-••••-Q9XD");
     expect(text()).not.toMatch(FULL_CODE);
     expect(receiptText(typed, "Auralis Cove Retreat")).toContain("Gift for GV-••••-Q9XD");
@@ -394,7 +393,7 @@ describe("live receipt status (getOrder's projection)", () => {
 
 describe("receipts from before commerce", () => {
   it("render without the Commerce copy, exactly as today, whatever the switches", async () => {
-    const plain = createFixtureBackend("coupon-paid");
+    const plain = cannedCheckout("coupon-paid");
     const orderId = cannedOrder(plain, "fxbill000011").order._id;
     // No intl provider at all: today's receipt never reads commerce copy.
     await act(async () => root.render(createElement(ConfirmProvider, null, createElement(FixtureProvider, { backend: plain }, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() })))));
@@ -402,13 +401,13 @@ describe("receipts from before commerce", () => {
     expect(article().querySelector("[data-receipt-kind]")).toBeNull();
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    await receipt(previewBackend("coupon-paid", "live"), orderId);
+    await receipt(cannedCheckout("coupon-paid", "live"), orderId);
     expect(article().innerHTML).toBe(today);
     expect(buttons("Edit · History")).toHaveLength(0);
   });
 
   it("share the same text with or without commerce copy", () => {
-    const view = cannedOrder(createFixtureBackend("coupon-paid"), "fxbill000011");
+    const view = cannedOrder(cannedCheckout("coupon-paid"), "fxbill000011");
     expect(receiptCommerce(view)).toBeNull();
     const copy = { t: (key: string) => key, money: String, date: String };
     expect(receiptText(view, "Auralis Cove Retreat", copy)).toBe(receiptText(view, "Auralis Cove Retreat"));
@@ -529,7 +528,7 @@ describe("Approvals", () => {
   }
 
   it("lists every request as one compact page and opens only the selected one's detail", async () => {
-    const { backend, details, orders } = counted(previewBackend("spa", "live"));
+    const { backend, details, orders } = counted(cannedCheckout("spa", "live"));
     await openPanel(backend);
     expect(document.querySelector("[data-approval-count]")?.textContent).toBe("3 waiting");
     await until(() => items().length === 3, 250);
@@ -569,7 +568,7 @@ describe("Approvals", () => {
   }, 15000);
 
   it("loads the next cursor page on Show more requests", async () => {
-    const base = previewBackend("spa", "live");
+    const base = cannedCheckout("spa", "live");
     const queue = await queueOf(base);
     const { backend, asked } = paged(base, (cursor) => (cursor === null ? { ...queue, isDone: false, continueCursor: "older" } : pageOf([])));
     await openPanel(backend);
@@ -581,7 +580,7 @@ describe("Approvals", () => {
 
   // Audit r2 blocker 2: a promoted cashier's own newer requests fill the first page.
   it("reads past a first page with nothing to approve and never says Nothing waiting while pages remain", async () => {
-    const base = previewBackend("spa", "live");
+    const base = cannedCheckout("spa", "live");
     const waiting = (await queueOf(base)).page.filter((row) => row.kind === "discount");
     const { backend, asked } = paged(base, (cursor) => (cursor === null ? pageOf([], { isDone: false, continueCursor: "older" }) : pageOf(waiting)));
     await render(backend, createElement(CheckoutStaffControls));
@@ -595,7 +594,7 @@ describe("Approvals", () => {
   });
 
   it(`stops reading on its own after ${AUTO_PAGES} pages and offers Show more requests instead of Nothing waiting`, async () => {
-    const base = previewBackend("spa", "live");
+    const base = cannedCheckout("spa", "live");
     // Every page is empty with more behind it.
     const { backend, asked } = paged(base, (cursor) => pageOf([], { isDone: false, continueCursor: `${cursor ?? ""}+` }));
     await render(backend, createElement(CheckoutStaffControls));
@@ -615,7 +614,7 @@ describe("Approvals", () => {
 
   // Sol r2: stale requests from before commerce don't count as waiting or open first.
   it("counts only requests that can still be decided and opens the first of those", async () => {
-    const base = previewBackend("spa", "live");
+    const base = cannedCheckout("spa", "live");
     const queue = await queueOf(base);
     const soonest = queue.page.reduce((a, b) => (a.expiresAt < b.expiresAt ? a : b));
     const marked = queue.page.map((row) => (row._id === soonest._id ? { ...row, actionable: false } : row));
@@ -634,7 +633,7 @@ describe("Approvals", () => {
 
   // Audit r1 finding 7: every control is 44 × 44 px with a mouse too, not only on touch screens.
   it("sizes About approvals, Close, Decline and Approve to 44 × 44 at any pointer", async () => {
-    await openPanel(previewBackend("spa", "live"));
+    await openPanel(cannedCheckout("spa", "live"));
     await act(async () => items()[0].querySelector("button")!.click());
     await until(() => buttons("Approve").length === 1);
     const panel = document.querySelector<HTMLElement>('[role="dialog"]')!;
@@ -649,7 +648,7 @@ describe("Approvals", () => {
 });
 
 describe("Edit · History", () => {
-  /** The dark preview with every History page answering `rows`, as commerce/history sends them. */
+  /** The dark state with every History page answering `rows`, as commerce/history sends them. */
   function withHistory(rows: unknown[]) {
     const backend = overCanned(dark());
     backend.override(api.commerce.history.staffPage, () => pageOf(rows) as never);
@@ -870,7 +869,7 @@ describe("?timing=1", () => {
   it("times settlement after the order's navigation drops the query", async () => {
     window.sessionStorage.clear();
     resetTiming();
-    const base = createFixtureBackend("spa");
+    const base = cannedCheckout("spa");
     let param: string | null = "1";
     let actions: CheckoutActions | null = null;
     function Writes() {

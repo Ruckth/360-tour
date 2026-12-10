@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /*
- * W1·L4 reader screens in the checkout Preview, at the four audited widths (390 phone, 820 iPad
+ * W1·L4 reader screens on canned checkout data, at the four audited widths (390 phone, 820 iPad
  * portrait with the keyboard open, 1180 iPad landscape, 1440 desktop), for every commerce design
  * state: no sideways scroll, 44×44 px touch targets, visible focus, masked codes only.
  * COMMERCE_SCREENS_EVIDENCE=<dir> also saves a screenshot per state, width and screen.
@@ -245,19 +245,6 @@ for (const size of WIDTHS) {
       expect(await page.locator("body").innerText()).not.toMatch(FULL_CODE);
       if (size.name === "820-keyboard") await sheet.getByRole("button", { name: "Staff view" }).focus();
       if (EVIDENCE) await page.screenshot({ path: `${EVIDENCE}/history-guest-${size.name}.png` });
-    });
-
-    // Audit r1 finding 6: the Preview's pickers are 44 × 44 px, label and select alike.
-    test("Preview pickers are at least 44 × 44 px", async ({ page }) => {
-      await open(page, "commerce=dark");
-      const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("label:has(select), label select")]
-        .map((el) => ({ name: `${el.tagName.toLowerCase()} ${el.getAttribute("data-testid") ?? el.textContent?.trim().slice(0, 14)}`, box: el.getBoundingClientRect() }))
-        .filter(({ box }) => box.width < 43.5 || box.height < 43.5)
-        .map(({ name, box }) => `${name} ${Math.round(box.width)}×${Math.round(box.height)}`));
-      expect(small).toEqual([]);
-      await expect(page.getByRole("button", { name: "Commerce receipt · voucher spend" })).toBeVisible();
-      if (size.name === "820-keyboard") await page.getByTestId("commerce-state").focus();
-      if (EVIDENCE) await page.screenshot({ path: `${EVIDENCE}/picker-${size.name}.png` });
     });
 
     // Audit r1 finding 7: About approvals, Close, Decline and Approve are 44 × 44 px with any pointer.

@@ -130,7 +130,7 @@ export function pageOf<T>(rows: T[], { isDone = true, continueCursor = "" }: { i
 }
 
 /**
- * A canned preview backend (components/checkout/fixture-backend) behind a test client, so a test can
+ * A canned backend (tests/support/canned-checkout) behind a test client, so a test can
  * override one answer and re-read with `refresh`.
  */
 export function overCanned<B extends { client: ConvexReactClient }>(canned: B) {

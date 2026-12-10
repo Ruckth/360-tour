@@ -1,11 +1,11 @@
 import type { Id, TableNames } from "convex/_generated/dataModel";
-import type { OrderLine, OrderView } from "../types";
-import type { ReceiptCommerceFields } from "../checkout-ui";
+import type { OrderLine, OrderView } from "@/components/checkout/types";
+import type { ReceiptCommerceFields } from "@/components/checkout/checkout-ui";
 import paid from "./coupon-paid.json";
 
 /**
- * Two paid receipts with every Release 1 row kind and tender between them (plan v27), for the
- * preview and tests. v27 never lets an order that sells voucher value be paid with a voucher
+ * Two paid receipts with every Release 1 row kind and tender between them (plan v27), for tests.
+ * v27 never lets an order that sells voucher value be paid with a voucher
  * (either bucket), so issuing and spending are separate sales:
  * - Issuance (#1046): Gold Wellness with its D1 split, a robe later returned, a gift voucher and a
  *   visit covered by a package session, paid by card. VAT is on the frozen bases ฿6,400 + ฿1,290,

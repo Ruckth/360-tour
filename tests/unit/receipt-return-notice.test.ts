@@ -8,8 +8,8 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { OrderId } from "@/components/checkout/types";
 import { FixtureProvider, overCanned } from "../support/convex-client";
 import { api } from "convex/_generated/api";
-import { previewBackend } from "@/components/checkout/CheckoutPreview";
-import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID } from "@/components/checkout/design/commerce-receipt";
+import { cannedCheckout } from "../support/canned-checkout";
+import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID } from "../support/checkout-design/commerce-receipt";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
@@ -33,7 +33,7 @@ vi.mock("@/components/checkout/ReturnItemsEntry", async (original) => ({
 let root: Root;
 const gone = new Set<string>();
 const intl = { locale: "en", messages: { ...en, ...commerceEn }, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
-const backend = overCanned(previewBackend("empty", "dark"));
+const backend = overCanned(cannedCheckout("empty", "dark"));
 // Once its return finishes, a prior-day receipt is no longer readable by the cashier.
 backend.override(api.pos.orders.getOrder, (args, next) => (gone.has(args.orderId) ? null : next(args)));
 const show = (orderId: OrderId) => act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null,

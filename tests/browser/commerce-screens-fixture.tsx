@@ -3,23 +3,25 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
+import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { ConvexProvider } from "convex/react";
 import { notifyFixtureStore } from "./convex-mock";
-import { CheckoutPreview, previewBackend } from "@/components/checkout/CheckoutPreview";
 import { CommerceMessages } from "@/components/checkout/commerce-messages";
 import EditHistory from "@/components/checkout/EditHistory";
-import { previewQueue } from "@/components/checkout/design/commerce-approvals";
-import { commerceReceipt } from "@/components/checkout/design/commerce-receipt";
-import { commerceDesignStates, type CommerceDesignState } from "@/components/checkout/fixture-backend";
+import { ReceiptView } from "@/components/checkout/ReceiptView";
+import type { OrderId } from "@/components/checkout/types";
 import { Screen } from "@/components/display/DisplayScreens";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
 import displayEn from "../../messages/display/en.json";
+import { cannedCheckout, commerceDesignStates, type CommerceDesignState } from "../support/canned-checkout";
+import { approvalQueue } from "../support/checkout-design/commerce-approvals";
+import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID, commerceReceipt } from "../support/checkout-design/commerce-receipt";
 import "@/app.css";
 
 /*
- * The checkout Preview (src/components/checkout/CheckoutPreview.tsx) on one commerce design state,
- * for layout checks of the reader screens. Query parameters:
+ * The checkout or a commerce receipt on canned data (tests/support/canned-checkout) in one commerce
+ * design state, for layout checks of the reader screens. Query parameters:
  *   commerce=<state>  one of commerceDesignStates (dark is what production ships: every switch Off)
  *   receipt=1         open the issuance receipt (packages, products, a gift voucher, a covered visit) instead of checkout
  *   receipt=redemption  open the redemption receipt (goodwill credit and voucher spend) instead
@@ -70,7 +72,7 @@ const publishRows = [
 ];
 
 function PublishHistory() {
-  const backend = previewBackend("empty", "live", { "commerce/history:staffPage": () => ({ page: publishRows, isDone: true, continueCursor: "" }) });
+  const backend = cannedCheckout("empty", "live", { "commerce/history:staffPage": () => ({ page: publishRows, isDone: true, continueCursor: "" }) });
   return (
     <CommerceMessages messages={commerceEn}>
       <ConvexProvider client={backend.client}>
@@ -99,7 +101,7 @@ function coldPages(rows: unknown[]) {
 }
 
 function ColdHistory({ empty }: { empty: boolean }) {
-  const [backend] = useState(() => previewBackend("empty", "live", { "commerce/history:staffPage": coldPages(empty ? [] : publishRows) }));
+  const [backend] = useState(() => cannedCheckout("empty", "live", { "commerce/history:staffPage": coldPages(empty ? [] : publishRows) }));
   return (
     <CommerceMessages messages={commerceEn}>
       <ConvexProvider client={backend.client}>
@@ -110,10 +112,10 @@ function ColdHistory({ empty }: { empty: boolean }) {
   );
 }
 
-const waiting = previewQueue.filter((row) => row.kind === "discount");
+const waiting = approvalQueue.filter((row) => row.kind === "discount");
 /** The server's pages for a promoted manager: their own 20 newer requests filter to nothing; the next page takes 300 ms. */
 let nextAskedAt: number | undefined;
-const filteredQueue = previewBackend("empty", "live", {
+const filteredQueue = cannedCheckout("empty", "live", {
   "pos/staffApprovals:pendingPage": (args) => {
     if ((args.paginationOpts as { cursor: string | null }).cursor === null) return { page: [], isDone: false, continueCursor: "older" };
     if (nextAskedAt === undefined) {
@@ -151,12 +153,38 @@ const roomOrder = {
   ],
 } as const;
 
+/** Checkout on the empty state, or (receipt=1 | redemption) a commerce receipt, with Approvals once a commerce state is set. */
+function CommerceScreens() {
+  const [backend] = useState(() => cannedCheckout("empty", commerce));
+  const receipt = params.get("receipt");
+  const [receiptId, setReceiptId] = useState(commerce && receipt === "1" ? COMMERCE_RECEIPT_ID : commerce && receipt === "redemption" ? COMMERCE_REDEMPTION_ID : null);
+  const [orderId, setOrderId] = useState<OrderId | null>(null);
+  return (
+    <CommerceMessages messages={commerceEn}>
+      <ConfirmProvider>
+        <ConvexProvider client={backend.client}>
+          <div className="flex h-dvh flex-col bg-background text-foreground">
+            {commerce ? <div className="flex shrink-0 justify-end border-b border-border px-4 py-2"><CheckoutStaffControls /></div> : null}
+            {receiptId ? (
+              <div className="flex min-h-0 flex-1 overflow-y-auto">
+                <ReceiptView orderId={receiptId} onNewSale={() => setReceiptId(null)} onOpenOrder={(id) => { setReceiptId(null); setOrderId(id); }} />
+              </div>
+            ) : (
+              <CheckoutView orderId={orderId} onOrderChange={setOrderId} onPaid={setReceiptId} />
+            )}
+          </div>
+        </ConvexProvider>
+      </ConfirmProvider>
+    </CommerceMessages>
+  );
+}
+
 const tree = params.get("queue") === "filtered" ? <FilteredQueue />
   : params.get("history") === "publish" ? <PublishHistory />
   : params.get("history")?.startsWith("cold") ? <ColdHistory empty={params.get("history") === "cold-empty"} />
   : params.get("display") === "order" ? (
     <IntlProvider locale="en" messages={displayEn} timeZone="Asia/Bangkok"><Screen state={roomOrder as never} /></IntlProvider>
-  ) : <CheckoutPreview initial={{ commerce, receipt: params.get("receipt") === "redemption" ? "redemption" : params.get("receipt") === "1" }} />;
+  ) : <CommerceScreens />;
 
 createRoot(document.getElementById("root")!).render(
   <IntlProvider locale="en" messages={en} timeZone="Asia/Bangkok">

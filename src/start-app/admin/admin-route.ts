@@ -25,10 +25,6 @@ export function validateAdminLayoutInput(value: unknown): AdminLayoutInput {
   return { locale };
 }
 
-export function isServerFnRpcRequest(request: Request): boolean {
-  return new URL(request.url).pathname.startsWith("/_serverFn");
-}
-
 /**
  * Converts a target returned by `adminRedirectPath` into typed TanStack Router
  * redirect options so both SSR (HTTP 307) and SPA navigation stay in-app.
@@ -92,14 +88,13 @@ export function createAdminRedirect(target: AdminRedirectTarget) {
 type RouteId = RegisteredRouter["routeTree"]["types"]["fileRouteTypes"]["id"];
 
 /**
- * Admin pages the sidebar doesn't list (one record, a preview), by route: named on their own, so
+ * Admin pages the sidebar doesn't list (one record), by route: named on their own, so
  * their tab doesn't read like the list they came from. Typed by route, so a renamed route fails typecheck.
  */
 const ADMIN_PAGE_NAMES: Readonly<Record<string, string>> = {
   "/admin/receipt/$orderId": "Receipt",
   "/admin/customers/$id": "Customer",
   "/admin/properties/$id": "Property",
-  "/admin/checkout/preview": "Checkout preview",
   "/admin/marketing/access": "Marketing access",
   "/admin/marketing/coupons/$id": "Coupon",
   "/admin/marketing/profitability/transactions": "Transactions",

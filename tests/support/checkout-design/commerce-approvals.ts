@@ -1,16 +1,16 @@
 import type { Id } from "convex/_generated/dataModel";
-import type { ApprovalDetail, ApprovalQueueRow } from "../types";
+import type { ApprovalDetail, ApprovalQueueRow } from "@/components/checkout/types";
 import { COMMERCE_RECEIPT_ID } from "./commerce-receipt";
 
 /**
- * The Approvals panel with both shapes of request, for the preview and tests: today's order-scoped
+ * The Approvals panel with both shapes of request, for tests: today's order-scoped
  * discount request, a return of items from the commerce receipt, and an extension on Maya's
  * Massage 5 that went stale when another till used a session (expected revision 6, now 7).
  * The queue is staffApprovals.pendingPage's compact rows; each detail is what staffApprovals.detail
  * returns once that request is opened.
  */
 
-// Relative to now, so the preview shows live expiry times.
+// Relative to now, so the panel shows live expiry times.
 const NOW = Date.now();
 const MIN = 60_000;
 const DISCOUNT = "fxappr000001" as Id<"staffApprovalRequests">;
@@ -18,7 +18,7 @@ const RETURN = "fxappr000002" as Id<"staffApprovalRequests">;
 const EXTEND = "fxappr000003" as Id<"staffApprovalRequests">;
 const GRANT = { targetType: "grant" as const, targetId: "fxgrantmaya" as Id<"sessionGrants"> };
 
-export const previewQueue: ApprovalQueueRow[] = [
+export const approvalQueue: ApprovalQueueRow[] = [
   {
     _id: DISCOUNT, kind: "discount", requesterEmail: "ploy@example.com", createdAt: NOW - MIN, expiresAt: NOW + 4 * MIN, status: "pending",
     orderId: "fxbill000011" as Id<"orders">, lineId: "fxline000012" as Id<"orderLines">, label: "discount", summary: { amount: 18000, percent: 1500 },
@@ -33,7 +33,7 @@ export const previewQueue: ApprovalQueueRow[] = [
   },
 ] as ApprovalQueueRow[];
 
-export const previewDetails = {
+export const approvalDetails = {
   [DISCOUNT]: {
     kind: "discount", status: "pending",
     target: { orderId: "fxbill000011", orderNumber: 1042, receiptNumber: undefined, status: "open", total: 225000, currency: "THB" },
