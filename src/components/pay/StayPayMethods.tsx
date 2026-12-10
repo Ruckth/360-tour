@@ -24,7 +24,7 @@ function TransferScreen(props: ComponentProps<typeof TransferInstructions>) {
   const locale = useLocale();
   const { check } = props;
   const message = check.state === "submitted"
-    ? t("checking", { time: formatDateTime(check.holdUntil, { locale }) })
+    ? t("checking", { time: formatDateTime(check.holdUntil, { locale, timeZone: "local" }) })
     : check.state === "confirmed" ? t("confirmed", { receipt: check.receiptNumber ?? "" }) : t("loadError");
   return (
     <InlineErrorBoundary message="" renderFallback={() => (

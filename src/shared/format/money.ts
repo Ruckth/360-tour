@@ -84,11 +84,13 @@ export function formatMoney(
   currency = "THB",
   options: FormatMoneyOptions = {},
 ): string {
+  if (!Number.isFinite(amountMinor)) return "—";
   const minor = roundMoney(amountMinor);
   const absMinor = Math.abs(minor);
-  const sign = minor < 0 && absMinor > 0 ? "-" : "";
-  const code = (currency || "THB").trim().toUpperCase();
   const decimals = options.decimals ?? "auto";
+  // Chart ticks keep the typographic minus sign they used before.
+  const sign = minor < 0 && absMinor > 0 ? (decimals === "compact" ? "−" : "-") : "";
+  const code = (currency || "THB").trim().toUpperCase();
 
   let digits: string;
   if (decimals === "compact") {

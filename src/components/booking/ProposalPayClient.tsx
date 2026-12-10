@@ -211,7 +211,7 @@ export function ProposalPayClient({ token }: { token: string }) {
             />}
             <p className="text-sm text-muted-foreground">
               {summary.holdExpiresAt
-                ? t("holdUntil", { time: formatDateTime(summary.holdExpiresAt, { locale }) })
+                ? t("holdUntil", { time: formatDateTime(summary.holdExpiresAt, { locale, timeZone: "local" }) })
                 : t("holdAfterConfirm", { minutes: summary.unpaidHoldMinutes })}
             </p>
             <Button

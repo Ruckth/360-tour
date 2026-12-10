@@ -78,7 +78,7 @@ export type FormatDateTimeOptions = {
   year?: boolean;
   /** Optional time-zone label (e.g. `"short"` for guest hold deadlines). */
   timeZoneName?: "short";
-  /** Time zone for the timestamp. Defaults to `RESORT_TIME_ZONE` (`"Asia/Bangkok"`). */
+  /** Time zone for the timestamp. Defaults to `RESORT_TIME_ZONE` (`"Asia/Bangkok"`); `"local"` uses the viewer's own zone. */
   timeZone?: string;
 };
 
@@ -107,13 +107,19 @@ export function formatDate(value: string | number, options: FormatDateOptions = 
   const includeYear = options.year ?? style !== "short";
   const includeWeekday = options.weekday ?? style === "long";
 
-  return getDateFormatter(locale, {
+  const formatted = getDateFormatter(locale, {
     day: "numeric",
     month: "short",
     ...(includeYear ? { year: "numeric" } : {}),
     ...(includeWeekday ? { weekday: "short" } : {}),
     timeZone,
   }).format(target);
+  return options.locale ? formatted : enGbShortMonths(formatted);
+}
+
+/** Newer ICU writes September as "Sept" in en-GB; admin text and ranges use "Sep". */
+function enGbShortMonths(text: string) {
+  return text.replace(/\bSept\b/, "Sep");
 }
 
 /**
@@ -122,10 +128,10 @@ export function formatDate(value: string | number, options: FormatDateOptions = 
  */
 export function formatDateTime(instant: number, options: FormatDateTimeOptions = {}): string {
   const includeYear = options.year ?? true;
-  const timeZone = options.timeZone ?? RESORT_TIME_ZONE;
+  const timeZone = options.timeZone === "local" ? undefined : (options.timeZone ?? RESORT_TIME_ZONE);
 
   if (!options.locale) {
-    return getDateFormatter("en-GB", {
+    return enGbShortMonths(getDateFormatter("en-GB", {
       day: "numeric",
       month: "short",
       ...(includeYear ? { year: "numeric" } : {}),
@@ -136,14 +142,14 @@ export function formatDateTime(instant: number, options: FormatDateTimeOptions =
       timeZone,
     })
       .format(instant)
-      .replace(/ at /, ", ");
+      .replace(/ at /, ", "));
   }
 
   return getDateFormatter(calendarIntlLocale(options.locale), {
     day: "numeric",
     month: "short",
     ...(includeYear ? { year: "numeric" } : {}),
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
     ...(options.timeZoneName ? { timeZoneName: options.timeZoneName } : {}),
     timeZone,

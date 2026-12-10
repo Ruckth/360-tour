@@ -59,7 +59,7 @@ describe("formatMoney", () => {
     expect(formatMoney(1_000_000, "THB", { decimals: "compact" })).toBe("฿10K");
     expect(formatMoney(100_000_000, "THB", { decimals: "compact" })).toBe("฿1M");
     expect(formatMoney(150_000_000, "THB", { decimals: "compact" })).toBe("฿1.5M");
-    expect(formatMoney(-1_000_000, "THB", { decimals: "compact" })).toBe("-฿10K");
+    expect(formatMoney(-1_000_000, "THB", { decimals: "compact" })).toBe("−฿10K");
   });
 });
 
@@ -109,4 +109,11 @@ describe("formatDate, formatDateTime, and formatDateRange", () => {
     expect(formatDateRange()).toBe("Ongoing");
     expect(formatDateRange("2026-11-01", "2026-11-05", { locale: "en" })).toContain("Nov");
   });
+});
+
+it("keeps admin month names, chart minus signs and bad amounts readable", () => {
+  expect(formatDate("2026-09-30")).toBe("30 Sep 2026");
+  expect(formatDateTime(Date.UTC(2026, 8, 1, 3, 5))).toBe("1 Sep 2026, 10:05");
+  expect(formatMoney(-1_000_000, "THB", { decimals: "compact" })).toBe("−฿10K");
+  expect(formatMoney(Number.NaN, "THB")).toBe("—");
 });

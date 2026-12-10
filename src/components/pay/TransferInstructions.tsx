@@ -167,7 +167,7 @@ export function TransferInstructionsView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [liveNotice, setLiveNotice] = useState("");
-  const time = (ms: number) => formatDateTime(ms, { locale });
+  const time = (ms: number) => formatDateTime(ms, { locale, timeZone: "local" });
   const amount = formatMoney(check.amountMinor, check.currency, { locale, decimals: "always", currencyDisplay: "code" });
   const qr = useMemo(
     () => (check.account.promptPayId ? buildQrMatrix(promptPayPayload(check.account.promptPayId, check.amountMinor)) : null),
