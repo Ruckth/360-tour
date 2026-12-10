@@ -23,5 +23,6 @@ export {
   type FrozenCreateInput, type GatewayIdentity, type GatewayMode, type GuestPaymentGateway, type LookupOutcome, type PayMethod, type Presentation,
   type ProviderRef, type ProviderStatus, type RefundOp, type RefundOutcome, type SettlementLine, type VerifiedWebhook,
 } from './payments/gateway';
-export { STRIPE_IDEMPOTENCY_WINDOW_MS, validStripeSignature, verifyStripeWebhook } from './payments/stripeGateway';
-export { routeGatewayEvent } from './payments/gatewayHttp';
+export { STRIPE_IDEMPOTENCY_WINDOW_MS, validStripeSignature } from './payments/stripeGateway';
+export { handleStripeWebhook } from './payments/stripeWebhook';
+export { handleIcalExport } from './calendar/icalExport';
