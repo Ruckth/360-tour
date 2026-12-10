@@ -12,7 +12,7 @@ import { checkoutBalance, isPayable } from './private/stays';
 import {
   accountKeyOf, activeCheck, assertCreditTime, assertCreditUnused, canUseCheck, canUseTransferCheck, closeTransferCheck, CONFIRMED_STAY_CLAIM_MS,
   creditUse, guestCheckView, logCheck, MAX_CHECKS_PER_STAY, newTransferReference, normalizeCreditKey, scheduleClose, stayChecks,
-  stayTransferBlocker, TRANSFER_CREDIT_HISTORY, transferAccountForCredits, transferError, transferSetup, transferSubject, transferTillReady, type TransferCheck,
+  stayTransferBlocker, TRANSFER_CREDIT_HISTORY, transferAccountForCredits, transferError, transferSetup, transferSubject, type TransferCheck,
 } from './private/transferCheck';
 import { transferCheckState, transferCloseReason } from './transferTables';
 import { promptPayBlocker } from './private/stripeHostedEvents';
@@ -21,8 +21,8 @@ import { acceptedTermsInput } from './validators';
 
 /**
  * W1a guest bank transfer for a stay. The guest sees our account and QR with the exact amount, pays
- * in their banking app and taps "I've sent it"; staff then find the credit and confirm it in the till
- * (pos/commands/settleOrder settleTransferCheck), which issues the receipt. Three clocks stay apart:
+ * in their banking app and taps "I've sent it"; staff then find the credit and confirm it
+ * (pos/commands/settleOrder settleTransferCheck), which posts it to the stay's own payments. Three clocks stay apart:
  * the date hold (send before it ends), the check window frozen at "I've sent it", and the QR, which
  * never expires. While a check is open it holds the stay: no edit, cancel, card or desk payment.
  */
@@ -41,7 +41,7 @@ const guestCheck = v.object({
 });
 
 const blocker = v.union(
-  v.literal('off'), v.literal('till_mode'), v.literal('currency'), v.literal('not_payable'), v.literal('ranged'), v.literal('no_hold'),
+  v.literal('off'), v.literal('currency'), v.literal('not_payable'), v.literal('ranged'), v.literal('no_hold'),
   v.literal('hold_ended'), v.literal('card_open'), v.literal('no_branch'), v.literal('amount'),
 );
 
@@ -274,7 +274,6 @@ export const queue = staffQuery({
       notSent: await rows(notSent),
       recent: await rows(recent),
       exceptions: await Promise.all(credits.map(credit => creditRow(ctx, credit))),
-      tillReady: await transferTillReady(ctx),
       /** Whether guests are offered bank transfer now (Settings › Guest payments). */
       offered: (await readGuestPayments(ctx)).stayGuestTransfer,
     };

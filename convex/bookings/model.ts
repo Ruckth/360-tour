@@ -12,7 +12,7 @@ export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
 export { applyGuestRule, moveGuestLinks } from './private/guestLinks';
 export {
-  completeTransferSettlement, prepareTransferSettlement, transferSetup, type PreparedTransferSettlement, type TransferSettlementInput,
+  settleStayTransferCheck, transferSetup, type TransferSettlementInput,
   // W1b-2: a guest's bill paid by transfer (the order obligation on the same staff-confirmed rail).
   cancelUnsentOrderTransferCheck, completeOrderTransferSettlement, guestCheckView, MAX_ORDER_TRANSFER_MINOR, prepareOrderTransferSettlement, reserveOrderTransferCheck, submitOrderTransferCheck,
   transferSubjectOf, type PreparedOrderTransfer,

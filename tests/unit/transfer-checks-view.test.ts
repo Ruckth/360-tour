@@ -32,7 +32,7 @@ import { StaffAccessProvider } from "@/components/admin/staff-access";
 
 const NOW = Date.parse("2026-11-14T03:00:00Z"); // 10:00 at the resort (UTC+7)
 const row = (patch: Record<string, unknown> = {}) => ({
-  checkId: "check1", bookingId: "booking1", reference: "MIA-2611", state: "submitted", amountMinor: 2_167_500, currency: "THB",
+  checkId: "check1", obligation: "stay", bookingId: "booking1", reference: "MIA-2611", state: "submitted", amountMinor: 2_167_500, currency: "THB",
   bank: "Kasikornbank · 123-4-56789-0", guestName: "Mia", propertyName: "Villa", checkIn: "2026-12-01", checkOut: "2026-12-03",
   bookingRevision: 4, stayChanged: false, stayStillHeld: true, releasesStayAt: null, owedMinor: 2_167_500, createdAt: NOW - 3_600_000,
   submittedAt: NOW - 1_800_000, deadlineAt: NOW + 7_200_000, dueAt: NOW + 7_200_000, closedAt: null, closeReason: null, credit: null,
@@ -42,7 +42,7 @@ const credit = {
   creditId: "credit1", checkId: "check2", checkReference: "ANN-2611", checkState: "closed", checkAmountMinor: 500_000, guestName: "Ann",
   reference: "FT 2611-0001", amountMinor: 400_000, receivedAt: NOW, note: "Arrived after the window", recordedAt: NOW, recordedBy: "desk@example.com",
 };
-const queue = (patch: Record<string, unknown> = {}) => ({ waiting: [], notSent: [], recent: [], exceptions: [], tillReady: true, offered: true, ...patch });
+const queue = (patch: Record<string, unknown> = {}) => ({ waiting: [], notSent: [], recent: [], exceptions: [], offered: true, ...patch });
 
 let root: Root;
 let host: HTMLDivElement;
@@ -66,7 +66,7 @@ beforeEach(() => {
   for (const fn of [state.confirm, state.release, state.settle, state.record, state.resolve]) fn.mockReset();
   state.confirm.mockResolvedValue(true);
   state.release.mockResolvedValue({ released: true, stayCancelled: false });
-  state.settle.mockResolvedValue({ status: "confirmed", orderId: "order1", receiptNumber: 42, replayed: false });
+  state.settle.mockResolvedValue({ status: "confirmed", orderId: null, receiptNumber: null, replayed: false });
   state.record.mockResolvedValue({ recorded: true, creditId: "credit9" });
   state.resolve.mockResolvedValue({ resolved: true });
   host = document.createElement("div");
@@ -86,24 +86,14 @@ afterEach(async () => {
 describe("staff guest transfers (W1a)", () => {
   it("says guest bank transfer is off when it is and nothing is left to check (WIRE-1a)", async () => {
     const OFF = "Guest bank transfer is off. Nothing to check.";
-    state.queue = queue({ offered: false, tillReady: false });
+    state.queue = queue({ offered: false });
     await render("cashier");
     expect(host.textContent).toContain(OFF);
-    expect(host.textContent).not.toContain("new payments panel");
-    // Checks made before it was switched off still show, with the till notice.
-    state.queue = queue({ offered: false, tillReady: false, waiting: [row()] });
+    // Checks made before it was switched off still show, and can still be confirmed.
+    state.queue = queue({ offered: false, waiting: [row()] });
     await render("cashier");
     expect(host.textContent).not.toContain(OFF);
-    expect(host.textContent).toContain("new payments panel");
-  });
-
-  it("asks only staff who can record money to resolve it, on a till that can't confirm transfers (WIRE-1a)", async () => {
-    state.queue = queue({ tillReady: false });
-    await render("cashier");
-    expect(host.textContent).toContain("cannot confirm guest transfers yet. Close open checks.");
-    expect(host.textContent).not.toContain("record any money");
-    await render("owner");
-    expect(host.textContent).toContain("Close open checks and record any money to resolve.");
+    expect(button("Money found")?.disabled).toBe(false);
   });
 
   it("gives a till-only cashier a way back to the till; others have the sidebar (WIRE-1a)", async () => {
@@ -169,7 +159,7 @@ describe("staff guest transfers (W1a)", () => {
     expect(lists[1]!.textContent).toContain("I've sent it");
   });
 
-  it("takes the arrival time in resort time and shows the till receipt", async () => {
+  it("takes the arrival time in resort time and posts a stay's transfer to the stay", async () => {
     state.queue = queue({ waiting: [row()] });
     await render();
     await click(button("Money found"));
@@ -181,6 +171,17 @@ describe("staff guest transfers (W1a)", () => {
     expect(state.settle).toHaveBeenCalledWith({
       checkId: "check1", expectedBookingRevision: 4, amountMinor: 2_167_500, creditReference: "FT 2611-1403-0001", receivedAt: Date.parse("2026-11-14T02:30:00Z"),
     });
+    expect(host.textContent).toContain("Posts ฿21,675.00 to the stay as a bank transfer.");
+    expect(host.textContent).toContain("Paid. Posted to the stay.");
+  });
+
+  it("shows the till receipt when a bill's transfer is confirmed", async () => {
+    state.settle.mockResolvedValue({ status: "confirmed", orderId: "order1", receiptNumber: 42, replayed: false });
+    state.queue = queue({ waiting: [row({ obligation: "order", bookingId: null, orderId: "order1" })] });
+    await render();
+    await click(button("Money found"));
+    await setInput(host.querySelector<HTMLInputElement>("#credit-check1")!, "FT 2611-1403-0001");
+    await submit(host.querySelector<HTMLFormElement>("#credit-check1")!.form!);
     expect(host.textContent).toContain("Paid. Receipt R-000042.");
   });
 

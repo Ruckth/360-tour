@@ -27,7 +27,7 @@ import { currentClaim, durableToolValidator, durableTurnValidator, startDurableP
 import { queueCancellationEmail } from './private/stays';
 import { checkoutBalance } from './private/stays';
 import { guestPayment, guestPayState, holdExpired } from './private/guestPay';
-import { activeCheck, transferReceiptNumber } from './private/transferCheck';
+import { activeCheck } from './private/transferCheck';
 import { refuse } from '../shared/refuse';
 
 function assertBookingAccess(
@@ -209,8 +209,6 @@ export const getById = publicQuery({
 		const transferDueAt = (await activeCheck(ctx, booking))?.dueAt ?? 0;
 		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer)
 			? Math.max(bookingHoldExpiresAt(booking), transferDueAt) : undefined;
-		// A stay paid by a confirmed transfer shows the till's numbered receipt, never the booking's own code.
-		const transferReceipt = booking.paymentStatus === 'paid' ? await transferReceiptNumber(ctx, booking._id) : null;
 		const pendingTerms = args.accessToken && payState === 'payable'
       ? rangeOffer && !booking.rangeFinal && booking.termsAcceptance?.version !== rangeOffer.termsVersion
         ? { version: rangeOffer.termsVersion, cancellationPolicy: rangeOffer.cancellationPolicy }
@@ -226,7 +224,7 @@ export const getById = publicQuery({
 		}));
 		// `terms`: the cancellation terms this stay keeps (W11); never today's Settings presented as the guest's.
 		// `paymentProcessing`: Stripe is still confirming a payment (W1a-2 Thai QR); the success page says so.
-		return { ...toPublicBooking(booking), ...(transferReceipt ? { receiptNumber: transferReceipt } : {}), ...(booking.stripeCheckoutProcessingAt ? { paymentProcessing: true } : {}), pendingTerms, terms: stayTerms(booking), rangeDeposits,
+		return { ...toPublicBooking(booking), ...(booking.stripeCheckoutProcessingAt ? { paymentProcessing: true } : {}), pendingTerms, terms: stayTerms(booking), rangeDeposits,
       rangeDepositsTruncated: deposits ? deposits.length > depositLimit : undefined, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
       amountDue, holdExpiresAt,
       rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,

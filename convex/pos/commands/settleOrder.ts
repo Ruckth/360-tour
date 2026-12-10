@@ -2,7 +2,7 @@ import { releaseCheckoutHolds } from '../../commerce/model';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { ConvexError, v } from 'convex/values';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffMutation } from '../../auth/model';
-import { completeTransferSettlement, prepareTransferSettlement } from '../../bookings/model';
+import { settleStayTransferCheck } from '../../bookings/model';
 import { syncAffiliateCredit } from '../../marketing/model';
 import { assertVisitReturnAvailable } from '../../services/model';
 import { effectiveTime } from '../../shared/bookingMoney';
@@ -13,9 +13,7 @@ import { assertTenders, roundMoney } from '../../shared/orderMath';
 import { assertOrderCouponAdmitted, tenderValidator } from '../private/orderModel';
 import { assertNoPendingApprovals } from '../private/staffApprovalState';
 import { assertCustomerReviewed, CUSTOMER_POS_INTEGRATION_ENABLED } from '../private/customerModel';
-import { assertDeskStayReleased, closeSettledDirectPanel } from '../private/directPanels';
-import { openSourceOrder } from '../private/sourceModel';
-import { isRoomPaymentLine, splitRoomCharge } from '../private/stayPaymentRouting';
+import { closeSettledDirectPanel } from '../private/directPanels';
 import { checkPaymentTotals, isCommerceLine } from '../private/paymentReview';
 import { assertCatalogueCollection } from '../private/catalogueCollection';
 import { paymentEvidence } from '../private/paymentRecovery';
@@ -27,7 +25,7 @@ import {
   needsPaymentCheck, paymentError, paymentRefusal,
 } from '../private/paymentAttempt';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
-import { assertDirectPaymentAdmission, cutoverStarted } from '../../commerce/model';
+import { assertDirectPaymentAdmission } from '../../commerce/model';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import type { Doc } from '../../_generated/dataModel';
 import { fundedAmounts } from '../private/creditSpend';
@@ -188,12 +186,11 @@ export const settlePaymentAttempt = staffMutation({
 });
 
 /**
- * W1a staff "Money found" for a guest bank transfer check (bookings/transferChecks.ts). The till's
- * own stay checkout opens or reuses the stay's room-only draft. This one transaction rechecks the
- * check, stay, bank credit, deadline and competing payments, posts the exact amount as a transfer
- * tender, issues the numbered receipt and consumes the credit, so one credit never pays two stays
- * and an abandoned screen strands nothing. A mixed draft is refused until the room charge is split
- * into its own bill. Retrying with the same credit replays the first result.
+ * Staff "Money found" for a guest bank transfer check (bookings/transferChecks.ts). A stay's check
+ * posts straight to the stay's own payments (bookings settleStayTransferCheck); a bill's check posts
+ * through the online attempt's finishing step, which issues the till receipt (W1b-2). Each rechecks
+ * the check, bank credit, deadline and competing payments in this one transaction, so one credit
+ * never pays twice. Retrying with the same credit replays the first result.
  */
 export const settleTransferCheck = staffMutation({
   capability: 'checkout',
@@ -202,45 +199,9 @@ export const settleTransferCheck = staffMutation({
     creditReference: v.string(), receivedAt: v.number(), note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    // W1b-2: a check for a guest's bill posts through the online attempt's finishing step, not the stay checkout.
     const target = await ctx.db.get(args.checkId);
     if (target?.orderId && !target.bookingId) return await settleOrderTransferCheck(ctx, ctx.staff, args);
-    const prepared = await prepareTransferSettlement(ctx, ctx.staff, args);
-    if (prepared.kind === 'replay') {
-      return { status: 'confirmed' as const, orderId: prepared.orderId, receiptNumber: prepared.receiptNumber, replayed: true };
-    }
-    const { check, booking } = prepared;
-    // The direct stay checkout posts it; a till moving to payment attempts cannot (transferTillReady).
-    const settings = await checkoutPaymentSettings(ctx);
-    if (cutoverStarted(settings)) paymentError('till_mode', 'This till takes payments through the new payments panel, which cannot confirm guest transfers yet. Close the check and record the money as an exception.');
-    await assertDeskStayReleased(ctx, booking);
-    const opened = await openSourceOrder(ctx, { bookingId: booking._id }, ctx.staff);
-    let order = await ctx.db.get(opened.orderId);
-    if (!order || order.status !== 'draft' || !canAccessCheckoutOrderBranch(ctx.staff, order)) paymentError('order_unavailable', 'Open this stay in checkout and try again.');
-    if (order.activeAttemptId) paymentError('payment_in_progress', 'A till is taking payment for this stay. Resolve that payment first.');
-    assertNoOnlinePayment(order);
-    await assertNoPendingApprovals(ctx, order._id);
-    let lines = await orderLines(ctx, order._id);
-    const rooms = lines.filter(isRoomPaymentLine);
-    if (!rooms.length) paymentError('order_unavailable', 'The stay’s till bill has no room charge. Open this stay in checkout and try again.');
-    if (rooms.some(line => line.bookingId !== booking._id)) {
-      paymentError('other_stay', 'This till bill also charges another stay. Remove the other stay from the bill, then confirm again.');
-    }
-    // Other items on the stay's bill move to their own Shop & spa bill, so they never share this receipt.
-    const others = lines.filter(line => !isRoomPaymentLine(line));
-    if (others.length) {
-      await splitRoomCharge(ctx, order, others, booking._id, ctx.staff);
-      order = (await ctx.db.get(order._id))!;
-      lines = await orderLines(ctx, order._id);
-    }
-    const totals = await checkPaymentTotals(ctx, order, lines, { revision: order.revision, due: check.amountMinor }, false);
-    const customer = order.customerId ? await ctx.db.get(order.customerId) : null;
-    if (order.customerId) assertCustomerReviewed(customer, customer?.revision ?? 0);
-    const now = Date.now();
-    const result = await writeOrderPayment(ctx, order, { lines, totals, customer, appointment: id => ctx.db.get(id) }, [{ method: 'transfer', amount: check.amountMinor }], ctx.staff, {
-      key: `transfer-check:${check._id}`, now, effectiveAt: prepared.receivedAt, notifyGuest: true, settledRevision: order.revision,
-    });
-    await completeTransferSettlement(ctx, prepared, { orderId: order._id }, ctx.staff.email);
-    return { status: 'confirmed' as const, orderId: order._id, receiptNumber: result.receiptNumber, replayed: false };
+    const { replayed } = await settleStayTransferCheck(ctx, ctx.staff, args);
+    return { status: 'confirmed' as const, orderId: null, receiptNumber: null, replayed };
   },
 });
