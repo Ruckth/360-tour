@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-/** iPad landscape and phone, as in the click audit (docs/reviews/ux-audit/click-audit.md). */
+/** iPad landscape and phone, as in the click audit. */
 export const DESK_VIEWPORTS = { ipad: { width: 1180, height: 820 }, phone: { width: 390, height: 844 } } as const;
 /** Thursday 12 Nov 2026, 10:00 at the resort: the desk fixture's "today". */
 export const DESK_NOW = new Date("2026-11-12T10:00:00+07:00");

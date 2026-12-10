@@ -1,10 +1,10 @@
 # Production Deployment
 
-This project deploys as a TanStack Start app (Nitro Build Output API) on Vercel with Convex for backend data and functions. Clerk configuration is required by the app and protects the admin area, AI chat uses Convex environment variables, and live checkout uses Stripe when the Convex payment secrets are configured. Missing backend/auth configuration fails clearly; the old demo checkout was removed in Phase 3d.
+This project deploys as a TanStack Start app (Nitro Build Output API) on Vercel with Convex for backend data and functions. Clerk configuration is required by the app and protects the admin area, AI chat uses Convex environment variables, and live checkout uses Stripe when the Convex payment secrets are configured. Missing backend/auth configuration fails clearly.
 
 ## Current Production Shape
 
-- Public resort pages, localized routes, villa detail pages, room galleries, pricing, reviews, and 360 tour entry points.
+- Public resort pages, localized routes, villa detail pages, room galleries, pricing, and 360 tour entry points.
 - Booking funnel with Convex-backed live inventory when production Convex is configured and seeded.
 - Live Convex bookings start pending. Stripe Checkout creates a hosted payment session; only the signed Stripe webhook confirms a paid booking. Unpaid requests expire after 24 hours.
 - Concierge chat uses Convex. If AI env vars are present, responses use the configured xAI/OpenAI-compatible endpoint; otherwise the app falls back to static localized replies.
@@ -15,8 +15,6 @@ This project deploys as a TanStack Start app (Nitro Build Output API) on Vercel 
 For a new resort, before granting the first owner, call the internal `maintenance/seed:seedAll` mutation on the selected empty deployment with `scenario: "new-resort"` and `primaryBranch: { name, slug, issuer: { legalName, taxId, branchCode, address } }`. Use the receipt issuer’s actual details. The transaction creates the active primary branch and enables payment attempts. Each till registers on its first load. The proprietor can then enable the desired sale types in Checkout rules. Local and Preview sample resorts also start with payment attempts.
 
 Existing installations keep their stored payment mode. To move a direct checkout, use Checkout rules to pause, reconcile open tills, activate payment attempts and reload each till. Existing receipts and payment retries remain available.
-
-Before upgrading an installation with direct tills, pause checkout and reconcile every open direct payment against its terminal, cash drawer and receipt. Older panels did not record which stays they covered. If a stay was removed from its draft before the upgrade, the ledger cannot identify it from that draft. Resolve those payments before reopening guest payment links, and reload every till so its stay instructions use the reservation check.
 
 ## Importing stock SKUs
 
@@ -39,9 +37,9 @@ Use these settings in the Vercel project:
 | Build command | `npx --yes bun@1.4.5 run vercel-build` |
 | Output directory | Leave unset |
 
-The Vercel commands bootstrap the pinned Bun binary for install and build. The shipping frontend uses TanStack Start and the Nitro Build Output API on Vercel-managed Bun 1.4.x. A build with `START_SSR_RUNTIME=node` runs on Node 22. `bun run vercel-build` checks both frontend configurations and the tests. When the build also deploys Convex, the CLI checks the functions before pushing them. Preview claims/reuses the project-scoped branch backend, captures its URL without building, deploys Convex, verifies the authorized branch target, seeds only an empty database, then builds the selected frontend with that URL: Start by default, Next with `FRONTEND=next`. A populated Preview is retained on every push/rebuild. Production runs `convex deploy --cmd 'bun run build:start'` (or `build:next` with `FRONTEND=next`) with an explicit production-key guard and never seeds. For a staged rollout, `FRONTEND_ONLY_CONVEX_URL` builds only the frontend against the already deployed backend and skips `convex deploy`; production accepts only `https://wary-toad-189.convex.cloud`. A Next rebuild on Vercel also needs `vercel.json` `"framework": "nextjs"`; Instant Rollback to an earlier Next deployment needs no rebuild.
+The Vercel commands bootstrap the pinned Bun binary for install and build. The shipping frontend uses TanStack Start and the Nitro Build Output API on Vercel-managed Bun 1.4.x. A build with `START_SSR_RUNTIME=node` runs on Node 22. `bun run vercel-build` first runs `typecheck:app` and `typecheck:tests`. When the build also deploys Convex, the CLI checks the functions before pushing them. Preview claims/reuses the project-scoped branch backend, captures its URL without building, deploys Convex, verifies the authorized branch target, seeds only an empty database, then builds TanStack Start with that URL. A populated Preview is retained on every push/rebuild. Production runs `convex deploy --cmd 'bun run build'` with an explicit production-key guard and never seeds. For a staged rollout, `FRONTEND_ONLY_CONVEX_URL` builds only the frontend against the already deployed backend and skips `convex deploy`; production accepts only `https://wary-toad-189.convex.cloud`.
 
-Ordering matters: installed Convex 1.34.1 runs `--cmd` **before** its backend push, and `--preview-run` afterward. The previous combined command could cache an empty catalog on a fresh Preview; simply adding `--preview-run` does not fix that order. Root owns Preview key/default configuration and actual live acceptance.
+Ordering matters: `convex deploy` runs `--cmd` **before** its backend push and `--preview-run` afterward, so a Preview build that ran the frontend build in `--cmd` would cache an empty catalog. The Preview path therefore only captures the URL in `--cmd`, seeds after the push and builds last. Root owns Preview key/default configuration and actual live acceptance.
 
 Branch Previews count against the Convex team's 40-deployment quota, and Convex only removes them about 5 days after the last deploy. The `Convex preview cleanup` workflow (`.github/workflows/convex-preview-cleanup.yml`, `scripts/convex-preview-cleanup.mjs`) deletes a branch's Preview when a push to `main` merges its same-repository PR, or when the branch is deleted. A daily sweep also deletes the Previews of branches whose PR closed in the last 6 days, merged or not, while the branch still points at that PR's head. It also deletes the Previews of branches with no open PR whose last commit is 2 to 6 days old, unless the Preview was created or deployed in the last 48 hours. Branches with an open same-repository PR, `main` and other protected names are never touched. Before each deletion, the workflow first re-reads the branch on GitHub and keeps the Preview if the branch has new commits, was recreated, or has a new open PR. It then checks, right before deleting, that the deployment is a `preview` of project `1942094` and not a protected deployment. A run deletes at most 30 Previews, and a Preview that is already gone counts as success, so overlapping runs are safe. A deleted Preview is recreated and re-seeded on the branch's next push. One-time setup: create the GitHub environment `convex-preview-cleanup`, limit its deployment branches to `main`, and store a separate Convex Preview Deploy Key named `github-cleanup` there as the secret `CONVEX_PREVIEW_CLEANUP_KEY`. If a Preview build fails with `DeploymentQuotaReached`, run `gh workflow run convex-preview-cleanup.yml -f dry_run=false` (a manual run always sweeps and is a dry run by default), then Redeploy the Preview.
 
@@ -146,16 +144,9 @@ After explicitly selecting a new empty local backend, choose `empty`, `demo-reso
 bun run convex run maintenance/seed:seedAll '{"scenario":"demo-resort"}'
 ```
 
-`bun run seed` uses this same canonical internal function with the default scenario. There is no `seed:seedStaffServices` endpoint; do not try to add fixtures to an existing deployment. Preview initialization may use the following **only for a fresh empty Preview**; running it again against populated data refuses rather than upgrading it:
-
-```sh
-bun run typecheck
-bun run convex deploy --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL --cmd 'bun run build' --preview-run maintenance/seed:seedAll
-```
+`bun run seed` uses this same canonical internal function with the default scenario. There is no `seed:seedStaffServices` endpoint; do not try to add fixtures to an existing deployment. Vercel Preview builds seed their own empty branch backend (see Vercel Project Settings).
 
 Current local/CI integration and guarded per-PR Preview initialization use the unchanged atomic `maintenance/seed:seedAll` only on their explicitly isolated backend. Its all-table nonempty refusal must never turn into an automatic reset. Current eval/demo scripts use `maintenance/chatEval:*`; fixture administration uses `maintenance/aiEval:seed`, `maintenance/aiEval:cancelTestBookings` and `maintenance/aiEval:cleanup` (the last requires `{"confirm":"AI-EVAL"}`). These are operator-only internal functions, and evaluation tools can still perform business writes.
-
-Before retiring the old operator CLI namespaces, root must stop/drain actual seed/eval producers and inspect relevant stored and inflight jobs, preserving their arguments, tool/payment state and delivery uncertainty. Never replay an ambiguous eval/tool turn or destructive seed. This ownership change does not establish live queue emptiness or model delivery, and introduces no global app traffic gate: public/frontend, HTTP and scheduler names remain stable.
 
 `two-branch` creates Koh Samui in Active and Phuket in Setup. Seed scenarios create no owner grants. To include the three example desk invitations in a disposable demo, pass `{"scenario":"two-branch","demoAccess":true}`. The default is `false`.
 
@@ -194,9 +185,9 @@ Use deployment admin credentials (adding `--prod` for production) for all `auth/
 - **Lost Clerk account (same verified email):** run `bun run convex run auth/owners:grantOwner '{"email":"owner@example.com","rebind":true}'`. This clears the Clerk identity binding on the existing claimed owner grant so the verified email holder can sign in with their new Clerk account and claim the grant again.
 - **Replace an owner:** grant a second owner with `bun run convex run auth/owners:grantOwner '{"email":"new-owner@example.com"}'`, have that person sign in and claim their grant, verify with `bun run convex run auth/owners:listOwners '{}'`, and then run `bun run convex run auth/owners:revokeOwner '{"email":"old-owner@example.com"}'`. (`revokeOwner` refuses to remove the last claimed owner.)
 
-## Social webhook ingress (Phase 2)
+## Social webhook ingress
 
-The four Next webhook routes are removed. Configure callbacks on the **Convex HTTP site**, not the website. Root owns provider-console migration and secrets. With the parent-verified production mapping, the new URLs are:
+Configure callbacks on the **Convex HTTP site**, not the website. Root owns provider-console settings and secrets. The production URLs are:
 
 | Channel | Production callback |
 | --- | --- |
@@ -205,9 +196,9 @@ The four Next webhook routes are removed. Configure callbacks on the **Convex HT
 | Instagram | `https://wary-toad-189.convex.site/instagram/webhook` |
 | WhatsApp | `https://wary-toad-189.convex.site/whatsapp/webhook` |
 
-Shared development uses the corresponding `optimistic-turtle-573.convex.site` host. Do not change either deployment from an implementation checkout. Isolated local HTTP actions use the local site's port, separate from the Next website port.
+Shared development uses the corresponding `optimistic-turtle-573.convex.site` host. Do not change either deployment from an implementation checkout. Isolated local HTTP actions use the local site's port, separate from the website port.
 
-Put `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, each provider's `*_APP_SECRET` (or `META_APP_SECRET`), `*_VERIFY_TOKEN`, `*_ACCESS_TOKEN`, and graph versions in **Convex**. Set Convex `SITE_URL` to the public website origin so confirmation/payment/catalogue links work. WhatsApp stores the signed payload's phone-number ID, with `WHATSAPP_PHONE_NUMBER_ID` as a fallback. `MESSAGING_RICH_CARDS=line,whatsapp` enables cards; `MESSAGING_IMAGE_SECRET` in Convex and Vercel enables JPEG conversion. Existing staff replies still use the authenticated Next admin route, so retain its provider access tokens/graph versions (and any optional multi-account `*_ACCESS_TOKENS` / pinned account IDs) in Vercel until that route moves.
+Put `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, each provider's `*_APP_SECRET` (or `META_APP_SECRET`), `*_VERIFY_TOKEN`, `*_ACCESS_TOKEN`, and graph versions in **Convex**. Set Convex `SITE_URL` to the public website origin so confirmation/payment/catalogue links work. WhatsApp stores the signed payload's phone-number ID, with `WHATSAPP_PHONE_NUMBER_ID` as a fallback. `MESSAGING_RICH_CARDS=line,whatsapp` enables cards; `MESSAGING_IMAGE_SECRET` in Convex and Vercel enables JPEG conversion. Staff replies use the authenticated Start admin route (`/api/admin/chat/reply`), so also keep its provider access tokens/graph versions (and any optional multi-account `*_ACCESS_TOKENS` / pinned account IDs) in Vercel.
 
 ### Multi-resort social account credentials (default off)
 
@@ -237,7 +228,7 @@ A mapping applies only when the slug names an existing **active** property, and 
 
 Meta GET verification preserves `hub.mode=subscribe`, `hub.verify_token` and plain `hub.challenge`. Facebook and Instagram subscribe to `messages` and `messaging_postbacks`; WhatsApp subscribes to messages. LINE GET reports endpoint health; signed POST verifies actual durable acceptance. Keep client-certificate webhook attachment disabled unless certificate validation is separately implemented.
 
-Ingress checks the signature against the raw request bytes, then awaits one transaction that deduplicates, records the event/user message and schedules work before returning 200. A failed transaction returns 503 for provider retry. No provider send or AI call runs inside ingress. Stripe and `/ical/export` retain their existing Convex paths and Phase 1 cutoff behavior.
+Ingress checks the signature against the raw request bytes, then awaits one transaction that deduplicates, records the event/user message and schedules work before returning 200. A failed transaction returns 503 for provider retry. No provider send or AI call runs inside ingress. Stripe and `/ical/export` keep their Convex paths.
 
 An uncertain send requires owner reconciliation; replaying the provider webhook cannot cause an automatic duplicate send. LINE push requires explicit reply-token expiry rejection, never local age, a generic invalid/used token, a timeout or a crashed action.
 
@@ -304,7 +295,7 @@ After an authorized deployment, root owns live acceptance. Coordinate any extern
 - Villa pages open and galleries render.
 - 360 viewer opens, shows a non-blank sphere, and closes cleanly.
 - Booking funnel validates dates, guests, and guest details.
-- Missing/invalid booking credentials refuse access; removed demo checkout cannot report success.
+- Missing/invalid booking credentials refuse access.
 - Live Convex booking redirects to Stripe Checkout; a signed test webhook marks it paid and queues both emails.
 - Invalid Stripe and Meta webhook signatures are rejected.
 - OTA imports block dates and the export feed includes confirmed bookings.
@@ -321,8 +312,7 @@ Convex serves new uploads by default. To enable direct R2 uploads on a deploymen
 `R2_PUBLIC_BASE_URL`, and the bucket-scoped server credentials `R2_ACCESS_KEY_ID` and
 `R2_SECRET_ACCESS_KEY`. Set `R2_PROPERTY_UPLOADS=1` only after testing the public media
 host from the deployed editor and guest viewer. Removing the switch stops issuance.
-Existing receipts can finish and previously saved URLs continue to work. Reviews use
-the existing Convex uploader.
+Existing receipts can finish and previously saved URLs continue to work.
 
 Production uses `https://media.helpgueststay.com`. The dedicated staging preview uses
 `https://pub-faeea5112d2449d39cd91d93aa4c0603.r2.dev`. Allow PUT with Content-Type

@@ -1,7 +1,7 @@
 import qrcode from "qrcode-generator";
 
 // The QR offer card as a list of drawing items, rendered either to an SVG string (preview and
-// SVG download) or to a canvas (PNG download). Layout follows docs/previews/marketing/links-qr.html.
+// SVG download) or to a canvas (PNG download).
 
 export const QR_CARD_FORMATS = {
   square: { width: 1080, height: 1080, label: "Square post", size: "1080 × 1080 px", use: "Facebook and Instagram posts, LINE chats", file: "square-1080" },

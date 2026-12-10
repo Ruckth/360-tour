@@ -196,7 +196,7 @@ export const CATALOG: Catalog = {
   ],
 };
 
-/** A coupon the preview knows, with its live counters. Codes and numbers follow docs/previews/marketing/kit/data.md. */
+/** A coupon the preview knows, with its live counters. */
 type FixtureCoupon = {
   id: Id<"coupons">;
   rules: CouponRules;

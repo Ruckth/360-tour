@@ -1,8 +1,7 @@
 import type { Page } from "@playwright/test";
 
 /*
- * Counts controls and words the way the click audit did (docs/reviews/ux-audit/click-audit.md on
- * ux/click-audit, tests/browser/ux-audit/measure.ts), so the browser specs can assert its targets.
+ * Counts controls and words the way the click audit did, so the browser specs can assert its targets.
  * Content of closed <details>, hidden and aria-hidden elements is left out.
  */
 
