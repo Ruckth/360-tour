@@ -131,7 +131,7 @@ This example adds a bounded admin-only note list to **catalog**. It is documenta
 
 ## Tour room limits
 
-A tour has at most 50 rooms: adding and duplicating rooms refuse beyond it. On reads, the catalog orders each villa's rooms by its saved `tourRoomIds`, then by creation order for unlisted rooms.
+A tour has at most 50 rooms: adding a room refuses beyond it. On reads, the catalog orders each villa's rooms by its saved `tourRoomIds`, then by creation order for unlisted rooms.
 
 Room history retains the full before and after snapshots when they fit in a Convex document. Larger entries retain changed fields only. A changed value that still cannot fit is recorded with a bounded preview, its size and a SHA-256 fingerprint. Large room names use a shortened label in history discovery, including after deletion.
 
