@@ -144,16 +144,13 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   // The receipt's printed length: its height with the print box applied, read before the browser paints.
   const measure = useCallback(() => {
     const receipt = receiptRef.current;
-    if (!receipt) return;
-    // A closed phone disclosure still prints every line. Measure its full paper synchronously,
-    // then restore the staff member's disclosure state before the browser paints.
-    const preview = receipt.closest("details");
-    const wasClosed = preview instanceof HTMLDetailsElement && !preview.open;
-    if (wasClosed) preview.open = true;
+    // A folded phone preview is measured when printing starts (beforePrint opens it first). Opening
+    // and closing it here, around a forced layout, can leave Chromium painting it empty when staff
+    // then open it: the chevron turns and no receipt shows.
+    if (!receipt || receipt.closest("details")?.open === false) return;
     receipt.setAttribute("data-print-measure", "");
     const height = receipt.getBoundingClientRect().height;
     receipt.removeAttribute("data-print-measure");
-    if (wasClosed) preview.open = false;
     setPageLengthMm(Math.ceil(height / PX_PER_MM) + PAGE_SLACK_MM);
   }, []);
   useLayoutEffect(measure, [measure, paper, view, business, viewport]);
