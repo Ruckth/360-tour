@@ -1,8 +1,8 @@
 import ts from 'typescript';
 import { importTarget, isConvexEntryFile, modulePath } from './architecture.mjs';
 
-export function inspectEndpointReferences(path: string, source: string) {
-  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
+export function inspectEndpointReferences(path: string, source: string, parsed?: ts.SourceFile) {
+  const file = parsed ?? ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
   const references = new Set<string>();
   const functions = new Set<string>();
   const callAliases = new Map<string, string>();
