@@ -12,6 +12,7 @@ import { committedReply, proposalReply, toolFailureReply } from '../shared/conci
 import { presentStoredToolResult, storedProposalIsCurrent } from './tools/presentation';
 import { localizedGreetingReply, detectReplyLocale, parseLineLocaleFromPostback } from '../shared/conciergeCopy';
 import { cardBrowseLocale } from '../shared/replyCards';
+import { readEnv } from '../lib/env';
 
 export const load = internalQuery({
   args: { eventId: v.id('channelEvents'), claimToken: v.string() },
@@ -48,7 +49,7 @@ async function generateTurn(ctx: ActionCtx, args: TurnClaim) {
       // fall through to an older successful proposal whose live quote was invalidated.
       const write = event.toolResults[event.toolResults.length - 1];
       if (!write.pending && storedProposalIsCurrent(write, session)) {
-        const result = JSON.parse(presentStoredToolResult(write, process.env.SITE_URL ?? 'https://tour.helpgueststay.com')) as Record<string, unknown>;
+        const result = JSON.parse(presentStoredToolResult(write, readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com')) as Record<string, unknown>;
         const committed = committedReply(write.name, result, event.messageText ?? '');
         if (committed) return done({ response: committed, model: 'tool_recovery', outcome: 'answered' });
         const proposal = proposalReply(write.name, result, event.messageText ?? '');
@@ -59,7 +60,7 @@ async function generateTurn(ctx: ActionCtx, args: TurnClaim) {
     if (event.eventType === 'follow') return done({ response: localizedGreetingReply(locale), model: 'follow', outcome: 'answered' });
     return done(withReplyOutcome(await generateConciergeReply(ctx, {
       sessionId: session._id, userMessage: event.messageText ?? '', replyToMessageId: event.userMessageId,
-      propertySlug: event.propertySlug, locale, channel: event.channel, siteUrl: process.env.SITE_URL ?? 'https://tour.helpgueststay.com',
+      propertySlug: event.propertySlug, locale, channel: event.channel, siteUrl: readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com',
       bookingFlow: session.channel !== 'web', turnId: event.eventKey, durableTurn: args,
     }, session)));
 }

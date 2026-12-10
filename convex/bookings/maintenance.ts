@@ -6,6 +6,7 @@ import { BOOKING_RULE_RANGES, bookingHoldExpiresAt } from '../shared/siteSetting
 import { getEffectiveSettings } from '../settings/model';
 import { resortLocalParts } from '../shared/time';
 import { expireHold } from './private/maintenance';
+import { readEnv } from '../lib/env';
 
 export const expireBookingHold = internalMutation({
   args: { bookingId: v.id('bookings'), expectedRevision: v.number() },
@@ -59,7 +60,7 @@ export const queueLifecycleEmails = internalMutation({
   },
   handler: async (ctx, args) => {
     if (maintenancePaused()) return 0;
-    if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
+    if (!readEnv('RESEND_API_KEY') || !readEnv('EMAIL_FROM')) {
       console.warn('RESEND_API_KEY or EMAIL_FROM not configured, skipping lifecycle emails');
       return 0;
     }

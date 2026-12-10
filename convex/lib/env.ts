@@ -1,0 +1,42 @@
+// The only place backend code reads process.env (lint: architecture/ownership, rule `env`).
+// Values are read on each call, so a changed Convex variable applies without a redeploy.
+
+/** Every variable the backend reads by name. */
+export type EnvName =
+  | 'AI_API_BASE_URL' | 'AI_API_KEY' | 'AI_COMPLEX_MODEL' | 'AI_SIMPLE_MODEL'
+  | 'EMAIL_FROM' | 'OWNER_NOTIFICATION_EMAIL' | 'RESEND_API_KEY'
+  | 'LINE_CHANNEL_ACCESS_TOKENS' | 'LINE_CHANNEL_DESTINATION' | 'LINE_CHANNEL_SECRETS' | 'STAFF_LINE_USER_ID'
+  | 'MESSAGING_IMAGE_SECRET' | 'META_APP_SECRET' | 'WHATSAPP_APP_SECRET' | 'WHATSAPP_GRAPH_API_VERSION'
+  | 'SMS_HELP_CONTACT' | 'TWILIO_ACCOUNT_SID' | 'TWILIO_AUTH_TOKEN'
+  | 'NEXT_PUBLIC_SITE_URL' | 'SITE_URL'
+  | 'R2_ACCESS_KEY_ID' | 'R2_ENDPOINT' | 'R2_PROPERTY_UPLOADS' | 'R2_PUBLIC_BASE_URL' | 'R2_PUBLIC_BUCKET' | 'R2_SECRET_ACCESS_KEY' | 'R2_STAGING_BUCKET'
+  | 'START_VILLA_INVALIDATION_BYPASS_TOKEN' | 'START_VILLA_INVALIDATION_ORIGIN' | 'START_VILLA_INVALIDATION_SECRET'
+  | 'STRIPE_SECRET_KEY' | 'STRIPE_WEBHOOK_SECRET'
+  | 'TRIP_RECOVERY_HASH_SECRET';
+
+export function readEnv(name: EnvName): string | undefined {
+  return process.env[name];
+}
+
+/** Per-channel variables: `<CHANNEL>_APP_SECRET`, `<CHANNEL>_GRAPH_API_VERSION` and `<CHANNEL>_VERIFY_TOKEN`. */
+export function channelEnv(channel: 'line' | 'facebook' | 'instagram' | 'whatsapp', key: 'APP_SECRET' | 'GRAPH_API_VERSION' | 'VERIFY_TOKEN'): string | undefined {
+  return process.env[`${channel.toUpperCase()}_${key}`];
+}
+
+/**
+ * The whole environment, for the messaging helpers that resolve per-account names themselves
+ * (LINE and Meta accounts, Twilio senders, Resend addresses). They take it as a parameter so tests can pass their own.
+ */
+export function runtimeEnv(): Record<string, string | undefined> {
+  return process.env;
+}
+
+/** Rollout and operations switches. Each keeps the exact value its old read compared with. */
+export const flags = {
+  /** Maintenance pause for wipe days: every public endpoint refuses while it is '1'. */
+  maintenancePaused: () => process.env.ARCH_RESET_PAUSED === '1',
+  guestTripView: () => process.env.GUEST_TRIP_VIEW_ENABLED === 'true',
+  emailChannelInbound: () => process.env.EMAIL_CHANNEL_INBOUND_ENABLED === '1',
+  smsChannelReply: () => process.env.SMS_CHANNEL_REPLY_ENABLED === '1',
+  smsChannelInbound: () => process.env.SMS_CHANNEL_INBOUND_ENABLED === '1',
+};

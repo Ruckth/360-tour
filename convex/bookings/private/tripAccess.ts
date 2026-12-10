@@ -2,6 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { randomSecret, sha256 } from '../../shared/displayTokens';
 import { DAY_MS, resortMidnight } from '../../shared/time';
+import { flags } from '../../lib/env';
 
 /**
  * My trip secret links (shop plan W2a-1, contract C): random secrets stored only as hashes, one stay and
@@ -39,7 +40,7 @@ const REPLACE_SCAN = 5;
  * Resend rewrites the secret link through its tracking redirect).
  */
 export function tripLinksEnabled(): boolean {
-	return process.env.GUEST_TRIP_VIEW_ENABLED === 'true';
+	return flags.guestTripView();
 }
 
 /** Purpose-labelled, so the hash of a trip secret can never match one stored for another kind of token. */

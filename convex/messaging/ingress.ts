@@ -13,6 +13,7 @@ import { currentClaim } from './model';
 import { recordGuest, scheduleNext } from './pipeline';
 import { consumeChatAdmission } from './chatAdmission';
 import { accountPropertyPatch } from './accountProperties';
+import { channelEnv } from '../lib/env';
 
 function normalizeWhatsAppPhone(value?: string): string | undefined {
   if (!value) return undefined;
@@ -162,7 +163,7 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
     if (request.method === 'GET') {
       if (channel === 'line') return Response.json({ ok: true, webhook: '/line/webhook' });
       const params = new URL(request.url).searchParams;
-      const token = process.env[`${channel.toUpperCase()}_VERIFY_TOKEN`];
+      const token = channelEnv(channel, 'VERIFY_TOKEN');
       return token && params.get('hub.mode') === 'subscribe' && params.get('hub.verify_token') === token && params.has('hub.challenge')
         ? new Response(params.get('hub.challenge')) : new Response('Forbidden', { status: 403 });
     }

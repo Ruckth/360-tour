@@ -25,6 +25,7 @@ import { publicAppointmentPayResult, serviceStripeCheckoutResult } from '../vali
 import { refuse } from '../../shared/refuse';
 import { appendRecordHistory } from '../../audit/model';
 import { STRIPE_API_VERSION } from '../../bookings/model';
+import { readEnv } from '../../lib/env';
 
 const CHECKOUT_LIFETIME_SECONDS = 60 * 60;
 
@@ -434,8 +435,8 @@ export const createCheckout = publicAction({
 		expectedRevision: v.optional(v.number()),
 	},
 	handler: async (ctx, args): Promise<{ url: string }> => {
-		const key = process.env.STRIPE_SECRET_KEY;
-		const siteUrl = process.env.SITE_URL?.replace(/\/+$/, '');
+		const key = readEnv('STRIPE_SECRET_KEY');
+		const siteUrl = readEnv('SITE_URL')?.replace(/\/+$/, '');
 		if (!key || !siteUrl || (!/^https:\/\//.test(siteUrl) && !/^http:\/\/localhost(?::\d+)?$/.test(siteUrl))) {
 			refuse('refused', 'Payments are not configured');
 		}

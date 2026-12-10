@@ -11,6 +11,7 @@ import {
   verifyTwilioSignature,
   type SmsEnv,
 } from './channels/sms';
+import { runtimeEnv } from '../lib/env';
 
 const MAX_WEBHOOK_BYTES = 64_000;
 
@@ -26,7 +27,7 @@ const MAX_WEBHOOK_BYTES = 64_000;
 export async function handleSmsWebhook(
   ctx: Pick<ActionCtx, 'runMutation'>,
   request: Request,
-  env: SmsEnv = process.env,
+  env: SmsEnv = runtimeEnv(),
 ): Promise<Response> {
   // Switched off: acknowledge and drop, so Twilio does not retry or flag the number's webhook.
   if (env.SMS_CHANNEL_INBOUND_ENABLED !== '1') return twimlResponse(null);

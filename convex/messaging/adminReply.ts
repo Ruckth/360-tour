@@ -13,6 +13,7 @@ import { channelDisplayName, lineAccountConfigConflict, metaAccountConfigConflic
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
 import { staffChannelReplyBlocked } from './channels/staff';
 import { refuse } from '../shared/refuse';
+import { runtimeEnv } from '../lib/env';
 
 export function recipientForSession(session: {
   channel: 'web' | 'line' | 'facebook' | 'whatsapp' | 'instagram' | 'email' | 'sms';
@@ -135,15 +136,15 @@ async function claimReply(ctx: MutationCtx, email: string, args: ClaimArgs) {
       refuse('refused', 'This chat has no channel recipient to reply to');
     }
     const effectiveSession = session.channel === 'sms' ? await sessionWithLiveSmsConsent(ctx, session) : session;
-    const staffChannelBlocked = staffChannelReplyBlocked(effectiveSession, process.env, content);
+    const staffChannelBlocked = staffChannelReplyBlocked(effectiveSession, runtimeEnv(), content);
     if (staffChannelBlocked) refuse('refused', staffChannelBlocked);
 
     const accountId = await resolveSessionAccountId(ctx, session);
     if (session.channel === 'facebook' || session.channel === 'instagram') {
-      const accountConflict = metaAccountConfigConflict(session.channel, accountId, process.env);
+      const accountConflict = metaAccountConfigConflict(session.channel, accountId, runtimeEnv());
       if (accountConflict) refuse('refused', accountConflict);
     } else if (session.channel === 'line') {
-      const accountConflict = lineAccountConfigConflict(accountId, process.env);
+      const accountConflict = lineAccountConfigConflict(accountId, runtimeEnv());
       if (accountConflict) refuse('refused', accountConflict);
     }
 
@@ -152,7 +153,7 @@ async function claimReply(ctx: MutationCtx, email: string, args: ClaimArgs) {
       if (args.followUpMode === 'manual' && session.channel === 'instagram' && utf8ByteLength(content) > INSTAGRAM_TEXT_BYTE_LIMIT) {
         refuse('refused', 'Instagram follow-ups are limited to 1,000 UTF-8 bytes.');
       }
-      const allowed = replyWindow.applies ? permittedFollowUp(session.channel, replyWindow.lastGuestMessageAt, Date.now(), process.env, accountId) : null;
+      const allowed = replyWindow.applies ? permittedFollowUp(session.channel, replyWindow.lastGuestMessageAt, Date.now(), runtimeEnv(), accountId) : null;
       if (allowed !== args.followUpMode || !replyToMessageId || args.replyToMessageId !== replyToMessageId) refuse('refused', 'This follow-up is no longer available. Refresh the conversation.');
     } else if (replyWindow.applies && (!replyWindow.closesAt || Date.now() > replyWindow.closesAt)) {
       refuse('refused',
@@ -203,7 +204,7 @@ export const followUpContext = internalQuery({
     if (!session) refuse('not_found', 'Chat session not found');
     const window = await getChannelReplyWindow(ctx, session);
     const accountId = await resolveSessionAccountId(ctx, session);
-    return window.applies ? permittedFollowUp(session.channel, window.lastGuestMessageAt, Date.now(), process.env, accountId) : null;
+    return window.applies ? permittedFollowUp(session.channel, window.lastGuestMessageAt, Date.now(), runtimeEnv(), accountId) : null;
   },
 });
 
@@ -212,7 +213,7 @@ export const followUpOptions = adminAction({
   args: { sessionId: v.id('conversations') },
   handler: async (ctx, args): Promise<FollowUpOptions> => {
     const mode = await ctx.runQuery(internal.messaging.adminReply.followUpContext, args);
-    return { mode, templates: mode === 'utility' ? await approvedUtilityTemplates(process.env) : [] };
+    return { mode, templates: mode === 'utility' ? await approvedUtilityTemplates(runtimeEnv()) : [] };
   },
 });
 
@@ -222,7 +223,7 @@ export const sendFollowUp = adminAction({
   handler: async (ctx, args): Promise<void> => {
     const mode = await ctx.runQuery(internal.messaging.adminReply.followUpContext, {sessionId: args.sessionId});
     if (!mode) refuse('refused', 'This conversation has no eligible follow-up.');
-    const template = mode === 'utility' ? (await approvedUtilityTemplates(process.env)).find(item =>
+    const template = mode === 'utility' ? (await approvedUtilityTemplates(runtimeEnv())).find(item =>
       item.name === args.template?.name && item.language === args.template.language) : undefined;
     if (mode === 'utility' && (!template || template.text !== args.content)) refuse('refused', 'The approved template changed. Refresh the options.');
     if (mode === 'manual' && args.template) refuse('refused', 'Write a manual response to this guest.');
@@ -235,7 +236,7 @@ export const sendFollowUp = adminAction({
     if (attempt.state === 'sent') return;
     if (attempt.state !== 'new' || !attempt.recipient) refuse('refused', 'Already attempted. Check the conversation before sending again.');
     try {
-      await deliverFollowUp(attempt.channel as FollowUpChannel, attempt.recipient, content, template, process.env, attempt.accountId);
+      await deliverFollowUp(attempt.channel as FollowUpChannel, attempt.recipient, content, template, runtimeEnv(), attempt.accountId);
     } catch (error) {
       const message =
         error instanceof FollowUpPreSendError

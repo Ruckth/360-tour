@@ -4,6 +4,7 @@ import { detectReplyLocale, parseLineLocaleFromPostback, questionFromLinePostbac
 import { cardBrowseLocale, cardBrowseMessage } from '../../shared/replyCards';
 import { metaReplyMessages, metaTextMessages, richReplyFallback, type MetaMessagePayload } from '../../shared/richMessages';
 import { channelDisplayName, resolveMetaAccount } from '../../shared/socialAccounts';
+import { channelEnv, readEnv, runtimeEnv } from '../../lib/env';
 
 function decodeMetaPayload(payload?: string): string | undefined {
   if (!payload) return undefined;
@@ -11,10 +12,9 @@ function decodeMetaPayload(payload?: string): string | undefined {
 }
 
 export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebook.com' | 'graph.instagram.com'): ChannelAdapter {
-  const prefix = channel.toUpperCase();
   return {
     replyWindowMs: 24 * 60 * 60_000,
-    verify: (raw, signature) => verifyHmac(raw, signature, process.env[`${prefix}_APP_SECRET`] || process.env.META_APP_SECRET, 'hex'),
+    verify: (raw, signature) => verifyHmac(raw, signature, channelEnv(channel, 'APP_SECRET') || readEnv('META_APP_SECRET'), 'hex'),
     async normalize(body) {
       const payload = object(body);
       if (payload.object !== (channel === 'facebook' ? 'page' : 'instagram')) throw new Error('Unsupported webhook object');
@@ -56,9 +56,9 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
     async send({ event, text, card, locale, transport }) {
       const label = channelDisplayName(channel);
       if (!event.recipient) return { state: 'rejected', reason: `${label} reply has no recipient`, retryable: false };
-      const account = resolveMetaAccount(channel, event.accountId, process.env);
+      const account = resolveMetaAccount(channel, event.accountId, runtimeEnv());
       if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
-      const url = `https://${graphHost}/${graphVersion(process.env[`${prefix}_GRAPH_API_VERSION`])}/${account.pathId}/messages`;
+      const url = `https://${graphHost}/${graphVersion(channelEnv(channel, 'GRAPH_API_VERSION'))}/${account.pathId}/messages`;
       const resolvedLocale = locale
         ?? parseLineLocaleFromPostback(event.postbackData)
         ?? cardBrowseLocale(event.postbackData)

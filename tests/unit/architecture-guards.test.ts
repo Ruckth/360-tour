@@ -5,7 +5,7 @@ import ts from 'typescript';
 import { ESLint, Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import architecture from '../../scripts/eslint-architecture.mjs';
-import { inspectArchitecture, LEAF_EXCEPTIONS, SOURCE_EXTENSION, isConvexEntryFile, isTestSource, modulePath, sourceImports, importTarget } from '../../scripts/lib/architecture.mjs';
+import { inspectArchitecture, LEAF_EXCEPTIONS, PENDING_ENV_READS, SOURCE_EXTENSION, isConvexEntryFile, isTestSource, modulePath, sourceImports, importTarget } from '../../scripts/lib/architecture.mjs';
 import { inspectRuntimeGraph } from '../../scripts/lib/architecture-graph.mjs';
 import { inspectEndpointReferences } from '../../scripts/lib/endpoint-references';
 import { inspectConvexAccess } from '../../scripts/lib/convex-access.mjs';
@@ -323,6 +323,34 @@ it('lets auth and branches use each other and lists only live leaf exceptions', 
     const file = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
     expect(sourceImports(file).some(i => i.specifier && importTarget(path, i.specifier) === to), edge).toBe(true);
   }
+});
+
+it.each([
+  'export const key = process.env.STRIPE_SECRET_KEY;',
+  "export const key = process.env['RESEND_API_KEY'];",
+  'export const all = () => lookup(process.env);',
+  "export const secret = (prefix: string) => process.env[`${prefix}_APP_SECRET`];",
+  'export const key = globalThis.process.env.STRIPE_SECRET_KEY;',
+  "export const key = globalThis['process']['env'].STRIPE_SECRET_KEY;",
+  'const { env } = process; export const key = env.STRIPE_SECRET_KEY;',
+  'const { env: vars } = globalThis.process; export const key = vars.STRIPE_SECRET_KEY;',
+])('reads the environment only through convex/lib/env.ts: %s', source => {
+  expect(inspectArchitecture('convex/messaging/leak.ts', source)).toEqual(expect.arrayContaining([expect.objectContaining({ rule: 'env' })]));
+});
+
+it('allows env reads in lib/env.ts, auth.config.ts, tests and local bindings named process', () => {
+  const read = 'export const key = process.env.STRIPE_SECRET_KEY;';
+  expect(inspectArchitecture('convex/lib/env.ts', read)).toEqual([]);
+  expect(inspectArchitecture('convex/auth.config.ts', 'export default { providers: [{ domain: process.env.CLERK_JWT_ISSUER_DOMAIN }] };')).toEqual([]);
+  expect(inspectArchitecture('convex/payments.test.ts', read)).toEqual([]);
+  expect(inspectArchitecture('convex/messaging/local.ts', 'export function f(process: { env: string }) { return process.env; }')).toEqual([]);
+  expect(inspectArchitecture('convex/messaging/local.ts', 'export function f(process: { env: string }) { const { env } = process; return env; }')).toEqual([]);
+  expect(inspectArchitecture('convex/messaging/local.ts', 'export function f(globalThis: { process: { env: string } }) { return globalThis.process.env; }')).toEqual([]);
+});
+
+it('lists only pending env reads that the backend still makes', () => {
+  const backend = [...repoSources()].filter(([path]) => path.startsWith('convex/') && !isTestSource(path)).map(([, source]) => source).join('\n');
+  for (const name of PENDING_ENV_READS) expect(backend, name).toContain(`process.env.${name}`);
 });
 
 it('refuses invalid syntax and registrations behind model interfaces', () => {

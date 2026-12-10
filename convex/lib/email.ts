@@ -1,5 +1,6 @@
 // Email content helpers shared by every sender (bookings, messaging, settings). No tables, no ctx.
 import type { EffectiveSettings } from '../shared/siteSettings';
+import { readEnv } from './env';
 
 export function escapeHtml(value: string) {
 	return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
@@ -13,7 +14,7 @@ export function fromHeader(emailFrom: string, settings: EffectiveSettings) {
 }
 
 export function ownerNotificationEmail(settings: EffectiveSettings) {
-	return settings.email.ownerNotificationEmail || process.env.OWNER_NOTIFICATION_EMAIL;
+	return settings.email.ownerNotificationEmail || readEnv('OWNER_NOTIFICATION_EMAIL');
 }
 
 export function footerHtml(settings: EffectiveSettings) {

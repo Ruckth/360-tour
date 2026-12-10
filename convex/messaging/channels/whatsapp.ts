@@ -4,6 +4,7 @@ import { detectReplyLocale } from '../../shared/conciergeCopy';
 import { cardBrowseMessage } from '../../shared/replyCards';
 import { richReplyFallback, whatsappAddressFields, whatsappReplyMessages, whatsappText } from '../../shared/richMessages';
 import { resolveWhatsAppAccount } from '../../shared/socialAccounts';
+import { readEnv, runtimeEnv } from '../../lib/env';
 
 function normalizeWhatsAppPhone(value?: string): string | undefined {
   if (!value) return undefined;
@@ -14,7 +15,7 @@ function normalizeWhatsAppPhone(value?: string): string | undefined {
 
 export const whatsapp: ChannelAdapter = {
   replyWindowMs: 24 * 60 * 60_000,
-  verify: (raw, signature) => verifyHmac(raw, signature, process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET, 'hex'),
+  verify: (raw, signature) => verifyHmac(raw, signature, readEnv('WHATSAPP_APP_SECRET') || readEnv('META_APP_SECRET'), 'hex'),
   async normalize(body) {
     const payload = object(body);
     if (payload.object !== 'whatsapp_business_account') throw new Error('Unsupported webhook object');
@@ -59,9 +60,9 @@ export const whatsapp: ChannelAdapter = {
   },
   async send({ event, text, card, locale, transport }) {
     if (!event.recipient) return { state: 'rejected', reason: 'WhatsApp reply has no recipient', retryable: false };
-    const account = resolveWhatsAppAccount(event.accountId, process.env);
+    const account = resolveWhatsAppAccount(event.accountId, runtimeEnv());
     if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
-    const url = `https://graph.facebook.com/${graphVersion(process.env.WHATSAPP_GRAPH_API_VERSION)}/${account.pathId}/messages`;
+    const url = `https://graph.facebook.com/${graphVersion(readEnv('WHATSAPP_GRAPH_API_VERSION'))}/${account.pathId}/messages`;
     const messages = whatsappReplyMessages(text, card, locale ?? detectReplyLocale(event.messageText));
     const address = whatsappAddressFields(event.recipient);
     let accepted = false;

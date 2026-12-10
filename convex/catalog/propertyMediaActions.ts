@@ -15,6 +15,7 @@ import { adminAction } from '../auth/model';
 import { uploadProblem } from '../shared/imageUploads';
 import { allowedImageUrl, propertyMediaHost } from '../shared/imageUrls';
 import { refuse } from '../shared/refuse';
+import { readEnv, type EnvName } from '../lib/env';
 
 const PRESIGN_MAX_SECONDS = 300;
 const MAGIC_BYTE_LIMIT = 32;
@@ -46,8 +47,8 @@ interface R2Config {
   secretAccessKey: string;
 }
 
-function requiredEnv(name: string): string {
-  const value = process.env[name]?.trim();
+function requiredEnv(name: EnvName): string {
+  const value = readEnv(name)?.trim();
   if (!value) throw new Error(`Missing required R2 configuration: ${name}`); // invariant-only: configuration
   return value;
 }
@@ -397,7 +398,7 @@ export const start = adminAction({
     ctx,
     args,
   ): Promise<{ receiptId: Id<'propertyMediaUploads'>; uploadUrl: string } | null> => {
-    if (process.env.R2_PROPERTY_UPLOADS !== '1') return null;
+    if (readEnv('R2_PROPERTY_UPLOADS') !== '1') return null;
 
     if (!Number.isSafeInteger(args.size) || args.size <= 0) {
       refuse('refused', 'Select a nonempty image');

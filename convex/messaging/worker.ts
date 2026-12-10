@@ -21,6 +21,7 @@ import { patchSessionAfterMessages } from './adminChatMetadata';
 import type { ConciergeReply } from '../concierge/model';
 import type { ReplyCard } from '../shared/replyCards';
 import { isRateLimitError } from '@convex-dev/rate-limiter';
+import { readEnv } from '../lib/env';
 
 /**
  * B7: staff took over after this reply was generated and before any provider request. The reply stays on the
@@ -263,7 +264,7 @@ export const run = internalAction({
       // A lagging loading request must not delay the reply or start after dispatch.
       loadingController.abort();
       if (!await ctx.runMutation(internal.messaging.worker.beginDispatch, { eventId, claimToken })) return;
-      const siteUrl = process.env.SITE_URL ?? 'https://tour.helpgueststay.com';
+      const siteUrl = readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com';
       const card = await withMessagingImages(event.responseCardJson ? JSON.parse(event.responseCardJson) as ReplyCard : undefined, siteUrl);
       const transport: typeof fetch = async (url, init) => {
         if (maintenancePaused() || !await ctx.runMutation(internal.messaging.worker.authorizeDispatch, { eventId, claimToken })) throw new Error('Dispatch stopped');

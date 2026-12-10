@@ -25,7 +25,7 @@ const roots = new Set(['schema', 'http', 'crons', 'auth.config', 'convex.config'
 const forbiddenGlobals = new Set(['ctx', 'process', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Deno', 'Bun', 'window', 'document', 'navigator', 'localStorage', 'sessionStorage', 'eval', 'Function']);
 /** Backend domains; each owns its tables, endpoints and model.ts interface. */
 const SCHEMA_DOMAINS = ['audit', 'auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce'];
-const infrastructure = new Set(['email', 'maintenance', 'readBudget'].map(p => `convex/lib/${p}`));
+const infrastructure = new Set(['email', 'env', 'maintenance', 'readBudget'].map(p => `convex/lib/${p}`));
 /** Bottom layers (architecture plan §3.1): backend lib, shared rules, permissions, branch identity and the history log.
  * They import no business domain; auth, branches and audit may use each other. */
 const LEAF_DOMAINS = new Set(['audit', 'auth', 'branches']);
@@ -36,6 +36,10 @@ export const LEAF_EXCEPTIONS = new Map([
 ]);
 /** @param {string} path */
 const leafOf = path => path.startsWith('convex/lib/') ? 'lib' : path.startsWith('convex/shared/') ? 'shared' : LEAF_DOMAINS.has(domainOf(path) ?? '') ? domainOf(path) : undefined;
+/** Backend code reads the environment only through convex/lib/env.ts. auth.config.ts is deploy configuration.
+ * Switches still being deleted may keep a direct read until they go; do not add names. */
+export const PENDING_ENV_READS = new Set(/** @type {string[]} */ ([]));
+const envReaders = new Set(['convex/lib/env', 'convex/auth.config']);
 /** @param {string} path */
 export const domainOf = path => SCHEMA_DOMAINS.find(d => path === `convex/${d}` || path.startsWith(`convex/${d}/`));
 /** @param {string} path @param {string} specifier */
@@ -136,6 +140,19 @@ export function inspectArchitecture(path, source, parsed) {
     }
     return false;
   }
+  /** The member a property or string-keyed element access reads. @param {import('typescript').Node} node */
+  function memberName(node) {
+    if (ts.isPropertyAccessExpression(node)) return node.name.text;
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
+    return undefined;
+  }
+  /** `process`, or `globalThis.process` (also global/self), when not a local binding. @param {import('typescript').Expression} expression */
+  function globalProcess(expression) {
+    if (ts.isIdentifier(expression)) return expression.text === 'process' && !locallyBound(expression);
+    if (memberName(expression) !== 'process') return false;
+    const owner = /** @type {import('typescript').PropertyAccessExpression | import('typescript').ElementAccessExpression} */ (expression).expression;
+    return ts.isIdentifier(owner) && ['globalThis', 'global', 'self'].includes(owner.text) && !locallyBound(owner);
+  }
   /** @param {import('typescript').Node} node */
   function visit(node) {
     if (ts.isIdentifier(node) && node.text === 'require' && !(ts.isCallExpression(node.parent) && node.parent.expression === node)) report('imports', node, 'Do not alias require; use a literal direct module import so ownership can be verified.');
@@ -160,6 +177,17 @@ export function inspectArchitecture(path, source, parsed) {
       if (ts.isElementAccessExpression(node) && ['globalThis', 'self', 'global'].includes(node.expression.getText(file)) && (!ts.isStringLiteralLike(node.argumentExpression) || forbiddenGlobals.has(node.argumentExpression.text))) report('shared', node, 'Shared rules cannot access runtime globals indirectly.');
       if (ts.isIdentifier(node) && /^(?:QueryCtx|MutationCtx|ActionCtx|GenericQueryCtx|GenericMutationCtx|GenericActionCtx)$/.test(node.text)) report('shared', node, 'Shared rules cannot accept a backend context.');
       if (ts.isMetaProperty(node) && node.keywordToken === ts.SyntaxKind.ImportKeyword) report('shared', node, 'Shared rules cannot read runtime environment metadata.');
+    }
+    if (path.startsWith('convex/') && !testInfrastructure && !envReaders.has(moduleId)) {
+      const envMessage = 'Read environment variables through convex/lib/env.ts (readEnv, channelEnv, runtimeEnv or flags).';
+      // process.env, process['env'], globalThis.process.env and the same through global/self.
+      if (memberName(node) === 'env' && globalProcess(/** @type {any} */ (node).expression)) {
+        const read = ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node ? node.parent.name.text : undefined;
+        if (!read || !PENDING_ENV_READS.has(read)) report('env', node, envMessage);
+      }
+      // const { env } = process (or globalThis.process).
+      if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer && globalProcess(node.initializer)
+        && node.name.elements.some(element => { const key = element.propertyName ?? element.name; return (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && key.text === 'env'; })) report('env', node, envMessage);
     }
     const member = ts.isPropertyAccessExpression(node) ? node.name.text : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : undefined;
     const rootContext = roots.has(moduleId) && moduleId !== 'convex/http';

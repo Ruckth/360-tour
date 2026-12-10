@@ -22,6 +22,7 @@ import {
 import { MAX_LINES } from './private/orderLines';
 import { isOpenOrder } from './private/orderLinks';
 import { pendingApproval } from './private/staffApprovalState';
+import { readEnv } from '../lib/env';
 
 /**
  * W1b-3: one private pay page (/pay/<token>) for anything a guest owes on a POS order.
@@ -63,7 +64,7 @@ function resolveLocale(requested: string | undefined, saved: MessageLanguage | u
 }
 
 function validSiteUrl(): string {
-  const siteUrl = process.env.SITE_URL?.replace(/\/+$/, '');
+  const siteUrl = readEnv('SITE_URL')?.replace(/\/+$/, '');
   if (!siteUrl || (!/^https:\/\/[^\s]+$/.test(siteUrl) && !/^http:\/\/localhost(?::\d+)?$/.test(siteUrl))) {
     refuse('payments_unconfigured', 'Online payments are not configured.');
   }

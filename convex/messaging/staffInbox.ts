@@ -17,6 +17,7 @@ import {
 import { sendSmsReply } from './channels/sms';
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
 import { staffChannelReplyBlocked, type StaffChannel } from './channels/staff';
+import { flags, runtimeEnv } from '../lib/env';
 
 const MAX_FETCH_ATTEMPTS = 6;
 /** One worker owns a claimed row for this long; the row's own watchdog reclaims it after a crash. */
@@ -24,7 +25,7 @@ const INBOUND_LEASE_MS = 2 * 60_000;
 const RESUME_BATCH = 50;
 const OUTBOUND_LOOKUP_ATTEMPTS = 5;
 
-const inboundEnabled = () => process.env.EMAIL_CHANNEL_INBOUND_ENABLED === '1';
+const inboundEnabled = () => flags.emailChannelInbound();
 const reclaimable = (row: Doc<'staffChannelInbound'>, now: number) =>
   row.status === 'pending' && row.nextAttemptAt <= now && !(row.leaseExpiresAt !== undefined && row.leaseExpiresAt > now);
 
@@ -89,7 +90,7 @@ export const fetchEmail = internalAction({
     if (!row) return;
     let email;
     try {
-      email = normalizeReceivedEmail(await fetchReceivedEmail(row.providerKey, process.env));
+      email = normalizeReceivedEmail(await fetchReceivedEmail(row.providerKey, runtimeEnv()));
     } catch (error) {
       const retryable = error instanceof EmailFetchError ? error.retryable : true;
       await ctx.runMutation(internal.messaging.staffInbox.inboundFailed, { inboundId, retryable, error: error instanceof Error ? error.message : 'Email could not be read' });
@@ -161,7 +162,7 @@ export const recordEmail = internalMutation({
   handler: async (ctx, { inboundId, email }) => {
     const row = await ctx.db.get(inboundId);
     if (!row || row.status !== 'pending') return null;
-    const recipient = resortRecipient(email.recipients, process.env);
+    const recipient = resortRecipient(email.recipients, runtimeEnv());
     // The fetched resource must still be addressed (direct To/Cc) to the address the signed webhook was accepted for.
     if (!recipient || recipient.address !== row.accountAddress) {
       await ctx.db.patch(row._id, { status: 'rejected', leaseExpiresAt: undefined, error: 'Email recipient does not match this resort address', updatedAt: Date.now() });
@@ -247,7 +248,7 @@ export const resolveOutboundMessageId = internalAction({
     if (maintenancePaused() || !(await ctx.runQuery(internal.messaging.staffInbox.outboundPending, { resendId }))) return;
     let retry = true;
     try {
-      const sent = await fetchSentEmail(resendId, process.env);
+      const sent = await fetchSentEmail(resendId, runtimeEnv());
       if (sent.messageId) {
         await ctx.runMutation(internal.messaging.staffInbox.recordOutboundMessageId, { resendId, messageId: sent.messageId, from: sent.from, to: sent.to });
         return;
@@ -305,7 +306,7 @@ export const deliverReply = adminAction({
     };
     if (reply.turnChanged) return await fail('A new guest message arrived. Read it before sending this reply.');
     const { session } = reply;
-    const blocked = staffChannelReplyBlocked(session, process.env, reply.content);
+    const blocked = staffChannelReplyBlocked(session, runtimeEnv(), reply.content);
     if (blocked) return await fail(blocked);
     if (session.channel === 'sms') {
       try {
@@ -315,7 +316,7 @@ export const deliverReply = adminAction({
           from: session.staffChannelAddress ?? '',
           text: reply.content,
           session,
-          env: process.env,
+          env: runtimeEnv(),
         });
       } catch (error) {
         return await fail(error instanceof Error ? error.message : 'SMS delivery failed.');
@@ -326,7 +327,7 @@ export const deliverReply = adminAction({
     const result = await sendEmailReply({
       from: session.staffChannelAddress!, to: session.visitorEmail!, replyTo: replyAlias(session.staffChannelAddress!, session.emailThread!.replyToken),
       subject: session.emailThread!.subject, text: reply.content, threadIds: reply.threadIds,
-    }, requestId, process.env);
+    }, requestId, runtimeEnv());
     if (result.state !== 'sent') return await fail(result.reason);
     await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId });
     if (result.id) {

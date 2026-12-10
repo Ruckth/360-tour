@@ -1,6 +1,7 @@
 import type { MutationCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
 import { getSiteSettingsRow, resolveGuestPayments, type EmbeddedPromptPayProof, type GuestPaymentSettings } from '../../settings/model';
+import { readEnv } from '../../lib/env';
 
 // Stripe and Thai QR (PromptPay) configuration: the pinned API version, the server's Stripe keys and
 // the owner's PromptPay proofs. The switches themselves are guest payment settings (settings/guestPayments.ts).
@@ -12,7 +13,7 @@ export const STRIPE_API_VERSION = '2026-11-18.endive';
 
 /** The server can talk to Stripe and verify its webhooks. */
 export function stripeConfigured() {
-  return Boolean(process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_WEBHOOK_SECRET?.trim());
+  return Boolean(readEnv('STRIPE_SECRET_KEY')?.trim() && readEnv('STRIPE_WEBHOOK_SECRET')?.trim());
 }
 
 /**
@@ -20,7 +21,7 @@ export function stripeConfigured() {
  * proof (a rolled key on the same account fails closed into trial; Settings says so).
  */
 export async function stripeConfigKey(): Promise<string | null> {
-  const key = process.env.STRIPE_SECRET_KEY?.trim();
+  const key = readEnv('STRIPE_SECRET_KEY')?.trim();
   if (!key || !stripeConfigured()) return null;
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`stripe-config:v1:${key}`));
   return Array.from(new Uint8Array(digest).slice(0, 8), byte => byte.toString(16).padStart(2, '0')).join('');

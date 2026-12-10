@@ -7,9 +7,10 @@ import { amount, imageUrl } from '../../shared/validation';
 import { scheduleVillaInvalidation } from './villaInvalidation';
 import { refuse } from '../../shared/refuse';
 import { logConfiguration } from '../../audit/model';
+import { readEnv } from '../../lib/env';
 
 export function propertyImageUrl(value: string) {
-  return allowedImageUrl(value, propertyMediaHost(process.env.R2_PUBLIC_BASE_URL)) ? value : imageUrl(value);
+  return allowedImageUrl(value, propertyMediaHost(readEnv('R2_PUBLIC_BASE_URL'))) ? value : imageUrl(value);
 }
 
 type Property = Doc<'properties'>;

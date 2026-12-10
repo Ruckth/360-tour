@@ -14,6 +14,7 @@ import {
 	finishTripDelivery, guestLocale, prepareTripDelivery, queueTripDelivery, recoverTripDelivery, sweepTripDeliveries,
 	tripMailConfigured, type PreparedTripEmail,
 } from './private/tripDelivery';
+import { readEnv } from '../lib/env';
 
 /**
  * "Find my trip" (shop plan W2a-2): a guest types the email they booked with and gets a fresh My trip
@@ -58,7 +59,7 @@ const encoder = new TextEncoder();
 
 /** Server-only HMAC key for address hashes; recovery stays off whenever it is unset or blank. */
 function recoveryHashSecret(): string | null {
-	const secret = process.env.TRIP_RECOVERY_HASH_SECRET?.trim();
+	const secret = readEnv('TRIP_RECOVERY_HASH_SECRET')?.trim();
 	return secret ? secret : null;
 }
 
@@ -238,7 +239,7 @@ export const send = internalAction({
 		let providerId: string | undefined;
 		let issue: string | undefined;
 		try {
-			const { data, error } = await new Resend(process.env.RESEND_API_KEY).emails.send(prepared.envelope, { idempotencyKey: prepared.idempotencyKey });
+			const { data, error } = await new Resend(readEnv('RESEND_API_KEY')).emails.send(prepared.envelope, { idempotencyKey: prepared.idempotencyKey });
 			providerId = data?.id;
 			if (!providerId) issue = providerIssue(error?.name);
 		} catch {
