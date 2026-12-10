@@ -1,17 +1,17 @@
-import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OrderLine } from "./types";
 import { errorText } from "@/lib/staff-bookings";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type PackingOptions = FunctionReturnType<typeof api.pos.orders.packedLotOptions>;
 type PackedParts = FunctionArgs<typeof api.pos.orders.savePackedLots>["parts"];
 type DraftOptions = NonNullable<PackingOptions>;
 const fieldKey = (contentKey: string, lotId: string) => JSON.stringify([contentKey, lotId]);
-const EMPTY_QUERIES: RequestForQueries = {};
 
 function savedQuantities(parts: PackedParts) {
   return Object.fromEntries(parts.flatMap(part => part.allocations.map(lot =>
@@ -25,12 +25,8 @@ export function PackedLotEditor({ line, disabled }: { line: Pick<OrderLine, "_id
   const [edits, setEdits] = useState<Record<string, number>>({});
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
-  const packingQueries = useMemo<RequestForQueries>(
-    () => (open ? { packing: { query: api.pos.orders.packedLotOptions, args: { lineId: line._id } } } : EMPTY_QUERIES),
-    [open, line._id],
-  );
-  const result: PackingOptions | Error | undefined = useQueries(packingQueries).packing;
-  const latest = result instanceof Error ? null : result;
+  const result = useQueryStatus(api.pos.orders.packedLotOptions, open ? { lineId: line._id } : "skip");
+  const latest = result.data;
   if (open && latest && !baseline) setBaseline(latest);
   const options = baseline;
   const stale = !!options && !!latest && options.revision !== latest.revision;
@@ -86,8 +82,8 @@ export function PackedLotEditor({ line, disabled }: { line: Pick<OrderLine, "_id
           setEdits(current => ({ ...current, ...Object.fromEntries(unavailable.map(key => [key, 0])) }));
         }}>Remove unavailable quantities</Button>
       </div> : null}
-      {result instanceof Error ? <p role="alert">Packed lots are unavailable. Review branch access and lot balances.</p> :
-        !options && result === undefined ? <p role="status">Loading packed lot options…</p> : !options?.parts.length ?
+      {result.status === "error" ? <p role="alert">Packed lots are unavailable. Review branch access and lot balances.</p> :
+        !options && result.status === "pending" ? <p role="status">Loading packed lot options…</p> : !options?.parts.length ?
         <p>No lot-tracked components are available on this row.</p> : <>
           <p className="text-sm">Enter the quantities physically packed from each lot. Confirm every row containing the same variant.</p>
           {options.parts.map(part => <fieldset className="grid gap-2" key={part.contentKey} disabled={disabled || pending || stale}>

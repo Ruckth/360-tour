@@ -8,9 +8,9 @@ const mocks = vi.hoisted(() => ({ result: undefined as unknown, args: [] as unkn
 vi.mock("convex/react", () => ({
   useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0] }>) => {
     mocks.args.push(Object.keys(requests));
-    if (!requests.queue) return {};
-    expect(getFunctionName(requests.queue.query)).toBe("messaging/adminChat:queueCounts");
-    return { queue: mocks.result };
+    if (!requests.data) return {};
+    expect(getFunctionName(requests.data.query)).toBe("messaging/adminChat:queueCounts");
+    return { data: mocks.result };
   },
 }));
 vi.mock("@/platform/navigation", () => ({ usePathname: () => "/admin/hotel" }));

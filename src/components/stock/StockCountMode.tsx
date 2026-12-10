@@ -1,4 +1,4 @@
-import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -26,9 +26,9 @@ import {
   STOCK_MAX_LINES,
 } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
-type OperationPreviewResult = FunctionReturnType<typeof api.commerce.stock.previewOperation>;
 
 function blindCountStorageKey(staffKey?: string | null): string {
   const normalized = staffKey?.trim().toLowerCase();
@@ -132,26 +132,15 @@ export function StockCountMode({
   const dirty = Object.values(counts).some((raw) => raw?.trim()) || reason.trim() !== "";
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
 
-  const previewQueries = useMemo(
-    (): RequestForQueries =>
-      step === "summary" && enteredLines.length > 0 && invalidEntries.length === 0
-        ? {
-            preview: {
-              query: api.commerce.stock.previewOperation,
-              args: {
-                branchId,
-                kind: "count" as const,
-                lines: enteredLines.map(({ variantId, quantity }) => ({ variantId, quantity })),
-                ...(reason.trim() ? { reason: reason.trim() } : {}),
-              },
-            },
-          }
-        : {},
-    [step, branchId, enteredLines, invalidEntries.length, reason],
-  );
-  const previewRaw: unknown = useQueries(previewQueries).preview;
-  const previewError = previewRaw instanceof Error ? previewRaw : null;
-  const preview = previewRaw && !(previewRaw instanceof Error) ? (previewRaw as OperationPreviewResult) : undefined;
+  const wantsPreview = step === "summary" && enteredLines.length > 0 && invalidEntries.length === 0;
+  const previewResult = useQueryStatus(api.commerce.stock.previewOperation, wantsPreview ? {
+    branchId,
+    kind: "count" as const,
+    lines: enteredLines.map(({ variantId, quantity }) => ({ variantId, quantity })),
+    ...(reason.trim() ? { reason: reason.trim() } : {}),
+  } : "skip");
+  const previewError = previewResult.error ?? null;
+  const preview = previewResult.data ?? undefined;
 
   const liveByVariant = useMemo(() => {
     const map = new Map<string, { revision: number; onHand: number }>();

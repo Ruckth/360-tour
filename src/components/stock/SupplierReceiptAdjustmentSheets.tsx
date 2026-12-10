@@ -1,9 +1,9 @@
-import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { AlertTriangle } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Callout, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,10 +14,10 @@ import {
   CORRECTION_REASON_CHIPS, createOperationKey, parseStockError, parseWholeQuantity, RETURN_OUTCOME_OPTIONS, SUPPLIER_RETURN_REASON_CHIPS,
   type ReturnOutcomeValue,
 } from "./stock-format";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type ReceiptLineRow = FunctionReturnType<typeof api.commerce.purchasing.receipt>["lines"][number];
 type AdjustmentRow = FunctionReturnType<typeof api.commerce.purchasing.receiptAdjustments>["page"][number];
-type ReceiptCorrectionPreviewResult = FunctionReturnType<typeof api.commerce.purchasing.correctionPreview>;
 
 export function CorrectReceiptLineSheet({
   line,
@@ -55,22 +55,9 @@ export function CorrectReceiptLineSheet({
 
   const parsedQty = parseWholeQuantity(qtyText, { allowZero: false, max: line.eligible });
   const quantity = parsedQty.ok ? parsedQty.value : undefined;
-  const previewQueries = useMemo(
-    (): RequestForQueries =>
-      quantity
-        ? {
-            preview: {
-              query: api.commerce.purchasing.correctionPreview,
-              args: { receiptLineId: line._id, quantity },
-            },
-          }
-        : {},
-    [quantity, line._id],
-  );
-  const previewRaw: unknown = useQueries(previewQueries).preview;
-  const previewError = previewRaw instanceof Error ? previewRaw : null;
-  const preview =
-    previewRaw && !(previewRaw instanceof Error) ? (previewRaw as ReceiptCorrectionPreviewResult) : undefined;
+  const previewResult = useQueryStatus(api.commerce.purchasing.correctionPreview, quantity ? { receiptLineId: line._id, quantity } : "skip");
+  const previewError = previewResult.error ?? null;
+  const preview = previewResult.data ?? undefined;
 
   if (preview && reviewedSnapshot === null) {
     setReviewedSnapshot({ eligible: preview.eligible, onHand: preview.onHand, stockRevision: preview.stockRevision });

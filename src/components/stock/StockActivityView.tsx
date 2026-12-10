@@ -1,4 +1,4 @@
-import { usePaginatedQuery, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -32,6 +32,7 @@ import {
 import type { StockMovementKind, StockProblemStatus } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
 
@@ -75,12 +76,8 @@ export function StockActivityView() {
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchId = branch?.id;
-  const linkedMovementQuery = useMemo((): RequestForQueries => {
-    if (!branchId || !access?.read || !linkedMovementId) return {};
-    return { movement: { query: api.commerce.stock.getMovement, args: { branchId, movementId: linkedMovementId } } };
-  }, [access?.read, branchId, linkedMovementId]);
-  const linkedMovement = useQueries(linkedMovementQuery).movement;
-  const activeMovementId = selectedMovementId ?? (linkedMovement && !(linkedMovement instanceof Error) ? linkedMovementId : null);
+  const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && access?.read && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
+  const activeMovementId = selectedMovementId ?? (linkedMovement ? linkedMovementId : null);
   const movementParams = new URLSearchParams(searchParams);
   if (activeMovementId) movementParams.set("movementId", activeMovementId);
 

@@ -730,7 +730,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     const submit = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(submit.disabled).toBe(true);
     expect(submit.textContent).toBe("Checking balance…");
-    mockConvex.queries.mockReturnValue({ preview: { lines: [{ before: 8, after: 7, delta: -1, revision: 1 }] } });
+    mockConvex.queries.mockReturnValue({ data: { lines: [{ before: 8, after: 7, delta: -1, revision: 1 }] } });
     await act(async () => setInputValue(document.getElementById("adjust-note") as HTMLInputElement, "Verified"));
     expect(submit.disabled).toBe(false);
     expect(submit.textContent).toBe("Save adjustment");

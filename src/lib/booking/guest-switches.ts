@@ -1,16 +1,10 @@
 import { useEffect } from "react";
-import { useQueries, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { forgetGuest } from "@/lib/booking/guest-memory";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type GuestSwitches = FunctionReturnType<typeof api.settings.guestPayments.publicSwitches>;
-
-/**
- * Module-level on purpose: `useQueries` re-subscribes whenever its request object changes, so a new
- * object each render loops until React stops it ("Too many re-renders").
- */
-const SWITCHES = { switches: { query: api.settings.guestPayments.publicSwitches, args: {} } } satisfies RequestForQueries;
 
 export type PublicPayMethod = GuestSwitches["paymentMethods"][number];
 
@@ -18,12 +12,11 @@ const EMPTY_METHODS: readonly PublicPayMethod[] = [];
 
 /**
  * The guest-side switches (Settings › Guest payments, `publicSwitches`), or undefined until they
- * answer. A failed read also counts as unanswered (`useQueries` returns the error rather than
- * throwing), so it never breaks the page and nothing acts on it.
+ * answer. A failed read also counts as unanswered (it comes back as an error rather than a throw),
+ * so it never breaks the page and nothing acts on it.
  */
 export function useGuestSwitches(): GuestSwitches | undefined {
-  const answer: GuestSwitches | Error | undefined = useQueries(SWITCHES).switches;
-  return answer instanceof Error ? undefined : answer;
+  return useQueryStatus(api.settings.guestPayments.publicSwitches, {}).data;
 }
 
 /** Public ways to pay that are currently switched on and ready; empty while loading or on error. */

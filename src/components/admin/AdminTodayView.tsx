@@ -1,9 +1,7 @@
 import type { AppHref } from "@/platform/href";
 import { api } from "convex/_generated/api";
-import { useQueries } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
 import { BedDouble, CalendarClock, MessageCircle, type LucideIcon } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { appointmentGuestLabel, isOpenAppointmentStartingIn, resortMidnight, useResortBusinessDate, useNow } from "@/lib/staff-bookings";
 import { staffTime } from "@/lib/staff-time";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,6 +17,7 @@ import { customerPath } from "./customers/customer-ui";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
 import { ChaseDueLink } from "./customers/ChaseDueLink";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 const DAY_MS = 86_400_000;
 
@@ -63,19 +62,12 @@ export function AdminTodayView() {
   const today = useResortBusinessDate();
   const now = useNow();
   const start = resortMidnight(today);
-  // Convex refreshes its subscription when the request object changes identity.
-  const deskQueries = useMemo(() => ({
-    ...(canOpenHotel ? { stays: { query: api.bookings.admin.listForAdmin, args: todayBookingArgs(today) } } : {}),
-    ...(canOpenSpa ? { spa: { query: api.services.admin.listSchedule, args: { from: start, to: start + DAY_MS, appointmentsOnly: true } } } : {}),
-  }), [canOpenHotel, canOpenSpa, start, today]);
-  const { stays: stayResult, spa: scheduleResult } = useQueries(deskQueries) as {
-    stays?: FunctionReturnType<typeof api.bookings.admin.listForAdmin> | Error;
-    spa?: FunctionReturnType<typeof api.services.admin.listSchedule> | Error;
-  };
-  const hotelFailed = stayResult instanceof Error;
-  const spaFailed = scheduleResult instanceof Error;
-  const stays = hotelFailed ? undefined : stayResult;
-  const schedule = spaFailed ? undefined : scheduleResult;
+  const stayResult = useQueryStatus(api.bookings.admin.listForAdmin, canOpenHotel ? todayBookingArgs(today) : "skip");
+  const scheduleResult = useQueryStatus(api.services.admin.listSchedule, canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip");
+  const hotelFailed = stayResult.status === "error";
+  const spaFailed = scheduleResult.status === "error";
+  const stays = stayResult.data;
+  const schedule = scheduleResult.data;
   const queue = useSafeQueueCounts(canOpenChats);
 
   const groups = stays ? todayGroups(stays.bookings, today) : null;

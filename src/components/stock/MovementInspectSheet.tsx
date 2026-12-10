@@ -1,9 +1,9 @@
-import { useMutation, usePaginatedQuery, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { AlertTriangle, CheckCircle2, ExternalLink, Flag, RotateCcw } from "lucide-react";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -25,10 +25,10 @@ import {
   stockLotHref,
 } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type StockAccessResult = FunctionReturnType<typeof api.commerce.stock.access>;
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
-type CorrectionPreviewResult = FunctionReturnType<typeof api.commerce.stock.previewCorrection>;
 
 export function MovementInspectSheet({
   branchId,
@@ -124,22 +124,9 @@ export function MovementInspectSheet({
 
   const parsedQty = parseWholeQuantity(qtyText, { allowZero: false });
   const previewQuantity = parsedQty.ok ? parsedQty.value : undefined;
-  const previewQueries = useMemo(
-    (): RequestForQueries =>
-      mode === "correct" && access.lead && previewQuantity
-        ? {
-            preview: {
-              query: api.commerce.stock.previewCorrection,
-              args: { branchId, movementId, quantity: previewQuantity },
-            },
-          }
-        : {},
-    [mode, access.lead, previewQuantity, branchId, movementId],
-  );
-  const previewRaw: unknown = useQueries(previewQueries).preview;
-  const previewError = previewRaw instanceof Error ? previewRaw : null;
-  const preview =
-    previewRaw && !(previewRaw instanceof Error) ? (previewRaw as CorrectionPreviewResult) : undefined;
+  const previewResult = useQueryStatus(api.commerce.stock.previewCorrection, mode === "correct" && access.lead && previewQuantity ? { branchId, movementId, quantity: previewQuantity } : "skip");
+  const previewError = previewResult.error ?? null;
+  const preview = previewResult.data ?? undefined;
 
   // Pin observed stock balance revision once preview first loads in correction mode
   if (mode === "correct" && preview && reviewedBalance === null) {

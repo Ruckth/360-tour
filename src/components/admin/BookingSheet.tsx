@@ -4,11 +4,11 @@ import { satangToBaht } from "convex/shared/money";
 
 import { Pencil, X } from "lucide-react";
 import { staffDateTime } from "@/lib/staff-time";
-import { useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { VillaPicker } from "@/components/admin/VillaPicker";
 import { BookingRangePicker } from "@/components/booking/BookingDatePicker";
@@ -40,7 +40,7 @@ import { BookingFinancials } from "./BookingFinancials";
 import { BookingTermsAccepted } from "./BookingTermsAccepted";
 import { BookingMarketingSource } from "./BookingMarketingSource";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
-import { bookingEditPrice, reviewedPrice, type BookingEditQuote, type BookingEditQuoteState } from "./booking-edit-price";
+import { bookingEditPrice, reviewedPrice, type BookingEditQuoteState } from "./booking-edit-price";
 import { bookingPromotion } from "@/lib/booking/coupon";
 import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialogs";
 import { NotifyGuestField } from "./BookingMoneyFields";
@@ -71,6 +71,7 @@ import {
   statusKey,
   type AdminProperty,
 } from "./admin-bookings-shared";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 const CHECKOUT_LIVE = "Wait for the guest's Stripe checkout to finish or expire.";
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
@@ -792,14 +793,9 @@ type EditQuoteArgs = {
 
 /** adminBookings.quoteBookingEdit, live. A refusal (e.g. dates the villa can't take) comes back as an error state, not a throw. */
 export function useBookingEditQuote(args: EditQuoteArgs | null): BookingEditQuoteState {
-  const key = args ? JSON.stringify(args) : "";
-  const queries = useMemo(
-    (): RequestForQueries => (key ? { quote: { query: api.bookings.admin.quoteBookingEdit, args: JSON.parse(key) as EditQuoteArgs } } : {}),
-    [key],
-  );
-  const result: unknown = useQueries(queries).quote;
-  if (!key) return { status: "idle" };
-  if (result === undefined) return { status: "loading" };
-  if (result instanceof Error) return { status: "error", message: errorText(result, "Couldn’t price this change.") };
-  return { status: "ready", quote: result as BookingEditQuote };
+  const result = useQueryStatus(api.bookings.admin.quoteBookingEdit, args ?? "skip");
+  if (!args) return { status: "idle" };
+  if (result.status === "pending") return { status: "loading" };
+  if (result.status === "error") return { status: "error", message: errorText(result.error, "Couldn’t price this change.") };
+  return { status: "ready", quote: result.data };
 }

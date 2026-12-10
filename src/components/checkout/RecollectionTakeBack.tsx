@@ -1,7 +1,7 @@
-import { useId, useMemo, useRef, useState, type FormEvent } from "react";
-import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
-import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import type { FunctionArgs } from "convex/server";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,13 +13,12 @@ import { newAttemptKey } from "./pay-desk";
 import type { OrderLine, OrderView } from "./types";
 import { returnRefusal } from "./returnable-parts";
 import { confirmedReturnLots, type Choice } from "./returns-desk";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type Handover = NonNullable<OrderView["commerce"]>["handovers"][number];
 type Request = FunctionArgs<typeof api.pos.commands.adjust.adjust>;
-type LotResult = FunctionReturnType<typeof api.pos.commands.adjust.takeBackLots>;
 
 const available = (item: NonNullable<Handover["contents"]>[number]) => Math.min(item.unpaid, item.withGuest);
-const EMPTY_QUERIES: RequestForQueries = {};
 
 export function RecollectionTakeBack({ handover, line, disabled }: { handover: Handover; line: OrderLine; disabled: boolean }) {
   const [open, setOpen] = useState(false);
@@ -54,12 +53,8 @@ function TakeBackForm({ handover, line, disabled, saving, onSaving, onClose }: {
   const stale = handover.revision !== revision;
   const sellable = choice.condition === "sellable";
   const loadLots = Boolean(sellable && item && !stale && !disabled);
-  const lotQueries = useMemo<RequestForQueries>(
-    () => (loadLots ? { options: { query: api.pos.commands.adjust.takeBackLots, args: { handoverId: handover._id, contentKey } } } : EMPTY_QUERIES),
-    [loadLots, handover._id, contentKey],
-  );
-  const lots: LotResult | Error | undefined = useQueries(lotQueries).options;
-  const options = lots && !(lots instanceof Error) ? lots : null;
+  const lots = useQueryStatus(api.pos.commands.adjust.takeBackLots, loadLots ? { handoverId: handover._id, contentKey } : "skip");
+  const options = lots.data || null;
   const lotAllocations = options?.tracked ? confirmedReturnLots(options.lots, choice) : undefined;
   const validLots = !sellable || (options !== null && lotAllocations !== null);
   const ready = !stale && !disabled && Boolean(item && choice.condition && reason.trim() && validLots) &&
@@ -128,8 +123,8 @@ function TakeBackForm({ handover, line, disabled, saving, onSaving, onClose }: {
         </div>
         {sellable && options?.tracked && choice.units > 0
           ? <ReturnLotChoice options={options.lots} choice={choice} disabled={frozen} onChange={setChoice} /> : null}
-        {sellable && !stale && !disabled && !lots ? <p role="status" className="text-sm text-muted-foreground">Checking original lots…</p> : null}
-        {lots instanceof Error ? <p role="alert" className="text-sm text-destructive">Couldn’t read the original lots for this charge.</p> : null}
+        {sellable && !stale && !disabled && lots.status !== "error" && !lots.data ? <p role="status" className="text-sm text-muted-foreground">Checking original lots…</p> : null}
+        {lots.status === "error" ? <p role="alert" className="text-sm text-destructive">Couldn’t read the original lots for this charge.</p> : null}
         <div className="grid gap-2">
           <Label htmlFor={`${id}-reason`}>Reason</Label>
           <Input id={`${id}-reason`} value={reason} maxLength={500} disabled={frozen} onChange={event => setReason(event.target.value)} />
