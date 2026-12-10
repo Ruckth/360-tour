@@ -12,7 +12,7 @@ import { removeValueRow, valueRow } from './customerValueQueue';
 import { markChaseStale } from './customerChaseQueue';
 
 /**
- * Customer value (README "Decided", metrics.md): one `customerMetrics` row per canonical customer,
+ * Customer value: one `customerMetrics` row per canonical customer,
  * recomputed from the source records in one mutation, never adjusted by deltas. The row holds
  * facts; stay status, lifecycle and the score are worked out from them when read.
  *

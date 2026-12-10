@@ -43,4 +43,4 @@ On a Vercel Preview, open `/rooms/pool-villa?tour=1&tourRenderer=pannellum` to t
 
 When guests opt in to measurement, PostHog records `guest_performance` timings for the first interactive tour frame, the homepage calendar opening, and two booking milestones. Booking durations start when the funnel mounts. The first villa change includes the time the guest spends deciding. The date controls count as ready once mounted and the requested months have loaded. Timing properties exclude URLs, coupon codes, and booking details.
 
-`tests/e2e/tour-renderer-trial.spec.ts` covers the trial renderer and its fallback in the `e2e-anon` Playwright project; builds include the trial only with `START_PANNELLUM_TRIAL=1`.
+`tests/e2e/tour-renderer-trial.spec.ts` covers the trial renderer and its fallback in the `e2e-anon` Playwright project; Vercel Preview builds always include the trial; local builds include it only with `START_PANNELLUM_TRIAL=1`.
