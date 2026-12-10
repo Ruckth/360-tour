@@ -60,9 +60,7 @@ import type * as bookings_private_bookingWrites from "../bookings/private/bookin
 import type * as bookings_private_chatCoupon from "../bookings/private/chatCoupon.js";
 import type * as bookings_private_chatLinkedStay from "../bookings/private/chatLinkedStay.js";
 import type * as bookings_private_confirmationDelivery from "../bookings/private/confirmationDelivery.js";
-import type * as bookings_private_confirmationMessage from "../bookings/private/confirmationMessage.js";
 import type * as bookings_private_deliveryJobs from "../bookings/private/deliveryJobs.js";
-import type * as bookings_private_emails from "../bookings/private/emails.js";
 import type * as bookings_private_guestEmailCopy from "../bookings/private/guestEmailCopy.js";
 import type * as bookings_private_guestEmailLayout from "../bookings/private/guestEmailLayout.js";
 import type * as bookings_private_guestLinks from "../bookings/private/guestLinks.js";
@@ -618,9 +616,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/chatCoupon": typeof bookings_private_chatCoupon;
   "bookings/private/chatLinkedStay": typeof bookings_private_chatLinkedStay;
   "bookings/private/confirmationDelivery": typeof bookings_private_confirmationDelivery;
-  "bookings/private/confirmationMessage": typeof bookings_private_confirmationMessage;
   "bookings/private/deliveryJobs": typeof bookings_private_deliveryJobs;
-  "bookings/private/emails": typeof bookings_private_emails;
   "bookings/private/guestEmailCopy": typeof bookings_private_guestEmailCopy;
   "bookings/private/guestEmailLayout": typeof bookings_private_guestEmailLayout;
   "bookings/private/guestLinks": typeof bookings_private_guestLinks;
