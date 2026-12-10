@@ -38,7 +38,7 @@ it.each([
     import assert from 'node:assert/strict';
     const at = Date.parse('2026-11-13T17:00:00Z');
     assert.equal(resortTodayIso(at), '2026-11-14');
-    assert.equal(todayIsoLocal(new Date(at)), '${localToday}');
+    assert.equal(dateToIso(new Date(at)), '${localToday}');
     const picker = isoToDate('2026-03-08');
     assert.equal(picker.getDate(), 8);
     assert.equal(picker.getMonth(), 2);
