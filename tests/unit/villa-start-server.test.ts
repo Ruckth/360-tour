@@ -67,46 +67,12 @@ describe("Start villa reads", () => {
     expect(vercel.waitUntil).toHaveBeenCalled();
   });
 
-  it("isolates Preview detail entries while reusing deployment-scoped generations", async () => {
-    vi.stubEnv("VILLA_BENCH_NAMESPACE", "1");
-    vi.stubEnv("VERCEL_DEPLOYMENT_ID", "dpl_candidate");
-    const runtime = createBoundedMemoryCache();
-    const set = vi.spyOn(runtime, "set");
-    const get = vi.spyOn(runtime, "get");
-    vercel.getCache.mockReturnValue(runtime);
-    query.mockResolvedValue(detail);
-    expect(await start.getStartVilla("extra-99", "en")).toMatchObject({ cache: "miss" });
-    await settle();
-
-    set.mockClear();
-    expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "miss" });
-    const genesis = set.mock.calls.map(([key]) => key).filter((key) => key.includes(":gen:"));
-    expect(genesis.sort()).toEqual([
-      expect.stringContaining(":bench-scope:dpl_candidate:gen:all"),
-      expect.stringContaining(":bench-scope:dpl_candidate:gen:slug:extra-99"),
-    ]);
-    expect(await start.getStartVilla("extra-99", "th", "start-run-a")).toMatchObject({ cache: "hit" });
-
-    set.mockClear();
-    get.mockClear();
-    expect(await start.getStartVilla("extra-99", "en", "start-run-b")).toMatchObject({ cache: "miss" });
-    expect(get.mock.calls.map(([key]) => key).filter((key) => key.includes(":gen:")).sort()).toEqual(genesis);
-    expect(set.mock.calls).toEqual([[expect.stringContaining(":bench-data:start-run-b"), { v: detail, f: expect.any(Number), o: expect.any(Number) }, expect.any(Object)]]);
-    expect(set.mock.calls[0][2]?.tags).toEqual(
-      expect.arrayContaining([expect.stringContaining(":bench-scope:dpl_candidate")]),
-    );
-    vi.stubEnv("VILLA_BENCH_NAMESPACE", "0");
-    expect(await start.getStartVilla("extra-99", "en", "start-run-c")).toMatchObject({ cache: "hit" });
-    expect(query).toHaveBeenCalledTimes(3);
-  });
-
   it("reports cache transport failure as bypass rather than a controlled miss", async () => {
-    vi.stubEnv("VILLA_BENCH_NAMESPACE", "1");
     const runtime = createBoundedMemoryCache();
     vi.spyOn(runtime, "get").mockRejectedValue(new Error("runtime cache offline"));
     vercel.getCache.mockReturnValue(runtime);
     query.mockResolvedValue(detail);
-    expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "bypass" });
+    expect(await start.getStartVilla("extra-99", "en")).toMatchObject({ cache: "bypass" });
   });
 
   it("shares one raw read across concurrent locales and localizes each response separately", async () => {
@@ -225,33 +191,27 @@ describe("Start villa reads", () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
-  it("labels benchmark misses unconfirmed or bypass when storage does not read writes back", async () => {
-    vi.stubEnv("VILLA_BENCH_NAMESPACE", "1");
+  it("labels reads bypass and invalidation unconfirmed while shared storage is down", async () => {
     const sdk = sdkCache();
-    sdk.state.dropData = true;
+    sdk.state.down = true;
     vercel.getCache.mockReturnValue(sdk.cache);
     query.mockResolvedValue(detail);
-    const read = await start.getStartVilla("extra-99", "en", "start-run-a");
-    expect(read).toMatchObject({ cache: "unconfirmed", page: { villa: { id: "extra-99" } } });
-    expect(start.villaCacheHeader(read)).toBe("unconfirmed");
-
-    sdk.state.down = true;
-    expect(await start.getStartVilla("extra-99", "en", "start-run-b")).toMatchObject({ cache: "bypass", page: { villa: { id: "extra-99" } } });
+    const read = await start.getStartVilla("extra-99", "en");
+    expect(read).toMatchObject({ cache: "bypass", page: { villa: { id: "extra-99" } } });
+    expect(start.villaCacheHeader(read)).toBe("bypass");
     expect(await start.expireStartVillaCache("extra-99")).toEqual({ status: "unconfirmed" });
   });
 
   it("never confirms invalidation or measures a hit on a hosted worker with only SDK process memory", async () => {
     vi.stubEnv("RUNTIME_CACHE_ENDPOINT", undefined);
-    vi.stubEnv("VILLA_BENCH_NAMESPACE", "1");
     expect(start.villaCacheScope()).toBe("hosted-process");
     query.mockResolvedValue(detail);
     expect(await start.getStartVilla("extra-99", "en")).toMatchObject({ cache: "bypass", page: { villa: { id: "extra-99" } } });
     await settle();
-    expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "bypass" });
-    await settle();
-    expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "bypass" });
+    // Answered from this worker's own memory, which is still not a shared hit.
+    expect(await start.getStartVilla("extra-99", "en")).toMatchObject({ cache: "bypass" });
     expect(await start.expireStartVillaCache()).toEqual({ status: "unconfirmed" });
-    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
   it("classifies cache scope: only local development is process-only by design", async () => {
@@ -276,34 +236,6 @@ describe("Start villa reads", () => {
     vi.stubEnv("VERCEL", undefined);
     const local = await import("@/start-app/villas.server");
     expect(await local.expireStartVillaCache()).toEqual({ status: "local" });
-  });
-
-  it("counts a probe miss on a key it saw present within the TTL as unconfirmed", async () => {
-    vi.stubEnv("VILLA_BENCH_NAMESPACE", "1");
-    const sdk = sdkCache();
-    vercel.getCache.mockReturnValue(sdk.cache);
-    query.mockResolvedValue(detail);
-    expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "miss" });
-    expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "hit" });
-    // One dropped GET on the warm data key (the SDK resolves null); generation reads still work.
-    const get = sdk.cache.get.bind(sdk.cache);
-    let drop = true;
-    vi.spyOn(sdk.cache, "get").mockImplementation(async (key) => {
-      if (key.includes(":gen:") || !drop) return get(key);
-      drop = false;
-      return null;
-    });
-    const dropped = await start.getStartVilla("extra-99", "en", "start-run-a");
-    expect(drop).toBe(false);
-    expect(dropped).toMatchObject({ cache: "unconfirmed", page: { villa: { id: "extra-99" } } });
-    expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "hit" });
-    vi.advanceTimersByTime(59_000);
-    expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "hit" });
-    vi.advanceTimersByTime(2_000);
-    expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "stale" });
-    await settle();
-    expireTtl();
-    expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "miss" });
   });
 
   it("caches the complete paged sitemap and never reads featured reviews (W9)", async () => {
@@ -451,27 +383,6 @@ describe("Start villa recovery policy", () => {
     // negative generation (polarity-aware cache), so "archived" may be read twice.
     expect(new Set(query.mock.calls.map(([ref]) => getFunctionName(ref)))).toEqual(new Set(["catalog/publicProperties:getBySlug"]));
     expect([...new Set(query.mock.calls.map(([, args]) => args.slug))]).toEqual(["extra-99", "archived"]);
-  });
-
-  it("reports isolated SSR cache and transport timings without logging the slug", async () => {
-    vi.resetModules();
-    vi.stubEnv("VERCEL", undefined);
-    vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "http://127.0.0.1:3210");
-    vi.stubEnv("VITE_CONVEX_URL", "http://127.0.0.1:3210");
-    vi.stubEnv("BENCH_LOCAL_SSR", "1");
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const local = await import("@/start-app/villas.server");
-    query.mockResolvedValue(detail);
-    await local.getStartVilla("extra-99", "en");
-    await settle();
-    await local.getStartVilla("extra-99", "th");
-    expect(query).toHaveBeenCalledTimes(1);
-    expect(log.mock.calls.map(([label]) => label)).toEqual(["BENCH_VILLA_SSR", "BENCH_VILLA_SSR"]);
-    expect(log.mock.calls.flat().join(" ")).not.toContain("extra-99");
-    expect(JSON.parse(String(log.mock.calls[0][1]))).toEqual({
-      cache: "miss", durationMs: expect.any(Number), transportMs: expect.any(Number),
-    });
-    expect(JSON.parse(String(log.mock.calls[1][1]))).toEqual({ cache: "hit", durationMs: expect.any(Number) });
   });
 
   it("serves a warm villa through an outage after many misses and raises an error for cold slugs", async () => {

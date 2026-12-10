@@ -49,20 +49,19 @@ function backend() {
   };
 }
 
-function worker(cache: VillaRuntimeCache, query: ReturnType<typeof backend>["query"], options: { verifyWrites?: boolean } = {}) {
+function worker(cache: VillaRuntimeCache, query: ReturnType<typeof backend>["query"]) {
   const waits: Promise<unknown>[] = [];
   const source = createRuntimeCacheSource({
     cache: () => cache,
     client: () => ({ query } as never),
     waitUntil: (pending) => waits.push(pending),
     env: {},
-    ...options,
   });
   return { source, reader: createVillaReader(source), waits };
 }
 
-const read = async (w: ReturnType<typeof worker>, transport?: number[]) => {
-  const trace: VillaReadTrace = transport ? { observeTransportMs: (ms) => transport.push(ms) } : {};
+const read = async (w: ReturnType<typeof worker>) => {
+  const trace: VillaReadTrace = {};
   const page = await w.reader.getVilla("extra-99", "en", trace);
   return { name: page?.villa.name ?? null, cache: trace.runtimeCache, storage: trace.storage, recovery: trace.recovery };
 };
@@ -83,23 +82,19 @@ describe("Start villa stale-while-revalidate", () => {
   it("serves 60 s fresh, then answers stale immediately while a held refresh runs, then the update", async () => {
     const db = backend();
     const a = worker(createBoundedMemoryCache(), db.query);
-    const transport: number[] = [];
-    expect(await read(a, transport)).toEqual({ name: "v1", cache: "miss", storage: undefined, recovery: undefined });
-    expect(transport).toHaveLength(1);
+    expect(await read(a)).toEqual({ name: "v1", cache: "miss", storage: undefined, recovery: undefined });
     await settle();
 
     vi.advanceTimersByTime(FRESH_MS - 1);
-    expect(await read(a, transport)).toMatchObject({ name: "v1", cache: "hit" });
+    expect(await read(a)).toMatchObject({ name: "v1", cache: "hit" });
     expect(db.state.calls).toBe(1);
 
     vi.advanceTimersByTime(1);
     db.state.row = named("v2");
     db.hold();
-    const stale = await read(a, transport);
+    const stale = await read(a);
     expect(stale).toMatchObject({ name: "v1", cache: "stale" });
     expect(db.state.calls).toBe(2);
-    // The response did not wait on the origin, so no transport time is attributed to it.
-    expect(transport).toHaveLength(1);
     expect(a.waits.length).toBeGreaterThan(0);
 
     expect(await read(a)).toMatchObject({ name: "v1", cache: "stale" });
@@ -229,9 +224,7 @@ describe("Start villa stale-while-revalidate", () => {
     await read(a);
     await settle();
     vi.advanceTimersByTime(EVICT_MS);
-    const transport: number[] = [];
-    expect(await read(a, transport)).toMatchObject({ name: "v1", cache: "miss" });
-    expect(transport).toHaveLength(1);
+    expect(await read(a)).toMatchObject({ name: "v1", cache: "miss" });
     await settle();
 
     // A blocking read fails (cold key) and puts the reader into backoff; stale data still answers.
@@ -241,16 +234,6 @@ describe("Start villa stale-while-revalidate", () => {
     // In backoff the reader only peeks: stale data answers and no refresh is attempted.
     expect(await read(a)).toMatchObject({ name: "v1", cache: "stale" });
     expect(db.state.calls).toBe(3);
-  });
-
-  it("labels benchmark stale answers without claiming a confirmed origin write", async () => {
-    const db = backend();
-    const a = worker(createBoundedMemoryCache(), db.query, { verifyWrites: true });
-    expect(await read(a)).toMatchObject({ cache: "miss", storage: "confirmed" });
-    vi.advanceTimersByTime(FRESH_MS);
-    expect(await read(a)).toEqual({ name: "v1", cache: "stale", storage: undefined, recovery: undefined });
-    await settle();
-    expect(await read(a)).toMatchObject({ cache: "hit" });
   });
 });
 

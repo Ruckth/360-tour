@@ -3,11 +3,10 @@ import { createBoundedMemoryCache, type VillaRuntimeCache } from "@/lib/server/v
 /**
  * Mirrors `@vercel/functions` BuildCache (cache/build-client.js): HTTP and transport failures
  * are reported through `onError` only, so `get` resolves `null` and `set`/`expireTag` resolve
- * as if they succeeded. Toggle `state.down` to simulate an outage of the shared cache, or
- * `state.dropData` to lose only data writes (generations still work).
+ * as if they succeeded. Toggle `state.down` to simulate an outage of the shared cache.
  */
 export function sdkCache(down = false, shared: VillaRuntimeCache = createBoundedMemoryCache()) {
-  const state = { down, dropData: false, gets: 0, sets: 0 };
+  const state = { down, gets: 0, sets: 0 };
   const cache: VillaRuntimeCache = {
     async get(key) {
       state.gets++;
@@ -15,7 +14,7 @@ export function sdkCache(down = false, shared: VillaRuntimeCache = createBounded
     },
     async set(key, value, options) {
       state.sets++;
-      if (!state.down && !(state.dropData && !key.includes(":gen:"))) await shared.set(key, value, options);
+      if (!state.down) await shared.set(key, value, options);
     },
     async delete(key) {
       if (!state.down) await shared.delete(key);

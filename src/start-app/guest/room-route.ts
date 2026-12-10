@@ -4,21 +4,21 @@ import type { PublicMessages } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
 import type { TourRenderer } from "@/lib/tour/renderer";
 
-import {
-  VILLA_BENCH_REQUEST_HEADER,
-  VILLA_CACHE_HEADER,
-  villaBenchmarkNamespace,
-  villaBenchmarkResponse,
-  type VillaCacheObservation,
-} from "@/lib/server/villa-cache-benchmark";
-
-export { VILLA_CACHE_HEADER };
+/** Preview-only diagnostic response header naming how the villa read was answered. */
+export const VILLA_CACHE_HEADER = "x-villa-cache";
 const MAX_ROOM_SLUG_LENGTH = 200;
 const SAFE_SLUG_PATTERN = /^[^\s/\\?#\u0000-\u001f]+$/;
 const FALLBACK_RESORT_TITLE = "Auralis Cove Retreat";
 
 export type StartRoomSearch = { tour?: "1"; tourRenderer?: "pannellum" };
 export type StartRoomInput = { slug: string; locale: Locale };
+
+/**
+ * `hit`: fresh cache entry. `stale`: answered without waiting on the origin (a cached entry
+ * past its freshness, or saved data during an outage). `miss`: the request waited on the
+ * origin. `bypass`: the shared cache was unreachable or only per-process memory was available.
+ */
+export type VillaCacheObservation = "hit" | "miss" | "stale" | "bypass";
 
 export type StartVillaRead = {
   page: { villa: PublicVilla } | null;
@@ -55,7 +55,6 @@ export type StartRoomLoaderData = {
   pannellumAvailable?: true;
   /** Present only when Preview cache header diagnostics are enabled. */
   cacheHeader?: string;
-  benchmarkHeaders?: Record<string, string>;
 };
 
 export type StartRoomServerResult =
@@ -240,12 +239,7 @@ export function isStartRoomNotFoundData(value: unknown): value is StartRoomNotFo
 export function isPreviewCacheHeaderEnabled(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  if (env.VERCEL_ENV === "production") return false;
-  return (
-    env.VERCEL_ENV === "preview" ||
-    env.START_EXPOSE_CACHE_HEADER === "1" ||
-    env.BENCH_LOCAL_SSR === "1"
-  );
+  return env.VERCEL_ENV === "preview";
 }
 
 export function buildRoomCanonicalUrl(baseUrl: string, slug: string, locale: Locale): string {
@@ -311,7 +305,7 @@ export function buildRoomHead(loaderData: StartRoomLoaderData | undefined, searc
 export function buildRoomHeaders(
   loaderData: StartRoomLoaderData | undefined,
 ): Record<string, string> {
-  return loaderData?.benchmarkHeaders ?? (loaderData?.cacheHeader ? { [VILLA_CACHE_HEADER]: loaderData.cacheHeader } : {});
+  return loaderData?.cacheHeader ? { [VILLA_CACHE_HEADER]: loaderData.cacheHeader } : {};
 }
 
 export function isServerFnRpcRequest(request: Request): boolean {
@@ -323,9 +317,8 @@ export function isServerFnRpcRequest(request: Request): boolean {
 }
 
 export type StartRoomServerDeps = {
-  getStartVilla: (slug: string, locale: string, namespace?: string) => Promise<StartVillaRead>;
+  getStartVilla: (slug: string, locale: string) => Promise<StartVillaRead>;
   villaCacheHeader: (read: StartVillaRead) => string;
-  hasSharedVillaCache?: () => boolean;
   isVillaUnavailableError: (error: unknown) => error is { retryAfterSeconds: number };
   getLocalizedResort: (locale?: string) => { name: string; description: string };
   getPublicMessages: (locale?: string) => Pick<PublicMessages, "Villa">;
@@ -344,33 +337,19 @@ export async function loadStartRoomData(
   const { slug, locale } = input;
   const exposeCache = isPreviewCacheHeaderEnabled(deps.env);
   const request = deps.getRequest();
-  const namespace = !isServerFnRpcRequest(request) && request.method === "GET"
-    ? villaBenchmarkNamespace(request.headers.get(VILLA_BENCH_REQUEST_HEADER), deps.env)
-    : undefined;
-  const setBenchmarkHeaders = (cache: VillaCacheObservation) => {
-    const headers = namespace ? {
-      ...villaBenchmarkResponse(namespace, cache),
-      ...(deps.hasSharedVillaCache && {
-        "x-villa-cache-storage": deps.hasSharedVillaCache() ? "shared" : "local",
-      }),
-    } : undefined;
-    for (const [name, value] of Object.entries(headers ?? {})) deps.setResponseHeader(name, value);
-    return headers;
-  };
   const resort = deps.getLocalizedResort(locale);
   const villaCopy = deps.getPublicMessages(locale).Villa;
   const homeHref = localizeHref("/", locale);
 
   let read: StartVillaRead;
   try {
-    read = namespace ? await deps.getStartVilla(slug, locale, namespace) : await deps.getStartVilla(slug, locale);
+    read = await deps.getStartVilla(slug, locale);
   } catch (error) {
     deps.setResponseHeader("Cache-Control", "no-store");
-    setBenchmarkHeaders("bypass");
     if (deps.isVillaUnavailableError(error)) {
       deps.setResponseStatus(503, "Service Unavailable");
       deps.setResponseHeader("Retry-After", String(error.retryAfterSeconds));
-      if (exposeCache && !namespace) {
+      if (exposeCache) {
         deps.setResponseHeader(VILLA_CACHE_HEADER, "unavailable");
       }
       return {
@@ -397,8 +376,7 @@ export async function loadStartRoomData(
     };
   }
 
-  const benchmarkHeaders = setBenchmarkHeaders(read.recovery ? "recovery" : read.cache);
-  const cacheHeader = exposeCache && !namespace ? deps.villaCacheHeader(read) : undefined;
+  const cacheHeader = exposeCache ? deps.villaCacheHeader(read) : undefined;
   if (cacheHeader) {
     deps.setResponseHeader(VILLA_CACHE_HEADER, cacheHeader);
   }
@@ -460,7 +438,6 @@ export async function loadStartRoomData(
       } : {}),
       ...(pannellumAvailable ? { pannellumAvailable } : {}),
       ...(cacheHeader ? { cacheHeader } : {}),
-      ...(benchmarkHeaders ? { benchmarkHeaders } : {}),
     },
   };
 }

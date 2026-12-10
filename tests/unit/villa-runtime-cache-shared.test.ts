@@ -32,8 +32,8 @@ function backend() {
   return { state, query };
 }
 
-function worker(cache: VillaRuntimeCache, query: ReturnType<typeof backend>["query"], options: { verifyWrites?: boolean } = {}) {
-  const source = createRuntimeCacheSource({ cache: () => cache, client: () => ({ query } as never), env: {}, ...options });
+function worker(cache: VillaRuntimeCache, query: ReturnType<typeof backend>["query"]) {
+  const source = createRuntimeCacheSource({ cache: () => cache, client: () => ({ query } as never), env: {} });
   return { source, reader: createVillaReader(source) };
 }
 
@@ -153,7 +153,7 @@ describe("shared villa cache generations", () => {
   it("bypasses an SDK cache that swallows failures and never acknowledges its invalidation", async () => {
     const db = backend();
     const down = sdkCache(true);
-    const a = worker(down.cache, db.query, { verifyWrites: true });
+    const a = worker(down.cache, db.query);
     const trace = {};
     expect(await a.source.detail(URL, "extra-99", trace)).toEqual(named("Old name"));
     expect(trace).toMatchObject({ runtimeCache: "miss", storage: "unavailable" });
@@ -167,18 +167,9 @@ describe("shared villa cache generations", () => {
     vi.advanceTimersByTime(5_000);
     const healthy = {};
     await a.source.detail(URL, "extra-99", healthy);
-    expect(healthy).toMatchObject({ runtimeCache: "miss", storage: "confirmed" });
+    expect(healthy).toEqual(expect.objectContaining({ runtimeCache: "miss" }));
+    expect(healthy).not.toHaveProperty("storage");
     expect(await a.source.expire("extra-99")).toEqual({ status: "confirmed" });
-  });
-
-  it("labels a fresh fill unconfirmed when only its data write is dropped", async () => {
-    const db = backend();
-    const sdk = sdkCache();
-    sdk.state.dropData = true;
-    const a = worker(sdk.cache, db.query, { verifyWrites: true });
-    const trace = {};
-    expect(await a.source.detail(URL, "extra-99", trace)).toEqual(named("Old name"));
-    expect(trace).toMatchObject({ runtimeCache: "miss", storage: "unconfirmed" });
   });
 
   it("shares one generation bootstrap across concurrent cold requests", async () => {

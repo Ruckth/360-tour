@@ -39,13 +39,10 @@ describe('default frontend entry', () => {
     });
   });
 
-  it('selects Start for every Vercel build and refuses any other entry', () => {
+  it('selects Start for every Vercel build', () => {
     expect(frontendTarget({})).toEqual({ frontend: 'start', script: 'build', urlEnv: 'VITE_CONVEX_URL' });
-    expect(frontendTarget({ FRONTEND: 'start' }).frontend).toBe('start');
     // Former opt-in flags are harmless: Start is the only entry.
-    expect(frontendTarget({ START_PREVIEW: '1', START_PRODUCTION: '1' }).frontend).toBe('start');
-    expect(() => frontendTarget({ VERCEL_ENV: 'production', FRONTEND: 'next', FRONTEND_ONLY_CONVEX_URL: productionConvexUrl })).toThrow('FRONTEND');
-    for (const value of ['next', 'Next', 'nextjs', 'vite', '1']) expect(() => frontendTarget({ FRONTEND: value })).toThrow('FRONTEND');
+    expect(frontendTarget({ START_PREVIEW: '1', START_PRODUCTION: '1', FRONTEND: 'next' }).frontend).toBe('start');
   });
 
   it('builds frontend-only against an existing backend without crossing production and Preview', () => {
@@ -68,8 +65,6 @@ describe('default frontend entry', () => {
     const run = (env: Record<string, string>) => promisify(execFile)(process.execPath, ['scripts/vercel-build.mjs'], {
       cwd: root, env: { NODE_ENV: 'test', PATH: process.env.PATH ?? '', ...env }, timeout: 15000,
     });
-    await expect(run({ VERCEL: '1', VERCEL_ENV: 'production', FRONTEND: 'nextjs' })).rejects.toMatchObject({ stderr: expect.stringContaining('FRONTEND must be') });
-    await expect(run({ VERCEL: '1', VERCEL_ENV: 'preview', FRONTEND: 'next' })).rejects.toMatchObject({ stderr: expect.stringContaining('FRONTEND must be') });
     await expect(run({ VERCEL: '1', VERCEL_ENV: 'production', FRONTEND_ONLY_CONVEX_URL: preview })).rejects.toMatchObject({ stderr: expect.stringContaining('production backend URL exactly') });
     await expect(run({ VERCEL: '1', VERCEL_ENV: 'production' })).rejects.toMatchObject({ stderr: expect.stringContaining('explicit deployment key') });
     await expect(run({ VERCEL: '0', VERCEL_ENV: 'production', FRONTEND_ONLY_CONVEX_URL: productionConvexUrl })).rejects.toMatchObject({ stderr: expect.stringContaining('only on Vercel') });

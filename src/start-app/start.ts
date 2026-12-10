@@ -7,13 +7,6 @@ const siteRequests = createMiddleware().server(async ({ next, request, handlerTy
     const { siteRedirect } = await import("./site-redirect.server");
     if (process.env.VERCEL_ENV === "preview") {
       const { setResponseHeader } = await import("@tanstack/react-start/server");
-      if (process.env.START_VERIFY_PROVIDER_ISOLATION === "1") {
-        const { default: disabledProviderKeys } = await import("@/lib/server/disabled-provider-keys.json");
-        if (disabledProviderKeys.some((key) => process.env[key])) {
-          return new Response("Preview fixture unavailable", { status: 503 });
-        }
-        setResponseHeader("x-start-provider-isolation", "verified");
-      }
       const versions = process.versions;
       setResponseHeader("x-start-runtime", versions.bun ? `bun/${versions.bun}` : `node/${versions.node}`);
     }

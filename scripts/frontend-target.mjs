@@ -12,7 +12,6 @@ export const productionConvexUrl = 'https://wary-toad-189.convex.cloud';
  * @returns {{ frontend: 'start', script: 'build', urlEnv: 'VITE_CONVEX_URL', frontendOnlyUrl?: string }}
  */
 export function frontendTarget(env) {
-  if ((env.FRONTEND || 'start') !== 'start') throw new Error('FRONTEND must be "start" (or unset)');
   const target = { frontend: /** @type {const} */ ('start'), script: /** @type {const} */ ('build'), urlEnv: /** @type {const} */ ('VITE_CONVEX_URL') };
   const requested = env.FRONTEND_ONLY_CONVEX_URL;
   if (!requested) return target;
