@@ -7,7 +7,7 @@ import { useState, type FormEvent } from "react";
 import { EmptyState, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import { STOCK_TABLE } from "./stock-table";
 import { Callout, EditorSheet, NoticeBar, SheetForm, useNotice } from "@/components/admin/marketing/MarketingBits";
-import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

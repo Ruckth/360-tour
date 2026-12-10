@@ -15,7 +15,7 @@ import { parseMoneyInput } from "@/lib/money-input";
 import { formatOptionPrice, serviceOptions, suggestedPrice, type ServiceOption } from "@/lib/service-options";
 
 const PRESETS = [30, 45, 60, 75, 90, 120, 150, 180];
-export const MAX_OPTIONS = 6;
+const MAX_OPTIONS = 6;
 const DAY_MIN = 1440;
 
 type Row = { key: number; duration: string; price: string; rangedPrice?: RangedPrice; savedDuration?: number };
@@ -61,7 +61,7 @@ function rangeProblem(range: RangedPrice): string | null {
 }
 
 /** Each row's first problem, in the order staff fix them: length, repeat, day limit, then price/range. */
-export function optionProblems(rows: readonly Row[], bufferMin: number) {
+function optionProblems(rows: readonly Row[], bufferMin: number) {
   const problems = new Map<number, Problem>();
   const seen = new Set<number>();
   for (const row of rows) {

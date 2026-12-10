@@ -69,7 +69,7 @@ import type { FunctionReturnType } from 'convex/server';
 import { captureForBooking } from "@/lib/marketing/capture";
 import { finishGuestPerformanceClock, startGuestPerformanceClock } from "@/lib/marketing/analytics";
 
-const LazyBookingRangePicker = lazy(() => import("@/components/booking/LazyBookingRangePicker"));
+const LazyBookingRangePicker = lazy(() => import("@/components/booking/BookingDatePicker").then((module) => ({ default: module.BookingRangePicker })));
 
 function BookingDatePicker(props: ComponentProps<typeof LazyBookingRangePicker>) {
   const fallback = <BookingDatePickerSkeleton />;

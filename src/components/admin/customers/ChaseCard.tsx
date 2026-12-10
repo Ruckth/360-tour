@@ -44,7 +44,7 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved, id }: 
   );
 }
 
-export function ChaseList({ data, customerId, name, onSaved }: { data: ChaseCardData | null; customerId: Id<"customers">; name: string; onSaved: (message: string) => void }) {
+function ChaseList({ data, customerId, name, onSaved }: { data: ChaseCardData | null; customerId: Id<"customers">; name: string; onSaved: (message: string) => void }) {
   // No row yet, or not counted yet: say it is updating rather than "nothing to chase".
   if (!data || (!data.counted && data.items.length === 0)) return <p className="text-sm text-muted-foreground">Updating…</p>;
   return <>

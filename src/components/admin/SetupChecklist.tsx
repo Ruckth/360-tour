@@ -1,6 +1,6 @@
 import { useAction, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { CheckCircle2, Circle, Copy, X } from "lucide-react";
+import { CheckCircle2, Circle, Copy } from "lucide-react";
 import Link from "@/platform/link";
 import { useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -8,7 +8,6 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Spinner } from "@/components/ui/spinner";
 import { CHANNEL_WEBHOOK_PATH, type ChannelKey } from "@/lib/admin/channel-config";
 import { errorText } from "@/lib/staff-bookings";
-import { useStoredState } from "@/lib/use-stored-state";
 import { cn } from "@/lib/utils";
 import { sourceLabel } from "./labels";
 import { TONES } from "./status-tones";
@@ -30,7 +29,7 @@ const CONVEX_SITE =
   process.env.NEXT_PUBLIC_CONVEX_SITE_URL || process.env.NEXT_PUBLIC_CONVEX_URL?.replace(/\.convex\.cloud$/, ".convex.site");
 
 /** Setup items computed from existing data: Convex env and records, plus the website's channel env vars. */
-export function useSetupChecklist(): { items: Item[]; loading: boolean } {
+function useSetupChecklist(): { items: Item[]; loading: boolean } {
   const facts = useQuery(api.settings.settings.setupChecklist, {});
   const config = useChannelConfig();
   if (!facts) return { items: [], loading: true };
@@ -280,34 +279,5 @@ function ChecklistRows({ items }: { items: readonly Item[] }) {
           </li>
         ))}
       </ul>
-  );
-}
-
-/** Dismissible reminder on the chats page while setup is incomplete. */
-export function SetupBanner({ className }: { className?: string }) {
-  const { items, loading } = useSetupChecklist();
-  const [dismissed, setDismissed] = useStoredState("admin.setupBanner.dismissed", "");
-  const remaining = items.filter((item) => !item.done).length;
-  if (loading || remaining === 0 || dismissed === "1") return null;
-
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 items-center gap-3 border px-4 py-2 text-sm text-foreground",
-        TONES.warning.bg,
-        TONES.warning.border,
-        className,
-      )}
-    >
-      <span className="min-w-0 flex-1 break-words">
-        Setup: {remaining} {remaining === 1 ? "step" : "steps"} left, starting with “{items.find((item) => !item.done)?.label}”.{" "}
-        <Link href="/admin/settings" className="font-medium underline underline-offset-2">
-          Open the checklist
-        </Link>
-      </span>
-      <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2" aria-label="Dismiss setup reminder" onClick={() => setDismissed("1")}>
-        <X aria-hidden className="size-4" />
-      </Button>
-    </div>
   );
 }

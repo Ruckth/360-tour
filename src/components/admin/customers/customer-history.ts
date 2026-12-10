@@ -5,7 +5,7 @@ import { formatDate, formatMoney } from "@/shared/format";
 import { staffDate } from "@/lib/staff-time";
 import { stayDates, stayStatusText } from "./customer-stays";
 
-export type TimelinePage = FunctionReturnType<typeof api.pos.customerHistory.customerTimeline>;
+type TimelinePage = FunctionReturnType<typeof api.pos.customerHistory.customerTimeline>;
 export type TimelineEvent = TimelinePage["events"][number];
 export type Balances = FunctionReturnType<typeof api.pos.customerHistory.customerBalances>;
 export type LedgerItem = Balances["items"][number];
@@ -77,7 +77,7 @@ function movedText(orders: number, stays: number | null) {
 }
 
 /** "November 2026": the timeline's month heading, in resort time. */
-export const monthOf = (at: number) => formatDate(at, { style: "monthYear" });
+const monthOf = (at: number) => formatDate(at, { style: "monthYear" });
 
 /** Consecutive events grouped by resort month, newest first as the server sent them. */
 export function byMonth(events: readonly TimelineEvent[]) {

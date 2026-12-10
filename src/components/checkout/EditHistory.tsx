@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { maskVoucherCodes } from "@/components/display/voucher-mask";
+import { maskVoucherCodes } from "convex/shared/voucherCode";
 import { lastUsableAt } from "convex/shared/commerce/validity";
 import { guestFactText } from "./commerce-refusals";
 import type { AdjustTarget, ChangeValue, CommerceCopy, CustomerPage, FieldChange, HistoryAudience, HistoryBalance, HistoryEntry, PartValue, StockReason } from "./types";
@@ -26,7 +26,7 @@ const GUEST_SCRIM = "bg-background md:bg-background backdrop-blur-none md:backdr
 const STOCK_REASONS = new Set<string>(["received", "recount", "damaged", "theft", "lost", "returnedToStock"] satisfies StockReason[]);
 
 /** "4 → 3 sessions", "3 paid + 1 goodwill", "฿2,000 → ฿1,400", "Stock 3 → 2". */
-export function balanceText(balance: HistoryBalance, copy: CommerceCopy) {
+function balanceText(balance: HistoryBalance, copy: CommerceCopy) {
   if (balance.unit === "stock") return copy.t("history.stockBeforeAfter", { before: balance.before, after: balance.after });
   const before = balance.before.paid + balance.before.goodwill;
   const after = balance.after.paid + balance.after.goodwill;
@@ -40,7 +40,7 @@ const MONEY_FIELDS = new Set(["price", "unitPrice", "minPrice", "maxPrice", "fac
 const leaf = (field: string) => field.slice(field.lastIndexOf(".") + 1);
 
 /** "refundDueDays.card" → "Refund due days · Card", in the page's words where the catalog has the field. */
-export function fieldLabel(field: string, copy: CommerceCopy) {
+function fieldLabel(field: string, copy: CommerceCopy) {
   return field.split(".").map((part) => {
     const key = `history.fields.${part}`;
     if (copy.has?.(key)) return copy.t(key);
@@ -50,7 +50,7 @@ export function fieldLabel(field: string, copy: CommerceCopy) {
 }
 
 /** One side of a change: money as money, dates as dates, on/off, a list, or a size. Never a full code. */
-export function changeValueText(field: string, value: ChangeValue, copy: CommerceCopy): string {
+function changeValueText(field: string, value: ChangeValue, copy: CommerceCopy): string {
   const one = (item: string | number | boolean | null): string => {
     if (item === null) return "—";
     if (typeof item === "boolean") return copy.t(item ? "history.on" : "history.off");
@@ -95,7 +95,7 @@ function partChangeText(field: string, before: PartValue | undefined, after: Par
 }
 
 /** "Price: ฿1,000 → ฿1,200": what an edit changed, for staff only. */
-export function changeText(change: FieldChange, copy: CommerceCopy) {
+function changeText(change: FieldChange, copy: CommerceCopy) {
   const { before, after } = change;
   if (isPart(before) || isPart(after)) return partChangeText(change.field, isPart(before) ? before : undefined, isPart(after) ? after : undefined, copy);
   return copy.t("history.change", { label: fieldLabel(change.field, copy), before: changeValueText(change.field, before, copy), after: changeValueText(change.field, after, copy) });

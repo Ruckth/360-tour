@@ -1,12 +1,5 @@
 export type ChannelKey = "line" | "facebook" | "instagram" | "whatsapp";
 
-export const CHANNEL_LABELS: Record<ChannelKey, string> = {
-  line: "LINE",
-  facebook: "Facebook Messenger",
-  instagram: "Instagram",
-  whatsapp: "WhatsApp",
-};
-
 /** Webhook routes on the Convex HTTP site (see DEPLOYMENT.md); paste `<Convex site origin><path>` into each platform's console. */
 export const CHANNEL_WEBHOOK_PATH: Record<ChannelKey, string> = {
   line: "/line/webhook",

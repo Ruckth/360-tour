@@ -128,7 +128,7 @@ const ORDER_STATE = { unpaid: "Unpaid", paid: "Paid", void: "Void", discarded: "
  * Each order is one 44px row. An order this person may open is a whole-row link (`orderHref`, the
  * standalone profile) or button (`onOpenOrder`, Checkout's dialog).
  */
-export function CustomerOrders({ customerId, onOpenOrder, orderHref, headingClassName }: { customerId: CustomerId; onOpenOrder?: (id: OrderId) => void; orderHref?: (id: OrderId) => string; headingClassName?: string }) {
+function CustomerOrders({ customerId, onOpenOrder, orderHref, headingClassName }: { customerId: CustomerId; onOpenOrder?: (id: OrderId) => void; orderHref?: (id: OrderId) => string; headingClassName?: string }) {
   const page = usePaginatedQuery(api.pos.customers.listCustomerOrders, { customerId }, { initialNumItems: 20 });
   return <section aria-label="Customer orders" className="grid gap-2"><h3 className={`font-semibold ${headingClassName ?? ""}`}>Orders</h3>
     {page.status === "LoadingFirstPage" ? <Spinner label="Loading customer orders" /> : null}

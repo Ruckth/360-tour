@@ -24,7 +24,7 @@ export type FilterablePerson = {
   marketingGrant: { claimed: boolean } | null;
 };
 
-export function personIsPending(person: FilterablePerson): boolean {
+function personIsPending(person: FilterablePerson): boolean {
   return person.role !== "owner" && [person.staffGrant, person.marketingGrant].some((grant) => grant && !grant.claimed);
 }
 

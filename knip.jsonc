@@ -5,7 +5,6 @@
   // Convex exports functions by file path; maintenance and test module discovery are dynamic.
   "entry": [
     "src/start-app/{start,server,router,client,nitro-errors}.{ts,tsx}!",
-    "src/platform/*.{ts,tsx}!",
     "convex/*.ts!",
     "convex/maintenance/*.ts!",
     "tests/**/*.test.ts",
@@ -15,6 +14,9 @@
     "tests/browser/*fixture*.tsx",
     "tests/browser/*-mock.{ts,tsx}",
     "tests/browser/vite.config.ts",
+    // Loaded by URL in the browser specs and through a Vitest alias, which knip cannot follow.
+    "tests/browser/fixture-modules.ts",
+    "tests/unit/start-entries.fixture.ts",
     // Scripts started outside package.json: behind the heavy wrapper, by `convex deploy --cmd`,
     // or by hand (the local OCR benchmark).
     "scripts/local-integration.mjs",
@@ -26,5 +28,21 @@
   // Install-layout pin, never imported: it keeps @clerk/tanstack-react-start and @clerk/react on one shared copy
   // (tests/unit/clerk-shared-dedupe.test.ts explains and enforces it).
   // The Floating UI pin shares the runtime already used by both installed Radix Popper versions.
-  "ignoreDependencies": ["@clerk/shared", "@floating-ui/react-dom"]
+  "ignoreDependencies": ["@clerk/shared", "@floating-ui/react-dom"],
+  "ignoreIssues": {
+    // Vendored or generated: keep their full public surface.
+    "src/components/reui/**": ["exports", "types"],
+    "src/components/ui/**": ["exports", "types"],
+    "src/start-app/routeTree.gen.ts": ["exports", "types"],
+    // Route modules: the router plugin and the Start compiler own what they export.
+    "src/start-app/routes/**": ["exports", "types"],
+    // Villa reader benchmark and fault hooks, being removed from the production reader separately.
+    "src/lib/server/villa-*.ts": ["exports", "types"],
+    "src/start-app/villas.server.ts": ["exports", "types"],
+    "src/start-app/guest/room-route.ts": ["exports", "types"],
+    // Repository scripts: their exports are cleaned up with the CI tooling work.
+    "scripts/**": ["exports", "types"],
+    // Mirrors both names of the navigation module it replaces.
+    "tests/browser/navigation-mock.ts": ["duplicates"]
+  }
 }

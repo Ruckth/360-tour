@@ -8,7 +8,7 @@ import { CheckoutDialogContent } from "./CheckoutLayers";
 
 import { scanProblem, type ScanProblem } from "@/lib/camera-problem";
 
-export { scanProblem, type ScanProblem } from "@/lib/camera-problem";
+export { scanProblem,  } from "@/lib/camera-problem";
 type ScanState = "starting" | "scanning" | ScanProblem;
 
 function stopStream(stream: MediaStream | null) {

@@ -32,7 +32,7 @@ export function heldFirstPanorama(): Readonly<DecodedPanorama> | undefined {
 }
 
 /** A texture equivalent to the image texture `loadPanorama` creates, over CPU pixels in WebGL row order. */
-export function panoramaDataTexture({ data, width, height }: DecodedPanorama) {
+function panoramaDataTexture({ data, width, height }: DecodedPanorama) {
   const texture = new DataTexture(data, width, height, RGBAFormat, UnsignedByteType);
   texture.colorSpace = SRGBColorSpace;
   // Image textures default to trilinear mipmaps; DataTexture defaults to nearest without mipmaps.
@@ -88,7 +88,7 @@ export const browserCaptureDeps: CaptureDeps = {
 };
 
 /** Copies a loaded first panorama for later reopens. Fails quietly: the cache is only an optimisation. */
-export async function captureFirstPanorama(path: string, image: unknown, signal: AbortSignal, deps = browserCaptureDeps) {
+async function captureFirstPanorama(path: string, image: unknown, signal: AbortSignal, deps = browserCaptureDeps) {
   if (!(typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement)) return;
   const { naturalWidth: width, naturalHeight: height } = image;
   if (!width || !height || width > 2048 || height > 1024) return;

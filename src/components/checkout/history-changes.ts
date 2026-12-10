@@ -1,4 +1,4 @@
-import { maskVoucherCodes } from "@/components/display/voucher-mask";
+import { maskVoucherCodes } from "convex/shared/voucherCode";
 import type { ChangeValue, FieldChange, PartValue, StoredFields } from "./types";
 
 /**

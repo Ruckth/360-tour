@@ -1,9 +1,7 @@
 import { defaultLocale, isLocale, type Locale } from "@/i18n/routing";
-import { getPropertyById, properties, type Property } from "@/lib/data/properties";
-import type { TourReviewSnippet } from "@/lib/data/reviews";
+import { properties, type Property } from "@/lib/data/properties";
 import { resort } from "@/lib/data/resort-config";
 import { rooms, type Room } from "@/lib/data/rooms";
-import { getTourSnippetsByPropertyId } from "@/lib/data/social-proof";
 import { getPropertyTagline } from "@/lib/data/stories";
 import { getConclusionForProperty, type TourConclusion } from "@/lib/data/tourflow";
 
@@ -122,7 +120,7 @@ export function getLocationImageAlt(messages: PublicMessages) {
   return messages.Resort.locationImageAlt;
 }
 
-export type PropertyTranslation = {
+type PropertyTranslation = {
   locale: string;
   tagline?: string;
   description?: string;
@@ -178,15 +176,8 @@ function matchesLocaleTag(entryLocale: string, localeTag: string) {
   return normalizeTag(entryLocale) === normalizeTag(localeTag);
 }
 
-export const localizeProperty = localizePropertyLike;
-
 export function getLocalizedProperties(messages: PublicMessages, localeTag: string) {
   return properties.map((property) => localizePropertyLike(property, messages, localeTag));
-}
-
-export function getLocalizedPropertyById(id: string, messages: PublicMessages, localeTag: string) {
-  const property = getPropertyById(id);
-  return property ? localizePropertyLike(property, messages, localeTag) : undefined;
 }
 
 export function getLocalizedPropertyTagline(propertyId: string, messages: PublicMessages) {
@@ -213,15 +204,6 @@ export function localizeRooms(baseRooms: Room[], messages: PublicMessages): Room
 export function getLocalizedRooms(messages: PublicMessages) {
   return localizeRooms(rooms, messages);
 }
-
-/** The 360 tour's guest quotes for a villa, in the active locale. */
-export function getLocalizedTourSnippets(propertyId: string, messages: PublicMessages): TourReviewSnippet[] {
-  return getTourSnippetsByPropertyId(propertyId).map((snippet) => {
-    const content = messages.TourSnippets[snippet.id as keyof PublicMessages["TourSnippets"]];
-    return content ? { ...snippet, quote: content.quote } : snippet;
-  });
-}
-
 
 export function getLocalizedTourConclusion(
   propertyId: string,

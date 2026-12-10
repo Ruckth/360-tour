@@ -34,7 +34,7 @@ function computeControlClearance(entry: RegisteredControl): number {
   return Math.max(0, Math.ceil(window.innerHeight - rect.top) + VERTICAL_GAP_PX);
 }
 
-export function syncGuestBottomClearance() {
+function syncGuestBottomClearance() {
   if (typeof document === "undefined") return;
   let maxClearance = 0;
   for (const entry of controls.values()) {

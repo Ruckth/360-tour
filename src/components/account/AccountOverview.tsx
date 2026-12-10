@@ -24,7 +24,7 @@ export function AccountOverview() {
 }
 
 /** Points are shown when the programme is on, or when an earlier balance is still held. */
-export const showsPoints = (points: PointsSummary) => points.program === "on" || points.balance > 0;
+const showsPoints = (points: PointsSummary) => points.program === "on" || points.balance > 0;
 
 function OverviewBody() {
   const t = useTranslations("Account");

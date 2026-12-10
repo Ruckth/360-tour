@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SegmentedTabs } from "../SegmentedTabs";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { StatusBadge } from "../StatusBadge";
 import { EmptyState, SearchBox } from "../admin-bulk";
 import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";

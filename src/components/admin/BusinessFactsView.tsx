@@ -3,7 +3,7 @@ import { useQuery } from "convex/react";
 import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { BusinessFactsPanel } from "@/components/admin/BusinessFactsPanel";
 import { MissingInformationPanel } from "@/components/admin/MissingInformationPanel";
-import { SegmentedTabs, tabPanelProps } from "@/components/admin/SegmentedTabs";
+import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import type { AdminFactProperty } from "@/components/admin/business-facts-form";
 
 // Missing information is the work queue, so it comes first and is where the page opens.

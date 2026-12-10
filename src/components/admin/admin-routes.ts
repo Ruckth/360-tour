@@ -102,7 +102,7 @@ export const ADMIN_STOCK_PAGES = [
 export type AdminStockPage = (typeof ADMIN_STOCK_PAGES)[number]["id"];
 const ADMIN_STOCK_DEFAULT: AdminStockPage = "balances";
 
-export function isAdminStockPage(value: string): value is AdminStockPage {
+function isAdminStockPage(value: string): value is AdminStockPage {
   return ADMIN_STOCK_PAGES.some((page) => page.id === value);
 }
 
@@ -200,7 +200,7 @@ export function adminNavItem(pathname: string): AdminNavItem | undefined {
 }
 
 /** Hotel panels a link may open directly: `/admin/hotel?panel=ota-calendars` opens OTA calendars. */
-export const HOTEL_PANELS = ["ota-calendars"] as const;
+const HOTEL_PANELS = ["ota-calendars"] as const;
 export type HotelPanel = (typeof HOTEL_PANELS)[number];
 
 export function hotelPanel(value: string | null): HotelPanel | null {

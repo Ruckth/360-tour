@@ -15,7 +15,7 @@ import { useStaffAccess } from "./staff-access";
 const SHOWN = 5;
 
 /** The Hotel link that opens one stay's sheet (see AdminBookingsView). */
-export function stayHref(bookingId: string) {
+function stayHref(bookingId: string) {
   return `/admin/hotel?booking=${encodeURIComponent(bookingId)}`;
 }
 

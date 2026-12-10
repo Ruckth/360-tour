@@ -9,7 +9,7 @@ import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { Callout, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
-import { SegmentedTabs, tabPanelProps } from "@/components/admin/SegmentedTabs";
+import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

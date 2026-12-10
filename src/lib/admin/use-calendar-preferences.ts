@@ -16,7 +16,7 @@ export type CalendarPreferences = {
   hiddenColumns: string[];
 };
 
-export const DEFAULT_CALENDAR_PREFERENCES: CalendarPreferences = { colorBy: "status", density: "comfortable", columnOrder: [], hiddenColumns: [] };
+const DEFAULT_CALENDAR_PREFERENCES: CalendarPreferences = { colorBy: "status", density: "comfortable", columnOrder: [], hiddenColumns: [] };
 
 /** Hour height per zoom in the day, week and column views (read by the vendored time grids). */
 export const DENSITY_CLASS: Record<CalendarDensity, string> = {
@@ -65,7 +65,7 @@ export function applyOps(base: Changes, ops: readonly Op[]): Changes {
  * they are removed once so they can't linger.
  */
 const RETIRED_KEYS = [/^admin\.staff\.view$/, /^admin\.staff\.hiddenStaff(:|$)/, /^admin\.hotel\.view$/, /^admin\.calendar\.preferences:(staff|hotel):/];
-export function clearRetiredCalendarKeys() {
+function clearRetiredCalendarKeys() {
   try {
     const keys = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index) ?? "");
     for (const key of keys) if (RETIRED_KEYS.some((pattern) => pattern.test(key))) window.localStorage.removeItem(key);

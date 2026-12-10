@@ -1,22 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { locales, type Locale } from "@/i18n/routing";
-import * as quickAnswers from "@/lib/line/quick-answers";
 import {
   buildLineQuickReplyItems,
   detectQuickAnswerLocale,
   localizedGreetingReply,
   localizedTimeoutFallbackReply,
   localizedUnknownFallbackReply,
-} from "@/lib/line/quick-answers";
+} from "convex/shared/conciergeCopy";
 
 /** Retired coded policy claims that must never come back as LINE copy in any language. */
 const RETIRED_POLICY_PATTERNS = [/48/, /฿/, /\d+\s*%/, /cancel|annul|storn|cancela|отмен|キャンセル|취소|取消|ยกเลิก|रद्द/iu];
 
 describe("LINE presentation copy after Q&A retirement", () => {
-  it("no longer exports a coded quick-answer resolver", () => {
-    expect("resolveLineQuickAnswer" in quickAnswers).toBe(false);
-  });
-
   it("keeps greeting, menu, timeout and unknown copy free of policy claims in every locale", () => {
     for (const locale of locales) {
       const copy = [

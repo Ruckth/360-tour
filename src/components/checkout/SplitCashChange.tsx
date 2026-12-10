@@ -8,7 +8,7 @@ import { cashNotes } from "./checkout-ui";
  * The notes a split's cash part can be paid with: the ones a guest is likely to hand over for
  * `amount`, and none for another method or an empty part.
  */
-export function splitCashNotes(method: TenderMethod, amount: number): number[] {
+function splitCashNotes(method: TenderMethod, amount: number): number[] {
   return method === "cash" && amount > 0 ? cashNotes(amount) : [];
 }
 

@@ -14,7 +14,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { buildChatHref } from "@/lib/chat/navigation";
 import { resort } from "@/lib/data/resort-config";
 
-const LazyBookingRangePicker = lazy(() => import("@/components/booking/LazyBookingRangePicker"));
+const LazyBookingRangePicker = lazy(() => import("@/components/booking/BookingDatePicker").then((module) => ({ default: module.BookingRangePicker })));
 
 function BookingRangePicker(props: ComponentProps<typeof LazyBookingRangePicker>) {
   const fallback = <QuickBookingDateSkeleton />;

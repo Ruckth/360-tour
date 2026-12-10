@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "@/shared/format";
 import { cn } from "@/lib/utils";
-import { maskVoucherCodes } from "./voucher-mask";
+import { maskVoucherCodes } from "convex/shared/voucherCode";
 
 /** What the customer display shows: pairing code, welcome, the order, and "Thank you" once paid. Large type, landscape or portrait. */
 

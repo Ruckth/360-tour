@@ -8,7 +8,7 @@ import { format } from "date-fns";
  * year in Bangkok: "28 Dec 2025, 09:30". Guest-facing text, the printed receipt and exports keep
  * their own formats; date inputs keep theirs.
  */
-export const RESORT_ZONE = RESORT_TIME_ZONE;
+const RESORT_ZONE = RESORT_TIME_ZONE;
 
 const IN_RESORT = { in: tz(RESORT_ZONE) };
 const inResort = (ms: number, pattern: string) => format(ms, pattern, IN_RESORT);

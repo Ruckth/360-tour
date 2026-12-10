@@ -22,8 +22,8 @@ export const command = api.pos.commands.returnItems;
 export const now = Date.parse('2026-11-19T03:00:00Z');
 export const day = 86400000;
 export const settings = resolveCommerceSettings(null);
-export const { revision } = settings;
-export const terms = termsOf(settings);
+const { revision } = settings;
+const terms = termsOf(settings);
 export type Snapshot = NonNullable<Doc<'orderLines'>['saleSnapshot']>;
 export type Payment = { method: 'card' | 'cash' | 'transfer' | 'promptpay'; amount: number } | { method: 'voucher'; amount: number; voucherId: Id<'vouchers'> };
 

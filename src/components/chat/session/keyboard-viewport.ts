@@ -21,13 +21,13 @@ export const CHAT_PAGE_HEADER_OFFSET = 0;
 export const CHAT_PAGE_MIN_HEIGHT = 360;
 export const CHAT_PAGE_VIEWPORT_FALLBACK = "100svh";
 export const PAGE_COMPOSER_RESERVE_FALLBACK = 84;
-export const IN_APP_KEYBOARD_FALLBACK_RATIO = 0.43;
-export const IN_APP_KEYBOARD_FALLBACK_MIN = 280;
-export const IN_APP_KEYBOARD_FALLBACK_MAX = 440;
-export const KEYBOARD_SAFE_GAP = 16;
+const IN_APP_KEYBOARD_FALLBACK_RATIO = 0.43;
+const IN_APP_KEYBOARD_FALLBACK_MIN = 280;
+const IN_APP_KEYBOARD_FALLBACK_MAX = 440;
+const KEYBOARD_SAFE_GAP = 16;
 export const KEYBOARD_INSET_EPSILON = 8;
 export const KEYBOARD_PROBE_DELAYS_MS = [80, 180, 360, 600] as const;
-export const KEYBOARD_OVERLAY_BROWSER_PATTERN =
+const KEYBOARD_OVERLAY_BROWSER_PATTERN =
   /Instagram|FBAN|FBAV|FB_IAB|Line\/|MicroMessenger|TikTok|TwitterAndroid|;\s?wv\)/i;
 
 export function isKeyboardOverlayBrowser() {
@@ -46,7 +46,7 @@ export function getKeyboardOverlayFallbackInset() {
   );
 }
 
-export function getVisualViewportHeight() {
+function getVisualViewportHeight() {
   if (typeof window === "undefined") return 0;
   return window.visualViewport?.height ?? window.innerHeight;
 }
@@ -56,7 +56,7 @@ export function getKeyboardViewportBaselineHeight() {
   return Math.max(window.innerHeight, getVisualViewportHeight());
 }
 
-export function isKeyboardInputElement(
+function isKeyboardInputElement(
   element: Element | null,
 ): element is HTMLElement {
   if (!(element instanceof HTMLElement)) return false;

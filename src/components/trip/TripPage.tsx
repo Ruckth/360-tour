@@ -15,7 +15,7 @@ import { TripHelp } from "./TripHelp";
 import { TripReceipts } from "./TripReceipts";
 import { TripStayCard } from "./TripStayCard";
 
-export type TripView = FunctionReturnType<typeof api.bookings.trip.view>;
+type TripView = FunctionReturnType<typeof api.bookings.trip.view>;
 export type TripStay = Extract<TripView, { state: "trip" }>;
 export type TripRecords = TripStay["receipts"];
 

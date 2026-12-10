@@ -53,7 +53,7 @@ export type AffiliateActions = {
 };
 
 /** "Anna Spa & Co." → "anna-spa-co": a permanent link name that follows the partner name. */
-export function partnerSlug(name: string) {
+function partnerSlug(name: string) {
   return name
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")

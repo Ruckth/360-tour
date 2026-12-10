@@ -8,7 +8,7 @@ import type { ApprovalPayload } from "convex/shared/staffTypes";
  * cashier sees while typing agrees with what the server will refuse.
  */
 
-export type ApprovalKind = ApprovalPayload["kind"];
+type ApprovalKind = ApprovalPayload["kind"];
 export type ApprovalStatus = "pending" | "applied" | "rejected" | "cancelled" | "expired" | "stale";
 /** The parts of a request (staffApprovals.forOrder / pending) that checkout shows. */
 export type ApprovalView = {
@@ -166,7 +166,7 @@ export function minutesLeft(expiresAt: number, now: number) {
 }
 
 /** Resolved requests stay on the order this long, then the line goes away. */
-export const OUTCOME_SHOWN_MS = 15 * 60_000;
+const OUTCOME_SHOWN_MS = 15 * 60_000;
 
 /** The request the order shows: the pending one, else the newest recent outcome. */
 export function shownRequest<T extends Pick<ApprovalView, "status" | "createdAt" | "expiresAt" | "resolvedAt">>(requests: readonly T[] | undefined, now: number): T | null {

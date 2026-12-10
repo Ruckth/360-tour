@@ -21,7 +21,7 @@ import {
 } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { Callout, NoticeBar, useNotice } from "@/components/admin/marketing/MarketingBits";
-import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { TONES } from "@/components/admin/status-tones";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

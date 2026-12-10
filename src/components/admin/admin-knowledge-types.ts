@@ -1,7 +1,7 @@
 import type { Id } from "convex/_generated/dataModel";
 import type { SessionChannelFilter } from "@/components/admin/admin-chat-types";
 
-export type UnknownQuestionStatus = "new" | "resolved" | "ignored";
+type UnknownQuestionStatus = "new" | "resolved" | "ignored";
 
 /**
  * A missing-information report: a question the concierge could not answer. Resolved by linking an

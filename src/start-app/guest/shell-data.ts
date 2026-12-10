@@ -32,7 +32,7 @@ const SECRET_ROUTE_SCOPES: Readonly<Record<string, SecretMessageScope>> = {
 };
 
 /** Maps a secret-link pathname to its closed message scope enum (never returns a token). */
-export function secretMessageScopeForPath(pathname: string): SecretMessageScope | undefined {
+function secretMessageScopeForPath(pathname: string): SecretMessageScope | undefined {
   const template = secretRouteTemplate(pathname);
   return template ? SECRET_ROUTE_SCOPES[template] : undefined;
 }

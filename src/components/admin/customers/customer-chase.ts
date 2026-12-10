@@ -19,7 +19,7 @@ export const FILTER_LABELS: Record<ChaseFilter, string> = { all: "All", dueNow: 
 /** The To chase view in the directory: `?view=chase`, with `&filter=` for one reason. */
 export const chasePath = (filter: ChaseFilter = "all") => (filter === "all" ? "/admin/customers?view=chase" : `/admin/customers?view=chase&filter=${filter}`);
 
-export const OUTCOMES = [
+const OUTCOMES = [
   { value: "sent", label: "Message sent" },
   { value: "reached", label: "Reached" },
   { value: "no_answer", label: "No answer" },
@@ -29,13 +29,13 @@ export const OUTCOMES = [
   { value: "other", label: "Other" },
 ] as const;
 export type Outcome = (typeof OUTCOMES)[number]["value"];
-export const outcomeLabel = (value: Outcome) => OUTCOMES.find((outcome) => outcome.value === value)?.label ?? "Other";
+const outcomeLabel = (value: Outcome) => OUTCOMES.find((outcome) => outcome.value === value)?.label ?? "Other";
 
 /** The outcomes an item offers: outreach is a message staff send (never Paid); the rest are chased, never "sent". */
 export const outcomesFor = (kind: ChaseItem["kind"]) => OUTCOMES.filter((outcome) => (kind === "outreach" ? outcome.value !== "paid" : outcome.value !== "sent"));
 
 /** "Email, LINE", or null for none. */
-export function channelsText(channels: readonly ConsentChannel[] | null) {
+function channelsText(channels: readonly ConsentChannel[] | null) {
   return channels?.length ? channels.map((channel) => CHANNEL_LABELS[channel]).join(", ") : null;
 }
 

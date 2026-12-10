@@ -5,7 +5,7 @@ import { ChevronDown, Plus, Search, X } from "lucide-react";
 import Link from "@/platform/link";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -87,7 +87,7 @@ function catalogTiles(catalog: Catalog) {
 }
 
 /** Tiles whose name matches the search, from every tab; Frequent repeats the others, so it is left out. */
-export function searchTiles<T extends { name: string }>(tabs: { services: T[]; rooms: T[]; extras: T[] }, query: string) {
+function searchTiles<T extends { name: string }>(tabs: { services: T[]; rooms: T[]; extras: T[] }, query: string) {
   const text = query.trim().toLowerCase();
   if (!text) return [];
   return [...tabs.services, ...tabs.rooms, ...tabs.extras].filter((tile) => tile.name.toLowerCase().includes(text));

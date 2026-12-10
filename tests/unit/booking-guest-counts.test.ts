@@ -15,8 +15,8 @@ const fixture = vi.hoisted(() => ({
 }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }) }));
 vi.mock("use-intl", () => ({ useLocale: () => "en", useTranslations: () => Object.assign((key: string) => key, { rich: (key: string) => key }) }));
-vi.mock("@/components/booking/LazyBookingRangePicker", () => ({
-  default: (props: typeof fixture.dateProps) => {
+vi.mock("@/components/booking/BookingDatePicker", () => ({
+  BookingRangePicker: (props: typeof fixture.dateProps) => {
     fixture.dateProps = props;
     return null;
   },

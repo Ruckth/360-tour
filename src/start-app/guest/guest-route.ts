@@ -11,7 +11,7 @@ import { resolveRoomLocale, type StartHeadMetaTag, type StartRouteHead } from ".
 // browser-safe: server reads are injected by each route's createServerFn handler.
 
 /** Root loader data every guest route reads for copy and metadata (see `routes/__root.tsx`). */
-export type GuestShell = { locale: Locale; messages: PublicMessages; resort: string; site: string };
+type GuestShell = { locale: Locale; messages: PublicMessages; resort: string; site: string };
 
 /**
  * `beforeLoad` for every localized guest route: bare paths are English, `/en/...` redirects to
@@ -44,12 +44,12 @@ export function guestSearch(search: Record<string, unknown>): PageSearch {
   return result;
 }
 
-export function guestShell(matches: readonly { routeId: string; loaderData?: unknown }[]): GuestShell | undefined {
+function guestShell(matches: readonly { routeId: string; loaderData?: unknown }[]): GuestShell | undefined {
   return matches.find((match) => match.routeId === rootRouteId)?.loaderData as GuestShell | undefined;
 }
 
 /** Merges messages from the root shell and any matched child route loaders (outermost to innermost). */
-export function mergedMatchMessages(
+function mergedMatchMessages(
   matches: readonly { routeId: string; loaderData?: unknown }[],
 ): Partial<PublicMessages> {
   const merged: Record<string, unknown> = {};
@@ -108,7 +108,7 @@ type ResponseDeps = {
   setResponseHeader: (name: string, value: string) => void;
 };
 
-export type StartHomeData = { villas: PublicVilla[] };
+type StartHomeData = { villas: PublicVilla[] };
 export type StartHomeResult =
   | { status: "ok"; data: StartHomeData }
   | { status: "unavailable"; retryAfterSeconds: number }

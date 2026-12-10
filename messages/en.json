@@ -674,23 +674,6 @@
       "noPolicySet": "No cancellation policy was set for this booking."
     }
   },
-  "TourSnippets": {
-    "pv-ts1": {
-      "quote": "The infinity pool at sunrise is absolutely magical!"
-    },
-    "pv-ts2": {
-      "quote": "Open-plan living feels incredibly luxurious."
-    },
-    "gs-ts1": {
-      "quote": "Such a peaceful retreat surrounded by nature."
-    },
-    "gs-ts2": {
-      "quote": "Breakfast on the terrace was our favourite part!"
-    },
-    "ph-ts1": {
-      "quote": "The morning light through the tall windows is beautiful."
-    }
-  },
   "ServiceCatalog": {
     "title": "Explore our services",
     "intro": "Browse by category, compare current prices, and ask our concierge about a date and time.",

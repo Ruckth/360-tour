@@ -21,7 +21,7 @@ export type StaySpa = {
 };
 
 /** Booked or done, not yet paid: what checkout can still charge (as pos.appointmentAttachable). */
-export function spaChargeable(appointment: Pick<Appointment, "status" | "paymentStatus">) {
+function spaChargeable(appointment: Pick<Appointment, "status" | "paymentStatus">) {
   return appointment.paymentStatus === "unpaid" && appointment.status !== "cancelled" && appointment.status !== "no_show";
 }
 

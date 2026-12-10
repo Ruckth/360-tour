@@ -109,7 +109,7 @@ export function resetPinnedAccess(next?: { mode: PaymentsMode; revision: number 
 }
 
 /** Pins the mode and cutover revision on the page's first access answer; later answers never change it. */
-export function pinLoadedAccess(mode: PaymentsMode, revision: number | null) {
+function pinLoadedAccess(mode: PaymentsMode, revision: number | null) {
   if (pinned.mode !== undefined) return;
   pinned.mode = mode;
   pinned.revision = revision;

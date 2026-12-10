@@ -7,7 +7,7 @@ import { useQuery } from "convex/react";
 import { cn } from "@/lib/utils";
 import { formatDate, formatMoney } from "@/shared/format";
 
-export type OtaComparison = FunctionReturnType<typeof api.catalog.properties.getOtaComparison>;
+type OtaComparison = FunctionReturnType<typeof api.catalog.properties.getOtaComparison>;
 type OtaRate = NonNullable<OtaComparison>["rates"][number];
 
 const otaComparisonQuery = api.catalog.properties.getOtaComparison;

@@ -20,7 +20,7 @@ const ApprovalsList = lazy(() => import("./ApprovalsList"));
 
 
 /** Marks the approvals button and panel: using them leaves an open checkout sheet as it is (CheckoutLayers). */
-export const APPROVALS_AREA = "data-approvals";
+const APPROVALS_AREA = "data-approvals";
 
 /**
  * The approvals queue as the admin's navigation shows it (AdminApprovals): the number waiting and a
@@ -51,7 +51,7 @@ const APPROVAL_PAGE = 20;
  * Whether a queue row can still be decided: the queue marks a request from before commerce whose
  * rules or business day have moved on `actionable: false`. It still lists, but isn't counted or opened first.
  */
-export const isActionable = (row: ApprovalQueueRow) => row.actionable !== false;
+const isActionable = (row: ApprovalQueueRow) => row.actionable !== false;
 
 /**
  * Pages read on their own while none of what's loaded can be approved: a manager's own requests

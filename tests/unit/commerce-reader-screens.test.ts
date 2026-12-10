@@ -24,7 +24,7 @@ import { timingOptIn, useCheckoutTiming } from "@/components/checkout/timing-gat
 import { historyEntry, receiptAttempt, receiptReturnable } from "@/components/checkout/commerce-readers";
 import { fieldChanges } from "@/components/checkout/history-changes";
 import { Screen } from "@/components/display/DisplayScreens";
-import { maskVoucherCodes } from "@/components/display/voucher-mask";
+import { maskVoucherCodes } from "convex/shared/voucherCode";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
 import th from "../../messages/th.json";

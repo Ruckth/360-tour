@@ -45,8 +45,8 @@ import {
 } from "./marketing-format";
 import type { CampaignOption, CouponDetail, CouponRow, CouponStatus, MarketingActions, MarketingProperty } from "./types";
 
-/** Shop W12a: whether the switch admits item kinds and branch limits, and the branches to choose from. */
-export type CouponScopeOptions = { branches: { _id: Id<"branches">; name: string }[] };
+/** The branches a coupon can be limited to. */
+type CouponScopeOptions = { branches: { _id: Id<"branches">; name: string }[] };
 type CouponEditorProps = {
   /** New coupon, or an existing one: `undefined` while loading, `null` when it doesn't exist. */
   detail?: CouponDetail | null;

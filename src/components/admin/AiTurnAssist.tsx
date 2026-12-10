@@ -23,7 +23,7 @@ function timeLabel(at: number) {
   return staffTime(at);
 }
 
-export function factLabel(fact: FactEvidence) {
+function factLabel(fact: FactEvidence) {
   const scope = fact.scope === "property" ? `${fact.propertySlug ?? "this villa"} only` : "all villas";
   return `“${fact.title}”, ${scope}, rev ${fact.revision}${fact.source ? `, source: ${fact.source}` : ""}`;
 }

@@ -42,7 +42,7 @@ import { AdminSessionActions } from "@/components/admin/AdminSessionActions";
 import { AdminSessionDetail, chronologicalTranscriptMessages } from "@/components/admin/AdminSessionDetail";
 import { LinePushQuotaView, useLinePushQuota } from "@/components/admin/LinePushQuotaNotice";
 import { BusinessFactFormDialog, type FactFormTarget } from "@/components/admin/BusinessFactFormDialog";
-import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { sourceLabel } from "@/components/admin/labels";
 import { TONES } from "@/components/admin/status-tones";

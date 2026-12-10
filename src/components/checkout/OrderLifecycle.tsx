@@ -12,7 +12,7 @@ import { CheckoutDialogContent } from "./CheckoutLayers";
 import { historyTime } from "./OrderHistory";
 
 /** "Order #1042" → "Discard order #1042?" */
-export function discardQuestion(title: string) {
+function discardQuestion(title: string) {
   return `Discard ${title.replace(/^Order\b/, "order")}?`;
 }
 

@@ -1,6 +1,6 @@
 import { DIRECT_LATE_CHECKOUT_LOCAL, FREE_ARRIVAL_PICKUP_MIN_NIGHTS } from 'convex/shared/guestPolicy';
 
-export interface OTAPricing {
+interface OTAPricing {
 	platform: 'booking.com' | 'airbnb' | 'agoda';
 	displayName: string;
 	nightlyRate: number;
@@ -9,7 +9,7 @@ export interface OTAPricing {
 	logo: string;
 }
 
-export type DirectBenefitKey = 'arrivalPickup' | 'welcomeBasket' | 'lateCheckout' | 'allInPrice' | 'directSupport';
+type DirectBenefitKey = 'arrivalPickup' | 'welcomeBasket' | 'lateCheckout' | 'allInPrice' | 'directSupport';
 
 export interface DirectBenefit {
 	/** Message key under `GuestPolicy.benefits`; the cancellation item (live Settings text) has none. */
@@ -38,7 +38,7 @@ export const directBenefits: DirectBenefit[] = [
 	{ key: 'directSupport', benefit: 'Direct WhatsApp support', directOnly: true }
 ];
 
-export const propertyPricingData: PropertyPricing[] = [
+const propertyPricingData: PropertyPricing[] = [
 	{
 		propertyId: 'pool-villa',
 		directRate: 8500,

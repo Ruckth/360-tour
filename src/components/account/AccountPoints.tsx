@@ -16,12 +16,12 @@ import { ItemList, ItemRow, LoadingBlock, Notice, PageTitle, SectionBoundary, Se
 import type { PointsEntry, PointsPage } from "./account-types";
 import { useResortToday } from "./useResortToday";
 
-export const POINT_FILTERS = ["all", "earned", "redeemed", "expired", "reversed"] as const;
-export type PointFilter = (typeof POINT_FILTERS)[number];
+const POINT_FILTERS = ["all", "earned", "redeemed", "expired", "reversed"] as const;
+type PointFilter = (typeof POINT_FILTERS)[number];
 
 const PAGE_SIZE = 25;
 
-export function filterPoints(entries: readonly PointsEntry[], kind: PointFilter, year: string) {
+function filterPoints(entries: readonly PointsEntry[], kind: PointFilter, year: string) {
   return entries.filter((entry) => (kind === "all" || entry.kind === kind) && (year === "all" || entry.businessDate.startsWith(year)));
 }
 

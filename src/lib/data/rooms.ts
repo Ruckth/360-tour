@@ -65,7 +65,3 @@ export const rooms: Room[] = [
 		hotspots: []
 	}
 ];
-
-export function getRoomById(id: string): Room | undefined {
-	return rooms.find((r) => r.id === id);
-}

@@ -674,23 +674,6 @@
       "noPolicySet": "Aucune condition d’annulation n’a été définie pour cette réservation."
     }
   },
-  "TourSnippets": {
-    "pv-ts1": {
-      "quote": "La piscine à débordement au lever du soleil est magique !"
-    },
-    "pv-ts2": {
-      "quote": "Le séjour ouvert paraît incroyablement luxueux."
-    },
-    "gs-ts1": {
-      "quote": "Une retraite si paisible au milieu de la nature."
-    },
-    "gs-ts2": {
-      "quote": "Le petit-déjeuner sur la terrasse était notre moment préféré !"
-    },
-    "ph-ts1": {
-      "quote": "La lumière du matin à travers les hautes fenêtres est superbe."
-    }
-  },
   "ServiceCatalog": {
     "title": "Découvrez nos services",
     "intro": "Parcourez les catégories, comparez les tarifs actuels et demandez une date et un horaire à notre conciergerie.",

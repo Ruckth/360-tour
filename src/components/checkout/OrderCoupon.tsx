@@ -29,7 +29,7 @@ function focusAndSelect(field: HTMLInputElement | null) {
  * On short screens (phone landscape, small phones) the closed "Add coupon" row would push the
  * tenders off screen, so OrderPanel puts a compact trigger in its header instead.
  */
-export const SHORT_SCREEN_HIDDEN = "[@media(max-height:40rem)]:hidden";
+const SHORT_SCREEN_HIDDEN = "[@media(max-height:40rem)]:hidden";
 export const SHORT_SCREEN_ONLY = "hidden [@media(max-height:40rem)]:inline-flex";
 
 /** Whether the order can take a coupon now (and has none yet). */

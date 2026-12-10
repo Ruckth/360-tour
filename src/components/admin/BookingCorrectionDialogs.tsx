@@ -21,7 +21,7 @@ type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.ge
 const hotelLabels: Record<string, string> = STATUS_LABELS.hotelBooking;
 
 /** The stay a correction affects: villa, check-in → checkout, and how many nights. */
-export function StaySummary({ booking, nightsLabel }: { booking: Pick<BookingDetail, "propertyName" | "checkIn" | "checkOut" | "nights">; nightsLabel: string }) {
+function StaySummary({ booking, nightsLabel }: { booking: Pick<BookingDetail, "propertyName" | "checkIn" | "checkOut" | "nights">; nightsLabel: string }) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-border px-3 py-2 text-sm">
       <dt className="text-muted-foreground">Villa</dt>

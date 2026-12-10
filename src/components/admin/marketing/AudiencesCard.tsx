@@ -11,9 +11,9 @@ type Audience = Audiences["audiences"][number]["audience"];
 type Cell = Audiences["audiences"][number]["any"];
 
 /** "12", "Fewer than 5", or "Hidden" (a total that could reveal a small count). */
-export const cellText = (cell: Cell) => (cell.kind === "count" ? String(cell.value) : cell.kind === "fewer" ? "Fewer than 5" : "Hidden");
+const cellText = (cell: Cell) => (cell.kind === "count" ? String(cell.value) : cell.kind === "fewer" ? "Fewer than 5" : "Hidden");
 
-export const AUDIENCE_LABELS: Record<Audience, string> = {
+const AUDIENCE_LABELS: Record<Audience, string> = {
   review_request: "Review request (stay ended in the last 14 days)",
   return_offer: "Return offer (lapsed in the last 30 days)",
   birthday: "Birthdays in the next 14 days",

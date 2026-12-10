@@ -1,6 +1,6 @@
 import { AVATAR_UPLOAD_TYPES, IMAGE_TYPES, MAX_AVATAR_BYTES } from "convex/shared/imageUploads";
 
-export const AVATAR_MAX_EDGE = 768;
+const AVATAR_MAX_EDGE = 768;
 /** Phone photos are well under this; anything bigger is refused before decoding. */
 export const AVATAR_MAX_SOURCE_BYTES = 30 * 1024 * 1024;
 /** Tried in order until the result fits `MAX_AVATAR_BYTES`. */

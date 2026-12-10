@@ -25,7 +25,7 @@ export const PROPERTIES = [
   { id: pid("prop-canopy"), name: "Canopy Halo Loft" },
 ];
 
-export const CAMPAIGNS: ReportData["campaigns"] = [
+const CAMPAIGNS: ReportData["campaigns"] = [
   { id: cid("c-fb-always"), name: "Facebook · Always on", source: "facebook", medium: "social", status: "active" },
   { id: cid("c-fb-nov"), name: "Facebook · November escape", source: "facebook", medium: "paid_social", status: "active", budget: 6000000 },
   { id: cid("c-ig"), name: "Instagram · Always on", source: "instagram", medium: "social", status: "active" },
@@ -56,9 +56,9 @@ const LINK_SPECS: LinkSpec[] = [
   { id: "l-sk", slug: "sk", name: "Songkran 2026", campaign: "c-sk", medium: "paid_social", entry: "link", status: "paused", sessions: 0, paid: 0, net: 0, refunds: [] },
 ];
 
-export const LINKS: ReportData["links"] = LINK_SPECS.map((l) => ({ id: lid(l.id), slug: l.slug, name: l.name, campaignId: cid(l.campaign), entry: l.entry, status: l.status }));
+const LINKS: ReportData["links"] = LINK_SPECS.map((l) => ({ id: lid(l.id), slug: l.slug, name: l.name, campaignId: cid(l.campaign), entry: l.entry, status: l.status }));
 
-export const COUPONS: ReportData["coupons"] = [
+const COUPONS: ReportData["coupons"] = [
   { id: kid("k-f1"), code: "DCNT-F1-20", campaignId: cid("c-fb-nov"), status: "active" },
   { id: kid("k-l"), code: "DCNT-L-10", campaignId: cid("c-line"), status: "active" },
   { id: kid("k-spa"), code: "DCNT-SPA-500", campaignId: cid("c-spa"), status: "active" },
@@ -200,7 +200,7 @@ function cashEvents(sales: ReportSale[]): ReportMoneyEvent[] {
   return events;
 }
 
-export const SPEND: ReportData["spend"] = [
+const SPEND: ReportData["spend"] = [
   { id: "sp-nov" as Id<"marketingSpend">, campaignId: cid("c-fb-nov"), amount: 4500000, from: "2026-11-01", to: FIXTURE_TO, note: "Meta ads, first week" },
   { id: "sp-spa" as Id<"marketingSpend">, campaignId: cid("c-spa"), amount: 120000, from: "2026-11-01", to: FIXTURE_TO, note: "Posters" },
 ];

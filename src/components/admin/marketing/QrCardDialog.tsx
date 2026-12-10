@@ -33,7 +33,7 @@ const PRINT_PAGE: Record<QrCardFormat, { page: string; svg: string }> = {
  * Prints the card on its own: the page is hidden for print and only the card is shown. The sheet
  * goes away after printing (or at the next print).
  */
-export function printQrCard(svg: string, format: QrCardFormat) {
+function printQrCard(svg: string, format: QrCardFormat) {
   document.querySelectorAll("[data-qr-print]").forEach((node) => node.remove());
   const style = document.createElement("style");
   style.dataset.qrPrint = "";
@@ -61,7 +61,7 @@ export function printQrCard(svg: string, format: QrCardFormat) {
 }
 
 /** What the card says: the live coupon's offer, else the direct-booking offer. */
-export function qrCardContent({
+function qrCardContent({
   link,
   coupon,
   couponLive,

@@ -13,14 +13,14 @@ export const GUEST_EVENT_NAMES = [
   "view_item", "begin_checkout", "add_to_trip", "select_pay_method",
   "qr_shown", "payment_succeeded", "payment_failed", "review_link_opened",
 ] as const;
-export const GUEST_SURFACES = ["public", "trip", "pay", "menu"] as const;
-export const GUEST_ITEM_KINDS = ["stay", "service", "addon", "product", "gift", "pass"] as const;
-export const GUEST_PAY_METHODS = ["transfer", "promptpay", "card"] as const;
+const GUEST_SURFACES = ["public", "trip", "pay", "menu"] as const;
+const GUEST_ITEM_KINDS = ["stay", "service", "addon", "product", "gift", "pass"] as const;
+const GUEST_PAY_METHODS = ["transfer", "promptpay", "card"] as const;
 /**
  * ISO 4217 codes a guest price can be in: the resort's baht and the currencies of the guest markets.
  * A checkout that starts selling in another currency adds it here.
  */
-export const GUEST_CURRENCIES = ["THB", "USD", "EUR", "GBP", "AUD", "SGD", "CNY", "JPY", "KRW", "INR", "RUB"] as const;
+const GUEST_CURRENCIES = ["THB", "USD", "EUR", "GBP", "AUD", "SGD", "CNY", "JPY", "KRW", "INR", "RUB"] as const;
 
 export type GuestEventName = (typeof GUEST_EVENT_NAMES)[number];
 export type GuestPayMethod = (typeof GUEST_PAY_METHODS)[number];

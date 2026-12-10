@@ -29,7 +29,7 @@ export function validateAdminLayoutInput(value: unknown): AdminLayoutInput {
  * Converts a target returned by `adminRedirectPath` into typed TanStack Router
  * redirect options so both SSR (HTTP 307) and SPA navigation stay in-app.
  */
-export function toAdminRedirectTarget(target: string): AdminRedirectTarget {
+function toAdminRedirectTarget(target: string): AdminRedirectTarget {
   if (target === "/admin/chats") {
     return { to: "/admin/chats", replace: true, statusCode: 307 };
   }

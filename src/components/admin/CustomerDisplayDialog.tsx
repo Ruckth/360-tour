@@ -7,7 +7,7 @@ import { ArrowRightLeft, Check, Copy, ExternalLink, Link2, MonitorSmartphone, Re
 import { lazy, memo, Suspense, useCallback, useId, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { QRCodeProps } from "react-qr-code";
-import { SegmentedTabs, tabPanelProps } from "@/components/admin/SegmentedTabs";
+import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { CheckoutDialogContent } from "@/components/checkout/CheckoutLayers";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";

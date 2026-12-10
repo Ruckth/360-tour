@@ -32,8 +32,6 @@ const LIFECYCLE: Record<Lifecycle, { label: string; hint: string }> = {
   lost: { label: "Lost", hint: "Last visit over 2 years ago, nothing booked." },
 };
 
-export const lifecycleLabel = (lifecycle: Lifecycle) => LIFECYCLE[lifecycle].label;
-
 /** A resort date as a staff date with the year when it isn't this year: "14 Nov", "3 Mar 2025". */
 export const resortDateLabel = (iso: string) => staffDate(resortMidnight(iso));
 

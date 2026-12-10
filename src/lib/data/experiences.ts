@@ -37,7 +37,6 @@ export const experienceItems = [
 ] as const;
 
 export type ExperienceItem = (typeof experienceItems)[number];
-export type ExperienceId = ExperienceItem["id"];
 
 export const experienceSteps = [
   { id: "chooseVilla" },

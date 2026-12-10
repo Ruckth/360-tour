@@ -39,7 +39,7 @@ const fixture = vi.hoisted(() => ({
 }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }) }));
 vi.mock("use-intl", () => ({ useLocale: () => "en", useTranslations: () => fixture.t }));
-vi.mock("@/components/booking/LazyBookingRangePicker", () => ({ default: () => null }));
+vi.mock("@/components/booking/BookingDatePicker", () => ({ BookingRangePicker: () => null }));
 vi.mock("@/platform/link", () => ({ default: "a" }));
 
 vi.mock("@/lib/i18n/use-public-messages", async () => {

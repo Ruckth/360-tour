@@ -398,7 +398,7 @@ function PayerChoice({ selected, onSelect }: { selected: Customer | null | undef
 }
 
 /** What a mistaken-entry void reopens: the attached or linked stays and appointments this receipt paid. */
-export function voidReopens(view: Pick<OrderView, "lines" | "links">) {
+function voidReopens(view: Pick<OrderView, "lines" | "links">) {
   const linked = new Set(view.links.filter((link) => link.status === "active").map((link) => link.lineId));
   const rows = view.lines.filter((line) => line.bookingId || line.appointmentId || linked.has(line._id));
   return { attached: rows.length > 0, amount: roundMoney(rows.reduce((sum, line) => sum + line.net - (line.deposit ?? 0), 0)) };

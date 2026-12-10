@@ -23,7 +23,7 @@ export const phoneCountries = [
 export const phoneCountryLabel = (country: CountryCode) =>
   phoneCountries.find((item) => item.country === country)?.label ?? `${country} +${getCountryCallingCode(country)}`;
 
-export const isExplicitPhone = (text: string) => /^\s*(\+|00)/.test(text);
+const isExplicitPhone = (text: string) => /^\s*(\+|00)/.test(text);
 
 /** Valid E.164 for submission, else undefined (the text stays in the field for correction). */
 export const guestPhoneE164 = (draft: GuestPhoneDraft) => parseGuestPhoneInput(draft.text, draft.country).e164;

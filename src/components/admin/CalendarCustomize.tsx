@@ -11,7 +11,7 @@ export type LegendItem = { id: string; label: string; color: string };
 export type CustomizeColumn = { id: string; label: string; color: string };
 
 /** One row of pressed/unpressed buttons: a single choice that screen readers announce as pressed. */
-export function PressedChoice<T extends string>({ label, value, options, onChange }: {
+function PressedChoice<T extends string>({ label, value, options, onChange }: {
   label: string;
   value: T;
   options: Array<{ value: T; label: string }>;

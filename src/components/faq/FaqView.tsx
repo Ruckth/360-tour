@@ -29,7 +29,7 @@ export const APPROVED_FAQ_IDS = [
   "contactHelp",
 ] as const;
 
-export type ApprovedFaqId = (typeof APPROVED_FAQ_IDS)[number];
+type ApprovedFaqId = (typeof APPROVED_FAQ_IDS)[number];
 
 export type ResolvedFaqItem = {
   id: ApprovedFaqId;
@@ -45,7 +45,7 @@ type FaqTranslator = ReturnType<typeof useTranslations<"Faq">>;
  * Resolves the 12 approved FAQ entries from live Settings facts (`GuestPolicy`, `allInRates`,
  * switched-on `paymentMethods`) and the active locale's `Faq` translator.
  */
-export function buildApprovedFaqItems({
+function buildApprovedFaqItems({
   t,
   locale,
   policy,

@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { cn } from "@/lib/utils";
 import { MobileSectionPicker } from "./MobileSectionPicker";
-import { SegmentedTabs, tabPanelProps } from "./SegmentedTabs";
+import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { ADMIN_SETTINGS_TABS, adminSettingsTab, adminSettingsTabPath, isOwnerOnlySettingsTab, type AdminSettingsTab } from "./admin-routes";
 import { AppointmentDefaultsEditor } from "./IntakeProfileEditor";
 import { SetupChecklistCard } from "./SetupChecklist";

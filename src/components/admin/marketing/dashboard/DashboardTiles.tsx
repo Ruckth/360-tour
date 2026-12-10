@@ -96,7 +96,7 @@ function Tile({ label, value, children, hint, inlineDefinitions }: { label: stri
 
 const Strong = ({ children }: { children: ReactNode }) => <span className="font-medium text-foreground">{children}</span>;
 
-export function AddSpendLink({ onClick, label = "Add spend" }: { onClick: () => void; label?: string }) {
+function AddSpendLink({ onClick, label = "Add spend" }: { onClick: () => void; label?: string }) {
   const { capabilities } = useMarketingAccess();
   if (!capabilities.spend) return null;
   return (

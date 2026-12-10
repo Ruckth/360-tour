@@ -10,7 +10,7 @@ import { decodeEscapes, isSecretPath, SECRET_QUERY_KEYS, secretRouteTemplate } f
  */
 
 export {
-  isSecretPath, QUERY_SECRET_PATHS, redactSecretPath, SECRET_PATH_PREFIXES, secretRouteTemplate,
+  isSecretPath, redactSecretPath, SECRET_PATH_PREFIXES, secretRouteTemplate,
 } from "convex/shared/secretLinks";
 
 /** On every answer for a secret page, including redirects, errors and 404s. */

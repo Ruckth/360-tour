@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { TOUCH } from "./customer-ui";
 
 /** Why credit was adjusted: Checkout's edit reasons that fit credit, in plain words. */
-export const CREDIT_REASONS = [
+const CREDIT_REASONS = [
   { code: "serviceRecovery", label: "Service recovery" },
   { code: "guestRequest", label: "Guest request" },
   { code: "staffMistake", label: "Staff mistake" },

@@ -674,23 +674,6 @@
       "noPolicySet": "Per questa prenotazione non sono state stabilite condizioni di cancellazione."
     }
   },
-  "TourSnippets": {
-    "pv-ts1": {
-      "quote": "La piscine à débordement au lever du soleil est magique !"
-    },
-    "pv-ts2": {
-      "quote": "Le séjour ouvert paraît incroyablement luxueux."
-    },
-    "gs-ts1": {
-      "quote": "Une retraite si paisible au milieu de la nature."
-    },
-    "gs-ts2": {
-      "quote": "Le petit-déjeuner sur la terrasse était notre moment préféré !"
-    },
-    "ph-ts1": {
-      "quote": "La lumière du matin à travers les hautes fenêtres est superbe."
-    }
-  },
   "ServiceCatalog": {
     "title": "Esplora i nostri servizi",
     "intro": "Sfoglia le categorie, confronta i prezzi attuali e chiedi al concierge una data e un orario.",

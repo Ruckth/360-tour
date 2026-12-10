@@ -69,18 +69,3 @@ export async function census(page: Page, scope?: string): Promise<Census> {
     return { controlsOnScreen: all.filter(inView).length, controlsOnPage: all.length, wordsOnScreen, wordsOnPage };
   }, { selector: CONTROL_SELECTOR, scope });
 }
-
-/** Counts every user action, so a spec can assert how many taps and typed fields a task takes. */
-export class TapCounter {
-  taps = 0;
-  fields = 0;
-  readonly steps: string[] = [];
-  tap(label: string) {
-    this.taps += 1;
-    this.steps.push(`tap: ${label}`);
-  }
-  field(label: string) {
-    this.fields += 1;
-    this.steps.push(`field: ${label}`);
-  }
-}

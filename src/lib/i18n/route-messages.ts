@@ -31,9 +31,9 @@ export const SHARED_GUEST_NAMESPACES = [
  */
 export const ROUTE_SCOPED_NAMESPACES = {
   // Home opens the villa 360 tour overlay in place (VillaCard → TourViewer), so it needs the tour text too.
-  home: ["Home", "Rooms", "Tour", "TourConclusions", "TourSnippets"],
+  home: ["Home", "Rooms", "Tour", "TourConclusions"],
   // Rooms, My trip and the booking page (its own `goodToKnow` loader) can show the Good to know panel.
-  room: ["GoodToKnow", "Rooms", "Tour", "TourConclusions", "TourSnippets"],
+  room: ["GoodToKnow", "Rooms", "Tour", "TourConclusions"],
   pay: ["HostedPay", "Pay", "PayTrust", "ServiceCatalog", "ServicePayment"],
   guestPay: ["GuestPay", "Pay", "PayTrust"],
   success: ["HostedPay"],
@@ -65,7 +65,7 @@ export function isRouteMessageGroup(value: unknown): value is RouteMessageGroup 
 }
 
 /** Minimal Legal titles needed by SiteFooter on every guest page without shipping full legal text. */
-export type SharedLegalMessages = {
+type SharedLegalMessages = {
   privacy: { title: string };
   terms: { title: string };
 };

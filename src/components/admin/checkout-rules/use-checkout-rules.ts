@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useRef } from "react";
 
 export type Terms = FunctionReturnType<typeof api.commerce.settings.getRules>["terms"];
-export type Switches = FunctionReturnType<typeof api.commerce.settings.getRules>["switches"];
+type Switches = FunctionReturnType<typeof api.commerce.settings.getRules>["switches"];
 export type SaleKind = keyof Switches;
 export type SwitchState = NonNullable<Switches[SaleKind]>;
 type Status = FunctionReturnType<typeof api.commerce.paymentCutover.status>;
