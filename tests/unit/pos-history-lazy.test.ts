@@ -68,7 +68,7 @@ it('subscribes only on first expansion, retains cursors while closed, and resets
   for (const hook of hooks) calls[hook].mockClear();
   await show(backend, second);
   expect(document.querySelectorAll('details[open]')).toHaveLength(0);
-  for (const hook of hooks) expect(calls[hook]).not.toHaveBeenCalledWith(second);
+  for (const hook of hooks) expect(calls[hook]).not.toHaveBeenCalled();
   await toggle('History', true);
   expect(calls.orderHistory).toHaveBeenLastCalledWith(second);
   await toggle('History · all ledgers', true);

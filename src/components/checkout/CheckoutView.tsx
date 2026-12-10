@@ -382,8 +382,7 @@ function Backdrop({ src }: { src?: string }) {
   );
 }
 
-/** The till's catalog and its most-sold items (pos.catalog); undefined until both load. */
-/** The till's catalog: items and the live "frequent" ranking, one object while neither changes. */
+/** The till's catalog: items and the live "frequent" ranking (pos.catalog); undefined until both load. */
 export function useCatalog(): Catalog | undefined {
   const items = useQuery(api.pos.catalog.stableCatalog, {});
   const frequent = useQuery(api.pos.catalog.recentCatalogRanking, {});

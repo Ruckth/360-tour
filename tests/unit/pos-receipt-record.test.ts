@@ -158,7 +158,14 @@ it("has one closed History, and each tab's ledgers load only when first shown", 
   };
   // The ledgers read so far.
   const mounted = new Set<string>();
-  for (const [name, ref] of Object.entries(ledgers)) backend.override(ref, (args, next) => { mounted.add(name); return next(args); });
+  // Each paginated subscription gets a fresh id when its tab mounts, so a remount adds an entry here.
+  const subscriptions = new Set<string>();
+  for (const [name, ref] of Object.entries(ledgers)) backend.override(ref, (args, next) => {
+    mounted.add(name);
+    const id = (args as { paginationOpts?: { id?: number } }).paginationOpts?.id;
+    if (id !== undefined) subscriptions.add(`${name}:${id}`);
+    return next(args);
+  });
   await receipt(backend, orderId);
   expect(mounted.size).toBe(0);
   // One closed History plus the phone receipt preview; no repeated ledgers.
@@ -188,9 +195,12 @@ it("has one closed History, and each tab's ledgers load only when first shown", 
   expect(mounted.has("orderRefunds")).toBe(true);
   // A plain sale paid for no stay or appointment: their ledgers don't load.
   expect(mounted.size).toBe(4);
-  // Visited tabs stay mounted.
+  // Visited tabs stay mounted: revisiting them opens no new subscriptions.
+  const subscribed = subscriptions.size;
+  expect(subscribed).toBeGreaterThan(0);
   await tab("Items"); await tab("Payments");
   expect(mounted.size).toBe(4);
+  expect(subscriptions.size).toBe(subscribed);
 });
 
 it("updates the current record, its count and the open history together; the issued receipt stays the same", async () => {

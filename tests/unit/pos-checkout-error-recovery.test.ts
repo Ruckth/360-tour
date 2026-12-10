@@ -95,7 +95,7 @@ describe('Checkout error recovery', () => {
     let loaded = false;
     // The first page loads (with more behind it) only once `loaded`; the next page stays loading.
     backend.override(api.pos.orders.listOrders, (args, next) => {
-      if (args.paginationOpts.cursor !== null) { loadMore(args.paginationOpts.numItems); return undefined; }
+      if (args.paginationOpts.cursor !== null) { loadMore(args.paginationOpts.numItems, args.paginationOpts.id); return undefined; }
       const page = loaded ? next(args) : undefined;
       return page && { ...page, isDone: false, continueCursor: 'next' };
     });
@@ -106,7 +106,9 @@ describe('Checkout error recovery', () => {
     loaded = true;
     await act(async () => backend.refresh());
     await act(async () => button('Load more').click());
-    expect(loadMore).toHaveBeenCalledWith(20);
+    expect(loadMore).toHaveBeenCalledWith(20, expect.anything());
+    // The override runs on every render; one tap must still open exactly one next-page request.
+    expect(new Set(loadMore.mock.calls.map(([, id]) => id)).size).toBe(1);
   });
 
   it('shows a query loading state and keeps customer separate from booking', async () => {
