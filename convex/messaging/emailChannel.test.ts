@@ -100,11 +100,14 @@ describe('email channel adapter', () => {
 });
 
 describe('email ingress', () => {
-  it('fails closed until enabled and rejects unsigned deliveries', async () => {
+  it('acknowledges and drops deliveries while switched off, and rejects unsigned deliveries', async () => {
     const t = createHarness(convexTest);
     const raw = webhookBody('e0');
     vi.stubEnv('EMAIL_CHANNEL_INBOUND_ENABLED', '');
-    expect((await t.fetch('/email/webhook', { method: 'POST', headers: await signed(raw), body: raw })).status).toBe(503);
+    const off = await t.fetch('/email/webhook', { method: 'POST', headers: await signed(raw), body: raw });
+    expect(off.status).toBe(200);
+    expect(await off.json()).toEqual({ ok: true, processed: 0 });
+    expect(await t.run(ctx => ctx.db.query('staffChannelInbound').take(5))).toHaveLength(0);
     vi.stubEnv('EMAIL_CHANNEL_INBOUND_ENABLED', '1');
     expect((await t.fetch('/email/webhook', { method: 'POST', body: raw })).status).toBe(401);
     expect(await t.run(ctx => ctx.db.query('staffChannelInbound').take(5))).toHaveLength(0);

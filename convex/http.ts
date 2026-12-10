@@ -62,15 +62,17 @@ http.route({
         return new Response('Incomplete checkout', { status: 400 });
       }
       try {
-        const result = service
-          ? await ctx.runMutation(internal.services.payments.stripe.receiveCheckout, {
+        // An orphan (no stay or appointment) lands in the capture review queue for staff and is acknowledged.
+        if (service) {
+          await ctx.runMutation(internal.services.payments.stripe.receiveCheckout, {
             appointmentId: session.metadata?.appointmentId ?? session.client_reference_id,
             sessionId: session.id,
             amountTotal: session.amount_total!,
             currency: session.currency,
             paymentIntentId: session.payment_intent,
-          })
-          : await ctx.runMutation(internal.bookings.payments.stripe.receiveCheckout, {
+          });
+        } else {
+          await ctx.runMutation(internal.bookings.payments.stripe.receiveCheckout, {
             bookingId: session.client_reference_id,
             sessionId: session.id,
             amountTotal: session.amount_total!,
@@ -80,8 +82,7 @@ http.route({
             ...(Array.isArray(session.payment_method_types) ? { methodTypes: session.payment_method_types.filter(type => typeof type === 'string') } : {}),
             ...(stripeEvent ? { event: stripeEvent } : {}),
           });
-        // Orphaned money stays visible as a failed delivery for reconciliation.
-        if (result?.orphaned) return new Response('Payment requires reconciliation', { status: 500 });
+        }
       } catch (error) {
         console.error('Stripe checkout could not confirm booking', error);
         return new Response('Could not confirm booking', { status: 500 });
@@ -127,7 +128,13 @@ http.route({
         const result = isServiceRefund
           ? await ctx.runMutation(internal.services.payments.stripe.recordRefund, refundPayload)
           : await ctx.runMutation(internal.bookings.payments.stripe.recordRefund, refundPayload);
-        if (result?.orphaned) return new Response('Refund requires reconciliation', { status: 500 });
+        // No stay or appointment matches: staff see it under Stripe payment issues, and Stripe stops retrying.
+        if (result?.orphaned) {
+          await ctx.runMutation(internal.bookings.payments.stripe.recordUnmatchedRefund, {
+            event: { eventId: event.id, type: event.type, created: event.created, ...(event.api_version ? { apiVersion: event.api_version } : {}) },
+            paymentIntentId: charge.payment_intent, chargeId: charge.id, amountRefunded: charge.amount_refunded!, currency: charge.currency,
+          });
+        }
       } catch (error) {
         console.error('Stripe refund could not update booking', error);
         return new Response('Could not reconcile refund', { status: 500 });

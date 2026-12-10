@@ -115,10 +115,9 @@ export async function runBeginCheckout(
   const locale = checkoutLocale(args.locale, booking);
   // Reserve the Stripe request body along with its key. Concurrent clicks and retries
   // use identical parameters; a stale or expired reservation starts a new attempt.
-  // A request from before W1a-2 has no method: only card replays it, with its original body.
   const reserved = booking.checkoutRequest;
   if (reserved && reserved.expiresAt > now + 30 * 60 * 1000 &&
-    (reserved.method === undefined ? method === 'card' : reserved.method === method && reserved.locale === locale) &&
+    reserved.method === method && reserved.locale === locale &&
     reserved.total === checkoutBalance(booking) && reserved.currency === booking.currency &&
     reserved.checkIn === booking.checkIn && reserved.checkOut === booking.checkOut &&
     reserved.propertyName === property.name && reserved.guestEmail === booking.guestEmail &&
@@ -169,8 +168,6 @@ export async function createStripeCheckoutSession(
   if (!Number.isSafeInteger(amount) || amount < 1) refuse('refused', 'Invalid booking amount');
   const currency = request.currency.toLowerCase();
   if (!/^[a-z]{3}$/.test(currency)) refuse('refused', 'Invalid booking currency');
-  // A request reserved before W1a-2 has no method: it replays its original body, key and API version.
-  const preW1a2Request = request.method === undefined;
   const successUrl = localizedUrl(request.siteUrl, request.locale, '/booking/success');
   successUrl.searchParams.set('bookingId', bookingId);
   successUrl.searchParams.set('token', accessToken);
@@ -190,11 +187,9 @@ export async function createStripeCheckoutSession(
     'line_items[0][quantity]': '1',
     expires_at: String(request.expiresAt / 1000),
   });
-  if (!preW1a2Request) {
-    body.set('metadata[attempt]', String(request.attempt));
-    body.set('metadata[method]', request.method!);
-    body.set('locale', stripeLocale(request.locale ?? 'en'));
-  }
+  body.set('metadata[attempt]', String(request.attempt));
+  body.set('metadata[method]', request.method ?? 'card');
+  body.set('locale', stripeLocale(request.locale ?? 'en'));
   if (request.guestEmail) body.set('customer_email', request.guestEmail);
   const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
@@ -203,7 +198,7 @@ export async function createStripeCheckoutSession(
       'Content-Type': 'application/x-www-form-urlencoded',
       // The card key keeps its original shape; a Thai QR attempt has its own.
       'Idempotency-Key': request.method === 'promptpay' ? `booking-${bookingId}-${request.attempt}-promptpay` : `booking-${bookingId}-${request.attempt}`,
-      ...(preW1a2Request ? {} : { 'Stripe-Version': request.apiVersion ?? STRIPE_API_VERSION }),
+      'Stripe-Version': request.apiVersion ?? STRIPE_API_VERSION,
     },
     body,
   });

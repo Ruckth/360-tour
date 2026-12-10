@@ -193,7 +193,7 @@ describe('SMS pure rules: segments, Thailand URL policy, E.164 and one-way route
 });
 
 describe('Twilio signed inbound webhook, host-injection defense, dedup and STOP/START/HELP', () => {
-  it('fails closed when disabled or missing trusted URL, and rejects spoofed host/signature', async () => {
+  it('drops deliveries while disabled, fails closed without a trusted URL, and rejects spoofed host/signature', async () => {
     const t = createHarness(convexTest);
     const params = {
       MessageSid: 'SM00000000000000000000000000000001',
@@ -203,9 +203,10 @@ describe('Twilio signed inbound webhook, host-injection defense, dedup and STOP/
       Body: 'Hello',
     };
 
-    // Disabled -> 503.
+    // Disabled -> 200 with empty TwiML, nothing stored.
     vi.stubEnv('SMS_CHANNEL_INBOUND_ENABLED', '0');
-    expect((await postSignedSms(t, params)).status).toBe(503);
+    expect((await postSignedSms(t, params)).status).toBe(200);
+    expect(await t.run(ctx => ctx.db.query('staffChannelInbound').take(5))).toHaveLength(0);
 
     // Missing or non-HTTPS trusted webhook URL -> 503.
     vi.stubEnv('SMS_CHANNEL_INBOUND_ENABLED', '1');

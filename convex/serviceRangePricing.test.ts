@@ -12,6 +12,7 @@ import { includedServiceVat } from './shared/serviceVat';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { fixtureGuestTokenHash } from './testing/fixtures.test-support';
 import { resolveCommerceSettings } from './commerce/model';
+import { STRIPE_API_VERSION } from './settings/model';
 
 const modules = import.meta.glob('./**/*.ts');
 const WEBHOOK_SECRET = 'whsec_service_range_test';
@@ -197,6 +198,8 @@ it('enforces ranged catalog validation, requires reviewed terms before deposit, 
 	});
 	expect(checkout.url).toBe('https://checkout.stripe.com/c/pay/cs_dep_900_1200');
 	expect(depositStripe.requests).toHaveLength(1);
+	// Service checkout pins the same Stripe API version as every other Stripe call.
+	expect((depositStripe.requests[0].headers as Record<string, string>)['Stripe-Version']).toBe(STRIPE_API_VERSION);
 	const depositParams = depositStripe.requests[0].params;
 	expect(depositParams.get('client_reference_id')).toBe(appointmentId);
 	expect(depositParams.get('metadata[entityType]')).toBe('appointment');

@@ -127,7 +127,7 @@ async function resolveOrCreateSocialSession(
   });
 }
 
-/** One transaction accepts the entire signed delivery, deduplicates and schedules BEFORE HTTP 200. */
+/** Accepts, deduplicates and schedules signed events BEFORE HTTP 200. The webhook sends one event per call. */
 export const accept = internalMutation({
   args: { channel: socialChannel, events: v.array(inboundValidator) },
   handler: async (ctx, { channel, events }) => {
@@ -158,6 +158,8 @@ export const accept = internalMutation({
   },
 });
 
+const MAX_EVENTS_PER_DELIVERY = 100;
+
 export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx, 'runMutation'>, request: Request) {
     if (request.method === 'GET') {
       if (channel === 'line') return Response.json({ ok: true, webhook: '/line/webhook' });
@@ -170,18 +172,28 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
     if (raw.byteLength > 500_000) return new Response('Payload too large', { status: 413 });
     const adapter = adapters[channel];
     if (!await adapter.verify(raw, request.headers.get(channel === 'line' ? 'x-line-signature' : 'x-hub-signature-256'))) return new Response('Invalid signature', { status: 401 });
-    let body: unknown;
-    try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); } catch { return new Response('Invalid JSON', { status: 400 }); }
+    // A signed delivery is always acknowledged: what we cannot read or use is ignored, never answered with a 4xx.
     let events;
-    try { events = await adapter.normalize(body); } catch { return new Response('Unsupported webhook object', { status: 404 }); }
-    if (events.length > 100) return new Response('Too many events', { status: 413 });
     try {
-      const result = await ctx.runMutation(internal.messaging.ingress.accept, { channel, events });
-      return Response.json({ ok: true, processed: result.accepted });
+      events = await adapter.normalize(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)));
     } catch {
-      // Do not log raw payloads, provider secrets, reply tokens or guest content.
-      return new Response('Could not persist delivery', { status: 503 });
+      return Response.json({ ok: true, processed: 0, ignored: 'unsupported' });
     }
+    const dropped = Math.max(0, events.length - MAX_EVENTS_PER_DELIVERY);
+    // Do not log raw payloads, provider secrets, reply tokens or guest content.
+    if (dropped) console.warn(`${channel} webhook: dropped ${dropped} events over the ${MAX_EVENTS_PER_DELIVERY}-event limit`);
+    // One mutation per event: a bad event cannot undo the others. Saved events dedupe on a provider retry.
+    let processed = 0, failed = 0;
+    for (const event of events.slice(0, MAX_EVENTS_PER_DELIVERY)) {
+      try {
+        processed += (await ctx.runMutation(internal.messaging.ingress.accept, { channel, events: [event] })).accepted;
+      } catch {
+        failed++;
+      }
+    }
+    // Retry only when a save itself failed.
+    if (failed) return new Response('Could not persist delivery', { status: 503 });
+    return Response.json({ ok: true, processed, ...(dropped ? { dropped } : {}) });
 }
 export function webhook(channel: SocialChannel) {
   return httpAction((ctx, request) => handleWebhook(channel, ctx, request));

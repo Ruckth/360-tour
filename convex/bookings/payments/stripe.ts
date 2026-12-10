@@ -25,6 +25,7 @@ import {
 } from './stripeRefundLedger';
 import { applyCapture, needsCaptureReview, receiveCapture, recordCaptureEvent } from './stripeCapture';
 import { refuse } from '../../shared/refuse';
+import { STRIPE_API_VERSION } from '../../settings/model';
 
 /** A signed Stripe event, as the webhook passes it to the stay handlers (W1a-2). */
 const stripeEventArg = v.object({ eventId: v.string(), type: v.string(), created: v.number(), apiVersion: v.optional(v.string()) });
@@ -325,6 +326,22 @@ export const recordRefund = internalMutation({
   handler: async (ctx, snapshot) => applyRecordRefund(ctx, snapshot),
 });
 
+/**
+ * A signed `charge.refunded` that matches no stay or appointment goes to staff (Stripe payment
+ * issues, in review) and is acknowledged, instead of failing the endpoint for Stripe's 3-day retry.
+ * The row carries no payment intent or charge field, so it never joins refund status or ledger math.
+ */
+export const recordUnmatchedRefund = internalMutation({
+  args: { event: stripeEventArg, paymentIntentId: v.string(), chargeId: v.string(), amountRefunded: v.number(), currency: v.string() },
+  handler: async (ctx, { event, paymentIntentId, chargeId, amountRefunded, currency }) => {
+    if (await findGatewayEvent(ctx, event.eventId)) return;
+    await recordGatewayEvent(ctx, event, {
+      kind: 'refund_succeeded', objectId: chargeId, amountMinor: amountRefunded, currency: currency.toLowerCase(), state: 'review', orphaned: true,
+      note: `Stripe refunded charge ${chargeId} (payment ${paymentIntentId}), but no stay or appointment matches it. Check it in Stripe, then mark it done.`,
+    });
+  },
+});
+
 /** An early refund row whose payment never became a stay's (often another product's) is dropped. */
 export const dropUnclaimedRefund = internalMutation({
   args: { id: v.id('stayGatewayEvents') },
@@ -413,7 +430,7 @@ export const refundRangedPayment = internalAction({
       if (!key) throw new Error('Missing Stripe credentials'); // invariant-only: configuration
       const result = await fetch('https://api.stripe.com/v1/refunds', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Idempotency-Key': `stay-range-refund:${args.paymentId}:${refund.sequence}` },
+        headers: { Authorization: `Bearer ${key}`, 'Idempotency-Key': `stay-range-refund:${args.paymentId}:${refund.sequence}`, 'Stripe-Version': STRIPE_API_VERSION },
         body: new URLSearchParams({ payment_intent: refund.paymentIntentId, amount: String(refund.amount) }),
       });
       if (result.ok) {

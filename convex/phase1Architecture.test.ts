@@ -73,15 +73,29 @@ async function signedStripeDelivery(t: ReturnType<typeof createHarness>, event: 
   return t.fetch('/stripe/webhook', { method: 'POST', body: payload, headers: { 'stripe-signature': `t=${timestamp},v1=${signature}` } });
 }
 
-it('keeps orphaned money visible as failed Stripe deliveries for reconciliation', async () => {
+it('records orphaned Stripe money for staff and acknowledges it, so Stripe stops retrying', async () => {
   const t = createHarness(convexTest);
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_cutover_test');
   const event = { id: 'evt_late_payment', created: Math.floor(Date.now() / 1000), type: 'checkout.session.completed', data: { object: { id: 'cs_late_payment', client_reference_id: 'missing-after-reset', payment_status: 'paid', amount_total: 10050, currency: 'thb', payment_intent: 'pi_late_payment' } } };
-  expect((await signedStripeDelivery(t, event)).status).toBe(500);
-  expect((await signedStripeDelivery(t, event)).status).toBe(500);
+  expect((await signedStripeDelivery(t, event)).status).toBe(200);
+  expect((await signedStripeDelivery(t, event)).status).toBe(200);
   const orphans = await t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_recordedAt', q => q.eq('entityType', 'stripe_orphan')).take(10));
   expect(orphans).toHaveLength(1);
   expect(orphans[0].after).toMatchObject({ type: 'checkout', amount: 10050, currency: 'thb', paymentIntentId: 'pi_late_payment' });
+  // Staff see it in the capture review queue.
+  const reviews = await t.run(ctx => ctx.db.query('stripeCaptureReviews').take(10));
+  expect(reviews).toHaveLength(1);
+  expect(reviews[0]).toMatchObject({ sessionId: 'cs_late_payment', status: 'open', reason: 'Booking missing', amount: 10050 });
+
+  // A refund of a charge no stay or appointment knows is also acknowledged and listed for staff, once.
+  const refund = { id: 'evt_unknown_refund', created: Math.floor(Date.now() / 1000), type: 'charge.refunded', data: { object: { id: 'ch_UnknownRefund1', payment_intent: 'pi_unknown_refund', amount: 5000, amount_refunded: 2000, currency: 'thb', refunds: { data: [{ id: 're_UnknownRefund1', amount: 2000, currency: 'thb', status: 'succeeded' }] } } } };
+  expect((await signedStripeDelivery(t, refund)).status).toBe(200);
+  expect((await signedStripeDelivery(t, refund)).status).toBe(200);
+  const issues = await t.run(ctx => ctx.db.query('stayGatewayEvents').withIndex('by_provider_and_eventId', q => q.eq('provider', 'stripe').eq('eventId', 'evt_unknown_refund')).collect());
+  expect(issues).toHaveLength(1);
+  expect(issues[0]).toMatchObject({ state: 'review', orphaned: true, objectId: 'ch_UnknownRefund1', amountMinor: 2000, currency: 'thb' });
+  expect(issues[0].paymentIntentId).toBeUndefined();
+  expect(issues[0].note).toContain('pi_unknown_refund');
 });
 
 // ── W1a-2: stay checkout events over the signed webhook ─────────────────────────────────────────
