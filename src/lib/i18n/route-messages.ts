@@ -32,11 +32,12 @@ export const SHARED_GUEST_NAMESPACES = [
 export const ROUTE_SCOPED_NAMESPACES = {
   // Home opens the villa 360 tour overlay in place (VillaCard → TourViewer), so it needs the tour text too.
   home: ["Home", "Rooms", "Tour", "TourConclusions", "TourSnippets"],
-  room: ["Rooms", "Tour", "TourConclusions", "TourSnippets"],
+  // Rooms, My trip and the booking page (its own `goodToKnow` loader) can show the Good to know panel.
+  room: ["GoodToKnow", "Rooms", "Tour", "TourConclusions", "TourSnippets"],
   pay: ["HostedPay", "Pay", "PayTrust", "ServiceCatalog", "ServicePayment"],
   guestPay: ["GuestPay", "Pay", "PayTrust"],
   success: ["HostedPay"],
-  trip: ["Trip"],
+  trip: ["GoodToKnow", "Trip"],
   findTrip: ["FindTrip"],
   account: ["Account", "AccountBookingActions", "AccountContacts", "AccountSelfService"],
   experiences: ["Experiences", "ServiceCatalog"],

@@ -13,8 +13,9 @@ import {
   StartRoomUnavailableError,
 } from "@/start-app/guest/room-route";
 
-const { mockSearch, mockReplace, mockTourViewerRender, mockLoadTourViewer, mockPreloadTourViewer, mockGoogleLinks } = vi.hoisted(() => ({
+const { mockSearch, mockReplace, mockTourViewerRender, mockLoadTourViewer, mockPreloadTourViewer, mockGoogleLinks, mockProfile } = vi.hoisted(() => ({
   mockGoogleLinks: { current: undefined as { readUrl: string | null; writeUrl: string | null } | null | undefined },
+  mockProfile: { current: undefined as Record<string, unknown> | undefined },
   mockSearch: { current: new URLSearchParams() },
   mockReplace: vi.fn(),
   mockTourViewerRender: vi.fn(),
@@ -90,7 +91,11 @@ vi.mock("use-intl", () => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">) =>
-    getFunctionName(ref) === "settings/googleReviews:publicLinks" ? mockGoogleLinks.current : undefined,
+    getFunctionName(ref) === "settings/googleReviews:publicLinks" ? mockGoogleLinks.current
+      : getFunctionName(ref) === "settings/settings:publicProfile" ? mockProfile.current
+        : undefined,
+  // Guest payment switches (GoodToKnow's "Pay by" line) stay unanswered here.
+  useQueries: () => ({ switches: undefined }),
 }));
 
 // RoomDetailClient mounts the viewer through RoomTourViewer, which imports it only after the tour is requested.
@@ -128,6 +133,7 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     mockSearch.current = new URLSearchParams();
     mockGoogleLinks.current = undefined;
+    mockProfile.current = undefined;
     mockReplace.mockReset();
     mockTourViewerRender.mockReset();
     // RoomTourViewer caches its import per module instance; each test starts without it.
@@ -187,6 +193,26 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
     const html = render();
     expect(html).toMatch(/<a href="https:\/\/maps\.app\.goo\.gl\/abc123" target="_blank" rel="noopener noreferrer"[^>]*>Read our reviews on Google/);
     expect(html).toContain(enMessages.GoogleReviews.newTab);
+  });
+
+  it("shows Good to know between the direct-booking benefits and the Google link only while guestPolicyPanels is on (WIRE-2 M1)", async () => {
+    const { RoomDetailClient } = await import("@/components/rooms/RoomDetailClient");
+    const render = () => renderToStaticMarkup(React.createElement(RoomDetailClient, { property: sampleVilla }));
+    const guestPolicy = { checkInLocal: "15:00", checkOutLocal: "11:00", cancellationText: "Free cancellation up to 7 days before arrival.", newStayHoldMinutes: 45, policyRevision: 1 };
+    for (const profile of [undefined, { guestPolicyPanels: false, guestPolicy }]) {
+      mockProfile.current = profile;
+      expect(render()).not.toContain('data-testid="good-to-know"');
+    }
+    mockProfile.current = { guestPolicyPanels: true, guestFaq: false, guestPolicy };
+    mockGoogleLinks.current = { readUrl: "https://maps.app.goo.gl/abc123", writeUrl: null };
+    const html = render();
+    expect(html).toContain("Check-in from 15:00 · Check-out by 11:00");
+    expect(html).toContain(guestPolicy.cancellationText);
+    expect(html).toContain("Up to 4 guests");
+    const at = (text: string) => html.indexOf(text);
+    expect(at(enMessages.Villa.directBenefits)).toBeGreaterThan(-1);
+    expect(at(enMessages.Villa.directBenefits)).toBeLessThan(at('data-testid="good-to-know"'));
+    expect(at('data-testid="good-to-know"')).toBeLessThan(at("https://maps.app.goo.gl/abc123"));
   });
 
   it("prioritizes the main photo over gallery thumbnails on an ordinary room visit", async () => {
