@@ -1,4 +1,4 @@
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { RotateCw } from "lucide-react";

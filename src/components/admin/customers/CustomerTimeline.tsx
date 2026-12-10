@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import Link from "@/platform/link";
 import { displayDate } from "@/components/admin/admin-bookings-shared";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { byMonth, eventText, type TimelineEvent } from "./customer-history";
 import { bookingPath } from "./customer-stays";

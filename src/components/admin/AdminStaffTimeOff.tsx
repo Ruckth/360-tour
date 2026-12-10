@@ -21,15 +21,11 @@ import { TimePicker } from "@/components/ui/time-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  resortIsoDate,
-  timeOffRange,
-  timeOffRangeProblem,
-  useNow,
-  type TimeOffInput,
-} from "@/lib/staff-bookings";
+import { useNow } from "@/lib/staff-bookings";
+import { timeOffRange, timeOffRangeProblem, type TimeOffInput } from "convex/shared/timeOff";
+import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
-import { staffDate, staffTime } from "@/lib/staff-time";
+import { staffDate, staffTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { staffCalendarHref } from "@/lib/staff-links";
@@ -135,7 +131,7 @@ export function TimeOffConflictLinks({ staffId, conflicts, onOpen }: { staffId: 
     <li key={c.appointmentId}>
       <Link className="underline underline-offset-2" onClick={(event) => {
         if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onOpen?.();
-      }} href={staffCalendarHref({ date: resortIsoDate(c.start), staffId, appointmentId: c.appointmentId })}>
+      }} href={staffCalendarHref({ date: resortTodayIso(c.start), staffId, appointmentId: c.appointmentId })}>
         {staffDate(c.start, { weekday: true })} {staffTime(c.start)}
       </Link>
     </li>
@@ -160,7 +156,7 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
   const [results, setResults] = useState<TimeOffResults | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const today = resortIsoDate(useNow());
+  const today = resortTodayIso(useNow());
   const allSelected = staff.length > 0 && selected.size === staff.length;
 
   function toggle(id: Id<"staff">, on: boolean) {

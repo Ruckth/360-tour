@@ -14,11 +14,7 @@ import {
   usePickerValue,
   type PickerValueProps,
 } from "./picker-field";
-import {
-  isTimeValue,
-  timeMinuteOptions,
-  timeValueProblem,
-} from "@/lib/dates/values";
+import { isTimeValue, timeMinuteOptions, timeValueProblem } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 
 const hours = Array.from({ length: 24 }, (_, index) =>

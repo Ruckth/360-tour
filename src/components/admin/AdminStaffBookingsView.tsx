@@ -49,19 +49,16 @@ import {
 import {
   appointmentGuestLabel,
   APPOINTMENT_STATUSES,
-  DAY_MS,
-  RESORT_ZONE,
   appointmentStatus,
   appointmentStatusColor,
   displayStatus,
-  resortIsoDate,
-  resortMidnight,
   isOpenAppointmentStartingIn,
   useNow,
   type AppointmentStatus,
 } from "@/lib/staff-bookings";
+import { DAY_MS, RESORT_TIME_ZONE, resortTodayIso, resortMidnight } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
-import { STAFF_CALENDAR_FORMATS, staffDate, staffTime } from "@/lib/staff-time";
+import { STAFF_CALENDAR_FORMATS, staffDate, staffTime } from "@/shared/format/dates";
 import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { appointmentServiceLabel } from "@/lib/service-options";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -98,7 +95,7 @@ const MAX_SCHEDULE_DAYS = 14;
 const CALENDAR_I18N = { viewNames: { resource: "Day", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
 
 function todayRange() {
-  const from = resortMidnight(resortIsoDate(Date.now()));
+  const from = resortMidnight(resortTodayIso(Date.now()));
   return { from, to: from + DAY_MS };
 }
 
@@ -231,7 +228,7 @@ function StaffCalendar() {
     if (revealed) visible.delete(revealed.staffId);
     return visible;
   }, [savedHiddenStaff, linkedStaffId, revealed, scopedDay]);
-  const targetDay = linked ? resortIsoDate(linked.start) : link.date;
+  const targetDay = linked ? resortTodayIso(linked.start) : link.date;
   const linkKey = searchParams.toString();
   const lastLink = useRef(linkKey);
   const appliedDay = useRef(link.date);
@@ -582,7 +579,7 @@ function StaffCalendar() {
   const proposedAppointment = proposal && proposal.kind !== "break"
     ? proposal.appointment
     : undefined;
-  const startNew = () => setDraft({ date: resortIsoDate(Math.max(range.from, Date.now())) });
+  const startNew = () => setDraft({ date: resortTodayIso(Math.max(range.from, Date.now())) });
   useNewShortcut(startNew, Boolean(data) && activeServices.length > 0);
 
   const scheduleKey = (
@@ -627,12 +624,12 @@ function StaffCalendar() {
           view={view}
           onViewChange={(next) => { setDismissedScope(scopedDay); setView(next); }}
           date={date}
-          onDateChange={(next) => { if (scopedDay && resortIsoDate(next.getTime()) !== scopedDay) setDismissedScope(scopedDay); setDate(next); }}
+          onDateChange={(next) => { if (scopedDay && resortTodayIso(next.getTime()) !== scopedDay) setDismissedScope(scopedDay); setDate(next); }}
           views={[...STAFF_VIEWS]}
           // listSchedule serves at most 14 days; the list defaults to 30.
           agendaDayCount={scopedDay || phone ? 1 : 7}
           resources={resources}
-          timeZone={RESORT_ZONE}
+          timeZone={RESORT_TIME_ZONE}
           dayStartHour={6}
           dayEndHour={23}
           interval={60}
@@ -645,7 +642,7 @@ function StaffCalendar() {
           renderEventAction={renderEventAction}
           renderAgendaEvent={renderEvent}
           renderResourceHeader={renderResourceHeader}
-          renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && layout.ready && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff] as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}<Button disabled={!data || activeServices.length === 0} onClick={() => setDraft({ date: resortIsoDate(range.from) })}>New appointment</Button></div>}
+          renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && layout.ready && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff] as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}<Button disabled={!data || activeServices.length === 0} onClick={() => setDraft({ date: resortTodayIso(range.from) })}>New appointment</Button></div>}
           canDropEvent={canDropEvent}
           onEventClick={(occurrence) => {
             const eventData = occurrence.event.data;
@@ -664,7 +661,7 @@ function StaffCalendar() {
             const start = slot.date.getTime();
             setDraft({
               // Preserve the selected historical slot for staff record entry.
-              date: resortIsoDate(start),
+              date: resortTodayIso(start),
               staffId: slot.resourceId as Id<"staff"> | undefined,
               start,
             });
@@ -838,7 +835,7 @@ function StaffCalendar() {
         onBookAgain={(appointment) => {
           if (activeServices.length === 0) return;
           closeAppointment();
-          setDraft({ date: resortIsoDate(Math.max(appointment.start, Date.now())), staffId: appointment.staffId, rebook: appointment });
+          setDraft({ date: resortTodayIso(Math.max(appointment.start, Date.now())), staffId: appointment.staffId, rebook: appointment });
         }}
         onClose={closeAppointment}
       />
@@ -879,7 +876,7 @@ function StaffCalendar() {
             </DialogHeader>
             <DialogFooter className="gap-2">
               <Button variant="outline" onClick={() => setOffShift(null)}>Close</Button>
-              <ButtonLink href={staffRosterHref({ date: resortIsoDate(offShift.start), staffId: offShift.staffId })}>Open roster week</ButtonLink>
+              <ButtonLink href={staffRosterHref({ date: resortTodayIso(offShift.start), staffId: offShift.staffId })}>Open roster week</ButtonLink>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -912,7 +909,7 @@ function StaffCalendar() {
 
 function scopeLabel(range: { from: number; to: number }) {
   const last = range.to - 1;
-  return resortIsoDate(range.from) === resortIsoDate(last)
+  return resortTodayIso(range.from) === resortTodayIso(last)
     ? staffDate(range.from, { weekday: true })
     : `${staffDate(range.from, { weekday: true })} – ${staffDate(last, { weekday: true })}`;
 }

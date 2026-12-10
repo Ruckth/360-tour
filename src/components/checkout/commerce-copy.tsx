@@ -2,7 +2,7 @@ import { useTranslations } from "use-intl";
 import { useMemo } from "react";
 import { formatMoney } from "@/shared/format";
 import type { CommerceCopy } from "./types";
-import { formatResort } from "./checkout-ui";
+import { formatResort } from "@/shared/format/dates";
 
 /** The Commerce translator with the till's money and Bangkok dates (refusalText, guestFactText and the receipt use it). */
 export function useCommerceCopy(): CommerceCopy {

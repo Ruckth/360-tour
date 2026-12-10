@@ -1,4 +1,4 @@
-import { DAY_MS, resortDateTime, resortMidnight, resortTime24, resortTodayIso as resortIsoDate } from './time';
+import { DAY_MS, resortDateTime, resortMidnight, resortTime24, resortTodayIso } from './time';
 import { refuse } from './refuse';
 
 /** Time off as entered: dates plus optional times. Blank times mean whole days. */
@@ -35,9 +35,9 @@ export function timeOffInput(range: { start: number; end: number }): TimeOffInpu
   const startTime = resortTime24(range.start);
   const endTime = resortTime24(range.end);
   return {
-    from: resortIsoDate(range.start),
+    from: resortTodayIso(range.start),
     // A range ending at midnight ends on the previous day.
-    to: resortIsoDate(endTime === "00:00" ? range.end - 1 : range.end),
+    to: resortTodayIso(endTime === "00:00" ? range.end - 1 : range.end),
     startTime: startTime === "00:00" ? "" : startTime,
     endTime: endTime === "00:00" ? "" : endTime,
   };

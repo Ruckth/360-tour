@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import {
   CORRECTION_REASON_CHIPS,
   createOperationKey,

@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Link from "@/platform/link";
 import { errorText } from "@/shared/format/errors";
-import { staffDate, staffDateTime } from "@/lib/staff-time";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { CHANNELS } from "./customer-history";
 import { chatPath, contactLabel, TOUCH } from "./customer-ui";

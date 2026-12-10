@@ -15,7 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
-import { useResortBusinessDate } from "@/lib/staff-bookings";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phone";
 import { Failure } from "./customer-parts";

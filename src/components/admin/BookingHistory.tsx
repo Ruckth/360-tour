@@ -1,4 +1,4 @@
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { Disclosure } from "@/components/ui/disclosure";
 import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";

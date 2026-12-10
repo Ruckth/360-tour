@@ -22,7 +22,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { errorText } from "@/shared/format/errors";
-import { staffDate } from "@/lib/staff-time";
+import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "./ConfirmDialog";
 import { personLabel } from "./person-label";

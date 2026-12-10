@@ -3,7 +3,7 @@ import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
-import { resortMidnight } from "@/lib/staff-bookings";
+import { resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 

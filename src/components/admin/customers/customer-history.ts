@@ -2,7 +2,7 @@ import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { pluralize } from "@/components/admin/admin-bulk";
 import { formatDate, formatMoney } from "@/shared/format";
-import { staffDate } from "@/lib/staff-time";
+import { staffDate } from "@/shared/format/dates";
 import { stayDates, stayStatusText } from "./customer-stays";
 
 type TimelinePage = FunctionReturnType<typeof api.pos.customerHistory.customerTimeline>;

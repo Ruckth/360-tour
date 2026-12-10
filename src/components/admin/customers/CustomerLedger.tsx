@@ -9,7 +9,7 @@ import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { useResortBusinessDate } from "@/lib/staff-bookings";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { CreditAdjustForm } from "./CreditAdjust";
 import { ledgerText, type LedgerItem } from "./customer-history";

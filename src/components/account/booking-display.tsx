@@ -1,5 +1,6 @@
 import { accountBookingHref } from "@/lib/account/account-links";
 import { formatDate, formatDateTime } from "@/shared/format";
+import { isoMonthShort } from "@/shared/format/dates";
 import { useLocale, useTranslations } from "use-intl";
 import { ItemRow, StatusLabel } from "./AccountParts";
 import type { BookingRow } from "./account-types";
@@ -12,8 +13,8 @@ export function bookingWhen(row: Pick<BookingRow, "kind" | "from" | "to" | "star
 }
 
 function CalendarChip({ iso, locale }: { iso: string; locale: string }) {
-  const [y, m, d] = iso.split("-").map(Number);
-  const month = new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(Date.UTC(y ?? 2000, (m ?? 1) - 1, d ?? 1));
+  const [, , d] = iso.split("-").map(Number);
+  const month = isoMonthShort(iso, locale);
   return (
     <span aria-hidden="true" className="grid size-12 shrink-0 place-content-center rounded-md bg-muted text-center leading-none">
       <b className="text-lg text-foreground">{d}</b>

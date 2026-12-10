@@ -173,6 +173,44 @@ it('applies architecture/no-currency-intl to src/ except src/shared/format/**', 
   expect(await rule('src/shared/format/money.ts')).toBeUndefined();
 });
 
+const dateIntl = (code: string) => new Linter().verify(code, {
+  files: ['**/*.ts'],
+  plugins: { architecture },
+  languageOptions: { parser: tseslint.parser },
+  rules: { 'architecture/no-date-intl': 'error' },
+}, 'src/components/example.ts').map(message => message.ruleId);
+
+it.each([
+  "new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });",
+  'Intl.DateTimeFormat().resolvedOptions().timeZone;',
+  "new Intl['DateTimeFormat']('th', { month: 'long' });",
+  'date.toLocaleDateString();',
+  "at.toLocaleTimeString('en-GB', { hour: '2-digit' });",
+  "new Date(at).toLocaleString('en-GB');",
+  "value.toLocaleString('en-GB', { timeZone: 'Asia/Bangkok' });",
+  "value['toLocaleDateString']('th');",
+])('rejects ad-hoc date formatting outside src/shared/format/dates.ts: %s', code => {
+  expect(dateIntl(code)).toEqual(['architecture/no-date-intl']);
+});
+
+it.each([
+  "count.toLocaleString('en-US');",
+  'total.toLocaleString();',
+  "amount.toLocaleString('en-US', { maximumFractionDigits: 2 });",
+  "new Intl.NumberFormat('en-US');",
+  'const formatter: Intl.DateTimeFormat | null = null;',
+])('allows number formatting and Intl.DateTimeFormat types: %s', code => {
+  expect(dateIntl(code)).toEqual([]);
+});
+
+it('applies architecture/no-date-intl to src/ except src/shared/format/dates.ts', async () => {
+  const eslint = new ESLint();
+  const rule = async (path: string) => (await eslint.calculateConfigForFile(path))?.rules?.['architecture/no-date-intl'];
+  expect(await rule('src/components/admin/labels.ts')).toEqual([2]);
+  expect(await rule('src/shared/format/money.ts')).toEqual([2]);
+  expect(await rule('src/shared/format/dates.ts')).toBeUndefined();
+});
+
 it('limits raw public builders to the exact auth model and preserves internal builder reexports', () => {
   const raw = "import { query as rawQuery } from '../_generated/server';";
   expect(issues('convex/auth/model.ts', raw)).toEqual([]);

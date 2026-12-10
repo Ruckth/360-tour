@@ -2,7 +2,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { staffDate } from "@/lib/staff-time";
+import { staffDate } from "@/shared/format/dates";
 import { PAYMENT_ORIGIN_LABELS, REFUND_METHODS, type RefundMethod } from "./admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
 

@@ -33,7 +33,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { addDaysIso, nightsBetweenIso } from '@/lib/booking/dates';
 import { resortTodayIso } from 'convex/shared/time';
 import { errorText } from "@/shared/format/errors";
-import { STAFF_CALENDAR_FORMATS, staffDateTime } from "@/lib/staff-time";
+import { STAFF_CALENDAR_FORMATS, staffDateTime } from "@/shared/format/dates";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { hotelPanel } from "@/components/admin/admin-routes";

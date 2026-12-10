@@ -8,7 +8,8 @@ import { lastUsableAt } from "convex/shared/commerce/validity";
 import { lineCouponDiscount, lineGross, lineMemberDiscount, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
 import { refusalText } from "./commerce-refusals";
 import type { AdjustTarget, CommerceCopy, ExternalMethod, LegState, OrderId, OrderLine, PaymentAttemptView, ReturnView } from "./types";
-import { contentLabel, depositSurplusLabel, formatResort, voucherTenderLabel, type ReceiptCommerce, type ReceiptRowExtras, type VoucherTender } from "./checkout-ui";
+import { contentLabel, depositSurplusLabel, voucherTenderLabel, type ReceiptCommerce, type ReceiptRowExtras, type VoucherTender } from "./checkout-ui";
+import { formatResort } from "@/shared/format/dates";
 import { useCommerceCopy } from "./commerce-copy";
 import { useReceiptAttempt, useReturnable } from "./commerce";
 

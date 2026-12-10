@@ -15,7 +15,7 @@ import { localizeHref } from "@/i18n/routing";
 import { accountHref } from "@/lib/account/account-links";
 import { type PublicBooking } from '@/lib/booking/backend-types';
 import { resort } from "@/lib/data/resort-config";
-import { formatPickerDate } from "@/lib/dates/format";
+import { formatPickerDate } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
 
 import { useConvex, useQuery } from 'convex/react';

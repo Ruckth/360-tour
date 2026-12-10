@@ -32,8 +32,13 @@ it.each([
   ['Asia/Tokyo', '2026-11-14'],
 ])('keeps business dates and local Date picker semantics distinct in %s', (zone, localToday) => {
   // Run actual modules in a fresh process so the native browser-like local Date zone really changes.
-  const source = ['convex/shared/dates.ts', 'convex/shared/time.ts', 'src/lib/dates/values.ts']
-    .map(file => ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } }).outputText.replace(/^import .*;\n/gm, '')).join('\n');
+  // The picker helpers live beside React hooks in src/shared/format/dates.ts, so take only those functions.
+  const formatDates = ts.createSourceFile('dates.ts', readFileSync('src/shared/format/dates.ts', 'utf8'), ts.ScriptTarget.Latest, true);
+  const pickerValues = formatDates.statements
+    .filter(node => ts.isFunctionDeclaration(node) && ['dateToIso', 'isoToDate'].includes(node.name?.text ?? ''))
+    .map(node => node.getText(formatDates)).join('\n');
+  const source = [readFileSync('convex/shared/dates.ts', 'utf8'), readFileSync('convex/shared/time.ts', 'utf8'), pickerValues]
+    .map(code => ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } }).outputText.replace(/^import .*;\n/gm, '')).join('\n');
   const checks = `
     import assert from 'node:assert/strict';
     const at = Date.parse('2026-11-13T17:00:00Z');

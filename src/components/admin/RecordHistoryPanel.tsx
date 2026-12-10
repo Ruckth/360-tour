@@ -4,7 +4,7 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
 import { personLabel } from "./person-label";
 

@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { errorText } from "@/shared/format/errors";
-import { staffDate } from "@/lib/staff-time";
+import { staffDate } from "@/shared/format/dates";
 
 export function GuestAccountLink({ customerId }: { customerId: Id<"customers"> }) {
   const link = useQuery(api.pos.guestAccount.linkStatus, { customerId });

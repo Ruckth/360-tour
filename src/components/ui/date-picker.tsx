@@ -15,8 +15,7 @@ import {
   usePickerValue,
   type PickerValueProps,
 } from "./picker-field";
-import { dateToIso, dateValueProblem, isoToDate } from "@/lib/dates/values";
-import { formatPickerDate, getCalendarFormatters } from "@/lib/dates/format";
+import { dateToIso, dateValueProblem, isoToDate, formatPickerDate, getCalendarFormatters } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 
 export type DatePickerProps = PickerValueProps & {

@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { historyChangeText, historyRevision, visibleHistoryChanges } from "./purchasing-display";
 import type { StockPurchaseEvent } from "./stock-types";
 

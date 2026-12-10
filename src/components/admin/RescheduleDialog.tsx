@@ -14,13 +14,11 @@ import { cn } from "@/lib/utils";
 import { moveProposal, scheduleRows, type ScheduleProposal } from "@/lib/schedule-changes";
 import {
   appointmentGuestLabel,
-  resortDateTime,
-  resortIsoDate,
-  resortTime24,
   useNow,
 } from "@/lib/staff-bookings";
+import { resortDateTime, resortTodayIso, resortTime24 } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
-import { staffTime } from "@/lib/staff-time";
+import { staffTime } from "@/shared/format/dates";
 
 type Appointment = Doc<"appointments">;
 
@@ -50,7 +48,7 @@ export function RescheduleDialog({
   const [original] = useState(appointment);
   const [staffId, setStaffId] = useState<Id<"staff">>(initial?.staffId ?? original.staffId);
   const [start, setStart] = useState(initial?.start ?? original.start);
-  const [date, setDate] = useState(resortIsoDate(start));
+  const [date, setDate] = useState(resortTodayIso(start));
   const now = useNow();
   const options = useQuery(api.services.admin.rescheduleOptions, { appointmentId: original._id, date });
 
@@ -64,7 +62,7 @@ export function RescheduleDialog({
   const proposal = moveProposal(original, { start, staffId });
   const after = movedWindow(original, start);
   // The booked time keeps its chip on its own day and person, so picking another time never reflows the grid.
-  const booked = staffId === original.staffId && date === resortIsoDate(original.start) ? [original.start] : [];
+  const booked = staffId === original.staffId && date === resortTodayIso(original.start) ? [original.start] : [];
   const chips = [...new Set([...times, ...booked, ...(open ? [] : [start])])].sort((a, b) => a - b);
   /** Once the times load, brings the selected chip into view inside the chip grid, without moving the dialog. */
   const revealed = useRef(false);

@@ -1,6 +1,6 @@
 import { SelectField } from "@/components/ui/select-field";
 import type { Id } from 'convex/_generated/dataModel';
-import { addDays } from 'convex/shared/dates';
+import { addDays, nightsBetweenIso } from 'convex/shared/dates';
 
 import { Check, Plus, Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
@@ -15,7 +15,7 @@ import { TONES } from "../status-tones";
 import { Callout, FieldError, NumberField, SideCard, nextEditorKey } from "./MarketingBits";
 import { parseWhole } from "./coupon-form";
 import { formatDate, formatMoney } from "@/shared/format";
-import { directOfferApplied, nightsBetween, quoteVerdict } from "./marketing-format";
+import { directOfferApplied, quoteVerdict } from "./marketing-format";
 import { errorText } from "@/shared/format/errors";
 import type { CouponScope, MarketingActions, MarketingProperty, OfferResult } from "./types";
 
@@ -70,7 +70,7 @@ export function TestQuotePanel({
   const [log, setLog] = useState<Tested[]>([]);
 
   const withStay = scope !== "services" || includeStay;
-  const nights = nightsBetween(checkIn, checkOut);
+  const nights = nightsBetweenIso(checkIn, checkOut);
   const villaInfo = properties.find((property) => property.slug === villa);
   const catalog = serviceCatalog?.choices ?? [];
   const validServices = new Map<string, Id<"services">>(catalog.map(({ id }) => [id, id]));

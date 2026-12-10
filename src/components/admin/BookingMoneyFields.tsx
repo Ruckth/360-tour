@@ -5,7 +5,8 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { resortDateTime, resortIsoDate, resortTime24, useNow } from "@/lib/staff-bookings";
+import { useNow } from "@/lib/staff-bookings";
+import { resortDateTime, resortTodayIso, resortTime24 } from "convex/shared/time";
 import { MONEY_METHOD_LABELS } from "./admin-bookings-shared";
 import { cn } from "@/lib/utils";
 
@@ -18,13 +19,13 @@ import { cn } from "@/lib/utils";
 export function useEffectiveTime(initial?: number) {
   const now = useNow();
   const [opened] = useState(() => initial ?? Date.now());
-  const [date, setDate] = useState(resortIsoDate(opened));
+  const [date, setDate] = useState(resortTodayIso(opened));
   const [time, setTime] = useState(resortTime24(opened));
   const at = date && /^\d{2}:\d{2}$/.test(time) ? resortDateTime(date, time) : Number.NaN;
   // The server allows a few minutes of clock drift; anything later is a future date.
   const valid = Number.isFinite(at) && at <= Math.max(now, opened) + 5 * 60_000;
-  const edited = date !== resortIsoDate(opened) || time !== resortTime24(opened);
-  return { date, setDate, time, setTime, at: valid ? at : null, future: Number.isFinite(at) && !valid, today: resortIsoDate(Math.max(now, opened)), edited };
+  const edited = date !== resortTodayIso(opened) || time !== resortTime24(opened);
+  return { date, setDate, time, setTime, at: valid ? at : null, future: Number.isFinite(at) && !valid, today: resortTodayIso(Math.max(now, opened)), edited };
 }
 
 /**

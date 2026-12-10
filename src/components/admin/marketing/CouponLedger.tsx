@@ -8,7 +8,9 @@ import { StatusBadge } from "../StatusBadge";
 import { useMarketingAccess } from "./MarketingAccess";
 import { SideCard } from "./MarketingBits";
 import { formatDateRange, formatMoney } from "@/shared/format";
-import { REDEMPTION_STATE, REDEMPTION_STATES, formatStamp, nightsBetween, redemptionCounts } from "./marketing-format";
+import { REDEMPTION_STATE, REDEMPTION_STATES, redemptionCounts } from "./marketing-format";
+import { nightsBetweenIso } from "convex/shared/dates";
+import { staffDateTime } from "@/shared/format/dates";
 import type { RedemptionRow, RedemptionState } from "./types";
 
 const PAGE = 10;
@@ -93,13 +95,13 @@ export function CouponLedger({ code, redemptions }: { code: string; redemptions:
 function LedgerRow({ row }: { row: RedemptionRow }) {
   const { role } = useMarketingAccess();
   const meta = REDEMPTION_STATE[row.state];
-  const nights = row.booking ? nightsBetween(row.booking.checkIn, row.booking.checkOut) : 0;
+  const nights = row.booking ? nightsBetweenIso(row.booking.checkIn, row.booking.checkOut) : 0;
   const gone = row.state === "released";
   return (
     <li className="grid gap-1 px-4 py-3" data-testid="ledger-row">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <StatusBadge tone={meta.tone} label={meta.label} />
-        <span className="text-xs tabular-nums text-muted-foreground">{formatStamp(row.updatedAt)}</span>
+        <span className="text-xs tabular-nums text-muted-foreground">{staffDateTime(row.updatedAt)}</span>
         <span className={cn("ms-auto font-semibold tabular-nums text-foreground", gone && "text-muted-foreground line-through")}>
           <span className="sr-only">Discount </span>
           {formatMoney(row.discount)}

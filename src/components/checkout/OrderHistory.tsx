@@ -3,14 +3,14 @@ import { api } from "convex/_generated/api";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import type { CustomerPage, OrderHistoryRow, OrderId } from "./types";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { discountText } from "./discount-input";
 import type { LineDiscount } from "convex/shared/orderMath";
 import { HistoryDetails } from "./HistoryDetails";
 
-/** When a history entry happened, as the admin shows every moment (staff-time.ts). */
+/** When a history entry happened, as the admin shows every moment (staffDateTime in shared/format/dates.ts). */
 export const historyTime = (at: number) => staffDateTime(at);
 const labels: Record<string, string> = {
   line_added: "Item added",

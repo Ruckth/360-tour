@@ -42,9 +42,10 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toast, useToast } from "@/components/ui/toast";
-import { appointmentGuestLabel, resortIsoDate } from "@/lib/staff-bookings";
+import { appointmentGuestLabel } from "@/lib/staff-bookings";
+import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
-import { staffDate, staffTime } from "@/lib/staff-time";
+import { isoWeekdayShort, staffDate, staffTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 
@@ -75,7 +76,6 @@ const PRESETS: Array<Plan & { id: string; label: string; hint: string; icon: Luc
 ];
 
 const utcDay = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
-const weekdayShort = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 
 /** The Monday of the week containing `iso`. */
 function mondayOf(iso: string) {
@@ -85,7 +85,7 @@ function mondayOf(iso: string) {
 
 export function StaffRosterView() {
   const [historyPerson, setHistoryPerson] = useState("");
-  const [today] = useState(() => resortIsoDate(Date.now()));
+  const [today] = useState(() => resortTodayIso(Date.now()));
   // A deep link (?date=&staff=) opens that week with that person's day selected.
   const searchParams = useSearchParams();
   const [link] = useState(() => parseStaffRosterLink(searchParams));
@@ -556,7 +556,7 @@ export function StaffRosterView() {
                   className="relative h-12 min-w-0 flex-col gap-0 px-0"
                   onClick={() => setDayCol(col)}
                 >
-                  <span className="text-[11px] font-medium">{weekdayShort.format(utcDay(date))}</span>
+                  <span className="text-[11px] font-medium">{isoWeekdayShort(date)}</span>
                   <span className="text-sm font-semibold">{new Date(utcDay(date)).getUTCDate()}</span>
                   {count ? <span aria-hidden className="absolute -end-0.5 -top-1 min-w-4 rounded-full bg-primary px-1 text-[10px] font-semibold leading-4 text-primary-foreground ring-2 ring-background">{count}</span> : null}
                 </Button>
@@ -643,7 +643,7 @@ export function StaffRosterView() {
                         }
                       }}
                     >
-                      <span className="font-medium text-muted-foreground">{weekdayShort.format(utcDay(date))}</span>
+                      <span className="font-medium text-muted-foreground">{isoWeekdayShort(date)}</span>
                       <span
                         className={cn(
                           "mt-0.5 flex size-6 items-center justify-center rounded-full text-sm font-semibold",

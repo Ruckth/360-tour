@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Toast, useToast } from "@/components/ui/toast";
 import Link from "@/platform/link";
-import { useResortBusinessDate } from "@/lib/staff-bookings";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { ChaseItemActions } from "./ChaseActions";
 import { chasePath, dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";

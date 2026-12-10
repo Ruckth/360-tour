@@ -7,7 +7,7 @@ it("reuses locale formatters across date and calendar renders", async () => {
     return new Original(locale, options);
   });
   try {
-    const { formatPickerDate, getCalendarFormatters } = await import("@/lib/dates/format");
+    const { formatPickerDate, getCalendarFormatters } = await import("@/shared/format/dates");
     const first = formatPickerDate("2026-11-14", "en");
     const calendar = getCalendarFormatters("en");
     for (let index = 0; index < 100; index++) {

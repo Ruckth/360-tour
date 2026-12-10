@@ -1,5 +1,5 @@
 import { MAX_TENDERS, stillToCollect } from "convex/shared/orderMath";
-import { resortIsoDate } from "@/lib/staff-bookings";
+import { resortTodayIso } from "convex/shared/time";
 import type { ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, ReviewedCustomer } from "./types";
 
 /*
@@ -9,7 +9,7 @@ import type { ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, Reviewe
  */
 
 /** The Bangkok business date for a payment received now. */
-export const todayBusinessDate = () => resortIsoDate(Date.now());
+export const todayBusinessDate = () => resortTodayIso(Date.now());
 
 /** The reviewed customers: today only the payer. Package owners and attendees join with their waves. */
 export function reviewedCustomers(view: OrderView): ReviewedCustomer[] {

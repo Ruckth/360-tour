@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { errorCode } from "@/lib/account/account-format";
 import { useLocale, useTranslations } from "use-intl";
+import { monthNameLong } from "@/shared/format/dates";
 import { GuestContactChange } from "./GuestContactChange";
 import { AccountGate, ManageSignIn } from "./AccountGate";
 import { SignOutButton } from "./AccountShell";
@@ -157,7 +158,7 @@ export function OccasionsForm({ profile }: { profile: Profile }) {
   const anniversary = draft?.fields.anniversary ?? profile.anniversary ?? "";
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-  const monthName = (month: number) => new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" }).format(Date.UTC(2000, month - 1, 1));
+  const monthName = (month: number) => monthNameLong(month, locale);
   const dirty = birthday !== (profile.birthday ?? "") || anniversary !== (profile.anniversary ?? "");
 
   function edit<K extends keyof Fields>(field: K, value: Fields[K]) {

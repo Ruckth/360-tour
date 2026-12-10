@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { createTranslator } from "use-intl";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import commerceEn from "../../../../messages/commerce/en.json";
 
 /**

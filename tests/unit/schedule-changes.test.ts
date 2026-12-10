@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
 import { breakFromDrag, moveProposal, scheduleRows, turnaroundFromTail } from "@/lib/schedule-changes";
-import { resortDateTime } from "@/lib/staff-bookings";
+import { resortDateTime } from "convex/shared/time";
 
 const mali = "staff-mali" as Id<"staff">;
 const nok = "staff-nok" as Id<"staff">;

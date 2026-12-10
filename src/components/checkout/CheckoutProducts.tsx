@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { DAY_MS, resortMidnight, resortTodayIso } from 'convex/shared/time';
-import { useResortBusinessDate } from '@/lib/staff-bookings';
+import { useResortBusinessDate } from '@/shared/format/dates';
 import { defaultRangeCancellation, PICKUP_WINDOW_MS, validPickupDeadline } from 'convex/shared/rangedPrice';
 import { RangePickups } from "./RangePickups";
 import { MAX_QTY } from "convex/shared/orderMath";

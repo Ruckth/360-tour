@@ -1,7 +1,7 @@
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import Link from "@/platform/link";
-import { useResortBusinessDate } from "@/lib/staff-bookings";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { canOpenCustomers } from "../admin-access";
 import { useStaffAccess } from "../staff-access";

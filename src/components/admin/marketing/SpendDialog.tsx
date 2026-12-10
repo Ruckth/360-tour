@@ -17,7 +17,7 @@ import { useMarketingAccess } from "./MarketingAccess";
 import { FieldError, FieldHint, NumberField } from "./MarketingBits";
 import { wholeText } from "./coupon-form";
 import { formatDateRange, formatMoney } from "@/shared/format";
-import { bangkokToday } from "./marketing-format";
+import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
 
 /**
@@ -61,7 +61,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
   const [opener] = useState(() => typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const confirm = useConfirm();
   const [form, setForm] = useState(() => {
-    const today = bangkokToday(now ?? Date.now());
+    const today = resortTodayIso(now ?? Date.now());
     const start = entry ?? defaults;
     return {
       campaignId: (start?.campaignId ?? campaigns[0]?.id ?? "") as string,

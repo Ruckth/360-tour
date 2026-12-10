@@ -1,5 +1,17 @@
-import { calendarIntlLocale } from "convex/shared/dates";
-import { RESORT_TIME_ZONE } from "convex/shared/time";
+import { tz } from "@date-fns/tz";
+import { format } from "date-fns";
+import { useEffect, useState } from "react";
+import type { DayPickerProps } from "react-day-picker";
+import { calendarIntlLocale, isCalendarDate } from "convex/shared/dates";
+import { DAY_MS, RESORT_TIME_ZONE, resortMidnight, resortTodayIso } from "convex/shared/time";
+import { timeOffInput } from "convex/shared/timeOff";
+
+/*
+ * Every date and time the app shows, and the date-picker values behind them. Business dates are
+ * resort (Bangkok) days as "YYYY-MM-DD"; pickers hold local Date parts (see dateToIso). Business
+ * arithmetic lives in convex/shared/time and convex/shared/dates. Lint keeps Intl.DateTimeFormat
+ * and toLocale*String here (architecture/no-date-intl).
+ */
 
 const MAX_FORMATTER_CACHE = 32;
 const dateFormatCache = new Map<string, Intl.DateTimeFormat>();
@@ -204,4 +216,237 @@ export function formatDateRange(
   if (from) return `from ${compactIsoDay(from)}`;
   if (to) return `until ${compactIsoDay(to)}`;
   return "Ongoing";
+}
+
+// ---------------------------------------------------------------------------------------------
+// Staff (admin) dates and times.
+
+/*
+ * How the admin shows a moment: "14 Nov, 13:07", "14 Nov" and "13:07", always in resort
+ * (Bangkok) time, whatever the device's zone. The year is added only when it isn't the current
+ * year in Bangkok: "28 Dec 2025, 09:30". Guest-facing text, the printed receipt and exports keep
+ * their own formats; date inputs keep theirs.
+ */
+const IN_RESORT = { in: /* @__PURE__ */ tz(RESORT_TIME_ZONE) };
+
+/**
+ * A date-fns `format` in resort (Bangkok) time, whatever the device's zone, as the order history and
+ * payment dates show it: receipts and the Orders list read the same on every till.
+ */
+export const formatResort = (ms: number, pattern: string) => format(ms, pattern, IN_RESORT);
+const sameYear = (ms: number, now: number) => formatResort(ms, "yyyy") === formatResort(now, "yyyy");
+
+type StaffDateOptions = {
+  /** "Mon 14 Nov": for schedules, where the day of the week matters. */
+  weekday?: boolean;
+  /** "Now" for the year rule; tests pass it. */
+  now?: number;
+};
+
+/** "14 Nov", "Mon 14 Nov", or "14 Nov 2025" outside the current year. */
+export function staffDate(ms: number, { weekday = false, now = Date.now() }: StaffDateOptions = {}) {
+  const day = `${weekday ? "EEE " : ""}d MMM`;
+  return formatResort(ms, sameYear(ms, now) ? day : `${day} yyyy`);
+}
+
+/** "13:07", 24-hour. */
+export const staffTime = (ms: number) => formatResort(ms, "HH:mm");
+
+/** "14 Nov, 13:07", or "28 Dec 2025, 09:30" outside the current year. */
+export function staffDateTime(ms: number, options: StaffDateOptions = {}) {
+  return `${staffDate(ms, options)}, ${staffTime(ms)}`;
+}
+
+/**
+ * The admin calendars' date-fns formats in the same style: a 24-hour clock and day before
+ * month ("Saturday 14 November 2026"). Pass as `i18n.formats`.
+ */
+export const STAFF_CALENDAR_FORMATS = {
+  dayTitle: "EEEE d MMMM yyyy",
+  agendaDayHeader: "EEEE d MMMM",
+  moreDayHeader: "EEEE d MMMM",
+  timeGutter: "HH:mm",
+  timeGutterMinute: "HH:mm",
+  eventTime: "HH:mm",
+};
+
+/** Shown under every schedule confirmation. */
+export const RESORT_ZONE_LABEL = "All times: Bangkok";
+
+/** "Mon 28 Sep (all day)", "Mon 28 Sep – Wed 30 Sep" or "Mon 28 Sep, 09:00 – 12:00". */
+export function formatTimeOff(range: { start: number; end: number }) {
+  const input = timeOffInput(range);
+  const day = (iso: string) => staffDate(resortMidnight(iso), { weekday: true });
+  if (!input.startTime && !input.endTime) {
+    return input.from === input.to ? `${day(input.from)} (all day)` : `${day(input.from)} – ${day(input.to)}`;
+  }
+  const start = `${day(input.from)}, ${staffTime(range.start)}`;
+  const end = input.to === input.from ? staffTime(range.end) : `${day(input.to)}, ${staffTime(range.end)}`;
+  return `${start} – ${end}`;
+}
+
+/** "Mon" for a calendar date, in English, whatever the device's zone. */
+export const isoWeekdayShort = (iso: string) =>
+  getDateFormatter("en-US", { weekday: "short", timeZone: "UTC" }).format(Date.parse(`${iso}T00:00:00Z`));
+
+/** Advances the desk day at Bangkok midnight (or earlier by advanceMs), including on tab resume. */
+export function useResortBusinessDate(advanceMs = 0) {
+  const [day, setDay] = useState(() => resortTodayIso(Date.now() + advanceMs));
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function update() {
+      clearTimeout(timer);
+      const now = Date.now() + advanceMs;
+      const next = resortTodayIso(now);
+      setDay(next);
+      timer = setTimeout(update, resortMidnight(next) + DAY_MS - now);
+    }
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [advanceMs]);
+  return day;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Guest pages in the page's own locale.
+
+/** The short month of a calendar date in `locale` ("Dec"), as the account's date chips show it. */
+export function isoMonthShort(iso: string, locale: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(Date.UTC(y ?? 2000, (m ?? 1) - 1, d ?? 1));
+}
+
+/** A month's full name in `locale` (1 = "January"). */
+export const monthNameLong = (month: number, locale: string) =>
+  new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" }).format(Date.UTC(2000, month - 1, 1));
+
+/** The viewer's own IANA time zone ("Asia/Bangkok"), as the browser reports it. */
+export const viewerTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// ---------------------------------------------------------------------------------------------
+// Date pickers.
+
+// Keep repeated calendar renders cheap without retaining every possible locale forever.
+const formatterCache = new Map<string, NonNullable<DayPickerProps["formatters"]>>();
+
+function getFormatters(locale: string) {
+  const intlLocale = calendarIntlLocale(locale);
+  const cached = formatterCache.get(intlLocale);
+  if (cached) return cached;
+  const month = new Intl.DateTimeFormat(intlLocale, {
+    month: "long", year: "numeric",
+  });
+  const weekday = new Intl.DateTimeFormat(intlLocale, { weekday: "short" });
+  const calendar: NonNullable<DayPickerProps["formatters"]> = {
+    formatCaption: (value: Date) => month.format(value),
+    formatWeekdayName: (value: Date) => weekday.format(value).replace(/\.$/, ""),
+  };
+  if (formatterCache.size >= 8) {
+    formatterCache.delete(formatterCache.keys().next().value!);
+  }
+  formatterCache.set(intlLocale, calendar);
+  return calendar;
+}
+
+export function formatPickerDate(
+  value: string,
+  locale = "en",
+  placeholder = "Select date",
+) {
+  return formatDate(value, { locale, fallback: placeholder });
+}
+
+export function getCalendarFormatters(
+  locale: string,
+): NonNullable<DayPickerProps["formatters"]> {
+  return getFormatters(locale);
+}
+
+/** Calendar values are local date parts, never UTC timestamps. */
+export function dateToIso(date: Date | undefined): string {
+  if (!date || !Number.isFinite(date.getTime())) return "";
+  return `${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+export function isoToDate(value: string): Date | undefined {
+  if (!isCalendarDate(value)) return undefined;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(0);
+  date.setFullYear(year, month - 1, day);
+  date.setHours(0, 0, 0, 0);
+  return dateToIso(date) === value ? date : undefined;
+}
+
+export function isTimeValue(value: string): boolean {
+  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+export function parseLocalDateTime(
+  value: string,
+): { date: string; time: string } | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return undefined;
+  const [date, time, extra] = value.split("T");
+  return !extra && isoToDate(date) && isTimeValue(time ?? "")
+    ? { date, time }
+    : undefined;
+}
+
+export function dateValueProblem(
+  value: string,
+  {
+    required,
+    min,
+    max,
+  }: { required?: boolean; min?: string; max?: string } = {},
+): string {
+  if (!value) return required ? "Choose a date." : "";
+  if (!isoToDate(value)) return "Choose a valid date.";
+  if (min && value < min) return `Choose ${min} or a later date.`;
+  if (max && value > max) return `Choose ${max} or an earlier date.`;
+  return "";
+}
+
+export function timeValueProblem(
+  value: string,
+  {
+    required,
+    minuteStep = 1,
+    stepBase = "",
+  }: { required?: boolean; minuteStep?: number; stepBase?: string } = {},
+): string {
+  if (!value) return required ? "Choose a time." : "";
+  if (!isTimeValue(value)) return "Choose a valid time.";
+  const baseMinute = isTimeValue(stepBase) ? Number(stepBase.slice(3)) : 0;
+  if ((Number(value.slice(3)) - baseMinute) % minuteStep !== 0)
+    return `Choose a time in ${minuteStep}-minute steps.`;
+  return "";
+}
+
+/** Include an existing off-step minute so opening a picker never rounds saved data. */
+export function timeMinuteOptions(
+  minuteStep: number,
+  value = "",
+  stepBase = "",
+): string[] {
+  if (
+    !Number.isInteger(minuteStep) ||
+    minuteStep < 1 ||
+    minuteStep > 60 ||
+    60 % minuteStep !== 0
+  ) {
+    throw new Error("minuteStep must divide 60.");
+  }
+  const offset = isTimeValue(stepBase)
+    ? Number(stepBase.slice(3)) % minuteStep
+    : 0;
+  const options = Array.from({ length: 60 / minuteStep }, (_, index) =>
+    String(offset + index * minuteStep).padStart(2, "0"),
+  );
+  if (isTimeValue(value) && !options.includes(value.slice(3)))
+    options.push(value.slice(3));
+  return options.sort();
 }

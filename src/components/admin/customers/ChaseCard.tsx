@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import Link from "@/platform/link";
-import { useResortBusinessDate } from "@/lib/staff-bookings";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { AddFollowUpForm, ChaseItemActions } from "./ChaseActions";
 import { dueText, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseCardData } from "./customer-chase";

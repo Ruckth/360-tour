@@ -10,7 +10,7 @@ import {
   SheetForm,
 } from "@/components/admin/marketing/MarketingBits";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { resortMidnight } from "@/lib/staff-bookings";
+import { resortMidnight } from "convex/shared/time";
 import { isStockWriteConflict, postStockWithRetry } from "@/lib/stock-posting";
 import {
   createOperationKey,

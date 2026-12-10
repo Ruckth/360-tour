@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { OfferResult } from "convex/shared/offers";
 import {
-  bangkokToday,
   benefitLabel,
   couponRulesLine,
   couponState,
   generatedTerms,
-  nightsBetween,
   normalizeSlugInput,
   quoteVerdict,
   scopeLabel,
   shortUrl,
   slugCheckMessage,
 } from "@/components/admin/marketing/marketing-format";
+import { nightsBetweenIso } from "convex/shared/dates";
+import { resortTodayIso } from "convex/shared/time";
 import { formatDateRange } from "@/shared/format";
 import { buildQrCard, qrCardSvg } from "@/components/admin/marketing/qr-card";
 import type { CouponRow } from "@/components/admin/marketing/types";
@@ -90,10 +90,10 @@ describe("marketing labels", () => {
   });
 
   it("counts nights and today's date in Bangkok", () => {
-    expect(nightsBetween("2026-11-12", "2026-11-14")).toBe(2);
-    expect(nightsBetween("2026-11-14", "2026-11-12")).toBe(0);
+    expect(nightsBetweenIso("2026-11-12", "2026-11-14")).toBe(2);
+    expect(nightsBetweenIso("2026-11-14", "2026-11-12")).toBe(0);
     // 7 Nov 2026 18:00 UTC is already 8 Nov in Bangkok.
-    expect(bangkokToday(Date.UTC(2026, 10, 7, 18))).toBe("2026-11-08");
+    expect(resortTodayIso(Date.UTC(2026, 10, 7, 18))).toBe("2026-11-08");
   });
 });
 

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import { staffDate } from "@/lib/staff-time";
+import { staffDate } from "@/shared/format/dates";
 import { personLabel } from "../person-label";
 import { BranchProfileDialog } from "./BranchProfileDialog";
 import { BranchStatePill } from "./branch-pills";

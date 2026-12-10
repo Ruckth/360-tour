@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { dateToIso, dateValueProblem, isTimeValue, isoToDate, parseLocalDateTime, timeMinuteOptions, timeValueProblem } from '@/lib/dates/values';
+import { dateToIso, dateValueProblem, isTimeValue, isoToDate, parseLocalDateTime, timeMinuteOptions, timeValueProblem, formatPickerDate, getCalendarFormatters } from '@/shared/format/dates';
 import { resortTodayIso as todayIsoResort } from 'convex/shared/time';
-import { formatPickerDate, getCalendarFormatters } from "@/lib/dates/format";
 import { notifyDefault } from "@/components/admin/admin-bookings-shared";
 
 describe("calendar values", () => {

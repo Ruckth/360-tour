@@ -1,30 +1,9 @@
-import { DAY_MS, RESORT_TIME_ZONE, resortMidnight, resortTodayIso } from 'convex/shared/time';
-import { timeOffInput } from 'convex/shared/timeOff';
-export { DAY_MS, resortTodayIso as resortIsoDate, resortMidnight, resortTime24, resortDateTime } from 'convex/shared/time';
-export { timeOffRange, timeOffRangeProblem, pickSlot, timeOffInput, type TimeOffInput } from 'convex/shared/timeOff';
-/** Presentation zone; business arithmetic lives in shared/time. */
-export const RESORT_ZONE = RESORT_TIME_ZONE;
 import { useEffect, useState } from "react";
 import type { Doc } from "convex/_generated/dataModel";
 import { STATUS_LABELS } from "@/components/admin/labels";
 import { CALENDAR_TONE_COLORS, STATUS_TONES, statusMeta } from "@/components/admin/status-tones";
-import { staffDate, staffTime } from "@/lib/staff-time";
 
-// Shown dates and times come from staff-time.ts (staffDate, staffTime, staffDateTime).
-/** Shown under every schedule confirmation. */
-export const RESORT_ZONE_LABEL = "All times: Bangkok";
-
-/** "Mon 28 Sep (all day)", "Mon 28 Sep – Wed 30 Sep" or "Mon 28 Sep, 09:00 – 12:00". */
-export function formatTimeOff(range: { start: number; end: number }) {
-  const input = timeOffInput(range);
-  const day = (iso: string) => staffDate(resortMidnight(iso), { weekday: true });
-  if (!input.startTime && !input.endTime) {
-    return input.from === input.to ? `${day(input.from)} (all day)` : `${day(input.from)} – ${day(input.to)}`;
-  }
-  const start = `${day(input.from)}, ${staffTime(range.start)}`;
-  const end = input.to === input.from ? staffTime(range.end) : `${day(input.to)}, ${staffTime(range.end)}`;
-  return `${start} – ${end}`;
-}
+// Shown dates and times come from @/shared/format/dates (staffDate, staffTime, staffDateTime).
 
 export type AppointmentStatus = Doc<"appointments">["status"];
 export type PaymentStatus = Doc<"appointments">["paymentStatus"];
@@ -85,28 +64,6 @@ export function useNow(intervalMs = 60_000) {
     return () => clearInterval(id);
   }, [intervalMs]);
   return now;
-}
-
-/** Advances the desk day at Bangkok midnight (or earlier by advanceMs), including on tab resume. */
-export function useResortBusinessDate(advanceMs = 0) {
-  const [day, setDay] = useState(() => resortTodayIso(Date.now() + advanceMs));
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    function update() {
-      clearTimeout(timer);
-      const now = Date.now() + advanceMs;
-      const next = resortTodayIso(now);
-      setDay(next);
-      timer = setTimeout(update, resortMidnight(next) + DAY_MS - now);
-    }
-    update();
-    document.addEventListener("visibilitychange", update);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", update);
-    };
-  }, [advanceMs]);
-  return day;
 }
 
 export function isOpenAppointmentStartingIn(

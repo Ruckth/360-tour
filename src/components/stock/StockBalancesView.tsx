@@ -27,7 +27,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";

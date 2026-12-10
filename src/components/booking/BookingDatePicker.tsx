@@ -10,7 +10,7 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { defaultLocale, isLocale } from "@/i18n/routing";
 import { dateToIso, isoToDate, nightsBetweenIso } from '@/lib/booking/dates';
 import { resortTodayIso as todayIsoResort } from 'convex/shared/time';
-import { formatPickerDate, getCalendarFormatters } from "@/lib/dates/format";
+import { formatPickerDate, getCalendarFormatters } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 
 type BookingRange = { checkIn: string; checkOut: string };

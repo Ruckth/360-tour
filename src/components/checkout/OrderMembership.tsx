@@ -3,7 +3,7 @@ import { BadgePercent } from "lucide-react";
 import { useState } from "react";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
-import { staffDate } from "@/lib/staff-time";
+import { staffDate } from "@/shared/format/dates";
 import { resortMidnight } from "convex/shared/time";
 import { cn } from "@/lib/utils";
 import type { OrderMembership, OrderId } from "./types";

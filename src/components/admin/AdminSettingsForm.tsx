@@ -1,5 +1,5 @@
 import { Switch } from "@/components/ui/switch";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { useAction, useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import {

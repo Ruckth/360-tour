@@ -1,7 +1,7 @@
 import type { FunctionArgs } from "convex/server";
 import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { resortMidnight } from "@/lib/staff-bookings";
+import { resortMidnight } from "convex/shared/time";
 import type { PoLineFieldErrors, ReceiveAcceptableHold, ReceiveOrderDetail } from "./ReceiveDeliverySections";
 import { overReceiptAllowance, parseWholeQuantity, type RejectReasonCodeValue } from "./stock-format";
 

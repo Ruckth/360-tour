@@ -9,7 +9,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Toast } from "@/components/ui/toast";
 import { bookingPath, stayDates, stayStatusText } from "./customer-stays";
 import { useStaffAccess } from "@/components/admin/staff-access";
-import { useResortBusinessDate } from "@/lib/staff-bookings";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { CandidateList, customerLabel, FindCustomerDialog, reviewReason, RowError, useGuestLinks } from "./GuestCustomer";
 import { useRowFocus } from "./useRowFocus";
 import { cn } from "@/lib/utils";

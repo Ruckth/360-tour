@@ -14,7 +14,7 @@ import { BookedPrice } from "@/components/booking/BookedPrice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
-import { formatPickerDate } from "@/lib/dates/format";
+import { formatPickerDate } from "@/shared/format/dates";
 import { type PublicBooking } from '@/lib/booking/backend-types';
 
 import { useConvex } from 'convex/react';

@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { errorText } from "@/shared/format/errors";
-import { staffDate, staffDateTime } from "@/lib/staff-time";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 
 type Failed = FunctionReturnType<typeof api.bookings.guestEmailDelivery.failed>[number];
 

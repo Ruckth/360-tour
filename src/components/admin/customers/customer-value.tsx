@@ -11,8 +11,7 @@ import { displayDate } from "@/components/admin/admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
 import { Badge } from "@/components/ui/badge";
 import { TierBadge } from "./TierBadge";
-import { useResortBusinessDate } from "@/lib/staff-bookings";
-import { staffDate } from "@/lib/staff-time";
+import { useResortBusinessDate, staffDate } from "@/shared/format/dates";
 
 /** What everyone with Customers access gets about a customer's value (no score, margin or VIP flag). */
 export type ValueSummary = Omit<NonNullable<FunctionReturnType<typeof api.pos.customerValue.customerValue>>, "finance">;

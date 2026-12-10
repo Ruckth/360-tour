@@ -13,7 +13,7 @@ import { MAX_REPORT_DAYS, reportDayCount } from 'convex/shared/marketingReport';
 import Link from '@/platform/link';
 import { useSearchParams } from '@/platform/navigation';
 import { withSearch } from '@/platform/href';
-import { staffDateTime } from '@/lib/staff-time';
+import { staffDateTime } from '@/shared/format/dates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useMarketingAccess } from '../marketing/MarketingAccess';

@@ -13,6 +13,9 @@ const isStaticHtml = node => isStaticString(node) || node?.type === 'ObjectExpre
   && node.properties[0].type === 'Property' && keyName(node.properties[0].key, node.properties[0].computed) === '__html'
   && isStaticString(node.properties[0].value);
 
+/** Intl.DateTimeFormat options: any of them on toLocaleString means a date is being formatted. */
+const DATE_OPTION_KEYS = new Set(['dateStyle', 'timeStyle', 'timeZone', 'timeZoneName', 'calendar', 'era', 'weekday', 'year', 'month', 'day', 'dayPeriod', 'hour', 'minute', 'second', 'fractionalSecondDigits', 'hour12', 'hourCycle']);
+
 /** `invariant-only` plus a reason, e.g. `// invariant-only: Stripe webhook reconciliation`. @param {any} comment */
 const isInvariantMarker = comment => /^\s*invariant-only\b\s*[:—–-]+\s*\S/.test(comment.value);
 
@@ -123,6 +126,38 @@ const plugin = {
           if (hasCurrencyStyle) {
             context.report({ node, message: 'Use formatMoney from @/shared/format instead of Intl.NumberFormat with style: "currency".' });
           }
+        };
+        return { NewExpression: check, CallExpression: check };
+      },
+    },
+    // Date and time formatting lives in src/shared/format/dates.ts so locale, calendar and time zone stay uniform.
+    /** @type {import('eslint').Rule.RuleModule} */
+    'no-date-intl': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        const message = 'Format dates and times with a helper in @/shared/format/dates (formatDate, staffDate, ...), not ad-hoc Intl or toLocale*String.';
+        /** @param {any} node */
+        const check = (node) => {
+          const callee = node.callee;
+          if (callee?.type !== 'MemberExpression') return;
+          const name = keyName(callee.property, callee.computed);
+          if (callee.object?.type === 'Identifier' && callee.object.name === 'Intl' && name === 'DateTimeFormat') {
+            context.report({ node, message });
+            return;
+          }
+          if (node.type !== 'CallExpression') return;
+          if (name === 'toLocaleDateString' || name === 'toLocaleTimeString') {
+            context.report({ node, message });
+            return;
+          }
+          // Number#toLocaleString stays allowed: flag a Date receiver or date/time options only.
+          if (name !== 'toLocaleString') return;
+          const onDate = callee.object?.type === 'NewExpression' && callee.object.callee?.type === 'Identifier' && callee.object.callee.name === 'Date';
+          const opts = node.arguments?.[1];
+          const dateOptions = opts?.type === 'ObjectExpression' && opts.properties.some(
+            (/** @type {any} */ prop) => prop.type === 'Property' && DATE_OPTION_KEYS.has(keyName(prop.key, prop.computed) ?? ''),
+          );
+          if (onDate || dateOptions) context.report({ node, message });
         };
         return { NewExpression: check, CallExpression: check };
       },

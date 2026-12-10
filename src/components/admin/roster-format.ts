@@ -1,5 +1,5 @@
-import { resortMidnight } from "@/lib/staff-bookings";
-import { staffDate } from "@/lib/staff-time";
+import { resortMidnight } from "convex/shared/time";
+import { staffDate } from "@/shared/format/dates";
 
 /** "Mon 14 Nov" for a resort date. */
 export const fullDay = { format: (iso: string) => staffDate(resortMidnight(iso), { weekday: true }) };

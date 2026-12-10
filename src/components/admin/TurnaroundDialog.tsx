@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { appointmentGuestLabel } from "@/lib/staff-bookings";
 import { endTime, timeRange } from "@/lib/schedule-changes";
-import { staffTime } from "@/lib/staff-time";
+import { staffTime } from "@/shared/format/dates";
 
 const BLOCKER_LABELS = { appointment: "another appointment", time_off: "time off", off_shift: "a break or the end of the shift" } as const;
 

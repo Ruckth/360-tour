@@ -56,7 +56,7 @@ import {
   type AppointmentStatus,
 } from "@/lib/staff-bookings";
 import { errorText } from "@/shared/format/errors";
-import { staffDate, staffDateTime } from "@/lib/staff-time";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 
 type Staff = Doc<"staff">;
 type Service = Doc<"services">;
