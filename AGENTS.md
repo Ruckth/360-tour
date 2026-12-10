@@ -26,8 +26,8 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 Gitleaks scans staged changes on pre-commit. Madge checks for runtime import cycles on pre-push. CI `static` enforces both.
 Run `gitleaks git --redact --log-opts='--branches --remotes --tags'` to scan full branch and tag history while excluding local tool checkpoints.
 
-- Raw HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`/`outerHTML`, `insertAdjacentHTML`, `document.write`) fail ESLint `architecture/raw-html-sink` unless the value is a static string. Mark a reviewed sink `nosemgrep: raw-html-sink -- <reason>` on its line or the line above; Semgrep honours the same marker.
-- Semgrep: `code-scanning.yml` scans `main` and uploads SARIF; it does not block PRs. Rules: `.semgrep/html-sinks.yml` plus the files pinned in `.semgrep/registry-rules.txt`. Locally `bun run audit:sast` (Docker, or `semgrep`/`pipx`/`uv`, about 2 min).
+- Raw HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`/`outerHTML`, `insertAdjacentHTML`, `document.write`) fail ESLint `architecture/raw-html-sink` unless the value is a static string. Mark a reviewed sink `nosemgrep: raw-html-sink -- <reason>` on its line or the line above.
+- Semgrep: `code-scanning.yml` scans `main` and uploads SARIF; it does not block PRs. Rules: the registry files pinned in `.semgrep/registry-rules.txt`; findings are report-only. Locally `bun run audit:sast` (Docker, or `semgrep`/`pipx`/`uv`, about 2 min).
 - StrykerJS: weekly `mutation-weekly.yml` (and manual dispatch) on the money rules in `stryker.config.mjs`. Locally `bun run test:mutation` (heavy slot, about 8 min, incremental after the first run).
 
 ## New worktrees
