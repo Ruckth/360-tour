@@ -2,7 +2,7 @@ import { Loader2, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLocale, useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
-import { formatMinorMoney } from "./PriceLines";
+import { formatMoney } from "@/shared/format";
 
 /**
  * Mobile-first sticky pay bar (W1b-3). Fixed to the bottom on narrow viewports (390px) with
@@ -27,7 +27,7 @@ export function StickyPayBar({
 }) {
   const t = useTranslations("GuestPay");
   const locale = useLocale();
-  const formatted = formatMinorMoney(amountMinor, currency, locale);
+  const formatted = formatMoney(amountMinor, currency, { locale });
 
   return (
     <div

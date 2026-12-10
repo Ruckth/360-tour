@@ -1,7 +1,7 @@
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { pluralize } from "@/components/admin/admin-bulk";
-import { formatMoney } from "@/components/admin/labels";
+import { formatDate, formatMoney } from "@/shared/format";
 import { staffDate } from "@/lib/staff-time";
 import { stayDates, stayStatusText } from "./customer-stays";
 
@@ -82,7 +82,7 @@ function movedText(orders: number, stays: number | null) {
 }
 
 /** "November 2026": the timeline's month heading, in resort time. */
-export const monthOf = (at: number) => new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "Asia/Bangkok" }).format(at);
+export const monthOf = (at: number) => formatDate(at, { style: "monthYear" });
 
 /** Consecutive events grouped by resort month, newest first as the server sent them. */
 export function byMonth(events: readonly TimelineEvent[]) {

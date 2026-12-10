@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, UserRoundPlus } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { EmptyState, pluralize, SearchBox, SkeletonRows, STACKED_TABLE, useDebounced } from "@/components/admin/admin-bulk";
 import { DirectoryFilters } from "./DirectoryFilters";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";

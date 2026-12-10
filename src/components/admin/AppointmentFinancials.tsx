@@ -14,7 +14,7 @@ import { Link } from "@/platform/localized-navigation";
 import { receiptPath } from "@/components/checkout/checkout-source";
 import { ChangeConfirmDialog } from "./ChangeConfirmDialog";
 import { EffectiveTimeFields, MethodPicker, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 import { MONEY_METHOD_LABELS, staffLabel } from "./admin-bookings-shared";
 import { useRouter } from "@/platform/navigation";
 import { Skeleton } from "@/components/ui/skeleton";

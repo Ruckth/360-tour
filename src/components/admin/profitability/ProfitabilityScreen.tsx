@@ -16,7 +16,8 @@ import { staffDateTime } from '@/lib/staff-time';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useMarketingAccess } from '../marketing/MarketingAccess';
-import { thb, marketingErrorText } from '../marketing/marketing-format';
+import { formatMoney } from '@/shared/format';
+import { marketingErrorText } from '../marketing/marketing-format';
 import { FinanceInputs, type FinanceInputsHandle } from './FinanceInputs';
 import { readGroup, RuleEditor, ruleLabel } from './report-controls';
 import { retryTransactionPreparation } from './prepare-transaction-retry';
@@ -530,7 +531,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           )}
           {!!shown.summary.unmappedSpend && (
             <p role="status">
-              Unclassified campaign spend of {thb(shown.summary.unmappedSpend)}. Finance can classify it in
+              Unclassified campaign spend of {formatMoney(shown.summary.unmappedSpend)}. Finance can classify it in
               monthly accounts.
             </p>
           )}

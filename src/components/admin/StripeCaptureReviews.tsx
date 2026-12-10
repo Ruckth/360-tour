@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/lib/staff-bookings";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 
 function CaptureReview({ review }: { review: Doc<"stripeCaptureReviews"> }) {
   const resolve = useMutation(api.bookings.payments.stripe.resolveCaptureReview);

@@ -6,22 +6,11 @@ import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
-import { thb } from "../marketing-format";
+import { formatMoney, formatNumber } from "@/shared/format";
 import { chartData, niceStep, type ChartMetric, type Prepared } from "./report-model";
 
 // Stacked bars by source, in plain CSS. A table twin carries the same numbers for screen readers
 // and for anyone who switches to "Show as table".
-
-const num = (value: number) => value.toLocaleString("en-US");
-
-export function formatChartTick(value: number, money: boolean): string {
-  if (!money) return num(value);
-  if (value < 0) return `−${formatChartTick(-value, true)}`;
-  value /= 100;
-  if (value >= 1_000_000) return `฿${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-  if (value >= 10_000) return `฿${Math.round(value / 1000)}K`;
-  return thb(value * 100);
-}
 
 export function DashboardChart({ p }: { p: Prepared }) {
   const [selection, setMetric] = useState<ChartMetric>(p.cash ? "collected" : "net");
@@ -47,7 +36,7 @@ export function DashboardChart({ p }: { p: Prepared }) {
   const bucketIndex = Math.min(inspected, data.buckets.length - 1);
   const bucket = data.buckets[bucketIndex];
   const labelEvery = Math.max(1, Math.ceil(data.buckets.length / 7));
-  const fmt = (value: number) => (money ? thb(value) : num(value));
+  const fmt = (value: number) => (money ? formatMoney(value) : formatNumber(value));
   const title = p.cash ? { collected: "Collected by source", paid: "First-payment sales by source", refunds: "Refunds by source", net: "Net by source" }[metric] : money ? "Net collected by source" : "Paid bookings by source";
   const dateBasis = !p.cash ? "by booking or sale date" : metric === "refunds" ? "by refund date" : metric === "net" ? "by payment and refund dates" : metric === "paid" ? "by first payment date" : "by payment date";
   const peak = totals.indexOf(Math.max(...totals));
@@ -166,7 +155,7 @@ export function DashboardChart({ p }: { p: Prepared }) {
             <div className="absolute inset-x-0 bottom-6 top-3">
               {ticks.map((value) => (
                 <span aria-hidden key={value} className="absolute left-0 w-10 -translate-y-1/2 pr-2 text-right text-xs font-sans tabular-nums text-muted-foreground" style={{ top: `${100 - ((value + bottom) / scale) * 100}%` }}>
-                  {formatChartTick(value, money)}
+                  {money ? formatMoney(value, "THB", { decimals: "compact" }) : formatNumber(value)}
                 </span>
               ))}
               <div className="absolute inset-y-0 left-12 right-0">

@@ -34,11 +34,12 @@ describe("booking price summary currency", () => {
     // The card takes one currency source, the property, even if the comparison data disagrees.
     const html = render("USD", "EUR");
     expect(html).not.toContain("EUR");
+    expect(html).not.toContain("€");
     expect(html).not.toContain("฿");
     // Rate, subtotal, discount and total.
-    for (const amount of ["USD 100", "USD 200", "-USD 20", "USD 180"]) expect(html).toContain(amount);
+    for (const amount of ["$100", "$200", "-$20", "$180"]) expect(html).toContain(amount);
     // Comparison: direct 2 nights at 10% off, Airbnb 2 x 130, and the saving.
-    for (const amount of ["USD 180", "USD 260", "save USD 80", "youSave USD 80"]) expect(html).toContain(amount);
+    for (const amount of ["$180", "$260", "save $80", "youSave $80"]) expect(html).toContain(amount);
   });
 
   it("keeps the baht symbol for THB villas", () => {
@@ -55,7 +56,7 @@ describe("villa selector currency", () => {
       properties: [villa("usd-villa", "USD"), villa("thb-villa", "THB")] as unknown as BookingProperty[],
       selectedId: "usd-villa", availablePropertyIds: new Set(["usd-villa", "thb-villa"]), onSelect: () => {},
     })).replace(/<!-- -->/g, "");
-    expect(html).toContain("USD 100");
+    expect(html).toContain("$100");
     expect(html).toContain("฿100");
   });
 });

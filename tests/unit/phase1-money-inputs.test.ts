@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Id } from 'convex/_generated/dataModel';
 import { OtaRatesPanel } from '@/components/admin/OtaRatesDialog';
-import { formatChartTick } from '@/components/admin/marketing/dashboard/DashboardChart';
+import { formatMoney, formatNumber } from '@/shared/format';
 
 const state = vi.hoisted(() => ({ amount: 1000000, save: vi.fn(async () => undefined) }));
 vi.mock('convex/react', () => ({
@@ -30,8 +30,8 @@ it.each([1000000, 1000050])('editing an OTA rate preserves its stored satang amo
 });
 
 it('formats chart ticks from satang once at small and abbreviated values', () => {
-  expect(formatChartTick(500000, true)).toBe('฿5,000');
-  expect(formatChartTick(1000000, true)).toBe('฿10K');
-  expect(formatChartTick(100000000, true)).toBe('฿1M');
-  expect(formatChartTick(500000, false)).toBe('500,000');
+  expect(formatMoney(500000, 'THB', { decimals: 'compact' })).toBe('฿5,000');
+  expect(formatMoney(1000000, 'THB', { decimals: 'compact' })).toBe('฿10K');
+  expect(formatMoney(100000000, 'THB', { decimals: 'compact' })).toBe('฿1M');
+  expect(formatNumber(500000)).toBe('500,000');
 });

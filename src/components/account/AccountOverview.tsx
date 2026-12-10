@@ -5,7 +5,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { accountBookingHref, accountHref } from "@/lib/account/account-links";
-import { daysBetween, formatBusinessDate, formatMonthYear, formatPoints, formatSatang } from "@/lib/account/account-format";
+import { daysBetween } from "@/lib/account/account-format";
+import { formatDate, formatMoney, formatNumber } from "@/shared/format";
 import { cn } from "@/lib/utils";
 import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
@@ -35,15 +36,15 @@ function OverviewBody() {
   if (overview === null) return <Notice role="alert">{t("loadFailed")}</Notice>;
 
   const { bookings } = overview;
-  const nextDate = bookings.next ? formatBusinessDate(bookings.next.from, locale, { year: false }) : null;
+  const nextDate = bookings.next ? formatDate(bookings.next.from, { locale, year: false }) : null;
   return (
     <div className="grid gap-8" data-testid="account-overview">
       <section aria-labelledby="account-name" className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] md:items-end md:gap-x-12">
         <div className="max-md:sr-only md:grid md:gap-1 md:pb-4">
           <h1 id="account-name" className="font-serif text-3xl font-semibold leading-tight text-foreground md:text-5xl">{overview.name}</h1>
           <p className="text-sm text-muted-foreground">
-            {[t("guestSince", { date: formatMonthYear(overview.guestSince, locale) }),
-              overview.membership ? t("memberUntil", { date: formatBusinessDate(overview.membership.endsOn, locale) }) : null].filter(Boolean).join(" · ")}
+            {[t("guestSince", { date: formatDate(overview.guestSince, { locale, style: "monthYear" }) }),
+              overview.membership ? t("memberUntil", { date: formatDate(overview.membership.endsOn, { locale }) }) : null].filter(Boolean).join(" · ")}
           </p>
         </div>
         <div className="mx-auto w-full max-w-[400px] md:row-span-2 md:mx-0">
@@ -123,9 +124,9 @@ function GuestPass({ overview, today }: { overview: Overview; today: string }) {
   const { points, membership } = overview;
   const expiryDays = points.expiresOn ? daysBetween(today, points.expiresOn) : null;
   const expiry = points.expiresOn && points.balance > 0
-    ? t("pointsExpireOn", { date: formatBusinessDate(points.expiresOn, locale, { year: false }) })
+    ? t("pointsExpireOn", { date: formatDate(points.expiresOn, { locale, year: false }) })
     : null;
-  const pointsLabel = [t("pointsBalance", { points: formatPoints(points.balance, locale) }), expiry, t("pointsHistory")].filter(Boolean).join(". ");
+  const pointsLabel = [t("pointsBalance", { points: formatNumber(points.balance, { locale }) }), expiry, t("pointsHistory")].filter(Boolean).join(". ");
 
   const front = (
     <>
@@ -144,7 +145,7 @@ function GuestPass({ overview, today }: { overview: Overview; today: string }) {
             data-testid="pass-points"
             className="relative grid min-h-11 shrink-0 justify-items-end rounded-lg text-right leading-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#fffaf0]"
           >
-            <b className="text-[clamp(22px,9cqw,34px)] font-semibold tabular-nums tracking-tight">{formatPoints(points.balance, locale)}</b>
+            <b className="text-[clamp(22px,9cqw,34px)] font-semibold tabular-nums tracking-tight">{formatNumber(points.balance, { locale })}</b>
             <small className="mt-1 text-[clamp(10px,3cqw,11px)] font-bold uppercase tracking-[0.14em]">{t("points")}</small>
             <span className={cn(
               "mt-1.5 inline-flex items-center gap-0.5 rounded-full bg-[#09121e]/70 py-0.5 pl-2 pr-1 text-[clamp(10px,3.4cqw,12px)] font-semibold",
@@ -164,13 +165,13 @@ function GuestPass({ overview, today }: { overview: Overview; today: string }) {
       <dl className="grid gap-1.5 text-[clamp(11px,3.6cqw,13px)]">
         {membership ? (
           <>
-            <PassFact label={t("validUntil")} value={formatBusinessDate(membership.endsOn, locale)} />
+            <PassFact label={t("validUntil")} value={formatDate(membership.endsOn, { locale })} />
             <PassFact label={t("memberDiscount")} value={t("percentOff", { percent: membership.discountPercent / 100 })} />
           </>
         ) : null}
-        <PassFact label={t("guestSinceLabel")} value={formatMonthYear(overview.guestSince, locale)} />
+        <PassFact label={t("guestSinceLabel")} value={formatDate(overview.guestSince, { locale, style: "monthYear" })} />
         {points.program === "on" && points.earnRule ? (
-          <PassFact label={t("earnLabel")} value={t("earnRule", { points: points.earnRule.points, amount: formatSatang(points.earnRule.perAmount, points.earnRule.currency, locale) })} />
+          <PassFact label={t("earnLabel")} value={t("earnRule", { points: points.earnRule.points, amount: formatMoney(points.earnRule.perAmount, points.earnRule.currency, { locale }) })} />
         ) : null}
       </dl>
     </>
@@ -248,7 +249,7 @@ export function VillaAccount({ bills }: { bills: OpenBills }) {
             key={bill.key}
             title={bill.title}
             detail={t(`billState.${bill.state}`)}
-            value={bill.due === null ? t("amountToConfirm") : formatSatang(bill.due, bill.currency, locale)}
+            value={bill.due === null ? t("amountToConfirm") : formatMoney(bill.due, bill.currency, { locale })}
           />
         ))}
         {bills.totals.map((total) => (
@@ -257,7 +258,7 @@ export function VillaAccount({ bills }: { bills: OpenBills }) {
             className="font-bold"
             title={<b>{t("toSettle")}</b>}
             detail={t("billCount", { count: total.count })}
-            value={<b data-testid={`bills-total-${total.currency}`}>{formatSatang(total.due, total.currency, locale)}</b>}
+            value={<b data-testid={`bills-total-${total.currency}`}>{formatMoney(total.due, total.currency, { locale })}</b>}
           />
         ))}
       </ItemList>

@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select-field';
 import { parseMoneyInput } from '@/lib/money-input';
 import { emptyFilters, type ProfitFilters, type ProfitRule } from 'convex/shared/profitability';
-import { thb } from '../marketing/marketing-format';
+import { formatMoney } from '@/shared/format';
 
 const labels = {
   service: 'Service',
@@ -31,7 +31,7 @@ function choices(field: ProfitRule['field'], options: Options) {
 export function ruleLabel(rule: ProfitRule, options: Options) {
   const value =
     rule.field === 'revenue'
-      ? thb(rule.value)
+      ? formatMoney(rule.value)
       : (Array.isArray(rule.value) ? rule.value : [rule.value])
           .map((value) => choices(rule.field, options).find((v) => v.value === value)?.label ?? value)
           .join(' or ');

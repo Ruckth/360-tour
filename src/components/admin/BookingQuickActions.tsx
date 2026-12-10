@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/lib/staff-bookings";
 import { StatusBadge } from "./StatusBadge";
 import { DisabledReason } from "./DisabledReason";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 import { useStayCheckout, useStaySpa } from "./stay-spa";
 import {
   canBookStaySpa,

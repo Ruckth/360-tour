@@ -193,7 +193,7 @@ it("flags conflicts and incomplete queue results while showing actual collection
     ),
   );
   expect(host.textContent).toContain("Link and coupon name different partners");
-  expect(host.textContent).toContain("THB");
+  expect(host.textContent).toContain("฿700");
   expect(host.textContent).toContain("queue is limited");
   await act(async () => button("Review Order #1").click());
   expect(open).toHaveBeenCalledWith(row);

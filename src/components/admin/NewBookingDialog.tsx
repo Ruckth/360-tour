@@ -39,7 +39,7 @@ import { marketingErrorText } from "./marketing/marketing-format";
 import { QuoteVerdictBox } from "./marketing/TestQuotePanel";
 import { displayDate, newAttemptKey, notifyDefault, parseAmount, serverTodayIso, type AdminProperty } from "./admin-bookings-shared";
 import { NotifyGuestField } from "./BookingMoneyFields";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 
 export type NewBookingPrefill = { propertyId?: string; checkIn?: string; checkOut?: string };
 

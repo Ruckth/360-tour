@@ -2,7 +2,7 @@ import { TicketPercent, TriangleAlert } from "lucide-react";
 import Link from "@/platform/link";
 import type { BookingPromotion } from "@/lib/booking/coupon";
 import { adminMarketingPath } from "./admin-routes";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 import { REDEMPTION_STATE } from "./marketing/marketing-format";
 import { StatusBadge } from "./StatusBadge";
 

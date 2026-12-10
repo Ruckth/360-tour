@@ -7,7 +7,7 @@ import { DashboardView, DEFAULT_REQUEST, type DashboardViewProps, type ReportSta
 import { MarketingAccessProvider, type MarketingRole } from "@/components/admin/marketing/MarketingAccess";
 import { marketingCapabilities } from 'convex/shared/marketingAccess';
 import { csvMeta, salesCsv, summaryCsv } from "@/components/admin/marketing/dashboard/report-csv";
-import { exportStamp } from "@/components/admin/marketing/marketing-format";
+import { formatDateTime } from "@/shared/format";
 import { buildBreakdown, businessTotals, prepareReport } from "@/components/admin/marketing/dashboard/report-model";
 import type { ReportData, ReportSale } from "convex/shared/marketingReport";
 import { dashboardReport, FIXTURE_TODAY, firstRunReport, emptyRangeReport, PROPERTIES, untrackedReport } from "../browser/marketing-dashboard-data";
@@ -279,7 +279,7 @@ describe("dashboard view", () => {
     const sheet = () => [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
     expect(sheet().querySelectorAll("li")).toHaveLength(25);
     expect(sheet().textContent).toContain("Showing 25 of 200 sales");
-    expect(sheet().textContent).toContain(exportStamp(report.asOf));
+    expect(sheet().textContent).toContain(formatDateTime(report.asOf));
     expect(sheet().textContent?.match(/Read-only sale details/g)).toHaveLength(1);
     expect(sheet().querySelector('a[href^="/admin/hotel"]')).toBeNull();
     const next = buttons("Show next 25 sales")[0];
@@ -290,9 +290,9 @@ describe("dashboard view", () => {
 
     const newer = { ...report, asOf: report.asOf + 60_000, events: [...report.events, { saleId: sales[0].id, kind: "refund" as const, day: data.to, amount: 5000 }] };
     render(ready(newer), { request: range }, "viewer");
-    expect(sheet().textContent).toContain(exportStamp(report.asOf));
+    expect(sheet().textContent).toContain(formatDateTime(report.asOf));
     expect(sheet().textContent).toContain("Showing 50 of 200 sales");
-    expect(sheet().textContent).not.toContain(exportStamp(newer.asOf));
+    expect(sheet().textContent).not.toContain(formatDateTime(newer.asOf));
     expect(sheet().textContent).not.toContain("with refunds reduced net");
     for (let index = 0; index < 6; index++) click(next);
     expect(sheet().querySelectorAll("li")).toHaveLength(200);

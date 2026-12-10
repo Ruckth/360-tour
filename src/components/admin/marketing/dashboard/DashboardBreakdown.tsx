@@ -8,7 +8,7 @@ import { SegmentedTabs, tabPanelProps } from "../../SegmentedTabs";
 import { StatusBadge } from "../../StatusBadge";
 import type { Tone } from "../../status-tones";
 import { useMarketingAccess } from "../MarketingAccess";
-import { thb } from "../marketing-format";
+import { formatMoney } from "@/shared/format";
 import {
   formatPercent,
   formatRoas,
@@ -98,7 +98,7 @@ function RoasCell({ roas, onAddSpend, tracked, eligible = [] }: { roas?: Roas; o
   return (
     <>
       <span className="font-semibold text-foreground">{formatRoas(roas.value)}</span>
-      <span className="block whitespace-nowrap text-xs text-muted-foreground">{thb(Math.round(roas.spend))} spend</span>
+      <span className="block whitespace-nowrap text-xs text-muted-foreground">{formatMoney(Math.round(roas.spend))} spend</span>
     </>
   );
 }
@@ -121,13 +121,13 @@ function Cell({ row, col, onAddSpend, eligible }: { row: BreakdownRow | TotalRow
         </>
       );
     case "discount":
-      return row.discount ? <>{thb(row.discount)}</> : <Dash />;
+      return row.discount ? <>{formatMoney(row.discount)}</> : <Dash />;
     case "collected":
-      return <>{thb(row.collected)}</>;
+      return <>{formatMoney(row.collected)}</>;
     case "refunded":
-      return row.refunded ? <span className="text-muted-foreground">{thb(row.refunded)}</span> : <Dash />;
+      return row.refunded ? <span className="text-muted-foreground">{formatMoney(row.refunded)}</span> : <Dash />;
     case "net":
-      return <span className="font-semibold text-foreground">{thb(row.net)}</span>;
+      return <span className="font-semibold text-foreground">{formatMoney(row.net)}</span>;
     case "roas":
       return <RoasCell roas={row.roas} onAddSpend={kind === "total" ? undefined : onAddSpend} tracked={!untracked} eligible={eligible} />;
     default:
@@ -292,7 +292,7 @@ export function DashboardBreakdown({
             <NameButton row={row} onOpen={openRow} card />
           </div>
           <div className="shrink-0 text-right">
-            <p className="text-base font-semibold font-sans tabular-nums text-foreground">{thb(row.net)}</p>
+            <p className="text-base font-semibold font-sans tabular-nums text-foreground">{formatMoney(row.net)}</p>
             <p className="text-xs text-muted-foreground">Net</p>
             {rankedBy ? <div className="mt-1 text-xs">{rankedBy.label} <Cell row={row} col={rankedBy.key} onAddSpend={onAddSpend} eligible={eligible} /></div> : null}
           </div>
@@ -389,7 +389,7 @@ export function DashboardBreakdown({
               <div key={row.key} className="flex items-baseline justify-between gap-3">
                 <dt className="font-semibold text-foreground">{row.name}</dt>
                 <dd className="text-right font-sans tabular-nums">
-                  <span className="font-semibold text-foreground">{thb(row.net)}</span>
+                  <span className="font-semibold text-foreground">{formatMoney(row.net)}</span>
                   <span className="block text-xs text-muted-foreground">
                     {num(row.paid)} {p.cash ? "first paid" : "paid"}
                     {row.couponOnlySettlements ? ` + ${num(row.couponOnlySettlements)} coupon-only` : ""}

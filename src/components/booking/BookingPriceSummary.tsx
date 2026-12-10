@@ -1,16 +1,15 @@
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
-import { satangToBaht } from 'convex/shared/money';
 
 import { Info, TicketPercent } from "lucide-react";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { OtaRateComparison, useOtaComparison } from "@/components/pricing/OtaRateComparison";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { Card } from "@/components/ui/card";
 import type { BookingProperty } from "@/lib/booking/booking";
 import type { PriceLine } from "@/lib/booking/coupon";
 import { cn } from "@/lib/utils";
-import { currencyPrefix } from "@/lib/villas";
+import { formatMoney } from "@/shared/format";
 
 /**
  * The discount lines and total, shared by the summary card, the review step on phones, and the
@@ -40,9 +39,10 @@ export function PriceLines({
   className?: string;
   totalClassName?: string;
 }) {
+  const locale = useLocale();
   const t = useTranslations("Booking");
   const couponT = useTranslations("Coupon");
-  const money = (amount: number) => `${currencyPrefix(currency)}${satangToBaht(amount).toLocaleString()}`;
+  const money = (amount: number) => formatMoney(amount, currency, { locale });
   return (
     <div className={cn("space-y-1.5", className)}>
       <div className="flex justify-between gap-3">
@@ -101,11 +101,12 @@ export function BookingPriceSummary({
   total: number;
   note?: string | null;
 }) {
+  const locale = useLocale();
   const villaT = useTranslations("Villa");
   const comparison = useOtaComparison(property.slug);
   const rangedPrice = property.rangedPrice;
   const range = rangedPrice && { ...calculateStayRange(rangedPrice, property, nights || 1), currency: property.currency, conditions: rangedPrice.conditions };
-  const money = (amount: number) => `${currencyPrefix(property.currency)}${satangToBaht(amount).toLocaleString()}`;
+  const money = (amount: number) => formatMoney(amount, property.currency, { locale });
   return (
     <Card className={cn("h-fit min-w-0 p-4 shadow-lg md:p-5", hasInlinePrice && !comparison && "hidden lg:block")}>
       <div className="flex gap-3 lg:block">

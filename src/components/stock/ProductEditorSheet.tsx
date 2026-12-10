@@ -20,7 +20,7 @@ import { useStockDirtyGuard } from "./StockFormGuard";
 import { CATALOGUE_STATUS_META, parseStockError, STOCK_MAX_LINES } from "./stock-format";
 import { useTranslations } from "use-intl";
 import { RangePriceFields } from "@/components/pricing/RangePriceFields";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { assertRangedPrice, type RangedPrice } from "convex/shared/rangedPrice";
 import { reviewProductDraft, type ProductDraft, type VariantDraft } from "./stock-product-draft";
 import type { CatalogueStatus } from "./stock-types";
@@ -211,7 +211,7 @@ function ProductEditorForm({
       const price = row.rangedPrice?.minimum ?? parseMoneyInput(row.priceBaht);
       if (!Number.isFinite(price) || price > MAX_MONEY) {
         nextVariantErrors[row.key] = price > MAX_MONEY
-          ? `Amount cannot exceed ฿${(MAX_MONEY / 100).toLocaleString("en-US")}.`
+          ? `Amount cannot exceed ${formatMoney(MAX_MONEY)}.`
           : row.priceBaht.trim() ? "Enter a valid THB amount with up to 2 decimal places." : "Enter a selling price in THB.";
         firstInvalidId ??= `var-price-${row.key}`;
         continue;

@@ -1,13 +1,11 @@
-import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
-import { satangToBaht } from 'convex/shared/money';
 
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { SwipeRail } from "@/components/ui/SwipeRail";
 import type { BookingProperty } from "@/lib/booking/booking";
 import { cn } from "@/lib/utils";
-import { currencyPrefix } from "@/lib/villas";
+import { formatMoney, formatMoneyRange } from "@/shared/format";
 
 export function VillaSelector({
   properties,
@@ -20,6 +18,7 @@ export function VillaSelector({
   availablePropertyIds: Set<string>;
   onSelect: (property: BookingProperty) => void;
 }) {
+  const locale = useLocale();
   const t = useTranslations("Booking");
   const villaT = useTranslations("Villa");
 
@@ -60,7 +59,7 @@ export function VillaSelector({
         <div className="p-3">
           <p className="text-sm font-semibold text-foreground">{item.name}</p>
           <p className="text-xs text-muted-foreground">
-            {range ? stayRangeMoney(item.currency, range.minimumTotal, range.maximumTotal) : `${currencyPrefix(item.currency)}${satangToBaht(item.pricePerNight).toLocaleString()}`}
+            {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, item.currency, { locale }) : formatMoney(item.pricePerNight, item.currency, { locale })}
             {villaT("perNight")}
           </p>
         </div>

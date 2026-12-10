@@ -3,10 +3,8 @@ import { ArrowUpRight } from 'lucide-react';
 import Link from '@/platform/link';
 import { SelectField } from '@/components/ui/select-field';
 import { costTotal, metricNames, type ProfitFilters, type ProfitMetric } from 'convex/shared/profitability';
-import { thb } from '../marketing/marketing-format';
+import { formatMoney, formatNumber } from '@/shared/format';
 import { box, money, type Report, type Href } from './report-model';
-
-const marginFormat = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 });
 
 export function Overview({
   report,
@@ -27,23 +25,23 @@ export function Overview({
     return b.revenue - a.revenue || a.name.localeCompare(b.name);
   });
   const s = report.summary;
-  const grossMargin = s.gross !== null && s.coveredRevenue > 0 ? marginFormat.format(s.gross / s.coveredRevenue) : null;
+  const grossMargin = s.gross !== null && s.coveredRevenue > 0 ? formatNumber(s.gross / s.coveredRevenue, { locale: 'en', style: 'percent', maximumFractionDigits: 1 }) : null;
   const financeCoverage = s.unmappedSpend
-    ? thb(s.unmappedSpend) + ' in campaign spend awaits classification'
+    ? formatMoney(s.unmappedSpend) + ' in campaign spend awaits classification'
     : report.missingMonths.length
       ? 'Awaiting monthly accounts'
       : null;
   const note: Record<ProfitMetric, string> = {
     revenue: s.missingCount
-      ? thb(s.coveredRevenue) +
+      ? formatMoney(s.coveredRevenue) +
         ' with complete costs · ' +
-        thb(s.revenue - s.coveredRevenue) +
+        formatMoney(s.revenue - s.coveredRevenue) +
         ' awaiting costs'
       : 'After VAT and refunds',
     gross:
       s.gross === null
         ? 'Awaiting service costs'
-        : thb(s.coveredRevenue) + ' revenue − ' + thb(costTotal(s.costs)) + ' COGS',
+        : formatMoney(s.coveredRevenue) + ' revenue − ' + formatMoney(costTotal(s.costs)) + ' COGS',
     net: narrowed
       ? 'Shared expenses apply to all services'
       : (financeCoverage ??
@@ -57,7 +55,7 @@ export function Overview({
       ? 'Spend applies to the full service business'
       : (financeCoverage ??
         (s.newCount
-          ? thb(s.spend) + ' spend ÷ ' + s.newCount + (s.newCount === 1 ? ' new customer' : ' new customers')
+          ? formatMoney(s.spend) + ' spend ÷ ' + s.newCount + (s.newCount === 1 ? ' new customer' : ' new customers')
           : 'No identified new customers in this period')),
   };
   const metricCard = (metric: ProfitMetric) => (
@@ -154,7 +152,7 @@ export function Overview({
                       aria-label={'Review ' + part + ' costs'}
                       className="inline-flex min-h-6 items-center font-medium tabular-nums underline pointer-coarse:min-h-11 decoration-muted-foreground/60 underline-offset-2"
                     >
-                      {thb(s.costs[part])}
+                      {formatMoney(s.costs[part])}
                     </Link>
                   </dd>
                 </div>
@@ -165,7 +163,7 @@ export function Overview({
           )}
           {s.missingCount > 0 && s.gross !== null && (
             <span className="text-xs font-medium">
-              Partial total · {thb(s.coveredRevenue)} covered revenue
+              Partial total · {formatMoney(s.coveredRevenue)} covered revenue
             </span>
           )}
           {s.missingCount > 0 && (
@@ -239,7 +237,7 @@ export function Overview({
                     <td className="py-2 md:px-4 md:text-right">
                       <span className="block text-xs text-muted-foreground md:hidden">Revenue</span>
                       <Link className="inline-flex items-center pointer-coarse:min-h-11 underline tabular-nums" href={url('revenue')}>
-                        {thb(row.revenue)}
+                        {formatMoney(row.revenue)}
                       </Link>
                     </td>
                     <td className="py-2 tabular-nums md:px-4 md:text-right">
@@ -247,13 +245,13 @@ export function Overview({
                       {row.gross === null ? money(null) : (
                         <details>
                           <summary className="cursor-pointer pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center md:justify-end">
-                            {thb(costTotal(row.costs))}{row.missingCount > 0 && ' · Partial'}
+                            {formatMoney(costTotal(row.costs))}{row.missingCount > 0 && ' · Partial'}
                           </summary>
                           <ul className="mt-1 space-y-1 text-xs">
                             {(['staff', 'materials', 'tools'] as const).map((part) => (
                               <li key={part}>
                                 <Link className="inline-flex items-center pointer-coarse:min-h-11 capitalize underline" href={url('gross', part[0].toUpperCase() + part.slice(1))}>
-                                  {part} {thb(row.costs[part])}
+                                  {part} {formatMoney(row.costs[part])}
                                 </Link>
                               </li>
                             ))}
@@ -308,7 +306,7 @@ export function Overview({
                       additional: null,
                     })}
                   >
-                    {thb(e.amount)} <span aria-hidden="true">↗</span>
+                    {formatMoney(e.amount)} <span aria-hidden="true">↗</span>
                   </Link>
                 </dd>
               </div>

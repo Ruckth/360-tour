@@ -62,7 +62,8 @@ import { useNewShortcut } from "./use-new-shortcut";
 import { NewBookingDialog, type NewBookingPrefill } from "./NewBookingDialog";
 import { OtaRatesDialog } from "./OtaRatesDialog";
 import { StatusBadge } from "./StatusBadge";
-import { formatMoney, sourceLabel } from "./labels";
+import { sourceLabel } from "./labels";
+import { formatMoney } from "@/shared/format";
 import {
   HOTEL_STATUSES,
   balanceText,

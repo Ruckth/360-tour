@@ -14,7 +14,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ConfigurationHistoryRecords, HistoryDisclosure } from "./RecordHistoryPanel";
 import { StatusBadge } from "./StatusBadge";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 import { Field, PROPERTY_STATUS, SaveStatus, Thumb, useSaver, type PropertyStatus } from "./property-form";
 
 export function propertyPath(propertyId: string) {

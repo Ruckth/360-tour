@@ -12,7 +12,7 @@ import { BedDouble } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { appointmentEntrySlot, appointmentEntryStatus, isPastEntry } from "@/components/admin/appointment-entry";
 import { ServicePicker } from "@/components/admin/ServicePicker";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { DurationChoice } from "@/components/services/DurationChoice";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";

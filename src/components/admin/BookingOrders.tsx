@@ -6,7 +6,7 @@ import { formatReceiptNumber } from "convex/shared/orderMath";
 import { ButtonLink } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { orderPath, receiptPath } from "@/components/checkout/checkout-source";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 
 type Source = { bookingId: Id<"bookings"> } | { appointmentId: Id<"appointments"> };
 

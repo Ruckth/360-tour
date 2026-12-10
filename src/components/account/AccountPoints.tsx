@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { accountBookingHref, accountHref } from "@/lib/account/account-links";
-import { daysBetween, formatBusinessDate, formatPoints, formatSatang } from "@/lib/account/account-format";
+import { daysBetween } from "@/lib/account/account-format";
+import { formatDate, formatMoney, formatNumber } from "@/shared/format";
 import { cn } from "@/lib/utils";
 import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
@@ -75,13 +76,13 @@ function PointsBody() {
         <section aria-labelledby="pt-balance" className="grid content-start gap-3">
           <h2 id="pt-balance" className="sr-only">{t("currentBalance")}</h2>
           <p className="flex items-baseline gap-2">
-            <b className="font-serif text-5xl font-semibold tabular-nums text-foreground" data-testid="points-balance">{formatPoints(summary.balance, locale)}</b>
+            <b className="font-serif text-5xl font-semibold tabular-nums text-foreground" data-testid="points-balance">{formatNumber(summary.balance, { locale })}</b>
             <span className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t("points")}</span>
           </p>
           <p className="text-sm leading-relaxed text-foreground" data-testid="points-expiry">
             {summary.expiresOn && summary.balance > 0 ? (
               <b className={cn(days !== null && days <= 30 && "text-amber-800 dark:text-amber-300")}>
-                {t("pointsAllExpire", { points: formatPoints(summary.balance, locale), date: formatBusinessDate(summary.expiresOn, locale), days: Math.max(0, days ?? 0) })}
+                {t("pointsAllExpire", { points: formatNumber(summary.balance, { locale }), date: formatDate(summary.expiresOn, { locale }), days: Math.max(0, days ?? 0) })}
               </b>
             ) : t("pointsNoExpiry")}
           </p>
@@ -89,13 +90,13 @@ function PointsBody() {
             {(["earned", "redeemed", "expired", "reversed"] as const).map((key) => (
               <div key={key} className="bg-background px-2 py-2">
                 <dt className="text-xs text-muted-foreground">{t(`pointsKind.${key}`)}</dt>
-                <dd className="font-semibold tabular-nums text-foreground">{formatPoints(summary[key], locale)}</dd>
+                <dd className="font-semibold tabular-nums text-foreground">{formatNumber(summary[key], { locale })}</dd>
               </div>
             ))}
           </dl>
           {summary.program === "on" && summary.earnRule ? (
             <p className="text-xs leading-relaxed text-muted-foreground">
-              {t("pointsEarnExplain", { points: summary.earnRule.points, amount: formatSatang(summary.earnRule.perAmount, summary.earnRule.currency, locale) })}
+              {t("pointsEarnExplain", { points: summary.earnRule.points, amount: formatMoney(summary.earnRule.perAmount, summary.earnRule.currency, { locale }) })}
             </p>
           ) : summary.program === "off" ? <Notice>{t("pointsProgramOff")}</Notice> : <Notice>{t("pointsProgramNone")}</Notice>}
           <p className="text-xs leading-relaxed text-muted-foreground">
@@ -145,7 +146,7 @@ function PointsBody() {
                   testId="points-row"
                   href={entry.bookingKey ? accountBookingHref(entry.bookingKey, locale, from, "points") : undefined}
                   title={`${t(`pointsKind.${entry.kind}`)} · ${entry.label}`}
-                  detail={formatBusinessDate(entry.businessDate, locale)}
+                  detail={formatDate(entry.businessDate, { locale })}
                   value={<span className={entry.points > 0 ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}>{signed(entry.points, locale)}</span>}
                 />
               ))}

@@ -27,9 +27,9 @@ import { PurchaseEventHistory } from "./PurchaseEventHistory";
 import { latenessLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { PurchaseOrderPrintDialog, type PrintableOrderRevision } from "./PurchaseOrderPrintView";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
+import { formatMoney } from "@/shared/format";
 import {
   createOperationKey,
-  formatSatang,
   holdAge,
   invoiceVariance,
   ORDER_STATUS_META,
@@ -173,7 +173,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
   async function handleApproveIssue() {
     const ok = await confirm({
       title: `Approve and issue ${order.reference}?`,
-      description: `${order.supplier.name} · ${formatSatang(order.totalCost ?? 0)} (above the direct order limit${permissions.directOrderLimit ? ` of ${formatSatang(permissions.directOrderLimit)}` : ""}). Requested by ${order.approvalRequestedByLabel ?? order.createdByLabel}.`,
+      description: `${order.supplier.name} · ${formatMoney(order.totalCost ?? 0)} (above the direct order limit${permissions.directOrderLimit ? ` of ${formatMoney(permissions.directOrderLimit)}` : ""}). Requested by ${order.approvalRequestedByLabel ?? order.createdByLabel}.`,
       confirmLabel: "Approve and issue",
     });
     if (!ok) return;
@@ -375,8 +375,8 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
 
       {awaitingApproval ? (
         <Callout tone="warning" title="Waiting for order approval">
-          {order.totalCost !== undefined ? formatSatang(order.totalCost) : "This order"} is above this branch&apos;s direct order limit
-          {permissions.directOrderLimit ? ` of ${formatSatang(permissions.directOrderLimit)}` : ""}. A different approver must approve it before
+          {order.totalCost !== undefined ? formatMoney(order.totalCost) : "This order"} is above this branch&apos;s direct order limit
+          {permissions.directOrderLimit ? ` of ${formatMoney(permissions.directOrderLimit)}` : ""}. A different approver must approve it before
           it is issued{order.approvalRequestedByLabel ? ` (sent by ${order.approvalRequestedByLabel})` : ""}.
         </Callout>
       ) : null}
@@ -491,14 +491,14 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                     {permissions.seeCosts ? (
                       <>
                         <td data-label="Unit cost" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                          {line.unitCost !== undefined ? formatSatang(line.unitCost) : line.priceTbc ? "TBC" : <span className="text-destructive">Price missing</span>}
+                          {line.unitCost !== undefined ? formatMoney(line.unitCost) : line.priceTbc ? "TBC" : <span className="text-destructive">Price missing</span>}
                         </td>
                         <td data-label="Line value" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono text-xs tabular-nums lg:text-right")}>
                           <span className="block">
-                            Received {line.acceptedValue !== undefined ? formatSatang(line.acceptedValue) : line.accepted > 0 ? "— (valuation pending)" : formatSatang(0)}
+                            Received {line.acceptedValue !== undefined ? formatMoney(line.acceptedValue) : line.accepted > 0 ? "— (valuation pending)" : formatMoney(0)}
                           </span>
                           <span className="block text-muted-foreground">
-                            Outstanding {line.unitCost === undefined && line.due > 0 ? "unknown" : formatSatang(Math.max(0, line.due) * (line.unitCost ?? 0))}
+                            Outstanding {line.unitCost === undefined && line.due > 0 ? "unknown" : formatMoney(Math.max(0, line.due) * (line.unitCost ?? 0))}
                           </span>
                         </td>
                       </>
@@ -562,7 +562,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                         {rec.rejectedUnits > 0 ? ` · Rejected ${rec.rejectedUnits}` : ""}
                         {rec.heldUnits > 0 ? ` · Held ${rec.heldUnits}` : ""}
                         {rec.deliveryReference ? ` · Ref ${rec.deliveryReference}` : ""}
-                        {rec.invoiceTotal !== undefined ? ` · Invoice ${formatSatang(rec.invoiceTotal)}` : ""}
+                        {rec.invoiceTotal !== undefined ? ` · Invoice ${formatMoney(rec.invoiceTotal)}` : ""}
                         {" · "}
                         {rec.actorLabel} · {staffDateTime(rec.createdAt)}
                       </p>
@@ -715,9 +715,9 @@ function OrderValueSummary({ order }: { order: OrderRow }) {
   if (order.totalCost === undefined || (order.totalCost <= 0 && unpriced === 0)) return null;
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-      <span>Total {formatSatang(order.totalCost)}</span>
-      {order.receivedValue !== undefined ? <span>· Received {formatSatang(received)}</span> : null}
-      {order.outstandingValue !== undefined ? <span>· Outstanding {formatSatang(outstanding)}</span> : null}
+      <span>Total {formatMoney(order.totalCost)}</span>
+      {order.receivedValue !== undefined ? <span>· Received {formatMoney(received)}</span> : null}
+      {order.outstandingValue !== undefined ? <span>· Outstanding {formatMoney(outstanding)}</span> : null}
       {unpriced > 0 ? (
         <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
           Price missing on {unpriced} {unpriced === 1 ? "line" : "lines"}

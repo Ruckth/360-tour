@@ -25,13 +25,6 @@ export function durationSpan(service: Priced, unit = "min") {
   return `${first === last ? first : `${first}–${last}`} ${unit}`;
 }
 
-export function formatMoneySpan(low: number, high: number, format: (amount: number) => string) {
-  if (low === high) return format(low);
-  const [lowText, highText] = [format(low), format(high)];
-  const symbol = /^\D*/.exec(lowText)![0];
-  return `${lowText}–${symbol && highText.startsWith(symbol) ? highText.slice(symbol.length) : highText}`;
-}
-
 /** Single option price: "฿900" for fixed or "฿900–฿1,200" for ranged. */
 export function formatOptionPrice(option: Pick<ServiceOption, "price" | "rangedPrice">, format: (amount: number) => string) {
   if (!option.rangedPrice) return format(option.price);
@@ -49,7 +42,10 @@ function priceBounds(service: Priced) {
 /** "฿800–1,400" (the symbol once), or "฿800" when every length costs the same fixed amount. */
 export function priceSpan(service: Priced, format: (amount: number) => string) {
   const [low, high] = priceBounds(service);
-  return formatMoneySpan(low, high, format);
+  if (low === high) return format(low);
+  const [lowText, highText] = [format(low), format(high)];
+  const symbol = /^\D*/.exec(lowText)![0];
+  return `${lowText}–${symbol && highText.startsWith(symbol) ? highText.slice(symbol.length) : highText}`;
 }
 
 /** "from ฿800" when prices differ across lengths or ranges, else just the price. */

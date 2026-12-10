@@ -1,7 +1,5 @@
-import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
 import type { MouseEventHandler } from "react";
-import { satangToBaht } from 'convex/shared/money';
 
 import Link from "@/platform/link";
 import { useHydrated } from "@tanstack/react-router";
@@ -14,7 +12,8 @@ import { calculateDirectQuote } from "convex/shared/pricing";
 import { getLocalizedDirectBenefits } from "@/lib/i18n/direct-benefits";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import { useGuestFacts } from "@/lib/booking/use-guest-facts";
-import { currencyPrefix, type PublicVilla } from "@/lib/villas";
+import { type PublicVilla } from "@/lib/villas";
+import { formatMoney, formatMoneyRange } from "@/shared/format";
 
 export function PriceComparison({
   property,
@@ -51,13 +50,12 @@ export function PriceComparison({
           </p>
           <p className="mt-1 flex items-baseline gap-2">
             <span className="text-3xl font-bold text-foreground">
-              {range ? stayRangeMoney(currency, range.minimumTotal, range.maximumTotal, locale) : `${currencyPrefix(currency)}${satangToBaht(directRate).toLocaleString(locale)}`}
+              {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, currency, { locale }) : formatMoney(directRate, currency, { locale })}
             </span>
             {!range && discountPercent > 0 ? (
               <s className="text-sm text-muted-foreground">
                 <span className="sr-only">{pricingT("standardRate")} </span>
-                {currencyPrefix(currency)}
-                {satangToBaht(pricePerNight).toLocaleString()}
+                {formatMoney(pricePerNight, currency, { locale })}
               </s>
             ) : null}
           </p>

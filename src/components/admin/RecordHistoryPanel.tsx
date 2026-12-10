@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { staffDateTime } from "@/lib/staff-time";
+import { formatMoney } from "@/shared/format";
 import { personLabel } from "./person-label";
 
 export type HistoryEntry = Doc<"recordChanges">;
@@ -167,7 +168,10 @@ function object(value: unknown): Record<string, unknown> {
 const BAHT_FIELDS = new Set(["budget", "minEligibleSubtotal", "maxSaving", "discountBudget"]);
 const COUPON_ITEMS: Record<string, string> = { service: "Services", addon: "Stay add-ons", product: "Products" };
 const DESTINATIONS: Record<string, string> = { home: "Home", booking: "Booking", villa: "Villa page", experiences: "Experiences", chat: "Chat" };
-const baht = (amount: unknown) => `฿${(Number(amount) / 100).toLocaleString("en-US")}`;
+const baht = (amount: unknown) => {
+  const value = Number(amount);
+  return Number.isFinite(value) ? formatMoney(value, "THB") : "—";
+};
 function display(value: unknown, field: string): string {
   if (field === "calendarColor") return typeof value === "string" && value ? value[0].toUpperCase() + value.slice(1) : "Automatic";
   if (value === null || value === undefined) return field === "override" ? "Weekly default" : "Not set";

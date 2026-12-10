@@ -1,8 +1,6 @@
-import { calendarIntlLocale } from "convex/shared/dates";
-import { satangToBaht } from "convex/shared/money";
 import { useLocale, useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
-import { currencyPrefix } from "@/lib/villas";
+import { formatMoney } from "@/shared/format";
 
 export type BillPriceLine = {
   key: string;
@@ -11,18 +9,6 @@ export type BillPriceLine = {
   qty?: number;
   amountMinor: number;
 };
-
-/** Formats integer minor units (satang for THB) in the active guest locale without floating-point drift. */
-export function formatMinorMoney(amountMinor: number, currency: string, locale: string): string {
-  const value = satangToBaht(Math.abs(amountMinor));
-  const hasFraction = Math.abs(amountMinor) % 100 !== 0;
-  const formatted = value.toLocaleString(calendarIntlLocale(locale), {
-    minimumFractionDigits: hasFraction ? 2 : 0,
-    maximumFractionDigits: 2,
-  });
-  const sign = amountMinor < 0 ? "−" : "";
-  return `${sign}${currencyPrefix(currency)}${formatted}`;
-}
 
 /**
  * Shared bill price lines (W1b-3, Contract B). Independent of the initiating surface (orders,
@@ -50,7 +36,7 @@ export function PriceLines({
 }) {
   const t = useTranslations("GuestPay");
   const locale = useLocale();
-  const money = (amount: number) => formatMinorMoney(amount, currency, locale);
+  const money = (amount: number) => formatMoney(amount, currency, { locale });
   const showDiscount = discountMinor > 0;
 
   return (

@@ -1,36 +1,27 @@
 import type { DayPickerProps } from "react-day-picker";
 import { calendarIntlLocale } from "convex/shared/dates";
-import { isoToDate } from "./values";
+import { formatDate } from "@/shared/format";
 
 // Keep repeated calendar renders cheap without retaining every possible locale forever.
-const formatterCache = new Map<string, {
-  date: Intl.DateTimeFormat;
-  calendar: NonNullable<DayPickerProps["formatters"]>;
-}>();
+const formatterCache = new Map<string, NonNullable<DayPickerProps["formatters"]>>();
 
 function getFormatters(locale: string) {
   const intlLocale = calendarIntlLocale(locale);
   const cached = formatterCache.get(intlLocale);
   if (cached) return cached;
-  const date = new Intl.DateTimeFormat(intlLocale, {
-    month: "short", day: "numeric", year: "numeric",
-  });
   const month = new Intl.DateTimeFormat(intlLocale, {
     month: "long", year: "numeric",
   });
   const weekday = new Intl.DateTimeFormat(intlLocale, { weekday: "short" });
-  const formatters = {
-    date,
-    calendar: {
-      formatCaption: (value: Date) => month.format(value),
-      formatWeekdayName: (value: Date) => weekday.format(value).replace(/\.$/, ""),
-    },
+  const calendar: NonNullable<DayPickerProps["formatters"]> = {
+    formatCaption: (value: Date) => month.format(value),
+    formatWeekdayName: (value: Date) => weekday.format(value).replace(/\.$/, ""),
   };
   if (formatterCache.size >= 8) {
     formatterCache.delete(formatterCache.keys().next().value!);
   }
-  formatterCache.set(intlLocale, formatters);
-  return formatters;
+  formatterCache.set(intlLocale, calendar);
+  return calendar;
 }
 
 export function formatPickerDate(
@@ -38,12 +29,11 @@ export function formatPickerDate(
   locale = "en",
   placeholder = "Select date",
 ) {
-  const date = isoToDate(value);
-  return date ? getFormatters(locale).date.format(date) : placeholder;
+  return formatDate(value, { locale, fallback: placeholder });
 }
 
 export function getCalendarFormatters(
   locale: string,
 ): NonNullable<DayPickerProps["formatters"]> {
-  return getFormatters(locale).calendar;
+  return getFormatters(locale);
 }

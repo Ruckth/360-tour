@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { STATUS_LABELS, formatMoney, paymentLabel, sourceLabel, type StatusDomain } from "@/components/admin/labels";
+import { STATUS_LABELS, paymentLabel, sourceLabel, type StatusDomain } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { STATUS_TONES, TONES, statusMeta } from "@/components/admin/status-tones";
 
 describe("admin status tones", () => {

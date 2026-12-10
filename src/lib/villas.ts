@@ -1,6 +1,5 @@
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { resort } from "@/lib/data/resort-config";
 import {
   localizePropertyLike,
   type LocalizableProperty,
@@ -36,10 +35,6 @@ export function detailWithoutRetiredReviews(detail: DbVillaDetail | null): DbVil
 
 function withoutRetiredRating(villa: DbVilla): DbVilla {
   return { ...villa, reviewCount: 0, averageRating: null };
-}
-
-export function currencyPrefix(currency: string) {
-  return currency === resort.currency ? resort.currencySymbol : `${currency} `;
 }
 
 export function villaFromDb(row: DbVilla, messages: PublicMessages, localeTag: string): PublicVilla {

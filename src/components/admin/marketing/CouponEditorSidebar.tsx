@@ -6,15 +6,14 @@ import { personLabel } from "../person-label";
 import { StatusBadge } from "../StatusBadge";
 import { SideCard, SlugChip, UsageBar } from "./MarketingBits";
 import type { couponRulesFrom } from "./coupon-form";
+import { formatDateRange, formatMoney } from "@/shared/format";
 import {
   COUPON_STATE,
   LINK_STATUS,
   benefitLabel,
   couponRulesLine,
-  formatRange,
   formatStamp,
   scopeLabel,
-  thb,
   usageWithHeld,
   type couponState,
 } from "./marketing-format";
@@ -65,14 +64,14 @@ export function CouponSummaryCard({
         <div>
           <p className="money text-[28px] leading-tight font-semibold tracking-tight">{benefitLabel(rules.benefit)}</p>
           {code ? <p className="mt-2 break-all font-mono text-sm font-semibold tracking-wide text-muted-foreground">{code}</p> : null}
-          {rules.benefit.kind === "percent" && rules.maxSaving ? <p className="money mt-1 text-[13px] text-muted-foreground">Up to {thb(rules.maxSaving)}</p> : null}
+          {rules.benefit.kind === "percent" && rules.maxSaving ? <p className="money mt-1 text-[13px] text-muted-foreground">Up to {formatMoney(rules.maxSaving)}</p> : null}
         </div>
         <dl className="divide-y divide-border border-t border-border text-sm">
           {(
             [
               ["Applies to", `${scopeLabel(rules.scope, rules.propertySlugs, villaName, rules.eligibleKinds)}${branchCount ? ` · ${branchCount} ${branchCount === 1 ? "branch" : "branches"}` : ""}`],
-              ["Booking", formatRange(rules.bookFrom, rules.bookTo)],
-              ["Stay", formatRange(rules.stayFrom, rules.stayTo)],
+              ["Booking", formatDateRange(rules.bookFrom, rules.bookTo)],
+              ["Stay", formatDateRange(rules.stayFrom, rules.stayTo)],
               ["Rules", couponRulesLine(rules, { includeDates: false })],
             ] as const
           ).map(([term, value]) => (
@@ -100,12 +99,12 @@ export function CouponSummaryCard({
               <div className="flex items-baseline justify-between gap-2 text-xs">
                 <span className="text-muted-foreground">Discount given</span>
                 <span className="tabular-nums text-foreground">
-                  {thb(detail.discountGranted)}
-                  {detail.rules.discountBudget !== undefined ? ` / ${thb(detail.rules.discountBudget)}` : " · no budget"}
+                  {formatMoney(detail.discountGranted)}
+                  {detail.rules.discountBudget !== undefined ? ` / ${formatMoney(detail.rules.discountBudget)}` : " · no budget"}
                 </span>
               </div>
               <UsageBar used={detail.discountGranted + (detail.heldDiscount ?? 0)} limit={detail.rules.discountBudget} label="Discount budget used, including held" />
-              {detail.heldDiscount ? <p className="text-xs text-muted-foreground">Plus {thb(detail.heldDiscount)} held by unpaid bookings</p> : null}
+              {detail.heldDiscount ? <p className="text-xs text-muted-foreground">Plus {formatMoney(detail.heldDiscount)} held by unpaid bookings</p> : null}
             </div>
           </div>
         ) : null}

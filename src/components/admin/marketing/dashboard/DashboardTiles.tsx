@@ -6,7 +6,7 @@ import { Stat } from "@/components/ui/stat";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { pluralize } from "../../admin-bulk";
-import { thb } from "../marketing-format";
+import { formatMoney } from "@/shared/format";
 import { useMarketingAccess } from "../MarketingAccess";
 import { formatPercent, formatRoas, type BusinessTotals, type Prepared, type Roas } from "./report-model";
 
@@ -110,7 +110,7 @@ function RoasTile({ roas, eligible, campaignsHref, onAddSpend, inlineDefinitions
   const { capabilities } = useMarketingAccess();
   const info = roas.kind === "all_properties_only" ? "All properties only: spend isn’t split by property."
     : roas.kind === "missing" ? `No spend entered for these dates.${capabilities.spend ? " Record it from Campaigns → Spend." : ""}`
-      : `${thb(Math.round(roas.net))} net ÷ ${thb(Math.round(roas.spend))} spend · ${pluralize(roas.campaigns, "campaign")} with spend${roas.missing.length ? ` · ${pluralize(roas.missing.length, "more campaign")} with sales have no spend` : ""}`;
+      : `${formatMoney(Math.round(roas.net))} net ÷ ${formatMoney(Math.round(roas.spend))} spend · ${pluralize(roas.campaigns, "campaign")} with spend${roas.missing.length ? ` · ${pluralize(roas.missing.length, "more campaign")} with sales have no spend` : ""}`;
   const missing = roas.kind === "missing" ? roas.campaignIds : roas.kind === "value" ? roas.missing : [];
   const addable = missing.filter((id) => eligible.includes(id));
   return (
@@ -134,18 +134,18 @@ export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campa
   const eligible = p.report.campaigns.filter((campaign) => campaign.status === "active").map((campaign) => campaign.id);
   const tiles = p.cash ? (
     <>
-      <Tile key="cash-collected" label="Collected" value={thb(all.collected)} inlineDefinitions={isPhone}>
-        Payments dated in range · tracked <Strong>{thb(tracked.collected)}</Strong>
+      <Tile key="cash-collected" label="Collected" value={formatMoney(all.collected)} inlineDefinitions={isPhone}>
+        Payments dated in range · tracked <Strong>{formatMoney(tracked.collected)}</Strong>
       </Tile>
-      <Tile key="cash-refunds" label="Refunds" value={thb(all.refunded)} inlineDefinitions={isPhone}>
-        Refunds dated in range · tracked <Strong>{thb(tracked.refunded)}</Strong>
+      <Tile key="cash-refunds" label="Refunds" value={formatMoney(all.refunded)} inlineDefinitions={isPhone}>
+        Refunds dated in range · tracked <Strong>{formatMoney(tracked.refunded)}</Strong>
       </Tile>
       <Tile key="cash-first-payment" label="First-payment sales" value={all.paid.toLocaleString("en-US")} inlineDefinitions={isPhone}>
         Sales receiving their first payment in range · tracked <Strong>{tracked.paid.toLocaleString("en-US")}</Strong>
         <span className="block">{pluralize(all.couponOnlySettlements, "coupon-only checkout settlement")}</span>
       </Tile>
-      <Tile key="cash-discounts" label="Discounts granted" value={thb(all.discount)} inlineDefinitions={isPhone}>
-        Coupons at first payment or checkout settlement in range · tracked <Strong>{thb(tracked.discount)}</Strong>
+      <Tile key="cash-discounts" label="Discounts granted" value={formatMoney(all.discount)} inlineDefinitions={isPhone}>
+        Coupons at first payment or checkout settlement in range · tracked <Strong>{formatMoney(tracked.discount)}</Strong>
       </Tile>
       <RoasTile key="cash-roas" roas={totals.roas} eligible={eligible} campaignsHref={campaignsHref} onAddSpend={onAddSpend} inlineDefinitions={isPhone} />
     </>
@@ -160,8 +160,8 @@ export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campa
       <Tile key="cohort-rate" label="Booked rate" hint={totals.trackedSessions === null ? ALL_ONLY : `${totals.convertedSessions.toLocaleString("en-US")} converted sessions / ${totals.trackedSessions.toLocaleString("en-US")} visits`} value={totals.conv === null ? "—" : formatPercent(totals.conv)} inlineDefinitions={isPhone}>
         {totals.trackedSessions === null ? ALL_ONLY : "Distinct consented sessions behind paid web stays ÷ consented sessions started in the range, including direct visits."}
       </Tile>
-      <Tile key="cohort-discounts" label="Discounts granted" value={thb(tracked.discount)} inlineDefinitions={isPhone}>
-        Coupons on tracked sales · <Strong>{thb(all.discount)}</Strong> business total
+      <Tile key="cohort-discounts" label="Discounts granted" value={formatMoney(tracked.discount)} inlineDefinitions={isPhone}>
+        Coupons on tracked sales · <Strong>{formatMoney(all.discount)}</Strong> business total
       </Tile>
       <RoasTile key="cohort-roas" roas={totals.roas} eligible={eligible} campaignsHref={campaignsHref} onAddSpend={onAddSpend} inlineDefinitions={isPhone} />
     </>
@@ -177,12 +177,12 @@ export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campa
 
   const trackingBreakdown = <>
     {hasNegativeNet ? <p className="text-[13px] text-muted-foreground">Refunds exceed income for some sources.</p> : (
-      <div role="img" aria-label={`Net collected by tracking: ${parts.map((part) => `${part.label} ${thb(part.money.net)}`).join(", ")}`} className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full">
+      <div role="img" aria-label={`Net collected by tracking: ${parts.map((part) => `${part.label} ${formatMoney(part.money.net)}`).join(", ")}`} className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full">
         {parts.filter((part) => part.money.net > 0).map((part) => <span key={part.key} className="block h-2 rounded-full" style={{ flex: `${part.money.net} 1 0`, background: part.color }} />)}
       </div>
     )}
     <ul aria-label="Net collected by tracking" className="grid gap-2 text-[13px] text-muted-foreground">
-      {parts.map((part) => <li key={part.key} className="flex items-center gap-2"><span aria-hidden className="size-2 rounded-full" style={{ background: part.color }} /><span className="flex-1">{part.label}</span><span className="money font-medium text-foreground">{thb(part.money.net)}</span></li>)}
+      {parts.map((part) => <li key={part.key} className="flex items-center gap-2"><span aria-hidden className="size-2 rounded-full" style={{ background: part.color }} /><span className="flex-1">{part.label}</span><span className="money font-medium text-foreground">{formatMoney(part.money.net)}</span></li>)}
     </ul>
   </>;
 
@@ -197,13 +197,13 @@ export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campa
       {/* Tablets put the hero beside a two-column tile grid instead of stacking a full-width hero
           over the tiles, so the chart starts about one tile row sooner; desktop gets three columns. */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-        <Stat hero label={p.cash ? "Business net" : "Tracked net"} value={thb(p.cash ? all.net : tracked.net)} hint={p.cash ? "Collected minus refunds" : undefined}
+        <Stat hero label={p.cash ? "Business net" : "Tracked net"} value={formatMoney(p.cash ? all.net : tracked.net)} hint={p.cash ? "Collected minus refunds" : undefined}
           info="Collected minus refunds (not profit); business total includes untracked and staff-entered sales."
           className="@container col-span-2 flex flex-col gap-2 p-4 [&>p:first-of-type]:wrap-anywhere [&>p:first-of-type]:text-[clamp(1.75rem,12cqi,2.5rem)]">
           <div className="mt-1 grid gap-2 border-t border-border pt-2">
             {!p.cash ? <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="text-[13px] text-muted-foreground">Business total</span>
-              <span className="money text-lg font-semibold">{thb(all.net)} <span className="text-xs font-normal text-muted-foreground">net</span></span>
+              <span className="money text-lg font-semibold">{formatMoney(all.net)} <span className="text-xs font-normal text-muted-foreground">net</span></span>
             </div> : null}
             {hasNegativeNet ? <div className="grid gap-3">{trackingBreakdown}</div> : <>
               <Disclosure label="Tracking breakdown" className="sm:hidden" contentClassName="grid gap-3">{trackingBreakdown}</Disclosure>

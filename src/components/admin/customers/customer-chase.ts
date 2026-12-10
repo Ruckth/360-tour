@@ -2,7 +2,7 @@ import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { CHANNEL_LABELS, type ConsentChannel } from "convex/shared/customerConsent";
 import { pluralize } from "@/components/admin/admin-bulk";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { orderPath } from "@/components/checkout/checkout-source";
 import { resortDateLabel } from "./customer-value";
 

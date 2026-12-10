@@ -15,7 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { useConfirm } from '@/components/admin/ConfirmDialog';
-import { formatMoney, sourceLabel } from '@/components/admin/labels';
+import { sourceLabel } from '@/components/admin/labels';
+import { formatMoney } from '@/shared/format';
 import { TONES } from '@/components/admin/status-tones';
 import { resort } from '@/lib/data/resort-config';
 import { errorText } from '@/lib/staff-bookings';

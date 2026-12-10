@@ -3,9 +3,9 @@ import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { buildLineHref, normalizeWhatsAppNumber } from "@/lib/contact-links";
 import { resort } from "@/lib/data/resort-config";
+import { formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import type { PaySheetChoice } from "./PaySheet";
-import { formatMinorMoney } from "./PriceLines";
 
 export type PayResultPhase = "processing" | "paid" | "closed_unpaid" | "refund_pending" | "refunded" | "needs_help";
 
@@ -88,7 +88,7 @@ export function PayResult({
 }) {
   const t = useTranslations("GuestPay");
   const locale = useLocale();
-  const formatted = formatMinorMoney(amountMinor, currency, locale);
+  const formatted = formatMoney(amountMinor, currency, { locale });
 
   if (phase === "paid") {
     return (

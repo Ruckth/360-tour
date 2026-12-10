@@ -18,9 +18,8 @@ import { dateToIso, isDateInIsoList, rangeIntersectsDates } from '@/lib/booking/
 import { resortTodayIso as todayIsoResort } from 'convex/shared/time';
 import { useVillaBlockedMonths } from "@/lib/booking/use-blocked-dates";
 import { calculateStayRange } from "convex/shared/stayRange";
-import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
 import { calculateDirectQuote } from "convex/shared/pricing";
-import { satangToBaht } from "convex/shared/money";
+import { formatMoney, formatMoneyRange } from "@/shared/format";
 import type { ChatBookingContext } from "@/lib/chat/booking-intent";
 import {
   getChatVillaBackground,
@@ -93,7 +92,7 @@ export function ChatBookingCard({ context }: { context: ChatBookingContext }) {
   }
 
   const formatAmount = (satang: number, currency: string) =>
-    new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 0 }).format(satangToBaht(satang));
+    formatMoney(satang, currency, { locale });
   const bookingHref = useMemo(() => {
     const params = new URLSearchParams();
     if (checkIn) params.set("checkin", checkIn);
@@ -295,7 +294,7 @@ export function ChatBookingCard({ context }: { context: ChatBookingContext }) {
                         data-testid={`chat-villa-price-${item.id}`}
                         className="whitespace-nowrap text-[11px] font-bold text-gold"
                       >
-                        {range ? stayRangeMoney(item.currency, range.minimumTotal, range.maximumTotal) : formatAmount(oneNightQuote.directTotal, oneNightQuote.currency)}
+                        {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, item.currency, { locale }) : formatAmount(oneNightQuote.directTotal, oneNightQuote.currency)}
                         <span className="font-medium text-white/70"> {villaT("perNightWords")}</span>
                       </span>
                     </div>

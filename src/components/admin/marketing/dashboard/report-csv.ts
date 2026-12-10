@@ -1,5 +1,5 @@
 import { toCsv } from "@/lib/admin/csv";
-import { exportStamp } from "../marketing-format";
+import { formatDateTime } from "@/shared/format";
 import { slugPath, type Breakdown, type BreakdownRow, type Prepared, type Roas, type TotalRow } from "./report-model";
 
 // The dashboard's CSV export, built in the browser from the same read. Amounts are plain numbers in
@@ -21,8 +21,8 @@ export function csvMeta(p: Prepared, propertyName: string, stale = false): strin
     [`# Conversion: distinct consented sessions behind paid web stays / sessions started in range; breakdowns follow the session link and campaign`],
     [`# Dates: ${report.from} to ${report.to}`],
     [`# Property: ${propertyName}`],
-    [`# As of: ${exportStamp(report.asOf)} ${report.timeZone}`],
-    ...(stale ? [[`# Stale: refresh failed; retained snapshot as of ${exportStamp(report.asOf)}`]] : []),
+    [`# As of: ${formatDateTime(report.asOf)} ${report.timeZone}`],
+    ...(stale ? [[`# Stale: refresh failed; retained snapshot as of ${formatDateTime(report.asOf)}`]] : []),
     ...(report.truncated ? [[`# Incomplete: the read limit was reached, so figures are partial`]] : []),
     ...(report.excluded.nonThb ? [[`# Left out: ${report.excluded.nonThb} sales in another currency`]] : []),
   ];

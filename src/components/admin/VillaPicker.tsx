@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { AdminProperty } from "./admin-bookings-shared";
-import { formatMoney } from "./labels";
+import { formatMoney } from "@/shared/format";
 
 function villaSummary(property: AdminProperty) {
   return `Up to ${property.maxGuests} guests · ${property.rangedPrice ? `${formatMoney(property.rangedPrice.minimum, property.currency)} – ${formatMoney(property.rangedPrice.maximum, property.currency)}` : formatMoney(property.pricePerNight, property.currency)} / night`;

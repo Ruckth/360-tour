@@ -13,7 +13,8 @@ import { resortTodayIso } from "convex/shared/time";
 import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { errorCode, formatBusinessDate, formatResortInstant } from "@/lib/account/account-format";
+import { errorCode } from "@/lib/account/account-format";
+import { formatDate } from "@/shared/format";
 import { resort } from "@/lib/data/resort-config";
 import { useLocale, useTranslations } from "use-intl";
 import { fieldClass, LoadingBlock, Notice, SectionTitle } from "./AccountParts";
@@ -268,7 +269,7 @@ function DeletionRequest() {
   if (request?.status === "received") {
     return (
       <Notice role="status">
-        {t("data.deleteReceived", { date: formatResortInstant(request.requestedAt, locale, { year: true }), respondBy: formatBusinessDate(request.respondBy, locale, { year: true }) })}
+        {t("data.deleteReceived", { date: formatDate(request.requestedAt, { locale }), respondBy: formatDate(request.respondBy, { locale }) })}
       </Notice>
     );
   }
@@ -292,7 +293,7 @@ function DeletionRequest() {
     <div className="grid gap-2" data-testid="deletion-request">
       <h3 className="text-sm font-semibold text-foreground">{t("data.deleteTitle")}</h3>
       {request?.status === "handled" ? (
-        <p className="text-sm text-muted-foreground">{t("data.deleteHandled", { date: formatResortInstant(request.handledAt ?? request.requestedAt, locale, { year: true }) })}</p>
+        <p className="text-sm text-muted-foreground">{t("data.deleteHandled", { date: formatDate(request.handledAt ?? request.requestedAt, { locale }) })}</p>
       ) : null}
       <p className="text-sm text-foreground">{t("data.deleteIntro")}</p>
       {open ? (

@@ -11,7 +11,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Textarea } from "@/components/ui/textarea";
 import { FieldError, FieldHint, NumberField } from "./MarketingBits";
 import type { CouponForm, CouponFormErrors, couponRulesFrom } from "./coupon-form";
-import { generatedTerms, thb } from "./marketing-format";
+import { formatMoney } from "@/shared/format";
+import { generatedTerms } from "./marketing-format";
 import type { CampaignOption, CouponDetail, MarketingProperty } from "./types";
 
 const NO_CAMPAIGN = "none";
@@ -180,7 +181,7 @@ export function CouponScopeFields({
                   <span className="min-w-0">
                     <span className="block font-medium text-foreground">{property.name}</span>
                     <span className="block text-xs text-muted-foreground">
-                      {thb(property.pricePerNight)} / night · up to {property.maxGuests}
+                      {formatMoney(property.pricePerNight)} / night · up to {property.maxGuests}
                       {property.status !== "active" ? ` · ${property.status}` : ""}
                     </span>
                   </span>
@@ -320,7 +321,7 @@ export function CouponMoreRules({
             <NumberField {...field("budget")} prefix="฿" placeholder="No budget" value={form.budget} onChange={(event) => set("budget", event.target.value)} />
             {err("budget")}
             <FieldHint id={`${id}-budget-hint`}>
-              {detail ? `${thb(detail.discountGranted)} given so far · ` : ""}New checkouts stop at this amount
+              {detail ? `${formatMoney(detail.discountGranted)} given so far · ` : ""}New checkouts stop at this amount
             </FieldHint>
           </div>
         </div>

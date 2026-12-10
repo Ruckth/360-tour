@@ -1,5 +1,5 @@
+import { formatDate, formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
-import { tripDay, tripMoney } from "./format";
 import type { TripRecords } from "./TripPage";
 
 /**
@@ -18,7 +18,7 @@ export function TripReceipts({ receipts }: { receipts: TripRecords }) {
       ) : (
         <ul className="mt-2 divide-y divide-border">
           {receipts.records.map((record) => {
-            const show = (amount: number) => tripMoney(amount, record.currency, locale);
+            const show = (amount: number) => formatMoney(amount, record.currency, { locale });
             return (
               <li key={record.key} className="flex items-start justify-between gap-3 py-3 text-sm">
                 <div className="min-w-0">
@@ -26,7 +26,7 @@ export function TripReceipts({ receipts }: { receipts: TripRecords }) {
                     {record.kind === "payment" ? t("recordPayment") : t("recordRefund")} · {t(`methods.${record.method}`)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {tripDay(record.at, locale)}
+                    {formatDate(record.at, { locale })}
                     {record.receiptNumber ? ` · ${t("receiptNumber", { number: record.receiptNumber })}` : ""}
                   </p>
                   {record.refunded > 0 ? <p className="text-xs text-muted-foreground">{t("recordRefunded", { amount: show(record.refunded) })}</p> : null}

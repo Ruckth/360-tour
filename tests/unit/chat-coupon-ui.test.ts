@@ -5,6 +5,7 @@ import { IntlProvider } from 'use-intl';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import messages from '../../messages/en.json';
 import { evaluateOffer } from 'convex/shared/offers';
+import { formatMoney } from '@/shared/format';
 import { ChatBookingCard } from '@/components/chat/ChatBookingCard';
 import { ProposalPayClient } from '@/components/booking/ProposalPayClient';
 import { extractChatBookingContext } from '@/lib/chat/booking-intent';
@@ -69,7 +70,7 @@ it('G23: chat villa prices use each villa’s configured direct discount, matchi
   mock.client = { query: async (_ref: unknown, args: unknown) => (args && typeof args === 'object' && !('propertySlug' in args) ? rows : []), mutation: mock.mutation, action: mock.action };
   await show(createElement(ChatBookingCard, { context: { propertySlug: 'ten-percent' } as never }));
   const price = (slug: string) => document.querySelector(`[data-testid="chat-villa-price-${slug}"]`)?.firstChild?.textContent;
-  const thb = (baht: number) => new Intl.NumberFormat('en', { style: 'currency', currency: 'THB', maximumFractionDigits: 0 }).format(baht);
+  const thb = (baht: number) => formatMoney(baht * 100, 'THB');
   expect(price('ten-percent')).toBe(thb(9000));
   expect(price('no-discount')).toBe(thb(10000));
   expect(price('default-fifteen')).toBe(thb(8500));

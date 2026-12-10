@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { TONES } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/lib/staff-bookings";
+import { staffTime } from "@/lib/staff-time";
 
 /** Staff-only AI evidence (B5), draft (B6), withheld reply (B7) and on-request email fact drafts. */
 
@@ -19,7 +20,7 @@ type EmailDraft = FunctionReturnType<typeof api.messaging.aiAssist.emailDraft> &
 const PROVENANCE_LIMIT = 50;
 
 function timeLabel(at: number) {
-  return new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return staffTime(at);
 }
 
 export function factLabel(fact: FactEvidence) {

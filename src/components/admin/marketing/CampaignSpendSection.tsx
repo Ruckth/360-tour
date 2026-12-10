@@ -8,7 +8,8 @@ import { useConfirm } from "../ConfirmDialog";
 import { useMarketingAccess } from "./MarketingAccess";
 import { RowMenu, UsageBar } from "./MarketingBits";
 import { SpendDialog, type SpendDialogProps } from "./SpendDialog";
-import { formatRange, marketingErrorText, thb } from "./marketing-format";
+import { formatDateRange, formatMoney } from "@/shared/format";
+import { marketingErrorText } from "./marketing-format";
 
 type CampaignSpendSectionProps = {
   campaign: { _id: Id<"marketingCampaigns">; name: string; budget?: number };
@@ -37,8 +38,8 @@ export function CampaignSpendSection({ campaign, spend, onSave, onDelete, now }:
   async function remove(entry: ReportSpend) {
     if (!capabilities.spend) return;
     const confirmed = await confirm({
-      title: `Delete ${thb(entry.amount)} of spend?`,
-      description: `${formatRange(entry.from, entry.to)}. It leaves every report; the change history keeps it.`,
+      title: `Delete ${formatMoney(entry.amount)} of spend?`,
+      description: `${formatDateRange(entry.from, entry.to)}. It leaves every report; the change history keeps it.`,
       confirmLabel: "Delete spend",
       destructive: true,
     });
@@ -82,14 +83,14 @@ export function CampaignSpendSection({ campaign, spend, onSave, onDelete, now }:
                   onClick={() => setDialog({ entry })}
                   className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-3 py-2.5 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:grid-cols-[9.5rem_minmax(0,1fr)_auto]"
                 >
-                  <span className="text-muted-foreground">{formatRange(entry.from, entry.to)}</span>
+                  <span className="text-muted-foreground">{formatDateRange(entry.from, entry.to)}</span>
                   <span className="col-start-1 row-start-2 min-w-0 truncate text-foreground sm:col-start-2 sm:row-start-1">
                     {entry.note || <span className="text-muted-foreground">No note</span>}
                   </span>
-                  <span className="col-start-2 row-start-1 text-right font-semibold tabular-nums text-foreground sm:col-start-3">{thb(entry.amount)}</span>
+                  <span className="col-start-2 row-start-1 text-right font-semibold tabular-nums text-foreground sm:col-start-3">{formatMoney(entry.amount)}</span>
                 </button>
                 {capabilities.spend ? <RowMenu
-                  label={`Actions for spend ${formatRange(entry.from, entry.to)}`}
+                  label={`Actions for spend ${formatDateRange(entry.from, entry.to)}`}
                   className="mt-1"
                   actions={[
                     { label: "Edit", icon: Pencil, onSelect: () => setDialog({ entry }) },
@@ -101,14 +102,14 @@ export function CampaignSpendSection({ campaign, spend, onSave, onDelete, now }:
           </ul>
           <div className="grid gap-2 border-t border-border px-3 py-2.5 text-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-muted-foreground">{budget ? `Total of ${thb(budget)} budget` : "Total"}</span>
+              <span className="text-muted-foreground">{budget ? `Total of ${formatMoney(budget)} budget` : "Total"}</span>
               <span className="font-semibold tabular-nums text-foreground">
-                {thb(total)}
+                {formatMoney(total)}
                 {budget ? <span className="font-normal text-muted-foreground"> ({Math.round((total / budget) * 100)}%)</span> : null}
               </span>
             </div>
             {budget ? <UsageBar used={total} limit={budget} label="Spend against budget" /> : null}
-            {budget && total > budget ? <p className="text-xs text-destructive">{thb(total - budget)} over budget</p> : null}
+            {budget && total > budget ? <p className="text-xs text-destructive">{formatMoney(total - budget)} over budget</p> : null}
           </div>
         </div>
       )}
@@ -129,7 +130,7 @@ export function CampaignSpendSection({ campaign, spend, onSave, onDelete, now }:
         defaults={{ campaignId: campaign._id }}
         onSave={async (draft) => {
           await onSave(draft);
-          setMessage({ text: draft.id ? "Spend saved" : `Added ${thb(draft.amount)} of spend` });
+          setMessage({ text: draft.id ? "Spend saved" : `Added ${formatMoney(draft.amount)} of spend` });
         }}
         onDelete={async (spendId) => {
           await onDelete(spendId);

@@ -4,7 +4,7 @@ import { parseMoneyInput } from "@/lib/money-input";
 import { normalizeCouponCode } from "convex/shared/offers";
 import { COUPON_ITEM_KINDS, type CouponItemKind } from "convex/shared/guestCouponScope";
 import type { Id } from "convex/_generated/dataModel";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { parseDiscount } from "@/components/checkout/discount-input";
 import type { CouponDetail, CouponScope, CouponVersion, SaveCouponArgs } from "./types";
 

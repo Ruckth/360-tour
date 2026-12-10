@@ -65,6 +65,12 @@ const config = [
     },
   },
   {
+    files: ["src/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],
+    ignores: ["src/shared/format/**"],
+    plugins: { architecture },
+    rules: { "architecture/no-currency-intl": "error" },
+  },
+  {
     files: ["src/**/*.tsx"],
     ignores: ["src/components/ui/textarea.tsx"],
     rules: {

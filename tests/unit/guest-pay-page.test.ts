@@ -44,7 +44,7 @@ vi.mock("use-intl", async (importOriginal) => {
 import { GuestPayPage } from "@/components/pay/GuestPayPage";
 import { formatCountdown, QrWaiting } from "@/components/pay/QrWaiting";
 import { orderPayChoices } from "@/components/pay/PaySheet";
-import { formatMinorMoney } from "@/components/pay/PriceLines";
+import { formatMoney } from "@/shared/format";
 import { usesFloatingChatOnMobile } from "@/lib/chat/navigation";
 
 const QR_DATA = "00020101021229370016A0000006770101110213010555512345053037645406600.005802TH6304ABCD";
@@ -124,8 +124,8 @@ afterEach(async () => {
 
 describe("GuestPayPage and shared pay components (W1b-3)", () => {
   it("formats integer minor units and countdowns accurately, and hides floating mobile chat on /pay/*", () => {
-    expect(formatMinorMoney(60000, "THB", "en")).toBe("฿600");
-    expect(formatMinorMoney(2167550, "THB", "en")).toBe("฿21,675.50");
+    expect(formatMoney(60000, "THB", { locale: "en" })).toBe("฿600");
+    expect(formatMoney(2167550, "THB", { locale: "en" })).toBe("฿21,675.50");
     expect(formatCountdown(900_000)).toBe("15:00");
     expect(formatCountdown(59_000)).toBe("00:59");
     expect(formatCountdown(3_661_000)).toBe("1:01:01");

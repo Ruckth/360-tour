@@ -19,9 +19,9 @@ import { Card } from "@/components/ui/card";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDateTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
+import { formatMoney, formatMoneyRange } from "@/shared/format";
 import {
   CATALOGUE_STATUS_META,
-  formatSatang,
   parseStockError,
   STOCK_PAGE_SIZE,
 } from "./stock-format";
@@ -290,9 +290,11 @@ export function StockProductsView() {
                     {expandedProduct === product._id && <ProductVariants branchId={branch.id} product={product} />}
                   </td>
                   <td data-label={rangeT("priceRange")} className="tabular-nums">
-                    {product.minPrice === product.maxPrice
-                      ? formatSatang(product.minPrice)
-                      : `${formatSatang(product.minPrice)} – ${formatSatang(product.maxPrice)}`}
+                    {product.minPrice == null
+                      ? "—"
+                      : product.maxPrice == null
+                        ? formatMoney(product.minPrice)
+                        : formatMoneyRange(product.minPrice, product.maxPrice)}
                   </td>
                   <td data-label="VAT" className="text-xs text-muted-foreground">
                     {product.vatProfile === "standard" ? "Standard VAT" : "VAT exempt"}
@@ -375,7 +377,7 @@ function ProductVariants({ branchId, product }: { branchId: Id<"branches">; prod
           {detail.balances.map(variant => (
             <li key={variant.variantId}>
               <strong>{variant.label}</strong>
-              <span className="block text-muted-foreground">{variant.sku ?? "No SKU"} · {formatSatang(variant.price)}{variant.rangedPrice && `–${formatSatang(variant.rangedPrice.maximum)} · ${rangeT("depositAmount", { amount: formatSatang(variant.rangedPrice.deposit) })}`} · {variant.onHand} on hand</span>
+              <span className="block text-muted-foreground">{variant.sku ?? "No SKU"} · {formatMoney(variant.price)}{variant.rangedPrice && `–${formatMoney(variant.rangedPrice.maximum)} · ${rangeT("depositAmount", { amount: formatMoney(variant.rangedPrice.deposit) })}`} · {variant.onHand} on hand</span>
             </li>
           ))}
           {detail.hasMoreVariants && <li>Showing the first 50 variants.</li>}
@@ -449,7 +451,7 @@ const HISTORY_FIELDS: Record<string, string> = {
 function formatHistoryValue(field: string, value: unknown, categories: Record<string, string>) {
   if (value == null) return "—";
   if (field === "categoryId") return typeof value === "string" ? categories[value] ?? "Unavailable category" : "Unavailable category";
-  if (field === "price" && typeof value === "number") return formatSatang(value);
+  if (field === "price" && typeof value === "number") return formatMoney(value);
   if (field === "vatProfile") return value === "standard" ? "Standard VAT" : "VAT exempt";
   if (field === "status" && typeof value === "string" && Object.hasOwn(CATALOGUE_STATUS_META, value)) {
     return CATALOGUE_STATUS_META[value as CatalogueStatus].label;

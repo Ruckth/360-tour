@@ -156,8 +156,8 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
 
   it.each([
     { currency: "THB", price: 550000, discount: 1500, direct: "฿4,675", standard: "฿5,500" },
-    { currency: "EUR", price: 12345, discount: 1255, direct: "EUR 107.96", standard: "EUR 123.45" },
-    { currency: "USD", price: 12345, discount: 0, direct: "USD 123.45", standard: null },
+    { currency: "EUR", price: 12345, discount: 1255, direct: "€107.96", standard: "€123.45" },
+    { currency: "USD", price: 12345, discount: 0, direct: "$123.45", standard: null },
   ])("G09 & G13: villa prices agree for $currency with discount $discount", async ({ currency, price, discount, direct, standard }) => {
     const property = { ...sampleVilla, currency, pricePerNight: price, directDiscountPercent: discount };
     const container = await renderIntl(

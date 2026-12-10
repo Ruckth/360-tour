@@ -4,7 +4,8 @@ import { FieldError, NumberField } from "@/components/admin/marketing/MarketingB
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { formatSatang, STOCK_MAX_LINES } from "./stock-format";
+import { formatMoney } from "@/shared/format";
+import { STOCK_MAX_LINES } from "./stock-format";
 import type { StockLineDraft } from "./stock-types";
 
 export type StockLineFieldErrors = Record<
@@ -225,7 +226,7 @@ function LineCostSummary({ lines }: { lines: readonly StockLineDraft[] }) {
       <span className="text-muted-foreground">
         Estimated total:{" "}
         <strong className="tabular-nums text-foreground">
-          {hasAnyCost ? formatSatang(totalSatang) : "—"}
+          {hasAnyCost ? formatMoney(totalSatang) : "—"}
         </strong>
       </span>
     </div>

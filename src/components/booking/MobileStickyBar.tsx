@@ -1,7 +1,5 @@
 import type { RangedPrice } from "convex/shared/rangedPrice";
-import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
-import { satangToBaht } from "convex/shared/money";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import Link from "@/platform/link";
 import { MessageCircle } from "lucide-react";
@@ -12,8 +10,8 @@ import { useOtaComparison } from "@/components/pricing/OtaRateComparison";
 import { localizeHref } from "@/i18n/routing";
 import { buildChatHref } from "@/lib/chat/navigation";
 import { registerGuestBottomControl } from "@/lib/guest-bottom-inset";
-import { currencyPrefix } from "@/lib/villas";
 import { resort } from "@/lib/data/resort-config";
+import { formatMoney, formatMoneyRange } from "@/shared/format";
 
 export function MobileStickyBar({
   propertyId,
@@ -79,7 +77,7 @@ export function MobileStickyBar({
             className="shrink-0 pl-2 pr-1 text-left leading-tight"
           >
             <p className="text-sm font-bold tabular-nums text-foreground">
-              {range ? stayRangeMoney(effectiveCurrency, range.minimumTotal, range.maximumTotal, locale) : `${currencyPrefix(effectiveCurrency)}${satangToBaht(directRate).toLocaleString(locale)}`}
+              {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, effectiveCurrency, { locale }) : formatMoney(directRate, effectiveCurrency, { locale })}
             </p>
             <p className="text-[11px] text-muted-foreground">{villaT("perNight")}</p>
           </div>

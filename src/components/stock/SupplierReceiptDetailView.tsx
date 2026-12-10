@@ -30,10 +30,10 @@ import { useRouter, useSearchParams } from "@/platform/navigation";
 import { CorrectReceiptLineSheet, ReturnToSupplierSheet, ReverseReturnSheet } from "./SupplierReceiptAdjustmentSheets";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
+import { formatMoney } from "@/shared/format";
 import {
   CORRECTION_REASON_CHIPS,
   createOperationKey,
-  formatSatang,
   HOLD_STATUS_META,
   invoiceVariance,
   parseStockError,
@@ -201,8 +201,8 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
           ) : null}
           {seeCost && (receipt.acceptedValue !== undefined || receipt.invoiceTotal !== undefined) ? (
             <p className="text-sm tabular-nums text-foreground">
-              Receipt total <strong>{formatSatang(receipt.acceptedValue ?? 0)}</strong>
-              {receipt.invoiceTotal !== undefined ? <> · Invoice <strong>{formatSatang(receipt.invoiceTotal)}</strong></> : null}
+              Receipt total <strong>{formatMoney(receipt.acceptedValue ?? 0)}</strong>
+              {receipt.invoiceTotal !== undefined ? <> · Invoice <strong>{formatMoney(receipt.invoiceTotal)}</strong></> : null}
             </p>
           ) : null}
           {receipt.overDeliveredUnits ? (
@@ -238,7 +238,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {seeCost && variance?.flagged ? (
         <Callout tone="warning" title="Invoice differs from the order price">
-          The invoice is {formatSatang(Math.abs(variance.difference))} {variance.difference > 0 ? "above" : "below"} the accepted value at order cost. Check the supplier price before paying. Stock is not affected.
+          The invoice is {formatMoney(Math.abs(variance.difference))} {variance.difference > 0 ? "above" : "below"} the accepted value at order cost. Check the supplier price before paying. Stock is not affected.
         </Callout>
       ) : null}
 
@@ -327,12 +327,12 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                     </td>
                     {seeCost ? (
                       <td data-label="Unit cost" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                        {formatSatang(line.unitCost)}
+                        {line.unitCost === undefined ? "—" : formatMoney(line.unitCost)}
                       </td>
                     ) : null}
                     {seeCost ? (
                       <td data-label="Line value" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                        {line.unitCost === undefined ? "—" : formatSatang(line.accepted * line.unitCost)}
+                        {line.unitCost === undefined ? "—" : formatMoney(line.accepted * line.unitCost)}
                       </td>
                     ) : null}
                     <td className={cn(STOCK_TABLE.cell, "lg:text-right")}>
