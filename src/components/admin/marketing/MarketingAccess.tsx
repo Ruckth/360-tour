@@ -5,7 +5,7 @@ import { makeFunctionReference } from "convex/server";
 import { Component, createContext, useContext, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { marketingErrorText } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 
 export type MarketingRole = "admin" | "manager" | "marketer" | "finance" | "viewer";
 type MarketingCapabilities = Record<"view" | "draft" | "publish" | "spend" | "partners" | "reviewCredits" | "manageAccess", boolean>;
@@ -62,7 +62,7 @@ export function MarketingInvitation({ email, role }: { email: string | null; rol
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     <Button disabled={claiming} onClick={async () => {
       setClaiming(true); setError(null);
-      try { await claim({}); } catch (cause) { setError(marketingErrorText(cause, "Couldn’t activate the invitation. Try again.")); } finally { setClaiming(false); }
+      try { await claim({}); } catch (cause) { setError(errorText(cause, "Couldn’t activate the invitation. Try again.")); } finally { setClaiming(false); }
     }}>{claiming ? "Activating…" : "Activate Marketing access"}</Button>
     <SignOutButton redirectUrl="/admin"><Button variant="ghost">Sign out</Button></SignOutButton>
   </AccessState>;

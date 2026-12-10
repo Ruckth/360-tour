@@ -15,7 +15,7 @@ import { useConfirm } from '@/components/admin/ConfirmDialog';
 import { StatusBadge } from '@/components/admin/StatusBadge';
 import { sourceLabel } from '@/components/admin/labels';
 import { statusMeta } from '@/components/admin/status-tones';
-import { errorText } from '@/lib/staff-bookings';
+import { errorText } from '@/shared/format/errors';
 
 type Property = { _id: Id<'properties'>; name: string };
 type Platform = 'airbnb' | 'booking_com' | 'agoda';

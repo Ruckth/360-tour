@@ -15,7 +15,7 @@ import { contactLabel, customerPath } from "@/components/admin/customers/custome
 import Link from "@/platform/link";
 import { customerPhoneError, maskContact } from "convex/shared/phone";
 import { useStaffAccess } from "@/components/admin/staff-access";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { newAttemptKey } from "./pay-desk";
 import type { CheckoutActions, CustomerDetail, CustomerId, CustomerPage, OrderId, NewCustomer } from "./types";
 import { useCustomerPage } from "./customer-page";

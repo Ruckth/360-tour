@@ -5,7 +5,7 @@ import type { Doc } from "convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { formatMoney } from "@/shared/format";
 
 function ServiceCaptureReview({ review }: { review: Doc<"serviceStripeCaptureReviews"> }) {

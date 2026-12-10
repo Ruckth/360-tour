@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { parseMoneyInput } from "@/lib/money-input";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 type Draft = { name: string; price: string; months: string; percent: string; categories: MembershipCategory[] };
 const EMPTY: Draft = { name: "", price: "", months: "12", percent: "10", categories: ["services"] };

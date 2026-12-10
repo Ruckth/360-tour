@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Spinner } from "@/components/ui/spinner";
 import { couponRefusalDetails } from "@/lib/booking/coupon-refusals";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { paymentDateInput, paymentDateValue } from "./payment-time";
 import { ReceivedAt } from "./ReceivedAt";
 import { SplitCashChange, keptNote } from "./SplitCashChange";

@@ -7,7 +7,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
 import { INSTAGRAM_TEXT_BYTE_LIMIT, MAX_ADMIN_REPLY_LENGTH } from "convex/shared/adminReply";
 import { utf8ByteLength } from "convex/shared/richMessages";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 type Options = { mode: "manual" | "utility" | null; templates: { name: string; language: string; text: string }[] };
 type Props = { sessionId: Id<"conversations">; replyToMessageId: Id<"messages">; instagram: boolean };

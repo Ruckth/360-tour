@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select-field';
 import { parseMoneyInput } from '@/lib/money-input';
-import { marketingErrorText } from '../marketing/marketing-format';
+import { errorText } from '@/shared/format/errors';
 
 type Inputs = FunctionReturnType<typeof api.marketing.profitability.financeInputs>;
 export function AmountField({ name, label, amount }: { name: string; label: string; amount?: number }) {
@@ -99,7 +99,7 @@ function FinanceForm({
       else return;
       saved();
     } catch (err) {
-      setError(marketingErrorText(err, 'Could not save the finance entry.'));
+      setError(errorText(err, 'Could not save the finance entry.'));
     } finally {
       setBusy(false);
       onBusy(false);

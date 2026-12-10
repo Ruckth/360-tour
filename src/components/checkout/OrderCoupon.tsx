@@ -8,7 +8,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import { couponInputMessage, parseCouponInput, posCouponMessage } from "convex/shared/posCoupons";
 import type { OrderView } from "./types";

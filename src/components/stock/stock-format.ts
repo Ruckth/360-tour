@@ -2,7 +2,7 @@ import { unsafeHref, withSearch, type AppHref, type Href } from "@/platform/href
 import { isLowStock } from "convex/shared/commerce/stock";
 import { bahtToSatang, MAX_MONEY } from "convex/shared/money";
 import type { Tone } from "@/components/admin/status-tones";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { formatMoney, formatNumber } from "@/shared/format";
 import type {
   CatalogueStatus,

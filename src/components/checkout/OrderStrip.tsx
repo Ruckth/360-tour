@@ -17,7 +17,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CustomerDisplayControl } from "@/components/admin/CustomerDisplayDialog";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import { formatReceiptNumber } from "convex/shared/orderMath";
 import type { Attachable, CustomerId, NewCustomer, OrderFilter, OrderId, OrderView, PayerPreview } from "./types";

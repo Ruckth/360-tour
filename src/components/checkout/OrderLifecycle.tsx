@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { newAttemptKey } from "./pay-desk";
 import type { CheckoutActions, OrderView, OrderId } from "./types";
 import { useCheckoutActions } from "./checkout-actions";

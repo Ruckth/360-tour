@@ -27,7 +27,7 @@ import {
 } from "./MarketingBits";
 import { useConfirm } from "../ConfirmDialog";
 import { CampaignPicker } from "./CampaignPicker";
-import { marketingErrorText } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 import type {
   CampaignOption,
   CouponRow,
@@ -138,7 +138,7 @@ export function AffiliatesView({
       show(`Partner ${status}`);
     } catch (error) {
       show(
-        marketingErrorText(error, "Couldn’t change partner status."),
+        errorText(error, "Couldn’t change partner status."),
         "danger",
       );
     } finally {
@@ -394,7 +394,7 @@ function PartnerEditor({
       setCoupon("");
     } catch (error) {
       setCouponError(
-        marketingErrorText(error, "Couldn’t change coupon assignment."),
+        errorText(error, "Couldn’t change coupon assignment."),
       );
     } finally {
       setCouponBusy(false);
@@ -747,7 +747,7 @@ export function CreditReview({
       setReason("");
     } catch (e) {
       setError(
-        marketingErrorText(
+        errorText(
           e,
           "Couldn’t review this credit. Refresh and try again.",
         ),
@@ -830,7 +830,7 @@ export function CreditReview({
                   try {
                     await onRefresh(credit._id);
                   } catch (e) {
-                    setError(marketingErrorText(e, "Couldn’t refresh credit."));
+                    setError(errorText(e, "Couldn’t refresh credit."));
                   } finally {
                     setBusy(false);
                   }

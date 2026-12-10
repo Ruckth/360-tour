@@ -39,13 +39,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
 import {
   WEEKDAYS,
-  errorText,
   formatTimeOff,
   resortIsoDate,
   timeOffInput,
   timeOffRange,
   timeOffRangeProblem,
 } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { durationList, hasDurations, priceSpan, serviceOptions } from "@/lib/service-options";
 import { cn } from "@/lib/utils";

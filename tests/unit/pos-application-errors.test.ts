@@ -2,7 +2,7 @@ import { ConvexHttpClient } from 'convex/browser';
 import { ConvexError } from 'convex/values';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from 'convex/_generated/api';
-import { errorText } from '@/lib/staff-bookings';
+import { errorText } from '@/shared/format/errors';
 
 describe('checkout application errors through the installed Convex client', () => {
   it.each([

@@ -11,7 +11,7 @@ import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { orderPath, receiptPath } from "@/components/checkout/checkout-source";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Link } from "@/platform/localized-navigation";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

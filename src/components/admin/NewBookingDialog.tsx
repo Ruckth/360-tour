@@ -35,7 +35,7 @@ import { isPossiblePhoneNumber } from "libphonenumber-js/min";
 import { normalizeGuestPhone } from "convex/shared/phone";
 import { useAdminBookingDates } from "./useAdminBookingDates";
 import { couponCoversWholeStay, couponUnavailableError } from "@/lib/booking/coupon";
-import { marketingErrorText } from "./marketing/marketing-format";
+import { errorText } from "@/shared/format/errors";
 import { QuoteVerdictBox } from "./marketing/TestQuotePanel";
 import { displayDate, newAttemptKey, notifyDefault, parseAmount, serverTodayIso, type AdminProperty } from "./admin-bookings-shared";
 import { NotifyGuestField } from "./BookingMoneyFields";
@@ -199,11 +199,11 @@ export function NewBookingDialog({
         setCouponError(
           couponCoversWholeStay(refused)
             ? `${couponToSend} covers the whole stay, so it can’t be used on a booking. Clear it, or set a custom price.`
-            : marketingErrorText(err, "This code can’t be used now. Clear it to book at the villa rate."),
+            : errorText(err, "This code can’t be used now. Clear it to book at the villa rate."),
         );
         coupon.refresh();
       } else {
-        setError(marketingErrorText(err, "Could not create the booking."));
+        setError(errorText(err, "Could not create the booking."));
       }
     } finally {
       pending.current = false;
@@ -506,7 +506,7 @@ function useCouponQuote(args: { code: string; propertySlug: string; checkIn: str
         if (active) setAnswer({ key, quote: { status: "ready", result } });
       })
       .catch((err: unknown) => {
-        if (active) setAnswer({ key, quote: { status: "error", message: marketingErrorText(err, "Couldn’t check the code.") } });
+        if (active) setAnswer({ key, quote: { status: "error", message: errorText(err, "Couldn’t check the code.") } });
       });
     return () => {
       active = false;

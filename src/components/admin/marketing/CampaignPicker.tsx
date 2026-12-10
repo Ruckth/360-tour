@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { marketingErrorText } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 import type { CampaignOption, MarketingActions } from "./types";
 
 const NEW_CAMPAIGN = "__new";
@@ -60,7 +60,7 @@ export function CampaignPicker({
       onChange(campaignId);
       setCreating(false);
     } catch (cause) {
-      setError(marketingErrorText(cause, "Couldn’t create the campaign."));
+      setError(errorText(cause, "Couldn’t create the campaign."));
     } finally {
       setSaving(false);
     }

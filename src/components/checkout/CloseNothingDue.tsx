@@ -1,7 +1,7 @@
 import { Suspense, lazy, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { newAttemptKey } from "./pay-desk";
 import type { CheckoutActions, OrderId, OrderView } from "./types";
 import { useCheckoutActions } from "./checkout-actions";

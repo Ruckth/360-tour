@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { StatusBadge } from "./StatusBadge";
 import { displayDate, hotelStatus, statusKey, type AdminProperty } from "./admin-bookings-shared";
 import { sourceLabel } from "./labels";

@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { TONES } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { staffTime } from "@/lib/staff-time";
 
 /** Staff-only AI evidence (B5), draft (B6), withheld reply (B7) and on-request email fact drafts. */

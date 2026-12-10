@@ -9,7 +9,8 @@ import { adminMarketingPath } from "../../admin-routes";
 import { BookingSheet } from "../../BookingSheet";
 import { AudiencesCard } from "../AudiencesCard";
 import { useMarketingAccess } from "../MarketingAccess";
-import { bangkokToday, marketingErrorText } from "../marketing-format";
+import { bangkokToday } from "../marketing-format";
+import { errorText } from "@/shared/format/errors";
 import { DashboardView, DEFAULT_REQUEST, initialRequest, type ReportRequest, type ReportState } from "./DashboardView";
 import { customRangeProblem, PRESETS, presetRange } from "./report-model";
 
@@ -85,7 +86,7 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
       (report) => live && setState({ status: "ready", report }),
       (error: unknown) => {
         if (!live) return;
-        const message = marketingErrorText(error, "The report didn’t load.");
+        const message = errorText(error, "The report didn’t load.");
         // A failed re-read of the same dates keeps the figures already on screen.
         setState((current) =>
           current.status === "ready" && current.report.from === from && current.report.to === to && current.report.basis === basis

@@ -9,7 +9,7 @@ import { useMarketingAccess } from "./MarketingAccess";
 import { RowMenu, UsageBar } from "./MarketingBits";
 import { SpendDialog, type SpendDialogProps } from "./SpendDialog";
 import { formatDateRange, formatMoney } from "@/shared/format";
-import { marketingErrorText } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 
 type CampaignSpendSectionProps = {
   campaign: { _id: Id<"marketingCampaigns">; name: string; budget?: number };
@@ -48,7 +48,7 @@ export function CampaignSpendSection({ campaign, spend, onSave, onDelete, now }:
       await onDelete(entry.id);
       setMessage({ text: "Spend deleted" });
     } catch (error) {
-      setMessage({ text: marketingErrorText(error, "Couldn’t delete the spend."), error: true });
+      setMessage({ text: errorText(error, "Couldn’t delete the spend."), error: true });
     }
   }
 

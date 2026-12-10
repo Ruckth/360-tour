@@ -23,11 +23,11 @@ import {
   couponState,
   destinationLabel,
   localeLabel,
-  marketingErrorText,
   normalizeSlugInput,
   shortUrl,
   slugCheckMessage,
 } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 import type { CampaignOption, CouponRow, LinkDestination, LinkEntry, LinkRow, MarketingActions, MarketingProperty, SlugCheck } from "./types";
 
 /** Starting values for a new link: a quick-start preset or a duplicate. */
@@ -98,7 +98,7 @@ function useSlugCheck(slug: string, linkId: Id<"marketingLinks"> | undefined, sk
           if (active) setAnswer({ status: "done", check });
         },
         (error: unknown) => {
-          if (active) setAnswer({ status: "error", message: marketingErrorText(error, "Couldn’t check this link. Try again.") });
+          if (active) setAnswer({ status: "error", message: errorText(error, "Couldn’t check this link. Try again.") });
         },
       );
     }, 350);

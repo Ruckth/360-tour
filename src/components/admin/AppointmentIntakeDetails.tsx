@@ -6,7 +6,7 @@ import type { IntakeAnswers, IntakeField } from "convex/shared/intakeRules";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 /** `onDirtyChange` reports typed, unsaved answers, so the sheet asks before closing or leaving loses them. */
 export function AppointmentIntakeDetails({

@@ -39,13 +39,13 @@ import { formatOptionPrice, hasDurations, priceFrom, serviceOption, serviceOptio
 import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";
 import {
   DAY_MS,
-  errorText,
   resortIsoDate,
   resortMidnight,
   resortTime24,
   resortDateTime,
   useNow,
 } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 type Staff = Doc<"staff">;
 type Service = Doc<"services">;

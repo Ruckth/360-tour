@@ -6,7 +6,7 @@ import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { adminStaffTabPath } from "@/components/admin/admin-routes";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 
 type Staff = Doc<"staff">;

@@ -1,11 +1,9 @@
 import { DAY_MS, RESORT_TIME_ZONE, resortMidnight, resortTodayIso } from 'convex/shared/time';
-import { readRefusalMessage } from 'convex/shared/refuse';
 import { timeOffInput } from 'convex/shared/timeOff';
 export { DAY_MS, resortTodayIso as resortIsoDate, resortMidnight, resortTime24, resortDateTime } from 'convex/shared/time';
 export { timeOffRange, timeOffRangeProblem, pickSlot, timeOffInput, type TimeOffInput } from 'convex/shared/timeOff';
 /** Presentation zone; business arithmetic lives in shared/time. */
 export const RESORT_ZONE = RESORT_TIME_ZONE;
-import { ConvexError } from "convex/values";
 import { useEffect, useState } from "react";
 import type { Doc } from "convex/_generated/dataModel";
 import { STATUS_LABELS } from "@/components/admin/labels";
@@ -77,20 +75,6 @@ export function initials(name: string) {
     .slice(0, 2)
     .map((part) => part[0].toUpperCase())
     .join("");
-}
-
-/**
- * The sentence to show for a failed Convex call. Refusals (`refuse()` / `ConvexError`) carry it in
- * `data` in every environment. Production redacts other server errors to "Server Error", so those
- * show `fallback`; development's "Uncaught Error: …" text is only a last resort for older errors.
- */
-export function errorText(err: unknown, fallback: string) {
-  const refusal = readRefusalMessage(err);
-  if (refusal) return refusal;
-  if (err instanceof ConvexError || !(err instanceof Error)) return fallback;
-  const development = err.message.match(/Uncaught Error: (.+?)(?:\n|$)/)?.[1];
-  if (development) return development;
-  return !err.message || /^\[CONVEX |Server Error/.test(err.message) ? fallback : err.message;
 }
 
 /** Current time for render logic, refreshed every minute (Date.now() in render is impure). */

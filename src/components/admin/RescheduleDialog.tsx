@@ -14,12 +14,12 @@ import { cn } from "@/lib/utils";
 import { moveProposal, scheduleRows, type ScheduleProposal } from "@/lib/schedule-changes";
 import {
   appointmentGuestLabel,
-  errorText,
   resortDateTime,
   resortIsoDate,
   resortTime24,
   useNow,
 } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { staffTime } from "@/lib/staff-time";
 
 type Appointment = Doc<"appointments">;

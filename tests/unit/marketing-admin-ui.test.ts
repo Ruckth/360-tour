@@ -14,7 +14,8 @@ import { TestQuotePanel } from "@/components/admin/marketing/TestQuotePanel";
 import { CouponEditor } from "@/components/admin/marketing/CouponEditor";
 import { LinksView, readLinkFilters, writeLinkFilters } from "@/components/admin/marketing/LinksView";
 import { EMPTY_COUPON_FORM, couponFormErrors, couponFormFrom, couponFormKey, couponRulesFrom, rulesChanged, type CouponForm } from "@/components/admin/marketing/coupon-form";
-import { countLabel, couponItemsLabel, directOfferApplied, generatedTerms, marketingErrorText, offerHeadline, qrDirectPercent, scopeLabel } from "@/components/admin/marketing/marketing-format";
+import { countLabel, couponItemsLabel, directOfferApplied, generatedTerms, offerHeadline, qrDirectPercent, scopeLabel } from "@/components/admin/marketing/marketing-format";
+import { errorText } from "@/shared/format/errors";
 import type { CampaignRow, CouponDetail, LinkRow } from "@/components/admin/marketing/types";
 
 const form = (patch: Partial<CouponForm>): CouponForm => ({ ...EMPTY_COUPON_FORM, code: "SPA-10", value: "10", ...patch });
@@ -139,14 +140,14 @@ describe("test quote direct-offer row", () => {
   });
 });
 
-describe("marketingErrorText", () => {
+describe("errorText", () => {
   it("shows the ConvexError message", () => {
-    expect(marketingErrorText(new ConvexError({ code: "villa_not_public", message: "Publish the villa first" }), "fallback")).toBe("Publish the villa first");
+    expect(errorText(new ConvexError({ code: "villa_not_public", message: "Publish the villa first" }), "fallback")).toBe("Publish the villa first");
   });
 
   it("falls back to the dev message, then the fallback", () => {
-    expect(marketingErrorText(new Error("[CONVEX M(marketing/commands/saveLink:saveLink)] Uncaught Error: Slug taken\n  at handler"), "fallback")).toBe("Slug taken");
-    expect(marketingErrorText("nope", "fallback")).toBe("fallback");
+    expect(errorText(new Error("[CONVEX M(marketing/commands/saveLink:saveLink)] Uncaught Error: Slug taken\n  at handler"), "fallback")).toBe("Slug taken");
+    expect(errorText("nope", "fallback")).toBe("fallback");
   });
 });
 

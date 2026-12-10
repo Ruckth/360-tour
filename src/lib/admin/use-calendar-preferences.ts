@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarColorBy, CalendarDensity, CalendarSurface } from "convex/shared/calendarColors";
 import { useStoredState } from "@/lib/use-stored-state";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { useAuth } from "@clerk/tanstack-react-start";
 
 type Changes = Omit<FunctionArgs<typeof api.settings.calendarPreferences.update>, "calendar">;

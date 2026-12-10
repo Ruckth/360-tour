@@ -35,7 +35,8 @@ import {
 import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
 import { parseWhole, wholeText } from "./coupon-form";
 import { formatDateRange, formatMoney } from "@/shared/format";
-import { CAMPAIGN_STATUS, COUPON_STATE, LINK_STATUS, benefitLabel, countLabel, couponState, marketingErrorText } from "./marketing-format";
+import { CAMPAIGN_STATUS, COUPON_STATE, LINK_STATUS, benefitLabel, countLabel, couponState } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 import type { CampaignOption, CampaignRow, CampaignStatus, CampaignTab, CouponRow, LinkRow, MarketingActions } from "./types";
 
 const PRESETS = [
@@ -157,7 +158,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
         try {
           await actions.setCampaignStatus({ campaignId: campaign._id, status: "active", expectedUpdatedAt: changedAt });
         } catch (error) {
-          throw new Error(marketingErrorText(error, "Couldn’t resume the campaign."));
+          throw new Error(errorText(error, "Couldn’t resume the campaign."));
         }
       } });
     }

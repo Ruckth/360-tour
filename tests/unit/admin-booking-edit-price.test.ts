@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import { bookingEditPrice, couponNote, type BookingEditQuote } from "@/components/admin/booking-edit-price";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 const current = { total: 720000, currency: "THB", promotionCode: "DCNT-F1-20" };
 const quote = (overrides: Partial<BookingEditQuote> = {}): BookingEditQuote => ({

@@ -9,7 +9,7 @@ import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { orderPath, parseCheckoutSource, receiptPath } from "@/components/checkout/checkout-source";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { useCheckoutTiming } from "@/components/checkout/timing-gate";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 export default function AdminCheckoutPage() {
   // ?timing=1: the staff-only speed readout (p95 per checkout action on this device).

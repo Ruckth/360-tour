@@ -42,8 +42,8 @@ import {
   benefitLabel,
   couponItemsLabel,
   couponState,
-  marketingErrorText,
 } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 import type { CampaignOption, CouponDetail, CouponRow, CouponStatus, MarketingActions, MarketingProperty } from "./types";
 
 /** The branches a coupon can be limited to. */
@@ -288,7 +288,7 @@ function CouponBuilder({
       try {
         result = await actions.saveCoupon({ couponId: detail?._id, code, campaignId, ...rules });
       } catch (error) {
-        show(marketingErrorText(error, "Couldn’t save the coupon."), "danger");
+        show(errorText(error, "Couldn’t save the coupon."), "danger");
         setSaving(false);
         return;
       }
@@ -303,7 +303,7 @@ function CouponBuilder({
           await actions.setCouponStatus({ couponId: result.couponId, status: "active" });
           saved = { tone: "success", text: `${code} is live` };
         } catch (error) {
-          saved = { tone: "danger", retryPublish: true, text: `Saved ${code} as a draft, but it isn’t live. ${marketingErrorText(error, "Publishing failed.")}` };
+          saved = { tone: "danger", retryPublish: true, text: `Saved ${code} as a draft, but it isn’t live. ${errorText(error, "Publishing failed.")}` };
         }
       }
       setSaving(false);

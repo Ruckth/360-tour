@@ -1,9 +1,8 @@
 import { parseMoneyInput } from "@/lib/money-input";
-import { staffDate } from "@/lib/staff-time";
 import type { api } from "convex/_generated/api";
 import type { FunctionArgs } from "convex/server";
 import { formatMoney } from "@/shared/format";
-import { errorText, resortMidnight } from "@/lib/staff-bookings";
+import { refusalData } from "@/shared/format/errors";
 import type { OrderLine, OrderView } from "./types";
 
 /**
@@ -60,64 +59,9 @@ export function refundElsewhere(view: Pick<OrderView, "links">, line: OrderLine)
 export const refundedSatang = (view: Pick<OrderView, "refundedAmountSatang" | "posRefunds">) => view.refundedAmountSatang ?? 0;
 export const hasLineRefunds = (view: Pick<OrderView, "refundedAmountSatang" | "posRefunds">) => refundedSatang(view) > 0 || Boolean(view.posRefunds?.length);
 
-const errorData = (err: unknown) => {
-  const data = err && typeof err === "object" && "data" in err ? (err as { data?: unknown }).data : undefined;
-  return data && typeof data === "object" ? (data as Record<string, unknown>) : null;
-};
-const businessDay = (iso: string) => {
-  const at = resortMidnight(iso);
-  return Number.isNaN(at) ? iso : staffDate(at);
-};
-
-/**
- * One short line for the refund-era typed errors, so staff never read a code; anything else falls
- * back to errorText. Shared by refunds, approvals, void and payment fixes.
- */
-export function checkoutErrorText(err: unknown, fallback: string) {
-  const data = errorData(err);
-  switch (data?.code) {
-    case "REFUND_EXCEEDS_REMAINING": {
-      const remaining = typeof data.remaining === "number" ? data.remaining : null;
-      if (remaining === null) return "That's more than is left to refund on this line.";
-      return remaining > 0 ? `Only ${satangMoney(remaining)} left to refund on this line.` : "Nothing is left to refund on this line.";
-    }
-    case "ORDER_HAS_REFUNDS":
-      return "This receipt has refunds, so it can't be voided.";
-    case "PAYMENT_DATE_AFTER_REFUND":
-      return typeof data.earliestRefundBusinessDate === "string"
-        ? `The payment date can't be after the first refund (${businessDay(data.earliestRefundBusinessDate)}).`
-        : "The payment date can't be after the first refund.";
-    case "NEEDS_APPROVAL":
-      return "This needs a manager. Send it as a request.";
-    case "PENDING_APPROVAL":
-      return "A request is already waiting on this order.";
-    case "IDEMPOTENCY_CONFLICT":
-      return "Already recorded with other details. Check the receipt.";
-    case "INVALID_REFUND_REASON":
-      return "Add a reason, up to 500 characters.";
-    case "INVALID_REFUND_AMOUNT":
-      return "Enter an amount above ฿0.";
-    case "INVALID_IDEMPOTENCY_KEY":
-      return "Close the form and try again.";
-    case "LINE_NOT_REFUNDABLE":
-      return "Refund this on its booking or appointment.";
-    case "LINE_HAS_REFUNDS":
-      return "This line has refunds, so it can't be linked.";
-    case "ORDER_NOT_PAID":
-      return "Only a paid receipt can be refunded.";
-    case "ORDER_NOT_FOUND":
-      return "Receipt not found.";
-    case "REFUND_CURRENCY_MISMATCH":
-      return "The currency doesn't match this receipt.";
-    case "REFUND_HISTORY_LIMIT":
-      return "This receipt has too many refunds to add another.";
-  }
-  return errorText(err, fallback);
-}
-
 /** A typed refusal's code: the server answered and wrote nothing. Absent for a lost or unknown answer. */
 function errorCode(err: unknown) {
-  const code = errorData(err)?.code;
+  const code = refusalData(err)?.code;
   return typeof code === "string" ? code : null;
 }
 
@@ -127,6 +71,6 @@ export const answeredRefusal = (err: unknown) =>
 
 /** The server's remaining satang from REFUND_EXCEEDS_REMAINING, or null. */
 export function remainingFromError(err: unknown) {
-  const data = errorData(err);
+  const data = refusalData(err);
   return data?.code === "REFUND_EXCEEDS_REMAINING" && typeof data.remaining === "number" ? data.remaining : null;
 }

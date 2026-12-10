@@ -52,10 +52,10 @@ import { endTime, timeRange } from "@/lib/schedule-changes";
 import {
   appointmentStatus,
   displayStatus,
-  errorText,
   useNow,
   type AppointmentStatus,
 } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { staffDate, staffDateTime } from "@/lib/staff-time";
 
 type Staff = Doc<"staff">;

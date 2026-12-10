@@ -22,13 +22,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import {
-  errorText,
   resortIsoDate,
   timeOffRange,
   timeOffRangeProblem,
   useNow,
   type TimeOffInput,
 } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { staffDate, staffTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";

@@ -19,7 +19,7 @@ import { sourceLabel } from '@/components/admin/labels';
 import { formatMoney } from '@/shared/format';
 import { TONES } from '@/components/admin/status-tones';
 import { resort } from '@/lib/data/resort-config';
-import { errorText } from '@/lib/staff-bookings';
+import { errorText } from '@/shared/format/errors';
 
 type Property = { _id: Id<'properties'>; name: string };
 type Platform = Doc<'otaRates'>['platform'];

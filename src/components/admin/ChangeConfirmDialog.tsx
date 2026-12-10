@@ -10,7 +10,8 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import type { ChangeRow } from "@/lib/schedule-changes";
-import { RESORT_ZONE_LABEL, errorText } from "@/lib/staff-bookings";
+import { RESORT_ZONE_LABEL } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 

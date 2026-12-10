@@ -11,7 +11,8 @@ import { formatMoney } from "@/shared/format";
 import { canEditBooking, paymentText } from "./admin-bookings-shared";
 
 import { Button } from "@/components/ui/button";
-import { errorText, useResortBusinessDate } from "@/lib/staff-bookings";
+import { useResortBusinessDate } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { useStayCheckout, useStaySpa } from "./stay-spa";
 import Link from "@/platform/link";
 import { customerPath, TOUCH } from "./customers/customer-ui";

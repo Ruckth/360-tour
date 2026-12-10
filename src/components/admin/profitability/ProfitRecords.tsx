@@ -7,7 +7,7 @@ import { SelectField } from '@/components/ui/select-field';
 import { toCsv } from '@/lib/admin/csv';
 import { metricNames } from 'convex/shared/profitability';
 import { formatMoney } from '@/shared/format';
-import { marketingErrorText } from '../marketing/marketing-format';
+import { errorText } from '@/shared/format/errors';
 import { useConfirm } from '../ConfirmDialog';
 import { useMarketingAccess } from '../marketing/MarketingAccess';
 import { CustomerAssignment } from './CustomerAssignment';
@@ -187,7 +187,7 @@ function AuthorizedDetails({
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      if (!attempt.signal.aborted) setError(marketingErrorText(err, 'Could not export these records.'));
+      if (!attempt.signal.aborted) setError(errorText(err, 'Could not export these records.'));
     } finally {
       activeExport.current = null;
       setExporting(false);
