@@ -170,19 +170,19 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
         <label className="flex items-center justify-between gap-4">
           <span className="grid gap-1">
             <span className="text-sm font-medium">Let guests pay bills online</span>
-            <span className="text-xs text-muted-foreground">Turning this off stops new online bill payments only. Payments already started still finish.</span>
+            <span id="gp-order-pay-hint" className="text-xs text-muted-foreground">Turning this off stops new online bill payments only. Payments already started still finish.</span>
           </span>
-          <Switch checked={orderPay} onCheckedChange={setOrderPay} aria-label="Let guests pay bills online" />
+          <Switch checked={orderPay} onCheckedChange={setOrderPay} aria-label="Let guests pay bills online" aria-describedby="gp-order-pay-hint" />
         </label>
         <label className="flex items-center justify-between gap-4">
           <span className="grid gap-1">
             <span className="text-sm font-medium">Private pay pages for bills</span>
-            <span className="text-xs text-muted-foreground">
+            <span id="gp-pay-pages-hint" className="text-xs text-muted-foreground">
               Keep this off until pay-link tokens are hidden from the web host&apos;s logs. Nothing sends pay links yet: they start with the desk&apos;s Send pay link.
               Turning this off stops new pay links and payments; links already sent still show the bill&apos;s status.
             </span>
           </span>
-          <Switch checked={payPages} onCheckedChange={setPayPages} aria-label="Private pay pages for bills" />
+          <Switch checked={payPages} onCheckedChange={setPayPages} aria-label="Private pay pages for bills" aria-describedby="gp-pay-pages-hint" />
         </label>
       </section>
       <section className="space-y-3">
@@ -242,8 +242,8 @@ function EmbeddedProof({ trialEmail }: { trialEmail: string | null }) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="flex-1 space-y-1"><Label htmlFor="gp-embedded-proof">Stripe payment id</Label>
           <Input id="gp-embedded-proof" value={paymentIntentId} onChange={e => setPaymentIntentId(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (paymentIntentId.trim() && !busy) void submit(); } }} placeholder="pi_…" maxLength={100} autoComplete="off" /></div>
-        <Button type="button" variant="outline" disabled={busy || !paymentIntentId.trim()} onClick={() => void submit()}>Confirm test payment</Button>
+            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (paymentIntentId.trim() && !busy) void submit(); } }} placeholder="pi_…" maxLength={100} autoComplete="off" disabled={busy} /></div>
+        <Button type="button" variant="outline" disabled={busy || !paymentIntentId.trim()} onClick={() => void submit()}>{busy ? "Confirming…" : "Confirm test payment"}</Button>
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>
