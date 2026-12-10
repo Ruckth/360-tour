@@ -14,7 +14,8 @@ it("skips refused ranges and sends unsupported languages to the default locale",
   expect(requestLanguage("th;q=0, de;q=0.1")).toBe("de");
   expect(requestLanguage("pt-BR,pt;q=0.9")).toBe("en");
   expect(requestLanguage("zh-TW,zh;q=0.8")).toBe("zh-CN");
-  expect(requestLanguage("zh-Hant-TW, zh-HK;q=0.8")).toBe("en");
+  expect(requestLanguage("zh-Hant-TW, zh-HK;q=0.8")).toBe("zh-CN");
+  expect(requestLanguage("fr;q=Infinity, de;q=0x1, it;q=0.2")).toBe("it");
 });
 
 it("leaves absent, wildcard and invalid headers available for locale-cookie synchronization", () => {

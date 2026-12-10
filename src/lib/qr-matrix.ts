@@ -3,7 +3,8 @@ import qrcode from "qrcode-generator";
 /** QR modules as one SVG path, so the page needs no injected markup. */
 export function buildQrMatrix(payload: string) {
   const qr = qrcode(0, "M");
-  qr.addData(payload);
+  // The library reads each char code as one byte; hand it UTF-8 bytes so non-ASCII payloads encode correctly.
+  qr.addData(String.fromCharCode(...new TextEncoder().encode(payload)));
   qr.make();
   const size = qr.getModuleCount();
   let path = "";
