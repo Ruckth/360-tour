@@ -330,7 +330,7 @@
       "minNightsOne": "Ajoutez 1 nuit pour utiliser ce code",
       "minNightsOther": "Ajoutez {count} nuits pour utiliser ce code",
       "minSubtotal": "Dépensez {amount} de plus pour utiliser ce code",
-      "nothingEligible": "Ce code est réservé aux soins du spa, pas aux séjours en villa"
+      "nothingEligible": "Ce code ne s'applique pas aux séjours en villa"
     }
   },
   "Chat": {
@@ -415,7 +415,8 @@
     "bookDirect": "Réserver en direct",
     "enquirySubject": "Demande de séjour — {resortName}",
     "enquiryBody": "Bonjour, j’ai une question concernant un séjour à {resortName}.",
-    "myTrip": "Mon voyage"
+    "myTrip": "Mon voyage",
+    "faq": "Questions fréquentes"
   },
   "SEO": {
     "rootTitle": "Auralis Cove Retreat - Villas de luxe à Koh Samui, Thailand",

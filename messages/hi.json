@@ -330,7 +330,7 @@
       "minNightsOne": "यह कोड इस्तेमाल करने के लिए 1 रात और जोड़ें",
       "minNightsOther": "यह कोड इस्तेमाल करने के लिए {count} रातें और जोड़ें",
       "minSubtotal": "यह कोड इस्तेमाल करने के लिए {amount} और खर्च करें",
-      "nothingEligible": "यह कोड स्पा सेवाओं के लिए है, विला में ठहरने के लिए नहीं"
+      "nothingEligible": "यह कोड विला में ठहरने के लिए नहीं है"
     }
   },
   "Chat": {
@@ -415,7 +415,8 @@
     "bookDirect": "सीधे बुक करें",
     "enquirySubject": "प्रवास पूछताछ — {resortName}",
     "enquiryBody": "नमस्ते, मुझे {resortName} में ठहरने के बारे में एक प्रश्न है।",
-    "myTrip": "मेरी यात्रा"
+    "myTrip": "मेरी यात्रा",
+    "faq": "अक्सर पूछे जाने वाले प्रश्न"
   },
   "SEO": {
     "rootTitle": "Auralis Cove Retreat - Koh Samui, Thailand में लक्जरी विला",

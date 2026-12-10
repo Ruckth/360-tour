@@ -25,7 +25,7 @@ vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
 
-// The footer's switch-gated links read two live settings; each test sets their answers by function name.
+// The footer's switch-gated links read three live settings; each test sets their answers by function name.
 // An Error answer is thrown, as useQuery throws a failed query's error.
 const convexQueries = vi.hoisted(() => ({ answers: {} as Record<string, unknown> }));
 vi.mock("convex/react", async () => {
@@ -168,10 +168,11 @@ describe("Slice 1 guest chrome, navigation, legal, auth, theme, and error UX", (
     const { SiteFooter } = await import("@/components/global/SiteFooter");
     const hrefs = (container: HTMLElement) => [...container.querySelectorAll("footer a")].map((link) => link.getAttribute("href"));
     // Still loading, then both switches off: neither link, and nothing to a page that cannot help.
-    for (const answers of [{}, { "bookings/tripRecovery:status": { available: false }, "settings/googleReviews:publicLinks": null }]) {
+    for (const answers of [{}, { "bookings/tripRecovery:status": { available: false }, "settings/googleReviews:publicLinks": null, "settings/settings:publicProfile": { guestFaq: false } }]) {
       convexQueries.answers = answers;
       const container = await renderWithIntl("th", th, React.createElement(SiteFooter));
       expect(hrefs(container)).not.toContain("/th/trip");
+      expect(hrefs(container)).not.toContain("/th/faq");
       expect(hrefs(container).some((href) => href?.startsWith("https://"))).toBe(false);
       expect(container.textContent).not.toContain(th.GoogleReviews.read);
       await act(async () => root!.unmount());
@@ -181,14 +182,17 @@ describe("Slice 1 guest chrome, navigation, legal, auth, theme, and error UX", (
     convexQueries.answers = {
       "bookings/tripRecovery:status": { available: true },
       "settings/googleReviews:publicLinks": { readUrl: "https://maps.app.goo.gl/abc123", writeUrl: null },
+      "settings/settings:publicProfile": { guestFaq: true },
     };
     const container = await renderWithIntl("th", th, React.createElement(SiteFooter));
     const order = hrefs(container);
-    // My trip goes with the booking links; the review link follows Terms.
+    // My trip goes with the booking links; FAQ follows Terms, then the review link.
     expect(order.indexOf("/th/trip")).toBe(order.indexOf("/th/booking") + 1);
-    expect(order.indexOf("https://maps.app.goo.gl/abc123")).toBe(order.indexOf("/th/terms") + 1);
+    expect(order.indexOf("/th/faq")).toBe(order.indexOf("/th/terms") + 1);
+    expect(order.indexOf("https://maps.app.goo.gl/abc123")).toBe(order.indexOf("/th/faq") + 1);
     const links = [...container.querySelectorAll<HTMLAnchorElement>("footer a")];
     expect(links.find((link) => link.getAttribute("href") === "/th/trip")?.textContent?.trim()).toBe(th.Footer.myTrip);
+    expect(links.find((link) => link.getAttribute("href") === "/th/faq")?.textContent?.trim()).toBe(th.Footer.faq);
     const review = links.find((link) => link.getAttribute("href") === "https://maps.app.goo.gl/abc123")!;
     expect(review.getAttribute("target")).toBe("_blank");
     expect(review.getAttribute("rel")).toBe("noopener noreferrer");
@@ -211,10 +215,12 @@ describe("Slice 1 guest chrome, navigation, legal, auth, theme, and error UX", (
     const on = {
       "bookings/tripRecovery:status": { available: true },
       "settings/googleReviews:publicLinks": { readUrl: "https://maps.app.goo.gl/abc123", writeUrl: null },
+      "settings/settings:publicProfile": { guestFaq: true },
     };
     for (const [failing, lost, kept] of [
       ["settings/googleReviews:publicLinks", "https://maps.app.goo.gl/abc123", "/th/trip"],
-      ["bookings/tripRecovery:status", "/th/trip", "https://maps.app.goo.gl/abc123"],
+      ["bookings/tripRecovery:status", "/th/trip", "/th/faq"],
+      ["settings/settings:publicProfile", "/th/faq", "https://maps.app.goo.gl/abc123"],
     ] as const) {
       convexQueries.answers = { ...on, [failing]: new Error("Server Error") };
       const container = await renderWithIntl("th", th, React.createElement(SiteFooter));

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { locales } from "@/i18n/routing";
+import { locales, localizeHref } from "@/i18n/routing";
 import { buildChatHref } from "@/lib/chat/navigation";
 import { isUntrackedPath } from "@/lib/marketing/capture";
 import {
@@ -261,6 +261,35 @@ describe("search engines", () => {
     expect(urls.filter(isSecretPath)).toEqual([]);
     expect(urls).toContain("/rooms/pay");
     expect(urls.filter((path) => path.endsWith("/rooms/pool-villa"))).toHaveLength(locales.length);
+  });
+
+  it("lists /faq in every locale only while the guestFaq switch is on, and leaves it out when Settings can't be read", async () => {
+    const faqPaths = (urls: string[]) => urls.map((url) => new URL(url).pathname).filter((path) => /^(\/[^/]+)?\/faq$/.test(path));
+    expect(faqPaths(sitemapEntries([]).map(({ url }) => url))).toEqual([]);
+    expect(faqPaths(sitemapEntries([], { includeFaq: true }).map(({ url }) => url))).toHaveLength(locales.length);
+
+    const profile = { current: null as null | { guestFaq?: boolean } };
+    vi.doMock("@/start-app/villas.server", () => ({ getStartVillaSlugs: async () => ["pool-villa"] }));
+    vi.doMock("@/lib/server/convex-read", () => ({
+      readConvex: async (operation: (client: { query: () => Promise<unknown> }) => Promise<unknown>) =>
+        profile.current ? operation({ query: async () => profile.current }) : null,
+    }));
+    try {
+      const { Route } = await import("@/start-app/routes/sitemap[.]xml");
+      const get = (Route.options as unknown as { server: { handlers: { GET: () => Promise<Response> } } }).server.handlers.GET;
+      const sitemapFaq = async () => faqPaths([...(await (await get()).text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]));
+      profile.current = { guestFaq: true };
+      expect(await sitemapFaq()).toEqual(locales.map((locale) => localizeHref("/faq", locale)));
+      profile.current = { guestFaq: false };
+      expect(await sitemapFaq()).toEqual([]);
+      profile.current = {};
+      expect(await sitemapFaq()).toEqual([]);
+      profile.current = null; // failed or timed-out read
+      expect(await sitemapFaq()).toEqual([]);
+    } finally {
+      vi.doUnmock("@/start-app/villas.server");
+      vi.doUnmock("@/lib/server/convex-read");
+    }
   });
 });
 
