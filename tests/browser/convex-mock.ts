@@ -222,6 +222,8 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   };
   // W1a-2: no Stripe payment issues, so Hotel bookings shows no issues card.
   if (name === "bookings/payments/stripe:hostedPaymentIssues") return { review: [], waiting: [] };
+  // WIRE-2b: no failed guest emails, so Hotel bookings shows no "Emails that did not go out" card.
+  if (name === "bookings/guestEmailDelivery:failed") return [];
   if (name === "bookings/admin:bookingFinancials") return {
     revision: 0, money, payments: [], refunds: [],
     hasStripePayment: false, complete: true,

@@ -46,6 +46,7 @@ import { useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
 import { StripeCaptureReviews } from "./StripeCaptureReviews";
 import { StripePaymentIssues } from "./StripePaymentIssues";
+import { GuestEmailDeliveryView } from "./GuestEmailDeliveryView";
 import { BookingCleanupDialog } from "./BookingCleanupDialog";
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { BookingQuickActions, type QuickAction, type QuickTarget } from "./BookingQuickActions";
@@ -300,6 +301,7 @@ function HotelBookings() {
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-3 py-4 sm:px-6">
       <StripeCaptureReviews />
       <StripePaymentIssues />
+      <GuestEmailDeliveryView />
       <TodayStrip villaName={villaName} onOpen={openQuick} />
 
       {phone && villa !== "all" ? <Button variant="outline" onClick={() => setVilla("all")} aria-label={`Showing ${villaName(villa)} only. Show all villas`}>{villaName(villa)}<XIcon aria-hidden className="size-4" /></Button> : null}
