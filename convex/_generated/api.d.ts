@@ -536,6 +536,7 @@ import type * as shared_posCoupons from "../shared/posCoupons.js";
 import type * as shared_pricing from "../shared/pricing.js";
 import type * as shared_profitability from "../shared/profitability.js";
 import type * as shared_rangedPrice from "../shared/rangedPrice.js";
+import type * as shared_refuse from "../shared/refuse.js";
 import type * as shared_replyCards from "../shared/replyCards.js";
 import type * as shared_resortBranch from "../shared/resortBranch.js";
 import type * as shared_retiredPolicyFacts from "../shared/retiredPolicyFacts.js";
@@ -1098,6 +1099,7 @@ declare const fullApi: ApiFromModules<{
   "shared/pricing": typeof shared_pricing;
   "shared/profitability": typeof shared_profitability;
   "shared/rangedPrice": typeof shared_rangedPrice;
+  "shared/refuse": typeof shared_refuse;
   "shared/replyCards": typeof shared_replyCards;
   "shared/resortBranch": typeof shared_resortBranch;
   "shared/retiredPolicyFacts": typeof shared_retiredPolicyFacts;

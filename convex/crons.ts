@@ -30,4 +30,9 @@ crons.interval('close due transfer checks', { minutes: 15 }, internal.bookings.t
 // 10:30 Asia/Bangkok.
 crons.cron('purge expired trip links', '30 3 * * *', internal.bookings.trip.purgeExpiredTripLinks, {});
 crons.interval('sweep trip link deliveries', { minutes: 30 }, internal.bookings.tripRecovery.sweepDeliveries, {});
+// Wave 2 safety nets (WIRE-2a). Each restarts work whose own schedule was lost, in bounded batches, and idles on empty tables.
+crons.interval('sweep online bill payments', { minutes: 10 }, internal.pos.onlinePayments.sweep, {});
+// 10:45 Asia/Bangkok.
+crons.cron('purge expired pay links', '45 3 * * *', internal.pos.guestPay.purgeExpiredPayGrants, {});
+crons.interval('sweep guest email deliveries', { minutes: 30 }, internal.bookings.guestEmailDelivery.sweep, {});
 export default crons;
