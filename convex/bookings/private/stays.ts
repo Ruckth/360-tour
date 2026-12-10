@@ -487,11 +487,6 @@ export async function validateDateBlock(
 	return reason;
 }
 
-/** Deployment-local operations approval gate for desk attendance writes. */
-export function stayAttendanceEnabled(): boolean {
-	return process.env.HOTEL_STAY_ATTENDANCE_ENABLED === 'true';
-}
-
 /**
  * Why an appointment on `appointmentDate` (resort date) can't be attached to this stay, or null. An attached
  * appointment shares the stay's checkout order; attaching never charges anything by itself.

@@ -19,7 +19,6 @@ export const marketingTables = {
     .index('by_owner_range_parent', ['owner', 'from', 'to', 'named', 'parentViewId'])
     .index('by_parent_scope', ['parentViewId', 'scope'])
     .index('by_parent_expiry', ['parentViewId', 'expiresAt'])
-    .index('by_assembly_state', ['assemblyState'])
     .index('by_owner_parent_expiry', ['owner', 'parentViewId', 'expiresAt']),
   serviceProfitViewChunks: defineTable({
     viewId: v.id('serviceProfitViews'), sequence: v.number(), payload: v.string(),

@@ -886,10 +886,9 @@ it('keeps partial-month expenses and midnight deliveries inside their Bangkok ev
   expect(net.detail?.rows.filter((row) => row.category === 'Service')).toMatchObject([{ day: from, amount: 10000 }]);
 });
 
-it('keeps at most three prepared scopes per source and drains multi-batch scopes before rollback', async () => {
+it('keeps at most three prepared scopes per source and expires multi-batch scopes in batches', async () => {
   const { t, user, ids, query } = await setup();
   const expiry = internal.marketing.profitViews.expireView;
-  const drain = internal.marketing.profitViews.drainPreparedViews;
   vi.useFakeTimers();
   try {
     await t.run(async (ctx) => {
@@ -917,16 +916,6 @@ it('keeps at most three prepared scopes per source and drains multi-batch scopes
     expect(await chunks(first)).toBeGreaterThan(0);
     await t.mutation(expiry, { id: first });
     expect(await chunks(first)).toBe(0);
-
-    await expect(t.mutation(drain, {})).rejects.toThrow('Pause profitability preparation');
-    vi.stubEnv('PROFIT_PREPARATION_PAUSED', '1');
-    await expect(user.mutation(finance.prepareTransactions, scope)).rejects.toThrow('paused');
-    let complete = false;
-    for (let pass = 0; !complete && pass < 10; pass++) complete = await t.mutation(drain, {});
-    expect(complete).toBe(true);
-    expect(await chunks(last)).toBe(0);
-    expect(await chunks(viewId)).toBeGreaterThan(0);
-    await expect(query({ ...scope, descending: false, preparedViewId: last })).rejects.toThrow('expired');
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await chunks(viewId)).toBe(0);
   } finally {

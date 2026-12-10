@@ -5,7 +5,7 @@ import type { Id } from "convex/_generated/dataModel";
 import {
   appointmentLockedContact, effectiveIntakeFields, type IntakePlacement, type IntakePlacements, type IntakePreferences, type IntakePreference, type PropertyIntakePolicy,
 } from "convex/shared/intakeCatalog";
-import type { IntakeDocumentType, IntakeField } from "convex/shared/intakeRules";
+import type { IntakeField } from "convex/shared/intakeRules";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +24,6 @@ type Profile = {
   baselinePlacements?: IntakePlacements;
   placements?: IntakePlacements;
   policy?: PropertyIntakePolicy;
-  qualifiedScannerDocuments?: IntakeDocumentType[];
 };
 type Save = (draft: { expectedRevision: string; preferences: IntakePreferences; placements: IntakePlacements }, policy?: PropertyIntakePolicy) => Promise<unknown>;
 type Target = "defaults" | "service" | "property";
@@ -63,11 +62,10 @@ function ProfilePreview({ fields, property, label }: { fields: IntakeField[]; pr
   );
 }
 
-function ScannerPolicy({ policy, onChange, disabled, qualifiedDocuments }: {
+function ScannerPolicy({ policy, onChange, disabled }: {
   policy: PropertyIntakePolicy;
   onChange: (policy: PropertyIntakePolicy) => void;
   disabled: boolean;
-  qualifiedDocuments: IntakeDocumentType[];
 }) {
   return (
     <fieldset disabled={disabled} className="grid min-w-0 gap-3 text-sm">
@@ -93,16 +91,12 @@ function ScannerPolicy({ policy, onChange, disabled, qualifiedDocuments }: {
           {policy.scanner.enabled ? (
             <fieldset className="grid gap-1">
               <legend className="mb-1 font-medium">Accepted scanner documents</legend>
-              <p className="text-xs text-muted-foreground">Each reader becomes available after operations qualifies it for this villa. Manual registration is available now.</p>
               {(["thaiId", "passport"] as const).map((key) => (
                 <label key={key} className="flex items-center gap-2">
                   <input type="checkbox" checked={policy.scanner.documents.includes(key)} onChange={(event) => onChange({
                     ...policy, scanner: { ...policy.scanner, documents: event.target.checked ? [...policy.scanner.documents, key] : policy.scanner.documents.filter((document) => document !== key) },
                   })} />
                   {documentLabels[key]}
-                  <span className="text-xs text-muted-foreground">
-                    {qualifiedDocuments.includes(key) ? "Qualified for this villa" : "Awaiting qualification"}
-                  </span>
                 </label>
               ))}
             </fieldset>
@@ -180,7 +174,7 @@ function IntakeProfileEditor({ profile, target, save, services, moreServices, on
           </Button>
         </div>
       ) : null}
-      {policy ? <ScannerPolicy policy={policy} qualifiedDocuments={profile.qualifiedScannerDocuments ?? []} disabled={busy || stale} onChange={(next) => update(preferences, next)} /> : null}
+      {policy ? <ScannerPolicy policy={policy} disabled={busy || stale} onChange={(next) => update(preferences, next)} /> : null}
       <fieldset disabled={busy || stale} className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">Questions</legend>
         {base.catalog.map((field) => {
@@ -260,9 +254,7 @@ function IntakeProfileEditor({ profile, target, save, services, moreServices, on
           {profile.policy ? (
             <div className="grid gap-1 rounded-md border p-3 text-sm">
               <p>Manual registration {profile.policy.enabled ? "enabled" : "disabled"} · Retention {profile.policy.retentionDays} days</p>
-              <p>Scanner {profile.policy.scanner.enabled ? profile.policy.scanner.documents.map((key) =>
-                documentLabels[key] + (profile.qualifiedScannerDocuments?.includes(key) ? " (available)" : " (awaiting qualification)"),
-              ).join(", ") : "disabled"}</p>
+              <p>Scanner {profile.policy.scanner.enabled ? profile.policy.scanner.documents.map((key) => documentLabels[key]).join(", ") : "disabled"}</p>
               {profile.policy.notice ? <p className="break-words">{profile.policy.notice}</p> : null}
             </div>
           ) : null}

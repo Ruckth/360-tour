@@ -1,4 +1,3 @@
-import { richCardsEnabled } from '../../convex/messaging/channels/richCardsEnabled';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cardBrowseAction, cardBrowseMessage, cardText, replyCardFromTool, type ReplyCard, type ReplyCardItem } from 'convex/shared/replyCards';
 import { lineReplyMessages, richReplyFallback, whatsappReplyMessages } from 'convex/shared/richMessages';
@@ -112,18 +111,6 @@ describe('rich message presentation contract', () => {
     const value = cardText(`${'x'.repeat(8)}😀more`, 10);
     expect(value).toBe(`${'x'.repeat(8)}…`);
     expect(value.length).toBeLessThanOrEqual(10);
-  });
-
-  it('requires explicit channel opt-in and matches complete flag tokens', () => {
-    vi.stubEnv('MESSAGING_RICH_CARDS', '');
-    expect(richCardsEnabled('line')).toBe(false);
-    expect(richCardsEnabled('whatsapp')).toBe(false);
-    vi.stubEnv('MESSAGING_RICH_CARDS', ' line, whatsapp ');
-    expect(richCardsEnabled('line')).toBe(true);
-    expect(richCardsEnabled('whatsapp')).toBe(true);
-    vi.stubEnv('MESSAGING_RICH_CARDS', 'notline,whatsapp-test');
-    expect(richCardsEnabled('line')).toBe(false);
-    expect(richCardsEnabled('whatsapp')).toBe(false);
   });
 });
 

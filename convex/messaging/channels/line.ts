@@ -1,12 +1,11 @@
 import { v } from 'convex/values';
-import { richCardsEnabled } from './richCardsEnabled';
 import { array, eventDigest, number, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
 import { adminAction, canAccessResortDesk, internalQuery, type QueryCtx } from '../../auth/model';
 import { internal } from '../../_generated/api';
 import type { Doc } from '../../_generated/dataModel';
 import { buildLineQuickReplyItems, parseLineLocaleFromPostback, questionFromLinePostback } from '../../concierge/model';
 import { computeLinePushQuota, linePushQuotaValidator, type LinePushQuota } from '../../shared/lineQuota';
-import { lineReplyMessages, richReplyFallback } from '../../shared/richMessages';
+import { lineReplyMessages } from '../../shared/richMessages';
 import {
   parseScopedVisitorAccountId,
   resolveLineAccount,
@@ -194,8 +193,7 @@ export const line: ChannelAdapter = {
     const account = resolveLineAccount(event.accountId, process.env);
     if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
     const token = account.token;
-    const rich = richCardsEnabled('line');
-    const messages = lineReplyMessages(rich ? text : richReplyFallback(text, card), rich ? card : undefined, buildLineQuickReplyItems(locale ?? parseLineLocaleFromPostback(event.postbackData)));
+    const messages = lineReplyMessages(text, card, buildLineQuickReplyItems(locale ?? parseLineLocaleFromPostback(event.postbackData)));
     try {
       const response = await transport('https://api.line.me/v2/bot/message/reply', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ replyToken: event.replyToken, messages }), signal: AbortSignal.timeout(15_000) });
       if (response.ok) return { state: 'sent', status: response.status };

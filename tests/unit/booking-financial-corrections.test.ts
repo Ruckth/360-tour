@@ -836,15 +836,10 @@ it.each([false, true])("closes an untouched stay price draft without treating sa
   expect(mutations.editBooking).not.toHaveBeenCalled();
 });
 
-it("renders attendance controls only when the booking detail enables writes", async () => {
-  const sheet = createElement(BookingSheet, { bookingId: booking._id, properties: [], onClose: vi.fn() });
-  queries.getForAdmin.mockReturnValue({ ...booking, status: "confirmed", stayAttendanceEnabled: false });
-  await render(sheet);
+it("renders attendance controls on a confirmed booking", async () => {
+  queries.getForAdmin.mockReturnValue({ ...booking, status: "confirmed" });
+  await render(createElement(BookingSheet, { bookingId: booking._id, properties: [], onClose: vi.fn() }));
   expect(document.body.textContent).toContain("attendance unrecorded");
-  expect(button("Record check-in")).toBeUndefined();
-  expect(button("Record check-out")).toBeUndefined();
-  queries.getForAdmin.mockReturnValue({ ...booking, status: "confirmed", stayAttendanceEnabled: true });
-  await render(createElement(BookingSheet, { ...sheet.props }));
   expect(button("Record check-in")).toBeDefined();
   expect(button("Record check-out")).toBeDefined();
 });

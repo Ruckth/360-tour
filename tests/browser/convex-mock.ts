@@ -184,7 +184,6 @@ const propertyIntakeProfile = {
   baseline: arrivalBaseline,
   preferences: {},
   policy: defaultPropertyIntakePolicy,
-  qualifiedScannerDocuments: [],
 };
 
 const money = { total: 2890000, currency: "THB", gross: 2890000, refunded: 0, net: 2890000, owed: 0, credit: 0, refundable: 0, refundContext: "credit",  };

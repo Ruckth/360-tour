@@ -331,10 +331,8 @@ export function metaTextMessages(
 }
 
 /**
- * Build Messenger or Instagram outbound payloads.
- * - Default (`richCards` false): links-first text fallback only, chunked to channel limits.
- * - Opt-in (`richCards` true): generic template first (when a card has items), followed by
- *   permanent readable text (always links-first on Instagram so desktop web users who cannot see
+ * Build Messenger or Instagram outbound payloads: generic template first (when a card has items),
+ * followed by permanent readable text (always links-first on Instagram so desktop web users who cannot see
  *   generic templates or quick replies still receive every link and detail) with quick replies on
  *   the final text message.
  */
@@ -342,13 +340,10 @@ export function metaReplyMessages(
   channel: 'facebook' | 'instagram',
   text: string,
   card?: ReplyCard,
-  options: { richCards?: boolean; locale?: string | null } = {},
+  locale?: string | null,
 ): MetaMessagePayload[] {
   const fallbackText = richReplyFallback(text, card);
-  if (!options.richCards) {
-    return metaTextMessages(channel, fallbackText);
-  }
-  const quickReplies = metaQuickReplies(options.locale);
+  const quickReplies = metaQuickReplies(locale);
   const template = metaGenericTemplate(card);
   if (!template) {
     return metaTextMessages(channel, fallbackText, quickReplies);

@@ -1,5 +1,4 @@
 // invariant-only: plain Errors here are provider API failures and channel configuration. User-facing refusals use shared/refuse.
-import { richCardsEnabled } from './richCardsEnabled';
 import { array, eventDigest, graphVersion, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
 import { detectReplyLocale } from '../../shared/conciergeCopy';
 import { cardBrowseMessage } from '../../shared/replyCards';
@@ -63,7 +62,7 @@ export const whatsapp: ChannelAdapter = {
     const account = resolveWhatsAppAccount(event.accountId, process.env);
     if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
     const url = `https://graph.facebook.com/${graphVersion(process.env.WHATSAPP_GRAPH_API_VERSION)}/${account.pathId}/messages`;
-    const messages = richCardsEnabled('whatsapp') ? whatsappReplyMessages(text, card, locale ?? detectReplyLocale(event.messageText)) : [whatsappText(richReplyFallback(text, card))];
+    const messages = whatsappReplyMessages(text, card, locale ?? detectReplyLocale(event.messageText));
     const address = whatsappAddressFields(event.recipient);
     let accepted = false;
     for (const content of messages) {

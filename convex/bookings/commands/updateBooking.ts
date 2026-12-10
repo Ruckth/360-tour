@@ -5,7 +5,7 @@ import { adminMutation } from '../../auth/model';
 import { assertBookingRevision, bookingRevision } from '../../shared/bookingMoney';
 import { assertNotOnOpenOrder, markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { cancelStayRecord } from '../private/stayCorrections';
-import { confirmStay, loadBooking, markBookingPaid, stayAttendanceEnabled } from '../private/stays';
+import { confirmStay, loadBooking, markBookingPaid } from '../private/stays';
 import { refuse } from '../../shared/refuse';
 
 export const updateBooking = adminMutation({
@@ -51,7 +51,6 @@ export const recordStayStatus = adminMutation({
 		reason: v.optional(v.string())
 	},
 	handler: async (ctx, { bookingId, expectedRevision, status, reason }) => {
-		if (!stayAttendanceEnabled()) refuse('refused', 'Stay attendance recording is disabled.');
 		const booking = await loadBooking(ctx, bookingId);
 		if (booking.status !== 'confirmed') refuse('refused', 'Only confirmed bookings can record a stay status.');
 		const revision = bookingRevision(booking);

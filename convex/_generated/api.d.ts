@@ -221,7 +221,6 @@ import type * as messaging_channels_index from "../messaging/channels/index.js";
 import type * as messaging_channels_line from "../messaging/channels/line.js";
 import type * as messaging_channels_meta from "../messaging/channels/meta.js";
 import type * as messaging_channels_profile from "../messaging/channels/profile.js";
-import type * as messaging_channels_richCardsEnabled from "../messaging/channels/richCardsEnabled.js";
 import type * as messaging_channels_sms from "../messaging/channels/sms.js";
 import type * as messaging_channels_smsConsent from "../messaging/channels/smsConsent.js";
 import type * as messaging_channels_staff from "../messaging/channels/staff.js";
@@ -780,7 +779,6 @@ declare const fullApi: ApiFromModules<{
   "messaging/channels/line": typeof messaging_channels_line;
   "messaging/channels/meta": typeof messaging_channels_meta;
   "messaging/channels/profile": typeof messaging_channels_profile;
-  "messaging/channels/richCardsEnabled": typeof messaging_channels_richCardsEnabled;
   "messaging/channels/sms": typeof messaging_channels_sms;
   "messaging/channels/smsConsent": typeof messaging_channels_smsConsent;
   "messaging/channels/staff": typeof messaging_channels_staff;

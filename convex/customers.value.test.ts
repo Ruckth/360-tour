@@ -414,7 +414,6 @@ describe('queueing a recompute', () => {
 		await clear();
 		await t.run(async ctx => { await writeBooking(ctx, (await ctx.db.get(bookingId))!, { status: 'confirmed' }, { actor: 'owner@example.com', kind: 'reopened' }); });
 		await clear();
-		vi.stubEnv('HOTEL_STAY_ATTENDANCE_ENABLED', 'true');
 		const booking = await t.run(async ctx => (await ctx.db.get(bookingId))!);
 		await owner.mutation(api.bookings.commands.updateBooking.recordStayStatus, { bookingId, expectedRevision: booking.revision ?? 0, status: 'checked_in' });
 		expect(await stale()).toBe(true);

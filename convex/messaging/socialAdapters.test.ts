@@ -7,7 +7,6 @@ import { asTestOwner } from '../testing/staff.test-support';
 import { adapters } from './channels';
 import { fetchLinePushQuota, startLineLoadingIndicator } from './channels/line';
 import { profileName } from './channels/profile';
-import { richCardsEnabled } from './channels/richCardsEnabled';
 import { runTurnHandler } from '../concierge/runTurn';
 import { lineReplyMessages, metaReplyMessages, splitUtf8Text, utf8ByteLength } from '../shared/richMessages';
 import type { ReplyCard } from '../shared/replyCards';
@@ -40,20 +39,6 @@ const sampleCard: ReplyCard = {
 };
 
 describe('Messenger and Instagram cards, postbacks and UTF-8 limits', () => {
-  it('gates Messenger and Instagram rich cards behind explicit MESSAGING_RICH_CARDS tokens', () => {
-    vi.stubEnv('MESSAGING_RICH_CARDS', '');
-    expect(richCardsEnabled('facebook')).toBe(false);
-    expect(richCardsEnabled('instagram')).toBe(false);
-
-    vi.stubEnv('MESSAGING_RICH_CARDS', 'facebook, instagram');
-    expect(richCardsEnabled('facebook')).toBe(true);
-    expect(richCardsEnabled('instagram')).toBe(true);
-
-    vi.stubEnv('MESSAGING_RICH_CARDS', 'facebook-beta,instagram2');
-    expect(richCardsEnabled('facebook')).toBe(false);
-    expect(richCardsEnabled('instagram')).toBe(false);
-  });
-
   it('keeps links intact and preserves Thai combining marks across 1,000-byte UTF-8 chunks', () => {
     const url = 'https://resort.example/rooms/pool-villa?tour=1&checkIn=2027-02-14';
     const text = `${'น้ำที่พัก'.repeat(35)} ${url} ${'ขอบคุณครับ'.repeat(20)}`;
@@ -67,9 +52,8 @@ describe('Messenger and Instagram cards, postbacks and UTF-8 limits', () => {
     expect(parts.some(part => part.includes(url))).toBe(true);
   });
 
-  it('sends Instagram generic template plus permanent desktop-readable text and quick replies when opted in', async () => {
+  it('sends Instagram generic template plus permanent desktop-readable text and quick replies', async () => {
     vi.stubEnv('INSTAGRAM_ACCESS_TOKEN', 'ig-token');
-    vi.stubEnv('MESSAGING_RICH_CARDS', 'instagram');
     const t = createHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, {
       channel: 'instagram',
@@ -110,7 +94,6 @@ describe('Messenger and Instagram cards, postbacks and UTF-8 limits', () => {
 
   it('does not fall back on non-payload errors (24h window closed) and marks partial acceptance uncertain', async () => {
     vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'fb-token');
-    vi.stubEnv('MESSAGING_RICH_CARDS', 'facebook');
     const t = createHarness(convexTest);
     await t.mutation(internal.messaging.ingress.accept, {
       channel: 'facebook',
@@ -179,7 +162,7 @@ describe('Messenger and Instagram cards, postbacks and UTF-8 limits', () => {
       })),
     };
     const snapshot = JSON.stringify(bigCard);
-    const messages = metaReplyMessages('facebook', 'Choose a service', bigCard, { richCards: true, locale: 'en' });
+    const messages = metaReplyMessages('facebook', 'Choose a service', bigCard, 'en');
     const first = messages[0];
     if (!('attachment' in first)) throw new Error('Expected generic template');
     expect(first.attachment.payload.elements).toHaveLength(10);
@@ -515,7 +498,7 @@ describe('Meta account routing, mismatch rejection, cross-channel callbacks and 
         actions: [{ type: 'uri' as const, label: 'View villa', url: `https://resort.example/rooms/villa-${i + 1}` }],
       })),
     };
-    const messages = metaReplyMessages('facebook', 'All villas:', bigCard, { richCards: true, locale: 'en' });
+    const messages = metaReplyMessages('facebook', 'All villas:', bigCard, 'en');
     const companion = messages.slice(1).map(m => ('text' in m ? m.text : '')).join('');
     expect(companion).toContain('https://resort.example/rooms/villa-12');
   });

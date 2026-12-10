@@ -357,7 +357,6 @@ export const prepareTransactions = marketingMutation({
   handler: async (ctx, args): Promise<Id<'serviceProfitViews'>> => {
     validateScope(args);
     if (!args.metric) throw new ConvexError('Select a transaction metric.');
-    if (process.env.PROFIT_PREPARATION_PAUSED === '1') throw new ConvexError('Transaction preparation is temporarily paused.');
     const { from, to, viewId } = args;
     const named = ctx.marketing.capabilities.serviceFinance;
     const source = await requireView(ctx, viewId, from, to, named);
