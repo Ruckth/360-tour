@@ -380,8 +380,11 @@ describe("live receipt status (getOrder's projection)", () => {
   it("renders the live cards on the real receipt from the same order read", async () => {
     const view = projected({ paymentAttempt: attempt, activeReturn });
     await receipt(darkReading(() => view));
-    expect(document.querySelector('[data-testid="receipt-attempt"]')?.textContent).toContain("Money taken · sale not saved");
+    const attemptCard = document.querySelector('[data-testid="receipt-attempt"]')?.textContent;
+    expect(attemptCard).toContain("Money taken · sale not saved");
+    expect(attemptCard).toContain("What changed:");
     const open = document.querySelector('[data-testid="receipt-open-return"]')!;
+    expect(open.textContent).toContain("Refund due by");
     expect(open.textContent).toContain("Gold Wellness · Spa robe · Sand / M");
     expect(open.textContent).toContain("฿1,132.51 to Card");
     expect(open.textContent).toContain("฿500 back to voucher GV-••••-H3LN");
