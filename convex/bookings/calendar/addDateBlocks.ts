@@ -5,9 +5,9 @@ import type { QueryCtx } from '../../_generated/server';
 import { adminMutation, adminQuery } from '../../auth/model';
 import { writeDateBlockRows } from '../private/availabilityWrites';
 import { assertStayDates, assertStayFree } from '../private/bookingWrites';
-import { appendRecordHistory } from '../../settings/model';
 import { blockReason, MAX_BLOCKED_NIGHTS_PER_CALL } from '../private/stays';
 import { refuse } from '../../shared/refuse';
+import { appendRecordHistory } from '../../audit/model';
 
 /** Shared request checks: date problems apply to every villa, so they fail the whole request. */
 function assertBlockRequest(propertyIds: Id<'properties'>[], start: string, end: string): Id<'properties'>[] {

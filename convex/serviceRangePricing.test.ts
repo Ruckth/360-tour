@@ -12,7 +12,7 @@ import { includedServiceVat } from './shared/serviceVat';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { fixtureGuestTokenHash } from './testing/fixtures.test-support';
 import { resolveCommerceSettings } from './commerce/model';
-import { STRIPE_API_VERSION } from './settings/model';
+import { STRIPE_API_VERSION } from './bookings/model';
 
 const modules = import.meta.glob('./**/*.ts');
 const WEBHOOK_SECRET = 'whsec_service_range_test';

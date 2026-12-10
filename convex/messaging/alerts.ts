@@ -2,8 +2,9 @@
 import { v } from 'convex/values';
 import { Resend } from 'resend';
 import { internalAction } from '../auth/model';
-import { escapeHtml, fromHeader, loadSettings, ownerNotificationEmail } from '../settings/model';
+import { loadSettings } from '../settings/model';
 import { channelDisplayName, resolveLineAccount } from '../shared/socialAccounts';
+import { escapeHtml, fromHeader, ownerNotificationEmail } from '../lib/email';
 
 export const sendStaffAlert = internalAction({
 	args: {

@@ -4,7 +4,6 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { adminMutation, adminQuery, internalMutation } from '../auth/model';
-import { appendRecordHistory } from '../settings/model';
 import { patternForDate, patternsForRange, writeWeeklyPattern } from './private/rosterHistory';
 import { APPOINTMENT_LOOKBACK, TIME_OFF_LOOKBACK } from './private/serviceSlots';
 import { assertValidTime, blocksTime, effectivePlan, localDayRange, patternDay, planUncovers } from '../shared/schedule';
@@ -14,6 +13,7 @@ import { resortLocalParts } from '../shared/time';
 import { assertValidIsoDate } from '../shared/validation';
 import { RosterConflict, STALE_ROSTER } from './private/administration';
 import { refuse } from '../shared/refuse';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * Staff roster: the weekly pattern on `staff` plus per-date overrides in `staffDays`.

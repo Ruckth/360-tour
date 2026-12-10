@@ -7,7 +7,6 @@ import { assertBookingRevision, bookingRevision } from '../../shared/bookingMone
 import { onlineRangeMinimum } from '../../shared/rangedPrice';
 import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
 import { assertDeskStayReleased } from '../../pos/model';
-import { appendRecordHistory, STRIPE_API_VERSION } from '../../settings/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from '../private/bookingTerms';
 import { expireHold } from '../private/maintenance';
@@ -19,6 +18,8 @@ import {
 } from '../private/stripeHostedEvents';
 import { yieldTransferToCard } from '../private/transferCheck';
 import { refuse } from '../../shared/refuse';
+import { appendRecordHistory } from '../../audit/model';
+import { STRIPE_API_VERSION } from './config';
 
 export function checkoutProcessing(): never {
   throw new ConvexError({ code: 'checkout_processing', message: 'We are checking your payment. This page updates when it is done.' });

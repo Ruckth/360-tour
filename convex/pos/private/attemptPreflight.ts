@@ -6,11 +6,11 @@ import type { CommerceSettings } from '../../commerce/model';
 import type { Doc } from '../../_generated/dataModel';
 import type { Tender } from '../../shared/orderMath';
 import { checkPaymentCart } from './paymentReview';
-import { appendRecordHistory } from '../../settings/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { prepareCommercePayment, type FrozenCatalogue } from './paymentCommerce';
 import { holdsInstruction, paymentError, paymentRange, paymentRefusal, type Attempt } from './paymentAttempt';
 import { reviewedCredit } from './creditSpend';
+import { appendRecordHistory } from '../../audit/model';
 
 export async function preflightAttempt(
   ctx: MutationCtx, order: Doc<'orders'>, attempt: Attempt, settings: CommerceSettings,

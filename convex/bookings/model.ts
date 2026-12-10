@@ -26,3 +26,7 @@ export {
 export { STRIPE_IDEMPOTENCY_WINDOW_MS, validStripeSignature } from './payments/stripeGateway';
 export { handleStripeWebhook } from './payments/stripeWebhook';
 export { handleIcalExport } from './calendar/icalExport';
+export {
+  STRIPE_API_VERSION, checkPromptPayEventVersion, currentPromptPayProof, embeddedPromptPayReadiness, notePromptPayProof, promptPayReadiness,
+  recordEmbeddedPromptPayProof, stripeConfigKey, stripeConfigured, type PromptPayReadiness,
+} from './payments/config';

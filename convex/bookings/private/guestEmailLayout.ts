@@ -1,10 +1,10 @@
 import type { Doc } from '../../_generated/dataModel';
-import { escapeHtml } from '../../settings/model';
 import { calendarIntlLocale } from '../../shared/dates';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { satangToBaht } from '../../shared/money';
 import { GUEST_EMAIL_COPY } from './guestEmailCopy';
+import { escapeHtml } from '../../lib/email';
 
 /**
  * The one look for guest email (shop plan W5a-1, contract D): cream page, navy Georgia headings, a gold

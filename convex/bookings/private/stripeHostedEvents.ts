@@ -1,9 +1,10 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { checkPromptPayEventVersion, promptPayReadiness, readGuestPayments, stripeConfigKey } from '../../settings/model';
+import { readGuestPayments } from '../../settings/model';
 import type { GatewayTender } from '../../shared/financeValidators';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../../shared/guestProfileOptions';
 import { checkoutBalance, isPayable } from './stays';
+import { checkPromptPayEventVersion, promptPayReadiness, stripeConfigKey } from '../payments/config';
 
 /**
  * W1a-2: Thai QR (PromptPay) and card on Stripe's own hosted page, for stays. Plain helpers for

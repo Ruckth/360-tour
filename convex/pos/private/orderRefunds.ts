@@ -6,13 +6,13 @@ import { resortTodayIso } from '../../shared/time';
 import { MAX_ORDER_REFUNDS, lineNet } from '../../shared/orderMath';
 import { readBudget } from '../../lib/readBudget';
 import { syncAffiliateCredit } from '../../marketing/model';
-import { appendRecordHistory } from '../../settings/model';
 import { readCommerceReceiptStatus, readOrderProjection } from './orderLifecycle';
 import { orderLines } from './orderLines';
 import { assertNoOpenReturn } from './returnGuards';
 import { activeLineLink } from './lineLinks';
 import { markOrderValueStale } from './customerValueQueue';
 import { canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
+import { appendRecordHistory } from '../../audit/model';
 
 type ReadCtx = QueryCtx | MutationCtx;
 

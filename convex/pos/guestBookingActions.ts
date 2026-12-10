@@ -4,7 +4,6 @@ import type { QueryCtx } from '../_generated/server';
 import { authenticatedMutation, authenticatedQuery } from '../auth/model';
 import { queueCancellationEmail, releaseBookingDates, writeBooking } from '../bookings/model';
 import { cancelAppointmentRecord } from '../services/model';
-import { appendRecordHistory } from '../settings/model';
 import { appointmentRevision } from '../shared/appointmentWindow';
 import { bookingRevision } from '../shared/bookingMoney';
 import { addDays, isCalendarDate } from '../shared/dates';
@@ -15,6 +14,7 @@ import {
 	guestActor as actor, linkedGuest, ownsGuestCustomer, ownsGuestStay, requireLinkedGuest as requireGuest, type LinkedGuest as Guest,
 } from './private/guestSession';
 import { openOrderCharging } from './private/orderLinks';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * Self-service change and cancel for the signed-in guest's own bookings (guest account, My bookings).

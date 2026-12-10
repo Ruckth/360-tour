@@ -2,11 +2,11 @@ import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { catalogueFields, catalogueRevision, recordCatalogueEdit } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
-import { logConfiguration } from '../../settings/model';
 import { allowedImageUrl, propertyMediaHost } from '../../shared/imageUrls';
 import { amount, imageUrl } from '../../shared/validation';
 import { scheduleVillaInvalidation } from './villaInvalidation';
 import { refuse } from '../../shared/refuse';
+import { logConfiguration } from '../../audit/model';
 
 export function propertyImageUrl(value: string) {
   return allowedImageUrl(value, propertyMediaHost(process.env.R2_PUBLIC_BASE_URL)) ? value : imageUrl(value);

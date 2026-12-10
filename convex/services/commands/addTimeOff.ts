@@ -2,9 +2,9 @@ import { assertTimeOffRange } from '../../shared/timeOff';
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { adminMutation } from '../../auth/model';
-import { appendRecordHistory } from '../../settings/model';
 import { required, timeOffConflicts } from '../private/administration';
 import { refuse } from '../../shared/refuse';
+import { appendRecordHistory } from '../../audit/model';
 
 /**
  * Adds the same time off for one or more staff. People with booked appointments in the way

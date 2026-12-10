@@ -7,12 +7,12 @@ import { normalizeStaffReplyHours, STAFF_REPLY_HOURS_MAX } from '../shared/hando
 import type { Doc, Id } from '../_generated/dataModel';
 import { uploadProblem } from '../shared/imageUploads';
 import { MAX_SLUG_LENGTH, SLUG_PATTERN, slugify } from '../shared/slug';
-import { configurationWriter, logOtaRate } from '../settings/model';
 import { amount, required } from '../shared/validation';
 import { catalogueRevision } from '../commerce/model';
 import { propertyImageUrl, savePropertyEdit } from './private/propertyEdits';
 import { MAX_TOUR_ROOMS, propertyRooms, sortTourRooms } from './private/tourRooms';
 import { refuse } from '../shared/refuse';
+import { configurationWriter, logOtaRate } from '../audit/model';
 
 // Villa admin: create/delete drafts, slug, status, uploads, 360 rooms and hotspots.
 // Plain field edits stay in `properties.update` / `properties.updateRoom`.

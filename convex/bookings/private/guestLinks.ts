@@ -2,9 +2,9 @@ import { ConvexError, v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { assertCustomerCanLink, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
-import { appendRecordHistory } from '../../settings/model';
 import { identityPhone, phoneLookupDigits } from '../../shared/phone';
 import { bookingHoldExpiresAt } from '../../shared/siteSettings';
+import { appendRecordHistory } from '../../audit/model';
 
 /**
  * The staying guest's customer profile (bookings.customerId). The guest and the payer

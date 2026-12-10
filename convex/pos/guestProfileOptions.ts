@@ -1,12 +1,12 @@
 import { ConvexError, v } from 'convex/values';
 import { authenticatedMutation, authenticatedQuery, staffQuery } from '../auth/model';
-import { appendRecordHistory } from '../settings/model';
 import {
 	DIETARY_MAX, OCCASION_MAX, preferenceText, stayPreferencesInput, stayPreferencesView,
 } from '../shared/guestProfileOptions';
 import { requireCompanyScope } from './private/customerAccess';
 import { ownPreferencesRow, readPreferences } from './private/guestPreferences';
 import { guestActor, linkedGuest, requireLinkedGuest } from './private/guestSession';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * Guest-stated stay preferences: dietary needs, pillow, an occasion and the language for messages.

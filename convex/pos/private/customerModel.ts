@@ -5,7 +5,6 @@ import { customerPhoneError, looksLikePhone, phoneLookupDigits } from '../../sha
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { type MutationCtx, type QueryCtx, requireAdmin, requireStaff } from '../../auth/model';
-import { appendRecordHistory } from '../../settings/model';
 import { moveGuestLinks } from '../../bookings/model';
 import { assertValidEmail } from '../../shared/validation';
 import { canSeeCustomerStays, pageSize } from './customerAccess';
@@ -16,6 +15,7 @@ import { moveFollowUps, removeChaseRow } from './followUpModel';
 import { moveConsent } from './consentModel';
 import { CREDIT_MERGE_BATCH, moveCredit } from './customerCredit';
 import { MEMBERSHIP_MERGE_BATCH, moveMemberships } from './membershipModel';
+import { appendRecordHistory } from '../../audit/model';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;

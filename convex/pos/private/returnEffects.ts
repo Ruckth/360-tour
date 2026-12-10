@@ -5,12 +5,12 @@ import { recordReturnDestination, releaseReturn, reserveReturn } from '../../ser
 import type { StaffActor } from '../../auth/model';
 import { writeStockMovement, insertVoucherCode } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
-import { appendRecordHistory } from '../../settings/model';
 import { addIssuingOrder, apportionMoney, benefitExpiresAt, isCredit, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, quotePackageVoucherReturn } from '../../shared/commerce';
 import { resortTodayIso } from '../../shared/time';
 import { readOrderProjection } from './orderLifecycle';
 import { creditAt, foldIntoHolder, openCreditAccount } from './customerCredit';
 import { planReturnParts, planReturnStock, returnError, returnGet, voucherStatus, type OrderReturn, type ReturnRow } from './returnPlan';
+import { appendRecordHistory } from '../../audit/model';
 
 type Parts = Awaited<ReturnType<typeof planReturnParts>>;
 type Stock = Awaited<ReturnType<typeof planReturnStock>>['stock'];

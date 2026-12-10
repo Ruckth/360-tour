@@ -1,9 +1,9 @@
 import { ConvexError, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { guestCheckView, MAX_ORDER_TRANSFER_MINOR, reserveOrderTransferCheck, submitOrderTransferCheck, transferSetup, transferSubjectOf } from '../../bookings/model';
+import { guestCheckView, MAX_ORDER_TRANSFER_MINOR, reserveOrderTransferCheck, submitOrderTransferCheck, transferSetup, transferSubjectOf, embeddedPromptPayReadiness, promptPayReadiness, stripeConfigKey } from '../../bookings/model';
 import { assertVisitReturnAvailable } from '../../services/model';
-import { embeddedPromptPayReadiness, promptPayReadiness, readGuestPayments, stripeConfigKey } from '../../settings/model';
+import { readGuestPayments } from '../../settings/model';
 import { onlineRangeMinimum } from '../../shared/rangedPrice';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { attemptKey as cleanAttemptKey } from '../../shared/bookingMoney';

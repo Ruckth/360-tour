@@ -1,7 +1,7 @@
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { appendRecordHistory } from '../../settings/model';
 import { findStaffGrantByEmail, validStaffEmail } from './staffAccess';
 import { retireOwnerMarketingGrants } from './marketingAccess';
+import { appendRecordHistory } from '../../audit/model';
 
 export const OWNER_MANAGEMENT_MESSAGE = 'Owners are managed by the deployment admin';
 const deploymentActor = 'system:deployment-admin';

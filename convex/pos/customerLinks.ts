@@ -2,9 +2,9 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { staffMutation, staffQuery } from '../auth/model';
-import { appendRecordHistory } from '../settings/model';
 import { identityPhone, maskContact, phoneLookupDigits, phoneMatchDigits } from '../shared/phone';
 import { assertCustomerCanLink, requireCompanyScope } from './private/customerAccess';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * Chats linked to a customer (Customers Phase 4a). Every link is a staff action, from the chat or the

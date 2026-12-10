@@ -6,11 +6,11 @@ import { pointsExpireOn } from '../../shared/commerce/settings';
 import { pointsFor, type LoyaltyRule, type PointsEntryKind } from '../../shared/loyalty';
 import { stayMoney } from '../../shared/stayMoney';
 import { stayState } from '../../shared/customerValue';
-import { recordAt } from '../../settings/model';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { keptCustomer } from './guestIdentity';
 import { matchesStayIdentity } from './guestSession';
 import { readProgram } from './loyaltyQueue';
+import { recordAt } from '../../audit/model';
 
 /**
  * The points ledger (shared/loyalty for the rules). Every change is an entry in `pointsEntries` and

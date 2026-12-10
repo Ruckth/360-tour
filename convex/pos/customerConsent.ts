@@ -1,11 +1,11 @@
 import { ConvexError, v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
-import { appendRecordHistory } from '../settings/model';
 import { consentChannel, consentSource, CONSENT_WORDING, CONSENT_WORDINGS, isMonthDay, WITHDRAWAL_WORDING } from '../shared/customerConsent';
 import { requireCompanyScope } from './private/customerAccess';
 import { staffName } from './private/customerChase';
 import { consentCustomer, consentHistory, consentState, recordConsent as writeConsent } from './private/consentModel';
 import { markChaseStale } from './private/customerChaseQueue';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * Marketing consent and occasions on the customer profile (Customers Phase 4b). Company-wide staff

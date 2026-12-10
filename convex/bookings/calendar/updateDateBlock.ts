@@ -3,9 +3,9 @@ import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { releaseDateBlockRows, writeDateBlockRows } from '../private/availabilityWrites';
 import { stayDates } from '../../shared/dates';
-import { appendRecordHistory } from '../../settings/model';
 import { assertDateBlockUnchanged, dateBlockArgs, dateBlockSnapshot, validateDateBlock } from '../private/stays';
 import { refuse } from '../../shared/refuse';
+import { appendRecordHistory } from '../../audit/model';
 
 export const updateDateBlock = adminMutation({
 	args: { blockId: v.id('dateBlocks'), ...dateBlockArgs, expected: v.optional(v.object(dateBlockArgs)) },

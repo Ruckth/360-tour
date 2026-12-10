@@ -2,10 +2,10 @@ import { ConvexError, v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { internalMutation, requireStaff, staffMutation, staffQuery } from '../auth/model';
-import { appendRecordHistory } from '../settings/model';
 import { BRANCH_LIST_LIMIT, assertUniqueBranchSlug, cleanBranchProfile, slugValue, insertBranch, listBranches, readBranch } from './private/branches';
 import { branchState, type BranchState } from '../shared/branchTypes';
 import { branchDocument, branchProfileFields } from './validators';
+import { appendRecordHistory } from '../audit/model';
 
 /** A stale `revision`: the client reloads the branch by this code, then retries. */
 const branchChanged = () => new ConvexError({ code: 'BRANCH_CHANGED', message: 'This branch changed. Reload it and try again.' });

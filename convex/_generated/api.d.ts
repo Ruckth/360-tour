@@ -8,6 +8,11 @@
  * @module
  */
 
+import type * as audit_configurationWriter from "../audit/configurationWriter.js";
+import type * as audit_model from "../audit/model.js";
+import type * as audit_recordWriter from "../audit/recordWriter.js";
+import type * as audit_roomAudit from "../audit/roomAudit.js";
+import type * as audit_tables from "../audit/tables.js";
 import type * as auth_model from "../auth/model.js";
 import type * as auth_owners from "../auth/owners.js";
 import type * as auth_private_adminAuth from "../auth/private/adminAuth.js";
@@ -49,6 +54,7 @@ import type * as bookings_lifecycleEmailTables from "../bookings/lifecycleEmailT
 import type * as bookings_maintenance from "../bookings/maintenance.js";
 import type * as bookings_model from "../bookings/model.js";
 import type * as bookings_occupantRegistration from "../bookings/occupantRegistration.js";
+import type * as bookings_payments_config from "../bookings/payments/config.js";
 import type * as bookings_payments_gateway from "../bookings/payments/gateway.js";
 import type * as bookings_payments_gatewayHttp from "../bookings/payments/gatewayHttp.js";
 import type * as bookings_payments_stripe from "../bookings/payments/stripe.js";
@@ -167,6 +173,7 @@ import type * as concierge_turn from "../concierge/turn.js";
 import type * as concierge_unknownQuestionQuality from "../concierge/unknownQuestionQuality.js";
 import type * as crons from "../crons.js";
 import type * as http from "../http.js";
+import type * as lib_email from "../lib/email.js";
 import type * as lib_maintenance from "../lib/maintenance.js";
 import type * as lib_readBudget from "../lib/readBudget.js";
 import type * as maintenance_aiEval from "../maintenance/aiEval.js";
@@ -444,8 +451,6 @@ import type * as settings_calendarPreferences from "../settings/calendarPreferen
 import type * as settings_cashierPolicy from "../settings/cashierPolicy.js";
 import type * as settings_cashierRules from "../settings/cashierRules.js";
 import type * as settings_configurationHistory from "../settings/configurationHistory.js";
-import type * as settings_configurationWriter from "../settings/configurationWriter.js";
-import type * as settings_emailTransport from "../settings/emailTransport.js";
 import type * as settings_emails from "../settings/emails.js";
 import type * as settings_googleReviews from "../settings/googleReviews.js";
 import type * as settings_guestDocumentScanStats from "../settings/guestDocumentScanStats.js";
@@ -454,8 +459,6 @@ import type * as settings_intakeProfileStore from "../settings/intakeProfileStor
 import type * as settings_intakeProfiles from "../settings/intakeProfiles.js";
 import type * as settings_model from "../settings/model.js";
 import type * as settings_recordHistory from "../settings/recordHistory.js";
-import type * as settings_recordWriter from "../settings/recordWriter.js";
-import type * as settings_roomAudit from "../settings/roomAudit.js";
 import type * as settings_settings from "../settings/settings.js";
 import type * as settings_tables from "../settings/tables.js";
 import type * as settings_validators from "../settings/validators.js";
@@ -568,6 +571,11 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  "audit/configurationWriter": typeof audit_configurationWriter;
+  "audit/model": typeof audit_model;
+  "audit/recordWriter": typeof audit_recordWriter;
+  "audit/roomAudit": typeof audit_roomAudit;
+  "audit/tables": typeof audit_tables;
   "auth/model": typeof auth_model;
   "auth/owners": typeof auth_owners;
   "auth/private/adminAuth": typeof auth_private_adminAuth;
@@ -609,6 +617,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/maintenance": typeof bookings_maintenance;
   "bookings/model": typeof bookings_model;
   "bookings/occupantRegistration": typeof bookings_occupantRegistration;
+  "bookings/payments/config": typeof bookings_payments_config;
   "bookings/payments/gateway": typeof bookings_payments_gateway;
   "bookings/payments/gatewayHttp": typeof bookings_payments_gatewayHttp;
   "bookings/payments/stripe": typeof bookings_payments_stripe;
@@ -727,6 +736,7 @@ declare const fullApi: ApiFromModules<{
   "concierge/unknownQuestionQuality": typeof concierge_unknownQuestionQuality;
   crons: typeof crons;
   http: typeof http;
+  "lib/email": typeof lib_email;
   "lib/maintenance": typeof lib_maintenance;
   "lib/readBudget": typeof lib_readBudget;
   "maintenance/aiEval": typeof maintenance_aiEval;
@@ -1004,8 +1014,6 @@ declare const fullApi: ApiFromModules<{
   "settings/cashierPolicy": typeof settings_cashierPolicy;
   "settings/cashierRules": typeof settings_cashierRules;
   "settings/configurationHistory": typeof settings_configurationHistory;
-  "settings/configurationWriter": typeof settings_configurationWriter;
-  "settings/emailTransport": typeof settings_emailTransport;
   "settings/emails": typeof settings_emails;
   "settings/googleReviews": typeof settings_googleReviews;
   "settings/guestDocumentScanStats": typeof settings_guestDocumentScanStats;
@@ -1014,8 +1022,6 @@ declare const fullApi: ApiFromModules<{
   "settings/intakeProfiles": typeof settings_intakeProfiles;
   "settings/model": typeof settings_model;
   "settings/recordHistory": typeof settings_recordHistory;
-  "settings/recordWriter": typeof settings_recordWriter;
-  "settings/roomAudit": typeof settings_roomAudit;
   "settings/settings": typeof settings_settings;
   "settings/tables": typeof settings_tables;
   "settings/validators": typeof settings_validators;

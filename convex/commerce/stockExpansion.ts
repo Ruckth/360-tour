@@ -1,6 +1,5 @@
 import { internal } from '../_generated/api';
 import { reserveWrites } from '../lib/readBudget';
-import { appendRecordHistory } from '../settings/model';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { MAX_TRANSFER_LINES } from '../shared/commerce/caps';
@@ -19,6 +18,7 @@ import {
   closeStockTransfer, createTransferDraft, editTransferDraft, loadTransfer, receiveStockTransfer, sendStockTransfer, transferLines,
 } from './private/stockTransfers';
 import { canReadCheckoutOrder } from '../pos/model';
+import { appendRecordHistory } from '../audit/model';
 
 const scope = { branchId: v.id('branches'), variantId: v.id('productVariants') };
 const transferId = v.id('stockTransfers');

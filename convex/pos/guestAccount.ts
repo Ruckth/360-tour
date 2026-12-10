@@ -6,7 +6,6 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { authenticatedMutation, authenticatedQuery, staffMutation, staffQuery } from '../auth/model';
 import { ReadBudgetExceeded } from '../lib/readBudget';
-import { appendRecordHistory } from '../settings/model';
 import { CHANNEL_LABELS, CONSENT_WORDING, consentChannel, isMonthDay, WITHDRAWAL_WORDING } from '../shared/customerConsent';
 import { stayState } from '../shared/customerValue';
 import { isCalendarDate } from '../shared/dates';
@@ -31,6 +30,7 @@ import {
 	bookingName, canSeeGuestStay, guestActor, guestOwners as ownerRecords, guestPointsSource, linkedGuest, ownsGuestCustomer, ownsGuestStay,
 	requireLinkedGuest as requireGuest, type LinkedGuest as Guest,
 } from './private/guestSession';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * The signed-in guest's own account. Every

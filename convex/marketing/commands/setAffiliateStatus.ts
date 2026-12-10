@@ -1,7 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { marketingMutation } from '../../auth/model';
 import { affiliateState } from '../../shared/affiliateTypes';
-import { appendRecordHistory } from '../../settings/model';
+import { appendRecordHistory } from '../../audit/model';
 
 export const setAffiliateStatus = marketingMutation({
   permission: "partners",

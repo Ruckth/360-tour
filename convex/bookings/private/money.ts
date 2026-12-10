@@ -5,9 +5,9 @@ import { ConvexError } from 'convex/values';
 import { bookingRevision, TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
 import { checkoutBalance, type Booking } from '../../shared/stayMoney';
 import { syncAffiliateCredit, syncCouponRedemption } from '../../marketing/model';
-import { appendRecordHistory } from '../../settings/model';
 import { applyGuestEligibility } from './guestLinks';
 import { markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
+import { appendRecordHistory } from '../../audit/model';
 
 /** Fields kept in the booking history. Secrets (access token, checkout URLs) never are. */
 const HISTORY_FIELDS = [
