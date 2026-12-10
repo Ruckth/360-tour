@@ -330,7 +330,7 @@
       "minNightsOne": "เพิ่มอีก 1 คืนเพื่อใช้โค้ดนี้",
       "minNightsOther": "เพิ่มอีก {count} คืนเพื่อใช้โค้ดนี้",
       "minSubtotal": "ใช้จ่ายเพิ่มอีก {amount} เพื่อใช้โค้ดนี้",
-      "nothingEligible": "โค้ดนี้สำหรับบริการสปา ไม่ใช่การเข้าพักวิลล่า"
+      "nothingEligible": "โค้ดนี้ใช้กับการเข้าพักวิลล่าไม่ได้"
     }
   },
   "Chat": {
@@ -415,7 +415,8 @@
     "bookDirect": "จองตรง",
     "enquirySubject": "สอบถามการเข้าพัก — {resortName}",
     "enquiryBody": "สวัสดีครับ/ค่ะ ต้องการสอบถามรายละเอียดการเข้าพักที่ {resortName}",
-    "myTrip": "ทริปของฉัน"
+    "myTrip": "ทริปของฉัน",
+    "faq": "คำถามที่พบบ่อย"
   },
   "SEO": {
     "rootTitle": "Auralis Cove Retreat - วิลล่าหรูใน Koh Samui, Thailand",

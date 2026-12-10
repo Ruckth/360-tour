@@ -133,7 +133,7 @@ describe("guest problem messages", () => {
     [{ code: "min_nights", minNights: 2, missingNights: 1 }, "Add 1 more night to use this code"],
     [{ code: "min_nights", minNights: 4, missingNights: 2 }, "Add 2 more nights to use this code"],
     [{ code: "min_subtotal", minEligibleSubtotal: 150000, eligibleSubtotal: 120000 }, "Spend ฿300 more to use this code"],
-    [{ code: "nothing_eligible" }, "This code is for spa services, not villa stays"],
+    [{ code: "nothing_eligible" }, "This code isn't for villa stays"],
   ])("explains %j", (problem, text) => {
     expect(render(couponProblemMessage(problem, format))).toBe(text);
   });

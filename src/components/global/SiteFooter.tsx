@@ -16,6 +16,12 @@ function MyTripLink({ href, label }: { href: string; label: string }) {
   return findTrip?.available === true ? <Link className="transition hover:text-foreground" href={href}>{label}</Link> : null;
 }
 
+/** "FAQ" only while the owner's `guestFaq` switch is on: /faq answers 404 otherwise. */
+function FaqLink({ href, label }: { href: string; label: string }) {
+  const profile = useQuery(api.settings.settings.publicProfile, {});
+  return profile?.guestFaq === true ? <Link className="transition hover:text-foreground" href={href}>{label}</Link> : null;
+}
+
 /** "Read our reviews on Google" only while the owner's `googleReviewLink` switch is on. */
 function ReviewsLink() {
   const reviews = useGoogleReviewLinks();
@@ -24,7 +30,7 @@ function ReviewsLink() {
 
 /**
  * On every guest page, and in the entry chunk admin pages share: keep its imports small.
- * The two switch-gated links stay hidden until their live setting answers, and a failed read just
+ * The switch-gated links stay hidden until their live setting answers, and a failed read just
  * leaves that link out: an optional link never takes a guest page down. The footer stays mounted
  * across client navigation, so each new page lets a failed link try again.
  */
@@ -84,6 +90,9 @@ export function SiteFooter() {
           <Link className="transition hover:text-foreground" href={localizeHref("/terms", locale)}>
             {legal("terms.title")}
           </Link>
+          <InlineErrorBoundary message="" resetKey={pathname} renderFallback={() => null}>
+            <FaqLink href={localizeHref("/faq", locale)} label={footer("faq")} />
+          </InlineErrorBoundary>
           <InlineErrorBoundary message="" resetKey={pathname} renderFallback={() => null}>
             <ReviewsLink />
           </InlineErrorBoundary>

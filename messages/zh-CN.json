@@ -330,7 +330,7 @@
       "minNightsOne": "再增加 1 晚即可使用此优惠码",
       "minNightsOther": "再增加 {count} 晚即可使用此优惠码",
       "minSubtotal": "再消费 {amount} 即可使用此优惠码",
-      "nothingEligible": "此优惠码适用于水疗服务，不适用于别墅住宿"
+      "nothingEligible": "此优惠码不适用于别墅住宿"
     }
   },
   "Chat": {
@@ -415,7 +415,8 @@
     "bookDirect": "直接预订",
     "enquirySubject": "住宿咨询 — {resortName}",
     "enquiryBody": "您好，我想咨询入住 {resortName} 的相关事宜。",
-    "myTrip": "我的行程"
+    "myTrip": "我的行程",
+    "faq": "常见问题"
   },
   "SEO": {
     "rootTitle": "Auralis Cove Retreat - Koh Samui, Thailand 豪华别墅",

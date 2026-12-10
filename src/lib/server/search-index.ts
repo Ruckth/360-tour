@@ -17,9 +17,10 @@ export function robotsDocument() {
   };
 }
 
-export function sitemapEntries(slugs: string[]) {
+/** `includeFaq`: list /faq only while the owner's `guestFaq` switch is on (the page answers 404 otherwise). */
+export function sitemapEntries(slugs: string[], { includeFaq = false }: { includeFaq?: boolean } = {}) {
   const base = siteUrl();
-  const paths = ["/", "/experiences", "/services", "/booking", ...slugs.map(slug => `/rooms/${slug}`)].filter(path => !isSecretPath(path));
+  const paths = ["/", "/experiences", "/services", "/booking", ...(includeFaq ? ["/faq"] : []), ...slugs.map(slug => `/rooms/${slug}`)].filter(path => !isSecretPath(path));
   const localized = paths.flatMap(path => locales.map(locale => ({
     url: `${base}${localizeHref(path, locale)}`,
     changeFrequency: path === "/" ? "weekly" as const : "monthly" as const,
