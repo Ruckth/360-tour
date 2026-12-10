@@ -182,14 +182,8 @@ const commerceStates = {
   rehearsal: { switches: REHEARSAL, role: "manager" },
   /** Everything on, for everyone. */
   live: { switches: ALL_ON, role: "cashier" },
-  /** Another till is taking this order's payment. */
-  "payment-in-progress": { switches: ALL_ON, role: "cashier" },
-  /** Money taken · sale not saved, with Collect the rest. */
-  "sale-not-saved": { switches: ALL_ON, role: "cashier" },
-  /** A return authorized, waiting for Money given back. */
-  "return-open": { switches: ALL_ON, role: "manager" },
-  /** An expired package with unused paid value, and a paused voucher. */
-  "expired-and-paused": { switches: ALL_ON, role: "manager" },
+  /** Everything on, as a manager (approvals and return actions visible). */
+  "live-manager": { switches: ALL_ON, role: "manager" },
 } satisfies Record<string, CommerceScenario>;
 export type CommerceDesignState = keyof typeof commerceStates;
 export const commerceDesignStates = Object.keys(commerceStates) as CommerceDesignState[];

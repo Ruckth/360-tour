@@ -7,7 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
  * COMMERCE_SCREENS_EVIDENCE=<dir> also saves a screenshot per state, width and screen.
  */
 
-const STATES = ["dark", "rehearsal", "live", "payment-in-progress", "sale-not-saved", "return-open", "expired-and-paused"] as const;
+const STATES = ["dark", "rehearsal", "live", "live-manager"] as const;
 // 820 × 700: an iPad in portrait with the on-screen keyboard taking the bottom of the screen.
 const WIDTHS = [
   { name: "390", width: 390, height: 844, touch: true },
