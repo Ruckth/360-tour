@@ -360,7 +360,7 @@ it('revokeTripLinks chains across cursor pages when more than 200 live grants ex
 // ---------------------------------------------------------------- Find my trip (W2a-2)
 
 const RECOVERY_ENV = {
-	GUEST_TRIP_RECOVERY_ENABLED: 'true', RESEND_API_KEY: 're_test_only', EMAIL_FROM: 'stay@example.com', SITE_URL: 'https://resort.example',
+	RESEND_API_KEY: 're_test_only', EMAIL_FROM: 'stay@example.com', SITE_URL: 'https://resort.example',
 	TRIP_RECOVERY_HASH_SECRET: 'test-recovery-hash-secret',
 } as const;
 const CLIENT = 'c0ffee00-0000-4000-8000-000000000001';
@@ -520,14 +520,14 @@ it('tries are limited per address (an hour and a day), per browser session and b
 	expect(await ask('trip-guest@example.com', { client: session })).toEqual({ state: 'limited' });
 });
 
-it('the guestTripRecovery switch: off offers no form and starts nothing, while an accepted send still finishes', async () => {
+it('the guestTripView switch: off offers no form and starts nothing', async () => {
 	const mail = stubMail();
 	const { t, book, ask, wait, settle, deliveries } = await recovery();
 	await book();
 	const status = () => t.query(api.bookings.tripRecovery.status, {});
 	expect(await status()).toEqual({ available: true });
 	const off: [string, string, string][] = [
-		['GUEST_TRIP_RECOVERY_ENABLED', '', 'true'], ['GUEST_TRIP_VIEW_ENABLED', 'false', 'true'],
+		['GUEST_TRIP_VIEW_ENABLED', '', 'true'], ['GUEST_TRIP_VIEW_ENABLED', 'false', 'true'],
 		['SITE_URL', 'http://resort.example', RECOVERY_ENV.SITE_URL], ['RESEND_API_KEY', '', RECOVERY_ENV.RESEND_API_KEY],
 		['EMAIL_FROM', '', RECOVERY_ENV.EMAIL_FROM],
 		['TRIP_RECOVERY_HASH_SECRET', '', RECOVERY_ENV.TRIP_RECOVERY_HASH_SECRET],
@@ -542,24 +542,22 @@ it('the guestTripRecovery switch: off offers no form and starts nothing, while a
 	await settle();
 	expect(await deliveries()).toEqual([]);
 
-	// Accepted, then the switch goes off: the send still goes out.
+	// On, an accepted request is sent.
 	expect(await ask('trip-guest@example.com')).toEqual({ state: 'sent' });
-	await wait(); // the dispatch queues it
-	vi.stubEnv('GUEST_TRIP_RECOVERY_ENABLED', 'false');
 	await settle();
 	expect(mail.trips).toHaveLength(1);
 	expect((await deliveries()).map((row) => row.state)).toEqual(['sent']);
 
 	// Asked, but not yet a dispatch when the switch goes off: nothing is queued.
-	vi.stubEnv('GUEST_TRIP_RECOVERY_ENABLED', 'true');
+	vi.stubEnv('GUEST_TRIP_VIEW_ENABLED', 'true');
 	await ask('trip-guest@example.com');
-	vi.stubEnv('GUEST_TRIP_RECOVERY_ENABLED', 'false');
+	vi.stubEnv('GUEST_TRIP_VIEW_ENABLED', 'false');
 	await settle();
 	expect(await deliveries()).toHaveLength(1);
 	expect(mail.trips).toHaveLength(1);
 
 	// Asked, but hash secret removed before dispatch runs: dispatch refuses safely and queues nothing.
-	vi.stubEnv('GUEST_TRIP_RECOVERY_ENABLED', 'true');
+	vi.stubEnv('GUEST_TRIP_VIEW_ENABLED', 'true');
 	await wait(15 * 60_000);
 	await ask('trip-guest@example.com', { client: 'c0ffee00-0000-4000-8000-000000000009' });
 	vi.stubEnv('TRIP_RECOVERY_HASH_SECRET', '');

@@ -1,5 +1,6 @@
 import { checkoutExpiresAt } from '../../shared/siteSettings';
-import { queueBookingEmails, removeBookingDeliveries } from './confirmationDelivery';
+import { queueBookingEmails } from './confirmationDelivery';
+import { removeGuestEmails } from './deliveryJobs';
 import { refuse } from '../../shared/refuse';
 export { queueBookingEmails };
 import { stayDepositDue } from '../../shared/stayRange';
@@ -408,7 +409,7 @@ export async function recordsBlocker(ctx: MutationCtx, booking: Doc<'bookings'>)
  * removal is traceable. The appointments themselves are kept.
  */
 export async function deleteBookingRecord(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string) {
-	await removeBookingDeliveries(ctx, booking._id);
+	await removeGuestEmails(ctx, booking._id);
 	if (booking.promotion) await writeBooking(ctx, booking, { status: 'cancelled' }, { actor, kind: 'cancelled', reason: 'Booking deleted' });
 	await releaseBookingDates(ctx, booking);
 	const session = booking.chatSessionId ? await ctx.db.get(booking.chatSessionId) : null;

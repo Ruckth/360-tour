@@ -41,15 +41,6 @@ const IN_FLIGHT: ReadonlySet<Delivery['state']> = new Set(['queued', 'sending', 
 /** Outcomes where the email may have gone out: staff check the provider's history before a new copy. */
 const UNCERTAIN = new Set(['no_response', 'worker_stopped', 'outcome_unknown']);
 
-/**
- * The `localizedGuestDelivery` switch (off unless `GUEST_LOCALIZED_DELIVERY_ENABLED=true`). Off, booking
- * emails take the direct path (confirmationDelivery.ts, private/emails.ts) and nothing new is queued here;
- * jobs already queued still finish, and staff can still resend them.
- */
-export function localizedGuestDeliveryEnabled(): boolean {
-	return process.env.GUEST_LOCALIZED_DELIVERY_ENABLED === 'true';
-}
-
 export const bookingLocale = (booking: Doc<'bookings'>): MessageLanguage => booking.guestLocale ?? 'en';
 
 /** Staff text for each stored code; provider error names are allowlisted to `provider:<a_z name>`. */
@@ -120,7 +111,7 @@ const LIFECYCLE = {
 	updated: { kind: 'booking_update', marker: (b: Doc<'bookings'>) => b.revision ?? 0 },
 } as const;
 
-/** A lifecycle email the direct path scheduled, queued here instead while the switch is on. */
+/** Queues a lifecycle email once per event (the marker the booking recorded when it happened). */
 export async function queueLifecycleGuestEmail(ctx: MutationCtx, bookingId: Id<'bookings'>, event: keyof typeof LIFECYCLE): Promise<boolean> {
 	const booking = await ctx.db.get(bookingId);
 	const recipient = booking?.guestEmail?.trim();

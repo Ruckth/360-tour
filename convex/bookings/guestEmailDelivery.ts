@@ -3,15 +3,15 @@ import { Resend } from 'resend';
 import { internal } from '../_generated/api';
 import { adminMutation, adminQuery, canAccessResortDesk, internalAction, internalMutation } from '../auth/model';
 import {
-	finishGuestEmail, issueText, needsProviderCheck, prepareGuestEmail, queueLifecycleGuestEmail, recoverGuestEmail,
+	finishGuestEmail, issueText, needsProviderCheck, prepareGuestEmail, recoverGuestEmail,
 	resendBlocker, resendGuestEmail, sweepGuestEmails, type PreparedGuestEmail,
 } from './private/deliveryJobs';
 import { getEffectiveSettings } from '../settings/model';
 
 /**
  * The guest email outbox (shop plan W5a-1): the send pipeline for `guestEmailDeliveries`, and the staff
- * list of failed emails with an audited resend. Rows are queued by bookings code (private/deliveryJobs.ts)
- * while `localizedGuestDelivery` is on. No endpoint returns a stored message or link.
+ * list of failed emails with an audited resend. Rows are queued by bookings code (private/deliveryJobs.ts).
+ * No endpoint returns a stored message or link.
  */
 
 const attemptArgs = { deliveryId: v.id('guestEmailDeliveries'), attempt: v.number() };
@@ -64,12 +64,6 @@ export const send = internalAction({
 	},
 });
 
-/** A lifecycle email the direct action was asked to send, queued in the outbox instead (switch on). */
-export const queueLifecycle = internalMutation({
-	args: { bookingId: v.id('bookings'), kind: v.union(v.literal('cancellation'), v.literal('preArrival'), v.literal('review'), v.literal('updated')) },
-	returns: v.boolean(),
-	handler: async (ctx, args) => await queueLifecycleGuestEmail(ctx, args.bookingId, args.kind),
-});
 
 /** Restarts steps the scheduler lost; chains while batches are full. WIRE-2 runs it from crons.ts. */
 export const sweep = internalMutation({

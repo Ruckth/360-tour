@@ -9,7 +9,7 @@ import { messageLanguage, type MessageLanguage } from '../shared/guestProfileOpt
 import { DAY_MS } from '../shared/time';
 import { assertValidEmail, normalizeEmail } from '../shared/validation';
 import { holdExpired } from './private/guestPay';
-import { tripRecoveryEnabled, tripWindows } from './private/tripAccess';
+import { tripLinksEnabled, tripWindows } from './private/tripAccess';
 import {
 	finishTripDelivery, guestLocale, prepareTripDelivery, queueTripDelivery, recoverTripDelivery, sweepTripDeliveries,
 	tripMailConfigured, type PreparedTripEmail,
@@ -98,7 +98,7 @@ export const status = publicQuery({
 	reason: "Find my trip: whether the form is offered, and the footer's My trip link and My trip's fresh-link button; reads only the switch and whether email is configured, no data.",
 	args: {},
 	returns: v.object({ available: v.boolean() }),
-	handler: async () => ({ available: tripRecoveryEnabled() && tripMailConfigured() && Boolean(recoveryHashSecret()) }),
+	handler: async () => ({ available: tripLinksEnabled() && tripMailConfigured() && Boolean(recoveryHashSecret()) }),
 });
 
 /**
@@ -111,7 +111,7 @@ export const request = publicMutation({
 	returns: requestResult,
 	handler: async (ctx, args) => {
 		const secret = recoveryHashSecret();
-		if (!tripRecoveryEnabled() || !tripMailConfigured() || !secret) return { state: 'off' as const };
+		if (!tripLinksEnabled() || !tripMailConfigured() || !secret) return { state: 'off' as const };
 		const email = normalizeEmail(args.email);
 		if (!plausibleEmail(email) || !CLIENT_KEY.test(args.client)) return { state: 'invalid' as const };
 		const emailHash = await addressHash(email, secret);
@@ -178,7 +178,7 @@ export const dispatch = internalMutation({
 	handler: async (ctx, args) => {
 		const secret = recoveryHashSecret();
 		// Switching recovery off (or unsetting the hash secret) stops requests that have not become a dispatch yet.
-		if (!tripRecoveryEnabled() || !secret) return null;
+		if (!tripLinksEnabled() || !secret) return null;
 		const now = Date.now();
 		const ranked: { bookingId: Id<'bookings'>; recipient: string; locale: MessageLanguage; rank: number }[] = [];
 		// `bookingIds` come newest first; the sort below is stable, so each rank keeps that order.

@@ -145,6 +145,3 @@ export const confirmationDetails = {
     guestName: v.string(), guestEmail: v.string(), propertyName: v.string(), checkIn: v.string(), checkOut: v.string(),
     nights: v.number(), guests: v.number(), total: v.number(), currency: v.string(),
 };
-export const deliveryAttempt = {
-    deliveryId: v.id('bookingConfirmationDeliveries'), generation: v.string(), attempt: v.number(),
-};

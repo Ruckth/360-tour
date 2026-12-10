@@ -1,4 +1,6 @@
 import { asTestOwner } from './testing/staff.test-support';
+import { insertFixture } from './testing/completeFixture.test-support';
+import { queueBookingEmails } from './bookings/private/confirmationDelivery';
 import { respondTest } from './testing/turn.test-support';
 // @vitest-environment edge-runtime
 
@@ -398,18 +400,28 @@ describe('settings in emails', () => {
 			sent.push(JSON.parse(String(init?.body ?? '{}')));
 			return new Response(JSON.stringify({ id: 'email_1' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 		}));
-		const booking = {
-			guestName: 'Guest', guestEmail: 'guest@example.com', propertyName: 'Pool Villa', checkIn: '2026-10-01',
-			checkOut: '2026-10-03', nights: 2, guests: 2, total: 20000, currency: 'THB'
-		};
+		vi.useFakeTimers();
+		try {
+			await t.run(async (ctx) => {
+				const propertyId = await ctx.db.insert('properties', {
+					slug: 'pool-villa', name: 'Pool Villa', tagline: '', description: '', pricePerNight: 10000, currency: 'THB', maxGuests: 2,
+					bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
+				});
+				const bookingId = await insertFixture(ctx, 'bookings', {
+					propertyId, guestName: 'Guest', guestEmail: 'guest@example.com', guestPhone: '123', checkIn: '2026-10-01', checkOut: '2026-10-03',
+					guests: 2, nights: 2, subtotal: 20000, discountAmount: 0, total: 20000, currency: 'THB', paymentStatus: 'paid', status: 'confirmed', createdAt: Date.now(),
+				});
+				await queueBookingEmails(ctx, (await ctx.db.get(bookingId))!);
+			});
+			await t.finishAllScheduledFunctions(vi.runAllTimers);
+		} finally { vi.useRealTimers(); }
 
-		await t.action(internal.bookings.emails.sendOwnerNotification, { ...booking, guestPhone: '123' });
-		await t.action(internal.bookings.emails.sendBookingConfirmation, booking);
-
-		expect(sent[0]).toMatchObject({ from: '"Sea Breeze Team" <bookings@example.com>', to: 'owner@example.com' });
-		expect(sent[1].from).toBe('"Sea Breeze Team" <bookings@example.com>');
-		expect(sent[1].html).toContain('See you soon');
-		expect(sent[1].html).not.toContain('Spin & Stay');
+		const owner = sent.find((mail) => mail.to === 'owner@example.com')!;
+		const guest = sent.find((mail) => mail.to === 'guest@example.com')!;
+		expect(owner.from).toBe('"Sea Breeze Team" <bookings@example.com>');
+		expect(guest.from).toBe('"Sea Breeze Team" <bookings@example.com>');
+		expect(guest.html).toContain('See you soon');
+		expect(guest.html).not.toContain('Spin & Stay');
 	});
 });
 
