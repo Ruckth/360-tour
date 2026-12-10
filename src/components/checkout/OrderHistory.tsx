@@ -10,7 +10,7 @@ import { discountText } from "./discount-input";
 import type { LineDiscount } from "convex/shared/orderMath";
 import { HistoryDetails } from "./HistoryDetails";
 
-/** When a history entry happened, as the admin shows every moment (staff-time.ts). */
+/** When a history entry happened, as the admin shows every moment (staffDateTime in shared/format/dates.ts). */
 export const historyTime = (at: number) => staffDateTime(at);
 const labels: Record<string, string> = {
   line_added: "Item added",
