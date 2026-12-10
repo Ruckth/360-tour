@@ -2,16 +2,16 @@ import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { cutoverStarted, readCommerceSettings, readDefaultBranch } from '../../commerce/model';
+import { readDefaultBranch } from '../../commerce/model';
+import { assertDeskStayReleased } from '../../pos/model';
 import { appendRecordHistory, readGuestPayments, transferAccountReady, type TransferAccount } from '../../settings/model';
 import { sha256 } from '../../shared/displayTokens';
 import { formatReceiptNumber } from '../../shared/orderMath';
 import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
 import { expireHold } from './maintenance';
-import { checkoutBalance, isPayable } from './stays';
+import { checkoutBalance, isPayable, recordStayPayment } from './stays';
 import { canAccessCheckoutOrderBranch, type StaffActor } from '../../auth/model';
 import { bookingRevision } from '../../shared/bookingMoney';
-import { refuse } from '../../shared/refuse';
 
 export type TransferCheck = Doc<'guestTransferChecks'>;
 export type CloseReason = NonNullable<TransferCheck['closeReason']>;
@@ -33,10 +33,10 @@ export function transferError(code: string, message: string): never {
 }
 
 /** Why the guest cannot start a transfer now, or null. Mirrors what startTransfer enforces. */
-export type TransferBlocker = 'off' | 'till_mode' | 'currency' | 'not_payable' | 'ranged' | 'no_hold' | 'hold_ended' | 'card_open' | 'no_branch' | 'amount';
+export type TransferBlocker = 'off' | 'currency' | 'not_payable' | 'ranged' | 'no_hold' | 'hold_ended' | 'card_open' | 'no_branch' | 'amount';
 
 /** The same balance rule card checkout uses (private/stays isPayable, checkoutBalance). */
-export function stayTransferBlocker(booking: Doc<'bookings'>, now: number): Exclude<TransferBlocker, 'off' | 'till_mode' | 'no_branch'> | null {
+export function stayTransferBlocker(booking: Doc<'bookings'>, now: number): Exclude<TransferBlocker, 'off' | 'no_branch'> | null {
   if (booking.currency !== 'THB') return 'currency';
   if (booking.rangeOffer) return 'ranged';
   if (!isPayable(booking)) return 'not_payable';
@@ -49,21 +49,11 @@ export function stayTransferBlocker(booking: Doc<'bookings'>, now: number): Excl
   return null;
 }
 
-/**
- * The till posts a confirmed transfer through its direct stay checkout. Once the till has started
- * moving to payment attempts (commerce cutover), that path is closed, so guests are not offered it.
- */
-export async function transferTillReady(ctx: QueryCtx) {
-  return !cutoverStarted(await readCommerceSettings(ctx));
-}
-
 /** The account and branch a new check would use, or why transfer is not offered. */
-export async function transferSetup(ctx: QueryCtx, options: { ignoreSwitch?: boolean; forOrder?: boolean } = {}): Promise<{ account: TransferAccount; branchId: Id<'branches'>; checkHours: number } | { blocker: 'off' | 'till_mode' | 'no_branch' }> {
+export async function transferSetup(ctx: QueryCtx, options: { ignoreSwitch?: boolean } = {}): Promise<{ account: TransferAccount; branchId: Id<'branches'>; checkHours: number } | { blocker: 'off' | 'no_branch' }> {
   const settings = await readGuestPayments(ctx);
   const account = options.ignoreSwitch ? settings.transferAccount : transferAccountReady(settings);
   if (!account) return { blocker: 'off' };
-  // A bill's transfer posts through POS's own finishing step (W1b-2), not the till's direct stay checkout.
-  if (!options.forOrder && !await transferTillReady(ctx)) return { blocker: 'till_mode' };
   const branch = await readDefaultBranch(ctx);
   if (!branch || branch.state === 'archived') return { blocker: 'no_branch' };
   return { account, branchId: branch._id, checkHours: settings.transferCheckHours };
@@ -167,6 +157,7 @@ export async function yieldTransferToCard(ctx: MutationCtx, booking: Doc<'bookin
 /** What the guest may see: the account they pay into, the amount, the reference and the check's phase. */
 export async function guestCheckView(ctx: QueryCtx, check: TransferCheck) {
   const order = check.state === 'confirmed' && check.orderId ? await ctx.db.get(check.orderId) : null;
+  const stay = check.state === 'confirmed' && !check.orderId && check.bookingId ? await ctx.db.get(check.bookingId) : null;
   return {
     checkId: check._id,
     state: check.state,
@@ -178,16 +169,9 @@ export async function guestCheckView(ctx: QueryCtx, check: TransferCheck) {
     holdUntil: check.deadlineAt ?? check.dueAt,
     submittedAt: check.submittedAt ?? null,
     closeReason: check.closeReason ?? null,
-    /** The till receipt issued when staff confirmed the money (never the booking's own reference). */
-    receiptNumber: order?.status === 'paid' && order.receiptNumber !== undefined ? formatReceiptNumber(order.receiptNumber) : null,
+    /** A bill's till receipt, issued when staff confirmed the money; a stay's own receipt code once the transfer posts to it. */
+    receiptNumber: order?.status === 'paid' && order.receiptNumber !== undefined ? formatReceiptNumber(order.receiptNumber) : stay?.receiptNumber ?? null,
   };
-}
-
-/** The confirmed transfer's till receipt for this stay, if it was paid that way. */
-export async function transferReceiptNumber(ctx: QueryCtx, bookingId: Id<'bookings'>) {
-  const confirmed = (await stayChecks(ctx, bookingId)).find(check => check.state === 'confirmed' && check.orderId);
-  const order = confirmed?.orderId ? await ctx.db.get(confirmed.orderId) : null;
-  return order?.status === 'paid' && order.receiptNumber !== undefined ? formatReceiptNumber(order.receiptNumber) : null;
 }
 
 export function assertCreditTime(check: TransferCheck, receivedAt: number, now: number) {
@@ -225,26 +209,22 @@ export type TransferSettlementInput = {
   creditReference: string; receivedAt: number; note?: string;
 };
 
-export type PreparedTransferSettlement =
-  | { kind: 'replay'; orderId: Id<'orders'>; receiptNumber: number }
-  | { kind: 'settle'; check: TransferCheck; booking: Doc<'bookings'>; creditKey: string; creditReference: string; receivedAt: number; note?: string };
-
 /**
- * Staff "Money found": every check before the till posts the payment, in the settling transaction.
- * The bank credit must be the exact amount, unused within the account and inside the check window;
- * the stay must still owe that amount at the revision staff reviewed, with no card checkout or desk
- * collection open. Releases the stay's lock so the till's own stay checkout can post it next.
+ * Staff "Money found" for a stay's check, in one transaction. The bank credit must be the exact
+ * amount, unused within the account and inside the check window; the stay must still owe that amount
+ * at the revision staff reviewed, with no card checkout or till collection open. The stay's own
+ * payment writer (recordStayPayment) then posts it as a bank transfer, keyed by the check, and the
+ * check closes with the credit, so one credit never pays two stays. No till order is involved.
+ * Retrying with the same credit replays the first result; another credit or amount never re-approves it.
  */
-export async function prepareTransferSettlement(ctx: MutationCtx, actor: StaffActor, input: TransferSettlementInput): Promise<PreparedTransferSettlement> {
+export async function settleStayTransferCheck(ctx: MutationCtx, actor: StaffActor, input: TransferSettlementInput) {
   const check = await ctx.db.get(input.checkId);
-  if (!check || !canUseTransferCheck(actor, check)) transferError('check_missing', 'Transfer check not found.');
+  if (!check || !check.bookingId || !canUseTransferCheck(actor, check)) transferError('check_missing', 'Transfer check not found.');
   const creditKey = normalizeCreditKey(input.creditReference);
+  const idempotencyKey = `transfer-check:${check._id}`;
   if (check.state === 'confirmed') {
-    // A lost acknowledgement replays the first result; another credit or amount never re-approves it.
-    const order = check.orderId ? await ctx.db.get(check.orderId) : null;
-    if (check.creditKey === creditKey && check.credit?.amountMinor === input.amountMinor && order?.receiptNumber !== undefined) {
-      return { kind: 'replay', orderId: order._id, receiptNumber: order.receiptNumber };
-    }
+    const payment = await ctx.db.query('bookingPayments').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', idempotencyKey)).first();
+    if (check.creditKey === creditKey && check.credit?.amountMinor === input.amountMinor && payment) return { paymentId: payment._id, replayed: true };
     transferError('already_confirmed', 'This transfer was already confirmed with another bank credit.');
   }
   if (check.state === 'reserved') {
@@ -262,7 +242,7 @@ export async function prepareTransferSettlement(ctx: MutationCtx, actor: StaffAc
     transferError('late_credit', 'This credit arrived after the check window. Close the check, then record it as late money.');
   }
   await assertCreditUnused(ctx, check.accountKey, creditKey);
-  const booking = check.bookingId ? await ctx.db.get(check.bookingId) : null;
+  const booking = await ctx.db.get(check.bookingId);
   if (!booking || booking.activeTransferCheckId !== check._id) transferError('check_released', 'This stay is no longer held for this transfer.');
   if (!Number.isInteger(input.expectedBookingRevision) || input.expectedBookingRevision !== bookingRevision(booking)) {
     transferError('stay_changed', 'This stay changed since you opened it. Reload and check again.');
@@ -272,26 +252,22 @@ export async function prepareTransferSettlement(ctx: MutationCtx, actor: StaffAc
   if (booking.currency !== check.currency || !isPayable(booking) || checkoutBalance(booking) !== check.amountMinor) {
     transferError('amount_changed', 'The stay no longer owes the amount on this check. Close the check and record the money as an exception.');
   }
+  // A till already collecting for this stay keeps it (the same rule as card checkout).
+  await assertDeskStayReleased(ctx, booking);
+  // The check's own hold gives way to its payment in this transaction (recordStayPayment refuses a held stay).
   await ctx.db.patch(booking._id, { activeTransferCheckId: undefined });
-  const creditReference = input.creditReference.trim().slice(0, 100);
-  return { kind: 'settle', check, booking: (await ctx.db.get(booking._id))!, creditKey, creditReference, receivedAt: input.receivedAt, note };
-}
-
-/** After the till posted the payment: consume the credit, keep its evidence on the stay payment and close the check. */
-export async function completeTransferSettlement(
-  ctx: MutationCtx, prepared: Extract<PreparedTransferSettlement, { kind: 'settle' }>, settled: { orderId: Id<'orders'> }, actor: string,
-) {
-  const { check, creditKey, creditReference, receivedAt, note } = prepared;
-  const now = Date.now();
-  const payments = await ctx.db.query('bookingPayments').withIndex('by_orderId', q => q.eq('orderId', settled.orderId)).take(20);
-  const payment = payments.find(row => row.bookingId === check.bookingId && row.status === 'recorded');
-  if (!payment || payment.amount !== check.amountMinor) refuse('refused', 'The till did not post the transfer amount to this stay.');
-  await ctx.db.patch(payment._id, { bankEvidence: { checkId: check._id, accountKey: check.accountKey, creditKey, receivedAt } });
-  await ctx.db.patch(check._id, {
-    state: 'confirmed', creditKey, orderId: settled.orderId, closedAt: now, closedBy: actor,
-    credit: { reference: creditReference, amountMinor: check.amountMinor, receivedAt, recordedAt: now, recordedBy: actor, ...(note ? { note } : {}) },
+  const { paymentId } = await recordStayPayment(ctx, booking._id, {
+    origin: 'manual', method: 'transfer', actor: actor.email, paymentLabel: 'admin', effectiveAt: input.receivedAt,
+    idempotencyKey, expectedAmount: check.amountMinor, notifyGuest: true,
   });
-  await logCheck(ctx, check._id, actor, 'confirmed', { bookingId: check.bookingId, orderId: settled.orderId, creditKey, amountMinor: check.amountMinor, receivedAt }, note);
+  if (!paymentId) transferError('amount_changed', 'The stay no longer owes the amount on this check. Close the check and record the money as an exception.');
+  await ctx.db.patch(paymentId, { bankEvidence: { checkId: check._id, accountKey: check.accountKey, creditKey, receivedAt: input.receivedAt } });
+  await ctx.db.patch(check._id, {
+    state: 'confirmed', creditKey, closedAt: now, closedBy: actor.email,
+    credit: { reference: input.creditReference.trim().slice(0, 100), amountMinor: check.amountMinor, receivedAt: input.receivedAt, recordedAt: now, recordedBy: actor.email, ...(note ? { note } : {}) },
+  });
+  await logCheck(ctx, check._id, actor.email, 'confirmed', { bookingId: booking._id, paymentId, creditKey, amountMinor: check.amountMinor, receivedAt: input.receivedAt }, note);
+  return { paymentId, replayed: false };
 }
 
 // --- W1b-2: order obligations ---
@@ -311,7 +287,7 @@ export async function reserveOrderTransferCheck(ctx: MutationCtx, input: {
 }) {
   const existing = await ctx.db.query('guestTransferChecks').withIndex('by_orderId_and_attemptKey', q => q.eq('orderId', input.orderId).eq('attemptKey', input.attemptKey)).unique();
   if (existing) return existing;
-  const setup = await transferSetup(ctx, { forOrder: true });
+  const setup = await transferSetup(ctx);
   if ('blocker' in setup) transferError('transfer_off', 'Bank transfer is not available for this bill.');
   // One saved account for the default branch (Wave 1): another branch's bill waits for its own account mapping.
   if (input.branchId && input.branchId !== setup.branchId) transferError('transfer_off', 'Bank transfer is not available for this bill.');

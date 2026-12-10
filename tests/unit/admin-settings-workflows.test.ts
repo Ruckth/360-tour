@@ -401,7 +401,6 @@ describe("GuestPaymentsSettings (W1a)", () => {
   it.each([
     ["on", "Guests can pay stays by bank transfer."],
     ["off", "Guests are not offered bank transfer."],
-    ["till_mode", "while this till takes payments through the new payments panel"],
     ["no_branch", "until the resort’s main branch is set up"],
   ])("tells the owner what guests see when readiness is %s", async (transfer, text) => {
     state.guestPayments = { ...saved, stayGuestTransfer: transfer !== "off", readiness: { ...saved.readiness, transfer, card: false } };

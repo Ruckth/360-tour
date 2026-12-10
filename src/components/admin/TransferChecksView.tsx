@@ -8,7 +8,6 @@ import { adminTillOnly, CASHIER_HOME } from "@/components/admin/admin-access";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { paymentDateInput, paymentDateValue } from "@/components/checkout/payment-time";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,13 +58,9 @@ export function TransferChecksView() {
       </header>
       {idle ? (
         <p role="status" className="text-sm font-medium">Guest bank transfer is off. Nothing to check.</p>
-      ) : !queue.tillReady && (
-        <Alert><AlertDescription>
-          This till takes payments through the new payments panel, which cannot confirm guest transfers yet. Close open checks{canRecord ? " and record any money to resolve" : ""}.
-        </AlertDescription></Alert>
-      )}
+      ) : null}
       <Section title="To check" empty="No transfers waiting." count={queue.waiting.length}>
-        {queue.waiting.map(row => <WaitingRow key={row.checkId} row={row} tillReady={queue.tillReady} report={toast.show} />)}
+        {queue.waiting.map(row => <WaitingRow key={row.checkId} row={row} report={toast.show} />)}
       </Section>
       <Section title="Not sent yet" empty="No guest has transfer details open." count={queue.notSent.length}>
         {queue.notSent.map(row => <NotSentRow key={row.checkId} row={row} report={toast.show} />)}
@@ -150,7 +145,7 @@ function useReleaseCheck(report: (text: string) => void) {
   };
 }
 
-function WaitingRow({ row, tillReady, report }: { row: Row; tillReady: boolean; report: (text: string) => void }) {
+function WaitingRow({ row, report }: { row: Row; report: (text: string) => void }) {
   const settle = useMutation(api.pos.commands.settleOrder.settleTransferCheck);
   const releaseCheck = useReleaseCheck(report);
   const [panel, setPanel] = useState<"found" | "notFound" | null>(null);
@@ -174,7 +169,7 @@ function WaitingRow({ row, tillReady, report }: { row: Row; tillReady: boolean; 
         checkId: row.checkId, expectedBookingRevision: row.bookingRevision, amountMinor: parseMoneyInput(amount),
         creditReference: credit, receivedAt: at, ...(note.trim() ? { note } : {}),
       });
-      setMessage(`Paid. Receipt ${formatReceiptNumber(result.receiptNumber)}.`);
+      setMessage(result.receiptNumber === null ? "Paid. Posted to the stay." : `Paid. Receipt ${formatReceiptNumber(result.receiptNumber)}.`);
     } catch (error) {
       setMessage(errorText(error, "Could not confirm this transfer."));
     } finally {
@@ -200,7 +195,7 @@ function WaitingRow({ row, tillReady, report }: { row: Row; tillReady: boolean; 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Summary row={row} />
         <div className="flex gap-2">
-          <Button size="sm" disabled={busy || !tillReady || !row.stayStillHeld} onClick={() => setPanel(panel === "found" ? null : "found")}>Money found</Button>
+          <Button size="sm" disabled={busy || !row.stayStillHeld} onClick={() => setPanel(panel === "found" ? null : "found")}>Money found</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setPanel(panel === "notFound" ? null : "notFound")}>Not found</Button>
         </div>
       </div>
@@ -221,8 +216,10 @@ function WaitingRow({ row, tillReady, report }: { row: Row; tillReady: boolean; 
             <Input id={`at-${row.checkId}`} type="datetime-local" value={receivedAt} onChange={e => setReceivedAt(e.target.value)} required /></div>
           <div className="space-y-1"><Label htmlFor={`note-${row.checkId}`}>Note (optional)</Label>
             <Input id={`note-${row.checkId}`} value={note} onChange={e => setNote(e.target.value)} maxLength={500} /></div>
-          <p className="text-sm text-muted-foreground sm:col-span-2">Posts {baht(row.amountMinor)} as a bank transfer in the till and issues the receipt. Other items on the stay’s till bill move to their own bill.</p>
-          <Button type="submit" disabled={busy || !credit.trim()} className="sm:col-span-2">Confirm and issue receipt</Button>
+          <p className="text-sm text-muted-foreground sm:col-span-2">
+            {row.obligation === "stay" ? `Posts ${baht(row.amountMinor)} to the stay as a bank transfer.` : `Posts ${baht(row.amountMinor)} to the bill as a bank transfer and issues the receipt.`}
+          </p>
+          <Button type="submit" disabled={busy || !credit.trim()} className="sm:col-span-2">{row.obligation === "stay" ? "Confirm payment" : "Confirm and issue receipt"}</Button>
         </form>
       )}
       {message && <p role="status" className="text-sm">{message}</p>}
