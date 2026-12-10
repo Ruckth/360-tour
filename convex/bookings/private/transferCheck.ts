@@ -157,6 +157,7 @@ export async function yieldTransferToCard(ctx: MutationCtx, booking: Doc<'bookin
 /** What the guest may see: the account they pay into, the amount, the reference and the check's phase. */
 export async function guestCheckView(ctx: QueryCtx, check: TransferCheck) {
   const order = check.state === 'confirmed' && check.orderId ? await ctx.db.get(check.orderId) : null;
+  const stay = check.state === 'confirmed' && !check.orderId && check.bookingId ? await ctx.db.get(check.bookingId) : null;
   return {
     checkId: check._id,
     state: check.state,
@@ -168,8 +169,8 @@ export async function guestCheckView(ctx: QueryCtx, check: TransferCheck) {
     holdUntil: check.deadlineAt ?? check.dueAt,
     submittedAt: check.submittedAt ?? null,
     closeReason: check.closeReason ?? null,
-    /** A bill's till receipt, issued when staff confirmed the money. A stay's transfer posts to the stay itself: null. */
-    receiptNumber: order?.status === 'paid' && order.receiptNumber !== undefined ? formatReceiptNumber(order.receiptNumber) : null,
+    /** A bill's till receipt, issued when staff confirmed the money; a stay's own receipt code once the transfer posts to it. */
+    receiptNumber: order?.status === 'paid' && order.receiptNumber !== undefined ? formatReceiptNumber(order.receiptNumber) : stay?.receiptNumber ?? null,
   };
 }
 

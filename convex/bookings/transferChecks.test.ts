@@ -154,7 +154,8 @@ describe('guest bank transfer', () => {
     expect(await t.run(ctx => ctx.db.query('orderPayments').collect())).toEqual([]);
     expect(await get(view.checkId)).toMatchObject({ state: 'confirmed', creditKey: 'FT261114030001', credit: { amountMinor: 2_167_500, receivedAt } });
     expect((await get(view.checkId)).orderId).toBeUndefined();
-    expect((await t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: TOKEN })).transfer.check).toMatchObject({ state: 'confirmed', receiptNumber: null });
+    expect((await t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: TOKEN })).transfer.check).toMatchObject({ state: 'confirmed', receiptNumber: booking.receiptNumber });
+    expect(booking.receiptNumber).toMatch(/^REC/);
     expect(await t.query(api.bookings.bookings.getById, { id: bookingId, accessToken: TOKEN })).toMatchObject({ payState: 'settled' });
     expect((await owner.query(api.bookings.transferChecks.queue, {})).recent[0]).toMatchObject({ checkId: view.checkId, state: 'confirmed', obligation: 'stay' });
   });
