@@ -3,31 +3,16 @@ import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { useMutation } from "convex/react";
 import { Check, Copy, Download } from "lucide-react";
-import qrcode from "qrcode-generator";
 import { useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { formatDateTime, formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import { promptPayPayload, qrAmount } from "@/lib/booking/thai-qr";
+import { buildQrMatrix } from "@/lib/qr-matrix";
 
 export type GuestTransferCheck = NonNullable<FunctionReturnType<typeof api.bookings.transferChecks.stayPayOptions>["transfer"]["check"]>;
 export type TransferInstructionsCheck = Omit<GuestTransferCheck, "checkId">;
-
-/** QR modules as one SVG path, so the page needs no injected markup. */
-export function buildQrMatrix(payload: string) {
-  const qr = qrcode(0, "M");
-  qr.addData(payload);
-  qr.make();
-  const size = qr.getModuleCount();
-  let path = "";
-  for (let row = 0; row < size; row += 1) {
-    for (let col = 0; col < size; col += 1) {
-      if (qr.isDark(row, col)) path += `M${col} ${row}h1v1h-1z`;
-    }
-  }
-  return { size, path };
-}
 
 /** Draws a QR matrix on a white canvas and saves it as a PNG the guest can open in their bank app. */
 export function saveQrPng({ size, path }: { size: number; path: string }, name: string, onDone?: (saved: boolean) => void) {

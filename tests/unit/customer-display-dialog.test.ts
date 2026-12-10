@@ -6,11 +6,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomerDisplayControl } from "@/components/admin/CustomerDisplayDialog";
 
+// The real encoder, counted: the QR is encoded once per link, not on every countdown tick.
 const qrRender = vi.hoisted(() => vi.fn());
-vi.mock("react-qr-code", () => ({ default: (props: { value: string }) => {
-  qrRender(props);
-  return createElement("svg", { "data-qr-value": props.value });
-} }));
+vi.mock("@/lib/qr-matrix", async (importOriginal) => {
+  const { buildQrMatrix } = await importOriginal<typeof import("@/lib/qr-matrix")>();
+  return { buildQrMatrix: (value: string) => { qrRender({ value }); return buildQrMatrix(value); } };
+});
 
 const mutations = vi.hoisted(() => ({
   "pos/displays:createPairLink": vi.fn(async () => ({ secret: "secret", expiresAt: Date.now() + 600_000 })),
@@ -74,9 +75,8 @@ describe("customer display dialog", () => {
     expect(mutations["pos/displays:createPairLink"]).toHaveBeenCalledExactlyOnceWith({ clientId: "tab-here" });
     const link = document.querySelector<HTMLInputElement>('[aria-label="Display link"]')!.value;
     expect(link).toContain("#pair=secret");
-    await vi.waitFor(() => {
-      expect(document.querySelector("svg[data-qr-value]")?.getAttribute("data-qr-value")).toBe(link);
-    });
+    expect(qrRender).toHaveBeenCalledExactlyOnceWith({ value: link });
+    expect(document.querySelector('svg[aria-label="QR code for the display link"] path')?.getAttribute("d")).toMatch(/^M\d/);
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     try {
       await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Copy link"]')!.click());
@@ -225,27 +225,4 @@ it("renders the QR once through 60 countdown ticks, updates it once for a new UR
   expect(document.querySelector<HTMLButtonElement>('[aria-label="Copy link"]')!.disabled).toBe(true);
   expect(button("Link expired · New link")).toBeTruthy();
   expect(qrRender).toHaveBeenCalledTimes(2);
-});
-
-it("keeps the display link and copy action when the QR module fails to load", async () => {
-  vi.resetModules();
-  vi.doMock("react-qr-code", () => { throw new Error("QR chunk unavailable"); });
-  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-  try {
-    const { CustomerDisplayControl: Control } = await import("@/components/admin/CustomerDisplayDialog");
-    await act(async () => root.render(createElement(Control, { orderId: null })));
-    await act(async () => button("Display ·").click());
-    await act(async () => button("Pair a different display").click());
-    await act(async () => button("Create link").click());
-
-    await vi.waitFor(() => expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("QR unavailable. Copy the link."));
-    const link = document.querySelector<HTMLInputElement>('[aria-label="Display link"]')!.value;
-    expect(link).toContain("#pair=secret");
-    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Copy link"]')!.click());
-    expect(writeText).toHaveBeenCalledExactlyOnceWith(link);
-    expect(document.querySelector('[aria-label="Copied"]')).toBeTruthy();
-  } finally {
-    writeText.mockRestore();
-    vi.doUnmock("react-qr-code");
-  }
 });

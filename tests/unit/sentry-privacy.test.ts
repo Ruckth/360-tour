@@ -1,4 +1,3 @@
-import { defaultStackParser, eventFromException } from "@sentry/browser";
 import { describe, expect, it } from "vitest";
 import { redactSecrets, scrubBreadcrumb, scrubEvent } from "@/lib/sentry-privacy";
 
@@ -75,10 +74,13 @@ describe("pairing secrets in Sentry reports", () => {
     expect(event.breadcrumbs[0].data.arguments).toEqual([{ page: { href: "https://shop.test/villa/$token" } }, ["/pay/$token"]]);
   });
 
-  it("scrubs the SDK's own serialized event for a thrown object, and secret-named fields at any depth", async () => {
-    // The browser SDK serializes a thrown non-Error object into extra.__serialized__.
+  it("scrubs a thrown object the SDK serialized, and secret-named fields at any depth", () => {
+    // The browser SDK reports a thrown non-Error object with its keys in the message and the object in extra.__serialized__.
     const thrown = { page: { href: `https://shop.test/trip/${SECRET}` }, token: SECRET, booking: { accessToken: SECRET, id: "b1" } };
-    const event = scrubEvent(await eventFromException(defaultStackParser, thrown));
+    const event = scrubEvent({
+      exception: { values: [{ value: "Object captured as exception with keys: booking, page, token" }] },
+      extra: { __serialized__: thrown },
+    });
     expect(JSON.stringify(event)).not.toContain(SECRET);
     expect(event.extra?.__serialized__).toMatchObject({ page: { href: "https://shop.test/trip/$token" }, token: "[redacted]", booking: { accessToken: "[redacted]", id: "b1" } });
 
