@@ -9,7 +9,6 @@ import {
   type MutationCtx,
 } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
-import { appendRecordHistory } from '../settings/model';
 import {
   SMS_CONSENT_WORDING_V1,
   normalizeSmsDestination,
@@ -28,6 +27,7 @@ import {
 } from './channels/sms';
 import { toConversationSmsConsent, type ConversationSmsConsent } from './channels/smsConsent';
 import { refuse } from '../shared/refuse';
+import { appendRecordHistory } from '../audit/model';
 
 const CONSENT_LIST_LIMIT = 50;
 const THREAD_SYNC_LIMIT = 20;

@@ -222,7 +222,7 @@ async function thaiQr(deposit = 0) {
   const base = await setup(deposit);
   vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_qr');
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_test_qr');
-  const { stripeConfigKey, STRIPE_API_VERSION } = await import('./settings/model');
+  const { stripeConfigKey, STRIPE_API_VERSION } = await import('./bookings/model');
   const configKey = (await stripeConfigKey())!;
   await base.t.run(async ctx => {
     // Thai QR switched on and proven on this Stripe account; the stay holds its dates for two hours.

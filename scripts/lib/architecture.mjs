@@ -24,19 +24,15 @@ const roots = new Set(['schema', 'http', 'crons', 'auth.config', 'convex.config'
 // Invocation accounting and backend configuration, not homes for business ctx implementations.
 const forbiddenGlobals = new Set(['ctx', 'process', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Deno', 'Bun', 'window', 'document', 'navigator', 'localStorage', 'sessionStorage', 'eval', 'Function']);
 /** Backend domains; each owns its tables, endpoints and model.ts interface. */
-const SCHEMA_DOMAINS = ['auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce'];
-const infrastructure = new Set(['maintenance', 'readBudget'].map(p => `convex/lib/${p}`));
-/** Bottom layers (architecture plan §3.1): backend lib, shared rules, permissions and branch identity.
- * They import no business domain; auth and branches may use each other. */
-const LEAF_DOMAINS = new Set(['auth', 'branches']);
+const SCHEMA_DOMAINS = ['audit', 'auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce'];
+const infrastructure = new Set(['email', 'maintenance', 'readBudget'].map(p => `convex/lib/${p}`));
+/** Bottom layers (architecture plan §3.1): backend lib, shared rules, permissions, branch identity and the history log.
+ * They import no business domain; auth, branches and audit may use each other. */
+const LEAF_DOMAINS = new Set(['audit', 'auth', 'branches']);
 /** Remaining leaf → business-domain edges, keyed `importing module>imported module`, each with its reason.
  * Remove an entry when its import goes; a stale entry fails tests/unit/architecture-guards.test.ts. */
 export const LEAF_EXCEPTIONS = new Map([
-  ['convex/auth/staffAccess>convex/settings/model', 'appendRecordHistory until the history log moves to convex/audit (A16); myAccess returns the settings-owned cashier rules to the staff app.'],
-  ['convex/auth/owners>convex/settings/model', 'appendRecordHistory until the history log moves to convex/audit (A16).'],
-  ['convex/auth/private/owners>convex/settings/model', 'appendRecordHistory until the history log moves to convex/audit (A16).'],
-  ['convex/auth/private/marketingAccess>convex/settings/model', 'appendRecordHistory until the history log moves to convex/audit (A16).'],
-  ['convex/branches/branches>convex/settings/model', 'appendRecordHistory until the history log moves to convex/audit (A16).'],
+  ['convex/auth/staffAccess>convex/settings/model', 'myAccess returns the settings-owned cashier rules to the staff app.'],
 ]);
 /** @param {string} path */
 const leafOf = path => path.startsWith('convex/lib/') ? 'lib' : path.startsWith('convex/shared/') ? 'shared' : LEAF_DOMAINS.has(domainOf(path) ?? '') ? domainOf(path) : undefined;

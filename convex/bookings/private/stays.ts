@@ -18,12 +18,12 @@ import { roundMoney } from '../../shared/orderMath';
 import { calculateDirectQuote } from '../../shared/pricing';
 import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
 import { quoteCouponBooking } from '../../marketing/model';
-import { appendRecordHistory } from '../../settings/model';
 import { assertMoney, satangToBaht } from '../../shared/money';
 import { blockBookingDates, releaseBookingDates } from './availabilityWrites';
 import { assertBookableProperty, assertStayDates, assertStayFree, PROPERTY_UNAVAILABLE } from './bookingWrites';
 import { appendBookingHistory, bookingSnapshot, writeBooking } from './money';
 import { assertNoBookingOverlap } from './stayOverlap';
+import { appendRecordHistory } from '../../audit/model';
 
 function assertNotCancelled(booking: Doc<'bookings'>): void {
 	if (booking.status === 'cancelled') {

@@ -3,10 +3,10 @@ import type { UserIdentity } from 'convex/server';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { authenticatedMutation, authenticatedQuery } from '../auth/model';
-import { appendRecordHistory } from '../settings/model';
 import { phoneMatchDigits } from '../shared/phone';
 import { cleanCustomer, customerValues } from './private/customerModel';
 import { changedGuestEmail, keptCustomer, resolveGuest, verifiedEmail } from './private/guestIdentity';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * The signed-in guest changes the email or phone on their customer record. The new value is never

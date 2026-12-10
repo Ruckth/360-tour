@@ -1,10 +1,10 @@
-import { STRIPE_API_VERSION, stripeConfigKey } from '../../settings/model';
 import { stripeLocale } from '../private/stripeHostedEvents';
 import type {
   AttemptRef, CancelOutcome, Capabilities, CreateOutcome, FrozenCreateInput, GuestPaymentGateway,
   LookupOutcome, ProviderRef, RefundOp, RefundOutcome, SettlementLine, VerifiedWebhook,
 } from './gateway';
 import { refuse } from '../../shared/refuse';
+import { STRIPE_API_VERSION, stripeConfigKey } from './config';
 
 /**
  * W1b-2: Stripe behind the gateway contract (gateway.ts). Hosted card and hosted Thai QR are Checkout

@@ -2,9 +2,9 @@ import { v } from 'convex/values';
 import { adminQuery, publicQuery, staffMutation } from '../auth/model';
 import { cleanGoogleReviewSettings, GOOGLE_REVIEW_DEFAULTS, googleReviewLinks, googleReviewSettings } from '../shared/googleReviews';
 import { getSiteSettingsRow } from './model';
-import { appendRecordHistory } from './recordWriter';
 import { googleReviewLinksResult } from './validators';
 import { refuse } from '../shared/refuse';
+import { appendRecordHistory } from '../audit/model';
 
 // Our Google place ID and review links (W9). Nothing from Google is stored or read here.
 

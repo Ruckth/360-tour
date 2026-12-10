@@ -2,13 +2,14 @@ import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { enforceRateLimit, rateLimitReached } from '../../messaging/model';
-import { fromHeader, getEffectiveSettings } from '../../settings/model';
+import { getEffectiveSettings } from '../../settings/model';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../../shared/guestProfileOptions';
 import { DAY_MS } from '../../shared/time';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { normalizeEmail } from '../../shared/validation';
 import { fill, renderEmail, stayDate } from './guestEmailLayout';
 import { confirmTripLink, issueTripLink, withdrawTripLink } from './tripAccess';
+import { fromHeader } from '../../lib/email';
 
 /**
  * "Find my trip" delivery (shop plan W2a-2): the narrow durable send path for a fresh My trip link, in

@@ -5,11 +5,11 @@ import { isIsoDate, nightsBetween } from '../shared/dates';
 import { resortTodayIso } from '../shared/time';
 import { validateMarketingSlug } from '../shared/marketingSlugs';
 import { MAX_QUOTE_SUBTOTAL, evaluateOffer, normalizeCouponCode, type CouponRules, type OfferResult, type QuoteLine } from '../shared/offers';
-import { appendRecordHistory } from '../settings/model';
 import { readBranch } from '../branches/model';
 import type { CouponRow, LinkRow, SlugCheck } from '../shared/marketingTypes';
 import { couponItemKind, MAX_COUPON_BRANCHES, normalizeCouponTargets, type CouponTargetProblem } from '../shared/guestCouponScope';
 import { refuse } from '../shared/refuse';
+import { appendRecordHistory } from '../audit/model';
 
 export const publishStatus = v.union(v.literal('draft'), v.literal('active'), v.literal('paused'), v.literal('archived'));
 

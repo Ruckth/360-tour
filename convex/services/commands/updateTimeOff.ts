@@ -1,8 +1,8 @@
 import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
-import { appendRecordHistory } from '../../settings/model';
 import { assertTimeOffFits, required, timeOffSnapshot } from '../private/administration';
 import { refuse } from '../../shared/refuse';
+import { appendRecordHistory } from '../../audit/model';
 
 export const updateTimeOff = adminMutation({
 	args: { timeOffId: v.id('staffTimeOff'), start: v.number(), end: v.number(), label: v.string(), expected: v.optional(v.object({ start: v.number(), end: v.number(), label: v.string() })) },

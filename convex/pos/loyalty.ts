@@ -1,11 +1,11 @@
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
-import { appendRecordHistory } from '../settings/model';
 import { addDays } from '../shared/dates';
 import { loyaltyRule, loyaltyRuleError } from '../shared/loyalty';
 import { resortTodayIso } from '../shared/time';
 import { expireAccount, LOOKBACK_DAYS, readProgram, reconcileCustomerPage, reconcileSource, serviceTarget, stayTarget, sweepDates, targetForKey } from './private/loyaltyModel';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * Guest points programme (shared/loyalty). The owner turns it on with an earn rule; from that moment

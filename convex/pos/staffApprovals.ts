@@ -6,7 +6,7 @@ import { internal } from '../_generated/api';
 import type { QueryCtx } from '../_generated/server';
 import { internalMutation, type MutationCtx, staffMutation, staffQuery, type StaffActor } from '../auth/model';
 import { readBudget, reserveWrites } from '../lib/readBudget';
-import { appendRecordHistory, cashierRules } from '../settings/model';
+import { cashierRules } from '../settings/model';
 import {
   adjustmentApprovalDetail, approvalPageWindow, canReviewApproval, checkoutApprovalDetail, effectiveRequestStatus, isCheckoutApproval, isOwnApproval,
   orderFingerprint, ownApprovalStatus, pendingReturnSummary, readApprovalDocument, requesterFingerprint, returnApprovalDetail, rulesFingerprint,
@@ -19,6 +19,7 @@ import { orderTitle } from '../shared/orderMath';
 import { resortTodayIso } from '../shared/time';
 import { refuse } from '../shared/refuse';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
+import { appendRecordHistory } from '../audit/model';
 
 function cleanReason(reason: string) {
   const value = reason.trim();

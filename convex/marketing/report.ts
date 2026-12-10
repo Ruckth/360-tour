@@ -9,8 +9,8 @@ import { readRangeWithinBudget } from '../lib/readBudget';
 import { resortLocalParts } from '../shared/time';
 import { requireStaff } from '../auth/model';
 import { enforceRateLimit } from '../messaging/model';
-import { appendRecordHistory } from '../settings/model';
 import { readMarketingReport, reportSpend } from './reportRead';
+import { appendRecordHistory } from '../audit/model';
 
 export const getReport = marketingQuery({
   permission: 'view',

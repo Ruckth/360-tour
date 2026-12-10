@@ -13,12 +13,12 @@ import {
 import { couponVersion } from '../marketing/model';
 import { usesExpandedTargets } from '../shared/guestCouponScope';
 import { sha256 } from '../shared/displayTokens';
-import { appendRecordHistory } from '../settings/model';
 import { ensureDefaultBranch } from './ensureDefaultBranch';
 import { checkoutPaused, cutoverRevision, cutoverStarted, refuseElsewhere, refusePaused, refuseReload } from './private/paymentAdmission';
 import { readCommerceSettings } from './private/readSettings';
 import { editCommerceSettings, settingsEditArgs, settingsEditResult } from './private/settings';
 import { paymentsMode } from './validators';
+import { appendRecordHistory } from '../audit/model';
 
 const panelArgs = { tillId: v.optional(v.id('tills')), panelKey: v.string() };
 type DirectInstructionArgs = Infer<typeof directInstructionArgs>;

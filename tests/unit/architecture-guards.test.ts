@@ -269,6 +269,7 @@ it.each([
   ['convex/auth/model.ts', "import type { Doc } from '../messaging/model';"],
   ['convex/branches/private/read.ts', "import { cashierRules } from '../../settings/model';"],
   ['convex/lib/helper.ts', "import { requireStaff } from '../auth/model';"],
+  ['convex/audit/recordWriter.ts', "import { getEffectiveSettings } from '../settings/model';"],
 ])('keeps the bottom layers off business domains: %s', (path, source) => {
   expect(inspectArchitecture(path, source)).toEqual(expect.arrayContaining([expect.objectContaining({ rule: 'leaf' })]));
 });
@@ -276,6 +277,7 @@ it.each([
 it('lets auth and branches use each other and lists only live leaf exceptions', () => {
   expect(inspectArchitecture('convex/auth/private/staffAccess.ts', "import { readBranchByKey } from '../../branches/model';")).toEqual([]);
   expect(inspectArchitecture('convex/branches/branches.ts', "import { staffQuery } from '../auth/model';")).toEqual([]);
+  expect(inspectArchitecture('convex/branches/branches.ts', "import { appendRecordHistory } from '../audit/model';")).toEqual([]);
   expect(inspectArchitecture('convex/auth/staffAccess.test.ts', "import { isOpenOrder } from '../pos/model';")).toEqual([]);
   for (const edge of LEAF_EXCEPTIONS.keys()) {
     const [from, to] = edge.split('>');

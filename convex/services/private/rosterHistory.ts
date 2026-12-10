@@ -3,8 +3,8 @@ import { resortTodayIso as rosterDate } from '../../shared/time';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { assertValidIsoDate } from '../../shared/validation';
-import { appendRecordHistory } from '../../settings/model';
 import { refuse } from '../../shared/refuse';
+import { appendRecordHistory } from '../../audit/model';
 
 type ReadCtx = QueryCtx | MutationCtx;
 

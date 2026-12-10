@@ -2,7 +2,7 @@ import { ConvexError, v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
 import { cashierRulesFields } from '../shared/staffTypes';
 import { cashierRules } from './cashierPolicy';
-import { appendRecordHistory } from './recordWriter';
+import { appendRecordHistory } from '../audit/model';
 
 export const getCashierRules = staffQuery({
   capability: 'manageTeam', args: {}, handler: async ctx => {  return await cashierRules(ctx); } });

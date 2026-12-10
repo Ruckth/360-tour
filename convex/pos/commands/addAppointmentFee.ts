@@ -5,9 +5,9 @@ import { attemptKey, cleanReason } from '../../shared/bookingMoney';
 import { FEE_LABEL, assertFeeAmount, feeBlocker, liveFees, otherFeeMessage, type FeeKind } from '../private/orderLifecycle';
 import { isOpenOrder } from '../private/orderLinks';
 import { assertPrice } from '../../shared/orderMath';
-import { appendRecordHistory } from '../../settings/model';
 import { resortLocalParts } from '../../shared/time';
 import { CURRENCY, LineFields, assertRoom, editableOrder, lineSnapshot, logOrder, refreshOrder, swapOwnerArgs } from '../private/orderModel';
+import { appendRecordHistory } from '../../audit/model';
 
 // ---------------------------------------------------------------------------------------------
 // No-show and late-cancellation fees

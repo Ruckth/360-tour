@@ -4,7 +4,6 @@ import { paginationOptsValidator } from 'convex/server';
 import { internal } from '../../_generated/api';
 import { adminMutation, adminQuery, internalMutation, internalQuery, type MutationCtx, publicAction, publicQuery } from '../../auth/model';
 import { assertNotOnOpenOrder } from '../../pos/model';
-import { appendRecordHistory, STRIPE_API_VERSION } from '../../settings/model';
 import { appointmentRevision } from '../../shared/appointmentWindow';
 import { demoCode } from '../../shared/codes';
 import { locales } from '../../shared/conciergeCopy';
@@ -24,6 +23,8 @@ import { currentServiceDepositOffer } from '../private/serviceCatalog';
 import { assertStaffFree, SLOT_CONFLICT } from '../private/serviceSlots';
 import { publicAppointmentPayResult, serviceStripeCheckoutResult } from '../validators';
 import { refuse } from '../../shared/refuse';
+import { appendRecordHistory } from '../../audit/model';
+import { STRIPE_API_VERSION } from '../../bookings/model';
 
 const CHECKOUT_LIFETIME_SECONDS = 60 * 60;
 

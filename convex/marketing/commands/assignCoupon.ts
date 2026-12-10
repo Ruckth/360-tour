@@ -1,6 +1,6 @@
 import { ConvexError, v } from 'convex/values';
 import { marketingMutation } from '../../auth/model';
-import { appendRecordHistory } from '../../settings/model';
+import { appendRecordHistory } from '../../audit/model';
 
 export const assignCoupon = marketingMutation({
   permission: "partners",

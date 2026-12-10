@@ -18,7 +18,6 @@ import { insertOrder, linkedOpenOrder, openOrderCharging, ordersForSource, type 
 import { isOpenOrder } from './orderLinks';
 import { assertOrderSize, bookingBalance, bookingChargeTotal, orderTitle, orderTotals } from '../../shared/orderMath';
 import { evaluateOrderCoupon, posCouponMessage, type OrderCouponResult, type PosCouponProblem } from '../../shared/posCoupons';
-import { appendRecordHistory } from '../../settings/model';
 import { assertVisitReturnAvailable, serviceOptions } from '../../services/model';
 import { resortLocalParts } from '../../shared/time';
 import { type StaffActor } from '../../auth/model';
@@ -28,6 +27,7 @@ import { assertCustomerCanLink } from './customerAccess';
 import { linkOrderCustomer } from './customerModel';
 import { assertNoOnlinePayment } from './orderPaymentClaim';
 import { assertCashierDiscount } from './checkoutAccess';
+import { appendRecordHistory } from '../../audit/model';
 
 /**
  * Staff POS orders. An order is the persistent commercial record: a permanent order number,

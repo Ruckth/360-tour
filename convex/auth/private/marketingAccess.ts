@@ -1,11 +1,11 @@
 import type { UserIdentity } from 'convex/server';
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { appendRecordHistory } from '../../settings/model';
 import { MARKETING_INVITATION_TTL_MS } from '../../shared/marketingPolicy';
 import { marketingCapabilities, type MarketingPermission } from '../../shared/marketingAccess';
 import { boundStaffGrant } from './staffAccess';
 import { refuse } from '../../shared/refuse';
+import { appendRecordHistory } from '../../audit/model';
 
 export async function marketingAccess(ctx: QueryCtx | MutationCtx) {
   const identity = await ctx.auth.getUserIdentity();

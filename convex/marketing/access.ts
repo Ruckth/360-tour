@@ -3,8 +3,8 @@ import { ConvexError, v } from 'convex/values';
 import { authenticatedMutation, findStaffGrantByEmail, marketingAccess, marketingMutation, OWNER_MANAGEMENT_MESSAGE, publicQuery, isSeparateMarketingAccount, marketingInvitationExpired } from '../auth/model';
 import { marketingRole } from '../shared/affiliateTypes';
 import { MARKETING_INVITATION_TTL_MS } from '../shared/marketingPolicy';
-import { appendRecordHistory } from '../settings/model';
 import { refuse } from '../shared/refuse';
+import { appendRecordHistory } from '../audit/model';
 
 export const current = publicQuery({
   returns: accessCurrentResult,

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
-import { boundedRoomAudit } from './settings/roomAudit';
+import { boundedRoomAudit } from './audit/roomAudit';
 
 const modules = import.meta.glob('./**/*.ts');
 const list = makeFunctionReference<

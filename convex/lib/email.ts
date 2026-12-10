@@ -1,13 +1,8 @@
-import { internal } from '../_generated/api';
-import type { ActionCtx } from '../_generated/server';
+// Email content helpers shared by every sender (bookings, messaging, settings). No tables, no ctx.
 import type { EffectiveSettings } from '../shared/siteSettings';
 
 export function escapeHtml(value: string) {
 	return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
-}
-
-export async function loadSettings(ctx: ActionCtx): Promise<EffectiveSettings> {
-	return await ctx.runQuery(internal.settings.settings.effective, {});
 }
 
 /** Display name from Settings; the address itself always comes from the EMAIL_FROM env var. */

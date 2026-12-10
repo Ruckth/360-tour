@@ -3,7 +3,7 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { internalMutation, publicMutation, publicQuery, staffMutation, staffQuery, type QueryCtx } from '../auth/model';
 import { assertDeskStayReleased } from '../pos/model';
-import { appendRecordHistory, readGuestPayments } from '../settings/model';
+import { readGuestPayments } from '../settings/model';
 import { bookingRevision } from '../shared/bookingMoney';
 import { bookingHoldExpiresAt } from '../shared/siteSettings';
 import { formatReceiptNumber } from '../shared/orderMath';
@@ -16,8 +16,9 @@ import {
 } from './private/transferCheck';
 import { transferCheckState, transferCloseReason } from './transferTables';
 import { promptPayBlocker } from './private/stripeHostedEvents';
-import { stripeConfigured } from '../settings/model';
 import { acceptedTermsInput } from './validators';
+import { appendRecordHistory } from '../audit/model';
+import { stripeConfigured } from './payments/config';
 
 /**
  * W1a guest bank transfer for a stay. The guest sees our account and QR with the exact amount, pays

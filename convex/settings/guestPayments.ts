@@ -1,13 +1,10 @@
 import { ConvexError, v } from 'convex/values';
 import { publicQuery, staffMutation, staffQuery } from '../auth/model';
-import { transferSetup } from '../bookings/model';
+import { transferSetup, currentPromptPayProof, embeddedPromptPayReadiness, promptPayReadiness, stripeConfigKey, stripeConfigured } from '../bookings/model';
 import { PROMPTPAY_MIN_STAY_HOLD_MINUTES } from '../shared/siteSettings';
 import { normalizeEmail } from '../shared/validation';
-import {
-  currentPromptPayProof, embeddedPromptPayReadiness, getEffectiveSettings, getSiteSettingsRow, promptPayReadiness, readGuestPayments, resolveGuestPayments, stripeConfigKey, stripeConfigured,
-  TRANSFER_CHECK_HOURS, type TransferAccount,
-} from './model';
-import { appendRecordHistory } from './recordWriter';
+import { getEffectiveSettings, getSiteSettingsRow, readGuestPayments, resolveGuestPayments, TRANSFER_CHECK_HOURS, type TransferAccount } from './model';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * W1a: how guests pay. The owner keeps the resort's bank account here and turns each new way to pay

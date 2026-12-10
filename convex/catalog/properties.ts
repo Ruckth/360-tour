@@ -3,8 +3,6 @@ import { publicQuery, adminQuery, adminMutation, internalAction } from '../auth/
 import { assertRangedPrice, rangedPriceValidator } from '../shared/rangedPrice';
 import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
-import { configurationWriter } from '../settings/model';
-import { appendRecordHistory } from '../settings/model';
 import { amount, required } from '../shared/validation';
 import { toPublicProperty, type PublicProperty } from './model';
 import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from '../shared/imageUrls';
@@ -12,6 +10,7 @@ import { propertyImageUrl, propertyNightlyPrice, savePropertyEdit } from './priv
 import { propertyRooms, sortTourRooms } from './private/tourRooms';
 import { deliverVillaCacheInvalidation } from './private/villaInvalidation';
 import { refuse } from '../shared/refuse';
+import { configurationWriter, appendRecordHistory } from '../audit/model';
 
 const otaPlatform = v.union(v.literal('booking_com'), v.literal('agoda'), v.literal('airbnb'), v.literal('expedia'));
 const MAX_NIGHTLY_RATE = 1_000_000_000;

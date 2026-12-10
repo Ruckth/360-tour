@@ -5,7 +5,6 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { attachPhotoUpload } from './photos';
 import { turnaroundProblem } from '../../shared/appointmentWindow';
-import { appendRecordHistory } from '../../settings/model';
 import { type DayPlan, type RosterBreak } from '../../shared/serviceScheduleTypes';
 import { initializeWeeklyPattern } from './rosterHistory';
 import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, openStarts, staffBusyRanges } from './serviceSlots';
@@ -15,6 +14,7 @@ import { assertRangedPrice, sameRangedPrice, type RangedPrice } from '../../shar
 import { buildServiceRangeOffer, serviceCheckoutExpiresAt, APPOINTMENT_HOLD_MS } from '../../shared/serviceRange';
 import { resolveServiceOption } from './serviceCatalog';
 import { refuse } from '../../shared/refuse';
+import { appendRecordHistory } from '../../audit/model';
 
 export const DAY = 86_400_000;
 

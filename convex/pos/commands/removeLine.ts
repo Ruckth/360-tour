@@ -4,8 +4,8 @@ import { assertNoActivePayment } from '../private/paymentAttempt';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
-import { appendRecordHistory } from '../../settings/model';
 import { swapOwnerArgs, editableLine, isSourceRow, lineSnapshot, logOrder, refreshOrder } from '../private/orderModel';
+import { appendRecordHistory } from '../../audit/model';
 
 export const removeLine = staffMutation({
   capability: 'checkout',

@@ -1,8 +1,9 @@
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { getEffectiveSettings, ownerNotificationEmail } from '../../settings/model';
+import { getEffectiveSettings } from '../../settings/model';
 import { normalizeEmail } from '../../shared/validation';
 import { bookingLocale, issueText, latestGuestEmail, needsProviderCheck, queueGuestEmail, resendGuestEmail } from './deliveryJobs';
+import { ownerNotificationEmail } from '../../lib/email';
 
 type Recipient = 'guest' | 'owner';
 const recipients = ['guest', 'owner'] as const;

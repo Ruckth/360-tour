@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { appendRecordHistory } from '../../settings/model';
 import { chaseRow, markChaseStale } from './customerChaseQueue';
+import { appendRecordHistory } from '../../audit/model';
 
 /**
  * Follow-up tasks and the To chase row's due fields (Customers Phase 4a), without the recompute's

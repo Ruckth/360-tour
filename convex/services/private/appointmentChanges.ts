@@ -7,13 +7,13 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { deliveryCostVersion } from './costSchedule';
 import { appointmentRevision } from '../../shared/appointmentWindow';
-import { appendRecordHistory } from '../../settings/model';
 import { appointmentLookupFields } from './serviceSlots';
 import { assertBeforeServiceComplete } from './intake';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
 import { markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { refuse } from '../../shared/refuse';
 import type { appointmentAudit } from '../../shared/appointmentAudit';
+import { appendRecordHistory } from '../../audit/model';
 
 /**
  * Shared recording for calendar edits and guest cancellations. Each tracked change

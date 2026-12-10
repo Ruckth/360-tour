@@ -3,7 +3,6 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { staffCapabilities, type StaffActor } from '../../auth/model';
 import { ReadBudgetExceeded } from '../../lib/readBudget';
-import { appendRecordHistory } from '../../settings/model';
 import { closeTask, currentTask, dueFields, MAX_FOLLOW_UPS, openTasks, outreachTask, syncChase, taskDue, writeTask, type OutreachItem, type Tasks } from './followUpModel';
 import { addDays, isCalendarDate } from '../../shared/dates';
 import { roundMoney } from '../../shared/orderMath';
@@ -15,6 +14,7 @@ import { blockedBill, countsTowardUnpaid, readUnpaid } from './openBills';
 import { clientKey, deriveOutreach, mergingInto } from './outreachModel';
 import { valueRow } from './customerValueQueue';
 import { consentChannel, CHANNEL_LABELS, monthDayLabel, type ConsentChannel, type OutreachTrigger } from '../../shared/customerConsent';
+import { appendRecordHistory } from '../../audit/model';
 
 /**
  * To chase (Customers Phase 4a). Each customer's row says what is due: a **balance** (bills Unpaid

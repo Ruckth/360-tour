@@ -3,14 +3,11 @@ import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { type StaffActor } from '../../auth/model';
-import {
-  completeOrderTransferSettlement, gatewayFor, prepareOrderTransferSettlement, type CreateOutcome, type FrozenCreateInput, type LookupOutcome,
-  type ProviderStatus, type RefundOutcome, type TransferSettlementInput,
-} from '../../bookings/model';
-import { appendRecordHistory, recordEmbeddedPromptPayProof, stripeConfigKey } from '../../settings/model';
+import { completeOrderTransferSettlement, gatewayFor, prepareOrderTransferSettlement, type CreateOutcome, type FrozenCreateInput, type LookupOutcome, type ProviderStatus, type RefundOutcome, type TransferSettlementInput, recordEmbeddedPromptPayProof, stripeConfigKey } from '../../bookings/model';
 import { finishPaidOrder } from './finalizeOrderPayment';
 import { closeOnlineAttemptUnpaid, noteOnlineAttemptPending, noteOnlineAttemptPresented, readOnlineAttempt } from './onlinePayment';
 import { canAccessCheckoutOrderBranch } from './checkoutAccess';
+import { appendRecordHistory } from '../../audit/model';
 
 /**
  * W1b-2: recovery and refunds for guests' online order payments behind the gateway contract

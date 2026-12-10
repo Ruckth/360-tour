@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
-import { appendRecordHistory } from '../../settings/model';
+import { appendRecordHistory } from '../../audit/model';
 import { COMMERCE_LIMITS } from '../../shared/commerce';
 import { reserveWrites } from '../../lib/readBudget';
 import { paymentError, paymentGet, paymentRange, type PaymentCtx } from './paymentAttempt';

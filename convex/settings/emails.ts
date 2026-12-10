@@ -2,7 +2,8 @@
 import { Resend } from 'resend';
 import { v } from 'convex/values';
 import { adminAction } from '../auth/model';
-import { footerHtml, fromHeader, loadSettings, ownerNotificationEmail } from './emailTransport';
+import { footerHtml, fromHeader, ownerNotificationEmail } from '../lib/email';
+import { loadSettings } from './model';
 
 /** Sends a short test email to the owner notification address (or the signed-in admin). */
 export const sendTestEmail = adminAction({

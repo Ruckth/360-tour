@@ -25,7 +25,7 @@ import {
 } from './stripeRefundLedger';
 import { applyCapture, needsCaptureReview, receiveCapture, recordCaptureEvent } from './stripeCapture';
 import { refuse } from '../../shared/refuse';
-import { STRIPE_API_VERSION } from '../../settings/model';
+import { STRIPE_API_VERSION } from './config';
 
 /** A signed Stripe event, as the webhook passes it to the stay handlers (W1a-2). */
 const stripeEventArg = v.object({ eventId: v.string(), type: v.string(), created: v.number(), apiVersion: v.optional(v.string()) });

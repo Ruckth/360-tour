@@ -6,7 +6,6 @@ import type { MutationCtx } from '../../auth/model';
 import { assertBookingRevision } from '../../shared/bookingMoney';
 import { roundMoney } from '../../shared/orderMath';
 import { stayMoney } from '../../shared/stayMoney';
-import { notePromptPayProof } from '../../settings/model';
 import { writeBooking } from '../private/money';
 import { THAI_QR_STRIPE_REFUND } from '../private/stayCorrections';
 import {
@@ -15,6 +14,7 @@ import {
 } from '../private/stripeHostedEvents';
 import { recordOrphan } from './stripeSessions';
 import { refuse } from '../../shared/refuse';
+import { notePromptPayProof } from './config';
 
 /** Stripe ids: cards use `ch_`/`re_`; local methods such as PromptPay may use `py_`/`pyr_`. */
 export const CHARGE_ID = /^(ch|py)_[A-Za-z0-9]+$/;

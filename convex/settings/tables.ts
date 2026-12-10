@@ -1,5 +1,4 @@
 import { settingsPublicProfileResult } from './validators';
-import { appointmentAudit } from '../shared/appointmentAudit';
 import { cashierRulesFields } from '../shared/staffTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
@@ -37,29 +36,6 @@ export const settingsTables = {
   .index('by_tokenIdentifier_and_calendar', ['tokenIdentifier', 'calendar']),
 
  cashierRules: defineTable({ key: v.literal('default'), ...cashierRulesFields, revision: v.number(), updatedAt: v.number(), updatedByEmail: v.string() }).index('by_key', ['key']),
-
- recordChanges: defineTable({
-  entityType: v.string(), entityId: v.string(), recordedAt: v.number(),
-  effectiveAt: v.number(), actor: v.string(), kind: v.string(),
-  appointmentId: v.optional(v.id('appointments')), at: v.optional(v.number()),
-  appointmentAudit: v.optional(appointmentAudit),
-  reason: v.optional(v.string()), before: v.optional(v.any()), after: v.optional(v.any())
- }).index('by_appointmentId_and_at', ['appointmentId', 'at']).index('by_entityType_and_entityId_and_recordedAt', ['entityType', 'entityId', 'recordedAt'])
-   .index('by_entityType_and_recordedAt', ['entityType', 'recordedAt']),
-
-	configurationHistoryIndex: defineTable({
-		entityType: v.union(v.literal('property'), v.literal('room')),
-		entityId: v.string(),
-		propertyId: v.id('properties'),
-		name: v.string(),
-		slug: v.string(),
-		deleted: v.boolean(),
-		updatedAt: v.number()
-	})
-		.index('by_entityType_and_entityId', ['entityType', 'entityId'])
-		.index('by_propertyId_and_entityType', ['propertyId', 'entityType'])
-		.index('by_entityType_and_deleted', ['entityType', 'deleted']),
-
 
 	// Admin-editable business profile; a single row with key 'default'. Missing fields fall back to lib/siteSettings defaults.
 	siteSettings: defineTable({

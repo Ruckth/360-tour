@@ -1,7 +1,7 @@
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { fromHeader, getEffectiveSettings, ownerNotificationEmail } from '../../settings/model';
+import { getEffectiveSettings } from '../../settings/model';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
@@ -9,6 +9,7 @@ import { normalizeEmail } from '../../shared/validation';
 import { bookingEmail, ownerEmail, type StayFacts } from './guestEmailLayout';
 import { confirmTripLink, issueTripLink, withdrawTripLink } from './tripAccess';
 import { guestSiteBase, tripLinkUrl } from './tripDelivery';
+import { fromHeader, ownerNotificationEmail } from '../../lib/email';
 
 /**
  * The guest email outbox (shop plan W5a-1, contract D). A job is queued once per event key and sent by

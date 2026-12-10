@@ -11,7 +11,7 @@ import { demoCode } from '../../shared/codes';
 import { ensureLinkedOrder } from '../../pos/model';
 import { assertValidEmail } from '../../shared/validation';
 import type { IntakeAnswers } from '../../shared/intakeRules';
-import { appendRecordHistory, resolveAppointmentIntake } from '../../settings/model';
+import { resolveAppointmentIntake } from '../../settings/model';
 import { resortLocalParts } from '../../shared/time';
 import type { RangedPrice } from '../../shared/rangedPrice';
 import { APPOINTMENT_HOLD_MS, appointmentHoldExpiresAt, buildServiceRangeOffer, isPendingServiceHold } from '../../shared/serviceRange';
@@ -19,6 +19,7 @@ import { patternForDate, patternsForRange } from './rosterHistory';
 import { validateAppointmentIntake } from './intake';
 import { assertServiceOptionMatch, resolveServiceOption } from './serviceCatalog';
 import { refuse } from '../../shared/refuse';
+import { appendRecordHistory } from '../../audit/model';
 
 const MINUTE = 60_000;
 

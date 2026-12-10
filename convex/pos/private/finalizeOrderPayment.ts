@@ -5,7 +5,6 @@ import type { StaffActor } from '../../auth/model';
 import { markBookingPaid } from '../../bookings/model';
 import { captureAffiliateSnapshot, consumeOrderCoupon, syncAffiliateCredit } from '../../marketing/model';
 import { recordAppointmentChange } from '../../services/model';
-import { appendRecordHistory } from '../../settings/model';
 import { effectiveTime } from '../../shared/bookingMoney';
 import type { guestSaleSource, tenderProvider } from '../../shared/financeValidators';
 import { lineNet, type Tender } from '../../shared/orderMath';
@@ -18,6 +17,7 @@ import { releaseOrderClaim } from './orderPaymentClaim';
 import { assertCurrentPaymentSource, checkPaymentTotals, type checkPaymentCart } from './paymentReview';
 import { guestPayableLines, openDeskInstruction, readOnlineAttempt, sameSource } from './onlinePayment';
 import { pendingApproval } from './staffApprovalState';
+import { appendRecordHistory } from '../../audit/model';
 
 /**
  * W1b-1: one finishing step for every paid order. Endpoints authorize their caller; this posts the

@@ -1,4 +1,5 @@
 import { defineSchema } from 'convex/server';
+import { auditTables } from './audit/tables';
 import { authTables } from './auth/tables';
 import { branchesTables } from './branches/tables';
 import { catalogTables } from './catalog/tables';
@@ -13,6 +14,7 @@ import { settingsTables } from './settings/tables';
 
 // Table ownership follows the architecture plan. Function moves are separate Phase 3b PRs.
 export default defineSchema({
+	...auditTables,
 	...authTables,
 	...branchesTables,
 	...catalogTables,

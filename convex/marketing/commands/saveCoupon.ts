@@ -1,10 +1,10 @@
 import { ConvexError, v } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import { marketingMutation } from '../../auth/model';
-import { appendRecordHistory } from '../../settings/model';
 import { requireEditableDraft } from '../accessPolicy';
 import type { RuleFields } from '../catalogModel';
 import { auditFields, canonical, couponRules, currentRules, getOrThrow, normalizeRuleTargets, recordChanges, validatedCouponCode, validateRuleProperties, validateRules, versionHistory } from '../catalogModel';
+import { appendRecordHistory } from '../../audit/model';
 
 /** Creates the coupon, or writes a new immutable version when any rule changes. Code is fixed after the first redemption. */
 export const saveCoupon = marketingMutation({

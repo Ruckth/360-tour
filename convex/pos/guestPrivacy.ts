@@ -2,7 +2,6 @@ import { ConvexError, v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { authenticatedMutation, authenticatedQuery, staffQuery } from '../auth/model';
-import { appendRecordHistory } from '../settings/model';
 import { storedConsentSource, consentChannel } from '../shared/customerConsent';
 import { addDays } from '../shared/dates';
 import {
@@ -17,6 +16,7 @@ import { requireCompanyScope } from './private/customerAccess';
 import { syncChase } from './private/followUpModel';
 import { canSeeGuestStay, guestActor, guestOwners, guestPointsSource, linkedGuest, requireLinkedGuest, type LinkedGuest } from './private/guestSession';
 import { readPreferences } from './private/guestPreferences';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * The signed-in guest's personal data: a complete download of what their account holds, and a

@@ -2,11 +2,11 @@ import { ConvexError, v, type Infer } from 'convex/values';
 import type { UserIdentity } from 'convex/server';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { authenticatedMutation, authenticatedQuery } from '../auth/model';
-import { appendRecordHistory } from '../settings/model';
 import { ENROLLMENT_WORDING_VERSION } from '../shared/guestProfileOptions';
 import { EMAIL_MAX, NAME_MAX } from './private/customerModel';
 import { markCustomerValueStale } from './private/customerValueQueue';
 import { resolveGuest } from './private/guestIdentity';
+import { appendRecordHistory } from '../audit/model';
 
 /**
  * First-time guest account enrollment (self-service). A signed-in guest whose verified email matches

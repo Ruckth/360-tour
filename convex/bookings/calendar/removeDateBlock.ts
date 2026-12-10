@@ -2,8 +2,8 @@ import { resortMidnight } from '../../shared/time';
 import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { releaseDateBlockRows } from '../private/availabilityWrites';
-import { appendRecordHistory } from '../../settings/model';
 import { assertDateBlockUnchanged, dateBlockArgs, dateBlockSnapshot } from '../private/stays';
+import { appendRecordHistory } from '../../audit/model';
 
 export const removeDateBlock = adminMutation({
 	args: { blockId: v.id('dateBlocks'), expected: v.optional(v.object(dateBlockArgs)) },

@@ -5,7 +5,7 @@ import { adminMutation, adminQuery, internalMutation, requireStaff, staffMutatio
 import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
-import { appendRecordHistory } from '../settings/model';
+import { appendRecordHistory } from '../audit/model';
 import { cleanCustomer, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
 import { orderNetPaid } from './private/orderNet';
 import { valueSummary } from './private/customerValue';

@@ -7,10 +7,10 @@ import schema from '../schema';
 import { asTestOwner } from '../testing/staff.test-support';
 import { sha256 } from '../shared/displayTokens';
 import { DAY_MS, resortDateTime } from '../shared/time';
-import { escapeHtml } from '../settings/model';
 import { issueTripLink, tripWindows, type TripLinkScope } from './private/tripAccess';
 import { tripRecoveryEmail } from './private/tripDelivery';
 import { mergeSiteSettings } from '../shared/siteSettings';
+import { escapeHtml } from '../lib/email';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5);
