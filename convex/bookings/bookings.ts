@@ -25,7 +25,6 @@ import { guestPolicyFrom, stayTerms } from '../shared/guestPolicy';
 import { assertValidEmail } from '../shared/validation';
 import { currentClaim, durableToolValidator, durableTurnValidator, startDurablePreparation, withDurableTool } from '../messaging/model';
 import { queueCancellationEmail } from './private/stays';
-import { checkoutBalance } from './private/stays';
 import { guestPayment, guestPayState, holdExpired } from './private/guestPay';
 import { activeCheck } from './private/transferCheck';
 import { refuse } from '../shared/refuse';
@@ -155,40 +154,6 @@ export const getBookingTerms = publicQuery({
   reason: "Anonymous booking form; the public cancellation policy and the terms version it agrees to.",
 	args: {},
 	handler: async (ctx) => await currentBookingTerms(ctx)
-});
-
-export const getLifecycleEmailDetails = internalQuery({
-	args: {
-		bookingId: v.id('bookings'),
-		kind: v.union(v.literal('cancellation'), v.literal('preArrival'), v.literal('review'), v.literal('updated'))
-	},
-	handler: async (ctx, args) => {
-		const booking = await ctx.db.get(args.bookingId);
-		if (!booking?.guestEmail?.trim()) return null;
-		if (args.kind === 'cancellation' && (booking.status !== 'cancelled' || !booking.cancellationEmailQueuedAt)) return null;
-		// A historical entry recorded without telling the guest gets no automatic lifecycle emails.
-		if ((args.kind === 'preArrival' || args.kind === 'review') && booking.guestEmailsOff) return null;
-		if (args.kind === 'preArrival' && (booking.status !== 'confirmed' || !booking.preArrivalEmailQueuedAt)) return null;
-		if (args.kind === 'review' && (booking.status !== 'confirmed' || !booking.reviewEmailQueuedAt)) return null;
-		if (args.kind === 'updated' && booking.status === 'cancelled') return null;
-		const property = await ctx.db.get(booking.propertyId);
-		return {
-			guestName: booking.guestName,
-			guestEmail: booking.guestEmail,
-			propertyName: property?.name ?? 'Your stay',
-			checkIn: booking.checkIn,
-			checkOut: booking.checkOut,
-			guests: booking.guests,
-			total: booking.total,
-			currency: booking.currency,
-			rangeUpdate: args.kind === 'updated' && booking.rangeOffer && booking.accessToken ? {
-				offer: booking.rangeOffer, condition: booking.rangeFinal?.condition,
-				token: booking.accessToken, amountDue: checkoutBalance(booking), credit: stayMoney(booking).net,
-			} : undefined,
-			unavailableRefund: args.kind === 'cancellation' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe')
-				&& booking.rangeOffer && booking.paymentStatus === 'refunded' ? stayMoney(booking).refunded : undefined,
-		};
-	}
 });
 
 export const getById = publicQuery({

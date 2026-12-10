@@ -18,6 +18,7 @@ export const bookingsTables = {
   ...tripTables,
   ...lifecycleEmailTables,
   ...transferTables,
+  // The old English-only confirmation path; nothing reads or writes it now. Drop it with the next data wipe.
   bookingConfirmationDeliveries: defineTable({
     bookingId: v.id('bookings'), recipient: confirmationRecipient,
     generation: v.string(), attempt: v.number(),
@@ -26,9 +27,8 @@ export const bookingsTables = {
     guestPhone: v.optional(v.string()),
     envelope: v.optional(v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string() })),
     firstSendAt: v.optional(v.number()), providerId: v.optional(v.string()), issue: v.optional(v.string()),
-    /** When this generation was queued; compared with the outbox job (W5a-1) to show and retry the latest send. */
     queuedAt: v.optional(v.number()),
-  }).index('by_bookingId_and_recipient', ['bookingId', 'recipient']),
+  }),
 
   stayingGuests: defineTable({
     bookingId: v.id('bookings'),

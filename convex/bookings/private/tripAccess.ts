@@ -33,22 +33,13 @@ const REPLACE_SCAN = 5;
  * secret, so every host request log sees it. Do not set the switch until the host's request logs and every
  * log drain drop or redact `/trip/*` paths, verified on the real deployment, or until the link moves to a
  * fragment that the page exchanges by POST. Until then it stays off everywhere but tests.
+ *
+ * The same switch turns on "Find my trip" (W2a-2), which also needs `TRIP_RECOVERY_HASH_SECRET` and email
+ * set up. Before setting it, also turn off click and open tracking for the Resend sending domain (otherwise
+ * Resend rewrites the secret link through its tracking redirect).
  */
 export function tripLinksEnabled(): boolean {
 	return process.env.GUEST_TRIP_VIEW_ENABLED === 'true';
-}
-
-/**
- * The `guestTripRecovery` switch (W2a-2; off unless `GUEST_TRIP_RECOVERY_ENABLED=true`, and only with
- * `guestTripView` on, since recovery issues links). Off stops new "Find my trip" requests; sends already
- * accepted still finish, and links already issued keep working.
- *
- * ENABLEMENT GATES, besides `guestTripView`'s: click tracking and open tracking must be off for the Resend
- * sending domain (otherwise Resend rewrites the secret link through its tracking redirect), and
- * `TRIP_RECOVERY_HASH_SECRET` must be set on the Convex deployment.
- */
-export function tripRecoveryEnabled(): boolean {
-	return process.env.GUEST_TRIP_RECOVERY_ENABLED === 'true' && tripLinksEnabled();
 }
 
 /** Purpose-labelled, so the hash of a trip secret can never match one stored for another kind of token. */

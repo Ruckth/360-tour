@@ -9,20 +9,20 @@ import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { DAY_MS } from '../shared/time';
 import { getEffectiveSettings } from '../settings/model';
 import type { MessageLanguage } from '../shared/guestProfileOptions';
-import { queueBookingEmails, removeBookingDeliveries } from './private/confirmationDelivery';
-import { prepareGuestEmail } from './private/deliveryJobs';
+import { queueBookingEmails } from './private/confirmationDelivery';
+import { prepareGuestEmail, removeGuestEmails } from './private/deliveryJobs';
 import { markBookingPaid } from './private/stays';
 import { GUEST_EMAIL_COPY } from './private/guestEmailCopy';
 import { bookingEmail } from './private/guestEmailLayout';
 
-/** The guest email outbox (shop plan W5a-1): `localizedGuestDelivery`, private/deliveryJobs.ts. */
+/** The guest email outbox (shop plan W5a-1): private/deliveryJobs.ts. */
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5);
 const day = (offset: number) => new Date(now + offset * DAY_MS).toISOString().slice(0, 10);
 const ENV = {
 	RESEND_API_KEY: 're_test_only', EMAIL_FROM: 'stay@example.com', OWNER_NOTIFICATION_EMAIL: 'owner@example.com',
-	SITE_URL: 'https://resort.example', GUEST_TRIP_VIEW_ENABLED: 'true', GUEST_LOCALIZED_DELIVERY_ENABLED: 'true',
+	SITE_URL: 'https://resort.example', GUEST_TRIP_VIEW_ENABLED: 'true',
 } as const;
 
 beforeEach(() => {
@@ -84,16 +84,6 @@ async function setup(fields: Partial<Doc<'bookings'>> = {}) {
 }
 
 const tokenIn = (mail: Mail) => /\/trip\/([A-Za-z0-9_-]{43})(?:\s|$)/.exec(mail.text)?.[1];
-
-it('with the switch off, confirmations keep the direct path and nothing goes into the outbox', async () => {
-	vi.stubEnv('GUEST_LOCALIZED_DELIVERY_ENABLED', '');
-	stubMail();
-	const { t, confirm, jobs, bookingId } = await setup();
-	await confirm();
-	const legacy = await t.run((ctx) => ctx.db.query('bookingConfirmationDeliveries').withIndex('by_bookingId_and_recipient', (q) => q.eq('bookingId', bookingId)).collect());
-	expect(legacy.map((row) => row.recipient).sort()).toEqual(['guest', 'owner']);
-	expect(await jobs()).toEqual([]);
-});
 
 it.each([
 	{ locale: 'th' as const, subject: 'ยืนยันการเข้าพักที่ Villa แล้ว', path: '/th/trip/', button: 'เปิด ทริปของฉัน' },
@@ -201,24 +191,13 @@ it('shows staff failed sends with a fixed reason, never provider text, and asks 
 	expect((await job('stay_confirmed')).audit.slice(-1)[0]).toMatchObject({ action: 'resend', by: 'desk@example.com', providerChecked: true });
 });
 
-it('never confirms a recipient twice across the switch, and the booking sheet reads the outbox', async () => {
+it('never confirms a recipient twice, and the booking sheet reads the outbox', async () => {
 	stubMail();
 	const { t, admin, bookingId, wait, confirm, jobs } = await setup();
-	vi.stubEnv('GUEST_LOCALIZED_DELIVERY_ENABLED', '');
-	await confirm();
-	vi.stubEnv('GUEST_LOCALIZED_DELIVERY_ENABLED', 'true');
-	await confirm();
-	expect(await jobs()).toEqual([]); // the legacy rows already confirm both
-
-	await t.run(async (ctx) => {
-		for (const row of await ctx.db.query('bookingConfirmationDeliveries').collect()) await ctx.db.delete(row._id);
-		await ctx.db.patch(bookingId, { confirmationEmailsQueuedAt: undefined, confirmationRecipientsTracked: undefined });
-	});
 	await confirm();
 	await wait();
-	vi.stubEnv('GUEST_LOCALIZED_DELIVERY_ENABLED', ''); // rollback: the legacy path must not mail them again
 	await confirm();
-	expect(await t.run((ctx) => ctx.db.query('bookingConfirmationDeliveries').collect())).toEqual([]);
+	expect(await jobs()).toHaveLength(2);
 	const sheet = await admin.query(api.bookings.admin.getForAdmin, { bookingId });
 	expect(sheet?.confirmationDeliveries.map((row) => [row.recipient, row.status])).toEqual([['guest', 'accepted'], ['owner', 'accepted']]);
 	// A bulk resend skips what was accepted; a named one goes through the outbox, recorded.
@@ -229,6 +208,7 @@ it('never confirms a recipient twice across the switch, and the booking sheet re
 		bookingId, recipient: 'guest', expectedGeneration: guest.generation, expectedAttempt: guest.attempt,
 	});
 	expect((await jobs()).find((row) => row.kind === 'stay_confirmed')!.audit.slice(-1)[0]).toMatchObject({ action: 'resend', by: 'desk@example.com' });
+	expect(await t.run((ctx) => ctx.db.query('bookingConfirmationDeliveries').collect())).toEqual([]);
 });
 
 it('sends lifecycle emails through the outbox once per event, in the stay\'s language, and not to a stay that no longer needs them', async () => {
@@ -236,14 +216,14 @@ it('sends lifecycle emails through the outbox once per event, in the stay\'s lan
 	const { t, bookingId, wait, jobs, patch } = await setup({ guestLocale: 'de', checkIn: day(2), checkOut: day(4), nights: 2 });
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'preArrival', today: day(0) })).toBe(1);
 	await wait();
-	expect(await t.action(internal.bookings.emails.sendPreArrival, { bookingId })).toEqual({ sent: false, reason: 'booking_not_eligible' });
+	expect(await t.mutation(internal.bookings.emails.sendPreArrival, { bookingId })).toBe(false);
 	await wait();
 	expect(mails.map((mail) => mail.subject)).toEqual(['Ihr Aufenthalt in Villa steht bevor']);
 	expect(mails[0].html).toContain('„Meine Reise“ öffnen');
 
 	await patch({ status: 'cancelled', cancellationEmailQueuedAt: now });
-	await t.action(internal.bookings.emails.sendCancellation, { bookingId });
-	await t.action(internal.bookings.emails.sendBookingUpdated, { bookingId });
+	await t.mutation(internal.bookings.emails.sendCancellation, { bookingId });
+	await t.mutation(internal.bookings.emails.sendBookingUpdated, { bookingId });
 	await wait();
 	expect(mails.map((mail) => mail.subject)).toEqual(['Ihr Aufenthalt in Villa steht bevor', 'Ihre Buchung in Villa ist storniert']);
 	expect((await jobs()).map((row) => [row.kind, row.state])).toEqual([['pre_arrival', 'sent'], ['stay_cancelled', 'sent']]);
@@ -254,11 +234,11 @@ it('deletes a booking\'s outbox rows with the booking', async () => {
 	const { t, bookingId, wait, confirm, jobs } = await setup();
 	await confirm();
 	await wait();
-	await t.run((ctx) => removeBookingDeliveries(ctx, bookingId));
+	await t.run((ctx) => removeGuestEmails(ctx, bookingId));
 	expect(await jobs()).toEqual([]);
 });
 
-describe('every real confirmation path queues both recipients in the outbox (switch on)', () => {
+describe('every real confirmation path queues both recipients in the outbox', () => {
 	const sentBoth = async (s: Awaited<ReturnType<typeof setup>>, mails: Mail[]) => {
 		await s.wait();
 		const jobs = (await s.jobs()).filter((row) => row.sourceId === s.bookingId);
@@ -336,41 +316,6 @@ it('a staff retry of a stay never confirmed records who asked', async () => {
 	const queued = await jobs();
 	expect(queued.map((row) => row.kind).sort()).toEqual(['owner_confirmed', 'stay_confirmed']);
 	expect(queued.map((row) => row.audit)).toEqual([[expect.objectContaining({ action: 'queued', by: 'desk@example.com' })], [expect.objectContaining({ action: 'queued', by: 'desk@example.com' })]]);
-});
-
-it('after switching off, a reopened stay shows and retries its new direct send, not the older outbox job', async () => {
-	stubMail((call) => call > 1);
-	const { t, admin, bookingId, wait, jobs } = await setup({ status: 'pending', paymentStatus: 'pending', amountPaid: 0 });
-	await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'confirm', notifyGuest: true });
-	await wait();
-	expect((await jobs()).map((row) => row.state)).toEqual(['sent', 'sent']);
-	vi.stubEnv('GUEST_LOCALIZED_DELIVERY_ENABLED', '');
-	await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'cancel', notifyGuest: false, reason: 'Guest asked' });
-	const cancelled = (await t.run((ctx) => ctx.db.get(bookingId)))!;
-	await admin.mutation(api.bookings.commands.reopenBooking.reopenBooking, {
-		bookingId, expectedRevision: cancelled.revision ?? 0, confirmed: true, reason: 'Guest called back', notifyGuest: true,
-	});
-	for (const ms of [1, 60_000, 120_000, 240_000]) await wait(ms);
-	const sheet = (await admin.query(api.bookings.admin.getForAdmin, { bookingId }))!.confirmationDeliveries;
-	const guest = sheet.find((row) => row.recipient === 'guest')!;
-	expect(guest).toMatchObject({ status: 'failed', attempt: 4 });
-	expect(guest.generation).not.toMatch(/^guest-email\//);
-	await admin.mutation(api.bookings.commands.resendBookingEmails.resendBookingEmails, {
-		bookingId, recipient: 'guest', expectedGeneration: guest.generation, expectedAttempt: guest.attempt,
-	});
-	const row = await t.run((ctx) => ctx.db.query('bookingConfirmationDeliveries').withIndex('by_bookingId_and_recipient', (q) => q.eq('bookingId', bookingId).eq('recipient', 'guest')).unique());
-	expect(row).toMatchObject({ attempt: 5, status: 'queued' });
-	expect((await jobs()).every((job) => job.audit.length === 1)).toBe(true);
-});
-
-it('a job queued before the switch goes off still finishes', async () => {
-	const mails = stubMail();
-	const { wait, confirm, jobs } = await setup();
-	await confirm();
-	vi.stubEnv('GUEST_LOCALIZED_DELIVERY_ENABLED', '');
-	await wait();
-	expect((await jobs()).map((row) => row.state)).toEqual(['sent', 'sent']);
-	expect(mails).toHaveLength(2);
 });
 
 it('an owner address changed only in letter case still gets its notice', async () => {

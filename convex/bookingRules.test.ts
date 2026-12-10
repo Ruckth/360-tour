@@ -714,11 +714,10 @@ it('follows configured pre-arrival and review windows, with catch-up and one-tim
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'review', today: day(0) })).toBe(0);
 });
 
-it('with localizedGuestDelivery on, each claimed pre-arrival and review email goes into the outbox once, never to a stay marked for no guest email', async () => {
+it('each claimed pre-arrival and review email goes into the outbox once, never to a stay marked for no guest email', async () => {
 	const { t, propertyId } = await setup({ preArrivalDaysBefore: 5, reviewDaysAfter: 3 });
 	vi.stubEnv('RESEND_API_KEY', 'test');
 	vi.stubEnv('EMAIL_FROM', 'test@example.com');
-	vi.stubEnv('GUEST_LOCALIZED_DELIVERY_ENABLED', 'true');
 	vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'email' }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
 	await t.run(async (ctx) => {
 		const base = {

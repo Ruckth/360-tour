@@ -3,7 +3,7 @@ import { v } from 'convex/values';
 import { messageLanguage } from '../shared/guestProfileOptions';
 
 /**
- * The guest email outbox (shop plan W5a-1, contract D), behind `localizedGuestDelivery`. One row per
+ * The guest email outbox (shop plan W5a-1, contract D). One row per
  * email event: a stay's confirmation (to the guest and to the owner), a cancellation, an update, the
  * pre-arrival and after-stay emails. `queued` → `sending` → `sent`, with `retry` between automatic
  * attempts, or `failed`. Every automatic attempt reuses the row's provider key and stored message, so the

@@ -437,7 +437,7 @@ describe('guest notifications', () => {
 		expect(await scheduled()).toEqual([]);
 		// Lifecycle emails skip it too.
 		await t.run((ctx) => ctx.db.patch(past, { status: 'confirmed', reviewEmailQueuedAt: Date.now() }));
-		expect(await t.query(internal.bookings.bookings.getLifecycleEmailDetails, { bookingId: past, kind: 'review' })).toBeNull();
+		expect(await t.mutation(internal.bookings.emails.sendReviewRequest, { bookingId: past })).toBe(false);
 
 		// Explicitly notifying a historical correction does email.
 		const past2 = await create(-20, -17, { confirmed: true, notifyGuest: true });
@@ -458,7 +458,7 @@ describe('guest notifications', () => {
 		await t.run((ctx) => ctx.db.patch(bookingId, { stripeCheckoutSessionId: 'cs_web', stripeCheckoutExpiresAt: Date.now() + 60000 }));
 		await t.mutation(internal.bookings.payments.stripe.completeCheckout, { bookingId, sessionId: 'cs_web', amountTotal: 1700000, currency: 'thb', paymentIntentId: 'pi_web' });
 		expect((await get(bookingId)).confirmationEmailsQueuedAt).toEqual(expect.any(Number));
-		expect((await scheduled()).filter((name) => name.includes('sendBookingConfirmation')).length).toBeGreaterThanOrEqual(3);
+		expect((await scheduled()).filter((name) => name.includes('guestEmailDelivery')).length).toBeGreaterThanOrEqual(3);
 	});
 });
 
