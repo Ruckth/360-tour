@@ -237,13 +237,13 @@ describe("Stock UI components and workflow regressions", () => {
     const save = getMutationSpy(api.pos.orders.savePackedLots).mockResolvedValue(true);
     const render = () => root.render(createElement(PackedLotEditor, { line: { _id: lineId, packing: undefined }, disabled: false }));
     const button = (name: string) => [...document.querySelectorAll("button")].find(item => item.textContent === name)!;
-    mockConvex.queries.mockReturnValue({ packing: { revision: 1, packing: packing(2, 0), parts } });
+    mockConvex.queries.mockReturnValue({ data: { revision: 1, packing: packing(2, 0), parts } });
     await act(async () => render());
     await act(async () => button("Confirm packed lots").click());
     const [first] = document.querySelectorAll<HTMLInputElement>('input[type="number"]');
     await act(async () => setInputValue(first, "1"));
 
-    mockConvex.queries.mockReturnValue({ packing: { revision: 2, packing: packing(0, 2), parts } });
+    mockConvex.queries.mockReturnValue({ data: { revision: 2, packing: packing(0, 2), parts } });
     await act(async () => render());
     expect(button("Save packed lots").disabled).toBe(true);
     await act(async () => button("Save packed lots").click());
@@ -338,7 +338,7 @@ describe("Stock UI components and workflow regressions", () => {
       status: "Exhausted", loadMore: vi.fn(),
     }));
     mockConvex.queries.mockImplementation(() => ({
-      preview: { requiresReconciliation: true, line: { before: 18, after: -6, delta: -24, revision: 2 } },
+      data: { requiresReconciliation: true, line: { before: 18, after: -6, delta: -24, revision: 2 } },
     }));
     const post = getMutationSpy(api.commerce.stock.postCorrection)
       .mockRejectedValueOnce(new Error("Response lost"))
@@ -361,7 +361,7 @@ describe("Stock UI components and workflow regressions", () => {
     await act(async () => { submit(); });
     expect(post).toHaveBeenCalledOnce();
     expect(onSuccess).not.toHaveBeenCalled();
-    mockConvex.queries.mockImplementation(() => ({ preview: new Error("Quantity no longer reversible") }));
+    mockConvex.queries.mockImplementation(() => ({ data: new Error("Quantity no longer reversible") }));
     await act(async () => { submit(); });
     expect(post).toHaveBeenCalledTimes(2);
     expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
@@ -671,16 +671,16 @@ describe("Stock UI components and workflow regressions", () => {
     };
 
     mockConvex.queries.mockImplementation((requests) => {
-      const req = requests.preview;
+      const req = requests.data;
       if (!req) return {};
       const lines = (req.args as { lines: { quantity: number }[] }).lines;
       if (lines[0].quantity < -3) {
         const err = new Error("Over on hand") as Error & { data?: { code: string; message: string } };
         err.data = { code: "INVALID_STOCK_ADJUSTMENT", message: "Removing 10 exceeds On hand (3)." };
-        return { preview: err };
+        return { data: err };
       }
       return {
-        preview: {
+        data: {
           lines: [{ variantId: "var_1", before: 3, delta: lines[0].quantity, after: 3 + lines[0].quantity, revision: 1 }],
           requiresReason: false,
         },
@@ -735,7 +735,7 @@ describe("Stock UI components and workflow regressions", () => {
     });
     const staleItem = { ...baseItem, onHand: 4, revision: 2 };
     mockConvex.queries.mockImplementation(() => ({
-      preview: {
+      data: {
         lines: [{ variantId: "var_1", before: 4, delta: -2, after: 2, revision: 2 }],
         requiresReason: false,
       },

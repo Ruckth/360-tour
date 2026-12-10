@@ -13,7 +13,7 @@ export type BookingEditQuote = {
   repriced: boolean;
 };
 
-/** The quote as useQueries hands it back: loading, a refusal, or the answer. */
+/** The live quote: loading, a refusal, or the answer. */
 export type BookingEditQuoteState = { status: "idle" } | { status: "loading" } | { status: "error"; message: string } | { status: "ready"; quote: BookingEditQuote };
 
 export type BookingEditPrice =

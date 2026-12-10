@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { ChevronLeft, ChevronRight, UserRoundPlus } from "lucide-react";
@@ -27,6 +27,7 @@ import { ChaseQueue, clearChasePage } from "./ChaseQueue";
 import { chasePath, FILTER_LABELS, type ChaseFilter } from "./customer-chase";
 import { spendQualifiers } from "./customer-value";
 import { useListReturn } from "./useListReturn";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
@@ -43,10 +44,6 @@ const PAGE_SIZE = 20;
  * "Needs review (3)", "(99+)" from 100 on; just the name while the count loads or is zero. And
  * whether this person sees the VIP view (finance). Either failing only drops it from the view options.
  */
-const TAB_READS = {
-  count: { query: api.bookings.guestLinks.linkReviewCount, args: {} },
-  access: { query: api.pos.customerValue.customerValueAccess, args: {} },
-};
 const SORT_TEXT: Record<DirectorySort | "newest", string> = {
   newest: "Newest first",
   lastStay: "Sorted by last stay",
@@ -60,8 +57,8 @@ const EMPTY_VIEW: Record<ValueView, string> = {
   vip: "No VIP customers yet. VIP starts at Gold, ฿75,000 lifetime spend.",
 };
 
-function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | Error | undefined) {
-  if (!count || count instanceof Error || !count.count) return "Needs review";
+function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined) {
+  if (!count?.count) return "Needs review";
   return `Needs review (${count.more ? "99+" : count.count})`;
 }
 
@@ -74,24 +71,22 @@ type DirectoryProps = { archived: boolean; review?: boolean; chase?: ChaseFilter
 export function CustomersDirectory({ view: requested, ...props }: DirectoryProps) {
   const router = useRouter();
   // A failed count or access read only drops it from the view options; the directory keeps working.
-  const { count: reviewCount, access } = useQueries(TAB_READS) as {
-    count?: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | Error;
-    access?: FunctionReturnType<typeof api.pos.customerValue.customerValueAccess> | Error;
-  };
-  const finance = Boolean(access && !(access instanceof Error) && access.finance);
+  const { data: reviewCount } = useQueryStatus(api.bookings.guestLinks.linkReviewCount, {});
+  const access = useQueryStatus(api.pos.customerValue.customerValueAccess, {});
+  const finance = Boolean(access.data?.finance);
   // VIP shows only once finance access is confirmed; until then the page is All, so All is selected and no
   // query is sent that the server would refuse. Without access, a shared VIP link goes to All.
   const view = requested === "vip" && !finance ? undefined : requested;
-  const noVip = requested === "vip" && access !== undefined && !finance;
+  const noVip = requested === "vip" && access.status !== "pending" && !finance;
   useEffect(() => { if (noVip) router.replace(viewPath("all"), { onlyWhileOn: "/admin/customers" }); }, [noVip, router]);
   const owner = useStaffAccess().email ?? "";
-  const checkingVip = requested === "vip" && access === undefined;
+  const checkingVip = requested === "vip" && access.status === "pending";
   return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} owner={owner} reviewCount={reviewCount} finance={finance} checkingVip={checkingVip} />;
 }
 
 function Directory({ archived, review = false, chase, view, sort, owner, reviewCount, finance, checkingVip }: DirectoryProps & {
   owner: string;
-  reviewCount: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | Error | undefined;
+  reviewCount: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined;
   finance: boolean;
   checkingVip: boolean;
 }) {

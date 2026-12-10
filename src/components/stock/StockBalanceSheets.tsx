@@ -1,4 +1,4 @@
-import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -30,12 +30,12 @@ import {
 } from "./stock-format";
 import { readBlindCountPref, writeBlindCountPref } from "./StockCountMode";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 export { BranchStockAccessSheet } from "./BranchStockAccessSheet";
 export { OpeningStockSheet } from "./OpeningStockSheet";
 
 type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
-type OperationPreviewResult = FunctionReturnType<typeof api.commerce.stock.previewOperation>;
 
 function LotModeGuidanceCallout({
   title,
@@ -129,21 +129,9 @@ export function StockCountSheet({
     return parsed;
   }, [countableItems, counts]);
 
-  const previewQueries = useMemo(
-    (): RequestForQueries =>
-      validLines
-        ? {
-            preview: {
-              query: api.commerce.stock.previewOperation,
-              args: { branchId, kind: "count" as const, lines: validLines, ...(reason.trim() ? { reason: reason.trim() } : {}) },
-            },
-          }
-        : {},
-    [branchId, validLines, reason],
-  );
-  const previewRaw: unknown = useQueries(previewQueries).preview;
-  const previewError = previewRaw instanceof Error ? previewRaw : null;
-  const preview = previewRaw && !(previewRaw instanceof Error) ? (previewRaw as OperationPreviewResult) : undefined;
+  const previewResult = useQueryStatus(api.commerce.stock.previewOperation, validLines ? { branchId, kind: "count" as const, lines: validLines, ...(reason.trim() ? { reason: reason.trim() } : {}) } : "skip");
+  const previewError = previewResult.error ?? null;
+  const preview = previewResult.data ?? undefined;
 
   const liveByVariant = useMemo(() => {
     const map = new Map<string, { revision: number; onHand: number }>();
@@ -600,29 +588,18 @@ export function StockAdjustSheet({
   const parsedQty = parseWholeQuantity(qtyText, { allowZero: false });
   const signedDelta = parsedQty.ok && parsedQty.value ? (direction === "remove" ? -parsedQty.value : parsedQty.value) : null;
 
-  const previewQueries = useMemo(
-    (): RequestForQueries =>
-      !isLotTracked && signedDelta !== null && reasonCode !== ""
-        ? {
-            preview: {
-              query: api.commerce.stock.previewOperation,
-              args: {
-                branchId,
-                kind: "adjust" as const,
-                lines: [{ variantId: item.variantId, quantity: signedDelta }],
-                reasonCode,
-                reason: note.trim() || reasonCode,
-              },
-            },
-          }
-        : {},
-    [isLotTracked, branchId, item.variantId, signedDelta, reasonCode, note],
-  );
-  const previewRaw: unknown = useQueries(previewQueries).preview;
-  const previewError = previewRaw instanceof Error ? previewRaw : null;
-  const preview = previewRaw && !(previewRaw instanceof Error) ? (previewRaw as OperationPreviewResult) : undefined;
+  const wantsPreview = !isLotTracked && signedDelta !== null && reasonCode !== "";
+  const previewResult = useQueryStatus(api.commerce.stock.previewOperation, wantsPreview ? {
+    branchId,
+    kind: "adjust" as const,
+    lines: [{ variantId: item.variantId, quantity: signedDelta }],
+    reasonCode,
+    reason: note.trim() || reasonCode,
+  } : "skip");
+  const previewError = previewResult.error ?? null;
+  const preview = previewResult.data ?? undefined;
 
-  const checkingBalance = previewQueries.preview !== undefined && previewRaw === undefined;
+  const checkingBalance = wantsPreview && previewResult.status === "pending";
   const liveRevision = preview?.lines[0]?.revision ?? liveItem?.revision ?? item.revision;
   const liveOnHand = preview?.lines[0]?.before ?? liveItem?.onHand ?? item.onHand;
   const isStale = liveRevision !== reviewedBalance.revision;

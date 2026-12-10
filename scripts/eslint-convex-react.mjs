@@ -1,6 +1,9 @@
 // convex/react's useQueriesHelper memoizes subscriptions on the `queries` object's reference
 // identity. Passing a fresh object literal each render (including `{}` in a ternary) triggers a
 // render-phase setState loop (React #301) under the real ConvexProvider.
+// Only reads that need several queries at once (a dynamic set, pages) call useQueries directly; a
+// single read that wants its error back uses useQueryStatus (src/shared/convex/use-query-status.ts),
+// which compares args by value, so this rule never has to look at it.
 
 /** @param {any} node */
 function unwrap(node) {
@@ -77,7 +80,7 @@ const stableUseQueries = {
     schema: [],
     messages: {
       unstableRequest:
-        "Pass a stable request object to useQueries (memoized with useMemo or a module-level constant, including an empty constant when off); a fresh object each render loops under ConvexProvider.",
+        "Pass a stable request object to useQueries (memoized with useMemo or a module-level constant, including an empty constant when off); a fresh object each render loops under ConvexProvider. For one query, use useQueryStatus instead.",
     },
   },
   create(context) {

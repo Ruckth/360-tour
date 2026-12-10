@@ -1,4 +1,4 @@
-import { usePaginatedQuery, useQueries, useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { maskContact } from "convex/shared/phone";
@@ -37,6 +37,7 @@ import { CustomerTimeline } from "./CustomerTimeline";
 import { type Balances, balancesHint, balancesText, billText, type Unpaid, unpaidHeadline, unpaidNotes } from "./customer-history";
 import { ValueCard } from "./customer-value";
 import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, readOrigin, TOUCH, viewPath } from "./customer-ui";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type Money = FunctionReturnType<typeof api.pos.customers.customerMoney>;
 type Dialogs = "edit" | "notes" | "merge" | "bills" | null;
@@ -77,8 +78,6 @@ function ProfileLoader({ customerId }: { customerId: CustomerId }) {
  * Back to the list this person came from in this tab, for this account and resort date: the queue,
  * view, filter and search it was (To chase · Balances, page two), else the directory view last used.
  */
-const VIP_ACCESS_QUERY = { access: { query: api.pos.customerValue.customerValueAccess, args: {} } };
-const SKIP_VIP_QUERY = {};
 function useBackTo(customerId: string) {
   const owner = useStaffAccess().email ?? "";
   const today = useResortBusinessDate();
@@ -88,10 +87,8 @@ function useBackTo(customerId: string) {
     ? { href: origin.href, label: origin.label }
     : { href: state?.archived ? directoryPath(true) : viewPath(state?.view ?? "all", state?.sort), label: "Customers" };
   const vip = back.href === viewPath("vip");
-  const { access } = useQueries(vip ? VIP_ACCESS_QUERY : SKIP_VIP_QUERY) as {
-    access?: FunctionReturnType<typeof api.pos.customerValue.customerValueAccess> | Error;
-  };
-  return vip && (!access || access instanceof Error || !access.finance)
+  const { data: access } = useQueryStatus(api.pos.customerValue.customerValueAccess, vip ? {} : "skip");
+  return vip && !access?.finance
     ? { href: directoryPath(false), label: "Customers" } : back;
 }
 

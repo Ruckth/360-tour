@@ -64,9 +64,9 @@ vi.mock("convex/react", () => ({
     if (name === "messaging/adminChat:getSessionDetail") return mocks.detail;
     return mocks.empty;
   },
-  useQueries: (requests: Record<string, { args: { paginationOpts: { cursor: string | null } } }>) =>
-    Object.fromEntries(Object.entries(requests).map(([key, { args }]) => {
-      if (key === "queue") return [key, mocks.queueResult];
+  useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: { paginationOpts: { cursor: string | null } } }>) =>
+    Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => {
+      if (getFunctionName(query) === "messaging/adminChat:queueCounts") return [key, mocks.queueResult];
       mocks.listArgs.push(args);
       const { cursor } = args.paginationOpts;
       const result = cursor === "after-live-movement" ? mocks.reanchoredPage : cursor ? mocks.olderPage : mocks.listResult;

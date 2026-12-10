@@ -16,10 +16,10 @@ vi.mock("convex/react", async (original) => ({
     return adjust;
   },
   useQueries: (queries: Record<string, { query: FunctionReference<"query">; args: unknown }>) => {
-    if (!queries.options) return {};
-    expect(getFunctionName(queries.options.query)).toBe("pos/commands/adjust:takeBackLots");
-    lookup(queries.options.args);
-    return { options: { tracked: true, lots: [
+    if (!queries.data) return {};
+    expect(getFunctionName(queries.data.query)).toBe("pos/commands/adjust:takeBackLots");
+    lookup(queries.data.args);
+    return { data: { tracked: true, lots: [
       { lotId: "a", code: "A", quantity: 1, expiresAt: 2_000_000_000_000 },
       { lotId: "b", code: "B", quantity: 1, expiresAt: 2_100_000_000_000 },
     ] } };

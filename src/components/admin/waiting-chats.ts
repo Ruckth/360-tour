@@ -1,7 +1,6 @@
 import { api } from "convex/_generated/api";
-import type { FunctionReturnType } from "convex/server";
-import { useQueries } from "convex/react";
 import { useAdminNav } from "./staff-access";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 export type WaitingBadge = { text: string; label: string };
 
@@ -12,16 +11,10 @@ export function waitingBadge(waiting: number | null | undefined): WaitingBadge |
   return { text, label: `${text} ${waiting === 1 ? "chat needs" : "chats need"} you` };
 }
 
-const queueCountQuery = api.messaging.adminChat.queueCounts;
-const queueCountRequest = { queue: { query: queueCountQuery, args: {} } };
-const noQueueCountRequest = {};
-
 /** Preserve the common Convex subscription while isolating a failed count from its host view. */
 export function useSafeQueueCounts(enabled = true) {
-  const { queue } = useQueries(enabled ? queueCountRequest : noQueueCountRequest) as {
-    queue?: FunctionReturnType<typeof queueCountQuery> | Error;
-  };
-  return queue instanceof Error ? null : queue;
+  const queue = useQueryStatus(api.messaging.adminChat.queueCounts, enabled ? {} : "skip");
+  return queue.status === "error" ? null : queue.data;
 }
 
 /** Subscribe only when the staff member can open Chats. */

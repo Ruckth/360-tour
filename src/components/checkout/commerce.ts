@@ -1,8 +1,9 @@
-import { useConvex, useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useConvex, useMutation, useQueries, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionArgs, PaginationResult } from "convex/server";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AdjustTarget, ApprovalId, CustomerPage, HistoryAudience, HistoryEntry, OrderId, PaymentAttemptView, Returnable, ReturnLookup, ReturnLotOptions, ReturnRecord, ReturnRequestArgs, ReturnRequestStatus } from "./types";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 /*
  * The commerce readers over Convex: History, the receipt's payment attempt and open return, and the
@@ -232,10 +233,8 @@ export function useReturn(args: ReturnLookup | null): ReturnRecord | null | unde
 
 /** The stock lots each returned good can go back to; an Error when the lookup fails. */
 export function useReturnLots(args: ReturnLotsLookup | null): ReturnLotOptions[] | Error | undefined {
-  const key = args ? JSON.stringify(args) : "";
-  const lotRequests = useMemo((): RequestForQueries =>
-    key ? { lots: { query: api.pos.commands.returnItems.lots, args: JSON.parse(key) as ReturnLotsLookup } } : {}, [key]);
-  return useQueries(lotRequests).lots as ReturnLotOptions[] | Error | undefined;
+  const lots = useQueryStatus(api.pos.commands.returnItems.lots, args ?? "skip");
+  return lots.error ?? lots.data;
 }
 
 /** The signed-in cashier's own request; null when it isn't theirs. */

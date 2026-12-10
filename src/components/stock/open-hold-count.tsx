@@ -1,20 +1,13 @@
-import { useMemo } from "react";
-import { useQueries, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
-import type { FunctionReturnType } from "convex/server";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
-
-const countQuery = api.commerce.purchasing.openHoldCount;
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 /** A failed or inaccessible purchasing count must leave navigation and POS approvals usable. */
 export function useOpenHoldLabel() {
   const { current } = useAdminBranch();
   const branchId = current?.id;
-  const requests = useMemo((): RequestForQueries => branchId ? { holds: { query: countQuery, args: { branchId } } } : {}, [branchId]);
-  const { holds } = useQueries(requests) as {
-    holds?: FunctionReturnType<typeof countQuery> | Error;
-  };
-  if (!holds || holds instanceof Error || !(holds.count > 0)) return null;
+  const { data: holds } = useQueryStatus(api.commerce.purchasing.openHoldCount, branchId ? { branchId } : "skip");
+  if (!holds || !(holds.count > 0)) return null;
   return `${holds.count}${holds.capped ? "+" : ""} open ${holds.count === 1 && !holds.capped ? "hold" : "holds"}`;
 }
 
