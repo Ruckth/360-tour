@@ -1,7 +1,7 @@
 import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useStaffAccess } from "@/components/admin/staff-access";
-import type { Customer, CustomerPage } from "./backend";
+import type { Customer, CustomerPage } from "./types";
 
 const NOTHING_TO_LOAD: CustomerPage<Customer> = { results: [], status: "Exhausted", loadMore: () => {} };
 

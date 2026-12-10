@@ -4,7 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { useMemo } from "react";
 import { formatMoney } from "@/shared/format";
 import { staffDate } from "@/lib/staff-time";
-import type { CommerceCopy, HistoryEntry } from "@/components/checkout/backend";
+import type { CommerceCopy, HistoryEntry } from "@/components/checkout/types";
 import { historyEntry } from "@/components/checkout/commerce-readers";
 import { HistoryEntries } from "@/components/checkout/EditHistory";
 import { t } from "./checkout-rules-copy";

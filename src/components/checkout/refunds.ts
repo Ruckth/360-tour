@@ -2,9 +2,9 @@ import { parseMoneyInput } from "@/lib/money-input";
 import { staffDate } from "@/lib/staff-time";
 import type { api } from "convex/_generated/api";
 import type { FunctionArgs } from "convex/server";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { errorText, resortMidnight } from "@/lib/staff-bookings";
-import type { OrderLine, OrderView } from "./backend";
+import type { OrderLine, OrderView } from "./types";
 
 /**
  * POS line refunds as checkout shows them (convex/pos/private/orderRefunds.ts). Refund amounts are integer

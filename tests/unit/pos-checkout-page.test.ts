@@ -14,7 +14,6 @@ vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push }),
   useSearchParams: () => nav.params,
 }));
-vi.mock("@/components/checkout/convex-backend", () => ({ convexCheckoutBackend: {} }));
 vi.mock("@/components/checkout/checkout-actions", () => {
   const actions = { openOrderFor };
   return { useCheckoutActions: () => actions };

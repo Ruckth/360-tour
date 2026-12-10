@@ -1,6 +1,6 @@
 import { MAX_TENDERS, stillToCollect } from "convex/shared/orderMath";
 import { resortIsoDate } from "@/lib/staff-bookings";
-import type { ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, ReviewedCustomer } from "./backend";
+import type { ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, ReviewedCustomer } from "./types";
 
 /*
  * The attempt flow's rules, kept out of the components so they can be read and tested on their

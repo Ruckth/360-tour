@@ -1,23 +1,20 @@
 /// <reference types="vite/client" />
 import { seedTestBranch } from '../../convex/testing/staff.test-support';
 import { convexTest } from "convex-test";
-import { useConvexConnectionState, useMutation, useQuery } from "convex/react";
-import { useSyncExternalStore } from "react";
 import { resolveCommerceSettings } from "../../convex/commerce/model";
 import { makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
 import schema from "../../convex/schema";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import type { CommerceAccess } from "@/components/checkout/backend";
-import { cutoverAccess, payDeskCommerce, pinLoadedAccess, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
+import type { CommerceAccess } from "@/components/checkout/types";
 import { deviceKey, randomKey } from "@/components/checkout/pay-desk";
 import { track } from "./checkout-act";
 import { createTestConvex } from "./convex-client";
 
 /*
  * The pay desk on the real backend, in process: the registered Convex functions over a convex-test
- * database (tests/support/convex-client.ts), with the same adapter the live checkout uses
- * (payDeskCommerce over convex/react). Settings rows are test data; every payment step crosses a
+ * database (tests/support/convex-client.ts), read and written through the checkout's own hooks
+ * (convex/react). Settings rows are test data; every payment step crosses a
  * registered function. `loseNext(name)` drops one answer after the write commits, like a dropped
  * connection.
  */
@@ -63,8 +60,6 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     canSell: { products: false, vouchers: false, sessionPackages: false, mixedPackages: false },
     paymentsMode: options.mode ?? "attempts", paused: Boolean(options.paused), tillReady: true,
   };
-  // The live checkout's transport: convex/react under this test's client.
-  const transport: PayDeskTransport = { useConnectionState: useConvexConnectionState, useMutation, useQuery: useQuery as PayDeskTransport["useQuery"] };
   // liveAccess: the cutover lane's reader and acknowledgement, exactly as the live checkout wires them.
   // Otherwise: this page loaded on an acknowledged till, as the cutover reader leaves it.
   const revision = options.cutover?.revision ?? 0;
@@ -74,13 +69,8 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     return tillId;
   }
   if (!options.liveAccess && (options.mode ?? "attempts") === "attempts") localStorage.setItem("checkout.tillId", await acknowledgedTill());
-  const accessVersion = { value: 0, listeners: new Set<() => void>() };
-  const commerce = payDeskCommerce(transport, options.liveAccess ? cutoverAccess(transport) : () => {
-    useSyncExternalStore((fn) => { accessVersion.listeners.add(fn); return () => { accessVersion.listeners.delete(fn); }; }, () => accessVersion.value);
-    pinLoadedAccess(access.paymentsMode, access.paymentsMode === "attempts" ? revision : null);
-    return access;
-  });
-  const backend = { ...convex, commerce };
+  if (!options.liveAccess) convex.override(api.commerce.settings.getAccess, () => ({ ...access, cutoverRevision: access.paymentsMode === "attempts" ? revision : null }) as never);
+  const backend = convex;
 
   const as = () => t.withIdentity(identity());
   return Object.assign(backend, {
@@ -110,8 +100,6 @@ export async function createPayDeskBackend(options: { mode?: "direct" | "attempt
     },
     async setAccess(patch: Partial<CommerceAccess>) {
       access = { ...access, ...patch };
-      accessVersion.value++;
-      accessVersion.listeners.forEach((fn) => fn());
       await t.run((ctx) => ctx.db.patch(settingsId, { paymentsMode: access.paymentsMode }));
       await refresh();
     },

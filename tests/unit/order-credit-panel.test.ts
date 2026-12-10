@@ -6,7 +6,7 @@ import { createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CheckoutDraftProvider } from "@/components/checkout/CheckoutDrafts";
-import { COMMERCE_OFF, type CustomerId, type OrderView } from "@/components/checkout/backend";
+import type { CustomerId, OrderView } from "@/components/checkout/types";
 import { useCatalog } from "@/components/checkout/CheckoutView";
 import { FixtureProvider } from "../support/convex-client";
 import type { Id } from "convex/_generated/dataModel";
@@ -21,7 +21,7 @@ const alice = "alice" as CustomerId;
 const bob = "bob" as CustomerId;
 const main = "main" as Id<"branches">;
 let credit = { available: 50000, goodwill: 0, merging: false, customerId: alice, branchId: main };
-const addCreditTopUp = vi.fn(async () => ({ orderId, lineId: "fxline000009" as OrderView["lines"][number]["_id"] }));
+const addCreditTopUp = vi.fn<(args: unknown) => Promise<unknown>>(async () => ({ orderId, lineId: "fxline000009" as OrderView["lines"][number]["_id"] }));
 
 /** The fixture order as `shape` changes it, in the order panel. */
 function Harness({ shape }: { shape: (view: OrderView) => OrderView }) {
@@ -32,11 +32,8 @@ function Harness({ shape }: { shape: (view: OrderView) => OrderView }) {
   return createElement(OrderPanel, { view, payerCredit: credit, topUp: credit, title: view.order.title, catalog, run: async (task) => { await task(orderId, {}); return true; }, onPaid: () => {} });
 }
 function render(shape: (view: OrderView) => OrderView) {
-  const withCredit = {
-    ...backend,
-    commerce: { ...COMMERCE_OFF, usePayerCredit: () => credit, useActions: () => ({ ...COMMERCE_OFF.useActions(), addCreditTopUp }) },
-  };
-  return act(async () => root.render(createElement(FixtureProvider, { backend: withCredit },
+  backend.override(api.pos.checkoutCredit.addCreditTopUp, (args) => addCreditTopUp(args) as never);
+  return act(async () => root.render(createElement(FixtureProvider, { backend },
     createElement(CheckoutDraftProvider, {} as ComponentProps<typeof CheckoutDraftProvider>, createElement(Harness, { shape })))));
 }
 const text = () => document.body.textContent ?? "";

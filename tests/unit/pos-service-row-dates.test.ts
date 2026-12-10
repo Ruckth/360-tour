@@ -4,7 +4,7 @@ import { createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
-import type { CheckoutActions, OrderId } from "@/components/checkout/backend";
+import type { CheckoutActions, OrderId } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { serviceScheduleValue, serviceStartLabel } from "@/components/checkout/service-row-dates";

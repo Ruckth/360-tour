@@ -1,17 +1,15 @@
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { ConvexError } from "convex/values";
 import type { Id } from "convex/_generated/dataModel";
-import { getFunctionName } from "convex/server";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
-import { COMMERCE_OFF, CheckoutBackendProvider, returnArgs, type CheckoutBackend, type OrderId, type ReturnsDesk, type ReturnsDeskActions } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/types";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
-import { cutoverAccess, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
 import { deviceKey, rememberTill } from "@/components/checkout/pay-desk";
 import "@/app.css";
 import commerceEn from "../../messages/commerce/en.json";
@@ -55,9 +53,7 @@ const orderId = await call<OrderId>("orderId", []);
 // second for writes made on another screen.
 type Entry = { name: string; args: unknown; value: unknown; error?: unknown };
 const cache = new Map<string, Entry>();
-let version = 0;
-const listeners = new Set<() => void>();
-const notify = () => { version++; listeners.forEach((fn) => fn()); notifyFixtureStore(); };
+const notify = notifyFixtureStore;
 async function load(entry: Entry) {
   try {
     entry.value = await call("query", [role, entry.name, entry.args]);
@@ -83,10 +79,6 @@ function read(name: string, args: unknown) {
   if (entry.error) throw entry.error;
   return entry.value;
 }
-function useRead<T>(name: string, args: unknown | "skip"): T | undefined {
-  useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => version);
-  return args === "skip" ? undefined : read(name, args) as T | undefined;
-}
 async function write<T>(name: string, args: unknown): Promise<T> {
   window.fixtureTaps?.push(`write:${name}`);
   try {
@@ -105,38 +97,18 @@ if (settingsPage) {
   const ack = await call<{ tillId: Id<"tills"> }>("mutation", [role, "commerce/paymentCutover:acknowledge", { deviceKey: deviceKey(), loadedMode: "attempts", loadedRevision: cutoverRevision }]);
   rememberTill(ack.tillId);
 }
-const transport: PayDeskTransport = {
-  useQuery: ((ref, args) => useRead(getFunctionName(ref), args)) as PayDeskTransport["useQuery"],
-  useMutation: ((ref) => (args: unknown) => write(getFunctionName(ref), args)) as PayDeskTransport["useMutation"],
-};
-
-const R = "pos/commands/returnItems:";
-const returnActions: ReturnsDeskActions = {
-  preview: (args) => call("query", [role, `${R}preview`, args]),
-  authorize: (args) => write(`${R}authorize`, args),
-  askManager: (args) => write(`${R}askManager`, args),
-  decideApproval: (args) => write(`${R}decideApproval`, args),
-  claim: (args) => write(`${R}claim`, args),
-  arm: (args) => write(`${R}arm`, args),
-  recordPayout: (args) => write(`${R}recordPayout`, args),
-  retry: (args) => write(`${R}retry`, args),
-  cancel: (args) => write(`${R}cancel`, args),
-  release: (args) => write(`${R}release`, args),
-};
-const returns: ReturnsDesk = {
-  useLots: () => [],
-  useReturn: (args) => useRead(`${R}get`, args ? returnArgs(args) : "skip"),
-  useRequestStatus: (requestId) => useRead("pos/staffApprovals:myStatus", requestId ? { requestId } : "skip"),
-  useActions: () => returnActions,
-};
-// Checkout's reads (the receipt, approvals) come from the same database; the business is named here.
-registerFixtureBackend({ handles: (name) => name.startsWith("pos/"), read, write });
-registerFixtureFunctions({ queries: { "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove Retreat" }) } });
-const backend: CheckoutBackend = {
-  // Commerce receipts exist only after the payments cutover.
-  commerce: settingsPage ? { ...COMMERCE_OFF, useAccess: cutoverAccess(transport) } : { ...COMMERCE_OFF, useAccess: () => ({ ...COMMERCE_OFF.useAccess()!, paymentsMode: "attempts" }) },
-  returns,
-};
+// Checkout's reads (the receipt, approvals, returns) come from the same database; the business is
+// named here. Commerce receipts exist only after the payments cutover: a Settings tab reads its
+// access from the database (and acknowledges there), the checkout's is already admitted.
+registerFixtureBackend({ handles: (name) => name.startsWith("pos/") || (settingsPage && /^commerce\/(settings|paymentCutover):/.test(name)), read, write });
+registerFixtureFunctions({ queries: {
+  "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove Retreat" }),
+  ...(settingsPage ? {} : { "commerce/settings:getAccess": () => ({
+    settingsRevision: 0, switches: { products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off" },
+    canSell: { products: false, vouchers: false, sessionPackages: false, mixedPackages: false },
+    paymentsMode: "attempts", paused: false, tillReady: true, cutoverRevision: null,
+  }) }),
+} });
 
 const access: StaffAccessView = {
   email: EMAILS[role], role, pendingInvitation: null, companyScope: false, branches: [], marketingInvitation: null, marketingRole: null,
@@ -160,7 +132,7 @@ function Harness() {
   const [, setOpen] = useState<Id<"orders"> | null>(null);
   return (
     <StaffAccessProvider access={access}>
-      <CheckoutBackendProvider backend={backend}>
+      <>
         <div className="flex h-dvh flex-col bg-background text-foreground" data-fixture-ready="" data-role={role}>
           <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border bg-card/95 px-4 sm:px-6">
             <h1 className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold tracking-tight">{settingsPage ? "Settings" : "Checkout"}</h1>
@@ -170,7 +142,7 @@ function Harness() {
             {settingsPage ? null : <ReceiptView orderId={orderId} onNewSale={() => {}} onOpenOrder={setOpen} />}
           </div>
         </div>
-      </CheckoutBackendProvider>
+      </>
     </StaffAccessProvider>
   );
 }

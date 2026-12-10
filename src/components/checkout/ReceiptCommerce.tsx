@@ -1,14 +1,16 @@
 import { History } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type RefObject } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { lastUsableAt } from "convex/shared/commerce/validity";
 import { lineCouponDiscount, lineGross, lineMemberDiscount, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
-import { refusalText, useCommerce, type AdjustTarget, type CommerceCopy, type ExternalMethod, type LegState, type OrderId, type OrderLine } from "./backend";
+import { refusalText } from "./commerce-refusals";
+import type { AdjustTarget, CommerceCopy, ExternalMethod, LegState, OrderId, OrderLine, PaymentAttemptView, ReturnView } from "./types";
 import { contentLabel, depositSurplusLabel, formatResort, voucherTenderLabel, type ReceiptCommerce, type ReceiptRowExtras, type VoucherTender } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
+import { useReceiptAttempt, useReturnable } from "./commerce";
 
 /**
  * The commerce parts of a receipt (plan v27). ReceiptView renders these only for a receipt that has
@@ -156,17 +158,19 @@ export function RowHistory({ line, extras, receipt }: { line: OrderLine; extras:
 
 /** The payment attempt behind this receipt and any open return, read-only, beside the receipt. */
 export function CommerceReceiptStatus({ orderId }: { orderId: OrderId }) {
-  const commerce = useCommerce();
-  const attempt = commerce.usePaymentAttempt(orderId);
-  const returnable = commerce.useReturnable(orderId);
-  const copy = useCommerceCopy();
+  const attempt = useReceiptAttempt(orderId);
+  const returnable = useReturnable(orderId);
   // A plain settled payment already reads on the receipt; the card shows when there is more to it.
-  const explain = attempt && (attempt.status !== "settled" || attempt.legs.length > 1 || attempt.legs.some((leg) => leg.state !== "taken"));
+  const explain = attempt && (attempt.status !== "settled" || attempt.legs.length > 1 || attempt.legs.some((leg) => leg.state !== "taken")) ? attempt : null;
   const open = returnable?.open ?? null;
-  if (!explain && !open) return null;
+  return explain || open ? <ReceiptStatusCards attempt={explain} open={open} /> : null;
+}
+
+function ReceiptStatusCards({ attempt, open }: { attempt: PaymentAttemptView | null; open: ReturnView | null }) {
+  const copy = useCommerceCopy();
   return (
     <>
-      {explain ? (
+      {attempt ? (
         <Card role="region" aria-label={copy.t("receipt.payment")} data-testid="receipt-attempt" className="grid gap-2 p-4 sm:p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h3 className="text-base font-semibold">{copy.t("receipt.payment")}</h3>

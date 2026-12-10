@@ -1,8 +1,6 @@
 import { Bell, BellOff } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CheckoutStaffControls, type ApprovalsHandle } from "@/components/checkout/ApprovalsPanel";
-import { CheckoutBackendProvider, type CheckoutBackend } from "@/components/checkout/backend";
-import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { useOpenHoldLabel } from "@/components/stock/open-hold-count";
 import { Button } from "@/components/ui/button";
@@ -49,16 +47,14 @@ export function useAdminApprovals(): ApprovalsHandle | null {
   return useSyncExternalStore(store?.subscribe ?? noSubscription, store?.get ?? nothing, nothing);
 }
 
-/** The approvals queue and its panel, with no button of its own. On the live Convex backend by default. */
-export function AdminApprovalsQueue({ backend = convexCheckoutBackend }: { backend?: CheckoutBackend }) {
+/** The approvals queue and its panel, with no button of its own. */
+export function AdminApprovalsQueue() {
   const store = useContext(StoreContext);
   const holds = useOpenHoldLabel();
   if (!store) return null;
   return (
     <InlineErrorBoundary message="Approvals didn’t load." renderFallback={(retry) => <Unavailable publish={store.set} retry={retry} />}>
-      <CheckoutBackendProvider backend={backend}>
-        <CheckoutStaffControls heldGoods={holds} publish={store.set} />
-      </CheckoutBackendProvider>
+      <CheckoutStaffControls heldGoods={holds} publish={store.set} />
     </InlineErrorBoundary>
   );
 }

@@ -5,7 +5,7 @@ import { FixtureProvider } from "../support/convex-client";
 import { createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { CustomerId, OrderId } from '@/components/checkout/backend';
+import type { CustomerId, OrderId } from '@/components/checkout/types';
 import { CheckoutView } from '@/components/checkout/CheckoutView';
 import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 

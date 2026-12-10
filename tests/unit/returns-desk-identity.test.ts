@@ -1,11 +1,13 @@
 import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
 import { createElement, type ComponentProps, type ReactNode } from "react";
+import { createTestConvex, FixtureProvider } from "../support/convex-client";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import commerceEn from "../../messages/commerce/en.json";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, returnArgs, type OrderView, type ReturnLookup, type ReturnsDesk } from "@/components/checkout/backend";
+import { returnArgs } from "@/components/checkout/commerce";
+import type { OrderView } from "@/components/checkout/types";
 import { rememberTill } from "@/components/checkout/pay-desk";
 import { ReplacementVouchers } from "@/components/checkout/ReturnItemsEntry";
 import { returnsTillId } from "@/components/checkout/returns-desk";
@@ -43,10 +45,11 @@ it("asks the server for the latest completed return with replacement vouchers", 
 });
 
 it("shows Replacement vouchers on a returned receipt: each names the voucher it replaces and its last usable day (astra r3 B3, B4)", async () => {
-  const lookups: (ReturnLookup | null)[] = [];
-  const desk = {
-    useLots: () => [],
-    useReturn: (args: ReturnLookup | null) => {
+  const lookups: unknown[] = [];
+  const convex = createTestConvex({
+    mutation: async () => null,
+    query: async (name, args) => {
+      expect(name).toBe("pos/commands/returnItems:get");
       lookups.push(args);
       return { giftSlips: [
         { voucherId: "v1", replaces: "o1", code: "GV-7KQ2-Q9XD", amount: 50000, expiresAt: null },
@@ -55,12 +58,12 @@ it("shows Replacement vouchers on a returned receipt: each names the voucher it 
         { voucherId: "v3", replaces: "o3", code: "GV-9MT4-Y2CD", amount: 25000, expiresAt: Date.parse("2027-02-19T00:00:00+07:00") },
       ] };
     },
-  } as unknown as ReturnsDesk;
+  });
   // A voucher-only return refunds no cash (returnedTotal 0); its gift slips still come back after a reload.
   const voucherPayments = [{ _id: "p2", voucherId: "o2", amount: 25000, codeMask: "GV-••••-Q9XD" }, { _id: "p3", voucherId: "o3", amount: 25000, codeMask: "GV-••••-R8TB" }];
   const view = (fields: Record<string, unknown>) => ({ order: { _id: "order1", returnedTotal: 0 }, commerce: { hasReplacementSlips: true }, activeReturn: null, voucherPayments, ...fields }) as unknown as OrderView;
   const show = (receipt: OrderView) => act(async () => root.render(createElement(
-    CheckoutBackendProvider, { backend: { returns: desk } } as ComponentProps<typeof CheckoutBackendProvider>,
+    FixtureProvider, { backend: convex },
     createElement(IntlProvider, { locale: "en", timeZone: "Asia/Bangkok", messages: commerceEn } as unknown as ComponentProps<typeof IntlProvider>,
       createElement(ReplacementVouchers, { view: receipt }) as ReactNode),
   )));

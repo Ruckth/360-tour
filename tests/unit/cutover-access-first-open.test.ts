@@ -4,7 +4,7 @@ import { createElement, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { cutoverAccess, resetPinnedAccess, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
+import { resetPinnedAccess, useCommerceAccess } from "@/components/checkout/pay-desk-backend";
 import { rememberTill } from "@/components/checkout/pay-desk";
 
 /*
@@ -12,8 +12,13 @@ import { rememberTill } from "@/components/checkout/pay-desk";
  * already admitted at checkout. The first access answer pins the cutover revision; acknowledging
  * returns the till this device already has. Neither changes React state, and the server's answer to
  * the first arguments never changes, so the panel stayed on loading until something else rendered.
- * This transport re-renders only when an answer changes, as Convex does.
+ * This fake convex/react re-renders only when an answer changes, as Convex does.
  */
+
+vi.mock("convex/react", () => ({
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => fake.useQuery(ref, args),
+  useMutation: () => fake.useMutation(),
+}));
 
 const TILL = "till-front-desk";
 const REVISION = 3;
@@ -41,8 +46,8 @@ function rerun() {
   }
   if (changed) { version++; listeners.forEach((fn) => fn()); }
 }
-const transport: PayDeskTransport = {
-  useQuery: (<F extends FunctionReference<"query">>(ref: F, args: unknown) => {
+const fake = {
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
     useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => version);
     expect(getFunctionName(ref)).toBe("commerce/settings:getAccess");
     const { deviceKey: _device, ...rest } = args as { deviceKey: string };
@@ -53,18 +58,17 @@ const transport: PayDeskTransport = {
       setTimeout(() => { answers.set(key, serverAccess(rest)); version++; listeners.forEach((fn) => fn()); }, 5);
     }
     return answers.get(key);
-  }) as PayDeskTransport["useQuery"],
-  useMutation: (() => async () => {
+  },
+  useMutation: () => async () => {
     acknowledgements++;
     acknowledged = true;
     setTimeout(rerun, 5);
     return { tillId: TILL, revision: REVISION, acknowledgedAt: Date.now() };
-  }) as PayDeskTransport["useMutation"],
+  },
 };
 
-const useAccess = cutoverAccess(transport);
 function Probe() {
-  const access = useAccess();
+  const access = useCommerceAccess();
   return createElement("p", null, access ? `${access.paymentsMode} · ready ${access.tillReady}` : "loading");
 }
 

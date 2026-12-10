@@ -1,8 +1,9 @@
 import { createTranslator } from "use-intl";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { staffDate, staffTime } from "@/lib/staff-time";
 import commerceEn from "../../../messages/commerce/en.json";
-import { refusalText, type CommerceCopy, type ExternalMethod, type PayRefusal } from "./backend";
+import { refusalText } from "./commerce-refusals";
+import type { CommerceCopy, ExternalMethod, PayRefusal } from "./types";
 
 /** The pay desk's words, from messages/commerce/en.json (the admin is English today). */
 const t = createTranslator({ locale: "en", messages: commerceEn, namespace: "Commerce" }) as unknown as CommerceCopy["t"];

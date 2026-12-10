@@ -1,8 +1,7 @@
 import { ConvexProvider, type ConvexReactClient } from "convex/react";
 import { getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
-import { createElement, type ComponentProps, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { CheckoutBackendProvider, type CheckoutBackend } from "@/components/checkout/backend";
 import { track } from "./checkout-act";
 
 /*
@@ -134,7 +133,7 @@ export function pageOf<T>(rows: T[], { isDone = true, continueCursor = "" }: { i
  * A canned preview backend (components/checkout/fixture-backend) behind a test client, so a test can
  * override one answer and re-read with `refresh`.
  */
-export function overCanned<B extends CheckoutBackend & { client: ConvexReactClient }>(canned: B) {
+export function overCanned<B extends { client: ConvexReactClient }>(canned: B) {
   const convex = createTestConvex({
     query: (name, args) => canned.client.query(makeFunctionReference<"query">(name), args),
     mutation: (name, args) => canned.client.mutation(makeFunctionReference<"mutation">(name), args),
@@ -142,7 +141,7 @@ export function overCanned<B extends CheckoutBackend & { client: ConvexReactClie
   return { ...canned, ...convex };
 }
 
-/** The test's Convex client, and the commerce readers and returns desk when the fixture has them. */
-export function FixtureProvider({ backend, children }: { backend: { client: ConvexReactClient } & CheckoutBackend; children?: ReactNode }) {
-  return createElement(ConvexProvider, { client: backend.client }, createElement(CheckoutBackendProvider, { backend: backend as CheckoutBackend } as ComponentProps<typeof CheckoutBackendProvider>, children));
+/** The test's Convex client. */
+export function FixtureProvider({ backend, children }: { backend: { client: ConvexReactClient }; children?: ReactNode }) {
+  return createElement(ConvexProvider, { client: backend.client }, children);
 }

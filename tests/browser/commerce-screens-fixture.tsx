@@ -1,14 +1,12 @@
 import { IntlProvider } from "use-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
-import { CheckoutBackendProvider } from "@/components/checkout/backend";
 import { ConvexProvider } from "convex/react";
 import { notifyFixtureStore } from "./convex-mock";
 import { CheckoutPreview, previewBackend } from "@/components/checkout/CheckoutPreview";
 import { CommerceMessages } from "@/components/checkout/commerce-messages";
-import { historyEntry } from "@/components/checkout/commerce-readers";
 import EditHistory from "@/components/checkout/EditHistory";
 import { previewQueue } from "@/components/checkout/design/commerce-approvals";
 import { commerceReceipt } from "@/components/checkout/design/commerce-receipt";
@@ -69,43 +67,45 @@ const publishRows = [
     before: { contents: [{ contentKey: "massage", kind: "session", serviceIds: ["v574az9yevd878g3ttnq5vqrm58jh4qs"], units: 5, label: "Traditional Thai Massage" }] },
     after: { contents: [{ contentKey: "massage", kind: "session", serviceIds: ["v5716vh32a09k3mrge6ek8mrds8jgdax"], units: 5, label: "Aromatherapy Massage" }] },
     staff: { actorName: "Ploy", reason: "other", reasonText: "Updated eligible treatment" } },
-].map((row) => historyEntry(row as unknown as Parameters<typeof historyEntry>[0]));
+];
 
 function PublishHistory() {
-  const base = previewBackend("empty", "live");
-  const backend = { ...base, commerce: { ...base.commerce!, useHistory: () => ({ results: publishRows, status: "Exhausted" as const, loadMore: () => {} }) } };
+  const backend = previewBackend("empty", "live", { "commerce/history:staffPage": () => ({ page: publishRows, isDone: true, continueCursor: "" }) });
   return (
     <CommerceMessages messages={commerceEn}>
-      <CheckoutBackendProvider backend={backend}>
+      <ConvexProvider client={backend.client}>
         <div className="h-dvh bg-background" />
         <EditHistory target={{ targetType: "package", targetId: "fxpkggold" as never }} title="Gold Wellness" onClose={() => {}} />
-      </CheckoutBackendProvider>
+      </ConvexProvider>
     </CommerceMessages>
   );
 }
 
-/** usePaginatedQuery's states for a first page that Convex splits (SplitRequired), 250 ms apart. */
-function useColdHistory(rows: typeof publishRows) {
-  const [step, setStep] = useState(0);
-  useEffect(() => {
-    if (step >= 2) return;
-    const timer = setTimeout(() => setStep(step + 1), 250);
-    return () => clearTimeout(timer);
-  }, [step]);
-  if (step === 0) return { results: [], status: "LoadingFirstPage" as const, loadMore: () => {} };
-  if (step === 1) return { results: [], status: "LoadingMore" as const, loadMore: () => {} };
-  return { results: rows, status: "Exhausted" as const, loadMore: () => {} };
+/** A cold open as Convex answers it, 250 ms apart: loading, then the first page split (SplitRequired, no rows yet), then its rows. */
+function coldPages(rows: unknown[]) {
+  let openedAt: number | undefined;
+  return (args: Record<string, unknown>) => {
+    if (openedAt === undefined) {
+      openedAt = Date.now();
+      setTimeout(notifyFixtureStore, 260);
+      setTimeout(notifyFixtureStore, 520);
+    }
+    const at = Date.now() - openedAt;
+    const { cursor } = args.paginationOpts as { cursor: string | null };
+    if (at < 250) return undefined;
+    if (at < 500) return cursor === null ? { page: [], isDone: false, continueCursor: "end", pageStatus: "SplitRequired", splitCursor: "mid" } : undefined;
+    return cursor === null ? { page: rows, isDone: false, continueCursor: "mid" } : { page: [], isDone: true, continueCursor: "end" };
+  };
 }
 
 function ColdHistory({ empty }: { empty: boolean }) {
-  const base = previewBackend("empty", "live");
-  const backend = { ...base, commerce: { ...base.commerce!, useHistory: () => useColdHistory(empty ? [] : publishRows) } };
+  const [backend] = useState(() => previewBackend("empty", "live", { "commerce/history:staffPage": coldPages(empty ? [] : publishRows) }));
   return (
     <CommerceMessages messages={commerceEn}>
-      <CheckoutBackendProvider backend={backend}>
+      <ConvexProvider client={backend.client}>
         <div className="h-dvh bg-background" />
         <EditHistory target={{ targetType: "voucher", targetId: "fxvoucher" as never }} title="Gift voucher" onClose={() => {}} />
-      </CheckoutBackendProvider>
+      </ConvexProvider>
     </CommerceMessages>
   );
 }
@@ -130,14 +130,12 @@ function FilteredQueue() {
     <CommerceMessages messages={commerceEn}>
       <ConfirmProvider>
         <ConvexProvider client={backend.client}>
-        <CheckoutBackendProvider backend={backend}>
           <div className="flex h-dvh flex-col bg-background text-foreground">
             <header className="flex h-16 items-center gap-3 border-b border-border px-4">
               <h1 className="flex-1 font-serif text-2xl font-semibold">Checkout</h1>
               <CheckoutStaffControls />
             </header>
           </div>
-        </CheckoutBackendProvider>
         </ConvexProvider>
       </ConfirmProvider>
     </CommerceMessages>

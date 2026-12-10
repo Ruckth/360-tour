@@ -1,4 +1,4 @@
-import { newAttemptKey } from "@/components/checkout/backend";
+import { newAttemptKey } from "@/components/checkout/pay-desk";
 
 /**
  * Each checkout tab has its own id, the identity convex/pos/displays.ts uses to decide which tab drives

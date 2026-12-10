@@ -8,7 +8,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type CustomerId, type OrderId, type OrderView } from "@/components/checkout/backend";
+import type { CustomerId, OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider, pageOf } from "../support/convex-client";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { PayPanel } from "@/components/checkout/PayPanel";

@@ -5,7 +5,7 @@ import { CalendarDays, ChevronRight, Link2, ListOrdered, Plus, Search, UserRound
 import { useDeferredValue, useEffect, useRef, useState, type FormEvent } from "react";
 import { adminTillOnly } from "@/components/admin/admin-access";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { CustomerDisplayControl } from "@/components/admin/CustomerDisplayDialog
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { formatReceiptNumber } from "convex/shared/orderMath";
-import { type Attachable, type CustomerId, type NewCustomer, type OrderFilter, type OrderId, type OrderView, type PayerPreview } from "./backend";
+import type { Attachable, CustomerId, NewCustomer, OrderFilter, OrderId, OrderView, PayerPreview } from "./types";
 import { useCustomerPage } from "./customer-page";
 import { useCheckoutActions } from "./checkout-actions";
 import { orderTime } from "./checkout-ui";

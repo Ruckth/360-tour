@@ -4,7 +4,7 @@ import { satangToBaht } from "convex/shared/money";
 
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -22,12 +22,8 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { TENDER_METHODS, formatReceiptNumber, roundMoney, type TenderMethod } from "convex/shared/orderMath";
-import {
-  newAttemptKey,
-  type CheckoutActions,
-  type Customer,
-  type OrderView,
-} from "./backend";
+import { newAttemptKey } from "./pay-desk";
+import type { CheckoutActions, Customer, OrderView } from "./types";
 import { useCustomerPage } from "./customer-page";
 import { useCheckoutActions } from "./checkout-actions";
 import { TOUCH_TARGETS, amountInput, TENDER_LABELS } from "./checkout-ui";

@@ -10,7 +10,7 @@ import { AdminFrame, AdminShell } from "@/components/admin/AdminShell";
 import type { AdminSession } from "@/components/admin/admin-chat-types";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
-import { CheckoutBackendProvider, type OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/types";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "./checkout-transport";
 import en from "../../messages/en.json";
@@ -150,13 +150,13 @@ async function main() {
   createRoot(document.getElementById("root")!).render(
     <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
       <StaffAccessProvider access={access}>
-        <CheckoutBackendProvider backend={backend}>
+        <>
           <div data-fixture-ready="" className="contents">
-            <AdminFrame userEmail={EMAILS[role]} checkoutBackend={backend}>
+            <AdminFrame userEmail={EMAILS[role]}>
               {path.startsWith("/admin/checkout") ? <CheckoutPage initial={orderId} /> : <ChatsPage />}
             </AdminFrame>
           </div>
-        </CheckoutBackendProvider>
+        </>
       </StaffAccessProvider>
     </IntlProvider>,
   );

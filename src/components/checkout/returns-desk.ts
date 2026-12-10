@@ -3,7 +3,7 @@ import { refundDueOn } from "convex/shared/commerce/settings";
 import { addDays } from "convex/shared/dates";
 import { resortMidnight, resortTodayIso } from "convex/shared/time";
 import { deviceKey, serverTillId } from "./pay-desk";
-import type { ApprovalId, OrderView, ReturnClaim, ReturnLotOptions, ReturnPart, ReturnPreview, ReturnRecord } from "./backend";
+import type { ApprovalId, OrderView, ReturnClaim, ReturnLotOptions, ReturnPart, ReturnPreview, ReturnRecord } from "./types";
 import type { DeskPart } from "./returnable-parts";
 
 /*

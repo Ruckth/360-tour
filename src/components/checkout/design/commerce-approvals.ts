@@ -1,5 +1,5 @@
 import type { Id } from "convex/_generated/dataModel";
-import type { ApprovalDetail, ApprovalQueueRow } from "../backend";
+import type { ApprovalDetail, ApprovalQueueRow } from "../types";
 import { COMMERCE_RECEIPT_ID } from "./commerce-receipt";
 
 /**

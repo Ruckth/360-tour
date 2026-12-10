@@ -2,11 +2,12 @@ import type { api } from "convex/_generated/api";
 import { editReasons, stockReasons } from "convex/shared/commerce/reasons";
 import type { FunctionReturnType } from "convex/server";
 import { maskVoucherCodes } from "@/components/display/voucher-mask";
-import { COMMERCE_REFUSAL_MESSAGES, type CommerceRefusal, type EditReason, type GuestFact, type GuestFactKey, type HistoryEntry, type PaymentAttemptView, type PaymentLeg, type Returnable, type StockReason } from "./backend";
+import { COMMERCE_REFUSAL_MESSAGES } from "./commerce-refusals";
+import type { CommerceRefusal, EditReason, GuestFact, GuestFactKey, HistoryEntry, PaymentAttemptView, PaymentLeg, Returnable, StockReason } from "./types";
 
 /**
  * The live backend's commerce reads, turned into the views commerce screens draw. Pure, so the
- * shapes are tested without a Convex client (convex-backend.ts calls these). Checkout loads this
+ * shapes are tested without a Convex client (commerce.ts calls these). Checkout loads this
  * with its first screen, so code only a lazy sheet needs lives beside that sheet instead:
  * history-changes.ts (History) and approval-readers.ts (an item's approval request).
  */

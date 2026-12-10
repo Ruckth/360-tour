@@ -11,14 +11,18 @@ import ApprovalsList from "@/components/checkout/ApprovalsList";
  */
 const seen = vi.hoisted(() => ({ orders: [] as string[], details: [] as string[], previews: [] as string[], previewResult: null as unknown }));
 vi.mock("@/components/admin/staff-access", () => ({ useStaffAccess: () => ({ role: "manager", capabilities: { approve: true } }) }));
-vi.mock("@/components/checkout/backend", () => ({
-  useCommerce: () => ({ useAccess: () => ({ paymentsMode: "attempts" }) }),
-  useReturnsDesk: () => ({ useActions: () => ({
+vi.mock("@/components/checkout/pay-desk-backend", async (original) => ({
+  ...await original<typeof import("@/components/checkout/pay-desk-backend")>(),
+  useCommerceAccess: () => ({ paymentsMode: "attempts" }),
+}));
+vi.mock("@/components/checkout/commerce", async (original) => ({
+  ...await original<typeof import("@/components/checkout/commerce")>(),
+  useReturnActions: () => ({
     preview: (args: { clientKey: string }) => {
       seen.previews.push(args.clientKey);
       return seen.previewResult ? Promise.resolve(seen.previewResult) : new Promise(() => {});
     },
-  }) }),
+  }),
 }));
 vi.mock("convex/react", async (original) => {
   const { getFunctionName } = await import("convex/server");

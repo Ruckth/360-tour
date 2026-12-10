@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { ApprovalRow } from "./ApprovalRow";
 import { lazy, Suspense } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -12,8 +12,9 @@ import { useNow } from "@/lib/staff-bookings";
 import { orderTitle } from "convex/shared/orderMath";
 import { orderTime } from "./checkout-ui";
 import { ApprovalDecisionButtons, useApprovalDecision } from "./ApprovalRequest";
-import { useCommerce, useReturnsDesk, type ApprovalDetail, type ApprovalId, type ApprovalQueueRow, type ApprovalQueueStatus, type ApprovalRequest, type ExpiredApprovalQueueRow } from "./backend";
+import type { ApprovalDetail, ApprovalId, ApprovalQueueRow, ApprovalQueueStatus, ApprovalRequest, ExpiredApprovalQueueRow } from "./types";
 import { approvalAsk, minutesLeft, personName, queueAsk } from "./staff-approvals";
+import { useCommerceAccess } from "./pay-desk-backend";
 
 /*
  * The Approvals panel's request list (ApprovalsPanel), loaded when the panel first opens: the
@@ -41,10 +42,9 @@ function orderRequest(detail: ApprovalDetail | null | undefined) {
  * till's access is still being read or admitted: neither live nor confirmed pre-cutover.
  */
 function useReturnApprovalsLive(): boolean | "loading" {
-  const desk = useReturnsDesk();
   const access = useStaffAccess();
-  const mode = useCommerce().useAccess()?.paymentsMode;
-  if (!desk || !access.capabilities.approve) return false;
+  const mode = useCommerceAccess()?.paymentsMode;
+  if (!access.capabilities.approve) return false;
   return mode === undefined ? "loading" : mode === "attempts";
 }
 

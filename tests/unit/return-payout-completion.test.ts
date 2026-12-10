@@ -4,19 +4,18 @@ import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
-import type { OrderView, ReturnRecord } from "@/components/checkout/backend";
+import type { OrderView, ReturnRecord } from "@/components/checkout/types";
 import { ReturnPayout } from "@/components/checkout/ReturnPayout";
 
 /*
  * Audit Minor 5: a payout's "Return completed" notice follows the server's answer, not the claims
  * the screen showed before it was recorded.
  */
-type CheckoutBackendModule = typeof import("@/components/checkout/backend");
 const recordPayout = vi.hoisted(() => vi.fn());
 vi.mock("@/components/admin/staff-access", () => ({ useStaffAccess: () => ({ role: "cashier", capabilities: {} }) }));
-vi.mock("@/components/checkout/backend", async (original) => ({
-  ...await original<CheckoutBackendModule>(),
-  useReturnsDesk: () => ({ useActions: () => ({ recordPayout }) }),
+vi.mock("@/components/checkout/commerce", async (original) => ({
+  ...await original<typeof import("@/components/checkout/commerce")>(),
+  useReturnActions: () => ({ recordPayout }),
 }));
 
 let root: Root;

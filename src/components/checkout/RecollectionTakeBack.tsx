@@ -9,7 +9,8 @@ import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { ReturnLotChoice } from "./ReturnLotChoice";
-import { newAttemptKey, type OrderLine, type OrderView } from "./backend";
+import { newAttemptKey } from "./pay-desk";
+import type { OrderLine, OrderView } from "./types";
 import { returnRefusal } from "./returnable-parts";
 import { confirmedReturnLots, type Choice } from "./returns-desk";
 

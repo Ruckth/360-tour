@@ -1,9 +1,14 @@
-import { useConvex, useConvexConnectionState, useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useConvex, useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
-import type { PaginationResult } from "convex/server";
+import type { FunctionArgs, PaginationResult } from "convex/server";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { returnArgs, type AdjustTarget, type CheckoutBackend, type CommerceBackend, type CustomerPage, type HistoryAudience, type HistoryEntry, type ReturnsDesk, type ReturnLotsLookup } from "./backend";
-import { cutoverAccess, payDeskCommerce, type PayDeskTransport } from "./pay-desk-backend";
+import type { AdjustTarget, ApprovalId, CustomerPage, HistoryAudience, HistoryEntry, OrderId, PaymentAttemptView, Returnable, ReturnLookup, ReturnLotOptions, ReturnRecord, ReturnRequestArgs, ReturnRequestStatus } from "./types";
+
+/*
+ * The commerce readers over Convex: History, the receipt's payment attempt and open return, and the
+ * Return items sheet (W2B·L3) over pos.commands.returnItems. The pay desk's own hooks are in
+ * pay-desk-backend.ts.
+ */
 
 const SKIP = "skip" as const;
 const NOTHING_TO_LOAD = { results: [], status: "Exhausted" as const, loadMore: () => {} };
@@ -173,86 +178,85 @@ function useReaders(wanted = true): Readers | null {
   return loaded;
 }
 
-/**
- * Pay desk (W2A·L3): the attempt commands, the direct-panel registration and the cutover's access
- * reader over Convex. While paymentsMode is "direct" only the registration is new; the attempt
- * flow appears once the owner switches to new payments and this till reloads.
- */
-// Late-bound, so module mocks of convex/react without these still load the backend.
-const transport: PayDeskTransport = {
-  useConnectionState: () => useConvexConnectionState(),
-  useMutation: (ref) => useMutation(ref),
-  useQuery: ((ref, args) => useQuery(ref, args)) as PayDeskTransport["useQuery"],
-};
-const payDesk = payDeskCommerce(transport, cutoverAccess(transport));
+/** Commerce history for a target, page by page; the guest view only for vouchers and grants. */
+export function useHistory(target: AdjustTarget | null, audience: HistoryAudience): CustomerPage<HistoryEntry> {
+  const page = useChainedHistory(target, audience);
+  const mappers = useReaders();
+  const results = useMemo(
+    () => (mappers ? page.rows.map((row) => mappers.historyEntry(row as Parameters<typeof mappers.historyEntry>[0])) : []),
+    [mappers, page.rows],
+  );
+  if (!target || (audience === "guest" && target.targetType !== "voucher" && target.targetType !== "grant")) {
+    return NOTHING_TO_LOAD as CustomerPage<HistoryEntry>;
+  }
+  if (!mappers) return { results, status: "LoadingFirstPage", loadMore: () => {} };
+  return { results, status: page.status, loadMore: page.loadMore };
+}
 
-// ─── Returns desk (W2B·L3) ───
-// Return items over pos.commands.returnItems. Only commerce receipts open the sheet, so with every
-// sale switch Off nothing here runs; the managers' return queue loads only once payments use attempts.
-const returnsDesk: ReturnsDesk = {
-  useReturn: (args) => useQuery(api.pos.commands.returnItems.get, args ? returnArgs(args) : SKIP),
-  useLots: (args) => {
-    const key = args ? JSON.stringify(args) : "";
-    const lotRequests = useMemo((): RequestForQueries =>
-      key ? { lots: { query: api.pos.commands.returnItems.lots, args: JSON.parse(key) as ReturnLotsLookup } } : {}, [key]);
-    return useQueries(lotRequests).lots;
-  },
-  useRequestStatus: (requestId) => useQuery(api.pos.staffApprovals.myStatus, requestId ? { requestId } : SKIP),
-  useActions: () => {
-    const convex = useConvex();
-    const authorize = useMutation(api.pos.commands.returnItems.authorize);
-    const askManager = useMutation(api.pos.commands.returnItems.askManager);
-    const decideApproval = useMutation(api.pos.commands.returnItems.decideApproval);
-    const claim = useMutation(api.pos.commands.returnItems.claim);
-    const arm = useMutation(api.pos.commands.returnItems.arm);
-    const recordPayout = useMutation(api.pos.commands.returnItems.recordPayout);
-    const retry = useMutation(api.pos.commands.returnItems.retry);
-    const cancel = useMutation(api.pos.commands.returnItems.cancel);
-    const release = useMutation(api.pos.commands.returnItems.release);
-    return useMemo(() => ({
-      preview: (args) => convex.query(api.pos.commands.returnItems.preview, args),
-      authorize, askManager, decideApproval, claim, arm, recordPayout, retry, cancel, release,
-    }), [convex, authorize, askManager, decideApproval, claim, arm, recordPayout, retry, cancel, release]);
-  },
-};
+// The receipt's status cards read getOrder's own projection: the same subscription ReceiptView
+// already holds ({ orderId }), so they add no reads.
 
-/**
- * Commerce readers that have a backend so far: History, the receipt's payment attempt and open return,
- * and a requester's own request, beside the pay desk. The rest stay Off (COMMERCE_OFF) until their wave
- * lands; every sale switch is Off, so nothing new can be sold.
- */
-const convexCommerce: CommerceBackend = {
-  ...payDesk,
-  useHistory: (target, audience) => {
-    const page = useChainedHistory(target, audience);
-    const mappers = useReaders();
-    const results = useMemo(
-      () => (mappers ? page.rows.map((row) => mappers.historyEntry(row as Parameters<typeof mappers.historyEntry>[0])) : []),
-      [mappers, page.rows],
-    );
-    if (!target || (audience === "guest" && target.targetType !== "voucher" && target.targetType !== "grant")) {
-      return NOTHING_TO_LOAD as CustomerPage<HistoryEntry>;
-    }
-    if (!mappers) return { results, status: "LoadingFirstPage", loadMore: () => {} };
-    return { results, status: page.status, loadMore: page.loadMore };
-  },
-  // The receipt's status cards read getOrder's own projection: the same subscription ReceiptView
-  // already holds ({ orderId }), so they add no reads.
-  usePaymentAttempt: (orderId, activeAttemptId) => {
-    const onReceipt = activeAttemptId === undefined;
-    const live = payDesk.usePaymentAttempt(onReceipt ? null : orderId, activeAttemptId);
-    const view = useQuery(api.pos.orders.getOrder, onReceipt && orderId ? { orderId } : SKIP);
-    const mappers = useReaders(onReceipt && orderId !== null);
-    const settled = useMemo(() => (view === undefined || !mappers ? undefined : view ? mappers.receiptAttempt(view) : null), [mappers, view]);
-    return onReceipt ? (orderId ? settled : null) : live;
-  },
-  useReturnable: (orderId) => {
-    const view = useQuery(api.pos.orders.getOrder, orderId ? { orderId } : SKIP);
-    const mappers = useReaders();
-    return useMemo(() => (view === undefined || !mappers ? undefined : view ? mappers.receiptReturnable(view) : null), [mappers, view]);
-  },
-  useMyApproval: (requestId) => useQuery(api.pos.staffApprovals.myStatus, requestId ? { requestId } : SKIP),
-};
+/** The receipt's settled payment attempt; null when it has none. */
+export function useReceiptAttempt(orderId: OrderId | null): PaymentAttemptView | null | undefined {
+  const view = useQuery(api.pos.orders.getOrder, orderId ? { orderId } : SKIP);
+  const mappers = useReaders(orderId !== null);
+  const settled = useMemo(() => (view === undefined || !mappers ? undefined : view ? mappers.receiptAttempt(view) : null), [mappers, view]);
+  return orderId ? settled : null;
+}
 
-/** The live checkout's commerce readers and writers and its returns desk, over Convex. */
-export const convexCheckoutBackend: CheckoutBackend = { commerce: convexCommerce, returns: returnsDesk };
+/** What on the receipt can be returned, and its open return. */
+export function useReturnable(orderId: OrderId | null): Returnable | null | undefined {
+  const view = useQuery(api.pos.orders.getOrder, orderId ? { orderId } : SKIP);
+  const mappers = useReaders();
+  return useMemo(() => (view === undefined || !mappers ? undefined : view ? mappers.receiptReturnable(view) : null), [mappers, view]);
+}
+
+// ─── Returns desk (W2B·L3) ───────────────────────────────────────────────────────────────────────
+// A return is claimed by one operator at one till: authorize (or a manager's approval) reserves
+// everything and creates one claim per payout destination; each destination is armed on the server
+// before its instruction shows, then recorded as given, failed or unknown. Only a successful arm or
+// the first authorize answer carries a fresh instruction; an instructed or unknown claim seen on any
+// later read means "Check previous refund". Server refusals are ConvexError({ code, message, ... }).
+
+type ReturnLotsLookup = FunctionArgs<typeof api.pos.commands.returnItems.lots>;
+
+/** pos.commands.returnItems.get's arguments for a lookup. */
+export const returnArgs = (args: ReturnLookup) => "completed" in args
+  ? { orderId: args.orderId, completed: true }
+  : { orderId: args.orderId, tillId: args.tillId, ...(args.returnId ? { returnId: args.returnId } : {}) };
+
+/** The return a lookup names (ReturnLookup). undefined while loading, null when there is none. */
+export function useReturn(args: ReturnLookup | null): ReturnRecord | null | undefined {
+  return useQuery(api.pos.commands.returnItems.get, args ? returnArgs(args) : SKIP);
+}
+
+/** The stock lots each returned good can go back to; an Error when the lookup fails. */
+export function useReturnLots(args: ReturnLotsLookup | null): ReturnLotOptions[] | Error | undefined {
+  const key = args ? JSON.stringify(args) : "";
+  const lotRequests = useMemo((): RequestForQueries =>
+    key ? { lots: { query: api.pos.commands.returnItems.lots, args: JSON.parse(key) as ReturnLotsLookup } } : {}, [key]);
+  return useQueries(lotRequests).lots as ReturnLotOptions[] | Error | undefined;
+}
+
+/** The signed-in cashier's own request; null when it isn't theirs. */
+export function useReturnRequestStatus(requestId: ApprovalId | null): ReturnRequestStatus | null | undefined {
+  return useQuery(api.pos.staffApprovals.myStatus, requestId ? { requestId } : SKIP);
+}
+
+/** The return commands; `preview` is a one-off read. */
+export function useReturnActions() {
+  const convex = useConvex();
+  const authorize = useMutation(api.pos.commands.returnItems.authorize);
+  const askManager = useMutation(api.pos.commands.returnItems.askManager);
+  const decideApproval = useMutation(api.pos.commands.returnItems.decideApproval);
+  const claim = useMutation(api.pos.commands.returnItems.claim);
+  const arm = useMutation(api.pos.commands.returnItems.arm);
+  const recordPayout = useMutation(api.pos.commands.returnItems.recordPayout);
+  const retry = useMutation(api.pos.commands.returnItems.retry);
+  const cancel = useMutation(api.pos.commands.returnItems.cancel);
+  const release = useMutation(api.pos.commands.returnItems.release);
+  return useMemo(() => ({
+    preview: (args: ReturnRequestArgs) => convex.query(api.pos.commands.returnItems.preview, args),
+    authorize, askManager, decideApproval, claim, arm, recordPayout, retry, cancel, release,
+  }), [convex, authorize, askManager, decideApproval, claim, arm, recordPayout, retry, cancel, release]);
+}

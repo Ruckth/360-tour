@@ -1,6 +1,6 @@
 import { resortIsoDate, resortTime24 } from "@/lib/staff-bookings";
 import { staffDate } from "@/lib/staff-time";
-import type { OrderLine } from "./backend";
+import type { OrderLine } from "./types";
 
 /** Optional schedule fields remain blank until staff chooses them. */
 export function serviceScheduleValue(line: Pick<OrderLine, "schedule">): { date: string; time: string } {

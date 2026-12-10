@@ -1,7 +1,7 @@
 import { BedDouble, CalendarDays, Gift, Package, Sparkles, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import type { OrderLine } from "./backend";
+import type { OrderLine } from "./types";
 
 export type PhotoKind = OrderLine["kind"];
 

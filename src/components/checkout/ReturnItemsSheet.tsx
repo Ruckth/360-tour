@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
-import { newAttemptKey, useReturnsDesk, type ApprovalId, type OrderView, type ReturnLotOptions, type ReturnPreview, type ReturnRequestStatus, type ReturnRequestArgs } from "./backend";
+import { newAttemptKey } from "./pay-desk";
+import type { ApprovalId, OrderView, ReturnLotOptions, ReturnPreview, ReturnRequestStatus, ReturnRequestArgs } from "./types";
 import { cn } from "@/lib/utils";
 import { CheckoutSheetContent } from "./CheckoutLayers";
 import { DESK_TARGETS, voucherMasks } from "./checkout-ui";
@@ -19,6 +20,7 @@ import {
   returnLotKey, returnsTillId, skippedTopUpRows, type Choice, type Choices, type Condition, type FreshInstruction,
 } from "./returns-desk";
 import { authorizeLabel, destinationText, returnRefusalText, returnsCopy } from "./returns-desk-copy";
+import { useReturn, useReturnActions, useReturnLots, useReturnRequestStatus } from "./commerce";
 
 /*
  * Return items (v27 "Returns: claim first, then one person pays out"). Staff tick what comes back,
@@ -32,7 +34,6 @@ const REASONS = ["packageCancelled", "changedMind", "faulty"] as const;
 
 /** The sheet: what comes back, then the payout. Kept open while anything is being sent. */
 export default function ReturnItemsSheet({ view, lineId, onClose, onCompleted }: { view: OrderView; lineId: Id<"orderLines"> | null; onClose: () => void; onCompleted?: (message: string) => void }) {
-  const desk = useReturnsDesk()!;
   const access = useStaffAccess();
   // Returns follow the Team Refund rule (D14): managers authorize, and so does a cashier granted Refund.
   // A server that still wants a manager for this cashier turns the sheet back to Ask a manager.
@@ -47,10 +48,10 @@ export default function ReturnItemsSheet({ view, lineId, onClose, onCompleted }:
   const [watched, setWatched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [codes, setCodes] = useState<Map<string, string>>(() => new Map());
-  const record = desk.useReturn({ orderId, returnId, tillId });
+  const record = useReturn({ orderId, returnId, tillId });
   // Follow this return by its id once seen, so it still shows when it completes or is cancelled.
   if (record && record.returnId !== returnId) setReturnId(record.returnId);
-  const request = desk.useRequestStatus(requestId);
+  const request = useReturnRequestStatus(requestId);
   const waiting = request?.status === "pending" && !record;
   useEffect(() => {
     if (requestId && request === null) rememberRequest(orderId, null);
@@ -95,7 +96,7 @@ export default function ReturnItemsSheet({ view, lineId, onClose, onCompleted }:
 }
 
 function WaitingForManager({ requestId, view, summary, onWithdrawn, onBusyChange }: { requestId: ApprovalId; view: OrderView; summary: ReturnRequestStatus["summary"]; onWithdrawn: () => void; onBusyChange: (busy: boolean) => void }) {
-  const actions = useReturnsDesk()!.useActions();
+  const actions = useReturnActions();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const parts = summary ? returnableParts(view) : [];
@@ -159,8 +160,7 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   onBusyChange: (busy: boolean) => void;
 }) {
   const id = useId();
-  const desk = useReturnsDesk()!;
-  const actions = desk.useActions();
+  const actions = useReturnActions();
   const parts = useMemo(() => returnableParts(view), [view]);
   const [choices, setChoices] = useState<Choices>(() => initialChoices(parts, lineId));
   const [mistaken, setMistaken] = useState(false);
@@ -178,7 +178,7 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   const physical = parts.filter(part => part.kind === "goods" && (
     choices[part.partKey]?.condition === "sellable" || (part.packed && choices[part.partKey]?.condition === "damaged")
   ));
-  const lotResult = desk.useLots(physical.length ? { orderId: view.order._id, parts: physical.map(({ lineId, contentKey }) => ({
+  const lotResult = useReturnLots(physical.length ? { orderId: view.order._id, parts: physical.map(({ lineId, contentKey }) => ({
     lineId, ...(contentKey === null ? {} : { contentKey }),
   })) } : null);
   const lotOptions = useMemo(() => Array.isArray(lotResult) ? new Map(lotResult.map(option => [returnLotKey(option), option])) : null, [lotResult]);

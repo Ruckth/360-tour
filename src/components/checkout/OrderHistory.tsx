@@ -1,10 +1,10 @@
 import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { staffDateTime } from "@/lib/staff-time";
-import type { CustomerPage, OrderHistoryRow, OrderId } from "./backend";
+import type { CustomerPage, OrderHistoryRow, OrderId } from "./types";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { discountText } from "./discount-input";
 import type { LineDiscount } from "convex/shared/orderMath";

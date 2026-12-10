@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useNow } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
-import { type ApprovalRequest, type OrderId } from "./backend";
+import type { ApprovalRequest, OrderId } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
 import { checkoutErrorText } from "./refunds";
 import { approvalDecisionWhat, approvalOutcome, approvalResultText, approvalWhat, shownRequest } from "./staff-approvals";

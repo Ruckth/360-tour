@@ -1,5 +1,5 @@
 import type { Id } from "convex/_generated/dataModel";
-import type { ApprovalId, OrderLine, OrderView, ReturnablePart, ReturnableVisitPart } from "./backend";
+import type { ApprovalId, OrderLine, OrderView, ReturnablePart, ReturnableVisitPart } from "./types";
 
 /*
  * What a commerce receipt can still give back, from each row's frozen sale snapshot and the

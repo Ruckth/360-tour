@@ -2,17 +2,17 @@ import { Suspense, lazy, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/lib/staff-bookings";
-import { useCommerce, newAttemptKey, type CheckoutActions, type OrderId, type OrderView } from "./backend";
+import { newAttemptKey } from "./pay-desk";
+import type { CheckoutActions, OrderId, OrderView } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
-import { payMode } from "./pay-desk";
+import { usePayMode } from "./pay-desk-backend";
 
 type Props = { view: OrderView; disabled: boolean; onPaid: (orderId: OrderId) => void; onReview: () => void };
 // A ฿0 close is a keyed attempt with no parts once payments go through attempts (v27 Paying).
 const CloseWithAttempt = lazy(() => import("./PayDeskNotices").then((module) => ({ default: module.CloseWithAttempt })));
 
 export function CloseNothingDue(props: Props) {
-  const commerce = useCommerce();
-  const mode = payMode(commerce.useAccess(), commerce);
+  const { mode } = usePayMode();
   if (mode === "direct" || mode === "paused") return <DirectClose {...props} />;
   return <Suspense fallback={<Button className="h-12 w-full rounded-xl" disabled><Spinner className="text-current" /></Button>}><CloseWithAttempt {...props} mode={mode} /></Suspense>;
 }

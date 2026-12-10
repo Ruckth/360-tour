@@ -7,7 +7,7 @@ import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { AddCredit, UseCredit, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { roundMoney, type OrderTotals, type TenderMethod } from "convex/shared/orderMath";
 import { ApprovalInline } from "./ApprovalRequest";
 import { OrderLifecycle } from "./OrderLifecycle";
-import { useCommerce, type Catalog, type OrderId, type OrderMembership, type OrderLine, type OrderView } from "./backend";
+import type { Catalog, OrderId, OrderMembership, OrderLine, OrderView } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
 import { TENDER_LABELS, couponLabel } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
@@ -29,8 +29,8 @@ import { RecollectionTakeBack } from "./RecollectionTakeBack";
 import { OrderHistory } from "./OrderHistory";
 import { DiscardOrderDialog } from "./OrderLifecycle";
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
-import { loadAttempts } from "./pay-desk-backend";
-import { payMode, resumeMode } from "./pay-desk";
+import { loadAttempts, useConnected, usePaymentAttempt, usePayMode } from "./pay-desk-backend";
+import { resumeMode } from "./pay-desk";
 import { shownRequest } from "./staff-approvals";
 import { headerDue } from "./order-due";
 import type { Run } from "./useOrderWrites";
@@ -56,9 +56,8 @@ export function usePayState(view: OrderView | null | undefined) {
   const approvals = useQuery(api.pos.staffApprovals.forOrder, view ? { orderId: view.order._id } : "skip");
   const waiting = approvals?.some((request) => request.status === "pending") ?? false;
   // A payment in progress (on any till), the checkout pause, or a till that must reload first.
-  const commerce = useCommerce();
-  const mode = payMode(commerce.useAccess(), commerce);
-  const connected = commerce.useConnected();
+  const { mode } = usePayMode();
+  const connected = useConnected();
   useEffect(() => { if (mode === "attempts") preloadPayDesk(); }, [mode]);
   const attemptActive = Boolean(view?.paymentAttempt);
   const payDesk = attemptActive || mode === "paused" || mode === "reload" || mode === "loading";
@@ -143,7 +142,7 @@ export function OrderPanel({
   const stillDue = headerDue(view);
   // While a payment holds the order its rows can't change; a swap after a refusal reopens them for its owning tab only.
   const swapping = view?.paymentAttempt?.status === "refused" && view.paymentAttempt.refusal?.code === "swap_requested";
-  const swapAttempt = useCommerce().usePaymentAttempt(swapping && view?.paymentAttempt ? view.order._id : null, view?.paymentAttempt?._id);
+  const swapAttempt = usePaymentAttempt(swapping && view?.paymentAttempt ? view.order._id : null, view?.paymentAttempt?._id);
   const recollections = view?.order.status === "draft"
     ? view.commerce?.handovers.filter(handover =>
         handover.kind === "recollect" && handover.successorOrderId === orderId && handover.status === "open" &&

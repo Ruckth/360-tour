@@ -1,4 +1,5 @@
-import { COMMERCE_REFUSAL_MESSAGES, type PayRefusal } from "./backend";
+import { COMMERCE_REFUSAL_MESSAGES } from "./commerce-refusals";
+import type { PayRefusal } from "./types";
 
 /** A failed step: the server's refusal (nothing written), or no answer at all (safe to retry). */
 export type Problem = { refusal: PayRefusal } | { lost: true };

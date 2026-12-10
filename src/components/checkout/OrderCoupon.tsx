@@ -1,7 +1,7 @@
 import { ChevronRight, ScanQrCode, TicketPercent, TriangleAlert, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { CouponChip } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { couponInputMessage, parseCouponInput, posCouponMessage } from "convex/shared/posCoupons";
-import type { OrderView } from "./backend";
+import type { OrderView } from "./types";
 import { useCheckoutActions, useOrderCouponRefusal } from "./checkout-actions";
 import { couponRefusalDetails } from "@/lib/booking/coupon-refusals";
 import { couponRefusal } from "./checkout-ui";

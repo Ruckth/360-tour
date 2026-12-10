@@ -12,10 +12,11 @@ import { satangToBaht } from "convex/shared/money";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/lib/staff-bookings";
 import type { Id } from "convex/_generated/dataModel";
-import { useCommerce, type DirectPanelPrevious, type LegOutcome, type OrderId, type OrderView, type PaymentAttemptView, type PaymentLeg } from "./backend";
+import type { DirectPanelPrevious, LegOutcome, OrderId, OrderView, PaymentAttemptView, PaymentLeg } from "./types";
 import { amountInput } from "./checkout-ui";
 import { payProblem, type Problem } from "./pay-desk-problem";
 import { methodName, payCopy, payRefusalText } from "./pay-desk-copy";
+import { useConnected, useHandoverTills, usePayActions } from "./pay-desk-backend";
 
 /*
  * Recovery layers for the attempt flow (v27 Paying, D18): check a previous instruction, another
@@ -55,7 +56,7 @@ export function Notice({ tone = "warning", title, children, testId }: { tone?: "
  * the same keyed step.
  */
 export function ConnectionNotice({ lost, busy, onRetry }: { lost: boolean; busy: boolean; onRetry?: () => void }) {
-  const online = useCommerce().useConnected();
+  const online = useConnected();
   if (online && !lost) return null;
   const text = online ? t("pay.noAnswer") : busy ? t("pay.offlineSending") : lost ? t("pay.offlineRetry") : t("pay.offline");
   return (
@@ -150,12 +151,11 @@ export function CheckPrevious({ leg, draft, busy, onRecord, onTendered }: {
  * that till accepts. This till's own label is shown so staff can tell the tills apart.
  */
 export function HandOver({ attempt, disabled }: { attempt: PaymentAttemptView; disabled?: boolean }) {
-  const commerce = useCommerce();
-  const actions = commerce.useActions();
+  const actions = usePayActions();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const tills = commerce.useHandoverTills(open);
+  const tills = useHandoverTills(open);
   async function handOver(nextTillId: string) {
     setBusy(true);
     setProblem(null);
@@ -199,7 +199,7 @@ export function HandOver({ attempt, disabled }: { attempt: PaymentAttemptView; d
  * a payment handed over to this till is accepted here by anyone at it.
  */
 export function InProgressElsewhere({ attempt, compact, onTakenOver }: { attempt: PaymentAttemptView; compact?: boolean; onTakenOver?: () => void }) {
-  const actions = useCommerce().useActions();
+  const actions = usePayActions();
   const manager = useStaffAccess().capabilities.approve;
   const handed = attempt.handedOverTo ?? null;
   const [stopped, setStopped] = useState(false);
@@ -275,7 +275,7 @@ export function DirectPanelProblem({ error, orderId, onRetry, onBack }: { error:
 function DirectPanelElsewhere({ orderId, tillKey, openedAt, tillId, panelKey, onTakenOver }: {
   orderId: OrderId; tillKey?: string; openedAt?: number; tillId?: Id<"tills">; panelKey?: string; onTakenOver: () => void;
 }) {
-  const actions = useCommerce().useActions();
+  const actions = usePayActions();
   const manager = useStaffAccess().capabilities.approve && tillId !== undefined && panelKey !== undefined;
   const [stopped, setStopped] = useState(false);
   const [busy, setBusy] = useState(false);

@@ -12,13 +12,12 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } f
 import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
-import { useCheckoutBackend, type ApprovalId, type ApprovalQueueRow, type ApprovalQueueStatus } from "./backend";
+import type { ApprovalId, ApprovalQueueRow, ApprovalQueueStatus } from "./types";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 
 // The request list, its cards and the return and edit approvals load when the panel first opens.
 const ApprovalsList = lazy(() => import("./ApprovalsList"));
 
-const isTarget = (row: ApprovalQueueRow): row is Extract<ApprovalQueueRow, { kind: "adjustment" | "returnItems" }> => row.kind === "adjustment" || row.kind === "returnItems";
 
 /** Marks the approvals button and panel: using them leaves an open checkout sheet as it is (CheckoutLayers). */
 export const APPROVALS_AREA = "data-approvals";
@@ -76,12 +75,9 @@ function useQueueStates(rows: ApprovalQueueRow[]) {
  * "Nothing waiting" shows only once the server says there are no more pages.
  */
 function ApprovalsButton({ heldGoods, publish }: { heldGoods: string | null; publish?: (handle: ApprovalsHandle | null) => void }) {
-  const backend = useCheckoutBackend();
   // One cursor-paged compact list; only the selected request's detail is read (no per-row order or detail reads).
   const page = usePaginatedQuery(api.pos.staffApprovals.pendingPage, useStaffAccess().capabilities.approve ? {} : "skip", { initialNumItems: APPROVAL_PAGE });
-  // Returns and edits need the commerce readers; without them only today's requests show.
-  const commerce = backend.commerce !== undefined;
-  const rows = useMemo(() => (commerce ? page.results : page.results.filter((row) => !isTarget(row))), [commerce, page.results]);
+  const rows = page.results;
   const [open, setOpen] = useState(false);
   const now = useNow(10_000);
   const candidates = useMemo(() => rows.filter(row => row.expiresAt > now && isActionable(row)), [rows, now]);

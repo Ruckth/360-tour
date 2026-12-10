@@ -113,7 +113,3 @@ const CURRENCY_SYMBOLS: Record<string, string> = { THB: "฿", USD: "$", EUR: "�
 
 /** "฿" for THB; a currency without a symbol is shown by its code ("SGD"). */
 export const currencySymbol = (currency: string) => CURRENCY_SYMBOLS[currency] ?? currency;
-
-// Temporary bridge strictly for untouched `src/components/checkout/**` callers (parallel rewrite).
-// Delete once checkout imports `formatMoney` directly from `@/shared/format`.
-export { formatMoney } from "@/shared/format";

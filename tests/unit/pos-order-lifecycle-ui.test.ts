@@ -7,7 +7,7 @@ import { gateResponse } from '../support/checkout-act';
 import { createElement, useState, type ReactNode, type ReactElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { OrderId, OrderView, RestoreReview } from '@/components/checkout/backend';
+import type { OrderId, OrderView, RestoreReview } from '@/components/checkout/types';
 import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 import { CheckoutView } from '@/components/checkout/CheckoutView';
 import { OrdersBrowser } from '@/components/checkout/OrderStrip';

@@ -4,7 +4,7 @@ import { act, createElement, Component, type ReactNode, type ComponentProps, use
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useCatalog } from '@/components/checkout/CheckoutView';
-import type { Catalog } from '@/components/checkout/backend';
+import type { Catalog } from '@/components/checkout/types';
 const state = vi.hoisted(() => ({ values: {} as Record<string, unknown>, calls: vi.fn() }));
 vi.mock('convex/react', async (original) => ({ ...await original<object>(), useQuery: (ref: FunctionReference<'query'>) => {
   const name = getFunctionName(ref); state.calls(name);

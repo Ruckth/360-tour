@@ -1,16 +1,13 @@
 import type { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { commerceRefusalCodes, editReasons, stockReasons } from "convex/shared/commerce/reasons";
-import { lastUsableAt } from "convex/shared/commerce/validity";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
-import { createContext, useContext, type ReactNode } from "react";
 
 /** The checkout's shapes: the Convex functions' own, from convex/pos/ and convex/pos/customers.ts. */
 
 type PosCommands = typeof api.pos.commands;
 type Pos = { openOrderFor: typeof api.pos.commands.openOrderForLink.openOrderForLink } & typeof api.pos.orders & typeof api.pos.catalog & typeof api.pos.sourceReads & { [K in keyof PosCommands]: PosCommands[K][K & keyof PosCommands[K]] };
 export type RestoreReview = FunctionReturnType<Pos["restoreCheck"]>;
-export type AppointmentFee = FunctionReturnType<Pos["appointmentFees"]>[number];
 export type FinancialStream = "corrections" | "audit" | "bookingRefunds" | "appointmentRefunds" | "orderRefunds";
 /** A POS line refund (orderHistoryPages.orderRefunds, pos.refundLine). Its amount is integer satang. */
 export type LineRefund = FunctionReturnType<typeof api.pos.orderHistoryPages.orderRefunds>["page"][number];
@@ -20,21 +17,17 @@ export type Catalog = FunctionReturnType<typeof api.pos.catalog.stableCatalog> &
 export type OrderView = NonNullable<FunctionReturnType<Pos["getOrder"]>>;
 export type OrderHistoryRow = FunctionReturnType<Pos["orderHistory"]>["page"][number];
 export type OrderLine = OrderView["lines"][number];
-export type OrderPromotion = NonNullable<OrderView["promotion"]>;
 export type OrderRow = FunctionReturnType<Pos["listOrders"]>["page"][number];
 export type OrderFilter = FunctionArgs<Pos["listOrders"]>["filter"];
 export type Attachable = FunctionReturnType<Pos["listAttachable"]>[number];
 export type LinkCandidate = NonNullable<FunctionReturnType<Pos["linkCandidates"]>>[number];
 export type OrderLink = OrderView["links"][number];
-export type AttachLookupStatus = FunctionReturnType<Pos["attachLookupStatus"]>;
 export type CatalogItem = FunctionArgs<Pos["addItem"]>["item"];
 export type Customer = FunctionReturnType<Customers["searchCustomers"]>[number];
 export type NewCustomer = FunctionArgs<Customers["createCustomer"]>;
 export type CustomerDetail = NonNullable<FunctionReturnType<Customers["getCustomer"]>>;
 /** A ?customer= payer waiting for the sale's first item: their name, or why they can't be linked. */
 export type PayerPreview = FunctionReturnType<Customers["payerPreview"]>;
-export type CustomerHistoryRow = FunctionReturnType<Customers["customerHistory"]>["page"][number];
-export type CustomerOrderRow = FunctionReturnType<Customers["listCustomerOrders"]>["page"][number];
 export type CustomerPage<T> = { results: T[]; status: OrdersPage["status"]; loadMore: (numItems: number) => void };
 export type OrderId = Id<"orders">;
 export type CustomerId = Id<"customers">;
@@ -48,8 +41,6 @@ export type ApprovalQueueRow = FunctionReturnType<Approvals["pendingPage"]>["pag
 /** The one request a manager has open in Approvals (staffApprovals.detail); null when it's gone or not theirs. */
 export type ApprovalDetail = NonNullable<FunctionReturnType<Approvals["detail"]>>;
 export type ApprovalId = Id<"staffApprovalRequests">;
-/** A requester's own request as it stands (staffApprovals.myStatus), for the Ask a manager flow of returns and edits. */
-export type MyApprovalStatus = NonNullable<FunctionReturnType<Approvals["myStatus"]>>;
 
 /** One page-at-a-time list, the same shape as Convex's usePaginatedQuery. */
 export type OrdersPage = {
@@ -74,40 +65,10 @@ export type CheckoutActions = { [K in PosAction]: (args: FunctionArgs<Pos[K]>) =
   createCustomer: (args: NewCustomer) => Promise<CustomerId>;
 } & { [K in "updateCustomer" | "setCustomerArchived" | "mergeCustomers" | "resumeCustomerMerge"]: (args: FunctionArgs<Customers[K]>) => Promise<FunctionReturnType<Customers[K]>> };
 
-/**
- * The checkout's commerce readers and writers and its returns desk; the rest of checkout reads and
- * writes Convex directly (convex/react). The admin pages provide the live ones (convex-backend.ts),
- * the dev preview canned ones (fixture-backend.ts). Without a provider, commerce is Off.
- */
-export type CheckoutBackend = {
-  /** Products, vouchers, packages, attempts, returns and edits. Absent: every sale switch is Off (useCommerce). */
-  commerce?: CommerceBackend;
-  /** Return items on commerce receipts (W2B·L3). Absent: no Return items sheet anywhere. */
-  returns?: ReturnsDesk;
-};
-
-const BackendContext = createContext<CheckoutBackend>({});
-
-export function CheckoutBackendProvider({ backend, children }: { backend: CheckoutBackend; children: ReactNode }) {
-  return <BackendContext.Provider value={backend}>{children}</BackendContext.Provider>;
-}
-
-export function useCheckoutBackend(): CheckoutBackend {
-  return useContext(BackendContext);
-}
-
-/** A key per payment attempt, reused if that attempt is retried. randomUUID needs a secure context. */
-export function newAttemptKey() {
-  return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-}
-
 // ─── Commerce (Release 1, plan v27) ───────────────────────────────────────────────────────────
-// Views and actions the checkout and admin screens consume for products, vouchers, packages,
-// payment attempts, returns and edits. Readers and writers land wave by wave. Until a reader exists
-// its view here is the contract: the fixture backend fills it and the live backend has no
-// `commerce`, which reads as every sale switch Off. Stored enums come from the schema, so they
-// can't drift; view-only shapes are plain. Money is integer satang, times are epoch ms, and codes
-// are masked (GV-••••-Q9XD) everywhere except a gift slip. Copy: messages/commerce/<locale>.json.
+// The views commerce screens draw for payment attempts, returns and edits. Stored enums come from
+// the schema, so they can't drift; view-only shapes are plain. Money is integer satang, times are
+// epoch ms, and codes are masked (GV-••••-Q9XD) everywhere except a gift slip.
 
 type Satang = number;
 type Settings = Doc<"commerceSettings">;
@@ -134,139 +95,9 @@ export type CommerceAccess = {
   /** From the cutover's first pause on: a reopened direct panel checks its earlier instruction first. */
   cutoverStarted?: boolean;
 };
-/** Settings › Checkout rules (owner only to change). */
-export type CheckoutRulesView = { revision: number; terms: CheckoutTerms; switches: SaleSwitches; paymentsMode: PaymentsMode; canEdit: boolean };
 
-// Products ──────────────────────────────────────────────────────────────────────────────────────
-export type CatalogueStatus = Doc<"products">["status"];
-export type ProductCategory = { categoryId: Id<"productCategories">; name: string; parentId: Id<"productCategories"> | null };
-/** One Shop tile, 24 per page. A simple product (one variant) adds straight from its tile. */
-export type ProductTile = {
-  productId: Id<"products">;
-  name: string;
-  /** ["Clothing", "Robes"]: at most two levels. */
-  categoryPath: string[];
-  photoUrl: string | null;
-  minPrice: Satang;
-  maxPrice: Satang;
-  variantCount: number;
-  simpleVariantId: Id<"productVariants"> | null;
-  status: CatalogueStatus;
-};
-/** An in-stock button ("Sand / M · 2 left"). Other branches are information, never for sale here. */
-export type VariantChoice = {
-  variantId: Id<"productVariants">;
-  /** "Blue / M" */
-  label: string;
-  optionValues: string[];
-  price: Satang;
-  sku: string | null;
-  onHand: number;
-  elsewhere: { branchName: string; onHand: number }[];
-  /** Sold below the count with an item in hand: a manager should recount. */
-  needsRecount: boolean;
-};
-/** Opening a product is the only read of its stock. */
-export type ProductDetail = {
-  product: ProductTile;
-  revision: number;
-  /** Up to three: Colour, Size… */
-  options: { name: string; values: string[] }[];
-  /** Only combinations that exist, at most 100. */
-  variants: VariantChoice[];
-};
 /** "Stock says N · item in hand? Sell anyway", confirmed once per variant and quantity. */
 export type InHandConfirmation = { variantId: Id<"productVariants">; quantity: number; onHandSeen: number };
-/** A checked-in stay's open order posts products to its room bill (D17). */
-export type RoomPostTarget = { bookingId: Id<"bookings">; roomLabel: string; guestName: string; checkedIn: boolean; noRoomCharges: boolean };
-/** A posted room charge or a voided sale's units: Take back asks what came back. */
-export type HandoverView = Pick<Doc<"handovers">, "kind" | "quantity" | "withGuest" | "backSellable" | "backDamaged" | "unpaid" | "paid"> & {
-  handoverId: Id<"handovers">;
-  lineId: Id<"orderLines">;
-  label: string;
-};
-export type TakeBackOutcome = "sellable" | "damaged" | "staysOnBill";
-
-// Packages and vouchers ─────────────────────────────────────────────────────────────────────────
-/** Package contents as sold: sessions, a fixed product, a product chosen at sale, voucher value. */
-export type PackageContent =
-  | { kind: "session"; contentKey: string; units: number; services: { serviceId: Id<"services">; name: string }[] }
-  | { kind: "product"; contentKey: string; units: number; variantId: Id<"productVariants">; label: string }
-  | { kind: "chooseProduct"; contentKey: string; units: number; productId: Id<"products">; name: string }
-  | { kind: "voucher"; contentKey: string; faceValue: Satang };
-export type PackageTile = {
-  packageId: Id<"packages">;
-  versionId: Id<"packageVersions">;
-  name: string;
-  price: Satang;
-  validityDays: number;
-  /** Sessions only → sessionPackages; any product or voucher value → mixedPackages. */
-  saleKind: Extract<SaleKind, "sessionPackages" | "mixedPackages">;
-  contents: PackageContent[];
-};
-export type VoucherPreset = { templateId: Id<"voucherTemplates"> | null; faceValue: Satang; validityDays: number };
-/** The Packages & gifts tab. */
-export type PackagesAndGifts = { packages: PackageTile[]; voucherPresets: VoucherPreset[]; customRange: { min: Satang; max: Satang } };
-/** Up to 8 owner-pinned items in Frequent. */
-export type FrequentPin = { kind: "product"; tile: ProductTile } | { kind: "package"; tile: PackageTile };
-
-/** Stored status plus what the screen shows: a pause and an empty balance are their own states. */
-export type VoucherStatus = Doc<"vouchers">["status"] | "paused" | "usedUp";
-/** A voucher as the card staff are looking at (customer, receipt, search). Paid and goodwill stay apart. */
-export type VoucherCard = {
-  kind: "voucher";
-  voucherId: Id<"vouchers">;
-  revision: number;
-  maskedCode: string;
-  name: string | null;
-  faceValue: Satang;
-  paidBalance: Satang;
-  goodwillBalance: Satang;
-  effectiveExpiresAt: number;
-  pausedSince: number | null;
-  status: VoucherStatus;
-  branchName: string;
-  source: Doc<"vouchers">["source"]["kind"];
-  /** Package-issued value past its date keeps its unused paid value with the package (D3). */
-  packageUnusedPaid: Satang | null;
-  /** A return has claimed it; edits wait. */
-  pendingReturn: boolean;
-};
-export type GrantStatus = "active" | "paused" | "expired" | "usedUp" | "cancelled";
-/** One package's sessions: "Massage 5 · 3 paid + 1 goodwill · until 30 Dec". */
-export type SessionGrantCard = {
-  kind: "grant";
-  grantId: Id<"sessionGrants">;
-  revision: number;
-  packageName: string;
-  ownerId: CustomerId;
-  ownerName: string;
-  services: { serviceId: Id<"services">; name: string }[];
-  paidLeft: number;
-  goodwillLeft: number;
-  used: number;
-  total: number;
-  effectiveExpiresAt: number;
-  pausedSince: number | null;
-  status: GrantStatus;
-  /** "Expired · ฿3,240 unused": refundable, not usable. */
-  unusedPaidValue: Satang;
-  branchName: string;
-  pendingReturn: boolean;
-};
-export type BenefitCard = VoucherCard | SessionGrantCard;
-/** In the customer picker and on a linked customer. */
-export type CustomerBenefits = { customerId: CustomerId; grants: SessionGrantCard[]; vouchers: VoucherCard[] };
-/** "Use Massage 5 · 3 left". The earliest to expire comes first; Change lists the rest. */
-export type CoverageOffer = { grantId: Id<"sessionGrants">; revision: number; packageName: string; left: number; effectiveExpiresAt: number };
-/** A visit's attendee and offers. A null attendee asks "This is Maya Lin?" once. */
-export type CoverageTarget = { appointmentId: Id<"appointments">; attendee: { customerId: CustomerId; name: string } | null; offers: CoverageOffer[] };
-/** The pay panel's lookup once the full code is in. */
-export type VoucherCheck =
-  | { status: "valid"; voucherId: Id<"vouchers">; maskedCode: string; paidBalance: Satang; goodwillBalance: Satang; effectiveExpiresAt: number; applies: Satang; stillDue: Satang }
-  | { status: "refused"; refusal: CommerceRefusal };
-/** The full code, only here. Reprinting or resending never makes a new code. */
-export type GiftSlip = { voucherId: Id<"vouchers">; code: string; faceValue: Satang; name: string | null; expiresAt: number; businessName: string; shareUrl: string };
 
 // Paying (D11, D18) ─────────────────────────────────────────────────────────────────────────────
 export type ExternalMethod = Doc<"paymentAttempts">["legs"][number]["method"];
@@ -323,7 +154,6 @@ export type PaymentAttemptView = {
   /** The cashier's booking payment confirmation email choice, kept on the attempt across reloads and handovers. */
   notifyGuest?: boolean;
 };
-export type PlannedLeg = { method: ExternalMethod; amount: Satang };
 export type PlannedVoucher = { voucherId: Id<"vouchers">; paid: Satang; goodwill: Satang };
 /** "notTaken" and "declined" record the same thing; "unknown" keeps the part locked until checked. */
 export type LegOutcome = "taken" | "declined" | "notTaken" | "unknown";
@@ -356,7 +186,6 @@ export type AttemptQuote = {
   credit?: { amount: Satang; customerId?: CustomerId; branchId?: Id<"branches"> };
 };
 export type AttemptRef = { attemptId: Id<"paymentAttempts">; ownerRevision: number };
-export type HandoverTills = { thisTill: string | null; tills: { tillId: string; label: string }[] };
 /** The order as reviewed now, sent with every recovery step. */
 export type RecoveryReview = { orderRevision: number; customers: ReviewedCustomer[]; vouchers: PlannedVoucher[] };
 /** What was verified as kept, what is still due, and the one next step (D18). */
@@ -376,6 +205,7 @@ export type RecoveryStep =
   | { action: "swap" };
 /** An armed part: the attempt, and whether this call (not an earlier one) gave the instruction. */
 export type Armed = { attempt: PaymentAttemptView; instructed: boolean };
+type Keyed = { clientKey: string };
 export type PayActions = {
   /** Claims the order with the reviewed quote. Same key, same quote: the same attempt. */
   startAttempt(args: Keyed & AttemptQuote): Promise<PaymentAttemptView>;
@@ -441,7 +271,6 @@ export type DirectPanelRegistration = { panelKey: string; tillId?: Id<"tills">; 
 
 // Returns (D8, D14) ─────────────────────────────────────────────────────────────────────────────
 export type ReturnPart = Doc<"orderReturns">["parts"][number];
-export type ReturnDisposition = NonNullable<Extract<ReturnPart, { kind: "line" }>["disposition"]>;
 export type ReturnStatus = Doc<"orderReturns">["status"];
 export type PayoutState = Doc<"orderReturns">["claims"][number]["state"];
 /** Something still returnable. `part` is the request to send, at its most units. */
@@ -537,22 +366,6 @@ export type AdjustInput =
   | { kind: "editCatalogue"; fields: Record<string, string | number | boolean | null> }
   | { kind: "publish" }
   | { kind: "updateSettings"; terms?: Partial<CheckoutTerms>; switches?: Partial<SaleSwitches> };
-export type AdjustRequest = { target: AdjustTarget; input: AdjustInput; expectedRevision: number; reason: EditReason | null; reasonText: string | null };
-/** What this staff member can do with the edit now: Save, Ask a manager, or neither. */
-export type EditPermission = "direct" | "askManager" | "ownerOnly" | "denied";
-/** Before → after, shown before Save. Moves no money unless movesMoney says so. */
-export type EditPreview = {
-  permission: EditPermission;
-  changes: { field: string; before: string | number | null; after: string | number | null }[];
-  movesMoney: boolean;
-  needsReason: boolean;
-  needsConsent: boolean;
-  upcomingVisits: { appointmentId: Id<"appointments">; start: number; serviceName: string }[];
-  refusal: CommerceRefusal | null;
-};
-export type AdjustResult =
-  | { status: "applied"; adjustmentId: Id<"commerceAdjustments">; revision: number }
-  | { status: "requested"; approvalId: ApprovalId };
 
 /** Guest-safe facts: the server stores the key and its arguments, the screen picks the words. */
 type GuestFactArgs = {
@@ -595,8 +408,7 @@ export type ChangeValue = string | number | boolean | null | (string | number | 
 export type FieldChange = { field: string; before: ChangeValue; after: ChangeValue };
 export type HistoryAudience = "staff" | "guest";
 
-// Refusals ──────────────────────────────────────────────────────────────────────────────────────
-// Every commerce command refuses with ConvexError({ code, ...args }) and writes nothing.
+// Refusals (commerce-refusals.ts words them) ─────────────────────────────────────────────────────
 type RefusalArgs = {
   STALE_REVISION: { target?: AdjustTargetType };
   SALE_SWITCH_OFF: { kind: SaleKind };
@@ -641,56 +453,6 @@ type RefusalArgs = {
 export type CommerceRefusalCode = (typeof commerceRefusalCodes)[number];
 export type CommerceRefusal = { [C in CommerceRefusalCode]: { code: C } & RefusalArgs[C] }[CommerceRefusalCode];
 
-/** Every refusal code and its message under Commerce.refusals. */
-export const COMMERCE_REFUSAL_MESSAGES = {
-  STALE_REVISION: "staleRevision",
-  SALE_SWITCH_OFF: "saleSwitchOff",
-  SALE_SWITCH_MANAGERS_ONLY: "saleSwitchManagersOnly",
-  NEEDS_MANAGER: "needsManager",
-  OWNER_ONLY: "ownerOnly",
-  CONSENT_REQUIRED: "consentRequired",
-  REASON_REQUIRED: "reasonRequired",
-  VOUCHER_NOT_FOUND: "voucherNotFound",
-  VOUCHER_EXPIRED: "voucherExpired",
-  VOUCHER_PAUSED: "voucherPaused",
-  VOUCHER_DISABLED: "voucherDisabled",
-  VOUCHER_USED_UP: "voucherUsedUp",
-  VOUCHER_WRONG_BRANCH: "voucherWrongBranch",
-  VOUCHER_NOT_ALLOWED: "voucherNotAllowed",
-  VOUCHER_LIMIT: "voucherLimit",
-  PAYMENT_ROWS_LIMIT: "paymentRowsLimit",
-  STOCK_CONFIRM_NEEDED: "stockConfirmNeeded",
-  OTHER_BRANCH_STOCK: "otherBranchStock",
-  OVER_CAP: "overCap",
-  ITEM_ARCHIVED: "itemArchived",
-  SESSION_UNAVAILABLE: "sessionUnavailable",
-  SESSION_EXPIRED: "sessionExpired",
-  SESSION_PAUSED: "sessionPaused",
-  NO_SESSIONS_LEFT: "noSessionsLeft",
-  ATTENDEE_MISMATCH: "attendeeMismatch",
-  PAYMENT_IN_PROGRESS: "paymentInProgress",
-  PAYMENT_HANDED_OVER: "paymentHandedOver",
-  CHECK_PREVIOUS_PAYMENT: "checkPreviousPayment",
-  CHECKOUT_PAUSED: "checkoutPaused",
-  TILL_NEEDS_RELOAD: "tillNeedsReload",
-  PRICE_CHANGED: "priceChanged",
-  RETURN_IN_PROGRESS: "returnInProgress",
-  RETURN_HANDED_OVER: "returnHandedOver",
-  RETURN_TOO_LARGE: "returnTooLarge",
-  ROOM_CHARGES_OFF: "roomChargesOff",
-  STAY_NOT_CHECKED_IN: "stayNotCheckedIn",
-  ITEM_WITH_GUEST: "itemWithGuest",
-  KEY_CONFLICT: "keyConflict",
-  RECEIPT_TOO_OLD: "receiptTooOld",
-} as const satisfies Record<CommerceRefusalCode, string>;
-
-/** The server's commerce refusal, or null for any other error, including a lost answer. */
-export function commerceRefusal(err: unknown): CommerceRefusal | null {
-  const data = err && typeof err === "object" && "data" in err ? (err as { data?: unknown }).data : undefined;
-  const code = data && typeof data === "object" ? (data as { code?: unknown }).code : undefined;
-  return typeof code === "string" && Object.hasOwn(COMMERCE_REFUSAL_MESSAGES, code) ? (data as CommerceRefusal) : null;
-}
-
 /** A translator scoped to the "Commerce" namespace, plus the page's money and date formatting. */
 export type CommerceCopy = {
   t: (key: string, values?: Record<string, string | number>) => string;
@@ -699,213 +461,13 @@ export type CommerceCopy = {
   money: (satang: Satang) => string;
   date: (at: number) => string;
 };
-const METHOD_KEYS = { cash: "pay.cash", promptpay: "pay.promptPay", card: "pay.card", transfer: "pay.transfer" } as const satisfies Record<ExternalMethod, string>;
-
-/** A refusal as one sentence in the page's language. */
-export function refusalText(refusal: CommerceRefusal, { t, money, date }: CommerceCopy): string {
-  const key = `refusals.${COMMERCE_REFUSAL_MESSAGES[refusal.code]}`;
-  switch (refusal.code) {
-    case "SALE_SWITCH_OFF":
-    case "SALE_SWITCH_MANAGERS_ONLY":
-      return t(key, { kind: t(`kinds.${refusal.kind}`) });
-    case "VOUCHER_EXPIRED":
-      return t(key, { code: refusal.maskedCode, date: date(refusal.expiredAt) });
-    case "VOUCHER_PAUSED":
-    case "VOUCHER_DISABLED":
-    case "VOUCHER_USED_UP":
-      return t(key, { code: refusal.maskedCode });
-    case "VOUCHER_WRONG_BRANCH":
-      return t(key, { code: refusal.maskedCode, branch: refusal.branchName });
-    case "VOUCHER_LIMIT":
-    case "PAYMENT_ROWS_LIMIT":
-    case "OVER_CAP":
-      return t(key, { max: refusal.max });
-    case "STOCK_CONFIRM_NEEDED":
-      return t(key, { count: refusal.onHand, variant: refusal.variantLabel });
-    case "ITEM_ARCHIVED":
-      return t(key, { name: refusal.name });
-    case "SESSION_EXPIRED":
-      return t(key, { name: refusal.packageName, date: date(refusal.expiredAt) });
-    case "SESSION_PAUSED":
-    case "NO_SESSIONS_LEFT":
-      return t(key, { name: refusal.packageName });
-    case "ATTENDEE_MISMATCH":
-      return t(key, { name: refusal.ownerName });
-    case "PAYMENT_IN_PROGRESS":
-      return t(key, { till: refusal.tillLabel, staff: refusal.staffName });
-    case "CHECK_PREVIOUS_PAYMENT":
-      return t(key, { method: t(METHOD_KEYS[refusal.method]), amount: money(refusal.amount) });
-    case "ROOM_CHARGES_OFF":
-      return t(key, { room: refusal.roomLabel });
-    default:
-      return t(key);
-  }
-}
-
-/** A history row's plain-language fact, the same words for staff and for Show guest. */
-export function guestFactText(fact: GuestFact, { t, money, date }: CommerceCopy): string {
-  const key = `history.facts.${fact.key}`;
-  switch (fact.key) {
-    case "purchased":
-    case "renamed":
-      return t(key, { name: fact.name });
-    case "issued":
-    case "spent":
-    case "refundCredit":
-      return t(key, { amount: money(fact.amount) });
-    case "used":
-    case "serviceAdded":
-      return t(key, { service: fact.service });
-    case "extended":
-    case "resumed":
-      // A benefit's stored end is exclusive: say the last day it can be used.
-      return t(key, { date: date(lastUsableAt(fact.date)) });
-    case "roomCharge":
-      return t(key, { room: fact.room });
-    default:
-      return t(key);
-  }
-}
-
-/** Everything commerce screens read. undefined while loading, null where nothing exists. */
-export type CommerceBackend = {
-  useAccess(): CommerceAccess | undefined;
-  useCheckoutRules(): CheckoutRulesView | undefined;
-  useCategories(): ProductCategory[] | undefined;
-  /** 24 tiles per page; stock isn't read here. */
-  useShop(args: { categoryId: Id<"productCategories"> | null; query: string }): CustomerPage<ProductTile>;
-  useProduct(productId: Id<"products"> | null): ProductDetail | null | undefined;
-  usePackagesAndGifts(): PackagesAndGifts | undefined;
-  useFrequentPins(): FrequentPin[] | undefined;
-  useRoomPostTarget(orderId: OrderId | null): RoomPostTarget | null | undefined;
-  useHandovers(orderId: OrderId | null): HandoverView[] | undefined;
-  useCustomerBenefits(customerId: CustomerId | null): CustomerBenefits | null | undefined;
-  useCoverage(appointmentId: Id<"appointments"> | null): CoverageTarget | null | undefined;
-  /** null until the full code is in. */
-  useVoucherCheck(args: { orderId: OrderId; code: string } | null): VoucherCheck | null | undefined;
-  /**
-   * The order's payer's prepaid credit at its branch (Customers Phase 4c), amount only: null when credit
-   * is off for this staff member or the order has no payer; `merging` while the payer's profiles merge.
-   */
-  usePayerCredit(orderId: OrderId | null, branchId?: Id<"branches">): { available: Satang; goodwill: Satang; merging: boolean; customerId: CustomerId; branchId: Id<"branches"> } | null | undefined;
-  /**
-   * The order's membership panel (Customers Phase 4d): plans this staff member can sell to its payer,
-   * the payer's active membership and whether the rows' member prices need updating. Null when off.
-   */
-  useOrderMembership(orderId: OrderId | null, customerId?: Id<"customers">, resortDate?: string): OrderMembership | null | undefined;
-  useGiftSlip(voucherId: Id<"vouchers"> | null): GiftSlip | null | undefined;
-  /**
-   * The order's live attempt; null when it has none. Pass the order's active attempt id: another
-   * till's attempt is known only by it ("Payment in progress on Till 1 · Ploy").
-   */
-  usePaymentAttempt(orderId: OrderId | null, activeAttemptId?: Id<"paymentAttempts">): PaymentAttemptView | null | undefined;
-  /** Whether payments can reach the server now: the browser is online and the live connection is up. */
-  useConnected(): boolean;
-  /** The other admitted tills a payment can be handed over to, and this till's label; read only while `wanted`. */
-  useHandoverTills(wanted: boolean): HandoverTills | undefined;
-  useReturnable(orderId: OrderId | null): Returnable | null | undefined;
-  useReturnQuote(args: { orderId: OrderId; parts: ReturnPart[] } | null): ReturnQuote | null | undefined;
-  useBenefitCard(target: Extract<AdjustTarget, { targetType: "voucher" | "grant" }> | null): BenefitCard | null | undefined;
-  useHistory(target: AdjustTarget | null, audience: HistoryAudience): CustomerPage<HistoryEntry>;
-  useEditPreview(request: AdjustRequest | null): EditPreview | null | undefined;
-  /** The requester's own return or edit request; null when it isn't theirs or doesn't exist. */
-  useMyApproval(requestId: ApprovalId | null): MyApprovalStatus | null | undefined;
-  useActions(): CommerceActions;
-};
-
-type Keyed = { clientKey: string };
-/** Writers. Each refuses with a CommerceRefusal and writes nothing; the same clientKey and payload replays. */
-export type CommerceActions = {
-  addProduct(args: Keyed & { orderId: OrderId; variantId: Id<"productVariants">; quantity: number; inHand?: InHandConfirmation }): Promise<{ lineId: Id<"orderLines"> }>;
-  postToRoom(args: Keyed & { orderId: OrderId; variantId: Id<"productVariants">; quantity: number; inHand?: InHandConfirmation }): Promise<{ lineId: Id<"orderLines">; handoverId: Id<"handovers"> }>;
-  takeBack(args: Keyed & { handoverId: Id<"handovers">; contentKey: string | null; units: number; outcome: TakeBackOutcome }): Promise<{ handoverId: Id<"handovers"> }>;
-  addPackage(args: Keyed & { orderId: OrderId; versionId: Id<"packageVersions">; ownerId: CustomerId | null; choices: { contentKey: string; variantId: Id<"productVariants"> }[]; inHand?: InHandConfirmation[] }): Promise<{ lineId: Id<"orderLines"> }>;
-  addVoucher(args: Keyed & { orderId: OrderId; faceValue: Satang; templateId: Id<"voucherTemplates"> | null; name: string | null }): Promise<{ lineId: Id<"orderLines"> }>;
-  /** Use session on a visit or service row (named so it isn't mistaken for a React hook). */
-  applySession(args: Keyed & { orderId: OrderId; appointmentId: Id<"appointments"> | null; lineId: Id<"orderLines"> | null; grantId: Id<"sessionGrants">; expectedRevision: number }): Promise<{ lineId: Id<"orderLines"> }>;
-  confirmAttendee(args: { appointmentId: Id<"appointments">; customerId: CustomerId }): Promise<null>;
-  authorizeReturn(args: Keyed & { orderId: OrderId; parts: ReturnPart[]; reason: string }): Promise<{ status: "authorized" | "completed"; returnId: Id<"orderReturns"> } | { status: "requested"; approvalId: ApprovalId }>;
-  recordPayout(args: Keyed & { returnId: Id<"orderReturns">; claimKey: string; operatorRevision: number; outcome: "given" | "failed" | "unknown"; reference?: string; method?: ExternalMethod }): Promise<ReturnView>;
-  cancelReturn(args: Keyed & { returnId: Id<"orderReturns">; operatorRevision: number }): Promise<ReturnView>;
-  adjust(args: Keyed & AdjustRequest): Promise<AdjustResult>;
-  /** A prepaid credit top-up row for the order's payer (Customers Phase 4c). */
-  addCreditTopUp(args: { orderId?: OrderId; customerId: CustomerId; branchId?: Id<"branches">; amount: Satang }): Promise<{ orderId: OrderId; lineId: Id<"orderLines"> }>;
-  /** A membership sale row for the order's payer (Customers Phase 4d). */
-  addMembershipSale(args: { orderId?: OrderId; customerId: CustomerId; planId: Id<"membershipPlans"> }): Promise<{ orderId: OrderId; lineId: Id<"orderLines"> }>;
-  /** Brings the order's member prices up to date with the payer's memberships now. */
-  refreshMemberPrices(args: { orderId: OrderId }): Promise<null>;
-} & PayActions;
 
 export type OrderMembership = NonNullable<FunctionReturnType<typeof api.pos.memberships.orderMembership>>;
 
-const off: CommerceAccess = {
-  settingsRevision: 0,
-  switches: { products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off" },
-  canSell: { products: false, vouchers: false, sessionPackages: false, mixedPackages: false },
-  paymentsMode: "direct",
-  paused: false,
-  tillReady: true,
-};
-const emptyPage: CustomerPage<never> = { results: [], status: "Exhausted", loadMore: () => {} };
-const notOnSale = async (): Promise<never> => {
-  throw new Error("Commerce isn't switched on in this checkout.");
-};
-const offActions: CommerceActions = {
-  addProduct: notOnSale, postToRoom: notOnSale, takeBack: notOnSale, addPackage: notOnSale, addVoucher: notOnSale,
-  applySession: notOnSale, confirmAttendee: notOnSale, authorizeReturn: notOnSale, recordPayout: notOnSale,
-  cancelReturn: notOnSale, adjust: notOnSale, addCreditTopUp: notOnSale, addMembershipSale: notOnSale, refreshMemberPrices: notOnSale,
-  startAttempt: notOnSale, changePlan: notOnSale, armLeg: notOnSale, saveCashTendered: notOnSale, recordLeg: notOnSale, settleAttempt: notOnSale,
-  cancelAttempt: notOnSale, previewRecovery: notOnSale, recover: notOnSale, handOver: notOnSale, takeOver: notOnSale, payRoomFirst: notOnSale, setEmailChoice: notOnSale,
-  // Without a cutover there is nothing to register.
-  openDirectPanel: async () => null,
-  instructDirectPanel: async () => null,
-  answerDirectPanel: async () => null,
-  takeOverDirectPanel: notOnSale,
-};
-/** A backend without commerce: every switch Off, nothing sold, nothing to show. */
-export const COMMERCE_OFF: CommerceBackend = {
-  useAccess: () => off,
-  useCheckoutRules: () => undefined,
-  useCategories: () => [],
-  useShop: () => emptyPage,
-  useProduct: () => null,
-  usePackagesAndGifts: () => ({ packages: [], voucherPresets: [], customRange: { min: 0, max: 0 } }),
-  useFrequentPins: () => [],
-  useRoomPostTarget: () => null,
-  useHandovers: () => [],
-  useCustomerBenefits: () => null,
-  useCoverage: () => null,
-  useVoucherCheck: () => null,
-  usePayerCredit: () => null,
-  useOrderMembership: () => null,
-  useGiftSlip: () => null,
-  usePaymentAttempt: () => null,
-  useConnected: () => true,
-  useHandoverTills: () => ({ thisTill: null, tills: [] }),
-  useReturnable: () => null,
-  useReturnQuote: () => null,
-  useBenefitCard: () => null,
-  useHistory: () => emptyPage,
-  useEditPreview: () => null,
-  useMyApproval: () => null,
-  useActions: () => offActions,
-};
-
-/** The checkout's commerce readers and writers, or COMMERCE_OFF when the backend has none yet. */
-export function useCommerce(): CommerceBackend {
-  return useCheckoutBackend().commerce ?? COMMERCE_OFF;
-}
-
 // ─── Returns desk (W2B·L3) ─────────────────────────────────────────────────────────────────────
-// The Return items sheet over api.pos.commands.returnItems, in the server's own shapes. A return is
-// claimed by one operator at one till: authorize (or a manager's approval) reserves everything and
-// creates one claim per payout destination; each destination is armed on the server before its
-// instruction shows, then recorded as given, failed or unknown. Only a successful arm or the first
-// authorize answer carries a fresh instruction; an instructed or unknown claim seen on any later
-// read means "Check previous refund". Server refusals are ConvexError({ code, message, ... }).
+// The Return items sheet's reads and requests, in the server's own shapes (commerce.ts reads them).
 
 type ReturnFns = typeof api.pos.commands.returnItems;
-type ReturnCommand = "preview" | "authorize" | "askManager" | "decideApproval" | "claim" | "arm" | "recordPayout" | "retry" | "cancel" | "release";
 /** What a return request names: the receipt as reviewed, the till, the reason and the parts. */
 export type ReturnRequestArgs = FunctionArgs<ReturnFns["preview"]>;
 export type ReturnPreview = FunctionReturnType<ReturnFns["preview"]>;
@@ -918,27 +480,8 @@ export type ReturnClaim = ReturnRecord["claims"][number];
 export type ReturnRequestStatus = NonNullable<FunctionReturnType<typeof api.pos.staffApprovals.myStatus>>;
 /** A pending return request in the managers' queue (staffApprovals.pendingPage). */
 export type ReturnQueueRow = Extract<FunctionReturnType<typeof api.pos.staffApprovals.pendingPage>["page"][number], { kind: "returnItems" }>;
-export type ReturnsDeskActions = { [K in ReturnCommand]: (args: FunctionArgs<ReturnFns[K]>) => Promise<FunctionReturnType<ReturnFns[K]>> };
 /**
  * Which return to read: the receipt's open return for this staff member at this till (or the given
  * return), or, `completed`, its latest completed return that issued replacement vouchers.
  */
 export type ReturnLookup = { orderId: OrderId; returnId: Id<"orderReturns"> | null; tillId: string } | { orderId: OrderId; completed: true };
-/** pos.commands.returnItems.get's arguments for a lookup. */
-export const returnArgs = (args: ReturnLookup) => "completed" in args
-  ? { orderId: args.orderId, completed: true }
-  : { orderId: args.orderId, tillId: args.tillId, ...(args.returnId ? { returnId: args.returnId } : {}) };
-export type ReturnsDesk = {
-  /** The return a lookup names (ReturnLookup). undefined while loading, null when there is none. */
-  useReturn(args: ReturnLookup | null): ReturnRecord | null | undefined;
-  useLots(args: ReturnLotsLookup | null): ReturnLotOptions[] | Error | undefined;
-  /** The signed-in cashier's own request; null when it isn't theirs. */
-  useRequestStatus(requestId: ApprovalId | null): ReturnRequestStatus | null | undefined;
-  /** Pending return requests for approvers, newest first. [] when this staff member can't approve. */
-  useActions(): ReturnsDeskActions;
-};
-
-/** The returns desk, or null where the backend has none (canned previews). */
-export function useReturnsDesk(): ReturnsDesk | null {
-  return useCheckoutBackend().returns ?? null;
-}

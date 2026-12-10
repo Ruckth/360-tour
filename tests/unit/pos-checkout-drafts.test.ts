@@ -7,7 +7,7 @@ import { createElement, useEffect, useState, type ComponentProps, type Dispatch,
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CheckoutDraftProvider, useCheckoutDraft, useCheckoutDraftOrder, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from '@/components/checkout/CheckoutDrafts';
-import type { OrderView } from '@/components/checkout/backend';
+import type { OrderView } from '@/components/checkout/types';
 import { createFixtureBackend } from '../support/checkout-backend';
 import { useCatalog } from '@/components/checkout/CheckoutView';
 import { OrderPanel } from '@/components/checkout/OrderPanel';

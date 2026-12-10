@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { useNow } from "@/lib/staff-bookings";
-import type { ReturnLotOptions } from "./backend";
+import type { ReturnLotOptions } from "./types";
 import { returnsCopy } from "./returns-desk-copy";
 import { automaticReturnLots, selectedReturnLots, type Choice } from "./returns-desk";
 

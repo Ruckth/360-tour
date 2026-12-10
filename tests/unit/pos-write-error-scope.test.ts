@@ -2,7 +2,7 @@
 import { act, createElement, Fragment, StrictMode, useEffect, useLayoutEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/types";
 import { PAYER_LOADING, useOrderWrites, type SalePayer } from "@/components/checkout/useOrderWrites";
 
 const A = "order-a" as OrderId;

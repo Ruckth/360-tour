@@ -35,7 +35,7 @@ import { balancesHint, balancesText, eventText, ledgerText, type LedgerItem, typ
 import { readCreditDraft } from "@/components/admin/customers/CreditAdjust";
 import { stillToCharge } from "@/components/checkout/pay-desk-rules";
 import { headerDue } from "@/components/checkout/order-due";
-import type { PaymentAttemptView } from "@/components/checkout/backend";
+import type { PaymentAttemptView } from "@/components/checkout/types";
 
 const customerId = "cust_1" as Id<"customers">;
 const at = (day: number, hour = 12) => Date.UTC(2026, 10, day, hour - 7);

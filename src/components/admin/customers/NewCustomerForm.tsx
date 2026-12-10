@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CustomerForm, customerFromQuery, type MatchesProps } from "@/components/checkout/CustomerForm";
-import type { NewCustomer } from "@/components/checkout/backend";
+import type { NewCustomer } from "@/components/checkout/types";
 import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/platform/navigation";
 import { errorText } from "@/lib/staff-bookings";

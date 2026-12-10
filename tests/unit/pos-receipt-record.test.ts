@@ -9,7 +9,7 @@ import { createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type FinancialRows, type OrderId, type OrderView } from "@/components/checkout/backend";
+import type { FinancialRows, OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider, pageOf } from "../support/convex-client";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { ReceiptView } from "@/components/checkout/ReceiptView";

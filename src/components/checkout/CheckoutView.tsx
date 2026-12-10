@@ -4,14 +4,14 @@ import { TONES } from "@/components/admin/status-tones";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronUp, ReceiptText, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Dialog, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
-import { useCommerce, type Catalog, type CatalogItem, type OrderId } from "./backend";
+import type { Catalog, CatalogItem, OrderId } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
 import { CatalogPane } from "./CatalogPane";
 import { TOUCH_TARGETS } from "./checkout-ui";
@@ -24,6 +24,7 @@ import { errorText, useResortBusinessDate } from "@/lib/staff-bookings";
 import { needsApproval, shownRequest } from "./staff-approvals";
 import { useOrderWrites } from "./useOrderWrites";
 import { useCommerceCopy } from "./commerce-copy";
+import { useCommerceAccess, useOrderMembership, usePayerCredit } from "./pay-desk-backend";
 
 const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
 
@@ -76,8 +77,7 @@ function CheckoutContent({
 }: CheckoutViewProps & { retailLabels?: { products: string; loading: string } }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
-  const commerce = useCommerce();
-  const commerceAccess = commerce.useAccess();
+  const commerceAccess = useCommerceAccess();
   const catalog = useCatalog();
   const view = useQuery(api.pos.orders.getOrder, orderId ? { orderId, view: "checkout" } : "skip");
   const actions = useCheckoutActions();
@@ -90,11 +90,11 @@ function CheckoutContent({
   const payer = { key: payerKey, customerId: payerPreview?.customerId ?? undefined, loading: payerLoading };
   const pendingMembershipPayer = orderId === null ? payer.customerId : undefined;
   const resortDate = useResortBusinessDate();
-  const membership = commerce.useOrderMembership(view?.order.status === "draft" ? orderId : null, pendingMembershipPayer, resortDate);
+  const membership = useOrderMembership(view?.order.status === "draft" ? orderId : null, pendingMembershipPayer, resortDate);
   const canStartMembershipSale = Boolean(membership?.plans.length);
   const creditEnabled = commerceAccess?.canSell.credit && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused;
   const creditOrder = creditEnabled && view?.order.state === "unpaid" && view.order.customerId ? orderId : null;
-  const quote = commerce.usePayerCredit(creditOrder, preferredRetailBranchId);
+  const quote = usePayerCredit(creditOrder, preferredRetailBranchId);
   const payerCredit = quote?.customerId === view?.order.customerId ? quote : null;
   const topUp = creditOrder && payerCredit && !payerCredit.merging && !view?.paymentAttempt
     ? { customerId: payerCredit.customerId, branchId: payerCredit.branchId }

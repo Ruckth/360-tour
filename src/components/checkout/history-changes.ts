@@ -1,5 +1,5 @@
 import { maskVoucherCodes } from "@/components/display/voucher-mask";
-import type { ChangeValue, FieldChange, PartValue, StoredFields } from "./backend";
+import type { ChangeValue, FieldChange, PartValue, StoredFields } from "./types";
 
 /**
  * What a History row's stored fields changed, before → after, for the staff History sheet. Only

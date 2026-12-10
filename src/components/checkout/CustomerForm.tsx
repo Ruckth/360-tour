@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { customerPhoneError, looksLikePhone } from "convex/shared/phone";
-import { type Customer, type CustomerId, type NewCustomer } from "./backend";
+import type { Customer, CustomerId, NewCustomer } from "./types";
 import { useCustomerPage } from "./customer-page";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 

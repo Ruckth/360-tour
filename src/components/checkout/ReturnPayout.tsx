@@ -6,13 +6,14 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { useNow } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
-import { useReturnsDesk, type ExternalMethod, type OrderView, type ReturnClaim, type ReturnRecord } from "./backend";
+import type { ExternalMethod, OrderView, ReturnClaim, ReturnRecord } from "./types";
 import { resortTodayIso } from "convex/shared/time";
 import { returnRefusal } from "./returnable-parts";
 import { canCancel, freshInstruction, payoutStep, type FreshInstruction } from "./returns-desk";
 import { voucherMasks } from "./checkout-ui";
 import { ReplacementSlipList } from "./ReplacementSlipList";
 import { destinationText, methodName, payoutInstruction, returnRefusalText, returnsCopy } from "./returns-desk-copy";
+import { useReturnActions } from "./commerce";
 
 const { t, money, date, when } = returnsCopy;
 
@@ -67,7 +68,7 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
 }) {
   const id = useId();
   const now = useNow(30_000);
-  const actions = useReturnsDesk()!.useActions();
+  const actions = useReturnActions();
   const manager = useStaffAccess().role !== "cashier";
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");

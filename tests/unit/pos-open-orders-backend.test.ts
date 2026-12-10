@@ -5,7 +5,7 @@ import { api } from "convex/_generated/api";
 import { createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { OrderId, OrdersPage, OrderView } from '@/components/checkout/backend';
+import type { OrderId, OrdersPage, OrderView } from '@/components/checkout/types';
 import { FixtureProvider } from "../support/convex-client";
 import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 

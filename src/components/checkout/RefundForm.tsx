@@ -6,7 +6,8 @@ import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { newAttemptKey, type OrderLine, type OrderView } from "./backend";
+import { newAttemptKey } from "./pay-desk";
+import type { OrderLine, OrderView } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
 import { TOUCH_TARGETS, amountInput } from "./checkout-ui";
 import {

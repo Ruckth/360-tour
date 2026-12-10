@@ -7,12 +7,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { AUTO_PAGES, CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
-import { COMMERCE_OFF, type CheckoutBackend, type HistoryEntry } from "@/components/checkout/backend";
 import { FixtureProvider, overCanned, pageOf } from "../support/convex-client";
+import type { ConvexReactClient } from "convex/react";
 import { ConvexProvider } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
-import type { CheckoutActions } from "@/components/checkout/backend";
+import type { CheckoutActions } from "@/components/checkout/types";
 import { previewBackend } from "@/components/checkout/CheckoutPreview";
 import { maskReceiptCodes, receiptCommerce, receiptText, type IssuedBenefit } from "@/components/checkout/checkout-ui";
 import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID, commerceReceipt, commerceRedemptionReceipt } from "@/components/checkout/design/commerce-receipt";
@@ -47,7 +47,7 @@ const messages = { ...en, ...commerceEn, ...displayEn };
 const intl = { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
 const thaiIntl = { ...intl, locale: "th", messages: { ...th, ...commerceTh } };
 /** A canned backend: the preview's, or one a test overrides (overCanned). */
-type Canned = CheckoutBackend & { client: ReturnType<typeof createFixtureBackend>["client"] };
+type Canned = { client: ConvexReactClient };
 const render = (backend: Canned, node: ReactNode, options = intl) => act(async () => root.render(
   createElement(IntlProvider, options, createElement(ConfirmProvider, null, createElement(FixtureProvider, { backend }, node))),
 ));
@@ -77,7 +77,7 @@ afterEach(async () => {
 
 /** The commerce receipt with the commerce readers on, as the dark state ships (every switch Off). */
 const dark = () => previewBackend("empty", "dark");
-/** The same receipt document, read by a backend without commerce readers (COMMERCE_OFF). */
+/** The same receipt document, read without a commerce state (every switch Off, payments direct). */
 function offBackend() {
   return createFixtureBackend("coupon-paid", undefined, { "pos/orders:getOrder": (args, canned) => (args.orderId === COMMERCE_RECEIPT_ID ? commerceReceipt : canned(args)) });
 }
@@ -157,13 +157,13 @@ describe("commerce receipt", () => {
     expect(extras.history).toEqual(finite.editHistory);
     const copy = { t: (key: string, values?: Record<string, string | number>) => `${key}${values ? JSON.stringify(values) : ""}`, money: String, date: String };
     expect(receiptText(unlimited, "Auralis Cove Retreat", copy)).toContain(`  ${finite.codeMask}`);
-    const base = darkReading(() => unlimited);
+    const base = overCanned(darkReading(() => unlimited));
     const targets: unknown[] = [];
-    const useHistory: NonNullable<CheckoutBackend["commerce"]>["useHistory"] = (target) => {
-      targets.push(target);
-      return { results: [], status: "Exhausted", loadMore: () => {} };
-    };
-    await receipt({ ...base, commerce: { ...base.commerce!, useHistory } });
+    base.override(api.commerce.history.staffPage, (args) => {
+      targets.push(args.target);
+      return pageOf([]);
+    });
+    await receipt(base);
     const voucher = rowOf("Gift voucher")!;
     expect(voucher.querySelector("[data-voucher-mask]")?.textContent).toBe(finite.codeMask);
     expect(voucher.textContent).toContain("No expiry");
@@ -292,37 +292,18 @@ describe("commerce receipt", () => {
     expect(receiptText(typed, "Auralis Cove Retreat").replace("Gift for GV-••••-Q9XD", view.lines[0].name)).toBe(receiptText(view, "Auralis Cove Retreat"));
   });
 
-  it("reads the receipt the same with every switch Off, without Edit · History or payment status", async () => {
+  it("prints the receipt the same with or without a commerce state", async () => {
     await receipt(offBackend());
     const printed = article().innerHTML;
     expect(article().textContent).toContain("GV-••••-Q9XD");
-    expect(buttons("Edit · History")).toHaveLength(0);
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));
     await receipt(dark());
     expect(article().innerHTML).toBe(printed);
     expect(buttons("Edit · History").length).toBeGreaterThan(0);
   });
-
-  it("shows an open return with each claim's state and due date, and payment detail when there is more to it", async () => {
-    await receipt(previewBackend("empty", "return-open"));
-    const open = document.querySelector('[data-testid="receipt-open-return"]')!;
-    expect(open.textContent).toContain("Return in progress");
-    expect(open.textContent).toContain("Gold Wellness · 3 unused sessions฿3,160.49");
-    expect(open.textContent).toContain("฿4,793 to Card");
-    expect(open.textContent).toContain("Waiting");
-    expect(open.textContent).toContain("Refund due by");
-    await act(async () => root.unmount());
-    root = createRoot(document.body.appendChild(document.createElement("div")));
-    await receipt(previewBackend("empty", "sale-not-saved"));
-    const attempt = document.querySelector('[data-testid="receipt-attempt"]')!;
-    expect(attempt.textContent).toContain("Money taken · sale not saved");
-    expect(attempt.textContent).toContain("What changed: Voucher GV-••••-Q9XD has nothing left on it.");
-    expect(attempt.textContent).toContain("฿600 kept · ฿2,000 still due");
-  });
 });
 
-// Sol audit r1 major: getOrder projects paymentAttempt and activeReturn; the live receipt reads them.
 describe("live receipt status (getOrder's projection)", () => {
   type OrderRead = Parameters<typeof receiptAttempt>[0];
   const ORDER = commerceReceipt.order._id;
@@ -385,9 +366,8 @@ describe("live receipt status (getOrder's projection)", () => {
     expect(receiptReturnable(plain({ activeReturn: leaked })).open!.voucherCredits[0].maskedCode).toBe("GV-••••-7PAX");
 
     const render = async (open: object) => {
-      const view = plain({ activeReturn: open });
-      const base = darkReading(() => view);
-      await receipt({ ...base, commerce: { ...base.commerce!, useReturnable: () => receiptReturnable(view) } });
+      await act(async () => root.render(null));
+      await receipt(darkReading(() => plain({ activeReturn: open })));
       return document.querySelector('[data-testid="receipt-open-return"]')!.textContent;
     };
     expect(await render(existing)).toContain("฿100 back to voucher GV-••••-7PAX");
@@ -399,11 +379,12 @@ describe("live receipt status (getOrder's projection)", () => {
 
   it("renders the live cards on the real receipt from the same order read", async () => {
     const view = projected({ paymentAttempt: attempt, activeReturn });
-    const base = darkReading(() => view);
-    const live = { ...base, commerce: { ...base.commerce!, usePaymentAttempt: () => receiptAttempt(view), useReturnable: () => receiptReturnable(view) } };
-    await receipt(live);
-    expect(document.querySelector('[data-testid="receipt-attempt"]')?.textContent).toContain("Money taken · sale not saved");
+    await receipt(darkReading(() => view));
+    const attemptCard = document.querySelector('[data-testid="receipt-attempt"]')?.textContent;
+    expect(attemptCard).toContain("Money taken · sale not saved");
+    expect(attemptCard).toContain("What changed:");
     const open = document.querySelector('[data-testid="receipt-open-return"]')!;
+    expect(open.textContent).toContain("Refund due by");
     expect(open.textContent).toContain("Gold Wellness · Spa robe · Sand / M");
     expect(open.textContent).toContain("฿1,132.51 to Card");
     expect(open.textContent).toContain("฿500 back to voucher GV-••••-H3LN");
@@ -521,7 +502,7 @@ describe("Approvals", () => {
     await render(backend, createElement(CheckoutStaffControls));
     const trigger = document.querySelector<HTMLElement>('[data-testid="approvals-button"]')!;
     await act(async () => trigger.click());
-    await until(() => document.querySelectorAll('[data-testid="approval-request"]').length === 3 || !backend.commerce);
+    await until(() => document.querySelectorAll('[data-testid="approval-request"]').length === 3);
   }
   const items = () => [...document.querySelectorAll<HTMLElement>('[data-testid="approval-request"]')];
   /** Counts what the panel reads: the queue once, a detail per selected request, never an order. */
@@ -566,7 +547,7 @@ describe("Approvals", () => {
     expect(items()[0].dataset.approvalScope).toBeUndefined();
     expect(items()[0].textContent).toContain("Ploy asks for a ฿180 discount (15%)");
     expect(items()[0].textContent).not.toContain("Regular guest, birthday");
-    expect(items()[1].textContent).toContain("Ploy asks to return items · ฿1,290");
+    expect(items()[1].textContent).toContain("Ploy asks to return 1 part · ฿1,290");
     expect(items()[1].textContent).not.toContain("Robe too small");
     expect([...details]).toEqual(["fxappr000003"]);
     // No order is read for the list.
@@ -583,7 +564,8 @@ describe("Approvals", () => {
     await until(() => items()[1].textContent!.includes("Robe too small"));
     expect(items()[1].textContent).toContain("Return items · Order #1046");
     expect([...details]).toEqual(["fxappr000003", "fxappr000001", "fxappr000002"]);
-    expect(orders).not.toHaveBeenCalled();
+    // Only the open return reads its order (for its quote).
+    expect(new Set(orders.mock.calls.map(([orderId]) => orderId))).toEqual(new Set(["fxbill000046"]));
   }, 15000);
 
   it("loads the next cursor page on Show more requests", async () => {
@@ -650,14 +632,6 @@ describe("Approvals", () => {
     expect(details.size).toBe(1);
   });
 
-  it("shows only today's requests without the commerce readers", async () => {
-    const base = previewBackend("spa", "live");
-    await openPanel({ ...base, commerce: undefined });
-    expect(document.querySelector("[data-approval-count]")?.textContent).toBe("1 waiting");
-    expect(items()).toHaveLength(1);
-    expect(COMMERCE_OFF.useAccess()!.switches.vouchers).toBe("off");
-  });
-
   // Audit r1 finding 7: every control is 44 × 44 px with a mouse too, not only on touch screens.
   it("sizes About approvals, Close, Decline and Approve to 44 × 44 at any pointer", async () => {
     await openPanel(previewBackend("spa", "live"));
@@ -675,6 +649,14 @@ describe("Approvals", () => {
 });
 
 describe("Edit · History", () => {
+  /** The dark preview with every History page answering `rows`, as commerce/history sends them. */
+  function withHistory(rows: unknown[]) {
+    const backend = overCanned(dark());
+    backend.override(api.commerce.history.staffPage, () => pageOf(rows) as never);
+    backend.override(api.commerce.history.guestPage, () => pageOf(rows) as never);
+    return backend;
+  }
+
   it("opens from a receipt row with Edit switched off, and Show guest hides staff", async () => {
     await receipt(dark());
     const trigger = document.querySelector<HTMLElement>('button[aria-label="Edit · History: Gold Wellness · 5 × Thai massage 60 or Hot stone 60"]')!;
@@ -774,9 +756,9 @@ describe("Edit · History", () => {
     const guestRow = { ...(row as unknown as Record<string, unknown>), staff: undefined };
     expect(historyEntry(guestRow as unknown as Parameters<typeof historyEntry>[0]).fields).toBeUndefined();
 
-    const base = dark();
-    const backend = { ...base, commerce: { ...base.commerce!, useHistory: () => ({ results: [entry], status: "Exhausted" as const, loadMore: () => {} }) } };
+    const backend = withHistory([row]);
     await render(backend, createElement(HistoryList, { target: { targetType: "package", targetId: "fxpkg" as never }, audience: "staff" }));
+    await until(() => document.querySelector('[data-testid="history-changes"]') !== null);
     const changes = [...document.querySelectorAll('[data-testid="history-changes"] li')].map((li) => li.textContent);
     expect(changes).toEqual([
       "Price: ฿1,000 → ฿1,200", "Validity days: 180 → 365", "Allow transfer: On → Off", "Refund due days · Card: 45 → 30",
@@ -785,7 +767,9 @@ describe("Edit · History", () => {
     expect(document.querySelector('[data-testid="history-staff"]')?.textContent).toContain("By Ploy · Health pause or extension · Owner asked");
     expect(text()).not.toMatch(FULL_CODE);
     // The same entry, if it ever reached the guest view, shows no changes, staff or reason.
-    await render(backend, createElement(HistoryList, { target: { targetType: "package", targetId: "fxpkg" as never }, audience: "guest" }));
+    await render(backend, createElement(HistoryList, { target: { targetType: "voucher", targetId: "fxvch" as never }, audience: "guest" }));
+    await until(() => document.querySelector('[data-testid="history-entry"]') !== null);
+    expect(document.querySelector('[data-testid="history-entry"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="history-changes"]')).toBeNull();
     expect(text()).not.toContain("฿1,200");
     expect(text()).not.toContain("Ploy");
@@ -813,9 +797,9 @@ describe("Edit · History", () => {
     ];
     const entries = rows.map((row) => historyEntry(row as unknown as Parameters<typeof historyEntry>[0]));
     expect(fieldChanges(entries[0].fields?.before, entries[0].fields?.after)).toEqual([{ field: "contents", before: { part: "Massage", count: 5, amount: null, sessions: true }, after: { part: "Massage", count: 6, amount: null, sessions: true } }]);
-    const base = dark();
-    const backend = { ...base, commerce: { ...base.commerce!, useHistory: () => ({ results: entries, status: "Exhausted" as const, loadMore: () => {} }) } };
+    const backend = withHistory(rows);
     await render(backend, createElement(HistoryList, { target: { targetType: "package", targetId: "fxpkg" as never }, audience: "staff" }));
+    await until(() => document.querySelectorAll('[data-testid="history-entry"]').length === rows.length);
     const items = [...document.querySelectorAll('[data-testid="history-entry"]')];
     const changes = items.map((item) => [...item.querySelectorAll('[data-testid="history-changes"] li')].map((li) => li.textContent));
     expect(changes).toEqual([
@@ -828,6 +812,7 @@ describe("Edit · History", () => {
     expect(text()).not.toContain("New price");
     expect(items[0].textContent).toContain("Changed for future sales");
     await render(backend, createElement(HistoryList, { target: { targetType: "voucher", targetId: "fxvch" as never }, audience: "guest" }));
+    await until(() => document.querySelectorAll('[data-testid="history-entry"]').length === rows.length);
     expect(text()).not.toMatch(/Mia Tanka\b|5 → 6|Ploy/);
   });
 
@@ -840,21 +825,19 @@ describe("Edit · History", () => {
       after: { contents: [part("v5716vh32a09k3mrge6ek8mrds8jgdax", "Aromatherapy Massage")] },
       staff: { actorName: "Ploy", reason: "other", reasonText: "Updated eligible treatment" },
     } as unknown as Parameters<typeof historyEntry>[0];
-    const base = dark();
-    const backend = { ...base, commerce: { ...base.commerce!, useHistory: () => ({ results: [historyEntry(row)], status: "Exhausted" as const, loadMore: () => {} }) } };
-    await render(backend, createElement(HistoryList, { target: { targetType: "package", targetId: "pkg" as never }, audience: "staff" }));
+    await render(withHistory([row]), createElement(HistoryList, { target: { targetType: "package", targetId: "pkg" as never }, audience: "staff" }));
+    await until(() => document.querySelector('[data-testid="history-changes"]') !== null);
     expect(document.querySelector('[data-testid="history-changes"]')?.textContent).toBe("Contents: Traditional Thai Massage → Aromatherapy Massage");
     expect(text()).toContain("Changed for future sales");
     expect(text()).toContain("Updated eligible treatment");
   });
 
   it("never draws staff, reasons or full codes in the guest view, even if the server sent them", async () => {
-    const leaked: HistoryEntry[] = [
-      { entryId: "x1", at: Date.UTC(2026, 10, 18), fact: { key: "renamed", name: "Mia GV-7K2M-Q9XD" }, balance: null, staff: { actorName: "Ploy", reason: "spellingCorrection", reasonText: "private note" } },
+    const leaked = [
+      { entryId: "x1", at: Date.UTC(2026, 10, 18), fact: { key: "renamed", args: { name: "Mia GV-7K2M-Q9XD" } }, balance: null, staff: { actorName: "Ploy", reason: "spellingCorrection", reasonText: "private note" } },
     ];
-    const base = dark();
-    const backend = { ...base, commerce: { ...base.commerce!, useHistory: () => ({ results: leaked, status: "Exhausted" as const, loadMore: () => {} }) } };
-    await render(backend, createElement(HistoryList, { target: { targetType: "voucher", targetId: "fxvch" as never }, audience: "guest" }));
+    await render(withHistory(leaked), createElement(HistoryList, { target: { targetType: "voucher", targetId: "fxvch" as never }, audience: "guest" }));
+    await until(() => text().includes("Name changed"));
     expect(text()).toContain("Name changed to Mia GV-••••-Q9XD");
     expect(text()).not.toContain("Ploy");
     expect(text()).not.toContain("private note");
@@ -895,7 +878,7 @@ describe("?timing=1", () => {
       return null;
     }
     function Page() {
-      const { readout, timed } = useCheckoutTiming(base);
+      const { readout, timed } = useCheckoutTiming();
       return createElement(ConvexProvider, { client: base.client }, readout, timed(createElement(Writes)));
     }
     searchParams.get = () => param;

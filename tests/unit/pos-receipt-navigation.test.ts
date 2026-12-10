@@ -3,9 +3,9 @@ import { act } from '../support/checkout-act';
 import { createElement, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { OrderId } from "@/components/checkout/backend";
+import type { OrderId } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
-import type { CheckoutFixture } from "../support/checkout-backend";
+import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { IntlProvider } from "use-intl";
 import commerceEn from "../../messages/commerce/en.json";
 
@@ -43,16 +43,12 @@ vi.mock("@/platform/navigation", () => ({
   useRouter: () => browser.router,
   useSearchParams: () => new URLSearchParams(browser.url().split("?")[1] ?? ""),
 }));
-vi.mock("@/components/checkout/convex-backend", async () => {
-  const { createFixtureBackend } = await import("../support/checkout-backend");
-  return { convexCheckoutBackend: await createFixtureBackend() };
-});
 vi.mock("@/components/admin/useShowOrderOnDisplay", () => ({ useShowOrderOnDisplay: () => ({ error: null, retry: () => undefined }) }));
 vi.mock("@/components/admin/CustomerDisplayDialog", () => ({ CustomerDisplayControl: () => null }));
 vi.mock("@/platform/localized-navigation", () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
 
 const { default: AdminCheckoutPage } = await import("@/components/checkout/AdminCheckoutPage");
-const { convexCheckoutBackend: backend } = await import("@/components/checkout/convex-backend") as unknown as { convexCheckoutBackend: CheckoutFixture };
+const backend: CheckoutFixture = await createFixtureBackend();
 
 /** Which page the browser shows; the checkout page remounts whenever its entry comes back. */
 function Browser() {

@@ -1,5 +1,5 @@
 import type { Doc, Id, TableNames } from "convex/_generated/dataModel";
-import type { Catalog, OrderView } from "@/components/checkout/backend";
+import type { Catalog, OrderView } from "@/components/checkout/types";
 import type { CouponRules } from "convex/shared/offers";
 import { paymentDateInput } from "@/components/checkout/payment-time";
 const ACTOR = "preview@example.com";

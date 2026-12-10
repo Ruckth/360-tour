@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { api } from "convex/_generated/api";
 import type { FunctionArgs } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
-import { CheckoutBackendProvider, type OrderId, type OrderView, type PaymentAttemptView } from "@/components/checkout/backend";
+import type { OrderId, OrderView, PaymentAttemptView } from "@/components/checkout/types";
 import { FixtureProvider } from "../support/convex-client";
 import { PayPanel } from "@/components/checkout/PayPanel";
 import { deviceKey, payMode, resetLoadedPayMode, resumeMode } from "@/components/checkout/pay-desk";
@@ -23,7 +23,7 @@ import { createPayDeskBackend } from "../support/paydesk-backend";
  * W2A·L3 · Pay desk on attempts (v27 Paying, D18): Card in two taps, cash received and change,
  * resume on the same till, another till's payment, a lost answer, split with a reload, money taken
  * but the sale not saved, Pay the room first, and the direct panel unchanged before the cutover.
- * Every step crosses the registered Convex functions through the live adapter (payDeskCommerce).
+ * Every step crosses the registered Convex functions through the checkout's own Convex hooks.
  */
 
 let root: Root;
@@ -270,7 +270,8 @@ describe("another till's payment (astra r1 m9)", () => {
     expect(tillLabelOf({ tillId: "t1" })).toBe("");
     const { InProgressElsewhere } = await import("@/components/checkout/PayRecovery");
     const attempt = { attemptId: "a1", orderId: "o1", status: "collecting", ownerRevision: 0, staffName: "Nok", mine: false, due: 0, legs: [], vouchers: [], refusal: null, recovery: null, startedAt: 0 } as unknown as PaymentAttemptView;
-    const render = (tillLabel: string) => act(async () => root.render(createElement(CheckoutBackendProvider, { backend: { useActions: () => ({}) } as unknown } as ComponentProps<typeof CheckoutBackendProvider>,
+    const desk = await createPayDeskBackend();
+    const render = (tillLabel: string) => act(async () => root.render(createElement(FixtureProvider, { backend: desk },
       createElement(InProgressElsewhere, { attempt: { ...attempt, tillLabel } }))));
     await render("Front desk iPad");
     expect(text()).toContain("Payment in progress on Front desk iPad · Nok");

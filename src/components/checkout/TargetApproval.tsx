@@ -3,7 +3,7 @@ import { Card } from "@/components/ui/card";
 import { useNow } from "@/lib/staff-bookings";
 import { Spinner } from "@/components/ui/spinner";
 import { orderTitle } from "convex/shared/orderMath";
-import type { AdjustKind, AdjustTarget, ApprovalDetail, ApprovalId, OrderId } from "./backend";
+import type { AdjustKind, AdjustTarget, ApprovalDetail, ApprovalId, OrderId } from "./types";
 import { targetApproval, type TargetQueueRow } from "./approval-readers";
 import { useCommerceCopy } from "./commerce-copy";
 import { minutesLeft, personName } from "./staff-approvals";

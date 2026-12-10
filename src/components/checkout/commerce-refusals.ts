@@ -1,0 +1,125 @@
+import { lastUsableAt } from "convex/shared/commerce/validity";
+import type { CommerceCopy, CommerceRefusal, CommerceRefusalCode, ExternalMethod, GuestFact } from "./types";
+
+/*
+ * Commerce refusals and guest facts in the page's language. Every commerce command refuses with
+ * ConvexError({ code, ...args }) and writes nothing.
+ */
+
+/** Every refusal code and its message under Commerce.refusals. */
+export const COMMERCE_REFUSAL_MESSAGES = {
+  STALE_REVISION: "staleRevision",
+  SALE_SWITCH_OFF: "saleSwitchOff",
+  SALE_SWITCH_MANAGERS_ONLY: "saleSwitchManagersOnly",
+  NEEDS_MANAGER: "needsManager",
+  OWNER_ONLY: "ownerOnly",
+  CONSENT_REQUIRED: "consentRequired",
+  REASON_REQUIRED: "reasonRequired",
+  VOUCHER_NOT_FOUND: "voucherNotFound",
+  VOUCHER_EXPIRED: "voucherExpired",
+  VOUCHER_PAUSED: "voucherPaused",
+  VOUCHER_DISABLED: "voucherDisabled",
+  VOUCHER_USED_UP: "voucherUsedUp",
+  VOUCHER_WRONG_BRANCH: "voucherWrongBranch",
+  VOUCHER_NOT_ALLOWED: "voucherNotAllowed",
+  VOUCHER_LIMIT: "voucherLimit",
+  PAYMENT_ROWS_LIMIT: "paymentRowsLimit",
+  STOCK_CONFIRM_NEEDED: "stockConfirmNeeded",
+  OTHER_BRANCH_STOCK: "otherBranchStock",
+  OVER_CAP: "overCap",
+  ITEM_ARCHIVED: "itemArchived",
+  SESSION_UNAVAILABLE: "sessionUnavailable",
+  SESSION_EXPIRED: "sessionExpired",
+  SESSION_PAUSED: "sessionPaused",
+  NO_SESSIONS_LEFT: "noSessionsLeft",
+  ATTENDEE_MISMATCH: "attendeeMismatch",
+  PAYMENT_IN_PROGRESS: "paymentInProgress",
+  PAYMENT_HANDED_OVER: "paymentHandedOver",
+  CHECK_PREVIOUS_PAYMENT: "checkPreviousPayment",
+  CHECKOUT_PAUSED: "checkoutPaused",
+  TILL_NEEDS_RELOAD: "tillNeedsReload",
+  PRICE_CHANGED: "priceChanged",
+  RETURN_IN_PROGRESS: "returnInProgress",
+  RETURN_HANDED_OVER: "returnHandedOver",
+  RETURN_TOO_LARGE: "returnTooLarge",
+  ROOM_CHARGES_OFF: "roomChargesOff",
+  STAY_NOT_CHECKED_IN: "stayNotCheckedIn",
+  ITEM_WITH_GUEST: "itemWithGuest",
+  KEY_CONFLICT: "keyConflict",
+  RECEIPT_TOO_OLD: "receiptTooOld",
+} as const satisfies Record<CommerceRefusalCode, string>;
+
+/** The server's commerce refusal, or null for any other error, including a lost answer. */
+export function commerceRefusal(err: unknown): CommerceRefusal | null {
+  const data = err && typeof err === "object" && "data" in err ? (err as { data?: unknown }).data : undefined;
+  const code = data && typeof data === "object" ? (data as { code?: unknown }).code : undefined;
+  return typeof code === "string" && Object.hasOwn(COMMERCE_REFUSAL_MESSAGES, code) ? (data as CommerceRefusal) : null;
+}
+
+const METHOD_KEYS = { cash: "pay.cash", promptpay: "pay.promptPay", card: "pay.card", transfer: "pay.transfer" } as const satisfies Record<ExternalMethod, string>;
+
+/** A refusal as one sentence in the page's language. */
+export function refusalText(refusal: CommerceRefusal, { t, money, date }: CommerceCopy): string {
+  const key = `refusals.${COMMERCE_REFUSAL_MESSAGES[refusal.code]}`;
+  switch (refusal.code) {
+    case "SALE_SWITCH_OFF":
+    case "SALE_SWITCH_MANAGERS_ONLY":
+      return t(key, { kind: t(`kinds.${refusal.kind}`) });
+    case "VOUCHER_EXPIRED":
+      return t(key, { code: refusal.maskedCode, date: date(refusal.expiredAt) });
+    case "VOUCHER_PAUSED":
+    case "VOUCHER_DISABLED":
+    case "VOUCHER_USED_UP":
+      return t(key, { code: refusal.maskedCode });
+    case "VOUCHER_WRONG_BRANCH":
+      return t(key, { code: refusal.maskedCode, branch: refusal.branchName });
+    case "VOUCHER_LIMIT":
+    case "PAYMENT_ROWS_LIMIT":
+    case "OVER_CAP":
+      return t(key, { max: refusal.max });
+    case "STOCK_CONFIRM_NEEDED":
+      return t(key, { count: refusal.onHand, variant: refusal.variantLabel });
+    case "ITEM_ARCHIVED":
+      return t(key, { name: refusal.name });
+    case "SESSION_EXPIRED":
+      return t(key, { name: refusal.packageName, date: date(refusal.expiredAt) });
+    case "SESSION_PAUSED":
+    case "NO_SESSIONS_LEFT":
+      return t(key, { name: refusal.packageName });
+    case "ATTENDEE_MISMATCH":
+      return t(key, { name: refusal.ownerName });
+    case "PAYMENT_IN_PROGRESS":
+      return t(key, { till: refusal.tillLabel, staff: refusal.staffName });
+    case "CHECK_PREVIOUS_PAYMENT":
+      return t(key, { method: t(METHOD_KEYS[refusal.method]), amount: money(refusal.amount) });
+    case "ROOM_CHARGES_OFF":
+      return t(key, { room: refusal.roomLabel });
+    default:
+      return t(key);
+  }
+}
+
+/** A history row's plain-language fact, the same words for staff and for Show guest. */
+export function guestFactText(fact: GuestFact, { t, money, date }: CommerceCopy): string {
+  const key = `history.facts.${fact.key}`;
+  switch (fact.key) {
+    case "purchased":
+    case "renamed":
+      return t(key, { name: fact.name });
+    case "issued":
+    case "spent":
+    case "refundCredit":
+      return t(key, { amount: money(fact.amount) });
+    case "used":
+    case "serviceAdded":
+      return t(key, { service: fact.service });
+    case "extended":
+    case "resumed":
+      // A benefit's stored end is exclusive: say the last day it can be used.
+      return t(key, { date: date(lastUsableAt(fact.date)) });
+    case "roomCharge":
+      return t(key, { room: fact.room });
+    default:
+      return t(key);
+  }
+}

@@ -1,6 +1,6 @@
 import { parseMoneyInput } from "@/lib/money-input";
 import { basisPointsToPercent, satangToBaht, roundRatio } from "convex/shared/money";
-import { formatMoney } from "@/components/admin/labels";
+import { formatMoney } from "@/shared/format";
 import { lineGross, lineStaffDiscount, type LineDiscount, type PricedLine } from "convex/shared/orderMath";
 import { formatPercent } from "./staff-approvals";
 

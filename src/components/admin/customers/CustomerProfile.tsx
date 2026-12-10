@@ -7,10 +7,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { EmptyState, pluralize, SkeletonRows } from "@/components/admin/admin-bulk";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
-import { CheckoutBackendProvider, type CustomerDetail, type CustomerId } from "@/components/checkout/backend";
+import type { CustomerDetail, CustomerId } from "@/components/checkout/types";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
 import { customerCheckoutPath, orderPath } from "@/components/checkout/checkout-source";
-import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
 import { CustomerHistory, EditCustomer, MergeCustomer, MergeProgress, useCustomerWrite } from "@/components/checkout/CustomerDetails";
 import { GuestAccountLink } from "./GuestAccountLink";
 import { GuestSelfServiceCard } from "./GuestSelfServiceCard";
@@ -56,16 +55,14 @@ const TEXT_LINK = cn("inline-flex items-center rounded-sm underline underline-of
 /** A customer's page: who they are, their money, orders, notes and change history. */
 export function CustomerProfile({ customerId }: { customerId: string }) {
   return (
-    <CheckoutBackendProvider backend={convexCheckoutBackend}>
-      <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 pt-4 sm:px-6 sm:pb-6">
-        <InlineErrorBoundary
-          message="Couldn't load this customer."
-          renderFallback={(retry) => <><Breadcrumb customerId={customerId} /><Failure className={CARD} message="Couldn't load this customer. Check the link, then try again." retry={retry} /></>}
-        >
-          <ProfileLoader customerId={customerId as CustomerId} />
-        </InlineErrorBoundary>
-      </div>
-    </CheckoutBackendProvider>
+    <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 pt-4 sm:px-6 sm:pb-6">
+      <InlineErrorBoundary
+        message="Couldn't load this customer."
+        renderFallback={(retry) => <><Breadcrumb customerId={customerId} /><Failure className={CARD} message="Couldn't load this customer. Check the link, then try again." retry={retry} /></>}
+      >
+        <ProfileLoader customerId={customerId as CustomerId} />
+      </InlineErrorBoundary>
+    </div>
   );
 }
 
