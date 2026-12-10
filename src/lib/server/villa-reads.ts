@@ -14,12 +14,12 @@ import {
 // the outage recovery state. Never import next/* or React here.
 
 export const VILLA_REVALIDATE_SECONDS = 60;
-export const VILLA_READ_TIMEOUT_MS = 3_000;
-export const VILLA_FAILURE_BACKOFF_MS = 30_000;
-export const MAX_LAST_GOOD_DETAILS = 200;
+const VILLA_READ_TIMEOUT_MS = 3_000;
+const VILLA_FAILURE_BACKOFF_MS = 30_000;
+const MAX_LAST_GOOD_DETAILS = 200;
 /** Ordering records outlive last-good entries (detail + shared keys) with headroom. */
-export const MAX_ORDERED_KEYS = 512;
-export const VILLA_PAGE_SIZE = 100;
+const MAX_ORDERED_KEYS = 512;
+const VILLA_PAGE_SIZE = 100;
 
 export type VillaPage = { villa: PublicVilla };
 export type VillaQueryClient = { query: import("convex/browser").ConvexHttpClient["query"] };
@@ -54,7 +54,7 @@ export async function withReadTimeout<T>(pending: Promise<T>): Promise<T> {
   }
 }
 
-export function readSlugPage(client: VillaQueryClient, cursor: string | null) {
+function readSlugPage(client: VillaQueryClient, cursor: string | null) {
   return withReadTimeout(client.query(api.catalog.publicProperties.listSlugs, { paginationOpts: { numItems: VILLA_PAGE_SIZE, cursor } }));
 }
 

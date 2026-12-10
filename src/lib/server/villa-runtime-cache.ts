@@ -17,13 +17,13 @@ import {
 // `getCache()` on Vercel and a bounded in-memory cache in local harnesses.
 
 /** Bump when the cached raw DTO shape or its meaning changes. 3: staff-typed reviews retired (W9). */
-export const VILLA_DTO_VERSION = 3;
+const VILLA_DTO_VERSION = 3;
 /**
  * Earlier versions a draining or rolled-back build still reads. Every invalidation also rotates
  * their generations and expires their tags, so such a build re-reads the backend (whose review
  * reads are empty) instead of serving cached staff-typed reviews (W9).
  */
-export const RETIRED_VILLA_DTO_VERSIONS: readonly number[] = [2];
+const RETIRED_VILLA_DTO_VERSIONS: readonly number[] = [2];
 
 export type VillaRuntimeCache = {
   get(key: string): Promise<unknown>;
@@ -56,7 +56,7 @@ export function villaCacheTags(url: string, key: string, env: Env = process.env,
 }
 
 /** Tags that expire one villa (its detail and every shared read) or, without a slug, everything. */
-export function villaExpiryTags(url: string, slug?: string, env: Env = process.env, version = VILLA_DTO_VERSION) {
+function villaExpiryTags(url: string, slug?: string, env: Env = process.env, version = VILLA_DTO_VERSION) {
   const scope = tagScope(villaCacheNamespace(url, env, version));
   return slug ? [`villa:${scope}:${slug}`, `villas-index:${scope}`] : [`villas:${scope}`];
 }
@@ -126,16 +126,16 @@ export type VillaInvalidation = { status: "confirmed" | "unconfirmed" | "local" 
  * while one background refresh per key and worker replaces it. Unlike Next, stale retention is
  * bounded: the storage TTL is fresh + stale, after which a request waits on the origin (`miss`).
  */
-export const VILLA_STALE_SECONDS = 60 * 60;
+const VILLA_STALE_SECONDS = 60 * 60;
 const ENTRY_TTL_SECONDS = VILLA_REVALIDATE_SECONDS + VILLA_STALE_SECONDS;
 /** A failed background refresh is not retried for this key and worker within this window. */
-export const VILLA_REFRESH_RETRY_MS = 30_000;
+const VILLA_REFRESH_RETRY_MS = 30_000;
 const MAX_REFRESH_BACKOFF_KEYS = 256;
 
 /** Generations outlive data (fresh + stale); an evicted generation only causes a fresh generation. */
 const GENERATION_TTL_SECONDS = 7 * 24 * 60 * 60;
 /** After storage fails to read back a generation, bypass it (fresh reads only) this long. */
-export const VILLA_STORAGE_RETRY_MS = 5_000;
+const VILLA_STORAGE_RETRY_MS = 5_000;
 const ROTATION_ATTEMPTS = 3;
 
 /**
@@ -144,7 +144,7 @@ const ROTATION_ATTEMPTS = 3;
  */
 type Envelope = { v: unknown; f: number; o?: number };
 /** A key stays in flight until its write (or rotation and republish) settles, at most this long. */
-export const VILLA_SETTLE_MS = 5_000;
+const VILLA_SETTLE_MS = 5_000;
 const MAX_REPUBLISH_DEPTH = 2;
 /** Resolves when `pending` settles or after `ms`, whichever is first. */
 async function waitAtMost(pending: Promise<unknown>, ms: number) {
@@ -175,7 +175,7 @@ const isGeneration = (value: unknown): value is Generation =>
  */
 type Flight = { result: Promise<unknown>; written: Promise<boolean>; observedAt: number; seq: number; fence: Promise<void> };
 /** An answer that transitions polarity waits at most this long for its rotation (storage health bound). */
-export const VILLA_NEGATIVE_FENCE_WAIT_MS = 1_000;
+const VILLA_NEGATIVE_FENCE_WAIT_MS = 1_000;
 
 /**
  * Data keys embed shared generations: `<ns>:<key>@<all>.<scope>`, where scope is the slug for a

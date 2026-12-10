@@ -36,10 +36,6 @@
     "src/start-app/routeTree.gen.ts": ["exports", "types"],
     // Route modules: the router plugin and the Start compiler own what they export.
     "src/start-app/routes/**": ["exports", "types"],
-    // Villa reader benchmark and fault hooks, being removed from the production reader separately.
-    "src/lib/server/villa-*.ts": ["exports", "types"],
-    "src/start-app/villas.server.ts": ["exports", "types"],
-    "src/start-app/guest/room-route.ts": ["exports", "types"],
     // Repository scripts: their exports are cleaned up with the CI tooling work.
     "scripts/**": ["exports", "types"],
     // Mirrors both names of the navigation module it replaces.
