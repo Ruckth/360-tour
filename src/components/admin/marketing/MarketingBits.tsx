@@ -10,7 +10,7 @@ import { Toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { useConfirm, type ConfirmOptions } from "../ConfirmDialog";
 import { TONES } from "../status-tones";
-import { marketingErrorText } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 
 // Small building blocks shared by the marketing screens.
 
@@ -177,7 +177,7 @@ export function useConfirmedChange<K>(show: ReturnType<typeof useNotice>["show"]
       if (done) show(done);
       return result;
     } catch (error) {
-      show(marketingErrorText(error, failed), "danger");
+      show(errorText(error, failed), "danger");
     } finally {
       setPending(null);
     }
@@ -290,7 +290,7 @@ export function useEditorForm<F extends object>(initial: () => F, onDirtyChange?
     try {
       await save();
     } catch (error) {
-      setSaveError(marketingErrorText(error, fallback));
+      setSaveError(errorText(error, fallback));
       setSaving(false);
     }
   }

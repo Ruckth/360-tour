@@ -29,7 +29,7 @@ import {
 } from "@/components/admin/business-facts-form";
 import { STATUS_LABELS } from "@/components/admin/labels";
 import type { Id } from "convex/_generated/dataModel";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 /**
  * What the fact dialog edits: an existing fact, a new fact prefilled from a missing-information

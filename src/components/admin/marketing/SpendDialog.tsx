@@ -17,7 +17,8 @@ import { useMarketingAccess } from "./MarketingAccess";
 import { FieldError, FieldHint, NumberField } from "./MarketingBits";
 import { wholeText } from "./coupon-form";
 import { formatDateRange, formatMoney } from "@/shared/format";
-import { bangkokToday, marketingErrorText } from "./marketing-format";
+import { bangkokToday } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 
 /**
  * Release 3b contract: add or edit one spend entry. Used from the campaign sheet's Spend section and
@@ -112,7 +113,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
       await onSave({ id: entry?.id, campaignId: form.campaignId as Id<"marketingCampaigns">, amount, from: form.from, to: form.to, note: note || undefined });
       onOpenChange(false);
     } catch (error) {
-      setServerError(marketingErrorText(error, "Couldn’t save the spend."));
+      setServerError(errorText(error, "Couldn’t save the spend."));
     } finally {
       setBusy(null);
     }
@@ -133,7 +134,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
       await onDelete(entry.id);
       onOpenChange(false);
     } catch (error) {
-      setServerError(marketingErrorText(error, "Couldn’t delete the spend."));
+      setServerError(errorText(error, "Couldn’t delete the spend."));
     } finally {
       setBusy(null);
     }

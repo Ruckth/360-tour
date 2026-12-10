@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Link from "@/platform/link";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { staffDate, staffDateTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { CHANNELS } from "./customer-history";

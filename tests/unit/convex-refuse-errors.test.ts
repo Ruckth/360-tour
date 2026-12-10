@@ -6,8 +6,8 @@ import { ConvexError } from 'convex/values';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from 'convex/_generated/api';
 import { asAdmin, createHarness } from 'convex/testing/harness';
-import { readRefusalMessage, refuse } from 'convex/shared/refuse';
-import { errorText } from '@/lib/staff-bookings';
+import { refuse } from 'convex/shared/refuse';
+import { readRefusalMessage, errorText } from '@/shared/format/errors';
 
 function caught(run: () => unknown): unknown {
   try {

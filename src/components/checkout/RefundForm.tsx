@@ -11,8 +11,17 @@ import type { OrderLine, OrderView } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
 import { TOUCH_TARGETS, amountInput } from "./checkout-ui";
 import {
-  REFUND_METHODS, answeredRefusal, checkoutErrorText, defaultRefundMethod, refundAmountSatang, refundButtonLabel, remainingFromError, satangInput, satangMoney, type RefundMethod,
+  REFUND_METHODS,
+  answeredRefusal,
+  defaultRefundMethod,
+  refundAmountSatang,
+  refundButtonLabel,
+  remainingFromError,
+  satangInput,
+  satangMoney,
+  type RefundMethod,
 } from "./refunds";
+import { checkoutErrorText } from "@/shared/format/errors";
 import { needsApproval } from "./staff-approvals";
 import { returnRefusal } from "./returnable-parts";
 import { MovedToReturns } from "./ReturnItemsEntry";

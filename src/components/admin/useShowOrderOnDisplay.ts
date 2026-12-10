@@ -3,7 +3,7 @@ import { DRIVER_RENEW_MS } from "convex/shared/displayLease";
 import { useMutation } from "convex/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newAttemptKey } from "@/components/checkout/pay-desk";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { useDisplayDriver } from "./useDisplayDriver";
 
 /**

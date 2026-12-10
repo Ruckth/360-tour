@@ -22,7 +22,7 @@ import {
 } from "@/components/admin/business-facts-form";
 import { STATUS_LABELS } from "@/components/admin/labels";
 import { statusMeta } from "@/components/admin/status-tones";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 25;

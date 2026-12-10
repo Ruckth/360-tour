@@ -46,7 +46,7 @@ import type { AdminUnknownGroup } from "@/components/admin/admin-knowledge-types
 import { STATUS_LABELS, sourceLabel } from "@/components/admin/labels";
 import type { Tone } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 const UNKNOWN_STATUSES = ["new", "resolved", "ignored"] as const;
 type MissingInfoFilter = (typeof UNKNOWN_STATUSES)[number] | "all";

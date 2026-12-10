@@ -15,7 +15,8 @@ import { TONES } from "../status-tones";
 import { Callout, FieldError, NumberField, SideCard, nextEditorKey } from "./MarketingBits";
 import { parseWhole } from "./coupon-form";
 import { formatDate, formatMoney } from "@/shared/format";
-import { directOfferApplied, marketingErrorText, nightsBetween, quoteVerdict } from "./marketing-format";
+import { directOfferApplied, nightsBetween, quoteVerdict } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 import type { CouponScope, MarketingActions, MarketingProperty, OfferResult } from "./types";
 
 type ServiceLine = { key: number; serviceId: string; amount: string };
@@ -121,7 +122,7 @@ export function TestQuotePanel({
       setResult(tested);
       setLog((current) => [tested, ...current].slice(0, 5));
     } catch (err) {
-      setError({ identity, message: marketingErrorText(err, "Couldn’t run the quote.") });
+      setError({ identity, message: errorText(err, "Couldn’t run the quote.") });
     } finally {
       setRunning(false);
     }

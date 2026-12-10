@@ -3,7 +3,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { staffDate } from "@/lib/staff-time";
 
 export function GuestAccountLink({ customerId }: { customerId: Id<"customers"> }) {

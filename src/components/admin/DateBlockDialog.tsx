@@ -20,7 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { addDaysIso, isDateInIsoList, rangeIntersectsDates } from '@/lib/booking/dates';
 import { resortTodayIso } from 'convex/shared/time';
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { displayDate, isoNights, type AdminProperty, type DateBlock } from "./admin-bookings-shared";
 import { sourceLabel } from "./labels";
 

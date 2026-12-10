@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { platformMediaHost } from "@/platform/image-config";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import type { StatusMeta } from "./status-tones";
 

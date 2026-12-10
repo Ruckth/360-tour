@@ -20,7 +20,7 @@ import { ROLE_LABELS, StaffAccessProvider, useStaffAccess } from "@/components/a
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { SidebarProvider } from "@/components/ui/sidebar";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 
 /** Auth gates and navigation for every `/admin/*` page. Pages render only once the admin is connected. */

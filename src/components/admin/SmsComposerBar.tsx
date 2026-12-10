@@ -19,7 +19,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { AdminSession } from "@/components/admin/admin-chat-types";
 import { TONES } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 export function useSmsComposerGuard(session: AdminSession | null, draft: string) {
   const isSms = session?.channel === "sms";

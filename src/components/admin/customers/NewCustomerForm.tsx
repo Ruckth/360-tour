@@ -6,7 +6,7 @@ import { CustomerForm, customerFromQuery, type MatchesProps } from "@/components
 import type { NewCustomer } from "@/components/checkout/types";
 import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/platform/navigation";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { contactLabel, customerPath } from "./customer-ui";
 
 /**

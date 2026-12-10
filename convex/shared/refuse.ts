@@ -13,12 +13,3 @@ export function refuse(code: string, message: string, data?: Record<string, Valu
   error.message = message;
   throw error;
 }
-
-/** The sentence a refusal carries: `data.message`, or string `data`. Undefined for anything else. */
-export function readRefusalMessage(error: unknown): string | undefined {
-  if (!error || typeof error !== 'object' || !('data' in error)) return undefined;
-  const data: unknown = error.data;
-  if (typeof data === 'string') return data || undefined;
-  if (data && typeof data === 'object' && 'message' in data && typeof data.message === 'string') return data.message || undefined;
-  return undefined;
-}

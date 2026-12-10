@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { nightsBetweenIso } from "@/lib/booking/dates";
 import { useAdminBookingDates } from "./useAdminBookingDates";
 import { BookingAvailabilityNotice } from "./BookingAvailabilityNotice";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import { BookingFinancials } from "./BookingFinancials";
 import { BookingTermsAccepted } from "./BookingTermsAccepted";

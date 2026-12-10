@@ -10,7 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { parseMoneyInput } from "@/lib/money-input";
 import { satangToBaht } from "convex/shared/money";
 import { cn } from "@/lib/utils";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import type { Id } from "convex/_generated/dataModel";
 import type { DirectPanelPrevious, LegOutcome, OrderId, OrderView, PaymentAttemptView, PaymentLeg } from "./types";
 import { amountInput } from "./checkout-ui";

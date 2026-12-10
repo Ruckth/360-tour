@@ -8,7 +8,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { CampaignPicker } from "./CampaignPicker";
 import { FieldError } from "./MarketingBits";
 import { QrCardBody } from "./QrCardDialog";
-import { marketingErrorText, normalizeSlugInput, shortUrl, slugCheckMessage } from "./marketing-format";
+import { normalizeSlugInput, shortUrl, slugCheckMessage } from "./marketing-format";
+import { errorText } from "@/shared/format/errors";
 import type { CampaignOption, CouponDetail, LinkDestination, LinkRow, MarketingActions, MarketingProperty } from "./types";
 
 export type CouponQrActions = Pick<MarketingActions, "saveLink" | "setLinkStatus" | "checkSlug" | "saveCampaign">;
@@ -101,7 +102,7 @@ function CouponQrBody({
     try {
       await actions.setLinkStatus({ linkId: target._id, status: "active" });
     } catch (cause) {
-      setError(marketingErrorText(cause, "Couldn’t publish the link."));
+      setError(errorText(cause, "Couldn’t publish the link."));
     }
   }
 
@@ -202,7 +203,7 @@ function CardSetup({
           entry: "qr",
         });
       } catch (cause) {
-        setError(marketingErrorText(cause, "Couldn’t make the link."));
+        setError(errorText(cause, "Couldn’t make the link."));
         return;
       }
       // Publish only once the link is saved. If it fails, the card opens on the draft with its Publish button.
@@ -210,7 +211,7 @@ function CardSetup({
       try {
         await actions.setLinkStatus({ linkId, status: "active" });
       } catch (cause) {
-        publishError = `Saved /${savedSlug} as a draft, but it isn’t live. ${marketingErrorText(cause, "Publishing failed.")}`;
+        publishError = `Saved /${savedSlug} as a draft, but it isn’t live. ${errorText(cause, "Publishing failed.")}`;
       }
       onCreated(linkId, publishError);
     } finally {

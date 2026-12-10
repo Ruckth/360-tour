@@ -48,7 +48,6 @@ import {
 } from "@/lib/schedule-changes";
 import {
   appointmentGuestLabel,
-  errorText,
   APPOINTMENT_STATUSES,
   DAY_MS,
   RESORT_ZONE,
@@ -61,6 +60,7 @@ import {
   useNow,
   type AppointmentStatus,
 } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { STAFF_CALENDAR_FORMATS, staffDate, staffTime } from "@/lib/staff-time";
 import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { appointmentServiceLabel } from "@/lib/service-options";

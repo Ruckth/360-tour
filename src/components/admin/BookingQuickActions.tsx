@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { StatusBadge } from "./StatusBadge";
 import { DisabledReason } from "./DisabledReason";
 import { formatMoney } from "@/shared/format";

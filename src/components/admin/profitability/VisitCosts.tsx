@@ -5,7 +5,7 @@ import type { EvidenceRow } from 'convex/shared/profitability';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AmountField, amount } from './FinanceInputs';
-import { marketingErrorText } from '../marketing/marketing-format';
+import { errorText } from '@/shared/format/errors';
 
 export function VisitCosts({
   entry,
@@ -52,7 +52,7 @@ export function VisitCosts({
           });
           saved();
         } catch (err) {
-          setError(marketingErrorText(err, 'Could not save visit costs.'));
+          setError(errorText(err, 'Could not save visit costs.'));
         } finally {
           setBusy(false);
           onSaving(false);

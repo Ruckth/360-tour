@@ -67,7 +67,7 @@ import type {
 } from "@/components/admin/admin-chat-types";
 import { shortcutKey } from "@/lib/keyboard";
 import { cn } from "@/lib/utils";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 const PRESENCE_CLOCK_MS = 10_000;
 

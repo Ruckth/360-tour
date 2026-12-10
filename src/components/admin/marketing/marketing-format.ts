@@ -3,7 +3,6 @@ import type { CouponProblem } from "convex/shared/offers";
 import type { CouponItemKind } from "convex/shared/guestCouponScope";
 import { staffDateTime } from "@/lib/staff-time";
 import { localeLabels, type Locale } from "@/i18n/routing";
-import { errorText } from "@/lib/staff-bookings";
 import { formatDate, formatDateRange, formatMoney } from "@/shared/format";
 import type { StatusMeta } from "../status-tones";
 import type {
@@ -253,9 +252,6 @@ export function slugCheckMessage(check: SlugCheck, takenBy?: string): string | n
       return takenBy ? `Already used by ${takenBy}` : "Already used by another link";
   }
 }
-
-/** The message to show for a failed marketing call (see `errorText`). */
-export const marketingErrorText = errorText;
 
 /** "500+" when a count was read from a capped list, so it's only a lower bound. */
 export function countLabel(count: number, capped = false) {

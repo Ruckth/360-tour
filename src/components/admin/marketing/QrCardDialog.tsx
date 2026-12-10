@@ -8,7 +8,7 @@ import { Callout, CouponChip } from "./MarketingBits";
 import { COUPON_STATE, couponState, generatedTerms, offerExpiry, offerHeadline, qrDirectPercent, shortUrl } from "./marketing-format";
 import { QR_CARD_FORMATS, buildQrCard, documentFonts, drawQrCard, qrCardSvg, type QrCardContent, type QrCardFormat } from "./qr-card";
 import type { CouponRow, LinkRow, MarketingProperty } from "./types";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);

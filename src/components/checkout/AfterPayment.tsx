@@ -21,7 +21,7 @@ import { newAttemptKey } from "./pay-desk";
 import type { LinkCandidate, OrderLine, OrderLink, OrderView } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
 import { CheckoutDialogContent } from "./CheckoutLayers";
-import { checkoutErrorText } from "./refunds";
+import { checkoutErrorText } from "@/shared/format/errors";
 
 /** Paid rows that can be applied to an appointment (service) or stay (room) after payment. */
 /** A row with line refunds can't be linked (LINE_HAS_REFUNDS); a linked row has none. */

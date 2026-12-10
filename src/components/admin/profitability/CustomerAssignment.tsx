@@ -5,7 +5,7 @@ import type { Id } from 'convex/_generated/dataModel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select-field';
-import { marketingErrorText } from '../marketing/marketing-format';
+import { errorText } from '@/shared/format/errors';
 
 export function CustomerAssignment({
   visit,
@@ -45,7 +45,7 @@ export function CustomerAssignment({
       await save({ appointmentId: visit, expected, customerId });
       done();
     } catch (err) {
-      setError(marketingErrorText(err, 'Could not link the customer.'));
+      setError(errorText(err, 'Could not link the customer.'));
     } finally {
       setBusy(false);
       onSaving(false);

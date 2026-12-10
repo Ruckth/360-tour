@@ -28,7 +28,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { formatDateTime } from "@/components/admin/admin-chat-format";
 import { TONES } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 type SmsDialogTab = "contacts" | "record";
 type ConsentStatusFilter = "opted_in" | "opted_out" | "all";

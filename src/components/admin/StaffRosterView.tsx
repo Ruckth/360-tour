@@ -42,7 +42,8 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toast, useToast } from "@/components/ui/toast";
-import { appointmentGuestLabel, errorText, resortIsoDate } from "@/lib/staff-bookings";
+import { appointmentGuestLabel, resortIsoDate } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { staffDate, staffTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";

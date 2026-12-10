@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OrderLine } from "./types";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type PackingOptions = FunctionReturnType<typeof api.pos.orders.packedLotOptions>;

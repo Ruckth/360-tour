@@ -1,4 +1,4 @@
-import { readRefusalMessage } from 'convex/shared/refuse';
+import { readRefusalMessage } from '@/shared/format/errors';
 
 import { useCouponCopy } from "./coupon-copy";
 import { BookingTermsAgreement } from "./BookingTermsAgreement";

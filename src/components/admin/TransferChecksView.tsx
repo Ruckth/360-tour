@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
 import { parseMoneyInput } from "@/lib/money-input";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/lib/staff-time";
 import { formatMoney } from "@/shared/format";
 

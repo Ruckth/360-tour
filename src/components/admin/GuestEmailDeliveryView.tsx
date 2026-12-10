@@ -6,7 +6,7 @@ import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { staffDate, staffDateTime } from "@/lib/staff-time";
 
 type Failed = FunctionReturnType<typeof api.bookings.guestEmailDelivery.failed>[number];

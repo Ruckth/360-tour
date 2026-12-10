@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useMarketingAccess } from '../marketing/MarketingAccess';
 import { formatMoney } from '@/shared/format';
-import { marketingErrorText } from '../marketing/marketing-format';
+import { errorText } from '@/shared/format/errors';
 import { FinanceInputs, type FinanceInputsHandle } from './FinanceInputs';
 import { readGroup, RuleEditor, ruleLabel } from './report-controls';
 import { retryTransactionPreparation } from './prepare-transaction-retry';
@@ -101,7 +101,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
         if (active)
           setView({
             key: viewKey,
-            error: marketingErrorText(err, 'Could not open the report.'),
+            error: errorText(err, 'Could not open the report.'),
           });
       },
     );
@@ -164,7 +164,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           if (!controller.signal.aborted)
             setPrepared({
               key: transactionKey,
-              error: marketingErrorText(err, 'Could not prepare transactions.'),
+              error: errorText(err, 'Could not prepare transactions.'),
             });
         },
       );
@@ -203,7 +203,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       },
       (err) => {
         if (!active) return;
-        const message = marketingErrorText(err, 'The report could not be loaded.');
+        const message = errorText(err, 'The report could not be loaded.');
         if (message.includes('view expired') && expiredView.current !== viewId) {
           expiredView.current = viewId;
           setRevision((n) => n + 1);

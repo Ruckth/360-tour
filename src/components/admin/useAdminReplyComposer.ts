@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DISCARD_CHANGES } from "@/hooks/use-unsaved-guard";
 import { sourceLabel } from "@/components/admin/labels";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 
 type SessionId = Id<"conversations">;
 type ReplyEntry = {

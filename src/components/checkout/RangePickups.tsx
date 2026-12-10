@@ -6,7 +6,8 @@ import type { Id } from "convex/_generated/dataModel";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { errorText, useNow } from "@/lib/staff-bookings";
+import { useNow } from "@/lib/staff-bookings";
+import { errorText } from "@/shared/format/errors";
 import { parseMoneyInput } from "@/lib/money-input";
 import { useCommerceCopy } from "./commerce-copy";
 
