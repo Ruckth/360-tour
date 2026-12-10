@@ -5,7 +5,7 @@ export { assertAttemptPaymentAdmission, assertDirectPaymentAdmission, cutoverRev
 export { bumpOrderCommerceRevision } from './private/orderRevision';
 export { insertVoucherCode } from './private/voucherCodes';
 export {
-  adjust, catalogueFields, catalogueRevision, executeApprovedAdjustment, recordCatalogueEdit,
+  adjust, catalogueFields, catalogueRevision, recordCatalogueEdit,
   type AdjustmentChange, type AdjustmentWriter,
 } from './private/adjustments';
 export { writeStockMovement } from './private/stockLedger';
