@@ -73,15 +73,41 @@ async function signedStripeDelivery(t: ReturnType<typeof createHarness>, event: 
   return t.fetch('/stripe/webhook', { method: 'POST', body: payload, headers: { 'stripe-signature': `t=${timestamp},v1=${signature}` } });
 }
 
-it('keeps orphaned money visible as failed Stripe deliveries for reconciliation', async () => {
+it('records orphaned Stripe checkouts for staff and acknowledges them, but keeps an unmatched refund retrying', async () => {
   const t = createHarness(convexTest);
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_cutover_test');
   const event = { id: 'evt_late_payment', created: Math.floor(Date.now() / 1000), type: 'checkout.session.completed', data: { object: { id: 'cs_late_payment', client_reference_id: 'missing-after-reset', payment_status: 'paid', amount_total: 10050, currency: 'thb', payment_intent: 'pi_late_payment' } } };
-  expect((await signedStripeDelivery(t, event)).status).toBe(500);
-  expect((await signedStripeDelivery(t, event)).status).toBe(500);
+  expect((await signedStripeDelivery(t, event)).status).toBe(200);
+  expect((await signedStripeDelivery(t, event)).status).toBe(200);
   const orphans = await t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_recordedAt', q => q.eq('entityType', 'stripe_orphan')).take(10));
   expect(orphans).toHaveLength(1);
   expect(orphans[0].after).toMatchObject({ type: 'checkout', amount: 10050, currency: 'thb', paymentIntentId: 'pi_late_payment' });
+  // Staff see it in the capture review queue.
+  const reviews = await t.run(ctx => ctx.db.query('stripeCaptureReviews').take(10));
+  expect(reviews).toHaveLength(1);
+  expect(reviews[0]).toMatchObject({ sessionId: 'cs_late_payment', status: 'open', reason: 'Booking missing', amount: 10050 });
+
+  // A refund of a charge no stay or appointment knows keeps failing, so Stripe retries it after a late payment lands.
+  const refund = { id: 'evt_unknown_refund', created: Math.floor(Date.now() / 1000), type: 'charge.refunded', data: { object: { id: 'ch_UnknownRefund1', payment_intent: 'pi_unknown_refund', amount: 5000, amount_refunded: 2000, currency: 'thb', refunds: { data: [{ id: 're_UnknownRefund1', amount: 2000, currency: 'thb', status: 'succeeded' }] } } } };
+  expect((await signedStripeDelivery(t, refund)).status).toBe(500);
+});
+
+it('keeps retrying a card refund that arrives before its payment, so the refund reaches the stay once the payment lands', async () => {
+  const t = createHarness(convexTest);
+  const seed = await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+  const stay = seed.bookings[1];
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_events'); vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_cutover_test'); vi.stubEnv('SITE_URL', 'https://example.test');
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'cs_paid', url: 'https://checkout.stripe.com/paid', expires_at: Math.floor(Date.now() / 1000) + 3600 }))));
+  await t.action(api.bookings.payments.stripe.createCheckout, stay);
+  const booking = (await t.run(ctx => ctx.db.get(stay.bookingId)))!;
+  const created = Math.floor(Date.now() / 1000);
+  const refund = { id: 'evt_early_refund', created, type: 'charge.refunded', data: { object: { id: 'ch_Early1', payment_intent: 'pi_paid', amount: booking.total, amount_refunded: 5000, currency: 'thb', refunds: { data: [{ id: 're_Early1', amount: 5000, currency: 'thb', status: 'succeeded' }] } } } };
+  expect((await signedStripeDelivery(t, refund)).status).toBe(500);
+  const session = { id: 'cs_paid', client_reference_id: stay.bookingId, amount_total: booking.total, currency: 'thb', payment_intent: 'pi_paid', payment_method_types: ['card'], payment_status: 'paid', metadata: { bookingId: stay.bookingId, attempt: '1', method: 'card' } };
+  expect((await signedStripeDelivery(t, { id: 'evt_paid', created, type: 'checkout.session.completed', data: { object: session } })).status).toBe(200);
+  // Stripe's retry of the same refund event now reaches the stay's ledger.
+  expect((await signedStripeDelivery(t, refund)).status).toBe(200);
+  expect((await t.run(ctx => ctx.db.get(stay.bookingId)))!.amountRefunded).toBe(5000);
 });
 
 // ── W1a-2: stay checkout events over the signed webhook ─────────────────────────────────────────

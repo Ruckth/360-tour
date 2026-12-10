@@ -78,3 +78,33 @@ it('returns retryable failure when durable acceptance fails', async () => {
     new Request('https://example.test/line/webhook', { method: 'POST', headers: { 'x-line-signature': signed }, body: raw }));
   expect(response.status).toBe(503); expect(calls).toHaveLength(1);
 });
+it('acknowledges signed deliveries it cannot use and keeps the first 100 events of an oversized batch', async () => {
+  const t = createHarness(convexTest);
+  vi.stubEnv('FACEBOOK_APP_SECRET', 'test-only');
+  const post = async (payload: unknown) => {
+    const raw = JSON.stringify(payload);
+    return t.fetch('/facebook/webhook', { method: 'POST', headers: { 'x-hub-signature-256': await signature(raw, 'test-only') }, body: raw });
+  };
+  const unsupported = await post({ object: 'user', entry: [] });
+  expect(unsupported.status).toBe(200); expect(await unsupported.json()).toMatchObject({ ok: true, processed: 0 });
+  const messaging = Array.from({ length: 105 }, (_, i) => ({ sender: { id: `fb-guest-${i}` }, recipient: { id: 'page' }, timestamp: Date.now(), message: { mid: `bulk-${i}`, text: 'Hello' } }));
+  const bulk = await post({ object: 'page', entry: [{ messaging }] });
+  expect(bulk.status).toBe(200); expect(await bulk.json()).toEqual({ ok: true, processed: 105 });
+  expect(await t.run(ctx => ctx.db.query('channelEvents').take(200))).toHaveLength(105);
+});
+it('saves each event on its own, so one failed save keeps the others and asks for a retry', async () => {
+  const { handleWebhook } = await import('./ingress');
+  vi.stubEnv('LINE_CHANNEL_SECRET', 'test-only');
+  const event = (id: string) => ({ ...payloads.line.events[0], webhookEventId: id, message: { ...payloads.line.events[0].message, id } });
+  const raw = JSON.stringify({ events: [event('a'), event('b'), event('c')] }), signed = await signature(raw, 'test-only', true);
+  const saved: string[] = [];
+  const runMutation = async (_ref: unknown, args: { events: Array<{ eventKey: string }> }) => {
+    const key = args.events[0].eventKey;
+    if (key === 'b') throw new Error('bad event');
+    saved.push(key); return { accepted: 1 };
+  };
+  const response = await handleWebhook('line', { runMutation } as unknown as Parameters<typeof handleWebhook>[1],
+    new Request('https://example.test/line/webhook', { method: 'POST', headers: { 'x-line-signature': signed }, body: raw }));
+  expect(response.status).toBe(503);
+  expect(saved).toHaveLength(2);
+});

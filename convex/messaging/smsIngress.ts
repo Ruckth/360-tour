@@ -16,7 +16,8 @@ const MAX_WEBHOOK_BYTES = 64_000;
 
 /**
  * HTTP handler for POST /sms/webhook.
- * - Fails closed when SMS inbound is disabled, auth token missing, or trusted public URL unset.
+ * - Acknowledges and drops deliveries while SMS inbound is switched off.
+ * - Fails closed when the auth token is missing or the trusted public URL is unset.
  * - Verifies Twilio HMAC-SHA1 signature against SMS_TWILIO_WEBHOOK_URL only (no Host/URL injection).
  * - Accepts only configured two-way resort E.164 numbers (rejects spoofed/one-way routes).
  * - Persists and deduplicates by MessageSid in ONE transaction before HTTP 200.
@@ -27,9 +28,8 @@ export async function handleSmsWebhook(
   request: Request,
   env: SmsEnv = process.env,
 ): Promise<Response> {
-  if (env.SMS_CHANNEL_INBOUND_ENABLED !== '1') {
-    return new Response('SMS inbound is not enabled', { status: 503 });
-  }
+  // Switched off: acknowledge and drop, so Twilio does not retry or flag the number's webhook.
+  if (env.SMS_CHANNEL_INBOUND_ENABLED !== '1') return twimlResponse(null);
   if (!env.TWILIO_AUTH_TOKEN?.trim() || !trustedTwilioWebhookUrl(env)) {
     return new Response('SMS webhook is not configured', { status: 503 });
   }

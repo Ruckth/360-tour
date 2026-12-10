@@ -64,7 +64,9 @@ export async function recordStaffInbound(ctx: MutationCtx, inboundId: Id<'staffC
 }
 
 export async function handleEmailWebhook(ctx: Pick<ActionCtx, 'runMutation'>, request: Request, env = process.env) {
-  if (env.EMAIL_CHANNEL_INBOUND_ENABLED !== '1' || !env.RESEND_INBOUND_WEBHOOK_SECRET) return new Response('Email channel not enabled', { status: 503 });
+  // Switched off: acknowledge and drop, so Resend does not retry or flag the endpoint.
+  if (env.EMAIL_CHANNEL_INBOUND_ENABLED !== '1') return Response.json({ ok: true, processed: 0 });
+  if (!env.RESEND_INBOUND_WEBHOOK_SECRET) return new Response('Email webhook is not configured', { status: 503 });
   const raw = await request.text();
   if (raw.length > 256_000) return new Response('Payload too large', { status: 413 });
   if (!await verifyResendWebhook(raw, request.headers, env.RESEND_INBOUND_WEBHOOK_SECRET)) return new Response('Invalid signature', { status: 401 });

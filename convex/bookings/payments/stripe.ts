@@ -25,6 +25,7 @@ import {
 } from './stripeRefundLedger';
 import { applyCapture, needsCaptureReview, receiveCapture, recordCaptureEvent } from './stripeCapture';
 import { refuse } from '../../shared/refuse';
+import { STRIPE_API_VERSION } from '../../settings/model';
 
 /** A signed Stripe event, as the webhook passes it to the stay handlers (W1a-2). */
 const stripeEventArg = v.object({ eventId: v.string(), type: v.string(), created: v.number(), apiVersion: v.optional(v.string()) });
@@ -413,7 +414,7 @@ export const refundRangedPayment = internalAction({
       if (!key) throw new Error('Missing Stripe credentials'); // invariant-only: configuration
       const result = await fetch('https://api.stripe.com/v1/refunds', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Idempotency-Key': `stay-range-refund:${args.paymentId}:${refund.sequence}` },
+        headers: { Authorization: `Bearer ${key}`, 'Idempotency-Key': `stay-range-refund:${args.paymentId}:${refund.sequence}`, 'Stripe-Version': STRIPE_API_VERSION },
         body: new URLSearchParams({ payment_intent: refund.paymentIntentId, amount: String(refund.amount) }),
       });
       if (result.ok) {

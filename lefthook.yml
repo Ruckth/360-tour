@@ -25,8 +25,8 @@ pre-push:
     - run: test -n "$CI"
   commands:
     cycles:
-      # npm, not bun: the other hooks run without bun on PATH too.
-      run: npm run --silent check:cycles
+      # Same madge call as `check:cycles`, without bun or npm on PATH.
+      run: node_modules/.bin/madge --circular --extensions ts,tsx --ts-config tsconfig.json --exclude '(_generated|routeTree\.gen)' src convex
     typecheck-tests:
       run: node node_modules/@typescript/native/bin/tsc --checkers 1 --noEmit -p tsconfig.tests.json
     typecheck-convex:

@@ -60,8 +60,10 @@ const home = path.join(work, "home"),
 await fs.mkdir(home, { mode: 0o700 });
 await localConvexCache(home);
 await fs.mkdir(project, { mode: 0o700 });
+// Convex never deploys test files; skipping them keeps the copy small.
 await fs.cp(path.join(root, "convex"), path.join(project, "convex"), {
   recursive: true,
+  filter: (source) => !/\.test\.tsx?$/.test(source),
 });
 await fs.copyFile(
   path.join(root, "package.json"),
@@ -222,13 +224,17 @@ const requestedProjects = command.flatMap((arg, index) =>
 const anonOnly =
   requestedProjects.length > 0 &&
   requestedProjects.every((name) => name === "e2e-anon");
+// Desk specs sign in only as the owner, so the desk shard needs no cashier or nonstaff user.
+const ownerOnly =
+  requestedProjects.length > 0 &&
+  requestedProjects.every((name) => name === "e2e-anon" || name === "e2e-desk");
 try {
   // Overlap the TanStack Start build (uses only the already-known local Convex URL) with local
   // Convex startup, seeding and (for authenticated shards) Clerk test-user provisioning.
   const buildTask = run("bun", ["run", "build"], root, env);
   if (!anonOnly) {
     // Acquire external test identities inside the same lifetime that guarantees their cleanup.
-    usersPromise = testUsers(supplied).then((provisioned) => {
+    usersPromise = testUsers(supplied, undefined, ownerOnly ? ["owner"] : undefined).then((provisioned) => {
       cleanupSessions = provisioned.cleanupSessions;
       return provisioned;
     });
@@ -322,51 +328,51 @@ try {
     const { branches } = await owner.query(makeFunctionReference("auth/staffAccess:myAccess"), {});
     const samui = branches.find(/** @param {{key: string}} branch */ branch => branch.key === "koh-samui");
     if (!samui) throw new Error("Koh Samui branch was not seeded");
-    const grants = [
-      {
-        email: users.cashier.email,
-        role: "cashier",
-        branchIds: [samui.id],
-        tokenIdentifier: `${issuer}|${users.cashier.id}`,
-        revision: 1,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        updatedByEmail: "system:e2e-seed",
-      },
-    ];
-    const grantFile = path.join(work, "staff-grants.json");
-    await fs.writeFile(grantFile, JSON.stringify(grants), { mode: 0o600 });
-    const seedEnv = path.join(work, "seed.env");
-    await fs.writeFile(
-      seedEnv,
-      `CONVEX_SELF_HOSTED_URL=${url}\nCONVEX_SELF_HOSTED_ADMIN_KEY=${config.adminKey}\n`,
-      { mode: 0o600 },
-    );
-    await run(
-      process.execPath,
-      [
-        path.join(root, "node_modules/convex/bin/main.js"),
-        "import",
-        "--env-file",
+    if (users.cashier) {
+      const grants = [
+        {
+          email: users.cashier.email,
+          role: "cashier",
+          branchIds: [samui.id],
+          tokenIdentifier: `${issuer}|${users.cashier.id}`,
+          revision: 1,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          updatedByEmail: "system:e2e-seed",
+        },
+      ];
+      const grantFile = path.join(work, "staff-grants.json");
+      await fs.writeFile(grantFile, JSON.stringify(grants), { mode: 0o600 });
+      const seedEnv = path.join(work, "seed.env");
+      await fs.writeFile(
         seedEnv,
-        "--table",
-        "staffGrants",
-        "--append",
-        grantFile,
-      ],
-      project,
-    );
-    await fs.rm(seedEnv);
+        `CONVEX_SELF_HOSTED_URL=${url}\nCONVEX_SELF_HOSTED_ADMIN_KEY=${config.adminKey}\n`,
+        { mode: 0o600 },
+      );
+      await run(
+        process.execPath,
+        [
+          path.join(root, "node_modules/convex/bin/main.js"),
+          "import",
+          "--env-file",
+          seedEnv,
+          "--table",
+          "staffGrants",
+          "--append",
+          grantFile,
+        ],
+        project,
+      );
+      await fs.rm(seedEnv);
+    }
     console.log(
       "Fresh local backend seeded; dedicated Clerk test identities ready.",
     );
     return {
       E2E_OWNER_EMAIL: users.owner.email,
       E2E_OWNER_ID: users.owner.id,
-      E2E_CASHIER_EMAIL: users.cashier.email,
-      E2E_CASHIER_ID: users.cashier.id,
-      E2E_NONSTAFF_EMAIL: users.nonstaff.email,
-      E2E_NONSTAFF_ID: users.nonstaff.id,
+      ...(users.cashier && { E2E_CASHIER_EMAIL: users.cashier.email, E2E_CASHIER_ID: users.cashier.id }),
+      ...(users.nonstaff && { E2E_NONSTAFF_EMAIL: users.nonstaff.email, E2E_NONSTAFF_ID: users.nonstaff.id }),
       E2E_CONVEX_ADMIN_KEY: config.adminKey,
       E2E_OWNER_STATE: path.join(work, "owner-state.json"),
     };
