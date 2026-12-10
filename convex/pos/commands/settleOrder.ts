@@ -1,7 +1,7 @@
 import { releaseCheckoutHolds } from '../../commerce/model';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { ConvexError, v } from 'convex/values';
-import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffMutation } from '../../auth/model';
+import { staffMutation } from '../../auth/model';
 import { settleStayTransferCheck } from '../../bookings/model';
 import { syncAffiliateCredit } from '../../marketing/model';
 import { assertVisitReturnAvailable } from '../../services/model';
@@ -31,6 +31,7 @@ import type { Doc } from '../../_generated/dataModel';
 import { fundedAmounts } from '../private/creditSpend';
 import { assertNoOnlinePayment } from '../private/orderPaymentClaim';
 import { writeOrderPayment } from '../private/finalizeOrderPayment';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from '../private/checkoutAccess';
 
 /**
  * Pays the order. `idempotencyKey` identifies one payment attempt: retrying it after a dropped

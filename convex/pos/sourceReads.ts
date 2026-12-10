@@ -1,7 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, requireCashierAction, staffQuery, type StaffActor } from '../auth/model';
+import { staffQuery, type StaffActor } from '../auth/model';
 import { appointmentMoney } from '../services/model';
 import { bookingRevision } from '../shared/bookingMoney';
 import { openOrderCharging, type OrderSource } from './private/orderLinks';
@@ -11,6 +11,7 @@ import { ATTACH_SCAN, LINK_TARGET, appointmentAttachable, bookedServiceName, boo
 import { appointmentLinkProblem, bookingLinkProblem } from './private/paidLinkModel';
 import { attachContacts, contactBookings, findSources } from './private/sourceModel';
 import { assertReceiptCorrectionSupported } from './private/orderLifecycle';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
 
 async function attachmentOrder(ctx: QueryCtx, actor: StaffActor, orderId?: Id<'orders'>) {
 	if (!orderId) return null;

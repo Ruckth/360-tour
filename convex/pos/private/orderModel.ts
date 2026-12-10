@@ -21,12 +21,13 @@ import { evaluateOrderCoupon, posCouponMessage, type OrderCouponResult, type Pos
 import { appendRecordHistory } from '../../settings/model';
 import { assertVisitReturnAvailable, serviceOptions } from '../../services/model';
 import { resortLocalParts } from '../../shared/time';
-import { assertCashierDiscount, type StaffActor } from '../../auth/model';
+import { type StaffActor } from '../../auth/model';
 import { lineDiscountValidator } from '../../shared/staffTypes';
 import { ownsPaymentAttempt, paymentTabArgs } from './tillPayments';
 import { assertCustomerCanLink } from './customerAccess';
 import { linkOrderCustomer } from './customerModel';
 import { assertNoOnlinePayment } from './orderPaymentClaim';
+import { assertCashierDiscount } from './checkoutAccess';
 
 /**
  * Staff POS orders. An order is the persistent commercial record: a permanent order number,

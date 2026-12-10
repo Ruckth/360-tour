@@ -1,14 +1,14 @@
 import { ConvexError, v, type Infer } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { canReadCheckoutOrder, staffMutation, staffQuery } from '../auth/model';
+import { staffMutation, staffQuery } from '../auth/model';
 import { reserveWrites } from '../lib/readBudget';
 import {
   DIRECT_PANEL_STALE_MS, assertInstruction, assertNoOnlinePayment, deleteDirectPanel, directInstructionArgs, directPanelPage, directPanelSettled, directPanelsHold,
   directPanelTill, ensurePaymentTill, findDevicePaymentTill, findDirectPanel, findPaymentTill, isOpenOrder, matchesInstruction,
   openPaymentAttempts, orderDirectPanels, ownsPanel, stayCollectionPanel, panelInstanceId, panelOwner, panelRevision, patchDirectPanel, patchPaymentTill, paymentTillLabel,
   paymentTillsAtRevision, readDirectPanels, readPaymentOrder, receiptRecordsPanel, receiptUsed, registerDirectPanel, reserveDirectStayCollection, retirePaymentTill,
-  linkReceipt, tillHasDirectPanels, validPaymentDeviceKey, type DirectPanel, type DirectInstruction as DirectPanelInstruction,
+  linkReceipt, tillHasDirectPanels, validPaymentDeviceKey, type DirectPanel, type DirectInstruction as DirectPanelInstruction, canReadCheckoutOrder,
 } from '../pos/model';
 import { couponVersion } from '../marketing/model';
 import { usesExpandedTargets } from '../shared/guestCouponScope';

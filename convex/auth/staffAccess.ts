@@ -2,14 +2,14 @@ import { staffAccessListPeopleResult, staffAccessMyAccessResult } from './valida
 import { ConvexError, v, type Infer } from 'convex/values';
 import { authenticatedMutation, internalQuery, publicQuery, staffMutation, staffQuery } from './model';
 import { listAssignedBranches, listBranchesForAccess, readBranch } from '../branches/model';
-import { hasBranchStockRole } from '../commerce/model';
 import { STAFF_INVITATION_TTL_MS, staffDisplayName, staffRole } from '../shared/staffTypes';
-import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from '../marketing/model';
 import { appendRecordHistory, cashierRules } from '../settings/model';
 import { boundStaffGrant, findStaffGrantByEmail, resolveStaffAccess, staffAccess, staffInvitationExpiry, validStaffEmail } from './private/staffAccess';
 import { RESORT_BRANCH_KEY } from '../shared/resortBranch';
 import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 import { refuse } from '../shared/refuse';
+import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from './private/marketingAccess';
+import { hasBranchStockRole } from './private/stockGrants';
 
 export const currentInternal = internalQuery({ args: {}, handler: staffAccess });
 

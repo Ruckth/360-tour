@@ -26,6 +26,20 @@ const forbiddenGlobals = new Set(['ctx', 'process', 'fetch', 'XMLHttpRequest', '
 /** Backend domains; each owns its tables, endpoints and model.ts interface. */
 const SCHEMA_DOMAINS = ['auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce'];
 const infrastructure = new Set(['maintenance', 'readBudget'].map(p => `convex/lib/${p}`));
+/** Bottom layers (architecture plan §3.1): backend lib, shared rules, permissions and branch identity.
+ * They import no business domain; auth and branches may use each other. */
+const LEAF_DOMAINS = new Set(['auth', 'branches']);
+/** Remaining leaf → business-domain edges, keyed `importing module>imported module`, each with its reason.
+ * Remove an entry when its import goes; a stale entry fails tests/unit/architecture-guards.test.ts. */
+export const LEAF_EXCEPTIONS = new Map([
+  ['convex/auth/staffAccess>convex/settings/model', 'appendRecordHistory until the history log moves to convex/audit (A16); myAccess returns the settings-owned cashier rules to the staff app.'],
+  ['convex/auth/owners>convex/settings/model', 'appendRecordHistory until the history log moves to convex/audit (A16).'],
+  ['convex/auth/private/owners>convex/settings/model', 'appendRecordHistory until the history log moves to convex/audit (A16).'],
+  ['convex/auth/private/marketingAccess>convex/settings/model', 'appendRecordHistory until the history log moves to convex/audit (A16).'],
+  ['convex/branches/branches>convex/settings/model', 'appendRecordHistory until the history log moves to convex/audit (A16).'],
+]);
+/** @param {string} path */
+const leafOf = path => path.startsWith('convex/lib/') ? 'lib' : path.startsWith('convex/shared/') ? 'shared' : LEAF_DOMAINS.has(domainOf(path) ?? '') ? domainOf(path) : undefined;
 /** @param {string} path */
 export const domainOf = path => SCHEMA_DOMAINS.find(d => path === `convex/${d}` || path.startsWith(`convex/${d}/`));
 /** @param {string} path @param {string} specifier */
@@ -99,6 +113,8 @@ export function inspectArchitecture(path, source, parsed) {
       || moduleId === 'convex/http' && target === 'convex/messaging/ingress';
     if (path.startsWith('convex/') && !testInfrastructure && other && other !== own && !assembly && target !== `convex/${other}/model`) report('cross-domain', node, `Use convex/${other}/model across domains, including type imports and reexports.`);
     if (shared && !((target.startsWith('convex/shared/')) || target === 'convex/values' || target === 'libphonenumber-js/min' || typeOnly && target === 'convex/_generated/dataModel')) report('shared', node, `Shared rules are pure; ${target} is not a shared rule, validator or generated data type.`);
+    const leaf = leafOf(path);
+    if (leaf && !testInfrastructure && other && other !== own && !(LEAF_DOMAINS.has(leaf) && LEAF_DOMAINS.has(other)) && !LEAF_EXCEPTIONS.has(`${moduleId}>${target}`)) report('leaf', node, `convex/${leaf} is a bottom layer and cannot import the ${other} domain; move the code into ${other} or into this layer.`);
     if (infrastructure.has(moduleId) && other) report('infrastructure', node, 'Backend lib infrastructure must not depend on business domains.');
     if (!testInfrastructure && (path.startsWith('convex/') || path.startsWith('src/')) && isTestSource(target)) report('testing', node, 'Production cannot depend on test harnesses or fixtures.');
   }

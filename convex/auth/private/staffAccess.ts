@@ -1,17 +1,10 @@
-import { orderSellingBranch } from '../../shared/branchTypes';
-import { manualReduction } from '../../shared/staffDiscount';
 import type { UserIdentity } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../../_generated/server';
 import { listAssignedBranches, PRIMARY_BRANCH, readBranchByKey } from '../../branches/model';
-import { resortTodayIso } from '../../shared/time';
-import { isOpenOrder, isSettledOrder } from '../../pos/model';
-import { type PricedLine } from '../../shared/orderMath';
-import { STAFF_INVITATION_TTL_MS, staffCapabilities, type CashierAction, type StaffRole } from '../../shared/staffTypes';
-import { cashierRules } from '../../settings/model';
-import { percentageOf } from '../../shared/money';
+import { STAFF_INVITATION_TTL_MS, staffCapabilities, type StaffRole } from '../../shared/staffTypes';
 import { refuse } from '../../shared/refuse';
 
 export { staffCapabilities, type StaffRole } from '../../shared/staffTypes';
@@ -156,35 +149,4 @@ export async function requireStaff(ctx: QueryCtx | MutationCtx | ActionCtx, capa
   if (!access.email || !access.tokenIdentifier) refuse('not_authenticated', 'Not authenticated');
   if (!access.capabilities[capability]) refuse('not_authorized', 'Not authorized');
   return { ...access, email: access.email, tokenIdentifier: access.tokenIdentifier, accessReads: 'db' in ctx ? accessReads : 0, ...(grantId ? { grantId } : {}) };
-}
-
-export async function requireCashierAction(ctx: QueryCtx | MutationCtx, actor: StaffActor, action: CashierAction) {
-  if (actor.role === 'cashier' && (await cashierRules(ctx))[action] !== 'cashier')
-    throw new ConvexError({ code: 'NEEDS_APPROVAL', kind: action, message: 'Ask a manager to approve this action.' });
-}
-
-export async function assertCashierDiscount(ctx: QueryCtx | MutationCtx, actor: StaffActor, line: PricedLine & { catalogUnitPrice?: number }) {
-  if (actor.role !== 'cashier') return;
-  const rules = await cashierRules(ctx);
-  const reduction = manualReduction(line);
-  const limitSatang = percentageOf(reduction.subtotalSatang, rules.discountLimitPercent);
-  if (reduction.reductionSatang > limitSatang) throw new ConvexError({
-    code: 'NEEDS_APPROVAL', kind: 'discount', message: 'This manual discount needs manager approval.',
-    ...reduction, amount: reduction.reductionSatang, limitSatang, discountLimitPercent: rules.discountLimitPercent,
-  });
-}
-
-/** The order's selling branch (its stock branch, else its prepaid credit branch) must be one the actor works at, when it has one. */
-export function canAccessCheckoutOrderBranch(actor: StaffActor, order: Pick<Doc<'orders'>, 'stockBranchId'> & { creditBranchId?: Id<'branches'> }) {
-  const branchId = orderSellingBranch(order);
-  return !branchId || actor.companyScope || actor.branchIds.includes(branchId);
-}
-
-/** Cashier recall is limited to active checkout and receipts on today's resort business date. */
-export function canReadCheckoutOrder(actor: StaffActor, order: Doc<'orders'> | null) {
-  if (!order || !canAccessCheckoutOrderBranch(actor, order)) return false;
-  if (actor.role !== 'cashier') return true;
-  if (isOpenOrder(order)) return true;
-  const settledAt = order.paymentEffectiveAt ?? order.paidAt;
-  return isSettledOrder(order) && settledAt !== undefined && resortTodayIso(settledAt) === resortTodayIso();
 }

@@ -1,10 +1,9 @@
 import { accessCurrentResult } from './validators';
 import { ConvexError, v } from 'convex/values';
-import { authenticatedMutation, findStaffGrantByEmail, marketingAccess, marketingMutation, OWNER_MANAGEMENT_MESSAGE, publicQuery } from '../auth/model';
+import { authenticatedMutation, findStaffGrantByEmail, marketingAccess, marketingMutation, OWNER_MANAGEMENT_MESSAGE, publicQuery, isSeparateMarketingAccount, marketingInvitationExpired } from '../auth/model';
 import { marketingRole } from '../shared/affiliateTypes';
 import { MARKETING_INVITATION_TTL_MS } from '../shared/marketingPolicy';
 import { appendRecordHistory } from '../settings/model';
-import { isSeparateMarketingAccount, marketingInvitationExpired } from './accessPolicy';
 import { refuse } from '../shared/refuse';
 
 export const current = publicQuery({

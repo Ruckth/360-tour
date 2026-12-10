@@ -3,7 +3,7 @@ import { assertStayRowsRemovable } from './directPanels';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { canReadCheckoutOrder, type StaffActor } from '../../auth/model';
+import { type StaffActor } from '../../auth/model';
 import { writeStockMovement, type AdjustmentChange } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { COMMERCE_LIMITS, incrementalShare } from '../../shared/commerce';
@@ -11,6 +11,7 @@ import { refreshOrder } from './orderModel';
 import { paymentLocked } from './orderPaymentClaim';
 import { readOrderProjection } from './orderLifecycle';
 import { MAX_RETURN_LOTS, readReturnMovementLots, remainingReturnLots, selectReturnLots, type LotAllocation } from './returnLots';
+import { canReadCheckoutOrder } from './checkoutAccess';
 
 type Order = Doc<'orders'>;
 type Line = Doc<'orderLines'>;

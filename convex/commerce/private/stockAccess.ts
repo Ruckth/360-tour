@@ -2,10 +2,9 @@ import type { PaginationOptions } from 'convex/server';
 import { ConvexError, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { findStaffGrantByEmail, type StaffActor } from '../../auth/model';
+import { findStaffGrantByEmail, readStockGrant, readStockPolicy, stockGrantRoles, type StaffActor } from '../../auth/model';
 import { requireBranchAccess } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
-import { stockGrantRoles } from '../stockValidators';
 import { stockError, stockRead } from './stockLedger';
 import { stockPage } from './stockOperations';
 
@@ -94,19 +93,6 @@ export async function requireStockAccess(ctx: QueryCtx, actor: StaffActor, branc
     throw new ConvexError({ code: 'STOCK_FORBIDDEN', message: 'You do not have the required stock permission for this branch.' });
   }
   return access;
-}
-
-export function readStockGrant(ctx: QueryCtx, branchId: Id<'branches'>, staffGrantId: Id<'staffGrants'>) {
-  return ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branchId).eq('staffGrantId', staffGrantId)).unique();
-}
-
-export async function hasBranchStockRole(ctx: QueryCtx, staffGrantId: Id<'staffGrants'>, branchIds: Id<'branches'>[]) {
-  const grants = await Promise.all(branchIds.map(branchId => readStockGrant(ctx, branchId, staffGrantId)));
-  return grants.some(grant => grant && Object.values(grant.roles).some(Boolean));
-}
-
-export function readStockPolicy(ctx: QueryCtx, branchId: Id<'branches'>) {
-  return ctx.db.query('stockBranchPolicies').withIndex('by_branch', q => q.eq('branchId', branchId)).unique();
 }
 
 export async function listBranchStockGrants(

@@ -4,10 +4,11 @@ import { assertNoActivePayment } from '../private/paymentAttempt';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { ConvexError, v } from 'convex/values';
-import { canAccessCheckoutOrderBranch, staffMutation } from '../../auth/model';
+import { staffMutation } from '../../auth/model';
 import { attemptKey, cleanReason } from '../../shared/bookingMoney';
 import { orderLines } from '../private/orderLines';
 import { lifecycleArgs, lineSnapshot, logOrder } from '../private/orderModel';
+import { canAccessCheckoutOrderBranch } from '../private/checkoutAccess';
 
 /**
  * Discards an unpaid order staff no longer want: it leaves Unpaid orders and appears under

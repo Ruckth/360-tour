@@ -7,11 +7,11 @@ import { action as rawAction, httpAction as rawHttpAction, mutation as rawMutati
 import { sha256 } from '../shared/displayTokens';
 import { maintenancePaused } from '../lib/maintenance';
 import { requireMarketingPermission } from './private/marketingAccess';
-import { requireGuestToken } from '../messaging/model';
 import { type MarketingPermission } from '../shared/marketingAccess';
 import { requireOperationsContext } from './private/adminAuth';
 import { requireStaff, type StaffCapability } from './private/staffAccess';
 import { refuse } from '../shared/refuse';
+import { requireGuestToken } from './private/guestSession';
 
 
 // Never re-export raw public builders through this seam.
@@ -103,10 +103,13 @@ export const httpAction: HttpActionBuilder = handler => rawHttpAction((ctx, requ
 );
 // Auth-owned plain ctx implementations. Registrations stay in users.ts/staffAccess.ts.
 export { requireAdmin, requireOwner } from './private/adminAuth';
-export { accessForIdentity, canAccessGuestRegistration, canAccessResortDesk, assertCashierDiscount, canAccessCheckoutOrderBranch, canReadCheckoutOrder, findStaffGrantByEmail, requireCashierAction, requireStaff, staffAccess, staffCapabilities, staffInvitationExpiry, validStaffEmail, type StaffAccess, type StaffActor, type StaffCapability, type StaffRole } from './private/staffAccess';
+export { accessForIdentity, canAccessGuestRegistration, canAccessResortDesk, findStaffGrantByEmail, requireStaff, staffAccess, staffCapabilities, staffInvitationExpiry, validStaffEmail, type StaffAccess, type StaffActor, type StaffCapability, type StaffRole } from './private/staffAccess';
 
 export { manualReduction } from '../shared/staffDiscount';
+export { hasBranchStockRole, readStockGrant, readStockPolicy } from './private/stockGrants';
+export { stockGrantRoles } from './validators';
+export { createGuestToken, hashGuestToken, requireGuestToken } from './private/guestSession';
 
 export { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
-export { marketingAccess, requireMarketingPermission } from './private/marketingAccess';
+export { isSeparateMarketingAccount, marketingAccess, marketingAccessForIdentity, marketingInvitationExpired, marketingInvitationExpiry, requireMarketingPermission, retireOwnerMarketingGrants } from './private/marketingAccess';
 export { eligibleChatAssignee, listChatAssignees } from './private/chatAssignees';

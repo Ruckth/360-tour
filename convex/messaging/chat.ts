@@ -4,14 +4,13 @@ import { chatCreateSessionResult, chatTouchSessionResult, chatCloseSessionResult
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
-import { guestMutation, guestQuery, internalQuery, type MutationCtx, publicMutation } from '../auth/model';
+import { guestMutation, guestQuery, internalQuery, type MutationCtx, publicMutation, createGuestToken, hashGuestToken } from '../auth/model';
 import { PRESENCE_WRITE_THROTTLE_MS } from '../shared/chatPresence';
 import { cleanCapture, marketingCaptureValidator } from '../shared/marketingAttribution';
 import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
 import { assertValidEmail, normalizeEmail } from '../shared/validation';
 import { buildAdminChatMetadataPatch, buildAdminSearchText, getAdminChatSortAt } from './adminChatMetadata';
 import { consumeChatAdmission } from './chatAdmission';
-import { createGuestToken, hashGuestToken } from './guestToken';
 import { recordLead } from './leadWriter';
 import { recordGuest } from './pipeline';
 import { handoffAccepted } from './inboxState';

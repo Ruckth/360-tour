@@ -3,7 +3,7 @@ import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffCapabilities, type StaffActor } from '../../auth/model';
+import { staffCapabilities, type StaffActor } from '../../auth/model';
 import { bumpOrderCommerceRevision } from '../../commerce/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { applyAffiliatePayout } from '../../marketing/model';
@@ -30,6 +30,7 @@ import {
 import { MAX_RETURN_LOTS, packedReturnLots, readReturnMovementLots } from './returnLots';
 import { returnApprovalCheckpoint, isOwnApproval, requesterFingerprint, rulesFingerprint } from './staffApprovalState';
 import { coversBranch } from './creditSpend';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './checkoutAccess';
 
 type ReadCtx = MutationCtx | QueryCtx;
 type Order = Doc<'orders'>;

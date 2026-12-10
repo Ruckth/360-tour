@@ -1,7 +1,7 @@
 import { assertStayRowsRemovable } from '../private/directPanels';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { ConvexError, v } from 'convex/values';
-import { canReadCheckoutOrder, staffMutation } from '../../auth/model';
+import { staffMutation } from '../../auth/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { attemptKey } from '../../shared/bookingMoney';
 import { sha256 } from '../../shared/displayTokens';
@@ -15,6 +15,7 @@ import { paymentLocked } from '../private/orderPaymentClaim';
 import {
   isRoomPaymentLine, logRoomRoutingRequest, moveRoomHandovers, readRoomHandovers, readRoomRoute, replayRoomRoutingRequest, updateRoomRoute,
 } from '../private/stayPaymentRouting';
+import { canReadCheckoutOrder } from '../private/checkoutAccess';
 
 export const splitStayPayment = staffMutation({
   capability: 'checkout',

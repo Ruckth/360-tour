@@ -6,7 +6,7 @@ import { ConvexError } from 'convex/values';
 import { expect, it } from 'vitest';
 import { api } from '../../_generated/api';
 import type { Id } from '../../_generated/dataModel';
-import { canReadCheckoutOrder, requireStaff } from '../../auth/model';
+import { requireStaff } from '../../auth/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import schema from '../../schema';
 import { resortTodayIso } from '../../shared/time';
@@ -14,6 +14,7 @@ import {
   adjust, cashierAdjustmentRoute, executeApprovedAdjustment, type AdjustmentCommand, type AdjustmentWriter,
 } from './adjustments';
 import { listCommerceHistory, listGuestCommerceHistory, transferHistorySourceKey } from './history';
+import { canReadCheckoutOrder } from '../../pos/model';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const balances = { paid: 50_000, goodwill: 0 };

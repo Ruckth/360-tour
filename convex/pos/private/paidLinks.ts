@@ -11,10 +11,11 @@ import { assertReceiptCorrectionSupported } from './orderLifecycle';
 import { activeLineLink } from './lineLinks';
 import { formatReceiptNumber, orderTitle } from '../../shared/orderMath';
 import { assertLineHasNoPosRefunds } from './orderRefunds';
-import { canReadCheckoutOrder, requireCashierAction, type StaffActor } from '../../auth/model';
+import { type StaffActor } from '../../auth/model';
 import { assertCorrectionRevision, correctionReplay, linkPaidLineArgs, oneSource, unlinkPaidLineArgs } from './orderModel';
 import { appointmentLinkProblem, bookingLinkProblem, linkReversal, linkableRow } from './paidLinkModel';
 import { markOrderValueStale } from './customerValueQueue';
+import { canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeLinkPaidLine(ctx: MutationCtx, args: Infer<typeof linkPaidLineArgs>, admin: StaffActor) {

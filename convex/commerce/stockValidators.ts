@@ -1,13 +1,5 @@
 import { v } from 'convex/values';
 
-export const stockGrantRoles = v.object({
-  requester: v.boolean(),
-  approver: v.boolean(),
-  buyer: v.boolean(),
-  receiver: v.boolean(),
-  lead: v.boolean(),
-});
-
 export const stockOperationInputKind = v.union(v.literal('opening'), v.literal('adjust'), v.literal('count'));
 export const stockOperationKind = v.union(stockOperationInputKind, v.literal('correction'));
 export const stockOperationLine = {

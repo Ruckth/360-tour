@@ -2,13 +2,14 @@ import { paginationOptsValidator, type PaginationResult } from 'convex/server';
 import { v } from 'convex/values';
 import type { Id, TableNames } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { canReadCheckoutOrder, staffQuery, type StaffActor } from '../auth/model';
+import { staffQuery, type StaffActor } from '../auth/model';
 import { readBudget } from '../lib/readBudget';
 import { isCredit } from '../shared/commerce/credit';
 import type { AdjustmentTarget } from './private/adjustments';
 import { assertPageBytes, listGuestCommerceHistory, listStaffCommerceHistory } from './private/history';
 import { staffHistoryEntry, type HistoryEntryView } from './private/historyView';
 import { adjustmentTarget } from './validators';
+import { canReadCheckoutOrder } from '../pos/model';
 
 const benefitTarget = v.union(
   v.object({ targetType: v.literal('voucher'), targetId: v.id('vouchers') }),

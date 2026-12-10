@@ -17,8 +17,9 @@ import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPrice
 import { assertNoPosRefunds } from './orderRefunds';
 import { markOrderValueStale } from './customerValueQueue';
 import { changeSchedule } from '../../shared/serviceSchedule';
-import { assertCashierDiscount, canReadCheckoutOrder, requireCashierAction, type StaffActor } from '../../auth/model';
+import { type StaffActor } from '../../auth/model';
 import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, attachArgs, attachTo, bookingLine, cleanText, editableLine, isSourceRow, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
+import { assertCashierDiscount, canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 
 /** A credit top-up (Customers Phase 4c) is added at its full amount: remove it and add another to change it. */
 const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and add the amount you want.';

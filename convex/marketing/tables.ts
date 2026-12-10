@@ -1,4 +1,4 @@
-import { affiliateState, creditState, affiliateSnapshot, marketingRole } from '../shared/affiliateTypes';
+import { affiliateState, creditState, affiliateSnapshot } from '../shared/affiliateTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { couponRefusalProblemValidator, couponRefusalSurfaceValidator } from '../shared/marketingReport';
@@ -9,7 +9,6 @@ export const marketingTables = {
 
 	// Marketing release 1: campaigns, short links and coupon catalog (see convex/marketing.ts).
 
-	// Marketing R4: grants bind an explicit email invitation to the authenticated canonical identity.
   serviceProfitViews: defineTable({
     owner: v.string(), from: v.string(), to: v.string(), named: v.boolean(), expiresAt: v.number(),
     parentViewId: v.optional(v.id('serviceProfitViews')), scope: v.optional(v.string()),
@@ -33,17 +32,6 @@ export const marketingTables = {
     month: v.string(), excludedCampaignIds: v.optional(v.array(v.id('marketingCampaigns'))), campaignIds: v.array(v.id('marketingCampaigns')), overhead: v.number(), otherExpenses: v.number(), tax: v.number(),
     otherIncome: v.number(), actor: v.string(), reason: v.optional(v.string()), recordedAt: v.number(),
   }).index('by_month', ['month']),
-
-	marketingGrants: defineTable({
-		email: v.string(),
-		role: marketingRole,
-		revision: v.optional(v.number()),
-		inviteExpiresAt: v.optional(v.number()),
-		tokenIdentifier: v.optional(v.string()),
-		createdAt: v.number(),
-		updatedAt: v.number(),
-		updatedByEmail: v.string()
-	}).index('by_email', ['email']).index('by_tokenIdentifier', ['tokenIdentifier']),
 
 	marketingAffiliates: defineTable({
 		name: v.string(),

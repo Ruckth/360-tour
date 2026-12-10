@@ -10,7 +10,8 @@ import { formatReceiptNumber } from '../../shared/orderMath';
 import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
 import { expireHold } from './maintenance';
 import { checkoutBalance, isPayable, recordStayPayment } from './stays';
-import { canAccessCheckoutOrderBranch, type StaffActor } from '../../auth/model';
+import { type StaffActor } from '../../auth/model';
+import { canAccessCheckoutOrderBranch } from '../../pos/model';
 import { bookingRevision } from '../../shared/bookingMoney';
 
 export type TransferCheck = Doc<'guestTransferChecks'>;

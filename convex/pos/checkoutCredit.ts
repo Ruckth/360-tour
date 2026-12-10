@@ -2,12 +2,13 @@ import { orderSellingBranch } from '../shared/branchTypes';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { canReadCheckoutOrder, staffMutation, staffQuery, type StaffActor } from '../auth/model';
+import { staffMutation, staffQuery, type StaffActor } from '../auth/model';
 import { creditUsable } from './private/customerCredit';
 import { assertMoney } from '../shared/money';
 import { coversBranch, creditBranchId, creditPayer, spendableCredit } from './private/creditSpend';
 import { assertRoom, CURRENCY, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
 import { readOrderProjection } from './private/orderLifecycle';
+import { canReadCheckoutOrder } from './private/checkoutAccess';
 
 /**
  * Prepaid guest credit at Checkout (Customers Phase 4c-b): the payer's credit to spend, and a top-up

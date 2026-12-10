@@ -1,5 +1,5 @@
 import { ConvexError } from 'convex/values';
-import type { Doc } from '../_generated/dataModel';
+import type { Doc } from '../../_generated/dataModel';
 
 export function createGuestToken() {
 	const bytes = crypto.getRandomValues(new Uint8Array(32));

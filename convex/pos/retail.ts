@@ -6,7 +6,7 @@ import { reserveStock, releaseStock } from '../commerce/model';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { v } from 'convex/values';
-import { canReadCheckoutOrder, requireCashierAction, staffMutation, staffQuery } from '../auth/model';
+import { staffMutation, staffQuery } from '../auth/model';
 import { listBranchesForAccess, requireBranchAccess } from '../branches/model';
 import { readCommerceSettings } from '../commerce/model';
 import { readBudget } from '../lib/readBudget';
@@ -15,6 +15,7 @@ import { assertRoom, CURRENCY, lineSnapshot, logOrder, orderForWrite, refreshOrd
 import { orderLines } from './private/orderLines';
 import { assertRetailQuantity, productsEnabled, requireRetailBranch, retailError, retailProductLines } from './private/retailStock';
 import { assertNoPendingApprovals } from './private/staffApprovalState';
+import { canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
 
 const branchValidator = v.object({ branchId: v.id('branches'), name: v.string() });
 const variantValidator = v.object({

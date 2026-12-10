@@ -1,9 +1,9 @@
-import { retireOwnerMarketingGrants } from '../marketing/model';
 import { ConvexError, v } from 'convex/values';
 import { internalMutation, internalQuery } from './model';
 import { appendRecordHistory } from '../settings/model';
 import { grantCompanyOwner, ownerGrants } from './private/owners';
 import { findStaffGrantByEmail, validStaffEmail } from './private/staffAccess';
+import { retireOwnerMarketingGrants } from './private/marketingAccess';
 
 /** CLI: bun run convex run auth/owners:grantOwner '{"email":"owner@example.com"}' (pass "rebind":true to unbind a claimed owner for recovery) */
 export const grantOwner = internalMutation({

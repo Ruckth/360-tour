@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
-import { adminMutation, adminQuery, canAccessCheckoutOrderBranch, canReadCheckoutOrder, internalMutation, requireStaff, staffMutation, staffQuery } from '../auth/model';
+import { adminMutation, adminQuery, internalMutation, requireStaff, staffMutation, staffQuery } from '../auth/model';
 import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
@@ -17,6 +17,7 @@ import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone'
 import { resortTodayIso } from '../shared/time';
 import { isCalendarDate } from '../shared/dates';
 import { refuse } from '../shared/refuse';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 
 /**
  * Paid orders counted on a profile's Money card: the latest 100 by when the order was created (a

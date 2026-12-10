@@ -2,7 +2,7 @@
 import { ConvexError, v, type Infer, type Value } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { canReadCheckoutOrder, type StaffActor } from '../../auth/model';
+import { type StaffActor } from '../../auth/model';
 import { assertAttemptPaymentAdmission, paymentTillLoad, readDefaultBranch, resolveCommerceSettings } from '../../commerce/model';
 import { readBudget } from '../../lib/readBudget';
 import { canSpendVoucher, COMMERCE_LIMITS, isCredit } from '../../shared/commerce';
@@ -17,6 +17,7 @@ import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { reviewedVoucher } from '../validators';
 import { voucherSpendable } from './benefitUse';
 import { assertNoOnlinePayment } from './orderPaymentClaim';
+import { canReadCheckoutOrder } from './checkoutAccess';
 
 export type PaymentCtx = QueryCtx | MutationCtx;
 export type Attempt = Doc<'paymentAttempts'>;

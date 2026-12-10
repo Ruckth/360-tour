@@ -5,12 +5,13 @@ import { ConvexError } from 'convex/values';
 import { expect, it } from 'vitest';
 import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
-import { canReadCheckoutOrder, requireStaff } from '../auth/model';
+import { requireStaff } from '../auth/model';
 import { readBudget, reserveWrites } from '../lib/readBudget';
 import schema from '../schema';
 import { adjust, type AdjustmentCommand, type AdjustmentWriter } from './private/adjustments';
 import { listCommerceHistory, listStaffCommerceHistory, MAX_PAGE_BYTES } from './private/history';
 import { staffHistoryEntry } from './private/historyView';
+import { canReadCheckoutOrder } from '../pos/model';
 
 /**
  * PR #91 rounds 4 and 5: staff History keeps D19 before → after for edits written through the shared
