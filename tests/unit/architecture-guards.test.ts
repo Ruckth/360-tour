@@ -286,6 +286,13 @@ function repoSources() {
   return repo ??= new Map(['convex', 'src', 'scripts'].flatMap(walk).map(path => [path, readFileSync(path, 'utf8')]));
 }
 
+// ESLint ignores the vendored reui folder, so check its browser imports here.
+it('keeps vendored reui components inside the browser architecture rules', () => {
+  const reui = [...repoSources()].filter(([path]) => path.startsWith('src/components/reui/'));
+  expect(reui.length).toBeGreaterThan(0);
+  expect(reui.flatMap(([path, source]) => inspectArchitecture(path, source).map(issue => `${path}: ${issue.message}`))).toEqual([]);
+});
+
 it('keeps endpoint registrations out of every current model interface', () => {
   expect(inspectRuntimeGraph(Object.fromEntries([...repoSources()].filter(([path]) => path.startsWith('convex/'))))).toEqual([]);
 });
