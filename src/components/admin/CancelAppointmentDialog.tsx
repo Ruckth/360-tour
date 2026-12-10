@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { timeRange } from "@/lib/schedule-changes";
 import { appointmentGuestLabel, PAYMENT_LABELS, appointmentStatus } from "@/lib/staff-bookings";
-import { staffDate } from "@/lib/staff-time";
+import { staffDate } from "@/shared/format/dates";
 
 const REASON_MAX = 500;
 

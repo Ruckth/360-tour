@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { SignInButton } from "@clerk/tanstack-react-start";
 
 export const Route = createFileRoute("/service-fulfillment/$appointmentId")({

@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import type { CustomerPage, OrderHistoryRow, OrderId } from "./types";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { discountText } from "./discount-input";

@@ -6,8 +6,7 @@ import { useId } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
-import { useResortBusinessDate } from "@/lib/staff-bookings";
-import { staffDate } from "@/lib/staff-time";
+import { useResortBusinessDate, staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 
 const day = (iso: string) => staffDate(resortMidnight(iso));

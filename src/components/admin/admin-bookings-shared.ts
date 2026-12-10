@@ -3,8 +3,8 @@ import { resolveNotify } from 'convex/shared/bookingMoney';
 
 import { parseMoneyInput } from '@/lib/money-input';
 import type { FunctionReturnType } from "convex/server";
-import { staffDate } from "@/lib/staff-time";
-import { resortMidnight, resortIsoDate } from "@/lib/staff-bookings";
+import { staffDate } from "@/shared/format/dates";
+import { resortMidnight, resortTodayIso } from "convex/shared/time";
 import type { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import { addDaysIso, isoToDate } from "@/lib/booking/dates";
@@ -125,7 +125,7 @@ export function newAttemptKey(prefix: string) {
 
 /** Today as the server's booking calendar date (the resort day), which decides the email default. */
 export function serverTodayIso() {
-  return resortIsoDate(Date.now());
+  return resortTodayIso(Date.now());
 }
 
 /** The server's default for emailing the guest about a change to this stay. */

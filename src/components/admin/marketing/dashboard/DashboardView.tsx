@@ -17,7 +17,7 @@ import { EmptyState } from "../../admin-bulk";
 import { useMarketingAccess } from "../MarketingAccess";
 import { Callout, FirstRunEmpty } from "../MarketingBits";
 import { formatDateRange } from "@/shared/format";
-import { formatStamp } from "../marketing-format";
+import { staffDateTime } from "@/shared/format/dates";
 import { SpendDialog } from "../SpendDialog";
 import { DashboardBreakdown } from "./DashboardBreakdown";
 import { DashboardChart } from "./DashboardChart";
@@ -360,7 +360,7 @@ export function DashboardView({
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span role="status" className="inline-flex items-center gap-1.5 font-medium text-foreground">
           <span aria-hidden className={cn("size-1.5 rounded-full", busy ? "motion-safe:animate-pulse bg-amber-500" : "bg-emerald-500")} />
-          {busy ? "Updating… · showing previous figures" : `Updated ${formatStamp(report.asOf)}`}
+          {busy ? "Updating… · showing previous figures" : `Updated ${staffDateTime(report.asOf)}`}
         </span>
         {propertyFilter !== "all" ? (
           <>
@@ -517,7 +517,7 @@ export function DashboardView({
             </Button>
           }
         >
-          {state.refreshError} These are the figures as of {formatStamp(state.report.asOf)}.
+          {state.refreshError} These are the figures as of {staffDateTime(state.report.asOf)}.
         </Callout>
       ) : null}
       {report?.truncated ? (

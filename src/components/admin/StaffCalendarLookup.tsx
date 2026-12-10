@@ -5,7 +5,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { staffDate, staffTime } from "@/lib/staff-time";
+import { staffDate, staffTime } from "@/shared/format/dates";
 
 export type SearchResult = FunctionReturnType<typeof api.services.admin.searchAppointments>["results"][number];
 

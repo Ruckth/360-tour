@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { PAYMENT_LABELS, formatTimeOff, timeOffInput, timeOffRange } from "@/lib/staff-bookings";
+import { PAYMENT_LABELS } from "@/lib/staff-bookings";
+import { timeOffInput, timeOffRange } from "convex/shared/timeOff";
+import { formatTimeOff } from "@/shared/format/dates";
 
 const at = (date: string, time: string) => Date.parse(`${date}T${time}:00+07:00`);
 

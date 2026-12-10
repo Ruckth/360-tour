@@ -1,6 +1,6 @@
 import { DatePicker } from "./date-picker";
 import { TimePicker } from "./time-picker";
-import { parseLocalDateTime } from "@/lib/dates/values";
+import { parseLocalDateTime } from "@/shared/format/dates";
 
 export function DateTimePicker({
   id,

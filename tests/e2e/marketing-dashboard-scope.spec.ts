@@ -1,7 +1,7 @@
 import { api } from "../../convex/_generated/api";
 import { addDaysIso } from "../../convex/shared/dates";
 import { resortTodayIso } from "../../convex/shared/time";
-import { formatRange } from "../../src/components/admin/marketing/marketing-format";
+import { formatDateRange } from "../../src/shared/format";
 import { chooseBranchIfPrompted } from "../support/choose-branch.mjs";
 import { signedInBackend } from "./backend";
 import { expect, test } from "./fixtures";
@@ -21,16 +21,16 @@ test("Marketing dashboard restores copied scope after reload and browser history
   await expect(title).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Property" })).toContainText(property.name);
   const dates = page.getByRole("button", { name: /^Dates:/ });
-  await expect(dates).toContainText(formatRange(from, to));
+  await expect(dates).toContainText(formatDateRange(from, to));
   await expect(page.getByRole("radio", { name: /^Finance/ })).toBeChecked();
   await expect(page.getByRole("button", { name: "Attribution · First touch" })).toBeVisible();
 
   await page.reload();
-  await expect(dates).toContainText(formatRange(from, to));
+  await expect(dates).toContainText(formatDateRange(from, to));
   await expect(page.getByRole("combobox", { name: "Property" })).toContainText(property.name);
   await page.getByRole("radio", { name: /^Marketing/ }).click();
   await expect(page).toHaveURL(url => url.searchParams.get("basis") === "cohort" && url.searchParams.get("breakdown") === "campaign");
-  await expect(dates).toContainText(formatRange(from, to));
+  await expect(dates).toContainText(formatDateRange(from, to));
   await page.goBack();
   await expect(page.getByRole("radio", { name: /^Finance/ })).toBeChecked();
   await page.goForward();

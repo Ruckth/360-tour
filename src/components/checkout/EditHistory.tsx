@@ -8,7 +8,7 @@ import { lastUsableAt } from "convex/shared/commerce/validity";
 import { guestFactText } from "./commerce-refusals";
 import type { AdjustTarget, ChangeValue, CommerceCopy, CustomerPage, FieldChange, HistoryAudience, HistoryBalance, HistoryEntry, PartValue, StockReason } from "./types";
 import { CheckoutDialogContent } from "./CheckoutLayers";
-import { formatResort } from "./checkout-ui";
+import { formatResort } from "@/shared/format/dates";
 import { useCommerceCopy } from "./commerce-copy";
 import { fieldChanges } from "./history-changes";
 import { useHistory } from "./commerce";

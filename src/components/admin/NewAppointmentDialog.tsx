@@ -1,12 +1,11 @@
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { validateIntakeAnswers, type IntakeAnswers } from "convex/shared/intakeRules";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime, staffDate } from "@/shared/format/dates";
 
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
-import { staffDate } from "@/lib/staff-time";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BedDouble } from "lucide-react";
 import { useTranslations } from "use-intl";
@@ -37,14 +36,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { formatOptionPrice, hasDurations, priceFrom, serviceOption, serviceOptions } from "@/lib/service-options";
 import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";
-import {
-  DAY_MS,
-  resortIsoDate,
-  resortMidnight,
-  resortTime24,
-  resortDateTime,
-  useNow,
-} from "@/lib/staff-bookings";
+import { useNow } from "@/lib/staff-bookings";
+import { DAY_MS, resortTodayIso, resortMidnight, resortTime24, resortDateTime } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
 
 type Staff = Doc<"staff">;
@@ -151,7 +144,7 @@ export function NewAppointmentDialog({
   /** "Other time…": the typed time replaces the chips (a past time today is past work). */
   const [otherTime, setOtherTime] = useState(false);
   const now = useNow();
-  const today = resortIsoDate(now);
+  const today = resortTodayIso(now);
   const historicalDate = isPastEntry(date, start, now, service && option ? option.durationMin + (service.bufferMin ?? 0) : 0);
   const qualified = staff.filter(person => historicalDate || (person.status === "active" && service?.staffIds.includes(person._id)));
   const staffId = qualified.some(person => person._id === staffChoice) ? staffChoice as Id<"staff"> : undefined;
@@ -498,7 +491,7 @@ export function NewAppointmentDialog({
                         size="sm"
                         variant="outline"
                         onClick={() => {
-                          setDate(resortIsoDate(resortMidnight(date) + DAY_MS));
+                          setDate(resortTodayIso(resortMidnight(date) + DAY_MS));
                           clearStart();
                         }}
                       >

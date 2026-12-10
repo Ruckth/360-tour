@@ -3,8 +3,8 @@ import type { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { TURNAROUND_STEP_MIN, turnaroundMinutes } from "convex/shared/appointmentWindow";
 import type { RosterBreak } from "convex/shared/serviceScheduleTypes";
-import { resortIsoDate, resortTime24 } from "@/lib/staff-bookings";
-import { staffDate, staffTime } from "@/lib/staff-time";
+import { resortTodayIso, resortTime24 } from "convex/shared/time";
+import { staffDate, staffTime } from "@/shared/format/dates";
 
 /** Pure helpers behind the calendar's proposed changes: nothing here saves anything. */
 
@@ -39,13 +39,13 @@ export function breakFromDrag(
   start: number,
   end: number,
 ): Pick<RosterBreak, "start" | "end"> | null {
-  if (end <= start || resortIsoDate(start) !== block.date || resortIsoDate(end - 1) !== block.date) return null;
+  if (end <= start || resortTodayIso(start) !== block.date || resortTodayIso(end - 1) !== block.date) return null;
   const next = { start: resortTime24(start), end: resortTime24(end) === "00:00" ? "24:00" : resortTime24(end) };
   return next.start === block.original.start && next.end === block.original.end ? null : next;
 }
 
 /** Include the end date when a service or cleanup crosses midnight in Bangkok. */
-export const endTime = (start: number, end: number) => resortIsoDate(start) === resortIsoDate(end)
+export const endTime = (start: number, end: number) => resortTodayIso(start) === resortTodayIso(end)
   ? staffTime(end)
   : `${staffDate(end, { weekday: true })}, ${staffTime(end)}`;
 

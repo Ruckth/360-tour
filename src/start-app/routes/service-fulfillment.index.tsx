@@ -3,7 +3,7 @@ import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { SignInButton } from "@clerk/tanstack-react-start";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 
 export const Route = createFileRoute("/service-fulfillment/")({
   head: () => ({ meta: [{ title: "My assigned services" }, { name: "robots", content: "noindex" }] }),

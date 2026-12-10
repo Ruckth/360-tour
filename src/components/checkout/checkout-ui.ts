@@ -1,8 +1,6 @@
-import { tz } from "@date-fns/tz";
-import { format } from "date-fns";
 import { formatMoney } from "@/shared/format";
-import { RESORT_ZONE, resortIsoDate, resortMidnight } from "@/lib/staff-bookings";
-import { staffDate, staffDateTime, staffTime } from "@/lib/staff-time";
+import { resortTodayIso, resortMidnight } from "convex/shared/time";
+import { formatResort, staffDate, staffDateTime, staffTime } from "@/shared/format/dates";
 import type { ServiceSchedule } from "convex/shared/serviceSchedule";
 import { MAX_ORDER, changeDue, formatReceiptNumber, lineCouponDiscount, lineMemberDiscount, roundMoney, type TenderMethod } from "convex/shared/orderMath";
 import { posCouponMessage, type PosCouponProblem } from "convex/shared/posCoupons";
@@ -76,17 +74,9 @@ export function amountInput(value: string, max = MAX_ORDER / 100) {
   return Number(text) > max ? String(max) : text;
 }
 
-const IN_RESORT = { in: tz(RESORT_ZONE) };
-
-/**
- * A date-fns `format` in resort (Bangkok) time, whatever the device's zone, as the order history and
- * payment dates show it: receipts and the Orders list read the same on every till.
- */
-export const formatResort = (at: number, pattern: string) => format(at, pattern, IN_RESORT);
-
 /** When an order was last changed: the time today (the resort's day), with the date on other days. */
 export function orderTime(at: number, now = Date.now()) {
-  return resortIsoDate(at) === resortIsoDate(now) ? staffTime(at) : staffDateTime(at, { now });
+  return resortTodayIso(at) === resortTodayIso(now) ? staffTime(at) : staffDateTime(at, { now });
 }
 
 /** "Mon 26 Oct" for a resort date this year, with the year otherwise. */
@@ -100,8 +90,8 @@ const scheduleDay = (date: string, now: number) => staffDate(resortMidnight(date
 export function scheduleLabel(schedule: ServiceSchedule | undefined, now = Date.now()) {
   if (!schedule) return null;
   const { date, time } = schedule;
-  if (date && time) return `${date === resortIsoDate(now) ? "Today" : scheduleDay(date, now)}, ${time}`;
-  if (date) return `${date === resortIsoDate(now) ? "Today" : scheduleDay(date, now)} · time not set`;
+  if (date && time) return `${date === resortTodayIso(now) ? "Today" : scheduleDay(date, now)}, ${time}`;
+  if (date) return `${date === resortTodayIso(now) ? "Today" : scheduleDay(date, now)} · time not set`;
   if (time) return `${time} · date not set`;
   return "Not scheduled";
 }

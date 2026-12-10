@@ -5,7 +5,7 @@ import { MESSAGE_LANGUAGE_NAMES, PILLOW_LABELS } from "convex/shared/guestProfil
 import { useId } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Badge } from "@/components/ui/badge";
-import { staffDate, staffDateTime } from "@/lib/staff-time";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 
 /**

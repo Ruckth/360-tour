@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { resortMidnight } from "convex/shared/time";
-import { staffDate } from "@/lib/staff-time";
+import { staffDate } from "./dates";
 import { formatMoney } from "./money";
 
 /*

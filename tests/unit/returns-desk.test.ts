@@ -5,7 +5,8 @@ import {
   canCancel, chosenParts, coveredByWhole, destinations, freshInstruction, initialChoices, missingCondition, payoutStep, quoteDueAt, skippedTopUpRows,
 } from '@/components/checkout/returns-desk';
 import { authorizeLabel, payoutInstruction, returnRefusalText } from '@/components/checkout/returns-desk-copy';
-import { formatResort, voucherMasks } from '@/components/checkout/checkout-ui';
+import { voucherMasks } from '@/components/checkout/checkout-ui';
+import { formatResort } from '@/shared/format/dates';
 import { benefitExpiresAt, benefitState, DEFAULT_COMMERCE_SETTINGS, lastUsableAt } from 'convex/shared/commerce';
 
 type Content = { contentKey: string; label: string; units: number; returnedUnits: number; grantId?: string; voucherId?: string; stockMovementId?: string };

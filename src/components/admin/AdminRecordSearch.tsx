@@ -6,8 +6,8 @@ import { BedDouble, CalendarClock, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "@/platform/link";
 import { staffCalendarHref } from "@/lib/staff-links";
-import { staffDate, staffTime } from "@/lib/staff-time";
-import { resortIsoDate, resortMidnight } from "@/lib/staff-bookings";
+import { staffDate, staffTime } from "@/shared/format/dates";
+import { resortTodayIso, resortMidnight } from "convex/shared/time";
 import { useDebounced } from "./admin-bulk";
 import { guestLabel } from "./labels";
 import { canOpenResortDesk } from "./admin-access";
@@ -115,7 +115,7 @@ function AppointmentResults({ text, onOpen }: ResultProps) {
     <section aria-label="Appointments" className="grid">
       <h3 className="px-2 text-xs font-medium text-sidebar-foreground/70">Appointments</h3>
       {spaRows.map((appointment) => (
-        <Link key={appointment._id} href={staffCalendarHref({ date: resortIsoDate(appointment.start), appointmentId: appointment._id })} className={linkClass} onClick={onOpen}>
+        <Link key={appointment._id} href={staffCalendarHref({ date: resortTodayIso(appointment.start), appointmentId: appointment._id })} className={linkClass} onClick={onOpen}>
           <CalendarClock aria-hidden="true" className="size-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{appointment.guestName || `Ref ${appointment.confirmationCode.slice(-6)}`}</span>
           <span className="shrink-0 text-xs text-sidebar-foreground/70">{staffDate(appointment.start)} · {staffTime(appointment.start)}</span>

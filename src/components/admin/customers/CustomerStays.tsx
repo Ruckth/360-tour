@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { useToast } from "@/components/ui/toast";
-import { useResortBusinessDate } from "@/lib/staff-bookings";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { bookingPath, linkSourceText, stayDates, stayStatusText, stayTiming, type StayRow } from "./customer-stays";
 import { contactLabel, customerPath } from "./customer-ui";
 import { LINK_TARGET, RowError, useGuestLinks } from "./GuestCustomer";

@@ -1,6 +1,5 @@
-import { dateToIso } from "@/lib/dates/values";
-import { formatPickerDate } from "@/lib/dates/format";
-export { dateToIso, isoToDate } from "@/lib/dates/values";
+import { dateToIso, formatPickerDate } from "@/shared/format/dates";
+export { dateToIso, isoToDate } from "@/shared/format/dates";
 
 export { nightsBetweenIso, addDaysIso, rangeIntersectsDates } from 'convex/shared/dates';
 

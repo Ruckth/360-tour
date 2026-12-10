@@ -5,6 +5,7 @@ import { useConvex } from 'convex/react';
 
 import { captureForBooking } from '@/lib/marketing/capture';
 import { recordedPagePath, recordedReferrer } from 'convex/shared/secretLinks';
+import { viewerTimeZone } from '@/shared/format/dates';
 import { clearStoredSessionId, getOrCreateVisitorId, getStoredGuestToken, getStoredSessionId, setStoredSessionId, storeGuestToken } from './credentials';
 import { startSessionHeartbeat, HEARTBEAT_MS } from './heartbeat';
 import type { Id } from 'convex/_generated/dataModel';
@@ -13,7 +14,7 @@ export function getBrowserChatMetadata() {
   // Staff read and search these: the pathname only (a secret-link page as its template) and the
   // referring site's origin. The server applies the same rule.
   return { currentPath: recordedPagePath(window.location.pathname), referrer: recordedReferrer(document.referrer),
-    userAgent: navigator.userAgent, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, browserLanguage: navigator.languages?.join(', ') || navigator.language,
+    userAgent: navigator.userAgent, timeZone: viewerTimeZone(), browserLanguage: navigator.languages?.join(', ') || navigator.language,
     screenSize: `${window.screen.width}x${window.screen.height}`, viewportSize: `${window.innerWidth}x${window.innerHeight}`, platform: navigator.platform };
 }
 export type GuestCredentials = { sessionId: Id<'conversations'>; guestToken: string };

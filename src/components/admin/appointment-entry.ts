@@ -1,5 +1,6 @@
 import type { Id } from 'convex/_generated/dataModel';
-import { pickSlot, resortIsoDate } from '@/lib/staff-bookings';
+import { resortTodayIso } from 'convex/shared/time';
+import { pickSlot } from 'convex/shared/timeOff';
 
 type EntrySlot = { start: number; staffIds: Id<'staff'>[]; autoStaffId: Id<'staff'> };
 
@@ -9,7 +10,7 @@ type EntrySlot = { start: number; staffIds: Id<'staff'>[]; autoStaffId: Id<'staf
  * A slot that started minutes ago is still a normal booking.
  */
 export function isPastEntry(date: string, start: number | null, now: number, blockMin = 0) {
-  return date < resortIsoDate(now) || (start !== null && start + blockMin * 60_000 < now);
+  return date < resortTodayIso(now) || (start !== null && start + blockMin * 60_000 < now);
 }
 
 /** A historical selection is evidence, so absence from today's availability never substitutes another time/person. */

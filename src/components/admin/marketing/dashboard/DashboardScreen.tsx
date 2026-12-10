@@ -9,7 +9,7 @@ import { adminMarketingPath } from "../../admin-routes";
 import { BookingSheet } from "../../BookingSheet";
 import { AudiencesCard } from "../AudiencesCard";
 import { useMarketingAccess } from "../MarketingAccess";
-import { bangkokToday } from "../marketing-format";
+import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
 import { DashboardView, DEFAULT_REQUEST, initialRequest, type ReportRequest, type ReportState } from "./DashboardView";
 import { customRangeProblem, PRESETS, presetRange } from "./report-model";
@@ -51,7 +51,7 @@ export function DashboardScreen(props: DashboardScreenProps = {}) {
 function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
   const access = useMarketingAccess();
   const convex = useConvex();
-  const today = bangkokToday(useNow());
+  const today = resortTodayIso(useNow());
   const [localRequest, setLocalRequest] = useState(() => initialRequest(today));
   const request = search ? dashboardRequest(search, today, localRequest) : localRequest;
   function setRequest(next: ReportRequest) {

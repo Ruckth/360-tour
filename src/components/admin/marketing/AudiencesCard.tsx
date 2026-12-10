@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { CHANNEL_LABELS, CONSENT_CHANNELS } from "convex/shared/customerConsent";
 import { useId } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
-import { formatStamp } from "./marketing-format";
+import { staffDateTime } from "@/shared/format/dates";
 
 type Audiences = NonNullable<FunctionReturnType<typeof api.pos.customerOutreach.audiences>>;
 type Audience = Audiences["audiences"][number]["audience"];
@@ -63,7 +63,7 @@ export function AudiencesView({ data }: { data: Audiences | null | undefined }) 
             </table>
           </div>
           <p className="text-xs text-muted-foreground">
-            As of {formatStamp(data.computedAt)}. A guest counts once per channel they agreed to. Counts under 5 are hidden, and so is a row&apos;s total when any of its counts is.{data.partial ? " The run stopped early, so some counts may be low." : ""}
+            As of {staffDateTime(data.computedAt)}. A guest counts once per channel they agreed to. Counts under 5 are hidden, and so is a row&apos;s total when any of its counts is.{data.partial ? " The run stopped early, so some counts may be low." : ""}
           </p>
         </>}
     </section>

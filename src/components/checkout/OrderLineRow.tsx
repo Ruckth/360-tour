@@ -15,7 +15,7 @@ import { REASON_CHIPS } from "@/components/ui/reason-chips";
 import { ReasonField } from "@/components/ui/reason-field";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { isTimeValue } from "@/lib/dates/values";
+import { isTimeValue } from "@/shared/format/dates";
 import { useNow } from "@/lib/staff-bookings";
 import { serviceScheduleValue, serviceStartLabel } from "./service-row-dates";
 import { cn } from "@/lib/utils";

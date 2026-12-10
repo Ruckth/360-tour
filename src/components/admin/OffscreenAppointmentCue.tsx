@@ -2,7 +2,7 @@ import type { Doc } from "convex/_generated/dataModel";
 import { useEffect, useRef, useState } from "react";
 import { useEventCalendar } from "@/components/reui/event-calendar/event-calendar";
 import { Button } from "@/components/ui/button";
-import { staffTime } from "@/lib/staff-time";
+import { staffTime } from "@/shared/format/dates";
 
 type Appointment = Doc<"appointments">;
 

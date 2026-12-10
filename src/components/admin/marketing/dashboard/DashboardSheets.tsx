@@ -13,7 +13,7 @@ import { StatusBadge } from "../../StatusBadge";
 import { ChoiceGroup, CouponChip, EditorSheet, FactList } from "../MarketingBits";
 import { useMarketingAccess } from "../MarketingAccess";
 import { formatDate, formatDateTime, formatMoney } from "@/shared/format";
-import { formatStamp } from "../marketing-format";
+import { staffDateTime } from "@/shared/format/dates";
 import { csvFileName, salesCsvModel, serializeExport, summaryCsvModel, type ExportKind } from "./report-csv";
 import { formatRoas, roasFor, sheetLines, slugPath, sumLines, type Breakdown, type Prepared, type SaleLine } from "./report-model";
 
@@ -295,7 +295,7 @@ export function ExportDialog({
             ["Basis", p.cash ? "Finance (cash date)" : "Marketing (visit cohort)"],
             ["Attribution", `${p.report.model} · ${p.filters.touch === "first" ? "first touch" : "last touch"}`],
             ["Property", propertyName],
-            ["As of", `${formatStamp(p.report.asOf)} · Asia/Bangkok · THB`],
+            ["As of", `${staffDateTime(p.report.asOf)} · Asia/Bangkok · THB`],
           ]}
         />
         <div className="grid min-w-0 gap-2">

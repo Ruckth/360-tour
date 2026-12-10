@@ -13,7 +13,7 @@ import { CreditCard } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
-import { formatPickerDate } from "@/lib/dates/format";
+import { formatPickerDate } from "@/shared/format/dates";
 import { formatDateTime, formatMoney } from "@/shared/format";
 import { useConvex } from 'convex/react';
 

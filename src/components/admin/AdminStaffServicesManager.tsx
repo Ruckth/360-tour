@@ -37,14 +37,10 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
-import {
-  WEEKDAYS,
-  formatTimeOff,
-  resortIsoDate,
-  timeOffInput,
-  timeOffRange,
-  timeOffRangeProblem,
-} from "@/lib/staff-bookings";
+import { WEEKDAYS } from "@/lib/staff-bookings";
+import { timeOffInput, timeOffRange, timeOffRangeProblem } from "convex/shared/timeOff";
+import { resortTodayIso } from "convex/shared/time";
+import { formatTimeOff } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { durationList, hasDurations, priceSpan, serviceOptions } from "@/lib/service-options";
@@ -157,7 +153,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
       ) {
         // Land on the earliest blocking appointment's date with this person shown and that appointment open.
         const first = await convex.query(api.services.admin.firstUpcomingAppointment, { staffId: person._id });
-        router.push(staffCalendarHref(first ? { date: resortIsoDate(first.start), staffId: person._id, appointmentId: first.appointmentId } : { staffId: person._id }));
+        router.push(staffCalendarHref(first ? { date: resortTodayIso(first.start), staffId: person._id, appointmentId: first.appointmentId } : { staffId: person._id }));
       }
       return;
     }

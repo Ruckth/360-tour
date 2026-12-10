@@ -13,7 +13,8 @@ import { CouponsView } from "./CouponsView";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch } from "@/platform/href";
 import { LinksView, readLinkFilters, writeLinkFilters } from "./LinksView";
-import { bangkokToday, campaignPage } from "./marketing-format";
+import { campaignPage } from "./marketing-format";
+import { resortTodayIso } from "convex/shared/time";
 import type { CampaignRow, CampaignTab, MarketingActions } from "./types";
 
 // The admin pages: Convex queries and mutations wired into the prop-driven views.
@@ -83,7 +84,7 @@ function useMarketingActions(): MarketingActions {
 
 /** Today in Asia/Bangkok, refreshed every minute. */
 function useToday() {
-  return bangkokToday(useNow());
+  return resortTodayIso(useNow());
 }
 
 const noSubscribe = () => () => {};

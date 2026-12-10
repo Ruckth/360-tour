@@ -1,6 +1,6 @@
 import { createTranslator } from "use-intl";
 import { formatMoney } from "@/shared/format";
-import { staffDate, staffTime } from "@/lib/staff-time";
+import { staffDate, staffTime } from "@/shared/format/dates";
 import commerceEn from "../../../messages/commerce/en.json";
 import { refusalText } from "./commerce-refusals";
 import type { CommerceCopy, ExternalMethod, PayRefusal } from "./types";

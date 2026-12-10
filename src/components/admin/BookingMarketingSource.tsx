@@ -1,4 +1,4 @@
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import type { MarketingAttribution } from "convex/shared/marketingAttribution";
 
 const EVIDENCE: Record<MarketingAttribution["evidence"], string> = {

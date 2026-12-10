@@ -19,7 +19,7 @@ import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "./checkout-transport";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { addDaysIso, nightsBetweenIso } from "@/lib/booking/dates";
-import { DAY_MS, resortDateTime, resortIsoDate, resortMidnight } from "@/lib/staff-bookings";
+import { DAY_MS, resortDateTime, resortTodayIso, resortMidnight } from "convex/shared/time";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
@@ -51,7 +51,7 @@ window.addEventListener("fixture-release-villa", () => {
 // ?account= signs in as someone else on this browser (the calendar layout is per account).
 const EMAIL = params.get("account") ?? "ploy@auraliscove.co";
 const now = Date.now();
-const today = resortIsoDate(Date.now());
+const today = resortTodayIso(Date.now());
 const day = (n: number) => addDaysIso(today, n);
 const at = (date: string, time: string) => resortDateTime(date, time);
 const fid = <T extends string>(prefix: string, n: number) => `fx${prefix}${String(n).padStart(6, "0")}` as Id<T & never>;
@@ -265,8 +265,8 @@ registerFixtureFunctions({
     "services/admin:listStaff": () => staff,
     "services/admin:listSchedule": ({ from, to }: { from: number; to: number }) => {
       const shifts = [];
-      for (let start = resortMidnight(resortIsoDate(from)); start < to; start += DAY_MS) {
-        const date = resortIsoDate(start + 12 * 3_600_000);
+      for (let start = resortMidnight(resortTodayIso(from)); start < to; start += DAY_MS) {
+        const date = resortTodayIso(start + 12 * 3_600_000);
         for (const p of staff) shifts.push({ staffId: p._id, start: Math.max(from, at(date, "09:00")), end: Math.min(to, at(date, "20:00")) });
       }
       return {

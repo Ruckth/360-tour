@@ -1,5 +1,5 @@
 import { Globe2, Mail, MessageCircle, MessageSquareText } from "lucide-react";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { ContactAppBrandIcon } from "@/components/chat/ContactAppBrandIcon";
 import { adminChatVisitorLabel } from "@/components/admin/admin-chat-labels";
 import type { AdminSession, SessionChannelFilter } from "@/components/admin/admin-chat-types";

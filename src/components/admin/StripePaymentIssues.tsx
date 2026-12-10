@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useNow } from "@/lib/staff-bookings";
 import { errorText } from "@/shared/format/errors";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
 
 type Issue = FunctionReturnType<typeof api.bookings.payments.stripe.hostedPaymentIssues>["review"][number];

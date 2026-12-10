@@ -16,7 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
 import { parseMoneyInput } from "@/lib/money-input";
 import { errorText } from "@/shared/format/errors";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
 
 type Queue = FunctionReturnType<typeof api.bookings.transferChecks.queue>;

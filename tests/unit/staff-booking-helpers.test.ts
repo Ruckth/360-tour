@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { appointmentGuestLabel, DAY_MS, pickSlot, timeOffRange, timeOffRangeProblem } from "@/lib/staff-bookings";
+import { appointmentGuestLabel } from "@/lib/staff-bookings";
+import { pickSlot, timeOffRange, timeOffRangeProblem } from "convex/shared/timeOff";
+import { DAY_MS } from "convex/shared/time";
 
 describe("appointmentGuestLabel", () => {
   it("keeps a known guest name and identifies unnamed guests by their appointment reference", () => {

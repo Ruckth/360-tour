@@ -20,7 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { receiptPath } from "@/components/checkout/checkout-source";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { useStayCheckout, useStaySpa } from "./stay-spa";
 import { cn } from "@/lib/utils";
 import { BookingPromotionLine } from "./BookingPromotion";

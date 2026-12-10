@@ -12,11 +12,11 @@ import {
   LINK_STATUS,
   benefitLabel,
   couponRulesLine,
-  formatStamp,
   scopeLabel,
   usageWithHeld,
   type couponState,
 } from "./marketing-format";
+import { staffDateTime } from "@/shared/format/dates";
 import type { CouponDetail, CouponStatus } from "./types";
 
 const STATUS_ACTIONS: Record<CouponStatus, { status: CouponStatus; label: string; icon: typeof Send; destructive?: boolean }[]> = {
@@ -169,7 +169,7 @@ export function CouponVersionsCard({ id, detail }: { id: string; detail: CouponD
               </div>
               <p className="text-xs text-muted-foreground">{couponRulesLine(version)}</p>
               <p className="text-xs text-muted-foreground">
-                {formatStamp(version.createdAt)} · {personLabel(version.createdByEmail)}
+                {staffDateTime(version.createdAt)} · {personLabel(version.createdByEmail)}
               </p>
             </li>
           ))}

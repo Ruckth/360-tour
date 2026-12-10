@@ -25,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
-import { resortMidnight } from "@/lib/staff-bookings";
+import { resortMidnight } from "convex/shared/time";
 import { cn } from "@/lib/utils";
 import {
   createOperationKey,

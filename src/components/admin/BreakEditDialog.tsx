@@ -7,8 +7,9 @@ import { TimePicker } from "@/components/ui/time-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { breakText, type BreakBlock } from "@/lib/schedule-changes";
-import { appointmentGuestLabel, WEEKDAYS_LONG, resortMidnight } from "@/lib/staff-bookings";
-import { staffDate, staffTime } from "@/lib/staff-time";
+import { appointmentGuestLabel, WEEKDAYS_LONG } from "@/lib/staff-bookings";
+import { resortMidnight } from "convex/shared/time";
+import { staffDate, staffTime } from "@/shared/format/dates";
 import { staffRosterHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { staffDate, staffDateTime, staffTime } from "@/lib/staff-time";
+import { staffDate, staffDateTime, staffTime } from "@/shared/format/dates";
 
 // 14 Nov 2026, 13:07 in Bangkok (06:07 UTC).
 const now = Date.parse("2026-11-14T06:07:00Z");

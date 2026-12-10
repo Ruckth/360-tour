@@ -1,7 +1,6 @@
 import { CAMPAIGN_PAGE_SIZE } from "convex/shared/marketingTypes";
 import type { CouponProblem } from "convex/shared/offers";
 import type { CouponItemKind } from "convex/shared/guestCouponScope";
-import { staffDateTime } from "@/lib/staff-time";
 import { localeLabels, type Locale } from "@/i18n/routing";
 import { formatDate, formatDateRange, formatMoney } from "@/shared/format";
 import type { StatusMeta } from "../status-tones";
@@ -37,18 +36,6 @@ export function campaignPage(options: readonly (CampaignOption & { searchText?: 
   const page = Math.max(0, Math.min(requestedPage, pageCount - 1));
   const offset = page * CAMPAIGN_PAGE_SIZE;
   return { page, pageCount, campaignIds: matching.slice(offset, offset + CAMPAIGN_PAGE_SIZE).map((option) => option._id) };
-}
-
-// Temporary bridge strictly for untouched `tests/e2e/marketing-dashboard-scope.spec.ts`.
-// Delete once that E2E spec imports `formatDateRange` from `@/shared/format`.
-export { formatDateRange as formatRange } from "@/shared/format";
-
-export { resortTodayIso as bangkokToday } from 'convex/shared/time';
-export { nightsBetweenIso as nightsBetween } from 'convex/shared/dates';
-
-/** A saved-at time in Bangkok, as the admin shows every moment: "3 Nov, 10:12" (staff-time.ts). */
-export function formatStamp(ms: number) {
-  return staffDateTime(ms);
 }
 
 export const CAMPAIGN_STATUS: Record<CampaignStatus, StatusMeta> = {

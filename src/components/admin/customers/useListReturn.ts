@@ -1,7 +1,7 @@
 import type { AppHref } from "@/platform/href";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
-import { useResortBusinessDate } from "@/lib/staff-bookings";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { clearOrigin, readOrigin, saveOrigin, type ListOrigin } from "./customer-ui";
 
 /**

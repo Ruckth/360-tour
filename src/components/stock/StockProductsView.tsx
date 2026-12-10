@@ -17,7 +17,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { Toast, useToast } from "@/components/ui/toast";
 import { Card } from "@/components/ui/card";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { formatMoney, formatMoneyRange } from "@/shared/format";
 import {

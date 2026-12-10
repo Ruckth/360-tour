@@ -2,7 +2,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { formatMoney } from "@/shared/format";
 
 
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDateTime } from "@/shared/format/dates";
 import { Disclosure } from "@/components/ui/disclosure";
 import { useMemo, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
