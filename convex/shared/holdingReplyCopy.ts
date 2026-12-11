@@ -11,7 +11,7 @@ const HOLDING_REPLIES: Record<string, readonly string[]> = {
   en: [
     'One moment please, I’m checking that for you…',
     'Just a moment, I’m looking into this now…',
-    'Thanks for waiting, I’m pulling up the details…',
+    'Thanks for waiting, I’m going through the details…',
     'Bear with me, I’m checking our information…',
     'Let me check that for you, one moment…',
   ],
@@ -59,10 +59,10 @@ const HOLDING_REPLIES: Record<string, readonly string[]> = {
   ],
   es: [
     'Un momento, por favor, lo estoy comprobando…',
-    'Dame un momento, lo estoy revisando ahora…',
+    'Un instante, lo estoy revisando ahora…',
     'Gracias por esperar, estoy buscando los detalles…',
     'Un momento, estoy consultando nuestra información…',
-    'Déjame comprobarlo, un momento…',
+    'Voy a comprobarlo, un momento…',
   ],
   ru: [
     'Минутку, пожалуйста, я это проверяю…',
@@ -81,7 +81,7 @@ const HOLDING_REPLIES: Record<string, readonly string[]> = {
   hi: [
     'कृपया एक पल रुकें, आपके लिए जाँच की जा रही है…',
     'बस एक पल, जानकारी देखी जा रही है…',
-    'इंतज़ार के लिए धन्यवाद, विवरण निकाले जा रहे हैं…',
+    'इंतज़ार के लिए धन्यवाद, विवरण देखे जा रहे हैं…',
     'कृपया थोड़ा रुकें, हमारी जानकारी जाँची जा रही है…',
     'एक पल, आपके लिए यह जाँचा जा रहा है…',
   ],
@@ -100,6 +100,6 @@ export function nextHoldingReplyIndex(previous?: number, random: () => number = 
 
 /** The holding reply for a locale, falling back to English for a locale without copy. */
 export function holdingReply(locale: string | undefined, index: number): string {
-  const replies = (locale && HOLDING_REPLIES[locale]) || HOLDING_REPLIES.en!;
+  const replies = locale && Object.prototype.hasOwnProperty.call(HOLDING_REPLIES, locale) ? HOLDING_REPLIES[locale]! : HOLDING_REPLIES.en!;
   return replies[((index % replies.length) + replies.length) % replies.length]!;
 }

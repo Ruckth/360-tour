@@ -149,6 +149,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
     setServiceForMe,
     chatInputDisabled,
     isTyping,
+    holdingText,
     messagesStyle,
     floatingContactActionsVisible,
     contactEmail,
@@ -234,6 +235,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
         isTyping={isTyping}
         initialPrompt={t("initialPrompt")}
         thinkingLabel={t("thinking")}
+        holdingText={holdingText}
         mode={mode}
         style={messagesStyle}
       />

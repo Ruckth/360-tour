@@ -90,6 +90,8 @@ export const ChatMessages = forwardRef<
     isTyping: boolean;
     initialPrompt: string;
     thinkingLabel: string;
+    /** Shown in the typing bubble once the AI has been answering for a while. */
+    holdingText?: string;
     mode: "overlay" | "page";
     style?: CSSProperties;
   }
@@ -106,6 +108,7 @@ export const ChatMessages = forwardRef<
     isTyping,
     initialPrompt,
     thinkingLabel,
+    holdingText,
     mode,
     style,
   },
@@ -191,7 +194,7 @@ export const ChatMessages = forwardRef<
           </Fragment>
         );
       })}
-      {isTyping ? <ChatTypingBubble label={thinkingLabel} /> : null}
+      {isTyping ? <ChatTypingBubble label={thinkingLabel} holdingText={holdingText} /> : null}
     </ChatMessageList>
   );
 });

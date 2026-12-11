@@ -25,6 +25,7 @@ describe('holding reply copy', () => {
   it('falls back to English for a missing or unknown locale', () => {
     expect(holdingReply(undefined, 0)).toBe(holdingReply('en', 0));
     expect(holdingReply('pt-BR', 2)).toBe(holdingReply('en', 2));
+    for (const key of ['constructor', 'toString', '__proto__']) expect(holdingReply(key, 1)).toBe(holdingReply('en', 1));
   });
 });
 

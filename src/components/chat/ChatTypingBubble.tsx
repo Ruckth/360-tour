@@ -1,54 +1,41 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useLocale } from "use-intl";
-import { holdingReply, nextHoldingReplyIndex } from "convex/shared/holdingReplyCopy";
+import { useLayoutEffect, useRef } from "react";
 import {
   ChatBubble,
   ChatBubbleAvatar,
   ChatBubbleMessage,
 } from "@/components/ui/chat/chat-bubble";
 
-/** After this long without an answer, the typing bubble also says what is happening. */
-export const HOLDING_REPLY_DELAY_MS = 8_000;
-
-// Remembered for the page visit, so the next slow answer shows a different line.
-let lastHoldingIndex: number | undefined;
-
 const prefersReducedMotion = () =>
   typeof window.matchMedia === "function" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** The concierge's typing bubble. A slow answer adds a holding reply; nothing is saved to the chat. */
-export function ChatTypingBubble({ label }: { label: string }) {
-  const locale = useLocale();
-  const [holdingIndex, setHoldingIndex] = useState<number>();
+/** The concierge's typing bubble. During a slow answer it grows to show a holding reply. */
+export function ChatTypingBubble({ label, holdingText }: { label: string; holdingText?: string }) {
   const bubble = useRef<HTMLDivElement>(null);
   const size = useRef<DOMRect | null>(null);
 
-  // Mounted only while the answer is pending, so a fast answer unmounts this before the timer fires.
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      lastHoldingIndex = nextHoldingReplyIndex(lastHoldingIndex);
-      setHoldingIndex(lastHoldingIndex);
-    }, HOLDING_REPLY_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  // The bubble grows from the dots to its new size instead of jumping.
+  // The bubble grows from the dots to its new size instead of jumping. The contents keep their final
+  // layout while the bubble's edge reveals them, so nothing reflows or hides the dots mid-animation.
   useLayoutEffect(() => {
     const element = bubble.current;
     if (!element) return;
     const previous = size.current;
     const next = element.getBoundingClientRect();
     size.current = next;
-    if (!previous || holdingIndex === undefined || prefersReducedMotion() || typeof element.animate !== "function") return;
-    element.animate(
+    if (!previous || !holdingText || prefersReducedMotion() || typeof element.animate !== "function") return;
+    const contents = element.querySelector<HTMLElement>("[data-chat-loading-contents]");
+    if (contents) contents.style.width = `${contents.getBoundingClientRect().width}px`;
+    const growth = element.animate(
       [
         { width: `${previous.width}px`, height: `${previous.height}px` },
         { width: `${next.width}px`, height: `${next.height}px` },
       ],
       { duration: 320, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
     );
-  }, [holdingIndex]);
+    const settle = () => contents?.style.removeProperty("width");
+    growth.onfinish = settle;
+    growth.oncancel = settle;
+  }, [holdingText]);
 
   return (
     <ChatBubble variant="received">
@@ -57,7 +44,7 @@ export function ChatTypingBubble({ label }: { label: string }) {
         ref={bubble}
         isLoading
         loadingLabel={label}
-        loadingText={holdingIndex === undefined ? undefined : holdingReply(locale, holdingIndex)}
+        loadingText={holdingText}
         className="overflow-hidden"
       />
     </ChatBubble>
