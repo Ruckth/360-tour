@@ -12,20 +12,20 @@ let lastHoldingIndex: number | undefined;
  * closing and reopening the chat keeps the same wait and the same line. It is display-only: nothing is
  * saved or sent.
  */
-export function useHoldingReply(aiAnswering: boolean, locale: string): string | undefined {
+export function useHoldingReply(pendingMessageId: string | undefined, locale: string): string | undefined {
   const [holdingIndex, setHoldingIndex] = useState<number>();
-  const [wasAnswering, setWasAnswering] = useState(aiAnswering);
-  if (wasAnswering !== aiAnswering) {
-    setWasAnswering(aiAnswering);
+  const [previousMessageId, setPreviousMessageId] = useState(pendingMessageId);
+  if (previousMessageId !== pendingMessageId) {
+    setPreviousMessageId(pendingMessageId);
     setHoldingIndex(undefined);
   }
   useEffect(() => {
-    if (!aiAnswering) return;
+    if (!pendingMessageId) return;
     const timer = window.setTimeout(() => {
       lastHoldingIndex = nextHoldingReplyIndex(lastHoldingIndex);
       setHoldingIndex(lastHoldingIndex);
     }, HOLDING_REPLY_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [aiAnswering]);
-  return aiAnswering && holdingIndex !== undefined ? holdingReply(locale, holdingIndex) : undefined;
+  }, [pendingMessageId]);
+  return pendingMessageId && holdingIndex !== undefined ? holdingReply(locale, holdingIndex) : undefined;
 }

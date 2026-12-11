@@ -73,8 +73,7 @@ export function useChatSession(props: ChatExperienceProps) {
   const showServiceAttendance = transcript.pendingServiceConfirmation || (mode === 'page' && Boolean(searchParams.get('service')));
   const messages = transcript.messages;
   const isTyping = sending || transcript.isTyping;
-  // Only while the AI owns the pending answer: a slow send in a staff-owned chat says nothing.
-  const holdingText = useHoldingReply(transcript.isTyping, locale);
+  const holdingText = useHoldingReply(transcript.handoffAccepted ? undefined : transcript.pendingReplyMessageId, locale);
   const latestExchange = useMemo(() => latestExchangeFromMessages(messages), [messages]);
   const { suggestions, visibleSuggestions } = useChatSuggestions(guest.credentials?.sessionId ?? null, activePropertySlug, latestExchange);
   const handoff = useChatHandoff(mode, hydrated, guest.ensureSession);

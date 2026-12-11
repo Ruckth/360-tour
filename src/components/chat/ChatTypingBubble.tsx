@@ -34,7 +34,10 @@ export function ChatTypingBubble({ label, holdingText }: { label: string; holdin
     );
     const settle = () => contents?.style.removeProperty("width");
     growth.onfinish = settle;
-    growth.oncancel = settle;
+    return () => {
+      growth.cancel();
+      settle();
+    };
   }, [holdingText]);
 
   return (

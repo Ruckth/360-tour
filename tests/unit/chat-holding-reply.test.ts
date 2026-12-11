@@ -7,7 +7,7 @@ import { ChatTypingBubble } from '@/components/chat/ChatTypingBubble';
 import { HOLDING_REPLY_DELAY_MS, useHoldingReply } from '@/components/chat/session/useHoldingReply';
 
 let root: Root;
-const growth: { onfinish?: () => void } = {};
+const growth: { onfinish?: () => void; cancel: () => void } = { cancel: () => undefined };
 const animate = vi.fn(() => growth);
 const originalAnimate = HTMLElement.prototype.animate;
 const motion = (reduce: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), media: query }));
@@ -29,12 +29,12 @@ afterEach(async () => {
 });
 
 /** The session hook stays mounted while the chat panel (and its bubble) opens and closes. */
-function Chat({ answering, open, locale }: { answering: boolean; open: boolean; locale: string }) {
-  const holdingText = useHoldingReply(answering, locale);
-  return answering && open ? createElement(ChatTypingBubble, { label: 'Thinking...', holdingText }) : null;
+function Chat({ pendingMessageId, open, locale }: { pendingMessageId?: string; open: boolean; locale: string }) {
+  const holdingText = useHoldingReply(pendingMessageId, locale);
+  return pendingMessageId && open ? createElement(ChatTypingBubble, { label: 'Thinking...', holdingText }) : null;
 }
 const render = (props: Partial<Parameters<typeof Chat>[0]> = {}) => act(async () => {
-  root.render(createElement(Chat, { answering: true, open: true, locale: 'en', ...props }));
+  root.render(createElement(Chat, { pendingMessageId: 'guest-message', open: true, locale: 'en', ...props }));
 });
 const wait = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
 const status = () => document.querySelector('[role="status"]');
@@ -66,7 +66,7 @@ it('then grows to a holding reply in the guest language, announced once', async 
 it('shows nothing extra when the answer arrives first', async () => {
   await render();
   await wait(HOLDING_REPLY_DELAY_MS / 2);
-  await render({ answering: false });
+  await render({ pendingMessageId: undefined });
   await wait(HOLDING_REPLY_DELAY_MS);
   await render();
   await wait(HOLDING_REPLY_DELAY_MS / 2);
@@ -89,7 +89,7 @@ it('never shows the same holding reply twice in a row', async () => {
     await render();
     await wait(HOLDING_REPLY_DELAY_MS);
     seen.push(holdingText());
-    await render({ answering: false });
+    await render({ pendingMessageId: undefined });
   }
   for (let index = 1; index < seen.length; index += 1) expect(seen[index]).not.toBe(seen[index - 1]);
 });
@@ -101,4 +101,15 @@ it('skips the growing animation and bouncing dots when the guest prefers reduced
   expect(holdingText()).toBeTruthy();
   expect(animate).not.toHaveBeenCalled();
   for (const dot of status()?.querySelectorAll('[data-chat-loading-contents] .rounded-full') ?? []) expect(dot.className).toContain('motion-safe:animate-bounce');
+});
+
+it('starts a new wait when the next queued message becomes active', async () => {
+  await render();
+  await wait(HOLDING_REPLY_DELAY_MS);
+  expect(holdingText()).toBeTruthy();
+  await render({ pendingMessageId: 'next-message' });
+  await wait(HOLDING_REPLY_DELAY_MS - 1);
+  expect(holdingText()).toBeUndefined();
+  await wait(1);
+  expect(holdingText()).toBeTruthy();
 });

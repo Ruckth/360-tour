@@ -12,7 +12,7 @@ import { assertValidEmail, normalizeEmail } from '../shared/validation';
 import { buildAdminChatMetadataPatch, buildAdminSearchText, getAdminChatSortAt } from './adminChatMetadata';
 import { consumeChatAdmission } from './chatAdmission';
 import { recordLead } from './leadWriter';
-import { recordGuest } from './pipeline';
+import { nextEvent, recordGuest } from './pipeline';
 import { handoffAccepted } from './inboxState';
 import { enforceRateLimit } from './rateLimit';
 import { serviceAttendeeForTurn } from '../pos/model';
@@ -42,7 +42,7 @@ async function resolvePropertyId(
 }
 
 /** Guest-facing session metadata; internal staff state stays on the server. */
-function publicSession(session: Doc<'conversations'>, staffReplyHours: number) {
+function publicSession(session: Doc<'conversations'>, staffReplyHours: number, pendingReplyMessageId?: Doc<'messages'>['_id']) {
 	// Guest builders admit only web conversations; staff-owned channels have no guest projection.
 	if (session.channel === 'email' || session.channel === 'sms') refuse('refused', 'Guest chat is not available for this conversation');
 	return {
@@ -54,6 +54,7 @@ function publicSession(session: Doc<'conversations'>, staffReplyHours: number) {
 		latestMessageAt: session.latestMessageAt,
 		createdAt: session.createdAt,
 		aiPaused: Boolean(session.aiPaused),
+		pendingReplyMessageId,
 		pendingServiceConfirmation: Boolean(session.pendingServiceQuote && !session.pendingServiceQuote.appointmentId),
 		handoffAccepted: handoffAccepted(session),
 		staffReplyHours,
@@ -345,8 +346,12 @@ export const getSession = guestQuery({
 	args: { sessionId: v.id('conversations'), guestToken: v.optional(v.string()) },
 	handler: async (ctx) => {
 		const session = ctx.guestSession;
-		return publicSession(session, handoffAccepted(session) && session.handoffPromisedHours !== undefined
-      ? session.handoffPromisedHours : await propertyStaffReplyHours(ctx, session));
+		const [staffReplyHours, pending] = await Promise.all([
+			handoffAccepted(session) && session.handoffPromisedHours !== undefined
+				? session.handoffPromisedHours : propertyStaffReplyHours(ctx, session),
+			session.aiPaused ? null : nextEvent(ctx, session._id),
+		]);
+		return publicSession(session, staffReplyHours, pending?.userMessageId);
 	}
 });
 
