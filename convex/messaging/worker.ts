@@ -4,7 +4,7 @@ import { internalAction, internalMutation } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { internal } from '../_generated/api';
 import { v } from 'convex/values';
-import type { Doc } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import type { ActionCtx, MutationCtx } from '../_generated/server';
 import { factEvidenceValidator, staffDraftValidator } from './validators';
 import { currentClaim } from './model';
@@ -14,18 +14,20 @@ import { profileName } from './channels/profile';
 import { buildAdminChatMetadataPatch } from './adminChatMetadata';
 import { withMessagingImages } from './channels/images';
 import { adapters } from './channels';
+import { eventReplyLocale } from './channels/meta';
 import { startLineLoadingIndicator } from './channels/line';
 import type { SendResult } from './channels/adapter';
 import { answerAccepted } from './inboxState';
 import { patchSessionAfterMessages } from './adminChatMetadata';
 import type { ConciergeReply } from '../concierge/model';
 import type { ReplyCard } from '../shared/replyCards';
-import { detectReplyLocale } from '../shared/conciergeCopy';
 import { holdingReply, nextHoldingReplyIndex } from '../shared/holdingReplyCopy';
 import { isRateLimitError } from '@convex-dev/rate-limiter';
 import { readEnv } from '../lib/env';
 
 export const HOLDING_REPLY_DELAY_MS = 10_000;
+/** A holding reply never spends the answer's time: at least this much of the reply window must remain. */
+const HOLDING_REPLY_MIN_WINDOW_MS = 60_000;
 
 function holdingReplyChannel(event: Doc<'channelEvents'>) {
   if (!event.userMessageId || (event.eventType !== 'message' && event.eventType !== 'postback')) return;
@@ -106,24 +108,49 @@ export const updateProfile = internalMutation({
   },
 });
 
+/** The turn still owns an unanswered event in an AI-owned conversation. */
+async function holdingReplyTurn(ctx: MutationCtx, eventId: Id<'channelEvents'>, claimToken: string) {
+  const event = await currentClaim(ctx, eventId, claimToken).catch(() => null);
+  if (!event?.sessionId || event.responseText !== undefined || event.dispatchState !== undefined || event.deliveryStartedAt !== undefined) return null;
+  const session = await ctx.db.get(event.sessionId);
+  if (!session || session.aiPaused || session.handoffAcceptedMessageId === event.userMessageId) return null;
+  return { event, session };
+}
+
 export const authorizeHoldingReply = internalMutation({
   args: { eventId: v.id('channelEvents'), claimToken: v.string() },
-  returns: v.union(v.null(), v.string()),
+  returns: v.union(v.null(), v.object({ text: v.string(), index: v.number() })),
   handler: async (ctx, { eventId, claimToken }) => {
-    const event = await currentClaim(ctx, eventId, claimToken).catch(() => null);
-    if (!event || !event.sessionId || event.responseText !== undefined || event.dispatchState !== undefined ||
-      event.deliveryStartedAt !== undefined || event.holdingReplySentAt !== undefined) return null;
-    const channel = holdingReplyChannel(event);
+    const turn = await holdingReplyTurn(ctx, eventId, claimToken);
+    if (!turn || turn.event.holdingReplySentAt !== undefined) return null;
+    const channel = holdingReplyChannel(turn.event);
     const now = Date.now();
-    if (!channel || !replyWindowOpen(event.eventTimestamp, adapters[channel].replyWindowMs, now)) return null;
-    const session = await ctx.db.get(event.sessionId);
-    if (!session || session.aiPaused || session.handoffAcceptedMessageId === event.userMessageId) return null;
-
-    const index = nextHoldingReplyIndex(session.lastHoldingReplyIndex);
+    if (!channel || !replyWindowOpen(turn.event.eventTimestamp, adapters[channel].replyWindowMs - HOLDING_REPLY_MIN_WINDOW_MS, now)) return null;
     // Reserve the send before the provider call, including when delivery cannot be confirmed.
     await patchChannelEvent(ctx, eventId, { holdingReplySentAt: now });
-    await ctx.db.patch(session._id, { lastHoldingReplyIndex: index });
-    return holdingReply(event.locale ?? detectReplyLocale(event.messageText), index);
+    const index = nextHoldingReplyIndex(turn.session.lastHoldingReplyIndex);
+    return { text: holdingReply(eventReplyLocale(turn.event), index), index };
+  },
+});
+
+/** Rechecked right before the provider request, like the answer's own dispatch: staff may take over in between. */
+export const holdingReplyAllowed = internalMutation({
+  args: { eventId: v.id('channelEvents'), claimToken: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { eventId, claimToken }) => {
+    const turn = await holdingReplyTurn(ctx, eventId, claimToken);
+    return turn?.event.holdingReplySentAt !== undefined;
+  },
+});
+
+/** Only a line the provider accepted counts as the guest's last one, so a failed send cannot cause a repeat. */
+export const holdingReplyShown = internalMutation({
+  args: { eventId: v.id('channelEvents'), index: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { eventId, index }) => {
+    const event = await ctx.db.get(eventId);
+    if (event?.sessionId) await ctx.db.patch(event.sessionId, { lastHoldingReplyIndex: index });
+    return null;
   },
 });
 
@@ -254,13 +281,14 @@ async function generateReply(ctx: ActionCtx, event: Doc<'channelEvents'>, claimT
   if (!channel || event.toolResults?.length) return await runTurnHandler(ctx, claim);
 
   const sendHoldingReply = async () => {
-    const text: string | null = await ctx.runMutation(internal.messaging.worker.authorizeHoldingReply, claim);
-    if (text === null) return;
+    const reserved: { text: string; index: number } | null = await ctx.runMutation(internal.messaging.worker.authorizeHoldingReply, claim);
+    if (!reserved) return;
     const transport: typeof fetch = async (url, init) => {
-      if (maintenancePaused()) throw new Error('Dispatch stopped');
+      if (maintenancePaused() || !await ctx.runMutation(internal.messaging.worker.holdingReplyAllowed, claim)) throw new Error('Holding reply stopped');
       return await fetch(url, init);
     };
-    await adapters[channel].send({ event, text, plainText: true, locale: event.locale, siteUrl, transport });
+    const result = await adapters[channel].send({ event, text: reserved.text, plainText: true, locale: event.locale, siteUrl, transport });
+    if (result.state === 'sent') await ctx.runMutation(internal.messaging.worker.holdingReplyShown, { eventId: event._id, index: reserved.index });
   };
   let holdingSend: Promise<void> | undefined;
   const timer = setTimeout(() => {

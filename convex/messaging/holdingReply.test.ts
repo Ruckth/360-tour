@@ -3,7 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import { runTurnHandler, type ConciergeReply } from '../concierge/model';
-import { holdingReply } from '../shared/holdingReplyCopy';
+import { HOLDING_REPLY_COUNT, holdingReply } from '../shared/holdingReplyCopy';
 import { createHarness, guestSession } from '../testing/harness';
 import { adapters } from './channels';
 import { HOLDING_REPLY_DELAY_MS } from './worker';
@@ -14,6 +14,7 @@ vi.mock('../concierge/model', async importOriginal => ({
 }));
 
 const question = 'มีห้องว่างไหมคะ';
+const thaiVariants = Array.from({ length: HOLDING_REPLY_COUNT }, (_, index) => holdingReply('th', index));
 const answer = { response: 'มีห้องว่างค่ะ', model: 'fixture' };
 
 beforeEach(() => {
@@ -109,10 +110,9 @@ it.each(['facebook', 'instagram', 'whatsapp'] as const)('orders the localized ho
   expect(current).not.toHaveProperty('dispatchState');
   expect(current).not.toHaveProperty('deliveryStartedAt');
   expect(current).not.toHaveProperty('providerRequests');
-  const session = await t.run(ctx => ctx.db.get(sessionId));
-  expect(session?.lastHoldingReplyIndex).toEqual(expect.any(Number));
-  expect(session?.lastHoldingReplyIndex).not.toBe(0);
-  const text = holdingReply('th', session!.lastHoldingReplyIndex!);
+  const [text] = messages;
+  const index = thaiVariants.indexOf(text);
+  expect(index).toBeGreaterThan(0);
   const [request] = vi.mocked(fetch).mock.calls;
   const body = JSON.parse(String(request[1]?.body));
   if (channel === 'whatsapp') expect(body).toMatchObject({ type: 'text' });
@@ -125,6 +125,8 @@ it.each(['facebook', 'instagram', 'whatsapp'] as const)('orders the localized ho
   await turn;
   expect(messages).toEqual([text, answer.response]);
   expect(await stored()).toMatchObject({ status: 'replied', providerRequests: 1 });
+  // Recorded only once the provider accepted it.
+  expect((await t.run(ctx => ctx.db.get(sessionId)))?.lastHoldingReplyIndex).toBe(index);
   const history = await t.query(internal.messaging.chat.getRecentMessages, { sessionId, limit: 10 });
   expect(history.map(message => message.content)).toEqual([question, answer.response]);
 });
@@ -173,7 +175,7 @@ it('rejects holding authorization from a stale claim or after the answer is prep
 });
 
 it.each([400, 503])('does not resend a holding reply after a provider %s and generation retry', async status => {
-  const { run, stored, advance } = await queued();
+  const { t, sessionId, run, stored, advance } = await queued();
   const holdingStarted = deferred<void>();
   const messages = captureSends(async text => {
     if (text === answer.response) return new Response('{}');
@@ -199,6 +201,40 @@ it.each([400, 503])('does not resend a holding reply after a provider %s and gen
   await retry;
   expect(messages).toEqual([expect.any(String), answer.response]);
   expect(await stored()).toMatchObject({ status: 'replied', attempts: 2, holdingReplySentAt: interrupted!.holdingReplySentAt });
+  // The rejected line was never seen, so it does not count as the guest's last one.
+  expect((await t.run(ctx => ctx.db.get(sessionId)))?.lastHoldingReplyIndex).toBeUndefined();
+});
+
+it('leaves the answer at least a minute of the reply window', async () => {
+  const { run, advance } = await queued('facebook', Date.now() - adapters.facebook.replyWindowMs + HOLDING_REPLY_DELAY_MS + 30_000);
+  const generation = deferGeneration();
+  const messages = captureSends();
+  const turn = run();
+  await generation.started;
+  await advance(HOLDING_REPLY_DELAY_MS);
+  generation.finish();
+  await turn;
+  expect(messages).toEqual([answer.response]);
+});
+
+it('rechecks staff takeover right before the holding request', async () => {
+  const { t, eventId, sessionId } = await queued();
+  const worker = internal.messaging.worker;
+  const claimToken = 'current';
+  await t.mutation(worker.claim, { eventId, token: claimToken });
+  expect(await t.mutation(worker.authorizeHoldingReply, { eventId, claimToken })).not.toBeNull();
+  expect(await t.mutation(worker.holdingReplyAllowed, { eventId, claimToken })).toBe(true);
+  await t.run(ctx => ctx.db.patch(sessionId, { aiPaused: true }));
+  expect(await t.mutation(worker.holdingReplyAllowed, { eventId, claimToken })).toBe(false);
+});
+
+it('uses the locale carried by a postback', async () => {
+  const { t, eventId } = await queued();
+  await t.run(ctx => ctx.db.patch(eventId, { eventType: 'postback', messageText: 'Airport transfer', postbackData: 'intent=airport&locale=th' }));
+  const claimToken = 'current';
+  await t.mutation(internal.messaging.worker.claim, { eventId, token: claimToken });
+  const reserved = await t.mutation(internal.messaging.worker.authorizeHoldingReply, { eventId, claimToken });
+  expect(thaiVariants).toContain(reserved?.text);
 });
 
 it.each(['line', 'web'] as const)('skips holding replies on slow %s turns', async channel => {
