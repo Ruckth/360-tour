@@ -1,13 +1,13 @@
 // invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
 import { patchChannelEvent } from './inboxProjection';
 import { ConvexError, v, type Infer } from 'convex/values';
-import type { MutationCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import { maintenancePaused } from '../lib/maintenance';
 export const durableTurnValidator = v.object({ eventId: v.id('channelEvents'), claimToken: v.string() });
 export const durableToolValidator = v.object({ eventId: v.id('channelEvents'), claimToken: v.string(), key: v.string(), name: v.string() });
 export type DurableTool = Infer<typeof durableToolValidator>;
-export async function currentClaim(ctx: MutationCtx, eventId: Id<'channelEvents'>, claimToken: string) {
+export async function currentClaim(ctx: QueryCtx, eventId: Id<'channelEvents'>, claimToken: string) {
   const event = await ctx.db.get(eventId);
   if (maintenancePaused() || !event || event.status !== 'processing' || event.claimToken !== claimToken || (event.leaseExpiresAt ?? 0) <= Date.now()) {
     throw new ConvexError({ code: 'STALE_TURN', message: 'This turn no longer owns the event' });

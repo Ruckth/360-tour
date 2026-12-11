@@ -1,7 +1,8 @@
 // invariant-only: plain Errors here are provider API failures and channel configuration. User-facing refusals use shared/refuse.
 import { array, eventDigest, graphVersion, number, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent, type SendResult } from './adapter';
-import { detectReplyLocale, parseLineLocaleFromPostback, questionFromLinePostback } from '../../shared/conciergeCopy';
-import { cardBrowseLocale, cardBrowseMessage } from '../../shared/replyCards';
+import { questionFromLinePostback } from '../../shared/conciergeCopy';
+import { eventReplyLocale } from '../../shared/conciergeLocale';
+import { cardBrowseMessage } from '../../shared/replyCards';
 import { metaReplyMessages, metaTextMessages, richReplyFallback, type MetaMessagePayload } from '../../shared/richMessages';
 import { channelDisplayName, resolveMetaAccount } from '../../shared/socialAccounts';
 import { channelEnv, readEnv, runtimeEnv } from '../../lib/env';
@@ -53,17 +54,14 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
         } satisfies InboundEvent;
       }));
     },
-    async send({ event, text, card, locale, transport }) {
+    async send({ event, text, card, plainText, locale, transport }) {
       const label = channelDisplayName(channel);
       if (!event.recipient) return { state: 'rejected', reason: `${label} reply has no recipient`, retryable: false };
       const account = resolveMetaAccount(channel, event.accountId, runtimeEnv());
       if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
       const url = `https://${graphHost}/${graphVersion(channelEnv(channel, 'GRAPH_API_VERSION'))}/${account.pathId}/messages`;
-      const resolvedLocale = locale
-        ?? parseLineLocaleFromPostback(event.postbackData)
-        ?? cardBrowseLocale(event.postbackData)
-        ?? detectReplyLocale(event.messageText);
-      const messages = metaReplyMessages(channel, text, card, resolvedLocale);
+      const messages = plainText ? metaTextMessages(channel, text)
+        : metaReplyMessages(channel, text, card, eventReplyLocale({ ...event, locale: locale ?? event.locale }));
 
       const dispatch = (message: MetaMessagePayload): Promise<SendResult> => providerRequest(url, account.token, {
         ...(channel === 'facebook' ? { messaging_type: 'RESPONSE' } : {}),
