@@ -53,7 +53,7 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
         } satisfies InboundEvent;
       }));
     },
-    async send({ event, text, card, locale, transport }) {
+    async send({ event, text, card, plainText, locale, transport }) {
       const label = channelDisplayName(channel);
       if (!event.recipient) return { state: 'rejected', reason: `${label} reply has no recipient`, retryable: false };
       const account = resolveMetaAccount(channel, event.accountId, runtimeEnv());
@@ -63,7 +63,7 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
         ?? parseLineLocaleFromPostback(event.postbackData)
         ?? cardBrowseLocale(event.postbackData)
         ?? detectReplyLocale(event.messageText);
-      const messages = metaReplyMessages(channel, text, card, resolvedLocale);
+      const messages = plainText ? metaTextMessages(channel, text) : metaReplyMessages(channel, text, card, resolvedLocale);
 
       const dispatch = (message: MetaMessagePayload): Promise<SendResult> => providerRequest(url, account.token, {
         ...(channel === 'facebook' ? { messaging_type: 'RESPONSE' } : {}),

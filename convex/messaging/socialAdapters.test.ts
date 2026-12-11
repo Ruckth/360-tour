@@ -318,6 +318,7 @@ describe('LINE altText, loading indicator and push quota', () => {
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/loading/start')) {
+        expect(JSON.parse(String(init?.body))).toEqual({ chatId: 'U-guest-1', loadingSeconds: 60 });
         called.push('loading');
         return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => {
           called.push('loading cancelled');

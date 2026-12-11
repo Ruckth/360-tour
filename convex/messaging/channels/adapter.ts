@@ -16,7 +16,7 @@ export type InboundEvent = {
   postbackData?: string; eventTimestamp?: number; replyToken?: string; sourceType?: string;
 };
 export type SendResult = { state: 'sent' | 'rejected' | 'uncertain'; status?: number; reason?: string; invalidPayload?: boolean; retryable?: boolean };
-export type SendArgs = { event: Doc<'channelEvents'>; text: string; card?: ReplyCard; locale?: string; siteUrl: string; transport?: typeof fetch };
+export type SendArgs = { event: Doc<'channelEvents'>; text: string; card?: ReplyCard; plainText?: boolean; locale?: string; siteUrl: string; transport?: typeof fetch };
 export type ChannelAdapter = {
   verify: (raw: string | ArrayBuffer, signature: string | null) => Promise<boolean>;
   normalize: (body: unknown) => Promise<InboundEvent[]>;

@@ -5,7 +5,7 @@ import { maintenancePaused } from '../lib/maintenance';
 import { internal } from '../_generated/api';
 import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
+import type { ActionCtx, MutationCtx } from '../_generated/server';
 import { factEvidenceValidator, staffDraftValidator } from './validators';
 import { currentClaim } from './model';
 import { LEASE_MS, MAX_ATTEMPTS, nextEvent, reconcile, scheduleNext } from './pipeline';
@@ -20,8 +20,22 @@ import { answerAccepted } from './inboxState';
 import { patchSessionAfterMessages } from './adminChatMetadata';
 import type { ConciergeReply } from '../concierge/model';
 import type { ReplyCard } from '../shared/replyCards';
+import { detectReplyLocale } from '../shared/conciergeCopy';
+import { holdingReply, nextHoldingReplyIndex } from '../shared/holdingReplyCopy';
 import { isRateLimitError } from '@convex-dev/rate-limiter';
 import { readEnv } from '../lib/env';
+
+export const HOLDING_REPLY_DELAY_MS = 10_000;
+
+function holdingReplyChannel(event: Doc<'channelEvents'>) {
+  if (!event.userMessageId || (event.eventType !== 'message' && event.eventType !== 'postback')) return;
+  const { channel } = event;
+  if (channel === 'facebook' || channel === 'instagram' || channel === 'whatsapp') return channel;
+}
+
+function replyWindowOpen(timestamp: number | undefined, window: number, now: number) {
+  return !!timestamp && timestamp <= now + 5 * 60_000 && now - timestamp < window;
+}
 
 /**
  * B7: staff took over after this reply was generated and before any provider request. The reply stays on the
@@ -92,6 +106,27 @@ export const updateProfile = internalMutation({
   },
 });
 
+export const authorizeHoldingReply = internalMutation({
+  args: { eventId: v.id('channelEvents'), claimToken: v.string() },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { eventId, claimToken }) => {
+    const event = await currentClaim(ctx, eventId, claimToken).catch(() => null);
+    if (!event || !event.sessionId || event.responseText !== undefined || event.dispatchState !== undefined ||
+      event.deliveryStartedAt !== undefined || event.holdingReplySentAt !== undefined) return null;
+    const channel = holdingReplyChannel(event);
+    const now = Date.now();
+    if (!channel || !replyWindowOpen(event.eventTimestamp, adapters[channel].replyWindowMs, now)) return null;
+    const session = await ctx.db.get(event.sessionId);
+    if (!session || session.aiPaused || session.handoffAcceptedMessageId === event.userMessageId) return null;
+
+    const index = nextHoldingReplyIndex(session.lastHoldingReplyIndex);
+    // Reserve the send before the provider call, including when delivery cannot be confirmed.
+    await patchChannelEvent(ctx, eventId, { holdingReplySentAt: now });
+    await ctx.db.patch(session._id, { lastHoldingReplyIndex: index });
+    return holdingReply(event.locale ?? detectReplyLocale(event.messageText), index);
+  },
+});
+
 export const prepareDispatch = internalMutation({
   args: { eventId: v.id('channelEvents'), claimToken: v.string(), text: v.string(), model: v.string(), cardJson: v.optional(v.string()), outcome: v.optional(v.union(v.literal('answered'), v.literal('awaiting_guest'), v.literal('needs_staff'))),
     evidence: v.optional(v.array(factEvidenceValidator)), staffDraft: v.optional(staffDraftValidator) },
@@ -122,13 +157,10 @@ export const beginDispatch = internalMutation({
       return false;
     }
     if (!session || session.aiPaused || event.deliveryStartedAt !== undefined || event.dispatchState !== 'prepared') return false;
-    if (event.channel !== 'web') {
-      const window = adapters[event.channel].replyWindowMs;
-      // LINE must attempt reply even when locally old; only a provider expiry rejection permits push.
-      if (event.channel !== 'line' && (!event.eventTimestamp || event.eventTimestamp > Date.now() + 5 * 60_000 || Date.now() - event.eventTimestamp >= window)) {
-        await reconcile(ctx, event, 'The channel reply window expired. Staff must use an approved follow-up.');
-        return false;
-      }
+    // LINE must attempt reply even when locally old; only a provider expiry rejection permits push.
+    if (event.channel !== 'web' && event.channel !== 'line' && !replyWindowOpen(event.eventTimestamp, adapters[event.channel].replyWindowMs, Date.now())) {
+      await reconcile(ctx, event, 'The channel reply window expired. Staff must use an approved follow-up.');
+      return false;
     }
     await patchChannelEvent(ctx, event._id, { dispatchState: 'sending', deliveryStartedAt: Date.now(), providerRequests: event.providerRequests ?? 0, updatedAt: Date.now() });
     return true;
@@ -216,6 +248,33 @@ export const recover = internalMutation({
   },
 });
 
+async function generateReply(ctx: ActionCtx, event: Doc<'channelEvents'>, claimToken: string, siteUrl: string): Promise<ConciergeReply> {
+  const claim = { eventId: event._id, claimToken };
+  const channel = holdingReplyChannel(event);
+  if (!channel || event.toolResults?.length) return await runTurnHandler(ctx, claim);
+
+  const sendHoldingReply = async () => {
+    const text: string | null = await ctx.runMutation(internal.messaging.worker.authorizeHoldingReply, claim);
+    if (text === null) return;
+    const transport: typeof fetch = async (url, init) => {
+      if (maintenancePaused()) throw new Error('Dispatch stopped');
+      return await fetch(url, init);
+    };
+    await adapters[channel].send({ event, text, plainText: true, locale: event.locale, siteUrl, transport });
+  };
+  let holdingSend: Promise<void> | undefined;
+  const timer = setTimeout(() => {
+    holdingSend = sendHoldingReply().catch(() => { /* Best effort; let the answer continue. */ });
+  }, HOLDING_REPLY_DELAY_MS);
+  try {
+    return await runTurnHandler(ctx, claim);
+  } finally {
+    clearTimeout(timer);
+    // Drain a send already in flight before preparing or dispatching the answer.
+    await holdingSend;
+  }
+}
+
 export const run = internalAction({
   args: { eventId: v.id('channelEvents') },
   handler: async (ctx, { eventId }) => {
@@ -223,6 +282,7 @@ export const run = internalAction({
     const claimToken = crypto.randomUUID();
     const event: Doc<'channelEvents'> | null = await ctx.runMutation(internal.messaging.worker.claim, { eventId, token: claimToken });
     if (!event) return;
+    const siteUrl = readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com';
     let loading: Promise<boolean> | undefined;
     const loadingController = new AbortController();
     try {
@@ -248,9 +308,9 @@ export const run = internalAction({
           }
         }
         if (newlyAdmitted && event.channel === 'line' && event.recipient && (!event.sourceType || event.sourceType === 'user') && !maintenancePaused()) {
-          loading = startLineLoadingIndicator(event.recipient, { accountId: event.accountId, controller: loadingController });
+          loading = startLineLoadingIndicator(event.recipient, { loadingSeconds: 60, accountId: event.accountId, controller: loadingController });
         }
-        const result: ConciergeReply = await runTurnHandler(ctx, { eventId, claimToken });
+        const result = await generateReply(ctx, event, claimToken, siteUrl);
         if (!await ctx.runMutation(internal.messaging.worker.prepareDispatch, { eventId, claimToken, text: result.response, model: result.model, outcome: result.outcome,
           ...(result.card ? { cardJson: JSON.stringify(result.card) } : {}), ...(result.evidence ? { evidence: result.evidence } : {}), ...(result.staffDraft ? { staffDraft: result.staffDraft } : {}) })) return;
         event.responseText = result.response;
@@ -264,7 +324,6 @@ export const run = internalAction({
       // A lagging loading request must not delay the reply or start after dispatch.
       loadingController.abort();
       if (!await ctx.runMutation(internal.messaging.worker.beginDispatch, { eventId, claimToken })) return;
-      const siteUrl = readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com';
       const card = await withMessagingImages(event.responseCardJson ? JSON.parse(event.responseCardJson) as ReplyCard : undefined, siteUrl);
       const transport: typeof fetch = async (url, init) => {
         if (maintenancePaused() || !await ctx.runMutation(internal.messaging.worker.authorizeDispatch, { eventId, claimToken })) throw new Error('Dispatch stopped');

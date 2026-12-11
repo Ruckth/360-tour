@@ -123,6 +123,7 @@ export const messagingTables = {
 		archivedAt: v.optional(v.number()),
 		// Staff took over: no AI/automatic replies on any channel until resumed.
 		aiPaused: v.optional(v.boolean()),
+		lastHoldingReplyIndex: v.optional(v.number()),
 		assignedAdminEmail: v.optional(v.string()),
 		// AI booking flow: last time the guest was in a booking conversation,
 		// and the quote awaiting their "yes" (bookingId is set once confirmed).
