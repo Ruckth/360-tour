@@ -22,6 +22,7 @@ import { latestExchangeFromMessages, previousUserMessageFor, useChatTranscript }
 import { useChatViewport } from './session/useChatViewport';
 import { useChatHandoff } from './session/useChatHandoff';
 import { useChatSuggestions } from './session/useChatSuggestions';
+import { useHoldingReply } from './session/useHoldingReply';
 
 export type ChatExperienceProps = {
   mode: 'page' | 'overlay'; propertySlug?: string; propertyName?: string; contactEmail: string; whatsappNumber: string;
@@ -72,6 +73,7 @@ export function useChatSession(props: ChatExperienceProps) {
   const showServiceAttendance = transcript.pendingServiceConfirmation || (mode === 'page' && Boolean(searchParams.get('service')));
   const messages = transcript.messages;
   const isTyping = sending || transcript.isTyping;
+  const holdingText = useHoldingReply(transcript.handoffAccepted ? undefined : transcript.pendingReplyMessageId, locale);
   const latestExchange = useMemo(() => latestExchangeFromMessages(messages), [messages]);
   const { suggestions, visibleSuggestions } = useChatSuggestions(guest.credentials?.sessionId ?? null, activePropertySlug, latestExchange);
   const handoff = useChatHandoff(mode, hydrated, guest.ensureSession);
@@ -209,7 +211,7 @@ export function useChatSession(props: ChatExperienceProps) {
     // Restart asks first whenever it would discard a transcript, a pending reply or an unsent draft.
     hasConversation: messages.length > 0 || isTyping || input.trim().length > 0,
     messages, messageActionCards, latestAssistantIndex, canShowMessageSuggestions: !isTyping && latestAssistantIndex >= 0 && latestAssistantIndex === messages.length - 1,
-    visibleSuggestions, sendMessage, chatInputDisabled, isTyping, hasLatestActionCard: !!latestActionCard && latestActionCard.type !== 'none',
+    visibleSuggestions, sendMessage, chatInputDisabled, isTyping, holdingText, hasLatestActionCard: !!latestActionCard && latestActionCard.type !== 'none',
     contactForm, setContactForm, contactStatus, saveContact, input, setInput, sendError, showServiceAttendance, serviceForMe, setServiceForMe,
   };
 }

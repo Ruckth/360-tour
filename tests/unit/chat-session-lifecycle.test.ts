@@ -13,7 +13,7 @@ import { getStoredGuestToken, getStoredSessionId } from '@/components/chat/sessi
 const mocks = vi.hoisted(() => ({
   mutation: vi.fn(), touch: vi.fn(), search: new URLSearchParams(), router: { replace: vi.fn() },
   rows: [] as Array<{ _id: string; role: 'user' | 'assistant'; content: string }>, listeners: new Set<() => void>(),
-  session: { aiPaused: false, pendingServiceConfirmation: false },
+  session: { aiPaused: false, pendingServiceConfirmation: false, pendingReplyMessageId: undefined as string | undefined },
   account: null as { status: "linked"; email: string; linkedAt: number } | null,
 }));
 vi.mock('use-intl', () => { const translate = (key: string) => key; return { useLocale: () => 'en', useTranslations: () => translate }; });
@@ -39,11 +39,17 @@ async function mount(initialDraft?: string, mode: 'page' | 'overlay' = 'page') {
 }
 async function unmount() { await act(async () => { root?.unmount(); root = null; }); }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
-async function publish(rows: typeof mocks.rows) { await act(async () => { mocks.rows = rows; for (const listener of mocks.listeners) listener(); }); }
+async function publish(rows: typeof mocks.rows, session: Partial<typeof mocks.session> = {}) {
+  await act(async () => {
+    mocks.rows = rows;
+    mocks.session = { ...mocks.session, ...session };
+    for (const listener of mocks.listeners) listener();
+  });
+}
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); localStorage.clear(); sessionStorage.clear(); vi.clearAllMocks();
   window.history.replaceState(null, '');
-  mocks.rows = []; mocks.session = { aiPaused: false, pendingServiceConfirmation: false }; mocks.listeners.clear(); mocks.account = null; mocks.search.delete('handoff'); mocks.search.delete('service');
+  mocks.rows = []; mocks.session = { aiPaused: false, pendingServiceConfirmation: false, pendingReplyMessageId: undefined }; mocks.listeners.clear(); mocks.account = null; mocks.search.delete('handoff'); mocks.search.delete('service');
   mocks.touch.mockResolvedValue(undefined);
   mocks.mutation.mockImplementation(async (ref: FunctionReference<'mutation'>) => getFunctionName(ref) === 'messaging/chat:createSession' ? { sessionId: 'session-one', guestToken: 'token-one' } : { eventId: 'event', userMessageId: 'message', duplicate: false });
 });
@@ -52,12 +58,24 @@ it('renders connected transcripts only from subscription updates and never store
   await mount();
   await act(async () => chat.sendMessage('Hello'));
   expect(chat.messages).toEqual([]);
-  await publish([{ _id: 'u1', role: 'user', content: 'Hello' }]); expect(chat.isTyping).toBe(true);
-  await publish([{ _id: 'u1', role: 'user', content: 'Hello' }, { _id: 'a1', role: 'assistant', content: 'Server reply' }]);
+  await publish([{ _id: 'u1', role: 'user', content: 'Hello' }], { pendingReplyMessageId: 'u1' });
+  expect(chat.isTyping).toBe(true);
+  await publish([{ _id: 'u1', role: 'user', content: 'Hello' }, { _id: 'a1', role: 'assistant', content: 'Server reply' }], { pendingReplyMessageId: undefined });
   expect(chat.messages.map(message => message.content)).toEqual(['Hello', 'Server reply']); expect(chat.isTyping).toBe(false);
   expect(Object.keys(localStorage).some(key => key.startsWith('sv_chat_messages:'))).toBe(false);
   expect(getStoredGuestToken('session-one')).toBe('token-one');
 });
+it('keeps the composer available when staff resume AI after an unanswered message', async () => {
+  await mount();
+  const rows = [{ _id: 'staff-owned', role: 'user', content: 'Can you help?' }] satisfies typeof mocks.rows;
+  await publish(rows, { aiPaused: true });
+  await publish(rows, { aiPaused: false });
+  await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+  expect(chat.isTyping).toBe(false);
+  expect(chat.holdingText).toBeUndefined();
+  expect(document.querySelector('textarea')?.disabled).toBe(false);
+});
+
 it.each([false, true])('retries an ambiguous admission with the same identifier (reload: %s)', async (reload) => {
   await mount();
   mocks.mutation.mockRejectedValueOnce(new Error('connection dropped'));
@@ -165,7 +183,7 @@ it.each(['page', 'overlay'] as const)('offers service attendance opt-in in %s ch
   if (mode === 'overlay') await act(async () => { await vi.advanceTimersByTimeAsync(260); });
   expect(document.querySelector('input[type=checkbox]')).toBeNull();
   await act(async () => {
-    mocks.session = { aiPaused: false, pendingServiceConfirmation: true };
+    mocks.session = { ...mocks.session, pendingServiceConfirmation: true };
     for (const listener of mocks.listeners) listener();
   });
   const checkbox = document.querySelector<HTMLInputElement>('input[type=checkbox]')!;

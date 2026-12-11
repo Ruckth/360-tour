@@ -35,10 +35,11 @@ export function useChatTranscript(credentials: GuestCredentials | null) {
   const session = useQuery(api.messaging.chat.getSession, credentials ?? 'skip');
   const notice = session?.handoffAccepted ? handoffAcceptedReply(locale, session.staffReplyHours) : null;
   const messages = useMemo(() => transcriptMessages(transcript ?? [], notice), [transcript, notice]);
-  const isTyping = !session?.aiPaused && messages.at(-1)?.role === 'user';
+  const pendingReplyMessageId = session?.pendingReplyMessageId;
   return {
     messages,
-    isTyping,
+    isTyping: pendingReplyMessageId !== undefined,
+    pendingReplyMessageId,
     handoffAccepted: !!session?.handoffAccepted,
     aiPaused: !!session?.aiPaused,
     pendingServiceConfirmation: Boolean(session?.pendingServiceConfirmation),

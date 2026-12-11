@@ -1,7 +1,7 @@
 import { patchChannelEvent } from './inboxProjection';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { maintenancePaused } from '../lib/maintenance';
 import { patchSessionAfterMessages } from './adminChatMetadata';
 import { guestReceived, sendFailed } from './inboxState';
@@ -23,7 +23,7 @@ export async function recordGuest(ctx: MutationCtx, sessionId: Id<'conversations
   return messageId;
 }
 
-export async function nextEvent(ctx: MutationCtx, sessionId: Id<'conversations'>) {
+export async function nextEvent(ctx: QueryCtx, sessionId: Id<'conversations'>) {
   // Two bounded indexed heads, rather than scanning a growing conversation transcript.
   const [processing, received] = await Promise.all(['processing', 'received'].map(status => ctx.db.query('channelEvents')
     .withIndex('by_sessionId_and_status_and_createdAt', q => q.eq('sessionId', sessionId).eq('status', status as 'processing' | 'received')).first()));

@@ -1,5 +1,6 @@
 import { Fragment, forwardRef, type CSSProperties } from "react";
 import { ChatBookingCard } from "@/components/chat/ChatBookingCard";
+import { ChatTypingBubble } from "@/components/chat/ChatTypingBubble";
 import { ChatVillaTourCard } from "@/components/chat/ChatVillaTourCard";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
 import {
@@ -89,6 +90,8 @@ export const ChatMessages = forwardRef<
     isTyping: boolean;
     initialPrompt: string;
     thinkingLabel: string;
+    /** Shown in the typing bubble once the AI has been answering for a while. */
+    holdingText?: string;
     mode: "overlay" | "page";
     style?: CSSProperties;
   }
@@ -105,6 +108,7 @@ export const ChatMessages = forwardRef<
     isTyping,
     initialPrompt,
     thinkingLabel,
+    holdingText,
     mode,
     style,
   },
@@ -190,12 +194,7 @@ export const ChatMessages = forwardRef<
           </Fragment>
         );
       })}
-      {isTyping ? (
-        <ChatBubble variant="received">
-          <ChatBubbleAvatar />
-          <ChatBubbleMessage isLoading loadingLabel={thinkingLabel} />
-        </ChatBubble>
-      ) : null}
+      {isTyping ? <ChatTypingBubble label={thinkingLabel} holdingText={holdingText} /> : null}
     </ChatMessageList>
   );
 });

@@ -117,6 +117,7 @@ export const chatGetSessionResult = v.object({
 "latestMessageAt": v.optional(v.number()),
 "createdAt": v.number(),
 "aiPaused": v.boolean(),
+"pendingReplyMessageId": v.optional(v.id("messages")),
 "pendingServiceConfirmation": v.boolean(),
 "handoffAccepted": v.boolean(),
 "staffReplyHours": v.number(),

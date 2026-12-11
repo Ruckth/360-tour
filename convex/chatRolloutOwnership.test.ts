@@ -162,3 +162,22 @@ it('uses the associated resort’s callback time for each conversation and leave
     { handoffAccepted: true, staffReplyHours: 0 },
   ]);
 });
+
+it('reports only queued AI replies after staff pause and resume a web conversation', async () => {
+  const t = createHarness(convexTest);
+  const guest = await guestSession(t);
+  const admin = await asAdmin(t);
+  const setPaused = (paused: boolean) => admin.mutation(api.messaging.adminChat.setAiPaused, { sessionId: guest.sessionId, paused });
+  const send = (content: string) => t.mutation(api.messaging.chat.sendMessage, { ...guest, clientMessageId: crypto.randomUUID(), content });
+  const read = () => t.query(api.messaging.chat.getSession, guest);
+
+  await setPaused(true);
+  await send('A question for staff');
+  await setPaused(false);
+  expect((await read()).pendingReplyMessageId).toBeUndefined();
+
+  const queued = await send('A new question');
+  expect((await read()).pendingReplyMessageId).toBe(queued.userMessageId);
+  await setPaused(true);
+  expect((await read()).pendingReplyMessageId).toBeUndefined();
+});
