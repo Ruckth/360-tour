@@ -1,8 +1,8 @@
 // invariant-only: plain Errors here are provider API failures and channel configuration. User-facing refusals use shared/refuse.
-import type { Doc } from '../../_generated/dataModel';
 import { array, eventDigest, graphVersion, number, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent, type SendResult } from './adapter';
-import { detectReplyLocale, parseLineLocaleFromPostback, questionFromLinePostback } from '../../shared/conciergeCopy';
-import { cardBrowseLocale, cardBrowseMessage } from '../../shared/replyCards';
+import { questionFromLinePostback } from '../../shared/conciergeCopy';
+import { eventReplyLocale } from '../../shared/conciergeLocale';
+import { cardBrowseMessage } from '../../shared/replyCards';
 import { metaReplyMessages, metaTextMessages, richReplyFallback, type MetaMessagePayload } from '../../shared/richMessages';
 import { channelDisplayName, resolveMetaAccount } from '../../shared/socialAccounts';
 import { channelEnv, readEnv, runtimeEnv } from '../../lib/env';
@@ -10,14 +10,6 @@ import { channelEnv, readEnv, runtimeEnv } from '../../lib/env';
 function decodeMetaPayload(payload?: string): string | undefined {
   if (!payload) return undefined;
   return cardBrowseMessage(payload) ?? questionFromLinePostback(payload);
-}
-
-/** The guest's reply language: the turn's locale, then a localized postback, then the message text. */
-export function eventReplyLocale(event: Pick<Doc<'channelEvents'>, 'locale' | 'postbackData' | 'messageText'>, locale = event.locale) {
-  return locale
-    ?? parseLineLocaleFromPostback(event.postbackData)
-    ?? cardBrowseLocale(event.postbackData)
-    ?? detectReplyLocale(event.messageText);
 }
 
 export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebook.com' | 'graph.instagram.com'): ChannelAdapter {
@@ -68,8 +60,8 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
       const account = resolveMetaAccount(channel, event.accountId, runtimeEnv());
       if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
       const url = `https://${graphHost}/${graphVersion(channelEnv(channel, 'GRAPH_API_VERSION'))}/${account.pathId}/messages`;
-      const resolvedLocale = eventReplyLocale(event, locale);
-      const messages = plainText ? metaTextMessages(channel, text) : metaReplyMessages(channel, text, card, resolvedLocale);
+      const messages = plainText ? metaTextMessages(channel, text)
+        : metaReplyMessages(channel, text, card, eventReplyLocale({ ...event, locale: locale ?? event.locale }));
 
       const dispatch = (message: MetaMessagePayload): Promise<SendResult> => providerRequest(url, account.token, {
         ...(channel === 'facebook' ? { messaging_type: 'RESPONSE' } : {}),

@@ -10,8 +10,8 @@ import { generateConciergeReply, withReplyOutcome, type ConciergeReply } from '.
 import { checkingDraft } from './staffDraft';
 import { committedReply, proposalReply, toolFailureReply } from '../shared/conciergeCopy';
 import { presentStoredToolResult, storedProposalIsCurrent } from './tools/presentation';
-import { localizedGreetingReply, detectReplyLocale, parseLineLocaleFromPostback } from '../shared/conciergeCopy';
-import { cardBrowseLocale } from '../shared/replyCards';
+import { localizedGreetingReply } from '../shared/conciergeCopy';
+import { eventReplyLocale } from '../shared/conciergeLocale';
 import { readEnv } from '../lib/env';
 
 export const load = internalQuery({
@@ -38,7 +38,7 @@ export async function runTurnHandler(ctx: ActionCtx, args: TurnClaim): Promise<C
 
 async function generateTurn(ctx: ActionCtx, args: TurnClaim) {
     const { event, session, callbackHours } = await ctx.runQuery(internal.concierge.runTurn.load, args);
-    const locale = event.locale ?? parseLineLocaleFromPostback(event.postbackData) ?? cardBrowseLocale(event.postbackData) ?? detectReplyLocale(event.messageText);
+    const locale = eventReplyLocale(event);
     const done = (reply: ConciergeReply) => ({ event, locale, reply });
     if (callbackHours !== null && callbackHours !== undefined && !event.toolResults?.length) {
       return done({ response: handoffAcceptedReply(locale, callbackHours), model: 'resort_callback', outcome: 'needs_staff' });

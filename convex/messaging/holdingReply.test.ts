@@ -6,7 +6,7 @@ import { runTurnHandler, type ConciergeReply } from '../concierge/model';
 import { HOLDING_REPLY_COUNT, holdingReply } from '../shared/holdingReplyCopy';
 import { createHarness, guestSession } from '../testing/harness';
 import { adapters } from './channels';
-import { HOLDING_REPLY_DELAY_MS } from './worker';
+import { HOLDING_REPLY_DELAY_MS, HOLDING_REPLY_TIMEOUT_MS } from './worker';
 
 vi.mock('../concierge/model', async importOriginal => ({
   ...await importOriginal<typeof import('../concierge/model')>(),
@@ -106,7 +106,7 @@ it.each(['facebook', 'instagram', 'whatsapp'] as const)('orders the localized ho
   await holdingStarted.promise;
 
   const current = await stored();
-  expect(current?.holdingReplySentAt).toBe(Date.now());
+  expect(current?.holdingReplyReservedAt).toBe(Date.now());
   expect(current).not.toHaveProperty('dispatchState');
   expect(current).not.toHaveProperty('deliveryStartedAt');
   expect(current).not.toHaveProperty('providerRequests');
@@ -121,6 +121,7 @@ it.each(['facebook', 'instagram', 'whatsapp'] as const)('orders the localized ho
   generation.finish();
   await advance(1);
   expect(messages).toEqual([text]);
+  expect(await stored()).toMatchObject({ responseText: answer.response, dispatchState: 'prepared' });
   holdingResponse.resolve(new Response('{}'));
   await turn;
   expect(messages).toEqual([text, answer.response]);
@@ -129,6 +130,31 @@ it.each(['facebook', 'instagram', 'whatsapp'] as const)('orders the localized ho
   expect((await t.run(ctx => ctx.db.get(sessionId)))?.lastHoldingReplyIndex).toBe(index);
   const history = await t.query(internal.messaging.chat.getRecentMessages, { sessionId, limit: 10 });
   expect(history.map(message => message.content)).toEqual([question, answer.response]);
+});
+
+it('sends a completed answer when a holding request runs out of its provider budget', async () => {
+  const { run, stored, advance } = await queued();
+  const generation = deferGeneration();
+  const holdStarted = deferred<void>();
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    if (body.message.text === answer.response) return new Response('{}');
+    holdStarted.resolve();
+    return await new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('Holding request timed out')), { once: true });
+    });
+  }));
+  const turn = run();
+  await generation.started;
+  await advance(HOLDING_REPLY_DELAY_MS);
+  await holdStarted.promise;
+  generation.finish();
+  await advance(HOLDING_REPLY_TIMEOUT_MS - 1);
+  expect(await stored()).toMatchObject({ responseText: answer.response, dispatchState: 'prepared' });
+  await advance(1);
+  await turn;
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(await stored()).toMatchObject({ status: 'replied', attempts: 1, providerRequests: 1 });
 });
 
 it('cancels the holding reply when generation finishes early', async () => {
@@ -142,7 +168,7 @@ it('cancels the holding reply when generation finishes early', async () => {
   await turn;
   await advance(2);
   expect(messages).toEqual([answer.response]);
-  expect(await stored()).not.toHaveProperty('holdingReplySentAt');
+  expect(await stored()).not.toHaveProperty('holdingReplyReservedAt');
 });
 
 it.each(['takeover', 'maintenance', 'expired window'] as const)('blocks the holding reply during %s', async reason => {
@@ -160,7 +186,7 @@ it.each(['takeover', 'maintenance', 'expired window'] as const)('blocks the hold
   generation.finish();
   await turn;
   expect(messages).toEqual([]);
-  expect(await stored()).not.toHaveProperty('holdingReplySentAt');
+  expect(await stored()).not.toHaveProperty('holdingReplyReservedAt');
 });
 
 it('rejects holding authorization from a stale claim or after the answer is prepared', async () => {
@@ -171,7 +197,7 @@ it('rejects holding authorization from a stale claim or after the answer is prep
   expect(await t.mutation(worker.authorizeHoldingReply, { eventId, claimToken: 'stale' })).toBeNull();
   await t.mutation(worker.prepareDispatch, { eventId, claimToken, text: answer.response, model: answer.model });
   expect(await t.mutation(worker.authorizeHoldingReply, { eventId, claimToken })).toBeNull();
-  expect(await stored()).not.toHaveProperty('holdingReplySentAt');
+  expect(await stored()).not.toHaveProperty('holdingReplyReservedAt');
 });
 
 it.each([400, 503])('does not resend a holding reply after a provider %s and generation retry', async status => {
@@ -190,7 +216,7 @@ it.each([400, 503])('does not resend a holding reply after a provider %s and gen
   first.fail(new Error('Generation interrupted'));
   await attempt;
   const interrupted = await stored();
-  expect(interrupted).toMatchObject({ status: 'received', attempts: 1, holdingReplySentAt: expect.any(Number) });
+  expect(interrupted).toMatchObject({ status: 'received', attempts: 1, holdingReplyReservedAt: expect.any(Number) });
 
   vi.setSystemTime(interrupted!.nextAttemptAt!);
   const second = deferGeneration();
@@ -200,7 +226,7 @@ it.each([400, 503])('does not resend a holding reply after a provider %s and gen
   second.finish();
   await retry;
   expect(messages).toEqual([expect.any(String), answer.response]);
-  expect(await stored()).toMatchObject({ status: 'replied', attempts: 2, holdingReplySentAt: interrupted!.holdingReplySentAt });
+  expect(await stored()).toMatchObject({ status: 'replied', attempts: 2, holdingReplyReservedAt: interrupted!.holdingReplyReservedAt });
   // The rejected line was never seen, so it does not count as the guest's last one.
   expect((await t.run(ctx => ctx.db.get(sessionId)))?.lastHoldingReplyIndex).toBeUndefined();
 });
@@ -223,9 +249,19 @@ it('rechecks staff takeover right before the holding request', async () => {
   const claimToken = 'current';
   await t.mutation(worker.claim, { eventId, token: claimToken });
   expect(await t.mutation(worker.authorizeHoldingReply, { eventId, claimToken })).not.toBeNull();
-  expect(await t.mutation(worker.holdingReplyAllowed, { eventId, claimToken })).toBe(true);
+  expect(await t.query(worker.holdingReplyAllowed, { eventId, claimToken })).toBe(true);
   await t.run(ctx => ctx.db.patch(sessionId, { aiPaused: true }));
-  expect(await t.mutation(worker.holdingReplyAllowed, { eventId, claimToken })).toBe(false);
+  expect(await t.query(worker.holdingReplyAllowed, { eventId, claimToken })).toBe(false);
+});
+
+it('does not start an authorized holding request close to claim expiry', async () => {
+  const { t, eventId } = await queued();
+  const worker = internal.messaging.worker;
+  const claimToken = 'current';
+  await t.mutation(worker.claim, { eventId, token: claimToken });
+  expect(await t.mutation(worker.authorizeHoldingReply, { eventId, claimToken })).not.toBeNull();
+  await t.run(ctx => ctx.db.patch(eventId, { leaseExpiresAt: Date.now() + HOLDING_REPLY_TIMEOUT_MS }));
+  expect(await t.query(worker.holdingReplyAllowed, { eventId, claimToken })).toBe(false);
 });
 
 it('uses the locale carried by a postback', async () => {
@@ -248,5 +284,5 @@ it.each(['line', 'web'] as const)('skips holding replies on slow %s turns', asyn
   await turn;
   expect(messages).toEqual(channel === 'line' ? [answer.response] : []);
   expect(await stored()).toMatchObject({ status: 'replied' });
-  expect(await stored()).not.toHaveProperty('holdingReplySentAt');
+  expect(await stored()).not.toHaveProperty('holdingReplyReservedAt');
 });

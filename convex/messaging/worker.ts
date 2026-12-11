@@ -1,24 +1,23 @@
 // invariant-only: plain Errors here are AI turn and tool plumbing, read by the model rather than a person. User-facing refusals use shared/refuse.
 import { patchChannelEvent } from './inboxProjection';
-import { internalAction, internalMutation } from '../auth/model';
+import { internalAction, internalMutation, internalQuery } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { internal } from '../_generated/api';
 import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
-import type { ActionCtx, MutationCtx } from '../_generated/server';
+import type { ActionCtx, MutationCtx, QueryCtx } from '../_generated/server';
 import { factEvidenceValidator, staffDraftValidator } from './validators';
 import { currentClaim } from './model';
 import { LEASE_MS, MAX_ATTEMPTS, nextEvent, reconcile, scheduleNext } from './pipeline';
 import { runTurnHandler } from '../concierge/model';
 import { profileName } from './channels/profile';
-import { buildAdminChatMetadataPatch } from './adminChatMetadata';
+import { buildAdminChatMetadataPatch, patchSessionAfterMessages } from './adminChatMetadata';
 import { withMessagingImages } from './channels/images';
 import { adapters } from './channels';
-import { eventReplyLocale } from './channels/meta';
+import { eventReplyLocale } from '../shared/conciergeLocale';
 import { startLineLoadingIndicator } from './channels/line';
 import type { SendResult } from './channels/adapter';
 import { answerAccepted } from './inboxState';
-import { patchSessionAfterMessages } from './adminChatMetadata';
 import type { ConciergeReply } from '../concierge/model';
 import type { ReplyCard } from '../shared/replyCards';
 import { holdingReply, nextHoldingReplyIndex } from '../shared/holdingReplyCopy';
@@ -26,8 +25,8 @@ import { isRateLimitError } from '@convex-dev/rate-limiter';
 import { readEnv } from '../lib/env';
 
 export const HOLDING_REPLY_DELAY_MS = 10_000;
-/** A holding reply never spends the answer's time: at least this much of the reply window must remain. */
 const HOLDING_REPLY_MIN_WINDOW_MS = 60_000;
+export const HOLDING_REPLY_TIMEOUT_MS = 3_000;
 
 function holdingReplyChannel(event: Doc<'channelEvents'>) {
   if (!event.userMessageId || (event.eventType !== 'message' && event.eventType !== 'postback')) return;
@@ -109,7 +108,7 @@ export const updateProfile = internalMutation({
 });
 
 /** The turn still owns an unanswered event in an AI-owned conversation. */
-async function holdingReplyTurn(ctx: MutationCtx, eventId: Id<'channelEvents'>, claimToken: string) {
+async function holdingReplyTurn(ctx: QueryCtx, eventId: Id<'channelEvents'>, claimToken: string) {
   const event = await currentClaim(ctx, eventId, claimToken).catch(() => null);
   if (!event?.sessionId || event.responseText !== undefined || event.dispatchState !== undefined || event.deliveryStartedAt !== undefined) return null;
   const session = await ctx.db.get(event.sessionId);
@@ -122,24 +121,25 @@ export const authorizeHoldingReply = internalMutation({
   returns: v.union(v.null(), v.object({ text: v.string(), index: v.number() })),
   handler: async (ctx, { eventId, claimToken }) => {
     const turn = await holdingReplyTurn(ctx, eventId, claimToken);
-    if (!turn || turn.event.holdingReplySentAt !== undefined) return null;
+    if (!turn || turn.event.holdingReplyReservedAt !== undefined) return null;
     const channel = holdingReplyChannel(turn.event);
     const now = Date.now();
     if (!channel || !replyWindowOpen(turn.event.eventTimestamp, adapters[channel].replyWindowMs - HOLDING_REPLY_MIN_WINDOW_MS, now)) return null;
     // Reserve the send before the provider call, including when delivery cannot be confirmed.
-    await patchChannelEvent(ctx, eventId, { holdingReplySentAt: now });
+    await patchChannelEvent(ctx, eventId, { holdingReplyReservedAt: now });
     const index = nextHoldingReplyIndex(turn.session.lastHoldingReplyIndex);
     return { text: holdingReply(eventReplyLocale(turn.event), index), index };
   },
 });
 
 /** Rechecked right before the provider request, like the answer's own dispatch: staff may take over in between. */
-export const holdingReplyAllowed = internalMutation({
+export const holdingReplyAllowed = internalQuery({
   args: { eventId: v.id('channelEvents'), claimToken: v.string() },
   returns: v.boolean(),
   handler: async (ctx, { eventId, claimToken }) => {
     const turn = await holdingReplyTurn(ctx, eventId, claimToken);
-    return turn?.event.holdingReplySentAt !== undefined;
+    return turn?.event.holdingReplyReservedAt !== undefined
+      && (turn.event.leaseExpiresAt ?? 0) - Date.now() > HOLDING_REPLY_TIMEOUT_MS;
   },
 });
 
@@ -275,30 +275,55 @@ export const recover = internalMutation({
   },
 });
 
-async function generateReply(ctx: ActionCtx, event: Doc<'channelEvents'>, claimToken: string, siteUrl: string): Promise<ConciergeReply> {
+async function sendHoldingReply(
+  ctx: ActionCtx, event: Doc<'channelEvents'>, channel: 'facebook' | 'instagram' | 'whatsapp',
+  claim: { eventId: Id<'channelEvents'>; claimToken: string }, siteUrl: string, generationFinished: AbortSignal,
+) {
+  const reserved: { text: string; index: number } | null = await ctx.runMutation(internal.messaging.worker.authorizeHoldingReply, claim);
+  if (!reserved || generationFinished.aborted) return;
+  const controller = new AbortController();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const transport: typeof fetch = async (url, init) => {
+    const allowed: boolean = await ctx.runQuery(internal.messaging.worker.holdingReplyAllowed, claim);
+    if (!allowed || maintenancePaused() || generationFinished.aborted || (event.leaseExpiresAt ?? 0) - Date.now() <= HOLDING_REPLY_TIMEOUT_MS) {
+      throw new Error('Holding reply stopped');
+    }
+    timeout = setTimeout(() => controller.abort(), HOLDING_REPLY_TIMEOUT_MS);
+    return await fetch(url, { ...init, signal: controller.signal });
+  };
+  try {
+    const result = await adapters[channel].send({ event, text: reserved.text, plainText: true, siteUrl, transport });
+    if (result.state === 'sent') await ctx.runMutation(internal.messaging.worker.holdingReplyShown, { eventId: event._id, index: reserved.index });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function generateAndPrepareReply(ctx: ActionCtx, event: Doc<'channelEvents'>, claimToken: string, siteUrl: string): Promise<ConciergeReply | null> {
   const claim = { eventId: event._id, claimToken };
   const channel = holdingReplyChannel(event);
-  if (!channel || event.toolResults?.length) return await runTurnHandler(ctx, claim);
-
-  const sendHoldingReply = async () => {
-    const reserved: { text: string; index: number } | null = await ctx.runMutation(internal.messaging.worker.authorizeHoldingReply, claim);
-    if (!reserved) return;
-    const transport: typeof fetch = async (url, init) => {
-      if (maintenancePaused() || !await ctx.runMutation(internal.messaging.worker.holdingReplyAllowed, claim)) throw new Error('Holding reply stopped');
-      return await fetch(url, init);
-    };
-    const result = await adapters[channel].send({ event, text: reserved.text, plainText: true, locale: event.locale, siteUrl, transport });
-    if (result.state === 'sent') await ctx.runMutation(internal.messaging.worker.holdingReplyShown, { eventId: event._id, index: reserved.index });
-  };
+  const generationFinished = new AbortController();
   let holdingSend: Promise<void> | undefined;
-  const timer = setTimeout(() => {
-    holdingSend = sendHoldingReply().catch(() => { /* Best effort; let the answer continue. */ });
-  }, HOLDING_REPLY_DELAY_MS);
+  const timer = channel && !event.toolResults?.length && event.holdingReplyReservedAt === undefined
+    ? setTimeout(() => {
+      holdingSend = sendHoldingReply(ctx, event, channel, claim, siteUrl, generationFinished.signal)
+        .catch(() => { /* A holding reply is best effort. */ });
+    }, HOLDING_REPLY_DELAY_MS)
+    : undefined;
   try {
-    return await runTurnHandler(ctx, claim);
+    const result = await runTurnHandler(ctx, claim);
+    generationFinished.abort();
+    const prepared: boolean = await ctx.runMutation(internal.messaging.worker.prepareDispatch, {
+      ...claim, text: result.response, model: result.model, outcome: result.outcome,
+      ...(result.card ? { cardJson: JSON.stringify(result.card) } : {}),
+      ...(result.evidence ? { evidence: result.evidence } : {}),
+      ...(result.staffDraft ? { staffDraft: result.staffDraft } : {}),
+    });
+    return prepared ? result : null;
   } finally {
+    generationFinished.abort();
     clearTimeout(timer);
-    // Drain a send already in flight before preparing or dispatching the answer.
+    // Keep the provider requests ordered. The answer is already saved if this worker stops.
     await holdingSend;
   }
 }
@@ -338,9 +363,8 @@ export const run = internalAction({
         if (newlyAdmitted && event.channel === 'line' && event.recipient && (!event.sourceType || event.sourceType === 'user') && !maintenancePaused()) {
           loading = startLineLoadingIndicator(event.recipient, { loadingSeconds: 60, accountId: event.accountId, controller: loadingController });
         }
-        const result = await generateReply(ctx, event, claimToken, siteUrl);
-        if (!await ctx.runMutation(internal.messaging.worker.prepareDispatch, { eventId, claimToken, text: result.response, model: result.model, outcome: result.outcome,
-          ...(result.card ? { cardJson: JSON.stringify(result.card) } : {}), ...(result.evidence ? { evidence: result.evidence } : {}), ...(result.staffDraft ? { staffDraft: result.staffDraft } : {}) })) return;
+        const result = await generateAndPrepareReply(ctx, event, claimToken, siteUrl);
+        if (!result) return;
         event.responseText = result.response;
         event.responseCardJson = result.card ? JSON.stringify(result.card) : undefined;
       }

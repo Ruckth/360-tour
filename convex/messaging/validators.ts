@@ -32,7 +32,7 @@ export const channelEventsFields = {
     /** Provider requests authorized in this dispatch; 0 is set at begin, so a refusal at 0 proves nothing was sent. */
     providerRequests: v.optional(v.number()),
     /** Reserved before a best-effort holding reply so a retry never sends it twice. */
-    holdingReplySentAt: v.optional(v.number()),
+    holdingReplyReservedAt: v.optional(v.number()),
 		channel: v.union(v.literal('web'), v.literal('line'), v.literal('facebook'), v.literal('instagram'), v.literal('whatsapp')),
 		eventKey: v.string(),
     recipient: v.optional(v.string()), recipientPhone: v.optional(v.string()), accountId: v.optional(v.string()), profileName: v.optional(v.string()),
