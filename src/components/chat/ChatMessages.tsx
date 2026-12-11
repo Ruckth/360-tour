@@ -1,5 +1,6 @@
 import { Fragment, forwardRef, type CSSProperties } from "react";
 import { ChatBookingCard } from "@/components/chat/ChatBookingCard";
+import { ChatTypingBubble } from "@/components/chat/ChatTypingBubble";
 import { ChatVillaTourCard } from "@/components/chat/ChatVillaTourCard";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
 import {
@@ -190,12 +191,7 @@ export const ChatMessages = forwardRef<
           </Fragment>
         );
       })}
-      {isTyping ? (
-        <ChatBubble variant="received">
-          <ChatBubbleAvatar />
-          <ChatBubbleMessage isLoading loadingLabel={thinkingLabel} />
-        </ChatBubble>
-      ) : null}
+      {isTyping ? <ChatTypingBubble label={thinkingLabel} /> : null}
     </ChatMessageList>
   );
 });

@@ -37,6 +37,8 @@ export const ChatBubbleMessage = React.forwardRef<
     variant?: ChatBubbleVariant;
     isLoading?: boolean;
     loadingLabel?: string;
+    /** Shown beside the dots while loading, e.g. a holding reply during a slow answer. */
+    loadingText?: string;
   }
 >(
   (
@@ -45,6 +47,7 @@ export const ChatBubbleMessage = React.forwardRef<
       variant = "received",
       isLoading,
       loadingLabel,
+      loadingText,
       children,
       ...props
     },
@@ -53,7 +56,7 @@ export const ChatBubbleMessage = React.forwardRef<
     <div
       ref={ref}
       role={isLoading ? "status" : undefined}
-      aria-label={isLoading ? loadingLabel : undefined}
+      aria-label={isLoading ? (loadingText ?? loadingLabel) : undefined}
       className={cn(
         "min-w-0 max-w-full break-words rounded-2xl px-3 py-2 text-sm leading-relaxed",
         variant === "sent"
@@ -65,15 +68,25 @@ export const ChatBubbleMessage = React.forwardRef<
     >
       {isLoading ? (
         <>
-          <span className="sr-only">{loadingLabel}</span>
-          <span className="flex items-center gap-1.5" aria-hidden="true">
-            {[0, 1, 2].map((index) => (
+          <span className="sr-only">{loadingText ?? loadingLabel}</span>
+          <span className="flex items-center gap-2.5" aria-hidden="true">
+            <span className="flex shrink-0 items-center gap-1.5">
+              {[0, 1, 2].map((index) => (
+                <span
+                  key={index}
+                  className="h-2 w-2 animate-bounce rounded-full bg-current"
+                  style={{ animationDelay: `${index * 140}ms` }}
+                />
+              ))}
+            </span>
+            {loadingText ? (
               <span
-                key={index}
-                className="h-2 w-2 animate-bounce rounded-full bg-current"
-                style={{ animationDelay: `${index * 140}ms` }}
-              />
-            ))}
+                data-testid="chat-holding-reply"
+                className="text-muted-foreground transition-[opacity,translate] delay-150 duration-300 ease-out starting:-translate-x-1 starting:opacity-0 motion-reduce:transition-none"
+              >
+                {loadingText}
+              </span>
+            ) : null}
           </span>
         </>
       ) : (
