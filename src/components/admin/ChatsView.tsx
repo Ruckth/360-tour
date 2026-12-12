@@ -924,8 +924,8 @@ export function ChatsView() {
                         disabled={settlingMessageIds.has(unansweredMessageId) || (selected && reply.pending)}
                         aria-label={`No reply needed for ${visitorLabel(session)}`}
                         title="No reply needed (e)"
-                        // On touch it is always shown: a 44px tick in a narrow list (phones, the 22rem
-                        // column), so the guest's name keeps its room, and the words in a wide one.
+                        // On touch it is always shown: a 44px tick in a list narrower than 28rem (phones,
+                        // the 22rem column), so the guest's name keeps its room, and the words in a wider one.
                         className={cn(
                           "mr-1 size-8 shrink-0 rounded-full opacity-0 pointer-coarse:size-11 @md:pointer-coarse:w-auto focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100",
                           TONES.warning.text,

@@ -80,7 +80,7 @@ export function SmsFollowUpDialog({
 
   // Each opening is numbered, and a request answers only the opening that sent it: one that finishes
   // after staff closed SMS (or closed and reopened it) can't close it, open a chat or show a message.
-  // It still frees the buttons.
+  // It still frees the buttons, and a saved consent still clears its form so it can't be sent twice.
   const opening = useRef(0);
   useLayoutEffect(() => {
     opening.current += 1;
@@ -95,14 +95,14 @@ export function SmsFollowUpDialog({
     }
   }
 
-  async function run<T>(key: string, request: () => Promise<T>, onResult: (result: T) => void, failure: string) {
+  async function run<T>(key: string, request: () => Promise<T>, onResult: (result: T, current: boolean) => void, failure: string) {
     const sentFrom = opening.current;
     setBusyKey(key);
     setError(null);
     setNotice(null);
     try {
       const result = await request();
-      if (sentFrom === opening.current) onResult(result);
+      onResult(result, sentFrom === opening.current);
     } catch (err) {
       if (sentFrom === opening.current) setError(errorText(err, failure));
     } finally {
@@ -111,7 +111,8 @@ export function SmsFollowUpDialog({
   }
 
   function handleStartFollowUp(consentId: Id<"smsConsents">) {
-    return run(consentId, () => startFollowUp({ consentId }), (result) => {
+    return run(consentId, () => startFollowUp({ consentId }), (result, current) => {
+      if (!current) return;
       onOpenChange(false);
       onOpenSession(result.sessionId);
     }, "Could not start SMS follow-up.");
@@ -121,7 +122,9 @@ export function SmsFollowUpDialog({
     return run(
       `optout:${consentId}`,
       () => recordConsent({ phone, accountAddress, status: "opted_out", source: "staff_opt_out" }),
-      () => setNotice(`Opt-out recorded for ${phone}. Outbound SMS to this number is now blocked.`),
+      (_result, current) => {
+        if (current) setNotice(`Opt-out recorded for ${phone}. Outbound SMS to this number is now blocked.`);
+      },
       "Could not record SMS opt-out.",
     );
   }
@@ -136,10 +139,11 @@ export function SmsFollowUpDialog({
       source: consentSource,
       wordingVersion: SMS_CONSENT_WORDING_V1.version,
       ...(guestName.trim() ? { guestName: guestName.trim() } : {}),
-    }), (result) => {
+    }), (result, current) => {
       setPhoneInput("");
       setGuestName("");
       setWordingConfirmed(false);
+      if (!current) return;
       setStatusFilter("opted_in");
       setTab("contacts");
       setNotice(`SMS consent recorded for ${result.phoneE164} on ${result.accountAddress}.`);
