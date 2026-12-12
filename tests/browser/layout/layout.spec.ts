@@ -309,6 +309,35 @@ layoutCase("campaigns", (vp, open) => test("campaigns: a long campaign in the li
   await run.finish();
 }));
 
+layoutCase("stock-access", (vp, open) => test("stock access: long staff grants in the branch stock access sheet", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/stock-access.html?layout");
+  const sheet = page.getByRole("dialog");
+  const grants = sheet.getByRole("region", { name: "Staff stock grants" });
+  // Phones list each staff member as a card of switches, wider screens as a staff × role table.
+  const phone = vp.viewport.width < 640;
+  await expect(grants.getByRole(phone ? "switch" : "checkbox")).toHaveCount(8 * 5);
+  const table = 'section[aria-label="Staff stock grants"] > .overflow-x-auto';
+  await run.check("sheet open", { allow: [{ check: "pane-scroll-x", selector: table, reason: "the staff × role table scrolls sideways inside its own wrapper" }] });
+  // F-05: the body scrolls down only, and the table scrolls inside its wrapper, within the body.
+  const body = await grants.evaluate((section, selector) => {
+    const scroller = section.parentElement!, wrapper = section.ownerDocument.querySelector(selector);
+    const inner = scroller.getBoundingClientRect().right - parseFloat(getComputedStyle(scroller).paddingRight);
+    return {
+      by: scroller.scrollWidth - scroller.clientWidth,
+      table: wrapper && wrapper.getClientRects().length > 0
+        ? { overflowX: getComputedStyle(wrapper).overflowX, past: Math.round(wrapper.getBoundingClientRect().right - inner), reach: wrapper.scrollWidth - Math.round(wrapper.querySelector("table")!.getBoundingClientRect().width) }
+        : null,
+    };
+  }, table);
+  run.expectExact("sheet open", "body-scroll-x", "sheet body", body.by <= 1, { by: body.by });
+  if (!phone) run.expectExact("sheet open", "table-scrolls-inside", "staff grants table", body.table?.overflowX === "auto" && body.table.past <= 1 && body.table.reach >= -1, body.table ?? undefined);
+  // F-20: one × beside the long title, never under it.
+  run.expectExact("sheet open", "one-close-button", "sheet close", (await sheet.getByRole("button", { name: "Close", exact: true }).count()) === 1);
+  const overlap = await boxOverlap(sheet.getByRole("heading").first(), sheet.locator("[data-slot=sheet-close]"));
+  run.expectExact("sheet open", "close-clear-of-title", "sheet title", overlap?.by === 0, overlap ?? undefined);
+  await run.finish();
+}));
+
 layoutCase("roster", (_vp, open) => test("roster: a week with long staff names", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/staff-roster.html?layout&date=2026-11-09");
   const lunch = page.getByText(/^Lunch 12:00–13:00/).locator("visible=true");

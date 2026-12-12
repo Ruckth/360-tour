@@ -44,8 +44,6 @@ export const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
   // Campaigns on phones: max-sm:min-w-0 crushes the search box; the row's ⋯ sits outside its highlight.
   { id: "F-08", owner: "L8", case: "campaigns", viewports: PHONES, state: "list", check: "search-min-width", locator: "campaigns search" },
   { id: "F-16", owner: "L7", case: "campaigns", viewports: PHONES, state: "list", check: "row-surface-focus", locator: "campaign row" },
-  // EditorSheet: px-5/sm:px-6 leave the title's box under the absolute ×.
-  { id: "F-20", owner: "L4a", case: "campaigns", viewports: ALL, state: "editor sheet open", check: "close-clear-of-title", locator: "sheet title" },
 
   // Roster: "Lunch 12:00–13:00" is cut by 2px in the w-32 column of each phone and tablet staff
   // card, and by 23px in the table-fixed day columns on desktop.
