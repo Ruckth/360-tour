@@ -221,28 +221,47 @@ test("manifest: every case is registered once and expected-failures.ts names onl
 
 // ─── Cases ───────────────────────────────────────────────────────────────────────────────────────
 
-layoutCase("chats", (vp, open) => test("chats: a long queue, then a selected chat", async ({ page }, info) => {
+layoutCase("chats", (vp, open) => test("chats: a long queue, the tools menu, then a selected chat", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/chats.html?layout&path=/admin/chats");
   const desktop = vp.viewport.width >= 1024;
   const list = page.getByRole("complementary", { name: "Chat list" });
   await expect(list.locator("[data-session-id]")).toHaveCount(5);
-  // The header's actions; Shortcuts is a keyboard aid shown with a fine pointer only.
-  const actions = vp.hasTouch ? ["Chat quality", "SMS follow-up"] : ["Chat quality", "SMS follow-up", "Shortcuts"];
-  for (const name of actions) await expect(list.getByRole("button", { name, exact: true })).toBeVisible();
-  if (vp.hasTouch) await expect(list.getByRole("button", { name: "Shortcuts", exact: true })).toBeHidden();
+  // The header is the title and one ⋯ button; its tools are in the menu.
+  const header = list.getByRole("heading", { name: "Chats", level: 2, exact: true }).locator("xpath=..");
+  const more = header.getByRole("button");
+  await expect(more).toHaveCount(1);
+  await expect(more).toHaveAccessibleName("More chat tools");
   const panes = [{ name: "chat list", selector: 'aside[aria-label="Chat list"]' }, { name: "selected chat", selector: 'section[aria-label="Selected chat"]' }];
   await run.check("queue", { panes });
-  for (const name of actions) {
-    const placed = await list.getByRole("button", { name, exact: true }).evaluate((el) => {
-      const r = el.getBoundingClientRect(), aside = el.closest("aside")!;
-      const hit = document.elementFromPoint(Math.min(r.right, innerWidth) - 3, r.top + r.height / 2);
-      return { outside: Math.round(r.right - aside.getBoundingClientRect().right), painted: !hit || !el.contains(hit), share: Math.round((r.width / aside.clientWidth) * 100) / 100 };
+  const placed = await more.evaluate((el) => {
+    const r = el.getBoundingClientRect(), aside = el.closest("aside")!, row = el.parentElement!;
+    const hit = document.elementFromPoint(Math.min(r.right, innerWidth) - 3, r.top + r.height / 2);
+    return { outside: Math.round(r.right - aside.getBoundingClientRect().right), painted: !hit || !el.contains(hit), share: Math.round((r.width / aside.clientWidth) * 100) / 100, rowOverflow: row.scrollWidth - row.clientWidth };
+  });
+  // F-01: the header fits its column and ⋯ stays inside it, unpainted by the chat beside it.
+  run.expectExact("queue", "header-action-inside", "chat list header › More chat tools", placed.outside <= 1 && !placed.painted && placed.rowOverflow <= 1, placed);
+  // F-22: and ⋯ keeps its own width rather than stretching into a full-width row.
+  run.expectExact("queue", "header-action-stretched", "chat list header › More chat tools", placed.share < 0.6, placed);
+  if (vp.hasTouch) {
+    // F-22: on touch No reply needed is always shown. It stays a 44px target, and a short guest name
+    // (Somchai P.) still fits beside the waiting time instead of being cut to "Somc…".
+    const row = await list.locator('[data-session-id="chat-somchai"]').evaluate((el) => {
+      const name = el.querySelector(":scope > button > span:first-child > span[title]")!;
+      const timer = name.nextElementSibling!.getBoundingClientRect();
+      const action = el.querySelector(':scope > button[aria-label^="No reply needed"]')!.getBoundingClientRect();
+      return { nameCut: name.scrollWidth - name.clientWidth, gap: Math.round(timer.left - name.getBoundingClientRect().right), actionWidth: Math.round(action.width), actionHeight: Math.round(action.height) };
     });
-    // F-01: each action stays inside the list column, unpainted by the chat beside it.
-    run.expectExact("queue", "header-action-inside", `chat list header › ${name}`, placed.outside <= 1 && !placed.painted, placed);
-    // F-22: and keeps its own width rather than stretching into a full-width row.
-    run.expectExact("queue", "header-action-stretched", `chat list header › ${name}`, placed.share < 0.6, placed);
+    run.expectExact("queue", "row-name-fits", "chat row › chat-somchai › name", row.nameCut <= 0 && row.gap >= 0, row);
+    run.expectExact("queue", "row-action-target", "chat row › chat-somchai › No reply needed", row.actionWidth >= 44 && row.actionHeight >= 44, row);
   }
+  // Shortcuts is a keyboard aid offered with a fine pointer only.
+  await more.click();
+  const menu = page.getByRole("menu", { name: "More chat tools" });
+  await expect(menu.getByRole("menuitem")).toHaveText(vp.hasTouch ? ["Chat quality", "SMS follow-up"] : ["Chat quality", "SMS follow-up", "Shortcuts"]);
+  await run.check("tools menu open", { panes });
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(more).toBeFocused();
   await list.locator("[data-session-id] > button").first().click();
   if (desktop) await expect(page.getByRole("region", { name: "Selected chat" }).getByRole("textbox").first()).toBeVisible();
   else await expect(page.getByTestId("admin-chat-detail-dialog")).toBeVisible();

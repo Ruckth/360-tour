@@ -213,18 +213,14 @@ describe("SmsComposerBar & useSmsComposerGuard", () => {
     });
   });
 
-  it("lets desk staff open SmsFollowUpDialog, inspect two-way/one-way routes and start an SMS follow-up", async () => {
+  it("lets desk staff inspect two-way/one-way routes in SmsFollowUpDialog and start an SMS follow-up", async () => {
     const onOpenSession = vi.fn();
+    const onOpenChange = vi.fn();
+    // The Chats ⋯ menu owns the open state; the dialog has no trigger of its own.
     await act(async () => {
-      root.render(createElement(SmsFollowUpDialog, { onOpenSession }));
+      root.render(createElement(SmsFollowUpDialog, { open: true, onOpenChange, onOpenSession }));
     });
-    const trigger = [...container.querySelectorAll("button")].find((btn) =>
-      btn.textContent?.includes("SMS follow-up"),
-    );
-    expect(trigger).toBeTruthy();
-    await act(async () => {
-      trigger!.click();
-    });
+    expect(container.querySelector("button")).toBeNull();
 
     expect(document.body.textContent).toContain("Two-way verified number");
     expect(document.body.textContent).toContain("One-way route");
@@ -239,6 +235,7 @@ describe("SmsComposerBar & useSmsComposerGuard", () => {
       startBtn!.click();
     });
     expect(mockStartFollowUp).toHaveBeenCalledWith({ consentId: "consent-1" });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onOpenSession).toHaveBeenCalledWith("sms-session-new");
   });
 });

@@ -25,7 +25,7 @@ import { ChatQualityPanel } from "./ChatQualityPanel";
 import { SmsFollowUpDialog } from "./SmsFollowUpDialog";
 import { CHAT_SHORTCUT_KEYS, CHAT_SHORTCUTS, Kbd } from "./chat-shortcuts";
 import { useSafeQueueCounts } from "./waiting-chats";
-import { CheckCheck, ChevronRight, Filter, Keyboard, Search } from "lucide-react";
+import { CheckCheck, ChevronRight, Filter, Search } from "lucide-react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { isChatSessionActive } from "convex/shared/chatPresence";
@@ -35,6 +35,7 @@ import { RemovableBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MoreMenu } from "@/components/ui/more-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AdminDateTimeFilterField } from "@/components/admin/AdminDateTimeFilterField";
@@ -65,6 +66,7 @@ import type {
   SessionListResult,
   TranscriptPaginationResult,
 } from "@/components/admin/admin-chat-types";
+import { keepFocusOnClose } from "@/lib/focus-return";
 import { shortcutKey } from "@/lib/keyboard";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
@@ -121,6 +123,8 @@ function useLatestDefined<T>(value: T | undefined, resetKey: string) {
   if (latest.resetKey !== resetKey || latest.value !== next) setLatest({ resetKey, value: next });
   return next;
 }
+
+type ToolDialog = "quality" | "sms" | "shortcuts";
 
 export function ChatsView() {
   const now = usePresenceClock();
@@ -547,7 +551,26 @@ export function ChatsView() {
                   message: "No chats yet. Guest chats from every channel appear here.",
                 };
 
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // The ⋯ menu's dialogs ("?" also opens Shortcuts). The menu item that opened one is gone when it
+  // closes, so focus goes back to ⋯; after "?" it goes back to wherever it was.
+  const [toolDialog, setToolDialog] = useState<ToolDialog | null>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const openedFromMenu = useRef(false);
+  const finePointer = useMediaQuery("(pointer: fine)") === true;
+  function openToolDialog(dialog: ToolDialog, fromMenu: boolean) {
+    openedFromMenu.current = fromMenu;
+    setToolDialog(dialog);
+  }
+  const toolDialogProps = (dialog: ToolDialog) => ({
+    open: toolDialog === dialog,
+    // Closing clears only this dialog, never one opened since (a late SMS result can close SMS).
+    onOpenChange: (open: boolean) => setToolDialog((current) => (open ? dialog : current === dialog ? null : current)),
+    onCloseAutoFocus: (event: Event) => {
+      if (!openedFromMenu.current) return;
+      event.preventDefault();
+      if (!keepFocusOnClose(moreButton.current)) moreButton.current?.focus();
+    },
+  });
   const selectedIndex = sessions.findIndex((session) => session._id === selectedSessionId);
 
   function moveSelection(step: 1 | -1) {
@@ -558,7 +581,7 @@ export function ChatsView() {
   }
 
   const onShortcut = useEffectEvent((key: string) => {
-    if (key === "?") setShortcutsOpen(true);
+    if (key === "?") openToolDialog("shortcuts", false);
     else if (key === "/") document.getElementById("admin-chat-search")?.focus();
     else if (key === "j") moveSelection(1);
     else if (key === "k") moveSelection(-1);
@@ -599,30 +622,30 @@ export function ChatsView() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const shortcutsDialog = toolDialogProps("shortcuts");
   return (
     <>
       <div className="min-h-0 flex-1 p-3 sm:p-5">
         <div className="grid h-full min-h-0 overflow-hidden max-lg:rounded-none max-lg:border-0 rounded-xl border border-border/60 bg-card shadow-sm lg:grid-cols-[22rem_minmax(0,1fr)]">
+          {/* The list keeps its 22rem track at every width: nothing in it may widen the column. */}
           <aside
             aria-label="Chat list"
-            className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)_auto] bg-card lg:border-r lg:border-border/60"
+            className="@container grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-card lg:border-r lg:border-border/60"
           >
             <div className="grid gap-3 p-4 pb-3">
-              {/* Phones show the page title only; shortcuts are offered where there's a mouse and keyboard. */}
-              <div className="flex items-center justify-between max-md:contents">
-                <h2 className="font-serif text-2xl font-semibold max-md:sr-only">Chats</h2>
-                <ChatQualityPanel />
-                <SmsFollowUpDialog onOpenSession={(id) => updateChatParams({ view: "all", state: "open", session: id })} />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="hidden h-8 gap-1.5 px-2 text-xs font-medium text-muted-foreground pointer-fine:inline-flex pointer-coarse:hidden"
-                  onClick={() => setShortcutsOpen(true)}
-                >
-                  <Keyboard className="size-4" aria-hidden="true" />
-                  Shortcuts
-                </Button>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-serif text-2xl font-semibold">Chats</h2>
+                <MoreMenu
+                  label="More chat tools"
+                  buttonRef={moreButton}
+                  className="size-9 pointer-coarse:size-11"
+                  items={[
+                    { label: "Chat quality", onSelect: () => openToolDialog("quality", true) },
+                    { label: "SMS follow-up", onSelect: () => openToolDialog("sms", true) },
+                    // A keyboard aid: offered where there's a mouse and keyboard.
+                    { label: "Shortcuts", hidden: !finePointer, onSelect: () => openToolDialog("shortcuts", true) },
+                  ]}
+                />
               </div>
               <SegmentedTabs
                 tabs={queueTabs.map(tab => {
@@ -902,13 +925,15 @@ export function ChatsView() {
                         disabled={settlingMessageIds.has(unansweredMessageId) || (selected && reply.pending)}
                         aria-label={`No reply needed for ${visitorLabel(session)}`}
                         title="No reply needed (e)"
+                        // On touch it is always shown: a 44px tick in a list narrower than @md (28rem: phones,
+                        // the 22rem column), so the guest's name keeps its room, and the words in a wider one.
                         className={cn(
-                          "mr-1 size-8 shrink-0 rounded-full opacity-0 pointer-coarse:h-11 pointer-coarse:w-auto focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100",
+                          "mr-1 size-8 shrink-0 rounded-full opacity-0 pointer-coarse:size-11 @md:pointer-coarse:w-auto focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100",
                           TONES.warning.text,
                         )}
                       >
-                        <CheckCheck className="h-4 w-4 pointer-coarse:hidden" aria-hidden="true" />
-                        <span className="hidden pointer-coarse:inline">No reply needed</span>
+                        <CheckCheck className="h-4 w-4 @md:pointer-coarse:hidden" aria-hidden="true" />
+                        <span className="hidden @md:pointer-coarse:inline">No reply needed</span>
                       </Button>
                     ) : null}
                   </div>
@@ -948,7 +973,9 @@ export function ChatsView() {
         </div>
       </div>
       <Dialog
-        open={largeViewport === false && Boolean(selectedSession)}
+        // Not over an open ⋯ dialog (after narrowing the window): the chat stays selected and opens
+        // here once that dialog closes, taking focus from it.
+        open={largeViewport === false && Boolean(selectedSession) && toolDialog === null}
         onOpenChange={(isOpen) => {
           if (!isOpen) closeQueueSession();
         }}
@@ -973,8 +1000,13 @@ export function ChatsView() {
         properties={factProperties ?? []}
         onClose={() => setFactTarget(null)}
       />
-      <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
-        <DialogContent className="max-w-sm">
+      <ChatQualityPanel {...toolDialogProps("quality")} />
+      <SmsFollowUpDialog
+        {...toolDialogProps("sms")}
+        onOpenSession={(id) => updateChatParams({ view: "all", state: "open", session: id })}
+      />
+      <Dialog open={shortcutsDialog.open} onOpenChange={shortcutsDialog.onOpenChange}>
+        <DialogContent className="max-w-sm" onCloseAutoFocus={shortcutsDialog.onCloseAutoFocus}>
           <DialogHeader>
             <DialogTitle>Keyboard shortcuts</DialogTitle>
             <DialogDescription>They work when the cursor is not in a text box.</DialogDescription>

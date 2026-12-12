@@ -23,14 +23,6 @@ const TOUCH = ["phone-360", "phone-390", "tablet-768"] as const;
 const ALL = [...TOUCH, "desktop-1280"] as const;
 
 export const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
-  // Chats: the list column grows past 22rem and spills into the chat; Shortcuts sits under it.
-  { id: "F-01", owner: "L6", case: "chats", viewports: ["desktop-1280"], state: "queue", check: "pane-scroll-x", locator: "«chat list»" },
-  { id: "F-01", owner: "L6", case: "chats", viewports: ["desktop-1280"], state: "chat selected", check: "pane-scroll-x", locator: "«chat list»" },
-  { id: "F-01", owner: "L6", case: "chats", viewports: ["desktop-1280"], state: "queue", check: "header-action-inside", locator: "chat list header › Shortcuts" },
-  // Chats on phones: max-md:contents turns Chat quality and SMS follow-up into full-width rows.
-  { id: "F-22", owner: "L6", case: "chats", viewports: PHONES, state: "queue", check: "header-action-stretched", locator: "chat list header › Chat quality" },
-  { id: "F-22", owner: "L6", case: "chats", viewports: PHONES, state: "queue", check: "header-action-stretched", locator: "chat list header › SMS follow-up" },
-
   // Checkout: the line's highlight is on its toggle only; the stepper and opened editor sit outside.
   { id: "F-13", owner: "L7", case: "checkout", viewports: ALL, state: "line editor open", check: "row-surface-focus", locator: "order line" },
   { id: "F-13", owner: "L7", case: "checkout", viewports: ["desktop-1280"], state: "line editor open", check: "row-surface-hover", locator: "order line" },

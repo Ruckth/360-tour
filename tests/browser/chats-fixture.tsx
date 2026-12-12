@@ -204,6 +204,21 @@ registerFixtureFunctions({
       };
     }),
     "messaging/adminChat:listTranscriptMessages": stable("transcript", ({ sessionId }: { sessionId: string }) => [...byId(sessionId).messages].reverse()),
+    // The ⋯ menu's dialogs: a week of chat quality, and an SMS pilot with one route and one guest.
+    "messaging/adminChat:chatQuality": stable("quality", () => ({
+      sampled: 40, limit: 500, answered: 31, handoffs: 8, repeated: 3, observedAnswers: 28, duplicateAnswers: 0, uncertain: 1, failed: 0,
+      reviewed: 10, supported: 9, completedWaits: 7, waitP50: 6 * MIN, waitP90: 18 * MIN, unknowns: { resolvedWithFact: 2, sampled: 5, capped: false },
+    })),
+    "messaging/smsPilot:getPilotConfig": stable("smsConfig", () => ({
+      replyEnabled: false, inboundEnabled: false, credentialsConfigured: false,
+      senders: [{ address: "+6621234567", capability: "two_way" }], defaultSender: "+6621234567",
+      allowedUrlDomains: [], helpContact: null, wording: { version: "sms-pilot-v1", text: "Consent wording" },
+    })),
+    "messaging/smsPilot:listConsentedContacts": stable("smsContacts", () => [{
+      _id: "consent-hana", accountAddress: "+6621234567", phoneE164: "+66812345678", status: "opted_in", source: "in_person",
+      wordingVersion: "sms-pilot-v1", guestName: "Hana Tanaka", customerId: null, recordedBy: "staff@example.com",
+      createdAt: now - 60 * MIN, updatedAt: now - 60 * MIN, senderCapability: "two_way", senderConfigured: true, existingSessionId: null,
+    }]),
   },
   mutations: {
     "messaging/adminChat:setSessionStatus": (args: { sessionId: string; status: AdminSessionStatus }) => {
@@ -233,6 +248,14 @@ registerFixtureFunctions({
       record("setStaffTask", args);
       byId(args.sessionId).staffTask = args.task ?? undefined;
       return null;
+    },
+    // Start SMS waits for the spec to answer: window.fixtureSmsStart.resolve() opens Marta's chat,
+    // .reject() fails it.
+    "messaging/smsPilot:startSmsFollowUp": (args: { consentId: string }) => {
+      record("startSmsFollowUp", args);
+      return new Promise((resolve, reject) => {
+        Object.assign(window, { fixtureSmsStart: { resolve: () => resolve({ sessionId: "chat-marta" }), reject: () => reject(new Error("Delayed start failed")) } });
+      });
     },
     "messaging/adminChat:deleteArchivedSession": (args: { sessionId: string }) => {
       record("deleteArchivedSession", args);
