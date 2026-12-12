@@ -11,8 +11,8 @@ test("Cashier charges a stay at checkout", { tag: "@wf-cashier-booking-charge" }
   const picker = page.getByRole("dialog", { name: "Add a booking" });
   const match = picker.getByRole("listitem").filter({ hasText: stay.guestName });
   const order = page.getByRole("complementary", { name: "Order", exact: true });
-  const cash = order.getByRole("group", { name: "Cash payment", exact: true });
-  const confirm = cash.getByRole("button", { name: /^Confirm cash · ฿[\d,.]+ received · no change$/ });
+  const notes = order.getByRole("group", { name: "Notes handed over", exact: true });
+  const confirm = order.getByRole("button", { name: /^Confirm · ฿[\d,.]+ cash received$/ });
 
   await step(checkout, async () => {
     await page.goto("/admin/checkout");
@@ -30,7 +30,7 @@ test("Cashier charges a stay at checkout", { tag: "@wf-cashier-booking-charge" }
   });
   await step(reviewCash, async () => {
     await order.getByRole("button", { name: /^Cash(?: ฿[\d,.]+)?$/ }).click();
-    await cash.getByRole("button", { name: "Exact", exact: true }).click();
+    await notes.getByRole("button", { name: "Exact", exact: true }).click();
     await expect(confirm).toBeEnabled();
   });
   await step(receipt, async () => {

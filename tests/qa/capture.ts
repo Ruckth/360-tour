@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { test as base, type BrowserContext, type Page, type Request, type TestInfo } from "@playwright/test";
 import { redactPrivate } from "../../scripts/local-integration-config.mjs";
 import { SYNC_COLOR, syncFrameMs, videoDurationMs } from "../../scripts/qa/video";
-import { settle } from "../../scripts/ui-loop/session";
+import { settle } from "./settle";
 import { captureDirectory, captureRun, checkpointStem, errorKind, qaRunDirectory } from "./personas";
 import { observeConvex } from "./convex-wire";
 
@@ -36,7 +36,9 @@ function publishText(message: string) {
 
 function networkUrl(value: string) {
   const url = new URL(value);
-  return url.protocol === "http:" || url.protocol === "https:" ? redact(url.origin + url.pathname) : url.protocol;
+  if (url.protocol !== "http:" && url.protocol !== "https:") return url.protocol;
+  // Clerk avatar paths are base64 JSON carrying the instance and user ids.
+  return redact(url.origin + url.pathname.replace(/\/eyJ[\w-]+/g, "/[redacted]"));
 }
 
 async function startRecording(context: BrowserContext, testInfo: TestInfo) {
@@ -77,7 +79,7 @@ async function startRecording(context: BrowserContext, testInfo: TestInfo) {
   });
 
   // Sync marker. The video only gets frames when the screen changes, so a corner tick animates
-  // every frame; after a 1 s pre-roll (screencast running) the page turns SYNC_COLOR at a known
+  // every frame; after a 600 ms pre-roll (screencast running) the page turns SYNC_COLOR at a known
   // clock time. That colour's first frame in the video converts clock time to video time.
   await page.setContent('<body style="margin:0;height:100vh;background:#fff"><i id="tick" style="position:fixed;inset:0 auto auto 0;width:8px;height:8px;background:#000"></i></body>');
   await page.evaluate(() => {
@@ -85,7 +87,7 @@ async function startRecording(context: BrowserContext, testInfo: TestInfo) {
     const loop = () => { tick.style.opacity = tick.style.opacity === "0" ? "1" : "0"; requestAnimationFrame(loop); };
     loop();
   });
-  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  await new Promise((resolve) => setTimeout(resolve, 600));
   const beforeSync = clock();
   await page.evaluate((color) => new Promise((resolve) => {
     document.body.style.background = color;
@@ -119,12 +121,20 @@ async function startRecording(context: BrowserContext, testInfo: TestInfo) {
     const collect = (operation: () => Promise<unknown>) => operation().catch((error: unknown) => { errors.push(error); });
     try {
       await collect(() => settle(page));
-      await collect(async () => write(`aria/${stem}.yml`, redact(await page.ariaSnapshot({ timeout: 10_000 }))));
+      // Capture the full-page screenshot before axe runs: fullPage screenshots temporarily adjust
+      // viewport scrolling, which can skew axe's color-contrast element sampling if run concurrently.
       await collect(() => page.screenshot({ path: path.join(dir, "shots", `${stem}.png`), fullPage: true, timeout: 10_000 }));
-      await collect(async () => {
-        const result = await new AxeBuilder({ page }).analyze();
-        scans.push({ name, violations: findings(result.violations), incomplete: findings(result.incomplete) });
-      });
+      await Promise.all([
+        collect(async () => write(`aria/${stem}.yml`, redact(await page.ariaSnapshot({ timeout: 10_000 })))),
+        collect(async () => {
+          // Run axe in-page without opening throwaway video-recorded pages.
+          const result = await new AxeBuilder({ page })
+            .setLegacyMode(true)
+            .options({ resultTypes: ["violations", "incomplete"] })
+            .analyze();
+          scans.push({ name, violations: findings(result.violations), incomplete: findings(result.incomplete) });
+        }),
+      ]);
       if (errors.length) throw errors[0];
     } finally {
       timeline.push({ name, tStartMs, tEndMs: clock(), url: redact(new URL(page.url()).pathname) });
@@ -145,14 +155,14 @@ async function startRecording(context: BrowserContext, testInfo: TestInfo) {
     const videoFile = path.join(dir, "video.webm");
     const videoInfo: { durationMs?: number; syncVideoMs?: number; offsetMs: number; error?: string } = { offsetMs: 0 };
     try {
-      // Axe opens temporary pages in this context. Keep the video from the workflow page itself.
       await page.close();
       await video.saveAs(videoFile);
       // Shift every time so 0 ms = the first video frame (negative = before the video began).
-      videoInfo.durationMs = await videoDurationMs(videoFile);
-      videoInfo.syncVideoMs = await syncFrameMs(videoFile);
-      videoInfo.offsetMs = syncClockMs - videoInfo.syncVideoMs;
-      const { durationMs, offsetMs } = videoInfo;
+      const [durationMs, syncVideoMs] = await Promise.all([videoDurationMs(videoFile), syncFrameMs(videoFile)]);
+      videoInfo.durationMs = durationMs;
+      videoInfo.syncVideoMs = syncVideoMs;
+      videoInfo.offsetMs = syncClockMs - syncVideoMs;
+      const { offsetMs } = videoInfo;
       // Fail here rather than later in check-artifacts if a marker falls outside the recording.
       if (timeline.some(({ tStartMs, tEndMs }) => tStartMs - offsetMs < 0 || tEndMs - offsetMs > durationMs + 100))
         throw new Error("Timeline markers fall outside the video");

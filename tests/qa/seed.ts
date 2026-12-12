@@ -1,15 +1,28 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Browser } from "@playwright/test";
+import type { ConvexHttpClient } from "convex/browser";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { addDaysIso } from "../../convex/shared/dates";
 import { resortTodayIso } from "../../convex/shared/time";
-import { localBackend } from "../e2e/backend";
+import { localBackend, localBackendAs } from "../e2e/backend";
 import { authStatePath, privateDirectory } from "./personas";
 
-/** Prepare each repeat through the real APIs, in a separate context from the recorded page. */
-async function seedAs(browser: Browser, persona: "owner" | "cashier") {
+const SEED_DEVICE_KEY = "persona-qa-seed-device";
+
+type SeedRole = "owner" | "cashier";
+const directClients: Partial<Record<SeedRole, ConvexHttpClient>> = {};
+
+/** Prepare each repeat through the real APIs, preferring direct local admin-scoped auth to avoid launching extra browsers. */
+async function seedAs(browser: Browser, persona: SeedRole): Promise<ConvexHttpClient> {
+  const cached = directClients[persona];
+  if (cached) return cached;
+  const direct = localBackendAs(persona === "owner" ? "OWNER" : "CASHIER");
+  if (direct) {
+    directClients[persona] = direct;
+    return direct;
+  }
   const client = localBackend();
   const context = await browser.newContext({ storageState: authStatePath(persona) });
   try {
@@ -38,26 +51,47 @@ const writeOrders = (orders: Id<"orders">[]) => writeFile(registry(), JSON.strin
  */
 async function resetSeeded(browser: Browser) {
   const owner = await seedAs(browser, "owner");
-  for (const booking of await owner.query(api.bookings.admin.searchBookings, { query: "QA" })) {
-    if (!booking.guestName.startsWith("QA ") || booking.status === "cancelled") continue;
-    await owner.mutation(api.bookings.commands.cancelStay.cancelStay, {
-      bookingId: booking._id, expectedRevision: booking.revision, reason: "Persona QA reset", notifyGuest: false,
-    });
-  }
-  const orders = await readOrders();
-  if (!orders.length) return;
-  const cashier = await seedAs(browser, "cashier");
-  for (const orderId of orders) {
-    // Already approved or expired requests return their status unchanged.
-    for (const request of await cashier.query(api.pos.staffApprovals.forOrder, { orderId }))
-      if (request.status === "pending") await cashier.mutation(api.pos.staffApprovals.cancel, { requestId: request._id });
-    const view = await cashier.query(api.pos.orders.getOrder, { orderId });
-    if (view?.order.status === "draft" && view.lines.length)
-      await cashier.mutation(api.pos.commands.discardOrder.discardOrder, {
-        orderId, expectedRevision: view.order.revision, idempotencyKey: crypto.randomUUID(), reason: "Persona QA reset",
-      });
-  }
-  await writeOrders([]);
+  const [bookings, orders] = await Promise.all([
+    owner.query(api.bookings.admin.searchBookings, { query: "QA" }),
+    readOrders(),
+  ]);
+  const cancelStays = Promise.all(
+    bookings
+      .filter((booking) => booking.guestName.startsWith("QA ") && booking.status !== "cancelled")
+      .map((booking) =>
+        owner.mutation(api.bookings.commands.cancelStay.cancelStay, {
+          bookingId: booking._id, expectedRevision: booking.revision, reason: "Persona QA reset", notifyGuest: false,
+        }),
+      ),
+  );
+  const resetOrders = orders.length
+    ? (async () => {
+        const cashier = await seedAs(browser, "cashier");
+        // A seed that failed mid-payment leaves an order the backend refuses to discard. Each repeat
+        // seeds a new order, so drop the list either way rather than retrying it in every repeat.
+        await Promise.allSettled(
+          orders.map(async (orderId) => {
+            // Already approved or expired requests return their status unchanged.
+            const [requests, view] = await Promise.all([
+              cashier.query(api.pos.staffApprovals.forOrder, { orderId }),
+              cashier.query(api.pos.orders.getOrder, { orderId }),
+            ]);
+            await Promise.all(
+              requests
+                .filter((request) => request.status === "pending")
+                .map((request) => cashier.mutation(api.pos.staffApprovals.cancel, { requestId: request._id })),
+            );
+            if (view?.order.status === "draft" && view.lines.length) {
+              await cashier.mutation(api.pos.commands.discardOrder.discardOrder, {
+                orderId, expectedRevision: view.order.revision, idempotencyKey: crypto.randomUUID(), reason: "Persona QA reset",
+              });
+            }
+          }),
+        );
+        await writeOrders([]);
+      })()
+    : Promise.resolve();
+  await Promise.all([cancelStays, resetOrders]);
 }
 
 export async function seedStay(browser: Browser, desk: "cashier" | "owner", repeat: number) {
@@ -75,22 +109,68 @@ export async function seedStay(browser: Browser, desk: "cashier" | "owner", repe
   return { guestName, bookingId };
 }
 
-export async function seedRefundApproval(browser: Browser, repeat: number) {
-  await resetSeeded(browser);
-  const cashier = await seedAs(browser, "cashier");
-  const catalog = await cashier.query(api.pos.catalog.stableCatalog, {});
+type CheckoutSeedMeta = {
+  serviceId: Id<"services">;
+  attempts?: { tillId: Id<"tills">; loadedRevision: number };
+};
+let cachedCheckoutMeta: CheckoutSeedMeta | undefined;
+
+async function checkoutSeedMeta(cashier: ConvexHttpClient): Promise<CheckoutSeedMeta> {
+  if (cachedCheckoutMeta) return cachedCheckoutMeta;
+  const [catalog, access] = await Promise.all([
+    cashier.query(api.pos.catalog.stableCatalog, {}),
+    cashier.query(api.commerce.settings.getAccess, { deviceKey: SEED_DEVICE_KEY }),
+  ]);
   const service = catalog.services[0];
   if (!service) throw new Error("The local seed must provide a checkout service");
+  let attempts: CheckoutSeedMeta["attempts"];
+  if (access.paymentsMode === "attempts") {
+    const loadedRevision = access.cutoverRevision ?? 0;
+    const { tillId } = await cashier.mutation(api.commerce.paymentCutover.acknowledge, {
+      deviceKey: SEED_DEVICE_KEY, loadedMode: "attempts", loadedRevision,
+    });
+    attempts = { tillId, loadedRevision };
+  }
+  cachedCheckoutMeta = { serviceId: service._id, attempts };
+  return cachedCheckoutMeta;
+}
+
+export async function seedRefundApproval(browser: Browser, repeat: number) {
+  const cashier = await seedAs(browser, "cashier");
+  const [, meta] = await Promise.all([resetSeeded(browser), checkoutSeedMeta(cashier)]);
   const { orderId, lineId } = await cashier.mutation(api.pos.commands.addItem.addItem, {
-    item: { kind: "service", serviceId: service._id },
+    item: { kind: "service", serviceId: meta.serviceId },
   });
-  await writeOrders([...(await readOrders()), orderId]);
-  const view = await cashier.query(api.pos.orders.getOrder, { orderId });
+  const [, view] = await Promise.all([
+    writeOrders([...(await readOrders()), orderId]),
+    cashier.query(api.pos.orders.getOrder, { orderId }),
+  ]);
   if (!view) throw new Error("The seeded refund order could not be read");
-  await cashier.mutation(api.pos.commands.settleOrder.settleOrder, {
-    orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due,
-    tenders: [{ method: "cash", amount: view.totals.due }], idempotencyKey: crypto.randomUUID(),
-  });
+  if (meta.attempts) {
+    const { tillId, loadedRevision } = meta.attempts;
+    const tabKey = `persona-qa-seed-${crypto.randomUUID()}`;
+    const load = { tillId, deviceKey: SEED_DEVICE_KEY, loadedMode: "attempts" as const, loadedRevision };
+    const started = await cashier.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
+      orderId, tillId, tabKey, load, clientKey: crypto.randomUUID(),
+      expectedRevision: view.order.revision, expectedDue: view.totals.due,
+      businessDate: resortTodayIso(), customers: [], vouchers: [],
+      legs: [{ key: "cash-1", method: "cash", amount: view.totals.due }],
+    });
+    if (started.status !== "ready") throw new Error(`Could not start QA payment attempt (${started.status})`);
+    const attempt = { attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision, tillId, tabKey };
+    const armed = await cashier.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, { ...attempt, load, legKey: "cash-1" });
+    if (armed.status !== "instruct") throw new Error(`Could not arm QA cash leg (${armed.status})`);
+    await cashier.mutation(api.pos.commands.recordPaymentLeg.recordPaymentLeg, {
+      ...attempt, legKey: "cash-1", outcome: "taken", received: view.totals.due,
+    });
+    const settled = await cashier.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, attempt);
+    if (settled.status !== "settled") throw new Error(`Could not settle QA payment attempt (${settled.status})`);
+  } else {
+    await cashier.mutation(api.pos.commands.settleOrder.settleOrder, {
+      orderId, expectedRevision: view.order.revision, expectedDue: view.totals.due,
+      tenders: [{ method: "cash", amount: view.totals.due }], idempotencyKey: crypto.randomUUID(),
+    });
+  }
   // Requests expire after five minutes. Open this repeat's request just before the manager reviews it.
   const reason = `Persona QA cash refund ${repeat + 1}`;
   await cashier.mutation(api.pos.staffApprovals.create, {

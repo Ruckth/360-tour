@@ -194,25 +194,27 @@ async function until(fn, label, ms = 180000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (await fn()) return;
-    await delay(200);
+    await delay(50);
   }
   throw new Error(`Timed out waiting for ${label}`);
 }
 async function stop() {
-  for (const child of [...children].reverse()) {
-    if (child.exitCode !== null || child.signalCode !== null) continue;
-    try {
-      process.kill(-child.pid, "SIGTERM");
-    } catch {
-      child.kill("SIGTERM");
-    }
-    await Promise.race([child.done, delay(3000)]);
-    if (child.exitCode === null && child.signalCode === null) {
+  await Promise.all(
+    [...children].reverse().map(async (child) => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
       try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {}
-    }
-  }
+        process.kill(-child.pid, "SIGTERM");
+      } catch {
+        child.kill("SIGTERM");
+      }
+      await Promise.race([child.done, delay(3000)]);
+      if (child.exitCode === null && child.signalCode === null) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {}
+      }
+    }),
+  );
 }
 let cleanup;
 function finalize() {
@@ -222,15 +224,15 @@ function finalize() {
       const provisioned = await usersPromise.catch(() => null);
       if (provisioned) cleanupSessions = provisioned.cleanupSessions;
     }
-    // Remove private QA state and Clerk sessions independently; report the first failure afterwards.
+    // Remove private QA state and Clerk sessions independently and in parallel; report the first failure afterwards.
     // The persona frontend copy is a full build tree; drop it with the private directory.
     const remove = (dir) => fs.rm(dir, { recursive: true, force: true }).then(() => undefined, (error) => error);
-    const removal = personas
-      ? (await Promise.all([qaEnv.QA_PRIVATE_DIR && remove(qaEnv.QA_PRIVATE_DIR), remove(path.join(work, "frontend"))])).find(Boolean)
-      : undefined;
-    await cleanupSessions().catch((error) => {
-      throw privateError(error);
-    });
+    const [sessionError, ...removalErrors] = await Promise.all([
+      cleanupSessions().then(() => undefined, (error) => error),
+      ...(personas ? [qaEnv.QA_PRIVATE_DIR ? remove(qaEnv.QA_PRIVATE_DIR) : undefined, remove(path.join(work, "frontend"))] : []),
+    ]);
+    if (sessionError) throw privateError(sessionError);
+    const removal = removalErrors.find(Boolean);
     if (removal) throw privateError(removal);
   })());
 }
@@ -275,7 +277,7 @@ try {
       // Keep the Start build and generated route files inside the private output tree.
       await fs.mkdir(path.join(frontend, "node_modules"), { recursive: true });
       await Promise.all([
-        ...["src", "public", "messages", "package.json", "tsconfig.json", "vite.start.config.ts", "scripts"].map((entry) =>
+        ...["src", "public", "messages", "scripts", "package.json", "tsconfig.json", "vite.start.config.ts"].map((entry) =>
           fs.cp(path.join(root, entry), path.join(frontend, entry), { recursive: true, mode: constants.COPYFILE_FICLONE }),
         ),
         fs.symlink(path.join(project, "convex"), path.join(frontend, "convex"), "dir"),
@@ -385,39 +387,24 @@ try {
     if (!samui) throw new Error("Koh Samui branch was not seeded");
     const grantRoles = (personas ? ["cashier", "manager"] : ["cashier"]).filter((role) => Boolean(users[role]));
     if (grantRoles.length > 0) {
-      const grants = grantRoles.map((role) => ({
-        email: users[role].email,
-        role,
-        branchIds: [samui.id],
-        tokenIdentifier: `${issuer}|${users[role].id}`,
-        revision: 1,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        updatedByEmail: "system:e2e-seed",
-      }));
-      const grantFile = path.join(work, "staff-grants.json");
-      await fs.writeFile(grantFile, JSON.stringify(grants), { mode: 0o600 });
-      const seedEnv = path.join(work, "seed.env");
-      await fs.writeFile(
-        seedEnv,
-        `CONVEX_SELF_HOSTED_URL=${url}\nCONVEX_SELF_HOSTED_ADMIN_KEY=${config.adminKey}\n`,
-        { mode: 0o600 },
+      await Promise.all(
+        grantRoles.map(async (role) => {
+          await owner.mutation(makeFunctionReference("auth/staffAccess:setGrant"), {
+            email: users[role].email,
+            role,
+            branchIds: [samui.id],
+            expectedGrant: null,
+          });
+          const staff = new ConvexHttpClient(url);
+          staff.setAdminAuth(config.adminKey, {
+            issuer,
+            subject: users[role].id,
+            email: users[role].email,
+            emailVerified: true,
+          });
+          await staff.mutation(makeFunctionReference("auth/staffAccess:claimInvite"), {});
+        }),
       );
-      await run(
-        process.execPath,
-        [
-          path.join(root, "node_modules/convex/bin/main.js"),
-          "import",
-          "--env-file",
-          seedEnv,
-          "--table",
-          "staffGrants",
-          "--append",
-          grantFile,
-        ],
-        project,
-      );
-      await fs.rm(seedEnv);
     }
     console.log(
       "Fresh local backend seeded; dedicated Clerk test identities ready.",
@@ -436,12 +423,15 @@ try {
   buildTask.catch(() => {});
   backendTask.catch(() => {});
   const [, runnerAuthEnv] = await Promise.all([buildTask, backendTask]);
-  await launch(process.execPath, [".output/server/index.mjs"], frontend, {
+  const server = await launch(process.execPath, [".output/server/index.mjs"], frontend, {
     ...env, PORT: String(app), HOST: "127.0.0.1",
     START_VILLA_INVALIDATION_SECRET: "",
     ...(supplied.START_PANNELLUM_TRIAL === "1" && { START_PANNELLUM_TRIAL: "1" }),
   }, "start.log");
   await until(async () => {
+    if (server.exitCode !== null || server.signalCode !== null) {
+      throw new Error(`TanStack Start server exited early (${server.exitCode ?? server.signalCode})`);
+    }
     try {
       return (await fetch(baseURL + "/rooms/pool-villa")).ok;
     } catch {
