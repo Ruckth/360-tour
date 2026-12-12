@@ -640,7 +640,8 @@ layoutCase("chat-composer", (vp, open) => test("chat composer: the contact app a
     const key = CONTACT_CONTROL[control.name];
     if (!key) throw new Error("a contact field control has an unknown name");
     run.expectExact("contact details open", "control-inside", `contact field › ${key}`, control.by <= 1, { by: control.by });
-    // The field is 44px on touch; each control fills it inside the field's border.
+    // The InputGroup field is 44px on touch and each control fills it inside the border. (This guards
+    // the field's own height; the ToggleGroup's touch height is checked by staff-services and receipt-refund.)
     if (vp.hasTouch) run.expectExact("contact details open", "touch-height", `contact field › ${key}`, control.height >= control.touchMin, { height: control.height });
   }
   await run.finish();
@@ -685,6 +686,31 @@ layoutCase("short-link", (vp, open) => test("short link: a long site address bef
     run.expectExact(state, "prefix-ellipsis", `${locator} › prefix`, field.ellipsis, { cut: field.cut });
     run.expectExact(state, "field-height", `${locator} › field`, field.height >= (vp.hasTouch ? 44 : 40), { height: field.height });
     run.expectExact(state, "input-width", `${locator} › slug`, field.share >= 0.4, { share: field.share });
+  }
+  await run.finish();
+}));
+
+layoutCase("record-payment", (_vp, open) => test("record payment: the Paid by options", async ({ page }, info) => {
+  await page.clock.setFixedTime(DESK_NOW);
+  const prefs = encodeURIComponent(JSON.stringify({ hotel: { calendar: "hotel", view: "month", updatedAt: 1 } }));
+  const run = await open(page, info, `/tests/browser/booking-desk.html?layout&prefs=${prefs}`);
+  await page.locator("[data-slot=event-calendar-event]", { hasText: "Maya Lin" }).first().click();
+  await page.getByRole("dialog", { name: "Booking for Maya Lin" }).getByRole("button", { name: "More stay actions" }).click();
+  await page.getByRole("menuitem", { name: "Record payment…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Record a payment taken elsewhere" });
+  const methods = dialog.getByRole("radiogroup", { name: "Paid by" }).getByRole("radio");
+  await expect(methods.first()).toBeVisible();
+  await run.check("record payment open");
+  // MethodPicker sizes its options to 44px with a mouse too: the segmented minimum must not override it.
+  // Each option is keyed by its label (app copy), as a slug.
+  const sized = await methods.evaluateAll((els) => els.map((el) => ({
+    key: (el.textContent ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+    height: Math.round(el.getBoundingClientRect().height * 10) / 10,
+  })));
+  expect(sized.length, "the picker lists the desk's payment methods").toBeGreaterThan(1);
+  for (const method of sized) {
+    if (!/^[a-z0-9-]{1,24}$/.test(method.key)) throw new Error("a Paid by option has an unexpected label");
+    run.expectExact("record payment open", "option-height", `paid by › ${method.key}`, method.height >= 44, { height: method.height });
   }
   await run.finish();
 }));

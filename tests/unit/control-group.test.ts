@@ -42,8 +42,18 @@ it("keeps a fit group's labels on one line and an equal group's options the same
   await act(async () => root.render(createElement(ToggleGroup, { variant: "segmented", value: "list", onValueChange: noop, "aria-label": "View" }, createElement(ToggleGroupItem, { value: "list" }, "List"))));
   const classes = host.querySelector("button")!.className.split(/\s+/);
   expect(classes).toContain("group-data-[variant=segmented]/toggle:flex-1");
-  // The coarse minimum needs the segmented variant too: a plain pointer-coarse:min-h-11 loses to min-h-9.
-  expect(classes).toEqual(expect.arrayContaining(["group-data-[variant=segmented]/toggle:min-h-9", "pointer-coarse:group-data-[variant=segmented]/toggle:min-h-11"]));
+  // Plain classes of equal weight: 36px with a mouse, 44px on touch (the coarse rule comes later in the CSS).
+  expect(classes).toEqual(expect.arrayContaining(["min-h-9", "pointer-coarse:min-h-11"]));
+});
+
+it("lets a caller's own minimum height replace the segmented one", async () => {
+  await act(async () => root.render(createElement(ToggleGroup, { variant: "segmented", value: "cash", onValueChange: noop, "aria-label": "Paid by" }, createElement(ToggleGroupItem, { value: "cash", className: "min-h-11" }, "Cash"))));
+  const classes = host.querySelector("button")!.className.split(/\s+/);
+  expect(classes).toContain("min-h-11");
+  expect(classes).not.toContain("min-h-9");
+  // A default-variant option sets no minimum of its own.
+  await act(async () => root.render(createElement(ToggleGroup, { value: "cash", onValueChange: noop, "aria-label": "Paid by" }, createElement(ToggleGroupItem, { value: "cash" }, "Cash"))));
+  expect(host.querySelector("button")!.className.split(/\s+/)).not.toContain("min-h-9");
 });
 
 it("truncates an InputGroup prefix in its own span and gives the field a minimum height", async () => {

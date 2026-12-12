@@ -36,5 +36,7 @@ export const CASES = {
   "staff-services": ALL,
   "chat-composer": ALL,
   "short-link": ALL,
+  // A segmented group whose options set their own 44px minimum, with a mouse as well as on touch.
+  "record-payment": ALL,
 } as const satisfies Record<string, readonly ViewportName[]>;
 export type CaseName = keyof typeof CASES;
