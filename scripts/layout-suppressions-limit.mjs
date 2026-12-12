@@ -7,15 +7,17 @@
 // entry is unused and ESLint exits 2 ("There are suppressions left that do not occur anymore") until
 // `bun run lint:eslint --prune-suppressions` rewrites the file. Commit the pruned file with the fix.
 //
-// This check stops the file from growing. Compared with the base commit:
-// - every key is the canonical repo path of a tracked file, every count a positive integer, and
-//   every rule a layout/* rule;
-// - no count may rise and no file may gain an entry. A renamed file (git diff -M) keeps its count
-//   under its new path, and each base entry funds at most one head entry;
-// - no changed src/ TS file may hold more ESLint directive comments than at the base that name a
-//   layout/* rule or disable every rule (blanket).
-// It is a count limit, not a ratchet: swapping one old violation, or one such comment, for another in
-// the same file still passes.
+// This check keeps that file from growing and from being bypassed:
+// 1. Compared with the base commit, every key is the canonical repo path of a tracked file, every
+//    count a positive integer and every rule a layout/* rule. No count may rise and no file may gain
+//    an entry. A renamed file (git diff -M) keeps its count under its new path, and each base entry
+//    funds at most one head entry.
+// 2. No inline directive or inline config may hide a layout/* violation. Each changed TS/TSX file
+//    under src/ (the files the layout rules lint) is linted at head by ESLint itself with inline
+//    config switched off. Its layout/* count per rule must stay within eslint-suppressions.json,
+//    the same test ESLint applies before it suppresses a file's hits. ESLint 9.39's Node API can't
+//    apply suppressions, so the counts are compared here.
+// It is a count limit, not a ratchet: swapping one old violation for another in the same file passes.
 //
 // Usage: node scripts/layout-suppressions-limit.mjs [base]
 //   CI passes the PR base SHA or the push's previous SHA. Locally the default is the merge base with origin/main.
@@ -23,7 +25,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import tseslint from "typescript-eslint";
+import { ESLint } from "eslint";
 
 const FILE = "eslint-suppressions.json";
 const PREFIX = "layout/";
@@ -109,43 +111,32 @@ export function compareSuppressions({ base, head, tracked, renames = new Map(), 
   return { errors, entries };
 }
 
-/**
- * Whether a comment's text is an ESLint directive that names a layout/* rule or disables every rule.
- * Parsed like ESLint: the part before ` -- ` is the directive, and it must start with the keyword.
- * @param {string} value comment text without its delimiters
- */
-export function isLayoutDirective(value) {
-  const description = /\s-{2,}\s/u.exec(value);
-  const directive = (description ? value.slice(0, description.index) : value).trim();
-  const keyword = /^(eslint(?:-disable(?:(?:-next)?-line)?)?)(?:\s|$)/u.exec(directive)?.[1];
-  if (!keyword) return false;
-  const body = directive.slice(keyword.length).trim();
-  if (keyword === "eslint") return body.includes(PREFIX);
-  return !body || body.split(",").some((rule) => rule.trim().startsWith(PREFIX));
-}
-
-/** The number of layout or blanket directive comments in a TS or TSX file. @param {string} text @param {string} file */
-export function countDirectives(text, file) {
-  let comments;
-  try { comments = /** @type {any} */ (tseslint.parser).parseForESLint(text, { ecmaFeatures: { jsx: file.endsWith(".tsx") }, filePath: file }).ast.comments; }
-  catch (error) { throw new Error(`Can't parse ${file} to count ESLint directives: ${error instanceof Error ? error.message : error}`); }
-  return comments.filter((/** @type {{ value: string }} */ comment) => isLayoutDirective(comment.value)).length;
-}
-
-/** TS files the layout rules lint, so the ones whose directives count. @param {string} file */
+/** TS files the layout rules lint (generated routes and vendored ReUI are ignored by ESLint). @param {string} file */
 export const lintedForLayout = (file) => /^src\/.*\.tsx?$/.test(file) && file !== "src/start-app/routeTree.gen.ts" && !file.startsWith("src/components/reui/");
 
+/** ESLint with the repository config, only the layout/* rules, and every inline directive and inline config ignored. @param {string} [cwd] */
+export const inlineBlindESLint = (cwd = process.cwd()) =>
+  new ESLint({ cwd, allowInlineConfig: false, ruleFilter: ({ ruleId }) => ruleId.startsWith(PREFIX) });
+
 /**
- * Changed files that hold more layout or blanket directive comments than at the base.
- * @param {{ path: string, base: string | undefined, head: string }[]} files
+ * Files whose layout/* hits, linted with inline config off, exceed their counts in the suppressions:
+ * in normal lint an inline directive or inline config hides the extra hits.
+ * @param {import("eslint").ESLint.LintResult[]} results @param {Suppressions} suppressions @param {string} [cwd]
  */
-export function directiveErrors(files) {
-  return files.flatMap(({ path: file, base, head }) => {
-    const before = base === undefined ? 0 : countDirectives(base, file);
-    const after = countDirectives(head, file);
-    return after > before
-      ? [`${file}: ESLint directive comments that disable a ${PREFIX}* rule or every rule went from ${before} to ${after}. Fix the class string instead; name the rule a disable is for.`]
-      : [];
+export function hiddenViolations(results, suppressions, cwd = process.cwd()) {
+  return results.flatMap((result) => {
+    const file = path.relative(cwd, result.filePath).split(path.sep).join("/");
+    const fatal = result.messages.find((message) => message.fatal);
+    if (fatal) return [`${file}: ESLint can't parse it (${fatal.message}).`];
+    /** @type {Map<string, number>} */
+    const counts = new Map();
+    for (const { ruleId } of result.messages) if (ruleId?.startsWith(PREFIX)) counts.set(ruleId, (counts.get(ruleId) ?? 0) + 1);
+    return [...counts].flatMap(([rule, count]) => {
+      const allowed = suppressions[file]?.[rule]?.count ?? 0;
+      return count > allowed
+        ? [`${file}: ${count} ${rule} hit(s) with inline comments ignored, ${allowed} allowed in ${FILE}. Fix the class string; no eslint-disable or eslint config comment may hide a layout/* hit.`]
+        : [];
+    });
   });
 }
 
@@ -166,38 +157,39 @@ function resolveBase(given) {
   return given;
 }
 
-function main() {
+async function main() {
   const base = resolveBase(process.argv[2]);
   const head = existsSync(FILE) ? parseSuppressions(readFileSync(FILE, "utf8"), FILE) : {};
   const baseText = base ? tryGit(["show", `${base}:${FILE}`]) : undefined;
   // Missing at the base: the baseline is new only if the file never existed in the base's history.
   const bootstrap = baseText === undefined && (!base || !git(["log", "-1", "--format=%H", base, "--", FILE]).trim());
   const baseCounts = baseText === undefined ? {} : parseSuppressions(baseText, `${FILE} at ${base}`);
-  const changes = base ? parseChanges(git(["diff", "-M", "--name-status", "-z", "--no-ext-diff", base])) : [];
-  const renames = new Map(changes.flatMap((change) => change.from ? [[change.path, change.from]] : []));
   const tracked = new Set(git(["ls-files", "-z"]).split("\0").filter((file) => file && existsSync(file)));
+  // Changed files; on a root commit with no base, every tracked file.
+  /** @type {{ status: string, path: string, from?: string }[]} */
+  const changes = base ? parseChanges(git(["diff", "-M", "--name-status", "-z", "--no-ext-diff", base])) : [...tracked].map((file) => ({ status: "A", path: file }));
+  const renames = new Map(changes.flatMap((change) => change.from ? [[change.path, change.from]] : []));
   const { errors, entries } = compareSuppressions({ base: baseCounts, head, tracked, renames, bootstrap });
-  errors.push(...directiveErrors(changes.filter((change) => !change.status.startsWith("D") && lintedForLayout(change.path)).map((change) => ({
-    path: change.path,
-    base: change.status.startsWith("A") || change.status.startsWith("C") ? undefined : git(["show", `${base}:${change.from ?? change.path}`]),
-    head: readFileSync(change.path, "utf8"),
-  }))));
+  const linted = changes.filter((change) => !change.status.startsWith("D") && lintedForLayout(change.path)).map((change) => change.path);
+  // lintText with an explicit filePath, so no path is read as a glob pattern.
+  const eslint = inlineBlindESLint();
+  const results = (await Promise.all(linted.map((file) => eslint.lintText(readFileSync(file, "utf8"), { filePath: path.resolve(file) })))).flat();
+  errors.push(...hiddenViolations(results, head));
 
   const against = base ? base.slice(0, 12) : "an empty baseline";
   if (bootstrap && entries.length) console.log(`${FILE} is new against ${against}: review this baseline once.\n  ${entries.join("\n  ")}\n`);
   if (errors.length) {
     console.error(`Layout per-file count limit failed against ${against}:\n  ${errors.join("\n  ")}\n`);
-    console.error(`Fix the new violations; don't raise counts, add files to ${FILE} or disable ${PREFIX}* rules inline.`);
+    console.error(`Fix the new violations; don't raise counts, add files to ${FILE} or hide ${PREFIX}* hits with inline comments.`);
     console.error(`After fixing old violations, run \`bun run lint:eslint --prune-suppressions\` and commit ${FILE} with the fix.`);
     process.exitCode = 1;
     return;
   }
   console.log(bootstrap
-    ? `Layout per-file count limit: ${FILE} introduced with ${entries.length} entries.`
-    : `Layout per-file count limit passed against ${against}: ${entries.length} entries, none above the base.`);
+    ? `Layout per-file count limit: ${FILE} introduced with ${entries.length} entries; ${linted.length} changed files checked for hidden hits.`
+    : `Layout per-file count limit passed against ${against}: ${entries.length} entries, none above the base; ${linted.length} changed files checked for hidden hits.`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  try { main(); }
-  catch (error) { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; }
+  main().catch((error) => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
 }

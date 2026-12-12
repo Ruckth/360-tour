@@ -1,17 +1,25 @@
-// Layout lint rules (output/layout-overflow plan, L2). They read Tailwind classes only from
-// class-bearing expressions: className and *ClassName attributes, cn/clsx/twMerge/twJoin and cva
-// calls, and the same-file constants those name. Other strings and unreadable parts add nothing.
+// Layout lint rules (output/layout-overflow plan, L2). When in doubt, they skip: a miss is accepted
+// (the layout suite checks real geometry), a false positive is not.
 //
-// One choice at a time. An expression gives its unconditional classes, then the same classes with
-// exactly one conditional choice added: one ternary arm, one && operand, one object key, one cva
-// variant value or compound class. Two conditionals are never combined, so `a && "flex"` next to
-// `b && "truncate"` is a documented miss, not a guess. Constant-false parts add nothing. cn() and
-// twMerge() results go through the installed tailwind-merge, as they do at runtime.
+// A class value is evaluated only when every part of it is known:
+// - string literals, and template literals whose interpolations are same-file string consts;
+// - cn/twMerge (merged with the installed tailwind-merge, as at runtime) and clsx/twJoin (joined)
+//   calls whose arguments are all known;
+// - same-file consts whose initializers are known, and `as const` object members;
+// - at most one conditional part in the whole value: a ternary with two known arms, one `&&`, or one
+//   object key. Each concrete outcome is checked after merging. Local boolean and string consts fold.
+// Anything else (props, spreads, cva factory calls, other calls, a second conditional) skips the value.
+// Findings are reported where a class attribute uses the value, never at a private intermediate.
+//
+// cva definitions are checked on their own: the base, then the base with one variant value or one
+// compound class, the latter only when no other variant group or compound touches the property the
+// rule checks.
 //
 // A class counts only at the widths and pointers its variants allow. When two classes set the same
 // property, a winner is settled only when it is certain: `!` beats no `!`, a variant beats no variant,
 // and a larger min-width breakpoint beats a smaller one. Anything else is ambiguous and not reported.
-// States and child selectors (hover:, data-*, [&>a]:) are ignored.
+// The truncate rule ignores states and child selectors (hover:, data-*, [&>a]:); a bare fr track is
+// checked with its own states on. An inline style that may set the checked property skips the element.
 //
 // eslint.config.mjs blocks the rules in `blockingRules`. Their old hits are counted in
 // eslint-suppressions.json under a per-file count limit (scripts/layout-suppressions-limit.mjs). The
@@ -19,10 +27,13 @@
 import path from "node:path";
 import { twMerge } from "tailwind-merge";
 
-/** Calls that join class lists in argument order. */
-const joiners = new Set(["clsx", "cx", "classNames", "twJoin"]);
-/** Calls that join and then merge with tailwind-merge (src/lib/utils.ts `cn` uses the default config). */
-const mergers = new Set(["cn", "twMerge"]);
+/** Class helpers by local call name: the module they must come from, and whether they merge. */
+const helpers = new Map([
+  ["cn", { module: "src/lib/utils", imported: ["cn"], merge: true }],
+  ["twMerge", { module: "tailwind-merge", imported: ["twMerge"], merge: true }],
+  ["twJoin", { module: "tailwind-merge", imported: ["twJoin"], merge: false }],
+  ["clsx", { module: "clsx", imported: ["clsx", "default"], merge: false }],
+]);
 /** UI primitives whose root runs cn(<inline-flex base>, className), by module. Update with D6 if they move. */
 const flexPrimitives = new Map([["src/components/ui/button", new Set(["Button", "ButtonLink"])], ["src/components/ui/badge", new Set(["Badge"])]]);
 /** UI primitives that grow to a 44px touch target (`pointer-coarse:min-h-11`) unless told otherwise. */
@@ -48,6 +59,9 @@ export function parseToken(token) {
 }
 
 /** @typedef {ReturnType<typeof parseToken>} Token */
+
+/** @param {string} text */
+const tokensOf = (text) => text.split(/\s+/).filter(Boolean);
 
 /** tailwind-merge over one class list. @param {string[]} list */
 export const mergeClasses = (list) => tokensOf(twMerge(list.join(" ")));
@@ -118,10 +132,14 @@ const overflowX = (u) =>
   u === "truncate" || /^overflow-(x-)?(hidden|clip|auto|scroll)$/.test(u) ? "clips"
   : /^overflow-(x-)?visible$/.test(u) ? "visible"
   : undefined;
+/** An arbitrary property such as `[display:block]` that sets one of these CSS properties. @param {string[]} properties */
+const arbitrary = (properties) => (/** @type {string} */ u) => new RegExp(`^\\[(${properties.join("|")}):`).test(u);
+const arbitraryTruncation = arbitrary(["display", "white-space", "text-overflow", "overflow", "overflow-x"]);
 
 /** `truncate` (or text-ellipsis + overflow + nowrap) certainly co-active with a flex or grid display. @param {string[]} list */
 export function truncatesOnFlex(list) {
   const tokens = list.map(parseToken);
+  if (tokens.some((t) => arbitraryTruncation(t.utility))) return false;
   return contexts.some((context) =>
     valueIn(display, "other", tokens, context) === "flex" &&
     valueIn(textOverflow, "clip", tokens, context) === "ellipsis" &&
@@ -175,37 +193,26 @@ const columnTemplate = (token) => {
   const { utility } = parseToken(token);
   return /^grid-cols-\[(.+)\]$/s.exec(utility)?.[1] ?? /^\[grid-template-columns:(.+)\]$/s.exec(utility)?.[1];
 };
-
-/** @param {string} text */
-const tokensOf = (text) => text.split(/\s+/).filter(Boolean);
-
-/** Whole tokens in the static parts of a template literal; a token touching `${…}` is skipped. @param {any} node TemplateLiteral */
-function templateTokens(node) {
-  return node.quasis.flatMap((/** @type {any} */ quasi, /** @type {number} */ index) => {
-    const text = quasi.value.cooked ?? quasi.value.raw;
-    const tokens = tokensOf(text);
-    if (index > 0 && /^\S/.test(text)) tokens.shift();
-    if (index < node.quasis.length - 1 && /\S$/.test(text)) tokens.pop();
-    return tokens;
-  });
-}
-
-/** Drops repeated lists, keeping the first (the unconditional one). @param {string[][]} lists */
-const unique = (lists) => [...new Map(lists.map((list) => [list.join(" "), list])).values()];
+/** @param {string} token */
+const bareTracks = (token) => { const template = columnTemplate(token); return template ? bareFrTracks(template) : []; };
+/** @param {string} u */
+const setsColumns = (u) => /^(grid-cols-|\[grid(-template(-columns)?)?:)/.test(u);
 
 /**
- * Joins parts in order: first every part's unconditional list, then each single choice of one part
- * with the other parts' unconditional lists. @param {string[][][]} parts @returns {string[][]}
+ * Whether the column token at `index` certainly sets the columns somewhere: at some width and pointer,
+ * with its own states and selectors on, no other column class that applies there ties or beats it.
+ * @param {string[]} list @param {number} index
  */
-function concat(parts) {
-  const fixed = parts.map((part) => part[0]);
-  const lists = [fixed.flat()];
-  parts.forEach((part, i) => { for (const choice of part.slice(1)) lists.push(fixed.flatMap((list, j) => (j === i ? choice : list))); });
-  return unique(lists);
+function winsColumns(list, index) {
+  const tokens = list.map(parseToken), token = tokens[index];
+  const states = token.variants.filter((v) => applies([v], contexts[0]) === null);
+  /** @param {Token} t @param {{ width: number, coarse: boolean }} context */
+  const active = (t, context) => applies(t.variants.filter((v) => !states.includes(v)), context) === true;
+  return contexts.some((context) => active(token, context) && tokens.every((other, i) =>
+    i === index || other.utility === token.utility || !setsColumns(other.utility) || !active(other, context) || beats(token, other)));
 }
 
-/** One of the alternatives may apply, or none: nothing is unconditional. @param {...string[][]} alternatives */
-const choose = (...alternatives) => unique([[], ...alternatives.flat()]);
+// ---- Reading class values ----
 
 /** @param {any} node */
 const unwrap = (node) => {
@@ -213,128 +220,177 @@ const unwrap = (node) => {
   return node;
 };
 
-/** true or false when the value is a constant, otherwise undefined. @param {any} node @returns {boolean | undefined} */
-function constant(node) {
-  node = unwrap(node);
-  if (node?.type === "Literal") return Boolean(node.value);
-  if (node?.type === "Identifier" && node.name === "undefined") return false;
-  if (node?.type === "UnaryExpression" && node.operator === "void") return false;
-  if (node?.type === "UnaryExpression" && node.operator === "!") { const inner = constant(node.argument); return inner === undefined ? undefined : !inner; }
-  if (node?.type === "TemplateLiteral" && !node.expressions.length) return Boolean(node.quasis[0].value.cooked);
+/** The definition of the variable `name` visible at `node`, or undefined for a global. @param {any} context @param {any} node @param {string} name */
+function definitionOf(context, node, name) {
+  for (let scope = context.sourceCode.getScope(node); scope; scope = scope.upper) {
+    const variable = scope.set.get(name);
+    if (variable) return /** @type {any} */ (variable.defs[0]) ?? null;
+  }
   return undefined;
 }
 
-/** @param {any} node */
-const calleeName = (node) => node.callee.type === "Identifier" ? node.callee.name : undefined;
-/** A cn/clsx/twMerge/twJoin/cva call. @param {any} node */
-const isBuilder = (node) => {
-  const name = node?.type === "CallExpression" ? calleeName(node) ?? "" : "";
-  return joiners.has(name) || mergers.has(name) || name === "cva";
-};
-
-/** The initializer of a same-file `const`, found from the scope at `node`. @param {any} context @param {any} node @param {string} name */
+/** The raw initializer of a same-file `const name = …`. @param {any} context @param {any} node @param {string} name */
 function constInit(context, node, name) {
-  for (let scope = context.sourceCode.getScope(node); scope; scope = scope.upper) {
-    const variable = scope.set.get(name);
-    if (!variable) continue;
-    const def = /** @type {any} */ (variable.defs[0]);
-    return def?.type === "Variable" && def.parent.kind === "const" && def.node.id.type === "Identifier" ? unwrap(def.node.init) : undefined;
-  }
-  return undefined;
+  const def = definitionOf(context, node, name);
+  return def?.type === "Variable" && def.parent.kind === "const" && def.node.id.type === "Identifier" ? def.node.init : undefined;
+}
+
+/**
+ * Where an imported name comes from: a repo path ("src/lib/utils") or a package, and the imported name.
+ * Undefined for a global, null for a local binding. @param {any} context @param {any} node @param {string} name
+ */
+function importOf(context, node, name) {
+  const def = definitionOf(context, node, name);
+  if (def === undefined) return undefined;
+  if (def?.type !== "ImportBinding") return null;
+  const source = String(def.parent.source.value);
+  const file = source.startsWith("@/") ? `src/${source.slice(2)}`
+    : source.startsWith(".") ? path.relative(context.cwd, path.resolve(path.dirname(context.filename), source)).split(path.sep).join("/")
+    : source;
+  const imported = def.node.type === "ImportSpecifier" ? (def.node.imported.name ?? def.node.imported.value) : "default";
+  return { module: file.replace(/\.(tsx?|jsx?)$/, ""), imported };
+}
+
+/** The class helper a call uses, if it is one: imported under its own name from its module, or a global. @param {any} context @param {any} node CallExpression */
+function helperOf(context, node) {
+  if (node.callee.type !== "Identifier") return undefined;
+  const helper = helpers.get(node.callee.name);
+  if (!helper) return undefined;
+  const source = importOf(context, node, node.callee.name);
+  return source === undefined || (source && source.module === helper.module && helper.imported.includes(source.imported)) ? helper : undefined;
+}
+
+/** A cva() call: imported from class-variance-authority, or a global. @param {any} context @param {any} node */
+function isCva(context, node) {
+  if (node.callee.type !== "Identifier" || node.callee.name !== "cva") return false;
+  const source = importOf(context, node, "cva");
+  return source === undefined || (source?.module === "class-variance-authority" && source.imported === "cva");
 }
 
 /** @param {any} property */
 const keyName = (property) => property.key.type === "Identifier" && !property.computed ? property.key.name : typeof property.key.value === "string" ? property.key.value : undefined;
 
-/** The value of a named property of an object literal, unwrapped. @param {any} object @param {string | undefined} name */
-const field = (object, name) => object?.type === "ObjectExpression" && name !== undefined
-  ? unwrap(object.properties.find((/** @type {any} */ p) => p.type === "Property" && keyName(p) === name)?.value)
-  : undefined;
-
-/** @param {any} member MemberExpression */
-const memberName = (member) => !member.computed && member.property.type === "Identifier" ? member.property.name
-  : member.property.type === "Literal" ? String(member.property.value) : undefined;
-
-/** The object literal an identifier or member chain names, if it's a same-file const. @param {any} context @param {any} node @param {Set<any>} seen @returns {any} */
-function objectOf(context, node, seen) {
+/** true or false when a value is a literal or a same-file literal const, otherwise undefined. @param {any} context @param {any} node @param {Set<any>} [seen] @returns {boolean | undefined} */
+function constant(context, node, seen = new Set()) {
   node = unwrap(node);
   if (!node || seen.has(node)) return undefined;
   seen.add(node);
-  if (node.type === "ObjectExpression") return node;
-  if (node.type === "Identifier") return objectOf(context, constInit(context, node, node.name), seen);
-  if (node.type === "MemberExpression") return objectOf(context, field(objectOf(context, node.object, seen), memberName(node)), seen);
+  if (node.type === "Literal") return Boolean(node.value);
+  if (node.type === "TemplateLiteral" && !node.expressions.length) return Boolean(node.quasis[0].value.cooked);
+  if (node.type === "UnaryExpression" && node.operator === "void") return false;
+  if (node.type === "UnaryExpression" && node.operator === "!") { const inner = constant(context, node.argument, seen); return inner === undefined ? undefined : !inner; }
+  if (node.type === "Identifier") return node.name === "undefined" ? false : constant(context, constInit(context, node, node.name), seen);
   return undefined;
 }
 
-/** @typedef {{ context: any, resolved: Set<any> }} Reader `resolved` collects the same-file builder calls a root names. */
+/** @typedef {{ context: any, conditionals: number }} Reader */
+
+/** Every combination of the parts' outcomes, joined in order (one part at most has two). @param {string[][][]} parts */
+const combine = (parts) => parts.reduce((lists, outcomes) => lists.flatMap((list) => outcomes.map((more) => [...list, ...more])), /** @type {string[][]} */ ([[]]));
 
 /**
- * The class lists an expression can produce: [0] is unconditional, each later list adds exactly one
- * conditional choice. @param {Reader} reader @param {any} node @param {Set<any>} [seen] @returns {string[][]}
+ * The concrete class lists a value can produce, or null when a part isn't known or there is more than
+ * one conditional part. Arrays and objects count only inside a class helper call (`list`).
+ * @param {Reader} reader @param {any} node @param {Set<any>} seen @param {boolean} list @returns {string[][] | null}
  */
-export function classLists(reader, node, seen = new Set()) {
+function outcomes(reader, node, seen, list) {
   node = unwrap(node);
-  if (!node || seen.has(node)) return [[]];
+  if (!node || seen.has(node)) return null;
   seen = new Set(seen).add(node);
   /** @param {any} next */
-  const read = (next) => classLists(reader, next, seen);
-  /** Follows a same-file constant, noting a builder call so its own findings are reported there. @param {any} init */
-  const follow = (init) => { if (isBuilder(init)) reader.resolved.add(init); return init ? read(init) : [[]]; };
+  const read = (next, inList = list) => outcomes(reader, next, seen, inList);
+  /** A conditional part: counted, with every branch known and itself unconditional. @param {any[]} branches */
+  const branch = (branches) => {
+    if (++reader.conditionals > 1) return null;
+    const lists = branches.map((b) => (b === null ? [[]] : read(b)));
+    return lists.every((l) => l && l.length === 1) ? lists.map((l) => /** @type {string[][]} */ (l)[0]) : null;
+  };
+  /** Joins parts in order, or null if any is unknown. @param {(string[][] | null)[]} parts */
+  const join = (parts) => parts.every(Boolean) ? combine(/** @type {string[][][]} */ (parts)) : null;
   switch (node.type) {
-    case "Literal": return [typeof node.value === "string" ? tokensOf(node.value) : []];
+    case "Literal":
+      if (typeof node.value === "string") return [tokensOf(node.value)];
+      return node.value === null || node.value === false || node.value === true || node.value === 0 ? [[]] : null;
     case "JSXExpressionContainer": return read(node.expression);
     case "TemplateLiteral": {
-      // An interpolation glued to text (`grid-cols-${n}`) is part of a token, not a class list.
-      const loose = node.expressions.filter((/** @type {any} */ _, /** @type {number} */ i) =>
-        /(^|\s)$/.test(node.quasis[i].value.raw) && /^(\s|$)/.test(node.quasis[i + 1].value.raw));
-      return concat([[templateTokens(node)], ...loose.map(read)]);
+      // Known only when each interpolation is a same-file string standing as whole tokens; the text is
+      // then exact, in source order. Tailwind never generates a class glued to an interpolation.
+      let text = node.quasis[0].value.cooked;
+      for (let i = 0; i < node.expressions.length; i++) {
+        const value = stringValue(reader.context, node.expressions[i], seen);
+        const after = node.quasis[i + 1].value.cooked;
+        if (value === undefined || text === null || after === null || /\S$/.test(text) || /^\S/.test(after)) return null;
+        text += value + after;
+      }
+      return text === null ? null : [tokensOf(text)];
     }
     case "ConditionalExpression": {
-      const test = constant(node.test);
-      return test === true ? read(node.consequent) : test === false ? read(node.alternate) : choose(read(node.consequent), read(node.alternate));
+      const test = constant(reader.context, node.test);
+      return test === true ? read(node.consequent) : test === false ? read(node.alternate) : branch([node.consequent, node.alternate]);
     }
     case "LogicalExpression": {
-      const left = constant(node.left);
-      if (node.operator === "&&") return left === false ? [[]] : left === true ? read(node.right) : choose(read(node.right));
-      if (node.operator === "||" && left !== undefined) return left ? read(node.left) : read(node.right);
-      return choose(read(node.left), read(node.right));
+      const left = constant(reader.context, node.left);
+      if (node.operator === "&&") return left === false ? [[]] : left === true ? read(node.right) : branch([node.right, null]);
+      if (node.operator === "||") return left === true ? read(node.left) : left === false ? read(node.right) : null;
+      return null;
     }
-    case "ArrayExpression": return concat(node.elements.map(read));
-    case "ObjectExpression": return concat(node.properties.map((/** @type {any} */ property) => {
-      const key = property.type === "Property" ? keyName(property) : undefined;
-      const on = key === undefined ? false : constant(property.value);
-      return on === true ? [tokensOf(/** @type {string} */ (key))] : on === false ? [[]] : [[], tokensOf(/** @type {string} */ (key))];
-    }));
+    case "ArrayExpression":
+      return list ? join(node.elements.map((/** @type {any} */ e) => (e === null ? [[]] : e.type === "SpreadElement" ? null : read(e)))) : null;
+    case "ObjectExpression":
+      return list ? join(node.properties.map((/** @type {any} */ property) => {
+        const key = property.type === "Property" ? keyName(property) : undefined;
+        if (key === undefined) return null;
+        const on = constant(reader.context, property.value);
+        return on === true ? [tokensOf(key)] : on === false ? [[]] : branch([{ type: "Literal", value: key }, null]);
+      })) : null;
     case "CallExpression": {
-      const name = calleeName(node) ?? "";
-      if (joiners.has(name)) return concat(node.arguments.map(read));
-      if (mergers.has(name)) return concat(node.arguments.map(read)).map(mergeClasses);
-      if (name === "cva") return cvaLists(read, node);
-      // buttonVariants({ … }) for a same-file `const buttonVariants = cva(…)`.
-      const init = name ? constInit(reader.context, node, name) : undefined;
-      return init?.type === "CallExpression" && calleeName(init) === "cva" ? follow(init) : [[]];
+      const helper = helperOf(reader.context, node);
+      if (!helper) return null;
+      const lists = join(node.arguments.map((/** @type {any} */ a) => (a.type === "SpreadElement" ? null : read(a, true))));
+      return lists && helper.merge ? lists.map(mergeClasses) : lists;
     }
-    case "Identifier": return follow(constInit(reader.context, node, node.name));
-    case "MemberExpression": return follow(field(objectOf(reader.context, node.object, new Set()), memberName(node)));
-    default: return [[]];
+    case "Identifier": {
+      if (node.name === "undefined") return [[]];
+      const init = constInit(reader.context, node, node.name);
+      return init ? read(init) : null;
+    }
+    case "MemberExpression": {
+      const value = memberValue(reader.context, node);
+      return value ? read(value) : null;
+    }
+    default:
+      return null;
   }
 }
 
-/** cva(base, options): the base, plus one variant value or one compound class at a time. @param {(node: any) => string[][]} read @param {any} node */
-function cvaLists(read, node) {
-  const [base, options] = node.arguments.map(unwrap);
-  const variants = field(options, "variants");
-  const values = variants?.type === "ObjectExpression"
-    ? variants.properties.flatMap((/** @type {any} */ group) => {
-      const choices = group.type === "Property" ? unwrap(group.value) : undefined;
-      return choices?.type === "ObjectExpression" ? choices.properties.filter((/** @type {any} */ p) => p.type === "Property").map((/** @type {any} */ p) => read(p.value)) : [];
-    })
-    : [];
-  const compounds = field(options, "compoundVariants");
-  const classes = compounds?.type === "ArrayExpression"
-    ? compounds.elements.map(unwrap).filter((/** @type {any} */ e) => e?.type === "ObjectExpression").map((/** @type {any} */ e) => read(field(e, "class") ?? field(e, "className")))
-    : [];
-  return concat([read(base), choose(...values, ...classes)]);
+/** The text of a same-file string const or string literal, if known. @param {any} context @param {any} node @param {Set<any>} seen @returns {string | undefined} */
+function stringValue(context, node, seen) {
+  node = unwrap(node);
+  if (!node || seen.has(node)) return undefined;
+  if (node.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node.type === "TemplateLiteral" && !node.expressions.length) return node.quasis[0].value.cooked ?? undefined;
+  if (node.type === "Identifier") return stringValue(context, constInit(context, node, node.name), new Set(seen).add(node));
+  return undefined;
+}
+
+/** `OBJECT.key` where OBJECT is a same-file `const … = { … } as const`, so its members can't change. @param {any} context @param {any} node MemberExpression */
+function memberValue(context, node) {
+  if (node.object.type !== "Identifier") return undefined;
+  const init = constInit(context, node, node.object.name);
+  const readonly = init?.type === "TSAsExpression" && init.typeAnnotation.type === "TSTypeReference" && init.typeAnnotation.typeName.name === "const";
+  const object = readonly ? unwrap(init) : undefined;
+  const name = !node.computed && node.property.type === "Identifier" ? node.property.name : node.property.type === "Literal" ? String(node.property.value) : undefined;
+  return object?.type === "ObjectExpression" ? object.properties.find((/** @type {any} */ p) => p.type === "Property" && keyName(p) === name)?.value : undefined;
+}
+
+/** The concrete class lists of a value, or null when it can't be known. @param {any} context @param {any} node */
+export const classOutcomes = (context, node) => outcomes({ context, conditionals: 0 }, node, new Set(), false);
+
+/** One unconditional known class list in a cva definition (which joins arrays like clsx), or null. @param {any} context @param {any} node */
+function knownList(context, node) {
+  const reader = { context, conditionals: 0 };
+  const lists = outcomes(reader, node, new Set(), true);
+  return lists && reader.conditionals === 0 ? lists[0] : null;
 }
 
 /** @param {any} attribute JSXAttribute */
@@ -347,64 +403,96 @@ const elementName = (element) =>
   : element.name.type === "JSXMemberExpression" ? element.name.property.name
   : undefined;
 
-/**
- * Whether an element is Button, ButtonLink or Badge imported from the UI primitive modules, under any
- * local name. Local and shadowed bindings, and member names (Other.Button), are not.
- * @param {any} context @param {any} opening JSXOpeningElement
- */
+/** Button, ButtonLink or Badge imported from the UI primitive modules, under any local name. @param {any} context @param {any} opening JSXOpeningElement */
 function isFlexPrimitive(context, opening) {
   if (opening.name.type !== "JSXIdentifier") return false;
-  for (let scope = context.sourceCode.getScope(opening); scope; scope = scope.upper) {
-    const variable = scope.set.get(opening.name.name);
-    if (!variable) continue;
-    const def = /** @type {any} */ (variable.defs[0]);
-    if (def?.type !== "ImportBinding" || def.node.type !== "ImportSpecifier") return false;
-    const source = String(def.parent.source.value);
-    const file = source.startsWith("@/") ? `src/${source.slice(2)}`
-      : source.startsWith(".") ? path.relative(context.cwd, path.resolve(path.dirname(context.filename), source)).split(path.sep).join("/")
-      : undefined;
-    const imported = def.node.imported.type === "Identifier" ? def.node.imported.name : def.node.imported.value;
-    return Boolean(file && flexPrimitives.get(file.replace(/\.(tsx?|jsx?)$/, ""))?.has(imported));
-  }
-  return false;
+  const source = importOf(context, opening, opening.name.name);
+  return Boolean(source && flexPrimitives.get(source.module)?.has(source.imported));
 }
-
-/** An element's className lists, merged after the inline-flex base when it is a UI primitive. @param {Reader} reader @param {any} opening JSXOpeningElement */
-function elementLists(reader, opening) {
-  const attribute = opening.attributes.find((/** @type {any} */ a) => a.type === "JSXAttribute" && a.name.name === "className");
-  const own = attribute?.value ? classLists(reader, attribute.value) : [[]];
-  return isFlexPrimitive(reader.context, opening) ? concat([[["inline-flex"]], own]).map(mergeClasses) : own;
-}
-
-/** Inside a class attribute or another builder call, so read there. @param {any} context @param {any} node */
-const isNested = (context, node) => context.sourceCode.getAncestors(node).some((/** @type {any} */ a) => isClassAttribute(a) || isBuilder(a));
-/** A builder call that is read on its own: not inside a class attribute or another builder call. @param {any} context @param {any} node */
-const isRoot = (context, node) => isBuilder(node) && !isNested(context, node);
 
 /**
- * Visits every class-bearing root (a class attribute, or a builder call outside one) and reports each
- * finding once: where it is written, or at a same-file builder constant that has it on its own.
- * @param {any} context @param {(lists: string[][]) => string[]} findings keys of what is wrong
- * @param {(node: any, key: string) => void} report
+ * An element's className outcomes, merged after the inline-flex base of a UI primitive. Null when
+ * unknown, or when a spread after className could replace it. @param {any} context @param {any} opening JSXOpeningElement
  */
-function eachRoot(context, findings, report) {
-  /** @param {any} node @param {(reader: Reader) => string[][]} read */
-  const check = (node, read) => {
-    const reader = { context, resolved: new Set() };
-    const found = new Set(findings(read(reader)));
-    if (!found.size) return;
-    const elsewhere = new Set([...reader.resolved].filter((init) => isRoot(context, init))
-      .flatMap((init) => findings(classLists({ context, resolved: new Set() }, init))));
-    for (const key of found) if (!elsewhere.has(key)) report(node, key);
-  };
+function elementOutcomes(context, opening) {
+  const index = opening.attributes.findIndex((/** @type {any} */ a) => a.type === "JSXAttribute" && a.name.name === "className");
+  if (opening.attributes.slice(index + 1).some((/** @type {any} */ a) => a.type === "JSXSpreadAttribute")) return null;
+  const attribute = opening.attributes[index];
+  const lists = attribute?.value ? classOutcomes(context, attribute.value) : [[]];
+  return lists && isFlexPrimitive(context, opening) ? lists.map((list) => mergeClasses(["inline-flex", ...list])) : lists;
+}
+
+/**
+ * Whether an element's inline style may set one of these keys: a spread may carry a style, and a style
+ * may set them unless it is an object literal without them. @param {any} opening @param {string[]} keys
+ */
+function styleMaySet(opening, keys) {
+  if (opening.attributes.some((/** @type {any} */ a) => a.type === "JSXSpreadAttribute")) return true;
+  const style = opening.attributes.find((/** @type {any} */ a) => a.type === "JSXAttribute" && a.name.name === "style");
+  if (!style) return false;
+  const value = style.value?.type === "JSXExpressionContainer" ? unwrap(style.value.expression) : undefined;
+  return value?.type !== "ObjectExpression" || value.properties.some((/** @type {any} */ p) => p.type !== "Property" || keys.includes(keyName(p) ?? ""));
+}
+
+/**
+ * The class lists a cva definition produces on its own: the base, then the base with one variant
+ * value or compound class, only when no other variant group or compound touches what the rule checks.
+ * @param {any} context @param {any} node @param {(token: string) => boolean} touches
+ */
+function cvaOutcomes(context, node, touches) {
+  const [base, options] = node.arguments.map(unwrap);
+  const baseList = base ? knownList(context, base) : [];
+  if (!baseList) return [];
+  /** @param {any} object @param {string} name */
+  const field = (object, name) => object?.type === "ObjectExpression"
+    ? unwrap(object.properties.find((/** @type {any} */ p) => p.type === "Property" && keyName(p) === name)?.value) : undefined;
+  const variants = field(options, "variants");
+  /** @type {(string[] | null)[][]} */
+  const groups = variants?.type === "ObjectExpression" ? variants.properties.map((/** @type {any} */ group) => {
+    const values = group.type === "Property" ? unwrap(group.value) : undefined;
+    return values?.type === "ObjectExpression"
+      ? values.properties.map((/** @type {any} */ p) => (p.type === "Property" ? knownList(context, p.value) : null))
+      : [null];
+  }) : [];
+  const compounds = field(options, "compoundVariants");
+  /** @type {(string[] | null)[]} */
+  const compoundLists = compounds?.type === "ArrayExpression"
+    ? compounds.elements.map((/** @type {any} */ e) => { const entry = unwrap(e); return entry?.type === "ObjectExpression" ? knownList(context, field(entry, "class") ?? field(entry, "className")) : null; })
+    : [];
+  /** An unknown list may touch anything. @param {(string[] | null)[]} lists */
+  const touchesAny = (lists) => lists.some((list) => !list || list.some(touches));
+  const lists = [baseList];
+  groups.forEach((values, g) => {
+    if (touchesAny(groups.filter((_, other) => other !== g).flat()) || touchesAny(compoundLists)) return;
+    for (const value of values) if (value) lists.push([...baseList, ...value]);
+  });
+  compoundLists.forEach((compound, c) => {
+    if (!compound || touchesAny(groups.flat()) || touchesAny(compoundLists.filter((_, other) => other !== c))) return;
+    lists.push([...baseList, ...compound]);
+  });
+  return lists;
+}
+
+/**
+ * Visits each class attribute (the consumer of a class value) and each cva definition, and reports
+ * each finding once per location.
+ * @param {any} context
+ * @param {{ touches: (token: string) => boolean, styleKeys?: string[], findings: (lists: string[][]) => string[], report: (node: any, key: string) => void }} rule
+ */
+function eachClassValue(context, { touches, styleKeys = [], findings, report }) {
   return {
     /** @param {any} node */
     JSXAttribute(node) {
       if (!isClassAttribute(node) || !node.value) return;
-      check(node, (reader) => node.name.name === "className" ? elementLists(reader, node.parent) : classLists(reader, node.value));
+      const element = node.name.name === "className";
+      if (element && styleKeys.length && styleMaySet(node.parent, styleKeys)) return;
+      const lists = element ? elementOutcomes(context, node.parent) : classOutcomes(context, node.value);
+      if (lists) for (const key of new Set(findings(lists))) report(node, key);
     },
     /** @param {any} node */
-    CallExpression(node) { if (isRoot(context, node)) check(node, (reader) => classLists(reader, node)); },
+    CallExpression(node) {
+      if (isCva(context, node)) for (const key of new Set(findings(cvaOutcomes(context, node, touches)))) report(node, key);
+    },
   };
 }
 
@@ -413,27 +501,40 @@ const meta = (message) => ({ type: "problem", schema: [], messages: { violation:
 
 // ---- Blocking rules ----
 
+/** @param {string} token */
+const touchesTruncation = (token) => {
+  const { utility } = parseToken(token);
+  return [display, textOverflow, whiteSpace, overflowX].some((property) => property(utility) !== undefined) || arbitraryTruncation(utility);
+};
+
 /** @type {import("eslint").Rule.RuleModule} */
 const noTruncateOnFlex = {
   meta: meta("`truncate` on a flex or grid box never shows an ellipsis: the text sits in an anonymous flex item. Put `truncate` on an inner text span with `min-w-0` (<span className=\"min-w-0 truncate\">)."),
   create(context) {
-    return eachRoot(context, (lists) => lists.some(truncatesOnFlex) ? ["truncate"] : [], (node) => context.report({ node, messageId: "violation" }));
+    return eachClassValue(context, {
+      touches: touchesTruncation,
+      styleKeys: ["display"],
+      findings: (lists) => lists.some(truncatesOnFlex) ? ["truncate"] : [],
+      report: (node) => context.report({ node, messageId: "violation" }),
+    });
   },
 };
-
-/** @param {string} token */
-const bareTracks = (token) => { const template = columnTemplate(token); return template ? bareFrTracks(template) : []; };
 
 /** @type {import("eslint").Rule.RuleModule} */
 const noBareFrTrack = {
   meta: meta("`{{token}}` has {{tracks}}. A bare `fr` track can't shrink below its content's min-content width, so a long word or wide child widens the grid. Use `minmax(0,1fr)`: `{{fixed}}`."),
   create(context) {
-    return eachRoot(context, (lists) => lists.flat().filter((token) => bareTracks(token).length), (node, token) => {
-      const template = /** @type {string} */ (columnTemplate(token));
-      const at = token.lastIndexOf(template);
-      const named = [...new Set(bareTracks(token))].map((track) => `\`${track}\``);
-      const fixed = token.slice(0, at) + minmaxTemplate(template) + token.slice(at + template.length);
-      context.report({ node, messageId: "violation", data: { token, tracks: named.length > 1 ? `bare ${named.join(", ")} tracks` : `a bare ${named[0]} track`, fixed } });
+    return eachClassValue(context, {
+      touches: (token) => setsColumns(parseToken(token).utility),
+      styleKeys: ["gridTemplateColumns", "gridTemplate", "grid"],
+      findings: (lists) => lists.flatMap((list) => list.filter((token, i) => bareTracks(token).length && winsColumns(list, i))),
+      report: (node, token) => {
+        const template = /** @type {string} */ (columnTemplate(token));
+        const at = token.lastIndexOf(template);
+        const named = [...new Set(bareTracks(token))].map((track) => `\`${track}\``);
+        const fixed = token.slice(0, at) + minmaxTemplate(template) + token.slice(at + template.length);
+        context.report({ node, messageId: "violation", data: { token, tracks: named.length > 1 ? `bare ${named.join(", ")} tracks` : `a bare ${named[0]} track`, fixed } });
+      },
     });
   },
 };
@@ -464,8 +565,8 @@ function childElements(element, depth) {
   return depth > 1 ? [...direct, ...direct.flatMap((/** @type {any} */ child) => childElements(child, depth - 1))] : direct;
 }
 
-/** @param {any} context @param {any} opening */
-const listsOf = (context, opening) => elementLists({ context, resolved: new Set() }, opening);
+/** Known className outcomes of an element, or none. @param {any} context @param {any} opening */
+const listsOf = (context, opening) => elementOutcomes(context, opening) ?? [];
 /** @param {string[]} list */
 const parsedIn = (list) => list.map(parseToken);
 /** A `pointer-coarse:` height or size of 44px or more. @param {Token} t */
@@ -475,7 +576,7 @@ const touchHeight = (t) => t.variants.includes("pointer-coarse") && /^(min-h|h|s
 function growsOnTouch(context, element) {
   const name = elementName(element.openingElement) ?? "";
   const lists = listsOf(context, element.openingElement);
-  const reset = lists.every((list) => parsedIn(list).some((t) => t.variants.includes("pointer-coarse") && /^(min-h|h)-(0|auto)$/.test(t.utility)));
+  const reset = lists.length > 0 && lists.every((list) => parsedIn(list).some((t) => t.variants.includes("pointer-coarse") && /^(min-h|h)-(0|auto)$/.test(t.utility)));
   const linkButton = element.openingElement.attributes.some((/** @type {any} */ a) => a.type === "JSXAttribute" && a.name.name === "variant" && a.value?.value === "link");
   return (touchControls.has(name) && !reset && !linkButton) || lists.some((list) => parsedIn(list).some(touchHeight));
 }
@@ -505,10 +606,11 @@ const noFixedHeightAroundTouch = {
 const noResponsiveContents = {
   meta: meta("`{{token}}` removes this box at some widths, so its children join the parent's layout and lose their own sizing and wrapping. Restructure the row instead of flattening it."),
   create(context) {
-    return eachRoot(context, (lists) => lists.flat().filter((token) => {
-      const { variants, utility } = parseToken(token);
-      return utility === "contents" && variants.length > 0;
-    }), (node, token) => context.report({ node, messageId: "violation", data: { token } }));
+    return eachClassValue(context, {
+      touches: () => false,
+      findings: (lists) => lists.flat().filter((token) => { const { variants, utility } = parseToken(token); return utility === "contents" && variants.length > 0; }),
+      report: (node, token) => context.report({ node, messageId: "violation", data: { token } }),
+    });
   },
 };
 
@@ -516,7 +618,11 @@ const noResponsiveContents = {
 const noBreakAll = {
   meta: meta("`break-all` splits words anywhere, even words that would fit on the next line. Use `[overflow-wrap:anywhere]` for text; keep `break-all` for codes, URLs and IDs."),
   create(context) {
-    return eachRoot(context, (lists) => lists.flat().filter((token) => parseToken(token).utility === "break-all"), (node) => context.report({ node, messageId: "violation" }));
+    return eachClassValue(context, {
+      touches: () => false,
+      findings: (lists) => lists.flat().filter((token) => parseToken(token).utility === "break-all"),
+      report: (node) => context.report({ node, messageId: "violation" }),
+    });
   },
 };
 

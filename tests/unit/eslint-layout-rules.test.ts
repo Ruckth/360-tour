@@ -85,9 +85,32 @@ tester.run('no-truncate-on-flex', layout.rules['no-truncate-on-flex'], {
     '<p className="block! sm:flex sm:truncate">{name}</p>',
     '<p className="block! pointer-coarse:flex pointer-coarse:truncate">{name}</p>',
     '<p className="pointer-coarse:flex md:block md:truncate">{name}</p>',
-    // An unreadable part adds nothing.
-    '<div className={cn(rowClass, "truncate")}>{name}</div>',
-    '<div className={`${display} truncate`}>{name}</div>',
+    // A part that isn't fully known skips the whole value: props, unknown names, glued interpolations,
+    // arrays outside a class helper, a renamed import and cva factory calls.
+    '<div className={cn(rowClass, "flex truncate")}>{name}</div>',
+    '<div className={`${display} flex truncate`}>{name}</div>',
+    'const tone = "text-sm"; const C = () => <div className={`flex${tone} truncate`}>{name}</div>;',
+    'const parts = ["flex", "truncate"]; const C = () => <div className={parts}>{name}</div>;',
+    'import { join as cn } from "@/lib/utils"; const C = () => <div className={cn("flex truncate")}>{name}</div>;',
+    'const styles = cva("", { variants: { size: { sm: "flex", lg: "block" } } }); const X = () => <div className={cn(styles({ size: "lg" }), "truncate")} />;',
+    // Exactly the two arms of a ternary, after merging: truncate block, truncate hidden.
+    '<div className={cn("flex truncate", open ? "block" : "hidden")}>{name}</div>',
+    // A second conditional skips the value; a local constant folds like a literal.
+    '<div className={cn("flex", open && "truncate", open && "block")}>{name}</div>',
+    'const enabled = false; const C = () => <div className={cn("flex", enabled && "truncate")}>{name}</div>;',
+    // Interpolations stay in source order before merging: block truncate.
+    'const display = "flex"; const C = () => <div className={cn(`${display} block truncate`)}>{name}</div>;',
+    // A private intermediate is checked only where it is used.
+    'const row = cn("flex truncate"); const C = () => <div className={cn(row, "block")}>{name}</div>;',
+    // An inline style, a spread that may carry one, or an arbitrary display property may override flex.
+    '<div className="flex truncate" style={{ display: "block" }}>{name}</div>',
+    '<div className="flex truncate" style={styles}>{name}</div>',
+    '<div {...props} className="flex truncate">{name}</div>',
+    '<div className="flex truncate" {...props}>{name}</div>',
+    '<div className="flex truncate [display:block]!">{name}</div>',
+    // cva: the compound is skipped because the size group also sets display (only sm truncates, and block! wins there).
+    'const chip = cva("flex", { variants: { size: { sm: "block!", lg: "flex" } }, compoundVariants: [{ size: "sm", className: "truncate" }] });',
+    'const chip = cva("flex", { variants: { size: { sm: "truncate" }, tone: { plain: "block" } } });',
     'const chip = cva("inline-flex items-center", { variants: { size: { sm: "h-8", lg: "h-10" } } });',
     'const chip = cva("flex", { variants: { size: { sm: "h-8" } } } as const);',
     'const chip = cva("flex", { variants: { size: { sm: "h-8" } } } satisfies Config);',
@@ -108,13 +131,18 @@ tester.run('no-truncate-on-flex', layout.rules['no-truncate-on-flex'], {
     // cn() arguments, one conditional part, template literals and object keys.
     { code: '<span className={cn("flex items-center", selected && "truncate")}>{name}</span>', errors: [violation] },
     { code: '<span className={clsx("inline-flex", { truncate: compact })}>{name}</span>', errors: [violation] },
-    { code: '<span className={`flex ${tone} max-w-40 truncate`}>{name}</span>', errors: [violation] },
+    { code: 'const tone = "text-sm"; const C = () => <span className={`flex ${tone} max-w-40 truncate`}>{name}</span>;', errors: [violation] },
+    { code: 'const display = "block"; const C = () => <div className={cn(`${display} flex truncate`)}>{name}</div>;', errors: [violation] },
+    { code: '<div className={cn("flex", open ? "truncate" : "block")}>{name}</div>', errors: [violation] },
+    { code: 'const enabled = true; const C = () => <div className={cn("flex", enabled && "truncate")}>{name}</div>;', errors: [violation] },
+    { code: '<div className="flex truncate" style={{ color: "red" }}>{name}</div>', errors: [violation] },
     { code: '<div className={cn("block", "flex truncate")}>{name}</div>', errors: [violation] },
-    // Same-file constants, at the use site; a self-contained builder constant once, where it is written.
+    // Same-file constants, reported at each element that uses them.
     { code: 'const chip = "inline-flex max-w-48 truncate rounded-full"; const C = () => <span className={chip}>{code}</span>;', errors: [violation] },
     { code: 'const styles = { chip: "flex truncate" } as const; const C = () => <span className={styles.chip}>{code}</span>;', errors: [violation] },
     { code: 'const row = cn("flex"); const C = () => <div className={cn(row, "truncate")}>{name}</div>;', errors: [violation] },
-    { code: 'const row = cn("flex gap-2", "truncate"); const A = () => <div className={row} />; const B = () => <p className={row} />;', errors: [violation] },
+    { code: 'const row = cn("flex gap-2", "truncate"); const A = () => <div className={row} />; const B = () => <p className={row} />;', errors: [violation, violation] },
+    { code: 'const row = cn("flex truncate"); const A = () => <div className={cn(row, "block")} />; const B = () => <p className={row} />;', errors: [violation] },
     { code: `${button}const label = cn("truncate"); const C = () => <Button className={label}>{name}</Button>;`, errors: [violation] },
     // cva: one variant value or one compound class at a time, with TypeScript assertions.
     { code: 'const chip = cva("inline-flex items-center", { variants: { size: { sm: "h-8 truncate", lg: "h-10" } } });', errors: [violation] },
@@ -155,6 +183,14 @@ tester.run('no-bare-fr-track', layout.rules['no-bare-fr-track'], {
     'type Template = "grid-cols-[1fr_auto]";',
     'const c = cn({ "grid-cols-[1fr_auto]": false });',
     '<div className={cn("grid-cols-[1fr_auto]", "grid-cols-2")} />',
+    // Exactly the two arms of a ternary, after merging; interpolations in source order; consumers only.
+    '<div className={cn("grid-cols-[1fr_auto]", open ? "grid-cols-1" : "grid-cols-2")} />',
+    'const cols = "grid-cols-[1fr_auto]"; const A = () => <div className={cn(`${cols} grid-cols-2`)} />;',
+    'const grid = cn("grid-cols-[1fr_auto]"); const A = () => <div className={cn(grid, "grid-cols-2")} />;',
+    // Two unmerged column classes of the same rank: no certain winner.
+    '<div className="grid grid-cols-[1fr_auto] grid-cols-2" />',
+    '<div className="grid grid-cols-[1fr_auto]" style={{ gridTemplateColumns: "1fr" }} />',
+    'const table = cva("grid", { variants: { size: { sm: "grid-cols-[1fr_6rem]" }, density: { tight: "grid-cols-1" } } });',
   ],
   invalid: [
     {
@@ -174,7 +210,11 @@ tester.run('no-bare-fr-track', layout.rules['no-bare-fr-track'], {
       errors: [{ messageId: 'violation', data: { token: 'pointer-coarse:grid-cols-[repeat(2,1fr)]', tracks: 'a bare `1fr` track', fixed: 'pointer-coarse:grid-cols-[repeat(2,minmax(0,1fr))]' } }],
     },
     { code: '<div className={cn("grid gap-3", wide && "sm:grid-cols-[minmax(0,1fr)_1fr]")} />', errors: [violation] },
-    { code: '<div className={`grid ${gap} grid-cols-[2fr_1fr]`} />', errors: [violation] },
+    { code: 'const gap = "gap-3"; const A = () => <div className={`grid ${gap} grid-cols-[2fr_1fr]`} />;', errors: [violation] },
+    { code: 'const cols = "grid-cols-[1fr_auto]"; const A = () => <div className={cn(`grid-cols-2 ${cols}`)} />;', errors: [violation] },
+    { code: '<div className={cn("grid-cols-[1fr_auto]", open ? "grid-cols-1" : "gap-2")} />', errors: [violation] },
+    { code: '<div className="grid grid-cols-[1fr_auto] md:grid-cols-3" />', errors: [violation] },
+    { code: 'const grid = cn("grid-cols-[1fr_auto]"); const A = () => <div className={cn(grid, "grid-cols-2")} />; const B = () => <div className={grid} />;', errors: [violation] },
     { code: '<div className={clsx({ "grid-cols-[1fr_auto]": compact })} />', errors: [violation] },
     { code: 'const table = cva("grid", { variants: { size: { sm: "grid-cols-[1fr_6rem]" } } });', errors: [violation] },
     { code: 'const COLS = "grid-cols-[1fr_auto]"; const A = () => <div className={cn("grid", COLS)} />;', errors: [violation] },

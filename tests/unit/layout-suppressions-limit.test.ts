@@ -1,9 +1,11 @@
 // The per-file count limit on eslint-suppressions.json (scripts/layout-suppressions-limit.mjs): old
 // layout/* violations may shrink or move with a renamed file, never grow, and never spread to new
-// files; layout or blanket ESLint directive comments may not increase in a changed file.
+// files; no inline directive or inline config may hide a layout/* hit in a changed TS/TSX file under src/.
+import path from 'node:path';
+import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 import {
-  compareSuppressions, countDirectives, directiveErrors, isLayoutDirective, lintedForLayout, parseChanges, parseSuppressions,
+  compareSuppressions, hiddenViolations, inlineBlindESLint, lintedForLayout, parseChanges, parseSuppressions,
 } from '../../scripts/layout-suppressions-limit.mjs';
 
 const fr = 'layout/no-bare-fr-track';
@@ -118,56 +120,69 @@ describe('parseChanges', () => {
   });
 });
 
-describe('ESLint directive comments', () => {
+describe('inline directives and inline config', () => {
+  const cwd = process.cwd();
+  const normal = new ESLint({ cwd, ruleFilter: ({ ruleId }) => ruleId.startsWith('layout/') });
+  const blind = inlineBlindESLint(cwd);
+  const flex = 'export const X = () => <p className="flex truncate">Text</p>;';
+  const file = 'src/components/GuardFixture.tsx';
+  /** Layout hits in normal lint, and the guard's errors with inline config off. */
+  const check = async (code: string, at = file, suppressions = {}) => {
+    const filePath = path.join(cwd, at);
+    const [shown] = await normal.lintText(code, { filePath });
+    return {
+      shown: shown.messages.filter((m) => m.ruleId?.startsWith('layout/')).length,
+      errors: hiddenViolations(await blind.lintText(code, { filePath }), suppressions, cwd),
+    };
+  };
+  const hidden = [`${file}: 1 layout/no-truncate-on-flex hit(s) with inline comments ignored, 0 allowed in eslint-suppressions.json. Fix the class string; no eslint-disable or eslint config comment may hide a layout/* hit.`];
+
   it.each([
-    ['eslint-disable-next-line layout/no-bare-fr-track -- wide table', true],
-    [' eslint-disable-line layout/no-truncate-on-flex ', true],
-    [' eslint-disable react-hooks/exhaustive-deps, layout/no-bare-fr-track ', true],
-    [' eslint-disable ', true],
-    [' eslint-disable-next-line -- legacy', true],
-    [' eslint-disable-line', true],
-    [' eslint\n  "layout/no-truncate-on-flex": "off"\n', true],
-    ['\n eslint-disable\n', true],
-    [' eslint-disable-next-line react-hooks/exhaustive-deps -- runs once ', false],
-    [' eslint quotes: "off" ', false],
-    [' eslint-enable layout/no-bare-fr-track ', false],
-    [' Avoid eslint-disable layout/no-bare-fr-track here; fix the class instead. ', false],
-  ])('%j → %s', (value, expected) => {
-    expect(isLayoutDirective(value)).toBe(expected);
+    ['a quoted next-line rule', `// eslint-disable-next-line "layout/no-truncate-on-flex"\n${flex}`],
+    ['a single-quoted block rule', `/* eslint-disable 'layout/no-truncate-on-flex' */\n${flex}`],
+    ['a quoted trailing -line rule', `${flex} // eslint-disable-line "layout/no-truncate-on-flex"`],
+    ['an empty rule list', `/* eslint-disable , */\n${flex}`],
+    ['a blanket disable', `/* eslint-disable */\n${flex}`],
+    ['a multiline blanket disable', `/*\n  eslint-disable\n*/\n${flex}`],
+    ['a blanket next-line disable with a reason', `// eslint-disable-next-line -- legacy\n${flex}`],
+    ['inline config with an escaped slash', `/* eslint "layout\\/no-truncate-on-flex": "off" */\n${flex}`],
+    ['multiline inline config', `/* eslint\n  "layout/no-truncate-on-flex": "off"\n*/\n${flex}`],
+  ])('fails a hit hidden by %s', async (_, code) => {
+    // Normal lint shows nothing, so the comment really hides the hit; the guard still counts it.
+    expect(await check(code)).toEqual({ shown: 0, errors: hidden });
+  }, 30_000);
+
+  it('fails the moved TSX file of a JS file with a blanket disable, at a Thai path with spaces', async () => {
+    const at = 'src/components/ไทย อื่น.tsx';
+    const { errors } = await check(`/* eslint-disable */\n${flex}`, at);
+    expect(errors).toEqual([hidden[0].replace(file, at)]);
   });
 
-  it('counts comments only, not strings, regexes or JSX text', () => {
-    const text = [
-      'const note = "// eslint-disable-next-line layout/no-bare-fr-track";',
-      'const re = /\\/\\* eslint-disable \\*\\//;',
-      '// eslint-disable-next-line layout/no-truncate-on-flex',
-      'export const A = () => <p className="flex">{/* eslint-disable-line */}eslint-disable layout/x</p>;',
-      '/*',
-      '  eslint-disable',
-      '*/',
-    ].join('\n');
-    expect(countDirectives(text, 'src/A.tsx')).toBe(3);
+  it('passes prose, unrelated named disables and clean files', async () => {
+    const clean = 'export const X = () => <p className="truncate">Text</p>;';
+    expect(await check(`// eslint layout/no-truncate-on-flex is useful\n${clean}`)).toEqual({ shown: 0, errors: [] });
+    expect(await check(`// eslint-disable-next-line no-console -- debugging\nconsole.log(1);\n${clean}`)).toEqual({ shown: 0, errors: [] });
+    expect(await check(`const note = "// eslint-disable-next-line layout/no-truncate-on-flex";\n${clean}`)).toEqual({ shown: 0, errors: [] });
   });
 
-  it('fails a file that gains a directive, including a multiline one, and passes the rest', () => {
-    const file = 'src/components/Row.tsx';
-    const plain = 'export const Row = () => <div className="flex" />;\n';
-    const multiline = `/* eslint\n  "layout/no-truncate-on-flex": "off"\n*/\n${plain}`;
-    const blanket = `/*\n eslint-disable\n*/\n${plain}`;
-    const scoped = `// eslint-disable-next-line react-hooks/exhaustive-deps -- runs once\n${plain}`;
-    expect(directiveErrors([{ path: file, base: plain, head: multiline }])).toEqual([
-      `${file}: ESLint directive comments that disable a layout/* rule or every rule went from 0 to 1. Fix the class string instead; name the rule a disable is for.`,
-    ]);
-    expect(directiveErrors([{ path: file, base: plain, head: blanket }])).toHaveLength(1);
-    expect(directiveErrors([{ path: 'src/ไทย อื่น.tsx', base: undefined, head: `${plain}// eslint-disable-line layout/no-bare-fr-track\n` }])).toHaveLength(1);
-    expect(directiveErrors([{ path: file, base: plain, head: scoped }])).toEqual([]);
-    expect(directiveErrors([{ path: file, base: multiline, head: multiline }])).toEqual([]);
-    expect(directiveErrors([{ path: file, base: multiline, head: plain }])).toEqual([]);
+  it('allows old hits up to their suppressed count', async () => {
+    const suppressions = { [file]: { 'layout/no-truncate-on-flex': { count: 1 } } };
+    expect((await check(flex, file, suppressions)).errors).toEqual([]);
+    const errors = (await check(`${flex}\n// eslint-disable-next-line layout/no-truncate-on-flex\nexport const Y = () => <p className="flex truncate">More</p>;`, file, suppressions)).errors;
+    expect(errors).toEqual([hidden[0].replace('1 layout', '2 layout').replace('0 allowed', '1 allowed')]);
   });
 
-  it('counts only the TS files the layout rules lint', () => {
+  it('parses each head file in its own language, so extension-changing renames pass', async () => {
+    expect((await check('export const id = <T,>(x: T) => x;', 'src/lib/Common.tsx')).errors).toEqual([]);
+    expect((await check('export const W = () => null;', 'src/lib/W.ts')).errors).toEqual([]);
+    // JSX in a .ts file is an error at head.
+    expect((await check('export const W = () => <div />;', 'src/lib/W.ts')).errors).toEqual([expect.stringMatching(/^src\/lib\/W\.ts: ESLint can't parse it/)]);
+  });
+
+  it('checks only the TS files the layout rules lint', () => {
     expect(lintedForLayout('src/components/Row.tsx')).toBe(true);
     expect(lintedForLayout('src/lib/utils.ts')).toBe(true);
+    expect(lintedForLayout('src/lib/legacy.js')).toBe(false);
     expect(lintedForLayout('tests/unit/eslint-layout-rules.test.ts')).toBe(false);
     expect(lintedForLayout('src/start-app/routeTree.gen.ts')).toBe(false);
     expect(lintedForLayout('src/components/reui/calendar.tsx')).toBe(false);
