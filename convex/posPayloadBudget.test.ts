@@ -4,7 +4,7 @@ import { convexTest } from 'convex-test';
 // convex-test counts every get, patch and returned query row the way native Convex does.
 import { TransactionMetricsTracker } from 'convex-test/dist/transactionMetrics.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
 
@@ -18,7 +18,7 @@ type Cost = { bytes?: number; reads: number; writes?: number };
 const CEILINGS: Record<string, Cost> = {
   'getOrder (checkout)': { bytes: 11435, reads: 45 },
   stableCatalog: { bytes: 28089, reads: 70 },
-  recentCatalogRanking: { bytes: 388, reads: 317 },
+  recentCatalogRanking: { bytes: 388, reads: 3 }, // was 301 reads before the ranking row (#243)
   forOrder: { bytes: 3, reads: 3 },
   orderMembership: { bytes: 5, reads: 24 },
   'listOpenOrders (20)': { bytes: 5012, reads: 23 },
@@ -116,6 +116,7 @@ it('keeps POS query payloads and command reads/writes within budget', async () =
 
   const order = await measure('getOrder (checkout)', () => admin.query(api.pos.orders.getOrder, { orderId, view: 'checkout' }));
   await measure('stableCatalog', () => admin.query(api.pos.catalog.stableCatalog, {}));
+  await t.mutation(internal.pos.catalog.refreshRanking, {}); // steady state: the cron keeps one ranking row
   await measure('recentCatalogRanking', () => admin.query(api.pos.catalog.recentCatalogRanking, {}));
   await measure('forOrder', () => admin.query(api.pos.staffApprovals.forOrder, { orderId }));
   await measure('orderMembership', () => admin.query(api.pos.memberships.orderMembership, { orderId }));
