@@ -39,7 +39,9 @@ export const bookingRulesValidator = v.object({
 	reviewDaysAfter: v.optional(v.number()),
 	minNights: v.optional(v.number()),
 	maxAdvanceDays: v.optional(v.number()),
-	sameDayCutoff: v.optional(v.string())
+	sameDayCutoff: v.optional(v.string()),
+	guestBookingsPerHour: v.optional(v.number()),
+	siteBookingsPerHour: v.optional(v.number())
 });
 
 export const BOOKING_RULE_DEFAULTS = {
@@ -49,10 +51,21 @@ export const BOOKING_RULE_DEFAULTS = {
 	reviewDaysAfter: 1,
 	minNights: 1,
 	maxAdvanceDays: 365,
-	sameDayCutoff: ''
+	sameDayCutoff: '',
+	/** Guest bookings an hour per phone (and per email for villas), counted separately for villas and services. */
+	guestBookingsPerHour: 20,
+	/** Guest bookings an hour across the site, counted separately for villas and services. */
+	siteBookingsPerHour: 200
 };
 
 export type BookingRules = typeof BOOKING_RULE_DEFAULTS;
+
+/** Booking-rate limits stay server-side; the guest site gets every other booking rule. */
+export type PublicBookingRules = Omit<BookingRules, 'guestBookingsPerHour' | 'siteBookingsPerHour'>;
+export function publicBookingRules(rules: BookingRules): PublicBookingRules {
+	const { unpaidHoldMinutes, chatQuoteValidityMinutes, preArrivalDaysBefore, reviewDaysAfter, minNights, maxAdvanceDays, sameDayCutoff } = rules;
+	return { unpaidHoldMinutes, chatQuoteValidityMinutes, preArrivalDaysBefore, reviewDaysAfter, minNights, maxAdvanceDays, sameDayCutoff };
+}
 
 /** Minimum unpaid stay hold (minutes) required before advertising Thai QR (PromptPay) on new stays. */
 export const PROMPTPAY_MIN_STAY_HOLD_MINUTES = 60;
@@ -63,7 +76,9 @@ export const BOOKING_RULE_RANGES = {
 	preArrivalDaysBefore: [1, 30],
 	reviewDaysAfter: [1, 7],
 	minNights: [1, 365],
-	maxAdvanceDays: [0, 730]
+	maxAdvanceDays: [0, 730],
+	guestBookingsPerHour: [1, 200],
+	siteBookingsPerHour: [10, 5000]
 } as const;
 
 export function resolveBookingRules(row: Pick<Doc<'siteSettings'>, 'bookingRules'> | null): BookingRules {

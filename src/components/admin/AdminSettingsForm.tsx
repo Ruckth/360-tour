@@ -366,6 +366,11 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
       title: "Guest reminders",
       names: ["preArrivalDaysBefore", "reviewDaysAfter"],
     },
+    {
+      title: "Booking limits",
+      description: "Villa and service bookings each have their own hourly count",
+      names: ["guestBookingsPerHour", "siteBookingsPerHour"],
+    },
   ];
 
   return (

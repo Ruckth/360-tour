@@ -24,6 +24,7 @@ import { appointmentHoldExpiresAt, buildServiceRangeOffer } from '../shared/serv
 import { resolveServiceOption } from './private/serviceCatalog';
 import { confirmServiceAttendee } from '../pos/model';
 import { refuse } from '../shared/refuse';
+import { canonicalPhone } from '../shared/phone';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -209,6 +210,19 @@ async function prepareQuote(
 	};
 }
 
+/**
+ * Spends one service booking from the guest's and the site's hourly budgets (Settings › Booking rules),
+ * kept apart from villa bookings. Call it after the appointment is written, in the same mutation and
+ * outside any try/catch: a refusal throws, so the appointment, its linked order and hold-expiry job roll
+ * back with the budget, and a slot that was just taken spends nothing.
+ */
+export async function spendServiceBookingBudget(ctx: MutationCtx, guestPhone: string) {
+	const HOUR = 60 * MINUTE;
+	const { guestBookingsPerHour, siteBookingsPerHour } = (await getEffectiveSettings(ctx)).bookingRules;
+	await enforceRateLimit(ctx, `service-booking-phone:${canonicalPhone(guestPhone) ?? guestPhone.trim()}`, guestBookingsPerHour, HOUR);
+	await enforceRateLimit(ctx, 'service-booking:global', siteBookingsPerHour, HOUR);
+}
+
 export const confirmChatServiceBooking = internalMutation({
 	args: { durableTool: v.optional(durableToolValidator), sessionId: v.id('conversations'), deadlineAt: v.optional(v.number()), expectedProposal: v.optional(v.string()) },
 	handler: async (ctx, args) => withDurableTool(ctx, args.sessionId, args.durableTool, async (event) => {
@@ -273,8 +287,6 @@ export const confirmChatServiceBooking = internalMutation({
 		// Link only a stay that covers the service date (arrival and departure days included).
 		const stay = stays.filter((booking) => booking.status !== 'cancelled' && booking.checkIn <= date && booking.checkOut >= date)
 			.sort((a, b) => a.checkIn.localeCompare(b.checkIn))[0];
-		await enforceRateLimit(ctx, `booking-phone:${quote.guestPhone}`, 5, 60 * 60 * 1000);
-		await enforceRateLimit(ctx, 'booking:global', 100, 60 * 60 * 1000);
 		const attendee = args.expectedProposal && session.channel === 'web' && event?.channel === 'web'
 			&& event.admittedAt !== undefined && quote.createdAt <= event.admittedAt
 			? await confirmServiceAttendee(ctx, event.serviceAttendee)
@@ -296,6 +308,7 @@ export const confirmChatServiceBooking = internalMutation({
 			const slots = await openStarts(ctx, staff, date, (option.durationMin + service.bufferMin) * MINUTE);
 			return { error: SLOT_CONFLICT, alternatives: nearestTimes(slots, quote.start) };
 		}
+		await spendServiceBookingBudget(ctx, quote.guestPhone);
 		await ctx.db.patch(args.sessionId, {
 			pendingServiceQuote: { ...quote, appointmentId: created.appointmentId },
 			confirmedServiceContact: { guestName: quote.guestName, guestPhone: quote.guestPhone, createdAt: quote.createdAt },

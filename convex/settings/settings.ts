@@ -1,7 +1,7 @@
 import { settingsPublicProfileResult } from './validators';
 import { ConvexError, v } from 'convex/values';
 import { adminQuery, internalQuery, publicQuery, staffAccess, staffMutation, type MutationCtx, type QueryCtx } from '../auth/model';
-import { BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LIVE_POLICY_ERROR, mergeSiteSettings, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestInfoSwitches, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
+import { BOOKING_RULE_DEFAULTS, BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LIVE_POLICY_ERROR, mergeSiteSettings, publicBookingRules, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestInfoSwitches, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
 import { guestPolicyFrom, policyChanged } from '../shared/guestPolicy';
 import { getEffectiveSettings, getSiteSettingsRow } from './model';
 import { CHAT_REPLY_LIMIT_RANGES, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
@@ -59,7 +59,7 @@ export const publicProfile = publicQuery({
 			timezone: s.timezone,
 			checkInTime: s.checkInTime,
 			checkOutTime: s.checkOutTime,
-			bookingRules: s.bookingRules,
+			bookingRules: publicBookingRules(s.bookingRules),
 			guestPolicy: guestPolicyFrom(s),
 			siteMode: s.siteMode,
 			allInRates: s.allInRates,
@@ -172,6 +172,11 @@ export const restore = staffMutation({
 		if (source.bookingRules && typeof source.bookingRules === 'object') {
 			const savedRules = source.bookingRules as Record<string, unknown>;
 			for (const key of Object.keys(BOOKING_RULE_RANGES) as (keyof typeof BOOKING_RULE_RANGES)[]) {
+				// History predating the booking-rate limits restores their built-in defaults.
+				if (savedRules[key] === undefined && (key === 'guestBookingsPerHour' || key === 'siteBookingsPerHour')) {
+					rules[key] = BOOKING_RULE_DEFAULTS[key];
+					continue;
+				}
 				if (typeof savedRules[key] !== 'number') refuse('refused', 'Incomplete booking rules snapshot');
 				rules[key] = savedRules[key];
 			}
