@@ -23,6 +23,9 @@ test("phone campaign search keeps its width, the status wraps under it, and both
   expect(searchBox.width).toBeGreaterThanOrEqual(224 - 1);
   expect(statusBox.y).toBeGreaterThanOrEqual(searchBox.y + searchBox.height - 1);
   expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(360);
+  // "New" fits beside the status on that line instead of taking a third row.
+  const newBox = (await page.getByRole("button", { name: "New campaign", exact: true }).boundingBox())!;
+  expect(Math.abs(newBox.y - statusBox.y)).toBeLessThanOrEqual(2);
   await status.click();
   await page.getByRole("option", { name: "Paused (0)" }).click();
   await expect(page.getByText("No paused campaigns.")).toBeVisible();

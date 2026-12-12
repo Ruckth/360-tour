@@ -189,7 +189,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
           </p>
           {all.length ? (
             <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
-              {/* The search keeps its 14rem minimum: on phones the status and New campaign wrap under it. */}
+              {/* The search keeps its 14rem minimum: on phones the status and New wrap under it, on one row. */}
               <SearchBox value={query} onChange={setQuery} label="Search campaigns" className="max-sm:[&_input]:h-11" />
               <div className="min-w-30 flex-1 sm:hidden">
                 <Select value={tab} onValueChange={(value) => {
@@ -208,7 +208,8 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
               </div>
               {access.capabilities.draft ? <Button size="sm" onClick={() => openNew()} className="max-sm:me-auto max-sm:min-h-11">
                 <Plus aria-hidden className="size-4" />
-                New campaign
+                {/* "New" on phones, so it fits beside the status select at 360; the name stays "New campaign". */}
+                New<span className="max-sm:sr-only"> campaign</span>
               </Button> : null}
             </div>
           ) : null}

@@ -52,7 +52,7 @@ export function PaneHeader(props: PaneHeaderProps) {
         </div>
       )}
       {actions ? (
-        <div data-slot="pane-header-actions" className="flex max-w-full flex-wrap items-center gap-2 pointer-coarse:[&_a]:min-h-11 pointer-coarse:[&_button]:min-h-11">
+        <div data-slot="pane-header-actions" className="flex max-w-full flex-wrap items-center gap-2 empty:hidden pointer-coarse:[&_a]:min-h-11 pointer-coarse:[&_button]:min-h-11">
           {actions}
         </div>
       ) : null}
