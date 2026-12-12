@@ -31,11 +31,10 @@ export function ToggleGroup<T extends string>({
   onValueChange,
   variant = "default",
   tone = "strong",
-  sizing,
+  sizing = variant === "segmented" ? "equal" : undefined,
   ...props
 }: ToggleGroupProps<T>) {
-  const mode = sizing ?? (variant === "segmented" ? "equal" : undefined);
-  const group = useMemo(() => ({ variant, sizing: mode }), [variant, mode]);
+  const group = useMemo(() => ({ variant, sizing }), [variant, sizing]);
   const root = (
     <ToggleGroupPrimitive.Root
       type="single"
@@ -48,9 +47,9 @@ export function ToggleGroup<T extends string>({
       className={cn(
         "group/toggle flex rounded-lg border border-border bg-background p-1",
         variant === "segmented" && "rounded-full border-0 bg-muted p-0.5",
-        mode === "fit" && "w-fit max-w-full flex-wrap",
-        mode === "grid" && "grid grid-cols-2 @min-[24rem]:flex",
-        mode === "grid" && variant === "segmented" && "rounded-2xl @min-[24rem]:rounded-full",
+        sizing === "fit" && "w-fit max-w-full flex-wrap",
+        sizing === "grid" && "grid grid-cols-2 @min-[24rem]:flex",
+        sizing === "grid" && variant === "segmented" && "rounded-2xl @min-[24rem]:rounded-full",
         className,
       )}
       {...props}
@@ -59,7 +58,7 @@ export function ToggleGroup<T extends string>({
   return (
     <GroupContext.Provider value={group}>
       {/* A container query reads an ancestor, so the grid group measures this wrapper. */}
-      {mode === "grid" ? <div className="@container min-w-0">{root}</div> : root}
+      {sizing === "grid" ? <div className="@container min-w-0">{root}</div> : root}
     </GroupContext.Provider>
   );
 }
