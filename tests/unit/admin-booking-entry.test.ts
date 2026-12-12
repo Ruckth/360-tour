@@ -392,8 +392,9 @@ describe("Today's balances", () => {
     expect((mia.lastElementChild?.querySelector("button") as HTMLButtonElement).disabled).toBe(true);
     await click(ben.lastElementChild?.querySelector("button"));
     expect(mutations.openStayCheckout).toHaveBeenCalledExactlyOnceWith({ bookingId: "b2" });
-    await click(ben.firstElementChild);
-    expect(onOpen).toHaveBeenCalledWith(usd, ben.firstElementChild);
+    const open = ben.querySelector('[data-slot="row-action"]');
+    await click(open);
+    expect(onOpen).toHaveBeenCalledWith(usd, open);
   });
 });
 
