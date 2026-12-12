@@ -1,5 +1,5 @@
 import * as ToggleGroupPrimitive from "@radix-ui/react-toggle-group";
-import { createContext, useContext, type ComponentPropsWithoutRef } from "react";
+import { createContext, useContext, useMemo, type ComponentPropsWithoutRef } from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -35,6 +35,7 @@ export function ToggleGroup<T extends string>({
   ...props
 }: ToggleGroupProps<T>) {
   const mode = sizing ?? (variant === "segmented" ? "equal" : undefined);
+  const group = useMemo(() => ({ variant, sizing: mode }), [variant, mode]);
   const root = (
     <ToggleGroupPrimitive.Root
       type="single"
@@ -56,7 +57,7 @@ export function ToggleGroup<T extends string>({
     />
   );
   return (
-    <GroupContext.Provider value={{ variant, sizing: mode }}>
+    <GroupContext.Provider value={group}>
       {/* A container query reads an ancestor, so the grid group measures this wrapper. */}
       {mode === "grid" ? <div className="@container min-w-0">{root}</div> : root}
     </GroupContext.Provider>
@@ -75,7 +76,8 @@ export function ToggleGroupItem({
         "group-data-[variant=segmented]/toggle:rounded-full group-data-[variant=segmented]/toggle:text-sm group-data-[tone=strong]/toggle:group-data-[variant=segmented]/toggle:data-[state=on]:bg-foreground group-data-[tone=strong]/toggle:group-data-[variant=segmented]/toggle:data-[state=on]:text-background",
         "group-data-[tone=subtle]/toggle:data-[state=on]:bg-background group-data-[tone=subtle]/toggle:data-[state=on]:text-foreground",
         // A minimum, never a fixed height, and a plain class: a caller's min-h-* replaces it, and
-        // pointer-coarse:min-h-11 above still makes it 44px on touch.
+        // pointer-coarse:min-h-11 above still makes it 44px on touch. A caller wanting more than 44px
+        // on touch also passes pointer-coarse:min-h-N.
         variant === "segmented" && "min-h-9",
         sizing === "equal" && "group-data-[variant=segmented]/toggle:flex-1",
         sizing === "fit" && "whitespace-nowrap",
