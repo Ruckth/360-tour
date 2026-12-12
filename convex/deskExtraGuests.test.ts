@@ -33,6 +33,8 @@ describe("guest capacity rule", () => {
     expect(capacityFor({ maxGuests: 4 }, { staff: true })).toBe(4);
     expect(capacityFor({ maxGuests: 4, deskExtraGuests: -2 }, { staff: true })).toBe(4);
     expect(capacityFor({ maxGuests: 4, deskExtraGuests: 1.5 }, { staff: true })).toBe(4);
+    expect(capacityFor({ maxGuests: 4, deskExtraGuests: 21 }, { staff: true })).toBe(4);
+    expect(staffCapacityLabel({ maxGuests: 4, deskExtraGuests: 500 })).toBe("4");
     expect(staffCapacityLabel({ maxGuests: 4, deskExtraGuests: 1 })).toBe("4 + 1 extra");
     expect(staffCapacityLabel({ maxGuests: 4 })).toBe("4");
     expect(capacityRefusal({ maxGuests: 4, deskExtraGuests: 1 }, { staff: true })).toBe("Guest count exceeds max capacity (4 + 1 extra staff can add = 5)");
@@ -73,6 +75,8 @@ describe("extra guests staff can add", () => {
     expect(() => assertCapacity(villa, 5)).toThrow("max capacity (4)");
     await expect(t.run((ctx) => quoteBookableStay(ctx, { ...stay, guests: 5 }))).rejects.toThrow("max capacity (4)");
     await expect(t.run((ctx) => createBookingRecord(ctx, { ...stay, guests: 5, source: "line" }))).rejects.toThrow("max capacity (4)");
+    // Staff-owned chat channels (email, SMS) record source 'admin'; only the staff command grants the allowance.
+    await expect(t.run((ctx) => createBookingRecord(ctx, { ...stay, guests: 5, source: "admin" }))).rejects.toThrow("max capacity (4)");
     await t.mutation(api.bookings.bookings.create, { ...stay, guests: 4, guestEmail: "web@example.com" });
   });
 

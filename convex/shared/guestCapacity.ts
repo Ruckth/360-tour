@@ -3,10 +3,10 @@ export const MAX_DESK_EXTRA_GUESTS = 20;
 
 type CapacityFields = { maxGuests: number; deskExtraGuests?: number };
 
-/** Extra guests only staff bookings may add; unset or invalid stored values count as none. */
+/** Extra guests only staff bookings may add; unset or invalid stored values (outside 0–20, fractions) count as none. */
 function deskExtraGuests(property: CapacityFields): number {
 	const extra = property.deskExtraGuests ?? 0;
-	return Number.isInteger(extra) && extra > 0 ? Math.min(extra, MAX_DESK_EXTRA_GUESTS) : 0;
+	return Number.isInteger(extra) && extra > 0 && extra <= MAX_DESK_EXTRA_GUESTS ? extra : 0;
 }
 
 /**

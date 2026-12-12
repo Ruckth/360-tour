@@ -58,10 +58,15 @@ export type BookingInput = StayInput & {
 	termsAcceptance?: Infer<typeof termsAcceptanceValidator>;
 };
 
-/** Server-only policy: callers must authenticate the admin before enabling either relaxation. */
+/** Server-only policy: callers must authenticate the admin before enabling any relaxation. */
 type StayPolicy = {
 	allowPastCheckIn?: boolean;
 	admin?: boolean;
+	/**
+	 * Allow the villa's desk allowance above `maxGuests`. Only authenticated staff commands set it; it never
+	 * follows from `source`, so chat bookings (even from staff-owned channels mapped to 'admin') stay at the max.
+	 */
+	staffCapacity?: boolean;
 	/** Accept an archived (not draft) villa, for recording a past stay there. */
 	allowArchivedProperty?: boolean;
 };
@@ -186,7 +191,7 @@ export async function quoteBookableStay(ctx: QueryCtx | MutationCtx, input: Stay
 	assertPositiveInt(input.guests, 'Guest count');
 
 	const property = await loadProperty(ctx, input.propertySlug, policy);
-	assertCapacity(property, input.guests, { staff: Boolean(policy.admin) });
+	assertCapacity(property, input.guests, { staff: Boolean(policy.staffCapacity) });
 	const nights = assertStayDates(input.checkIn, input.checkOut, policy);
 	if (!policy.admin) {
 		const { bookingRules: rules } = await getEffectiveSettings(ctx);
