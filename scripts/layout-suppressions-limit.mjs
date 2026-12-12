@@ -12,11 +12,12 @@
 //    count a positive integer and every rule a layout/* rule. No count may rise and no file may gain
 //    an entry. A renamed file (git diff -M) keeps its count under its new path, and each base entry
 //    funds at most one head entry.
-// 2. No inline directive or inline config may hide a layout/* violation. Each changed TS/TSX file
-//    under src/ (the files the layout rules lint) is linted at head by ESLint itself with inline
-//    config switched off. Its layout/* count per rule must stay within eslint-suppressions.json,
-//    the same test ESLint applies before it suppresses a file's hits. ESLint 9.39's Node API can't
-//    apply suppressions, so the counts are compared here.
+// 2. No inline directive, inline config or ignore may hide a layout/* violation. ESLint lints the
+//    whole tree once, with the repository config and ignores, inline config switched off and only
+//    the layout/* rules on. Its file/rule/count map must equal the layout/* entries of
+//    eslint-suppressions.json: a hit with no entry fails, a count above or below its entry fails,
+//    and an entry for a file ESLint doesn't lint (ignored, out of scope or missing) fails. ESLint
+//    9.39's Node API can't apply suppressions, so the counts are compared here.
 // It is a count limit, not a ratchet: swapping one old violation for another in the same file passes.
 //
 // Usage: node scripts/layout-suppressions-limit.mjs [base]
@@ -111,33 +112,45 @@ export function compareSuppressions({ base, head, tracked, renames = new Map(), 
   return { errors, entries };
 }
 
-/** TS files the layout rules lint (generated routes and vendored ReUI are ignored by ESLint). @param {string} file */
-export const lintedForLayout = (file) => /^src\/.*\.tsx?$/.test(file) && file !== "src/start-app/routeTree.gen.ts" && !file.startsWith("src/components/reui/");
-
-/** ESLint with the repository config, only the layout/* rules, and every inline directive and inline config ignored. @param {string} [cwd] */
-export const inlineBlindESLint = (cwd = process.cwd()) =>
-  new ESLint({ cwd, allowInlineConfig: false, ruleFilter: ({ ruleId }) => ruleId.startsWith(PREFIX) });
+/**
+ * ESLint with the repository config and ignores (or the given options), only the layout/* rules on,
+ * and every inline directive and inline config ignored. A tree with nothing to lint scans as empty. @param {import("eslint").ESLint.Options} [options]
+ */
+export const inlineBlindESLint = (options = {}) =>
+  new ESLint({ ...options, allowInlineConfig: false, errorOnUnmatchedPattern: false, ruleFilter: ({ ruleId }) => ruleId.startsWith(PREFIX) });
 
 /**
- * Files whose layout/* hits, linted with inline config off, exceed their counts in the suppressions:
- * in normal lint an inline directive or inline config hides the extra hits.
- * @param {import("eslint").ESLint.LintResult[]} results @param {Suppressions} suppressions @param {string} [cwd]
+ * Compares an inline-off lint of the whole tree with the layout/* entries of the suppressions file.
+ * They must match exactly: a hit with no entry, a count above or below its entry, and an entry for a
+ * file ESLint doesn't lint all fail. @param {import("eslint").ESLint.LintResult[]} results
+ * @param {Suppressions} suppressions @param {string} [cwd]
  */
-export function hiddenViolations(results, suppressions, cwd = process.cwd()) {
-  return results.flatMap((result) => {
+export function scanErrors(results, suppressions, cwd = process.cwd()) {
+  /** @type {string[]} */ const errors = [];
+  /** @type {Map<string, Map<string, number>>} */ const found = new Map();
+  for (const result of results) {
     const file = path.relative(cwd, result.filePath).split(path.sep).join("/");
-    const fatal = result.messages.find((message) => message.fatal);
-    if (fatal) return [`${file}: ESLint can't parse it (${fatal.message}).`];
-    /** @type {Map<string, number>} */
-    const counts = new Map();
-    for (const { ruleId } of result.messages) if (ruleId?.startsWith(PREFIX)) counts.set(ruleId, (counts.get(ruleId) ?? 0) + 1);
-    return [...counts].flatMap(([rule, count]) => {
-      const allowed = suppressions[file]?.[rule]?.count ?? 0;
-      return count > allowed
-        ? [`${file}: ${count} ${rule} hit(s) with inline comments ignored, ${allowed} allowed in ${FILE}. Fix the class string; no eslint-disable or eslint config comment may hide a layout/* hit.`]
-        : [];
-    });
-  });
+    /** @type {Map<string, number>} */ const counts = new Map();
+    for (const message of result.messages) {
+      if (message.fatal) errors.push(`${file}: ESLint can't parse it (${message.message}).`);
+      else if (message.ruleId?.startsWith(PREFIX)) counts.set(message.ruleId, (counts.get(message.ruleId) ?? 0) + 1);
+    }
+    found.set(file, counts);
+  }
+  for (const file of [...new Set([...found.keys(), ...Object.keys(suppressions)])].sort()) {
+    const counts = found.get(file);
+    const rules = new Set([...(counts?.keys() ?? []), ...Object.keys(suppressions[file] ?? {}).filter((rule) => rule.startsWith(PREFIX))]);
+    for (const rule of [...rules].sort()) {
+      const hits = counts?.get(rule) ?? 0, entry = suppressions[file]?.[rule]?.count ?? 0;
+      if (hits === entry) continue;
+      errors.push(!counts
+        ? `${file}: ${FILE} allows ${entry} ${rule} hit(s), but ESLint doesn't lint this file (ignored, not a lint target or missing). Remove the entry.`
+        : hits > entry
+        ? `${file}: ${hits} ${rule} hit(s) with inline comments ignored, ${entry} in ${FILE}. Fix the class string; no eslint-disable or eslint config comment may hide a ${PREFIX}* hit.`
+        : `${file}: ${hits} ${rule} hit(s) with inline comments ignored, ${entry} in ${FILE}. Remove the extra count with \`bun run lint:eslint --prune-suppressions\`.`);
+    }
+  }
+  return errors;
 }
 
 /** @param {string[]} args */
@@ -165,29 +178,26 @@ async function main() {
   const bootstrap = baseText === undefined && (!base || !git(["log", "-1", "--format=%H", base, "--", FILE]).trim());
   const baseCounts = baseText === undefined ? {} : parseSuppressions(baseText, `${FILE} at ${base}`);
   const tracked = new Set(git(["ls-files", "-z"]).split("\0").filter((file) => file && existsSync(file)));
-  // Changed files; on a root commit with no base, every tracked file.
   /** @type {{ status: string, path: string, from?: string }[]} */
-  const changes = base ? parseChanges(git(["diff", "-M", "--name-status", "-z", "--no-ext-diff", base])) : [...tracked].map((file) => ({ status: "A", path: file }));
+  const changes = base ? parseChanges(git(["diff", "-M", "--name-status", "-z", "--no-ext-diff", base])) : [];
   const renames = new Map(changes.flatMap((change) => change.from ? [[change.path, change.from]] : []));
   const { errors, entries } = compareSuppressions({ base: baseCounts, head, tracked, renames, bootstrap });
-  const linted = changes.filter((change) => !change.status.startsWith("D") && lintedForLayout(change.path)).map((change) => change.path);
-  // lintText with an explicit filePath, so no path is read as a glob pattern.
-  const eslint = inlineBlindESLint();
-  const results = (await Promise.all(linted.map((file) => eslint.lintText(readFileSync(file, "utf8"), { filePath: path.resolve(file) })))).flat();
-  errors.push(...hiddenViolations(results, head));
+  // One inline-off lint of everything ESLint lints, found by ESLint itself (no paths passed as patterns).
+  const results = await inlineBlindESLint().lintFiles(["."]);
+  errors.push(...scanErrors(results, head));
 
   const against = base ? base.slice(0, 12) : "an empty baseline";
   if (bootstrap && entries.length) console.log(`${FILE} is new against ${against}: review this baseline once.\n  ${entries.join("\n  ")}\n`);
   if (errors.length) {
     console.error(`Layout per-file count limit failed against ${against}:\n  ${errors.join("\n  ")}\n`);
-    console.error(`Fix the new violations; don't raise counts, add files to ${FILE} or hide ${PREFIX}* hits with inline comments.`);
+    console.error(`Fix the new violations; don't raise counts, add files to ${FILE} or hide ${PREFIX}* hits with inline comments or ignores.`);
     console.error(`After fixing old violations, run \`bun run lint:eslint --prune-suppressions\` and commit ${FILE} with the fix.`);
     process.exitCode = 1;
     return;
   }
   console.log(bootstrap
-    ? `Layout per-file count limit: ${FILE} introduced with ${entries.length} entries; ${linted.length} changed files checked for hidden hits.`
-    : `Layout per-file count limit passed against ${against}: ${entries.length} entries, none above the base; ${linted.length} changed files checked for hidden hits.`);
+    ? `Layout per-file count limit: ${FILE} introduced with ${entries.length} entries, matching an inline-off scan of ${results.length} files.`
+    : `Layout per-file count limit passed against ${against}: ${entries.length} entries, none above the base, matching an inline-off scan of ${results.length} files.`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
