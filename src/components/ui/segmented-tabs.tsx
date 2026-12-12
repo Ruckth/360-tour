@@ -61,8 +61,9 @@ function reveal(list: Element, item: Element) {
 }
 
 /**
- * Keyboard focus reveals its tab too: the browser scrolls a focused tab only barely into view,
- * under the fade. A pointer press doesn't, so the strip never moves between press and release.
+ * Visible focus (keyboard, or a script's focus() in Chromium) reveals its tab too: the browser scrolls
+ * a focused tab only barely into view, under the fade. A pointer press doesn't, so the strip never
+ * moves between press and release.
  */
 function revealFocused(event: FocusEvent<HTMLElement>) {
   if (event.target.matches(":focus-visible")) reveal(event.currentTarget, event.target);
@@ -70,7 +71,7 @@ function revealFocused(event: FocusEvent<HTMLElement>) {
 
 /**
  * Horizontally scrollable tabs: a tablist of buttons, or with `as="nav"` a nav of section links.
- * When they don't fit, an edge fade and a More tabs button show, and the selected tab scrolls into
+ * When they don't fit, an edge fade and a › button ("More tabs", or "More pages" in nav mode) show, and the selected tab scrolls into
  * view. Route-backed tabs may require explicit activation before leaving a draft.
  */
 export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProps<T>) {
