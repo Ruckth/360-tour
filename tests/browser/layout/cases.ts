@@ -28,6 +28,7 @@ export const CASES = {
   "checkout-rules": ALL,
   "receipt-refund": ALL,
   "settings-email": ALL,
+  "stock-access": ALL,
   // Checkout parts with no fuller fixture, in a phone-wide column (checkout-parts-fixture.tsx).
   "use-credit": ["phone-360", "phone-390"],
   "return-lots": ["phone-360", "phone-390"],
