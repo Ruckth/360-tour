@@ -23,6 +23,8 @@ import { DAY_MS, resortDateTime, resortTodayIso, resortMidnight } from "convex/s
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
+import { layoutMode } from "./layout/fixture-mode";
+import { LONG } from "./layout/long-data";
 import "@/app.css";
 
 /*
@@ -149,6 +151,8 @@ const service = (n: number, name: string, category: string, durationMin: number,
   staffIds: staffIds.map((i) => staff[i - 1]._id), status: "active" as const, createdAt: 0, updatedAt: 0,
 }) as Doc<"services">;
 const services = [service(1, "Thai massage 60", "Massage", 60, 1200, [1, 2, 3]), service(3, "Aroma oil massage 90", "Massage", 90, 1800, [2, 3]), service(5, "Hot stone 60", "Body", 60, 1500, [3, 4]), service(7, "Foot spa 45", "Feet & hands", 45, 600, [1, 2, 3, 4])];
+// ?layout (layout suite): a long service name and a long guest name on the appointment chips.
+if (layoutMode) services[0].name = "Traditional Thai Massage with Warm Herbal Compress 60";
 // ?archivedService=1: Hot stone 60 (Anna's booking today) has since been archived.
 if (params.has("archivedService")) Object.assign(services[2], { status: "archived" as const });
 
@@ -167,7 +171,7 @@ function addAppointment(fields: { _id?: Id<"appointments">; serviceId: Id<"servi
   return appointment;
 }
 addAppointment({ _id: fid("appt", 1) as Id<"appointments">, serviceId: services[2]._id, staffId: staff[2]._id, start: at(today, "16:00"), guestName: "Anna Schmidt", guestPhone: "+49 151 2345 6789", guestEmail: "anna@example.com", bookingId: desk.stays[0]._id, code: "SVC-0001" });
-addAppointment({ serviceId: services[0]._id, staffId: staff[0]._id, start: now - 10 * 60_000, guestName: "Ken Tanaka", guestPhone: "+81 90 1111 2222", bookingId: desk.stays[2]._id, code: "SVC-0007" });
+addAppointment({ serviceId: services[0]._id, staffId: staff[0]._id, start: now - 10 * 60_000, guestName: layoutMode ? LONG.name : "Ken Tanaka", guestPhone: "+81 90 1111 2222", bookingId: desk.stays[2]._id, code: "SVC-0007" });
 
 const appointmentMoney = (a: Doc<"appointments">) => {
   const net = a.paymentStatus === "paid" ? a.price : 0;

@@ -10,6 +10,8 @@ import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import en from "../../messages/en.json";
 import { registerFixtureFunctions } from "./convex-mock";
+import { layoutMode } from "./layout/fixture-mode";
+import { LONG } from "./layout/long-data";
 import "@/app.css";
 
 /*
@@ -29,7 +31,9 @@ const access: StaffAccessView = {
   },
 };
 
-const staff = ["Siriporn Chaiyaporn", "Malee", "Anan Wongsakul"].map((name, i) => ({
+// ?layout (layout suite): a long Latin name and a long Thai name.
+const names = layoutMode ? [LONG.name, "Malee", LONG.thaiName] : ["Siriporn Chaiyaporn", "Malee", "Anan Wongsakul"];
+const staff = names.map((name, i) => ({
   _id: `fxstaff${i}` as Id<"staff">, name, role: "Therapist", color: "teal", avatarUrl: null, status: "active" as const,
 }));
 

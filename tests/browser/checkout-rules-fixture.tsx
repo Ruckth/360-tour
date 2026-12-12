@@ -13,6 +13,7 @@ import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { enableLiveNavigation } from "./navigation-mock";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
+import "./layout/fixture-mode";
 import "@/app.css";
 
 /*

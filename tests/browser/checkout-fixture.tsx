@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { OrderId } from "@/components/checkout/types";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "./checkout-transport";
+import "./layout/fixture-mode";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
