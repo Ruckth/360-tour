@@ -5,11 +5,10 @@ import Link from "@/platform/link";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { locales } from "@/i18n/routing";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, InputGroup } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { cn } from "@/lib/utils";
 import { StatusBadge } from "../StatusBadge";
 import { canEditMarketing, useMarketingAccess } from "./MarketingAccess";
 import { Callout, ChoiceGroup, CopyButton, CouponChip, FactList, FieldError, FieldHint, SheetForm, useEditorForm } from "./MarketingBits";
@@ -222,7 +221,7 @@ export function LinkEditor({
       {slugLocked && link ? (
         <div className="grid gap-2">
           <span className="text-sm font-medium leading-none text-foreground">Short link</span>
-          <div className="flex h-10 items-center gap-2 rounded-lg border border-dashed border-border bg-muted/50 px-3 text-muted-foreground">
+          <div className="flex min-h-10 items-center gap-2 rounded-lg border border-dashed border-border bg-muted/50 px-3 text-muted-foreground">
             <Lock aria-hidden className="size-4 shrink-0" />
             <span className="min-w-0 flex-1 truncate font-mono text-sm text-foreground">{shortUrl(origin, link.shortUrlPath).display}</span>
             <span className="text-xs font-semibold">Locked</span>
@@ -239,15 +238,7 @@ export function LinkEditor({
       ) : (
         <div className="grid gap-2">
           <Label htmlFor={`${id}-slug`}>Short link</Label>
-          <div
-            className={cn(
-              "flex h-10 min-w-0 overflow-hidden rounded-lg border border-input bg-background shadow-sm transition focus-within:border-ring focus-within:ring-2 focus-within:ring-ring pointer-coarse:min-h-11",
-              show("slug") && "border-destructive",
-            )}
-          >
-            <span className="flex max-w-[55%] shrink-0 items-center truncate border-r border-border bg-muted/60 px-3 text-sm text-muted-foreground">
-              {shortUrl(origin, "/").display}
-            </span>
+          <InputGroup prefix={shortUrl(origin, "/").display} invalid={!!show("slug")}>
             <input
               id={`${id}-slug`}
               value={form.slug}
@@ -258,9 +249,9 @@ export function LinkEditor({
               placeholder="f2"
               aria-invalid={show("slug") || (slugMessage && form.slug) ? true : undefined}
               aria-describedby={`${id}-slug-msg`}
-              className="min-w-0 flex-1 bg-transparent px-3 font-mono text-sm text-foreground outline-none max-md:text-base"
+              className="px-3 font-mono text-sm text-foreground max-md:text-base"
             />
-          </div>
+          </InputGroup>
           <div id={`${id}-slug-msg`} aria-live="polite" className="min-h-4 text-xs">
             {slugState.status === "checking" ? (
               <span className="inline-flex items-center gap-1.5 text-muted-foreground">

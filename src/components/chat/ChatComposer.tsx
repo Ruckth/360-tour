@@ -12,7 +12,7 @@ import {
 import { ContactAppBrandIcon } from "@/components/chat/ContactAppBrandIcon";
 import { Button } from "@/components/ui/button";
 import { ChatInput } from "@/components/ui/chat/chat-input";
-import { Input } from "@/components/ui/input";
+import { Input, InputGroup } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { useConvexAuth, useQuery } from "convex/react";
@@ -145,10 +145,7 @@ export function ChatComposer({
                 type="email"
                 aria-label={t("email")}
               />
-              <div
-                data-testid="contact-app-field"
-                className="flex h-9 min-w-0 items-center overflow-hidden rounded-lg border border-input bg-background shadow-sm transition focus-within:ring-3 focus-within:ring-ring/40"
-              >
+              <InputGroup data-testid="contact-app-field" size="sm">
                 <Select
                   value={contactForm.preferredApp}
                   onValueChange={(value) =>
@@ -160,7 +157,7 @@ export function ChatComposer({
                 >
                   <SelectPrimitive.Trigger
                     aria-label={t("preferredApp")}
-                    className="inline-flex h-full w-12 shrink-0 items-center justify-center border-0 bg-transparent p-0 text-foreground transition focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+                    className="inline-flex w-12 shrink-0 items-center justify-center border-0 bg-transparent p-0 text-foreground transition focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
                   >
                     <ContactAppIcon app={contactForm.preferredApp} />
                   </SelectPrimitive.Trigger>
@@ -178,7 +175,7 @@ export function ChatComposer({
                     ))}
                   </SelectContent>
                 </Select>
-                <div className="h-5 w-px shrink-0 bg-border" />
+                <div className="h-5 w-px shrink-0 self-center bg-border" />
                 <Input
                   value={selectedContactHandle(contactForm)}
                   onChange={(event) => {
@@ -188,7 +185,6 @@ export function ChatComposer({
                       handles: { ...current.handles, [current.preferredApp]: handle },
                     }));
                   }}
-                  className="h-9 min-w-0 flex-1 rounded-none border-0 bg-transparent px-3 text-base shadow-none focus-visible:ring-0 md:text-sm"
                   placeholder={
                     contactForm.preferredApp === "whatsapp"
                       ? t("whatsappPlaceholder")
@@ -196,7 +192,7 @@ export function ChatComposer({
                   }
                   aria-label={t("contactHandle")}
                 />
-              </div>
+              </InputGroup>
             </div>
             {contactForm.email.trim() && (
               <label className="flex items-start gap-2 py-1 text-xs">

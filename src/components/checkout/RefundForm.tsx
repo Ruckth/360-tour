@@ -202,9 +202,9 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
       </div>
       <div className="grid gap-1.5">
         <p id={`${id}-method`} className="text-xs text-muted-foreground">Refund to</p>
-        <ToggleGroup variant="segmented" tone="subtle" value={method} onValueChange={setMethod} disabled={saving || uncertain} aria-labelledby={`${id}-method`} className="grid min-w-0 grid-cols-[1fr_1.5fr_1fr_1.2fr_1fr]">
+        <ToggleGroup variant="segmented" tone="subtle" value={method} onValueChange={setMethod} disabled={saving || uncertain} aria-labelledby={`${id}-method`} sizing="grid">
           {REFUND_METHODS.map((option) => (
-            <ToggleGroupItem key={option.value} value={option.value} className="min-w-0 px-1 font-medium disabled:opacity-45 group-data-[variant=segmented]/toggle:text-[13px] @md:group-data-[variant=segmented]/toggle:text-sm">
+            <ToggleGroupItem key={option.value} value={option.value} className="px-1 font-medium disabled:opacity-45 group-data-[variant=segmented]/toggle:text-[13px] @md:group-data-[variant=segmented]/toggle:text-sm">
               {option.label}
             </ToggleGroupItem>
           ))}

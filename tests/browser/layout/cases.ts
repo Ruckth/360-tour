@@ -32,5 +32,9 @@ export const CASES = {
   // Checkout parts with no fuller fixture, in a phone-wide column (checkout-parts-fixture.tsx).
   "use-credit": ["phone-360", "phone-390"],
   "return-lots": ["phone-360", "phone-390"],
+  // Bordered groups around controls that grow to 44px on touch (plan L4b).
+  "staff-services": ALL,
+  "chat-composer": ALL,
+  "short-link": ALL,
 } as const satisfies Record<string, readonly ViewportName[]>;
 export type CaseName = keyof typeof CASES;

@@ -55,9 +55,6 @@ export const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
   // Checkout rules on phones: "Managers only" wraps onto two lines in every sale switch.
   ...["products", "vouchers", "sessionPackages", "mixedPackages", "credit", "memberships"].map((kind) =>
     ({ id: "F-27", owner: "L8", case: "checkout-rules", viewports: PHONES, state: "sale switches", check: "option-label-one-line", locator: `sale switch › ${kind}/managers` }) as const),
-  // Receipt refund form: five fixed columns cut PromptPay and Transfer at 360px.
-  { id: "F-29", owner: "L4b", case: "receipt-refund", viewports: ["phone-360"], state: "refund form open", check: "option-label-fits", locator: "refund method › promptpay" },
-  { id: "F-29", owner: "L4b", case: "receipt-refund", viewports: ["phone-360"], state: "refund form open", check: "option-label-fits", locator: "refund method › transfer" },
   // Guest site header: a long brand wraps, the fixed header grows and covers the page top (pt-20).
   { id: "F-21", owner: "L5", case: "guest-header", viewports: PHONES, state: "top of page", check: "fixed-header-clear", locator: "site header" },
 ];
