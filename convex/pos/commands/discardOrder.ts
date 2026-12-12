@@ -9,6 +9,7 @@ import { attemptKey, cleanReason } from '../../shared/bookingMoney';
 import { orderLines } from '../private/orderLines';
 import { lifecycleArgs, lineSnapshot, logOrder } from '../private/orderModel';
 import { canAccessCheckoutOrderBranch } from '../private/checkoutAccess';
+import { closedOrderMessage, orderAllows } from '../private/orderStates';
 
 /**
  * Discards an unpaid order staff no longer want: it leaves Unpaid orders and appears under
@@ -33,8 +34,9 @@ export const discardOrder = staffMutation({
 			if (order.lifecycleKey === key) return { replayed: true };
 			throw new ConvexError('This order is already discarded.');
 		}
-		if (order.status === 'paid') throw new ConvexError('A paid order can’t be discarded. Void it instead.');
-		if (order.status === 'void') throw new ConvexError('This order was voided');
+		if (!orderAllows('discard', order.status)) {
+			throw new ConvexError(order.status === 'paid' ? 'A paid order can’t be discarded. Void it instead.' : closedOrderMessage(order.status));
+		}
 		if (order.revision !== args.expectedRevision) throw new ConvexError('The order changed since you opened it. Review it and try again.');
 		assertNoActivePayment(order);
 		const reason = cleanReason(args.reason, 'Reason', false);

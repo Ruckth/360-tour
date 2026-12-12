@@ -14,6 +14,7 @@ import { prepareAmendOrderPayment } from '../private/paymentCorrections';
 import { assertNoOpenReturn } from '../private/returnGuards';
 import { returnLotAllocation, returnLotOption } from '../validators';
 import { canReadCheckoutOrder } from '../private/checkoutAccess';
+import { orderAllows } from '../private/orderStates';
 
 const paymentInput = v.object({
   tenders: v.optional(v.array(correctedTender)),
@@ -72,7 +73,7 @@ const writer: AdjustmentWriter = {
   prepare: async (ctx, actor, { target, kind, input, reasonCode, reasonText }) => {
     if (target.targetType === 'order' && validate(paymentInput, input)) {
       const order = await readOrderProjection(ctx, () => ctx.db.get(target.targetId));
-      if (!order || order.status !== 'paid' || order.voidUnreceived) refuse('ADJUSTMENT_ORDER_NOT_PAID', 'Only a paid order can be corrected.');
+      if (!order || !orderAllows('receipt', order.status)) refuse('ADJUSTMENT_ORDER_NOT_PAID', 'Only a paid order can be corrected.');
       if (order.activeAttemptId) refuse('PAYMENT_IN_PROGRESS', 'Resolve the payment in progress before editing this receipt.');
       await assertNoOpenReturn(ctx, order);
       const { correction, apply } = await prepareAmendOrderPayment(ctx, order, input, { preserveVoucherTenders: true }).catch(error => {

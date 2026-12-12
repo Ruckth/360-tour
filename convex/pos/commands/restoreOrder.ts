@@ -8,6 +8,7 @@ import { isOpenOrder } from '../private/orderLinks';
 import { discardedInfo, restoreConflicts } from '../private/lifecycleModel';
 import { lifecycleArgs, lineSnapshot, logOrder, refreshOrder } from '../private/orderModel';
 import { canAccessCheckoutOrderBranch } from '../private/checkoutAccess';
+import { closedOrderMessage, orderAllows } from '../private/orderStates';
 
 /**
  * Makes a discarded order an unpaid order again, with its rows, links and customer as they were.
@@ -25,9 +26,9 @@ export const restoreOrder = staffMutation({
 		const key = attemptKey(args.idempotencyKey);
 		const order = await ctx.db.get(args.orderId);
 		if (!admin.capabilities.orders || !order || !canAccessCheckoutOrderBranch(admin, order)) throw new ConvexError('Order not found');
-		if (order.status !== 'discarded') {
+		if (!orderAllows('restore', order.status)) {
 			if (isOpenOrder(order) && order.lifecycleKey === key) return { replayed: true, removed: [], warnings: [] };
-			throw new ConvexError(isOpenOrder(order) ? 'This order is not discarded.' : order.status === 'paid' ? 'This order is already paid' : 'This order was voided');
+			throw new ConvexError(isOpenOrder(order) ? 'This order is not discarded.' : closedOrderMessage(order.status));
 		}
 		if (order.revision !== args.expectedRevision) throw new ConvexError('The order changed since you opened it. Review it and try again.');
 		const lines = await orderLines(ctx, order._id);

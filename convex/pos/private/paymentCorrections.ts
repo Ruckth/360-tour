@@ -29,6 +29,7 @@ import { Line, MISSING_PAYMENT_EVIDENCE, Order, amendOrderPaymentArgs, assertCor
 import { linkReversal } from './paidLinkModel';
 import { readOrderProjection } from './orderLifecycle';
 import { canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
+import { orderAllows } from './orderStates';
 
 type Amendment = Infer<typeof amendOrderPaymentArgs>;
 type AmendmentInput = Pick<Amendment, 'tenders' | 'effectiveAt' | 'customer'>;
@@ -55,7 +56,7 @@ export async function executeAmendOrderPayment(ctx: MutationCtx, args: Amendment
 	await assertReceiptCorrectionSupported(ctx, order);
 	const { key, existing } = await correctionReplay(ctx, args.orderId, args.idempotencyKey, 'amended');
 	if (existing) return { sequence: existing.sequence, replayed: true };
-	if (order.status !== 'paid') throw new ConvexError('Only a paid order’s payment can be corrected.');
+	if (!orderAllows('receipt', order.status)) throw new ConvexError('Only a paid order’s payment can be corrected.');
 	assertCorrectionRevision(order, args.expectedCorrectionRevision);
 	const reason = cleanReason(args.reason, 'Reason for the correction')!;
 	const prepared = await prepareAmendOrderPayment(ctx, order, args);
@@ -215,7 +216,7 @@ export async function executeVoidUnreceivedOrder(
 		const { key, existing } = await correctionReplay(ctx, args.orderId, args.idempotencyKey, 'void_unreceived');
 		if (existing) return { replayed: true, recollectionOrderId: existing.recollectionOrderId };
 		assertNoActivePayment(order);
-		if (order.status !== 'paid') throw new ConvexError('Only a paid order can be voided');
+		if (!orderAllows('receipt', order.status)) throw new ConvexError('Only a paid order can be voided');
 		await assertNoPosRefunds(ctx, order._id);
 		assertCorrectionRevision(order, args.expectedCorrectionRevision);
 		const reason = cleanReason(args.reason, 'Reason')!;

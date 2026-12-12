@@ -16,6 +16,7 @@ import {
   isRoomPaymentLine, logRoomRoutingRequest, moveRoomHandovers, readRoomHandovers, readRoomRoute, replayRoomRoutingRequest, updateRoomRoute,
 } from '../private/stayPaymentRouting';
 import { canReadCheckoutOrder } from '../private/checkoutAccess';
+import { orderAllows } from '../private/orderStates';
 
 export const splitStayPayment = staffMutation({
   capability: 'checkout',
@@ -33,7 +34,7 @@ export const splitStayPayment = staffMutation({
       const replay = await replayRoomRoutingRequest(ctx, key, fingerprint);
       if (replay) return { status: join ? 'joined' as const : 'split' as const, ...replay, replayed: true };
       assertNewPayments(await checkoutPaymentSettings(ctx));
-      if (order.revision !== args.expectedRevision || order.status !== 'draft') paymentError('order_changed', 'Review the current room order.');
+      if (order.revision !== args.expectedRevision || !orderAllows('pay', order.status)) paymentError('order_changed', 'Review the current room order.');
       if (paymentLocked(order)) paymentError('payment_in_progress', 'Resolve the payment in progress before splitting the bill.');
       await assertNoPendingApprovals(ctx, order._id);
       const lines = await readPaymentLines(ctx, order);
@@ -49,7 +50,7 @@ export const splitStayPayment = staffMutation({
       if (join) {
         if (existing?.roomOrderId !== order._id || existing.shopOrderId !== join.shopOrderId) paymentError('split_changed', 'Review the linked Shop & spa order.');
         shop = await paymentGet(ctx, join.shopOrderId);
-        if (!shop || !canReadCheckoutOrder(ctx.staff, shop) || shop.revision !== join.expectedRevision || shop.status !== 'draft' || paymentLocked(shop)) {
+        if (!shop || !canReadCheckoutOrder(ctx.staff, shop) || shop.revision !== join.expectedRevision || !orderAllows('pay', shop.status) || paymentLocked(shop)) {
           paymentError('split_changed', 'Both bills must be unchanged, unpaid and free of active attempts.');
         }
         const roomBranch = orderSellingBranch(order);

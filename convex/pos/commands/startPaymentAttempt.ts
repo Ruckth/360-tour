@@ -17,8 +17,8 @@ import {
 } from '../private/paymentAttempt';
 import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart } from '../private/paymentReview';
-import { isOpenOrder } from '../private/orderLinks';
 import { assertNoOnlinePayment } from '../private/orderPaymentClaim';
+import { orderAllows } from '../private/orderStates';
 
 /**
  * The order's prepaid credit branch for this payment (Customers Phase 4c): spending credit or selling a
@@ -94,7 +94,7 @@ export const startPaymentAttempt = staffMutation({
         }
         return { status: 'resume_required' as const, attempt: attemptView(active) };
       }
-      if (!isOpenOrder(order)) paymentError('order_closed', 'This order is already closed.');
+      if (!orderAllows('pay', order.status)) paymentError('order_closed', 'This order is already closed.');
       assertBusinessDate(args.businessDate);
       assertPaymentPlan(args.legs, args.vouchers, args.expectedDue, args.credit?.amount);
       const reviewedRequest: Doc<'paymentAttempts'>['reviewedRequest'] = {
