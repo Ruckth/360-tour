@@ -73,8 +73,9 @@ export function Row(props: RowProps) {
       data-slot="row"
       data-open={open || undefined}
       className={cn(
-        // Square in a divided list, so the hairlines between rows stay straight.
-        "relative rounded-lg text-sm transition-colors motion-reduce:transition-none [.divide-y>&]:rounded-none",
+        // Square in a divided list, so the hairlines between rows stay straight. An open row's ring
+        // replaces the hairlines on both its edges, so they don't double up.
+        "relative rounded-lg text-sm transition-colors motion-reduce:transition-none [.divide-y>&]:rounded-none data-open:border-b-transparent [&:has(+[data-open])]:border-b-transparent",
         PRIMARY_FOCUS,
         // An open row lights while the pointer is on its main action, not inside its editor.
         tone === "warning"
