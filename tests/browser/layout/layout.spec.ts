@@ -131,6 +131,13 @@ test("audit: only a modal layer replaces the page; a layer past the edge is repo
   // A non-modal popover (Base UI marks the page for every popup, without hiding it) is not: the
   // page is still checked.
   expect(await auditOf(page, dialogOver("data-base-ui-inert"))).toMatchObject({ blocking: ["pane-scroll-x div:nth-of-type(1) > aside"], modal: false });
+  // Radix never hides a live region or its ancestors: with one in the page root, it hides the root's
+  // other children instead. An open select still leaves that page in the check; a dialog doesn't.
+  const deep = `<div id="root"><div aria-live="polite"></div><div aria-hidden="true" data-aria-hidden="true">${spill}</div></div>`;
+  expect(await auditOf(page, `${deep}<div data-radix-popper-content-wrapper style="position:fixed;top:0;right:0"><div role="listbox" style="width:120px;height:80px"><div role="option" tabindex="0">x</div></div></div>`))
+    .toMatchObject({ blocking: ["pane-scroll-x div:nth-of-type(1) > div:nth-of-type(2) > aside"], modal: false });
+  expect(await auditOf(page, `${deep}<div role="dialog" style="position:fixed;top:0;right:0;width:200px;height:100px"><button>ok</button></div>`))
+    .toMatchObject({ blocking: [], modal: true });
 });
 
 test("row surface: one highlight must hold the whole row", async ({ page }) => {

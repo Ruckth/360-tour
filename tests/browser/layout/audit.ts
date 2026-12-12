@@ -101,11 +101,15 @@ export function audit({ panes, allow }: AuditInput): AuditResult {
     return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   };
   // While a layer is open, layer libraries hide the rest of the page from assistive tech: they set
-  // aria-hidden or inert on the siblings of each node from the layer up to body. That page is still
-  // on screen, so those nodes stay in view here; any other aria-hidden or inert subtree is skipped.
+  // aria-hidden or inert on the siblings of each node from the layer up to body. They never hide a
+  // live region or its ancestors, so they walk into its branch and hide the siblings along that path
+  // too. That page is still on screen, so those nodes stay in view here; any other aria-hidden or
+  // inert subtree is skipped.
   const hiddenFor = new Set<Element>();
-  for (const layer of Array.from(document.querySelectorAll(LAYER)).filter((el) => shown(el) && !el.closest(CLOSED))) {
-    for (let node = layer, parent = node.parentElement; parent && node !== document.body; node = parent, parent = node.parentElement) {
+  const open = Array.from(document.querySelectorAll(LAYER)).filter((el) => shown(el) && !el.closest(CLOSED));
+  const kept = open.length ? [...open, ...Array.from(document.querySelectorAll("[aria-live]"))] : [];
+  for (const keep of kept) {
+    for (let node = keep, parent = node.parentElement; parent && node !== document.body; node = parent, parent = node.parentElement) {
       for (const sibling of Array.from(parent.children)) if (sibling !== node && sibling.matches(HIDDEN)) hiddenFor.add(sibling);
     }
   }
@@ -117,17 +121,13 @@ export function audit({ panes, allow }: AuditInput): AuditResult {
   const layers = Array.from(document.querySelectorAll(LAYER)).filter((el) =>
     visible(el) && !el.parentElement?.closest(LAYER) && !el.matches("[role=tooltip]") && !el.querySelector("[role=tooltip]"));
   // Only a modal dialog replaces the page behind it (that page was checked in its own state): one
-  // marked modal, or a dialog while the page beside it, a top-level sibling with something on
-  // screen, is really aria-hidden or inert. A library's own marker without that (Base UI marks the
-  // page for every popup) doesn't count. Menus, selects and popovers never replace the page, even
-  // modal ones: the page is still on screen, so it is checked with them.
-  const topOf = (el: Element) => {
-    let node = el;
-    while (node.parentElement && node.parentElement !== document.body) node = node.parentElement;
-    return node;
-  };
-  const hidesPage = (layer: Element) => Array.from(document.body.children).some((top) =>
-    top !== topOf(layer) && top.matches(HIDDEN) && [top, ...Array.from(top.querySelectorAll("*"))].some(shown));
+  // marked modal, or a dialog while page nodes hidden for it, with something on screen, sit beside
+  // it. A library's own marker without real hiding (Base UI marks the page for every popup) doesn't
+  // count. Menus and selects never replace the page, even modal ones: the page is still on screen,
+  // so it is checked with them. A modal popover (role=dialog, page hidden) does count. Known gap: a
+  // decorative aria-hidden element on screen beside an open non-modal dialog also counts.
+  const hidesPage = (layer: Element) => [...hiddenFor].some((node) =>
+    !node.contains(layer) && !layer.contains(node) && [node, ...Array.from(node.querySelectorAll("*"))].some(shown));
   const modal = layers.some((el) => el.matches(MODAL) || (el.matches("[role=dialog]") && hidesPage(el)));
   const roots: Element[] = modal ? layers : [document.body];
   const inScope = (el: Element) => roots.some((root) => root.contains(el));
