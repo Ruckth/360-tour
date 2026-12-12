@@ -5,7 +5,7 @@ import { adminQuery } from '../auth/model';
 import { appointmentHistoryPage } from './private/appointmentChanges';
 import { appointmentFinancials } from './private/appointmentFinance';
 import { findServiceOption } from './private/serviceCatalog';
-import { APPOINTMENT_LOOKBACK, TIME_OFF_LOOKBACK, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, firstStaffBlocker } from './private/serviceSlots';
+import { APPOINTMENT_LOOKBACK, overlappingTimeOff, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, firstStaffBlocker } from './private/serviceSlots';
 import { TURNAROUND_STEP_MIN, canEditTurnaround, turnaroundMinutes, turnaroundProblem, withTurnaround } from '../shared/appointmentWindow';
 import { blocksTime, localDateTimeUtc, localDayRange, planWorking } from '../shared/schedule';
 import { serviceOptions } from '../shared/serviceOptions';
@@ -236,10 +236,8 @@ export const listSchedule = adminQuery({
 					if (range) blocks.push({ staffId: person._id, ...range, label: block.label, kind: 'break', date, original: block, plan, override });
 				}
 			}
-			for await (const row of boundedIntegrityRows(ctx.db.query('staffTimeOff').withIndex('by_staff_start', (q) =>
-				q.eq('staffId', person._id).gte('start', args.from - TIME_OFF_LOOKBACK).lt('start', args.to)
-			))) {
-				if (row.end > args.from) blocks.push({ staffId: person._id, start: Math.max(row.start, args.from), end: Math.min(row.end, args.to), label: row.label, kind: 'time_off', timeOff: row });
+			for await (const row of overlappingTimeOff(ctx, person._id, args.from, args.to)) {
+				blocks.push({ staffId: person._id, start: Math.max(row.start, args.from), end: Math.min(row.end, args.to), label: row.label, kind: 'time_off', timeOff: row });
 			}
 		}
 		return { staff, services, appointments, blocks, shifts, patternHistory };

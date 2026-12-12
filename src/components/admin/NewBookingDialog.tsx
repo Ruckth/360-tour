@@ -8,6 +8,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { normalizeCouponCode, type OfferResult } from "convex/shared/offers";
 import { calculateDirectQuote } from "convex/shared/pricing";
+import { capacityFor, staffCapacityLabel } from "convex/shared/guestCapacity";
 import { basisPointsToPercent } from "convex/shared/money";
 import { nightsBetweenIso } from "@/lib/booking/dates";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
@@ -301,9 +302,9 @@ export function NewBookingDialog({
                   <Input id="nb-name" required {...field("name")} />
                 </div>
                 <div className="grid content-start gap-1.5">
-                  <Label htmlFor="nb-guests">Guests{property ? ` (max ${property.maxGuests})` : ""}</Label>
-                  <GuestCountField id="nb-guests" value={guests} max={property?.maxGuests} onChange={setGuests} describedBy="nb-guests-hint" />
-                  {property ? <p id="nb-guests-hint" className="sr-only">Max {property.maxGuests}</p> : null}
+                  <Label htmlFor="nb-guests">Guests{property ? ` (max ${staffCapacityLabel(property)})` : ""}</Label>
+                  <GuestCountField id="nb-guests" value={guests} max={property ? capacityFor(property, { staff: true }) : undefined} onChange={setGuests} describedBy="nb-guests-hint" />
+                  {property ? <p id="nb-guests-hint" className="sr-only">Max {staffCapacityLabel(property)}</p> : null}
                 </div>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">

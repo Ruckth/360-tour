@@ -55,7 +55,7 @@ export const editBooking = adminMutation({
 			args.propertyId !== booking.propertyId || args.checkIn !== booking.checkIn || args.checkOut !== booking.checkOut;
 
 		const archivedReason = stayChanged ? archivedVillaPolicy(property, args.checkIn, args.archivedVillaReason) : undefined;
-		assertCapacity(property, args.guests);
+		assertCapacity(property, args.guests, { staff: true });
 		// Authenticated hosts can correct historical dates and ongoing stays.
 		const nights = assertStayDates(args.checkIn, args.checkOut, { allowPastCheckIn: true });
 

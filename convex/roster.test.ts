@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { addDays, localDateTimeUtc } from './services/model';
+import { MAX_TIME_OFF_DAYS } from './shared/timeOff';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -111,15 +112,28 @@ describe('staff roster', () => {
 		})).toMatchObject({ ok: true, changed: 2 });
 	});
 
-	it('warns but allows scheduling over time off', async () => {
+	it('warns but allows scheduling on the last day of maximum-length time off', async () => {
 		const { admin, staffIds, cell } = await setup();
 		await admin.mutation(api.services.commands.addTimeOff.addTimeOff, {
-			staffId: staffIds[0], start: localDateTimeUtc(MON, '00:00'), end: localDateTimeUtc(TUE, '00:00'), label: 'Leave'
+			staffId: staffIds[0], start: localDateTimeUtc(addDays(TUE, -MAX_TIME_OFF_DAYS), '00:00'), end: localDateTimeUtc(TUE, '00:00'), label: 'Leave'
 		});
 		const result = await admin.mutation(api.services.roster.applyCells, { cells: [cell(staffIds[0], MON)], ...evening });
 		expect(result).toMatchObject({ ok: true, changed: 1, warnings: [{ staffId: staffIds[0], date: MON, label: 'Leave' }] });
 		const week = await admin.query(api.services.roster.getWeek, { weekStart: MON });
 		expect(week.cells.find((c) => c.staffId === staffIds[0] && c.date === MON)?.timeOff).toEqual(['Leave']);
+		expect(week.cells.find((c) => c.staffId === staffIds[0] && c.date === TUE)?.timeOff).toEqual([]);
+	});
+
+	it('refuses an incomplete roster when expired time off exhausts the scan limit', async () => {
+		const { t, admin, staffIds: [staffId] } = await setup(['Mali']);
+		const end = localDateTimeUtc(MON, '00:00');
+		await t.run(async (ctx) => {
+			for (let i = 1; i <= 2000; i++) {
+				await ctx.db.insert('staffTimeOff', { staffId, start: end - i * 60_000, end, label: 'Past', createdByAdminEmail: 'admin@example.com' });
+			}
+		});
+		await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { staffId, start: end, end: localDateTimeUtc(TUE, '00:00'), label: 'Leave' });
+		await expect(admin.query(api.services.roster.getWeek, { weekStart: MON })).rejects.toThrow('Too many records to check safely');
 	});
 
 	it('refuses changes that would orphan appointments and lists them', async () => {

@@ -10,6 +10,8 @@ export const propertiesFields = {
 		pricePerNight: v.number(), rangedPrice: v.optional(rangedPriceValidator),
 		currency: v.string(),
 		maxGuests: v.number(),
+		/** Guests only staff bookings may add above maxGuests (babies, an extra bed); unset is 0. Never public. */
+		deskExtraGuests: v.optional(v.number()),
 		bedrooms: v.number(),
 		bathrooms: v.number(),
 		area: v.number(),

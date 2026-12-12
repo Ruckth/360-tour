@@ -15,7 +15,7 @@ export function propertyImageUrl(value: string) {
 
 type Property = Doc<'properties'>;
 type PropertyPatch = Partial<Pick<Property,
-  'slug' | 'name' | 'tagline' | 'description' | 'pricePerNight' | 'rangedPrice' | 'currency' | 'maxGuests' | 'bedrooms' |
+  'slug' | 'name' | 'tagline' | 'description' | 'pricePerNight' | 'rangedPrice' | 'currency' | 'maxGuests' | 'deskExtraGuests' | 'bedrooms' |
   'bathrooms' | 'area' | 'amenities' | 'images' | 'directDiscountPercent' | 'status' | 'tourRoomIds' | 'calendarColor' | 'staffReplyHours'
 >>;
 
@@ -33,8 +33,8 @@ async function preparePropertyEdit(ctx: MutationCtx, before: Property, patch: Pr
       reserveWrites(ctx, 3);
       await ctx.db.patch(before._id, changes);
       await logConfiguration(ctx, actor, 'updated', before, { ...before, ...changes }, 'property');
-      // The calendar colour and callback time never appear on cached villa pages.
-      const guestVisible = Object.keys(patch).some(field => field !== 'calendarColor' && field !== 'staffReplyHours');
+      // The calendar colour, callback time and desk allowance never appear on cached villa pages.
+      const guestVisible = Object.keys(patch).some(field => field !== 'calendarColor' && field !== 'staffReplyHours' && field !== 'deskExtraGuests');
       if (guestVisible && (before.status === 'active' || patch.status === 'active')) {
         await scheduleVillaInvalidation(ctx, before.slug, patch.slug ?? before.slug);
       }
