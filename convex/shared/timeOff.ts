@@ -13,7 +13,7 @@ export function timeOffRange(input: TimeOffInput) {
 }
 
 /** Longest time off the server accepts (`assertTimeOffRange`). */
-export const MAX_TIME_OFF_DAYS = 60;
+export const MAX_TIME_OFF_DAYS = 366;
 
 /** Why the server would reject this time off range, or null when it's fine. */
 export function timeOffRangeProblem(range: { start: number; end: number }) {
@@ -46,5 +46,5 @@ export function timeOffInput(range: { start: number; end: number }): TimeOffInpu
 
 /** Backend's throwing adapter retains the existing public refusal text. */
 export function assertTimeOffRange(start: number, end: number) {
-  if (timeOffRangeProblem({ start, end })) refuse('refused', 'Time off must be positive and at most 60 days');
+  if (timeOffRangeProblem({ start, end })) refuse('refused', `Time off must be positive and at most ${MAX_TIME_OFF_DAYS} days`);
 }

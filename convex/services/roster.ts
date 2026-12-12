@@ -5,7 +5,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { adminMutation, adminQuery, internalMutation } from '../auth/model';
 import { patternForDate, patternsForRange, writeWeeklyPattern } from './private/rosterHistory';
-import { APPOINTMENT_LOOKBACK, TIME_OFF_LOOKBACK } from './private/serviceSlots';
+import { APPOINTMENT_LOOKBACK, overlappingTimeOff } from './private/serviceSlots';
 import { assertValidTime, blocksTime, effectivePlan, localDayRange, patternDay, planUncovers } from '../shared/schedule';
 import { addDays, weekdayOf } from '../shared/dates';
 import { type DayPlan, type RosterBreak } from '../shared/serviceScheduleTypes';
@@ -136,10 +136,7 @@ async function timeOffByCell(ctx: ReadCtx, staffIds: Id<'staff'>[], first: strin
 	const from = localDayRange(first)[0];
 	const to = localDayRange(last)[1];
 	for (const staffId of staffIds) {
-		for await (const row of ctx.db.query('staffTimeOff').withIndex('by_staff_start', (q) =>
-			q.eq('staffId', staffId).gte('start', from - TIME_OFF_LOOKBACK).lt('start', to)
-		)) {
-			if (row.end <= from) continue;
+		for await (const row of overlappingTimeOff(ctx, staffId, from, to)) {
 			const lastTouched = resortLocalParts(row.end - 1).date;
 			for (let date = resortLocalParts(Math.max(row.start, from)).date; date <= lastTouched && date <= last; date = addDays(date, 1)) {
 				const key = cellKey(staffId, date);
