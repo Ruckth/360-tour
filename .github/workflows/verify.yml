@@ -40,6 +40,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/scripts/gitleaks-range.sh "$BASE_SHA" "$HEAD_SHA"
       - uses: ./.github/actions/setup
+      # Old layout/* lint hits may shrink, never grow: compared with the same base as the secret scan.
+      - name: Check the per-file count limit on layout lint suppressions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/layout-suppressions-limit.mjs "$BASE_SHA"
       # Pull requests audit dependencies only when the lockfile or audit config changes; deps-weekly.yml
       # catches new advisories against unchanged dependencies.
       - name: Check whether dependencies changed

@@ -21,6 +21,8 @@
     "check": "bun run typecheck && bun run lint",
     "lint": "bun run lint:eslint && bun run lint:types",
     "lint:eslint": "eslint . --max-warnings 0",
+    "lint:layout-report": "node scripts/layout-lint-report.mjs",
+    "lint:layout-limit": "node scripts/layout-suppressions-limit.mjs",
     "test:unit": "node scripts/heavy.mjs vitest run",
     "test:pure": "vitest run --project unit",
     "test:dom": "vitest run --project dom",

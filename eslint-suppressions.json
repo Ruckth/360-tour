@@ -1,0 +1,112 @@
+{
+  "src/components/admin/AdminPropertyEditor.tsx": {
+    "layout/no-truncate-on-flex": {
+      "count": 2
+    }
+  },
+  "src/components/admin/AdminSettingsForm.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 2
+    }
+  },
+  "src/components/admin/BookingCorrectionDialogs.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  },
+  "src/components/admin/ChatsView.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  },
+  "src/components/admin/IntakeProfileEditor.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  },
+  "src/components/admin/TodayStrip.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  },
+  "src/components/admin/marketing/CouponQrDialog.tsx": {
+    "layout/no-truncate-on-flex": {
+      "count": 1
+    }
+  },
+  "src/components/admin/marketing/LinkEditor.tsx": {
+    "layout/no-truncate-on-flex": {
+      "count": 1
+    }
+  },
+  "src/components/admin/marketing/MarketingBits.tsx": {
+    "layout/no-truncate-on-flex": {
+      "count": 1
+    }
+  },
+  "src/components/booking/BookingFunnel.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  },
+  "src/components/booking/MobileStickyBar.tsx": {
+    "layout/no-truncate-on-flex": {
+      "count": 1
+    }
+  },
+  "src/components/chat/ChatBookingCard.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  },
+  "src/components/checkout/PayDeskPanel.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 2
+    }
+  },
+  "src/components/checkout/PayPanel.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 2
+    }
+  },
+  "src/components/checkout/RefundForm.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 3
+    }
+  },
+  "src/components/experiences/ExperiencesView.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  },
+  "src/components/global/SiteFooter.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  },
+  "src/components/home/HomeQuickBooking.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  },
+  "src/components/loading/RouteLoading.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 2
+    }
+  },
+  "src/components/rooms/RoomDetailClient.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  },
+  "src/components/stock/StockActivityView.tsx": {
+    "layout/no-truncate-on-flex": {
+      "count": 1
+    }
+  },
+  "src/components/stock/StockBinPanel.tsx": {
+    "layout/no-bare-fr-track": {
+      "count": 1
+    }
+  }
+}
