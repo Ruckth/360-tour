@@ -88,8 +88,12 @@ export class LayoutRun {
       const pointer = matchMedia("(pointer: coarse)").matches ? "coarse" : fine ? "fine+hover" : "other";
       if (!withFonts) return { width: innerWidth, pointer };
       const family = (value: string) => value.split(",")[0]!.trim().replace(/["']/g, "");
-      // Only rendered elements load a face: a display:none heading in a serif face loads nothing.
-      const rendered = Array.from(document.querySelectorAll("body, body *")).filter((el) => el.checkVisibility());
+      // Only rendered text loads a face: a display:none heading, or a serif wrapper round an icon,
+      // loads nothing.
+      const drawsText = (el: Element) =>
+        Array.from(el.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim() !== "") ||
+        ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && (el.value || el.placeholder) !== "");
+      const rendered = Array.from(document.querySelectorAll("body, body *")).filter((el) => drawsText(el) && el.checkVisibility());
       const used = new Set(rendered.map((el) => family(getComputedStyle(el).fontFamily)));
       const faces = Array.from(document.fonts);
       const missing = ["Manrope", "Cormorant Garamond"].filter((name) => !faces.some((face) => family(face.family) === name));
@@ -173,8 +177,8 @@ async function settleMotion(page: Page) {
  * background, outline or shadow) whose box holds every part of the row: each visible direct child
  * (the toggle, a stepper, an opened editor) and every control inside it, wherever it is placed.
  * Two separate highlights, or none, fail. So does a hole: when the surface lights by its
- * background, the trigger, a wrapper around it or a part that is not a control must not paint an
- * opaque background of its own over it.
+ * background, nothing unlit over a control (the trigger, a wrapper, a group, a strip laid on top)
+ * may paint an opaque background of its own. Leaf controls may, and so may a badge or avatar.
  */
 export async function rowSurface(row: Locator, trigger: Locator, mode: "hover" | "focus") {
   const page = row.page();
@@ -198,7 +202,8 @@ export async function rowSurface(row: Locator, trigger: Locator, mode: "hover" |
       const [bg, outline, shadow] = paints[i]!, [bg0, outline0, shadow0] = before[i] ?? [];
       return (bg !== bg0 && alpha(bg!) > 0) || (outline !== outline0 && outline !== "none") || (shadow !== shadow0 && shadow !== "none");
     });
-    const CONTROL = "a[href],button,input,select,textarea,[role=button],[role=link],[role=group],[role=checkbox],[role=radio],[role=switch],[role=combobox]";
+    const LEAF = "a[href],button,input,select,textarea,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=combobox]";
+    const CONTROL = `${LEAF},[role=group]`;
     const parts = [...new Set([...Array.from(el.children), ...Array.from(el.querySelectorAll(CONTROL))])].filter((part) => {
       const r = part.getBoundingClientRect();
       return r.width > 1 && r.height > 1 && part.checkVisibility();
@@ -212,15 +217,31 @@ export async function rowSurface(row: Locator, trigger: Locator, mode: "hover" |
     let holes: Element[] = [];
     const litBg = best ? getComputedStyle(best.node).backgroundColor : "";
     if (best && alpha(litBg) > 0 && litBg !== before[nodes.indexOf(best.node)]?.[0]) {
+      // A hole is an opaque, unlit box over a control: the trigger or a wrapper round it, a group,
+      // a strip laid over it. Leaf controls may paint their own background; a badge or an avatar
+      // beside the controls is no hole.
+      const controls = parts.filter((part) => part.matches(CONTROL)).map((part) => part.getBoundingClientRect());
+      const covers = (r: DOMRect) => controls.some((c) => Math.min(r.right, c.right) - Math.max(r.left, c.left) > 1 && Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top) > 1);
       const chain: Element[] = [];
       for (let node = from; node && node !== best.node && best.node.contains(node); node = node.parentElement) chain.push(node);
-      const candidates = new Set([...chain, ...parts.filter((part) => part !== best.node && best.node.contains(part) && !part.matches(CONTROL))]);
-      holes = [...candidates].filter((node) => {
+      const over = Array.from(best.node.querySelectorAll("*")).filter((node) => {
+        const leaf = node.closest(LEAF);
+        return !(leaf && best.node.contains(leaf)) && node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && covers(node.getBoundingClientRect());
+      });
+      holes = [...new Set([...chain, ...over])].filter((node) => {
         const bg = getComputedStyle(node).backgroundColor;
         return alpha(bg) >= 0.95 && bg !== litBg && !lit.includes(node);
       });
     }
-    const name = (node: Element) => `${node.tagName.toLowerCase()}${node.getAttribute("role") ? `[role=${node.getAttribute("role")}]` : ""}:nth-child(${Array.from(node.parentElement!.children).indexOf(node) + 1})`;
+    // A part's path from the row, by tag, role and position: no page text, and no two parts alike.
+    const name = (node: Element) => {
+      const steps: string[] = [];
+      for (let step: Element | null = node; step && step !== el; step = step.parentElement) {
+        const role = step.getAttribute("role");
+        steps.unshift(`${step.tagName.toLowerCase()}${role ? `[role=${role}]` : ""}:nth-child(${Array.from(step.parentElement?.children ?? []).indexOf(step) + 1})`);
+      }
+      return steps.join(" > ");
+    };
     const round = (n: number) => Math.round(n);
     return {
       paints,

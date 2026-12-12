@@ -93,22 +93,42 @@ export function audit({ panes, allow }: AuditInput): AuditResult {
   // a trigger's own data-state="closed" means nothing here.
   const LAYER = "[role=dialog],[role=alertdialog],[data-modal-content],dialog[open],[role=menu],[role=listbox],[data-radix-popper-content-wrapper] > *";
   const MODAL = "[data-modal-content],[aria-modal=true],[role=alertdialog],dialog:modal";
-  // What a layer library hid while it is open: Radix (the aria-hidden package) marks those nodes
-  // data-aria-hidden, Base UI marks them data-base-ui-inert. That hiding alone keeps nothing out.
-  const LIBRARY_HIDDEN = "[data-aria-hidden],[data-base-ui-inert]";
-  const visible = (el: Element) => {
+  const HIDDEN = '[aria-hidden="true"],[inert]';
+  const CLOSED = `:is(${LAYER})[data-state="closed"]`;
+  const shown = (el: Element) => {
     const r = el.getBoundingClientRect();
     if (r.width <= 1 || r.height <= 1) return false; // also skips sr-only
-    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-    return !el.closest(`[inert]:not(${LIBRARY_HIDDEN}),[aria-hidden="true"]:not(body):not(${LIBRARY_HIDDEN}),:is(${LAYER})[data-state="closed"]`);
+    return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  };
+  // While a layer is open, layer libraries hide the rest of the page from assistive tech: they set
+  // aria-hidden or inert on the siblings of each node from the layer up to body. That page is still
+  // on screen, so those nodes stay in view here; any other aria-hidden or inert subtree is skipped.
+  const hiddenFor = new Set<Element>();
+  for (const layer of Array.from(document.querySelectorAll(LAYER)).filter((el) => shown(el) && !el.closest(CLOSED))) {
+    for (let node = layer, parent = node.parentElement; parent && node !== document.body; node = parent, parent = node.parentElement) {
+      for (const sibling of Array.from(parent.children)) if (sibling !== node && sibling.matches(HIDDEN)) hiddenFor.add(sibling);
+    }
+  }
+  const visible = (el: Element) => {
+    if (!shown(el) || el.closest(CLOSED)) return false;
+    for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) if (node.matches(HIDDEN) && !hiddenFor.has(node)) return false;
+    return true;
   };
   const layers = Array.from(document.querySelectorAll(LAYER)).filter((el) =>
     visible(el) && !el.parentElement?.closest(LAYER) && !el.matches("[role=tooltip]") && !el.querySelector("[role=tooltip]"));
   // Only a modal dialog replaces the page behind it (that page was checked in its own state): one
-  // marked modal, or a dialog whose page a library hid. Menus, selects, popovers and non-modal
-  // panels never do, even modal ones: the page is still on screen, so it is checked with them.
-  const pageHidden = document.querySelector(LIBRARY_HIDDEN) !== null;
-  const modal = layers.some((el) => el.matches(MODAL) || (pageHidden && el.matches("[role=dialog]")));
+  // marked modal, or a dialog while the page beside it, a top-level sibling with something on
+  // screen, is really aria-hidden or inert. A library's own marker without that (Base UI marks the
+  // page for every popup) doesn't count. Menus, selects and popovers never replace the page, even
+  // modal ones: the page is still on screen, so it is checked with them.
+  const topOf = (el: Element) => {
+    let node = el;
+    while (node.parentElement && node.parentElement !== document.body) node = node.parentElement;
+    return node;
+  };
+  const hidesPage = (layer: Element) => Array.from(document.body.children).some((top) =>
+    top !== topOf(layer) && top.matches(HIDDEN) && [top, ...Array.from(top.querySelectorAll("*"))].some(shown));
+  const modal = layers.some((el) => el.matches(MODAL) || (el.matches("[role=dialog]") && hidesPage(el)));
   const roots: Element[] = modal ? layers : [document.body];
   const inScope = (el: Element) => roots.some((root) => root.contains(el));
   const all = roots.flatMap((root) => [root, ...Array.from(root.querySelectorAll("*"))]).filter(visible);

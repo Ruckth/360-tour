@@ -117,17 +117,20 @@ test("audit: only a modal layer replaces the page; a layer past the edge is repo
   const off = await auditOf(page, offEdge);
   expect(off.blocking).toEqual([]);
   expect(off.report).toEqual(expect.arrayContaining(["layer-off-viewport", "control-off-viewport"]));
-  // A modal menu hides the page from assistive tech (Radix marks it data-aria-hidden, Base UI
-  // data-base-ui-inert), but the page is still on screen: it is checked with the menu.
+  // A modal menu hides the page from assistive tech (aria-hidden or inert, as Radix and Base UI
+  // do), but the page is still on screen: it is checked with the menu.
   const spill = `<aside style="width:240px;height:100px;overflow-y:auto"><div style="width:400px">${LONG.property}</div></aside>`;
   const menuOver = (hidden: string) => `<div ${hidden}>${spill}</div>
     <div data-radix-popper-content-wrapper style="position:fixed;top:0;right:0"><div role="menu" style="width:120px;height:80px"><div role="menuitem" tabindex="0">x</div></div></div>`;
-  for (const hidden of ['aria-hidden="true" data-aria-hidden="true"', "inert data-base-ui-inert"]) {
+  for (const hidden of ['aria-hidden="true" data-aria-hidden="true"', 'aria-hidden="true" data-base-ui-inert', "inert"]) {
     expect(await auditOf(page, menuOver(hidden))).toMatchObject({ blocking: ["pane-scroll-x div:nth-of-type(1) > aside"], modal: false });
   }
-  // A dialog whose page a library hid is modal, even without aria-modal: the page is out of scope.
-  const dialogOver = `<div aria-hidden="true" data-aria-hidden="true">${spill}</div><div role="dialog" style="position:fixed;top:0;right:0;width:200px;height:100px"><button>ok</button></div>`;
-  expect(await auditOf(page, dialogOver)).toMatchObject({ blocking: [], modal: true });
+  const dialogOver = (hidden: string) => `<div ${hidden}>${spill}</div><div role="dialog" style="position:fixed;top:0;right:0;width:200px;height:100px"><button>ok</button></div>`;
+  // A dialog whose page is really hidden is modal, even without aria-modal: the page is out of scope.
+  expect(await auditOf(page, dialogOver('aria-hidden="true" data-aria-hidden="true"'))).toMatchObject({ blocking: [], modal: true });
+  // A non-modal popover (Base UI marks the page for every popup, without hiding it) is not: the
+  // page is still checked.
+  expect(await auditOf(page, dialogOver("data-base-ui-inert"))).toMatchObject({ blocking: ["pane-scroll-x div:nth-of-type(1) > aside"], modal: false });
 });
 
 test("row surface: one highlight must hold the whole row", async ({ page }) => {
@@ -138,25 +141,39 @@ test("row surface: one highlight must hold the whole row", async ({ page }) => {
       #split .a:focus-visible, #split:focus-within .c { outline: 2px solid blue }
       #full:hover, #full:focus-within { background: rgb(220, 220, 220) }
       #wrapped:hover .wrap, #wrapped:focus-within .wrap { background: rgb(220, 220, 220) }
-      #hole:hover, #hole:focus-within { background: rgb(220, 220, 220) }
+      :is(#hole, #group, #strip, #badge):hover, :is(#hole, #group, #strip, #badge):focus-within { background: rgb(220, 220, 220) }
+      .group { position: relative; display: flex }
+      .white { background: rgb(255, 255, 255) }
     </style>
     <div class="row" id="split"><button class="a">A</button><button>B</button><button class="c">C</button></div>
     <div class="row" id="none"><button class="a">A</button><button>B</button></div>
     <div class="row" id="full"><button class="a">A</button><button>B</button></div>
     <div class="row" id="wrapped"><div class="wrap" style="position:relative;display:flex;gap:8px;width:300px"><button class="a">A</button><button>B</button><button style="position:absolute;left:320px;top:0">X</button></div></div>
-    <div class="row" id="hole"><button class="a">A</button><div style="width:200px;height:40px;background:rgb(255, 255, 255)"></div></div>`);
+    <div class="row" id="hole"><button class="a">A</button><div class="white" style="width:200px;height:40px"><input style="width:120px"></div></div>
+    <div class="row" id="group"><button class="a">A</button><div class="group white" role="group"><button>−</button><button>+</button></div></div>
+    <div class="row" id="strip"><button class="a">A</button><div class="group" role="group"><button>−</button><button>+</button><div class="white" style="position:absolute;inset:0;pointer-events:none"></div></div></div>
+    <div class="row" id="badge"><button class="a">A</button><span style="align-self:center;padding:2px 6px;background:rgb(254, 243, 199)">Paid</span><span style="align-self:center;width:24px;height:24px;border-radius:12px;background:rgb(30, 64, 175)"></span></div>`);
   const ok = async (id: string, mode: "hover" | "focus") => (await rowSurface(page.locator(id), page.locator(`${id} .a`), mode)).ok;
   expect({
     splitHover: await ok("#split", "hover"), splitFocus: await ok("#split", "focus"),
     noneHover: await ok("#none", "hover"), noneFocus: await ok("#none", "focus"),
     fullHover: await ok("#full", "hover"), fullFocus: await ok("#full", "focus"),
-    // An action placed outside the lit wrapper, and an opaque part that stays unlit inside the row.
+    // An action placed outside the lit wrapper.
     wrappedHover: await ok("#wrapped", "hover"), wrappedFocus: await ok("#wrapped", "focus"),
+    // Holes: an opaque unlit block round an input, a white stepper group, a white strip laid over
+    // the group's buttons. A badge and an avatar beside the controls are no holes.
     holeHover: await ok("#hole", "hover"), holeFocus: await ok("#hole", "focus"),
+    groupHover: await ok("#group", "hover"), groupFocus: await ok("#group", "focus"),
+    stripHover: await ok("#strip", "hover"), stripFocus: await ok("#strip", "focus"),
+    badgeHover: await ok("#badge", "hover"), badgeFocus: await ok("#badge", "focus"),
   }).toEqual({
     splitHover: false, splitFocus: false, noneHover: false, noneFocus: false, fullHover: true, fullFocus: true,
     wrappedHover: false, wrappedFocus: false, holeHover: false, holeFocus: false,
+    groupHover: false, groupFocus: false, stripHover: false, stripFocus: false, badgeHover: true, badgeFocus: true,
   });
+  // Part names are paths from the row, so two buttons in different wrappers never read alike.
+  expect((await rowSurface(page.locator("#group"), page.locator("#group .a"), "hover")).holes).toEqual(["div[role=group]:nth-child(2)"]);
+  expect((await rowSurface(page.locator("#strip"), page.locator("#strip .a"), "hover")).holes).toEqual(["div[role=group]:nth-child(2) > div:nth-child(3)"]);
 });
 
 test("expected failures: a fixed entry with a failing sibling fails, and duplicates are refused", async ({ page }, info) => {
