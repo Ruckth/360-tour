@@ -25,7 +25,7 @@ const MINUTE = 60_000;
 
 const DAY = 24 * 60 * MINUTE;
 
-export const TIME_OFF_LOOKBACK = MAX_TIME_OFF_DAYS * DAY; // time off is capped at 60 days
+export const TIME_OFF_LOOKBACK = MAX_TIME_OFF_DAYS * DAY; // time off is capped at MAX_TIME_OFF_DAYS
 
 export const APPOINTMENT_LOOKBACK = DAY; // duration + buffer is capped at 24 hours
 

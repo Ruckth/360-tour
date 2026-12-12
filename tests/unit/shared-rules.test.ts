@@ -96,11 +96,11 @@ it('shares time-off acceptance, preserving whole days, exact limits and both err
   expect(timeOffInput(range)).toEqual(input);
   expect(timeOffRangeProblem(range)).toBeNull();
   expect(() => assertTimeOffRange(range.start, range.end)).not.toThrow();
-  for (const range of [{ start: NaN, end: 1 }, { start: 1, end: 1 }, { start: 0, end: 60 * DAY_MS + 1 }]) {
+  for (const range of [{ start: NaN, end: 1 }, { start: 1, end: 1 }, { start: 0, end: 366 * DAY_MS + 1 }]) {
     expect(timeOffRangeProblem(range)).not.toBeNull();
-    expect(() => assertTimeOffRange(range.start, range.end)).toThrow('Time off must be positive and at most 60 days');
+    expect(() => assertTimeOffRange(range.start, range.end)).toThrow('Time off must be positive and at most 366 days');
   }
-  expect(() => assertTimeOffRange(0, 60 * DAY_MS)).not.toThrow();
+  expect(() => assertTimeOffRange(0, 366 * DAY_MS)).not.toThrow();
 });
 
 it('shares half-open stay conflicts while keeping pending/cancelled rows and exclusions free', () => {

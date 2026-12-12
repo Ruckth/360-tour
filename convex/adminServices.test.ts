@@ -323,7 +323,7 @@ describe('admin services', () => {
 		await expect(admin.mutation(api.services.commands.updateService.updateService, { serviceId, durationMin: 61 })).rejects.toThrow('multiple of 15');
 		await expect(admin.mutation(api.services.commands.updateService.updateService, { serviceId, bufferMin: 7 })).rejects.toThrow('multiple of 5');
 		await expect(admin.mutation(api.services.commands.updateService.updateService, { serviceId, price: -100 })).rejects.toThrow('Price');
-		await expect(admin.mutation(api.services.commands.addTimeOff.addTimeOff, { staffId, start: at('09:00'), end: at('09:00') + 61 * 86_400_000, label: 'Leave' })).rejects.toThrow('60 days');
+		await expect(admin.mutation(api.services.commands.addTimeOff.addTimeOff, { staffId, start: at('09:00'), end: at('09:00') + 367 * 86_400_000, label: 'Leave' })).rejects.toThrow('366 days');
 		await expect(admin.mutation(api.services.commands.createService.createService, {
 			slug: 'thai-massage', name: 'Duplicate', description: '', category: 'Wellness',
 			durationMin: 60, bufferMin: 0, price: 100, currency: 'THB', staffIds: [staffId]
@@ -636,8 +636,8 @@ describe('admin services', () => {
 		await admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('12:00'), label: ' Dentist ' });
 		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toMatchObject([{ _id: timeOffId, start: at('10:00'), end: at('12:00'), label: 'Dentist' }]);
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('13:00'), end: at('15:00'), label: 'Dentist' })).rejects.toThrow('during this time off');
-		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('10:00') + 61 * 86_400_000, label: 'Leave' })).rejects.toThrow('60 days');
-		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('09:00'), label: 'Leave' })).rejects.toThrow('60 days');
+		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('10:00') + 367 * 86_400_000, label: 'Leave' })).rejects.toThrow('366 days');
+		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('09:00'), label: 'Leave' })).rejects.toThrow('366 days');
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('11:00'), label: ' ' })).rejects.toThrow('Label is required');
 		vi.setSystemTime(at('12:30'));
 		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toEqual([]); // ended
@@ -723,7 +723,7 @@ describe('admin services', () => {
 		// Whole-batch validation still throws and saves nothing.
 		await expect(admin.mutation(api.services.commands.addTimeOff.addTimeOff, { ...range, staffIds: [] })).rejects.toThrow('at least one staff member');
 		await expect(admin.mutation(api.services.commands.addTimeOff.addTimeOff, { ...range, staffIds: [pimId], label: ' ' })).rejects.toThrow('Label is required');
-		await expect(admin.mutation(api.services.commands.addTimeOff.addTimeOff, { ...range, staffIds: [pimId], end: range.start })).rejects.toThrow('60 days');
+		await expect(admin.mutation(api.services.commands.addTimeOff.addTimeOff, { ...range, staffIds: [pimId], end: range.start })).rejects.toThrow('366 days');
 		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId: pimId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toHaveLength(1);
 		await expect(t.mutation(api.services.commands.addTimeOff.addTimeOff, { ...range, staffIds: [pimId] })).rejects.toThrow('Not authenticated');
 	});

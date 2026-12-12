@@ -38,8 +38,12 @@ describe("timeOffRangeProblem", () => {
 
   it("rejects ranges the server would reject", () => {
     expect(timeOffRangeProblem(timeOffRange({ from: "2026-09-28", to: "", startTime: "12:00", endTime: "09:00" }))).toMatch(/end after/);
-    expect(timeOffRangeProblem(timeOffRange({ from: "2026-09-28", to: "2026-12-31", startTime: "", endTime: "" }))).toMatch(/60 days/);
+    expect(timeOffRangeProblem(timeOffRange({ from: "2026-09-28", to: "2027-09-29", startTime: "", endTime: "" }))).toMatch(/366 days/); // 367 whole days
     expect(timeOffRangeProblem(timeOffRange({ from: "not-a-date", to: "", startTime: "", endTime: "" }))).toMatch(/valid/);
-    expect(timeOffRangeProblem({ start: 0, end: 60 * DAY_MS })).toBeNull();
+    expect(timeOffRangeProblem({ start: 0, end: 366 * DAY_MS })).toBeNull();
+  });
+
+  it("accepts long leave such as 120 days in one entry", () => {
+    expect(timeOffRangeProblem(timeOffRange({ from: "2026-09-28", to: "2027-01-25", startTime: "", endTime: "" }))).toBeNull();
   });
 });
