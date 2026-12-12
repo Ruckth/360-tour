@@ -33,15 +33,14 @@ describe('order state table', () => {
 		expect(status.members.map(member => member.value).sort()).toEqual([...ORDER_STATUSES].sort());
 	});
 
-	const pairs = Object.entries(ORDER_COMMANDS).flatMap(([command, { guard }]) => ORDER_STATUSES.map(status => [command, guard, status] as const));
-	it.each(pairs)('%s on a %s order: %s', (_command, guard, status) => {
-		if (guard === 'none') return;
+	const pairs = (Object.keys(EXPECTED) as OrderGuard[]).flatMap(guard => ORDER_STATUSES.map(status => [guard, status] as const));
+	it.each(pairs)('%s guard on a %s order', (guard, status) => {
 		expect(orderAllows(guard, status)).toBe(EXPECTED[guard][status]);
 	});
 });
 
-// Real mutations: one command per guard, on an order in each status. The table test above covers
-// the rest, because every command with that guard goes through the same check.
+// Real mutations: one command per guard, on an order in each status. Other commands under the same
+// guard call orderAllows at their own sites (some with their own refusal codes); these do not cover them.
 const REFUSALS: Record<OrderGuard, Partial<Record<OrderStatus, string>>> = {
 	edit: { paid: 'This order is already paid', void: 'This order was voided', discarded: DISCARDED_ORDER },
 	pay: { paid: 'This order is already paid', void: 'This order was voided', discarded: DISCARDED_ORDER },

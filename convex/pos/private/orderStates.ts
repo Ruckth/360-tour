@@ -15,7 +15,10 @@ const GUARD_STATUSES = {
 	pay: ['draft'],
 	discard: ['draft'],
 	restore: ['discarded'],
-	/** Correct, refund, return or void a settled receipt. */
+	/**
+	 * Correct, refund, return or void a settled receipt. Relies on void-unreceived orders always being
+	 * `status: 'void'` (paymentCorrections writes both in one patch).
+	 */
 	receipt: ['paid'],
 } as const satisfies Record<string, readonly OrderStatus[]>;
 
@@ -37,63 +40,61 @@ export function closedOrderMessage(status: OrderStatus) {
 
 /**
  * Every mutation in pos/commands (`file.export`) and the order guard it applies; orderStates.test.ts
- * fails when a command is missing. `none`: it changes no existing order (it creates one, finds an open
- * one, or works on a return or approval whose receipt stays paid while it is open).
- *
- * `lock`, while a till payment (activeAttemptId) or guest online payment holds the order:
- * `refused`, `required` (the caller's own active till payment) or `unchecked` (the command doesn't look).
+ * fails when a command is missing. Scope: pos/commands only (approvals, guest pay, online payments and
+ * memberships still check status themselves). `none`: it changes no existing order (it creates one,
+ * finds an open one, or works on a return or approval whose receipt stays paid while it is open).
+ * This is a map for readers and the completeness test; only the spot checks tie rows to runtime.
  */
 export const ORDER_COMMANDS = {
-	'addAppointmentFee.addAppointmentFee': { guard: 'edit', lock: 'refused' },
-	'addItem.addItem': { guard: 'edit', lock: 'refused' },
-	'adjust.adjust': { guard: 'receipt', lock: 'refused' },
-	'amendOrderPayment.amendOrderPayment': { guard: 'receipt', lock: 'unchecked' },
-	'applyOrderCoupon.applyOrderCoupon': { guard: 'edit', lock: 'refused' },
-	'armPaymentLeg.armPaymentLeg': { guard: 'pay', lock: 'required' },
-	'attach.attach': { guard: 'edit', lock: 'refused' },
-	'cancelPaymentAttempt.cancelPaymentAttempt': { guard: 'pay', lock: 'required' },
-	'changePaymentPlan.changePaymentPlan': { guard: 'pay', lock: 'required' },
-	'clearOrder.clearOrder': { guard: 'edit', lock: 'refused' },
-	'createOrder.createOrder': { guard: 'none', lock: 'unchecked' },
-	'discardOrder.discardOrder': { guard: 'discard', lock: 'refused' },
-	'handoverPaymentAttempt.releasePaymentAttempt': { guard: 'pay', lock: 'required' },
-	'handoverPaymentAttempt.takeOverPaymentAttempt': { guard: 'pay', lock: 'required' },
-	'linkCustomer.linkCustomer': { guard: 'edit', lock: 'refused' },
-	'linkPaidLine.linkPaidLine': { guard: 'receipt', lock: 'unchecked' },
-	'openOrderForLink.openOrderForLink': { guard: 'none', lock: 'unchecked' },
-	'openStayCheckout.openStayCheckout': { guard: 'edit', lock: 'refused' },
-	'overrideLinePrice.overrideLinePrice': { guard: 'edit', lock: 'refused' },
-	'paymentEmailChoice.setPaymentEmailChoice': { guard: 'pay', lock: 'required' },
-	'recheckOrderCoupon.recheckOrderCoupon': { guard: 'edit', lock: 'refused' },
-	'recordPaymentLeg.recordPaymentLeg': { guard: 'pay', lock: 'required' },
-	'recoverPaymentAttempt.armPaymentGiveBack': { guard: 'pay', lock: 'required' },
-	'recoverPaymentAttempt.beginPaymentSwap': { guard: 'pay', lock: 'required' },
-	'recoverPaymentAttempt.previewPaymentRecovery': { guard: 'pay', lock: 'required' },
-	'recoverPaymentAttempt.startPaymentRecovery': { guard: 'pay', lock: 'required' },
-	'refundLine.refundLine': { guard: 'receipt', lock: 'unchecked' },
-	'removeLine.removeLine': { guard: 'edit', lock: 'refused' },
-	'removeOrderCoupon.removeOrderCoupon': { guard: 'edit', lock: 'refused' },
-	'restoreOrder.restoreOrder': { guard: 'restore', lock: 'unchecked' },
-	'returnItems.arm': { guard: 'none', lock: 'unchecked' },
-	'returnItems.askManager': { guard: 'receipt', lock: 'unchecked' },
-	'returnItems.authorize': { guard: 'receipt', lock: 'unchecked' },
-	'returnItems.cancel': { guard: 'none', lock: 'unchecked' },
-	'returnItems.claim': { guard: 'none', lock: 'unchecked' },
-	'returnItems.decideApproval': { guard: 'none', lock: 'unchecked' },
-	'returnItems.recordPayout': { guard: 'none', lock: 'unchecked' },
-	'returnItems.release': { guard: 'none', lock: 'unchecked' },
-	'returnItems.retry': { guard: 'none', lock: 'unchecked' },
-	// The online payment is refused; a till payment is not checked (direct mode only).
-	'settleOrder.settleOrder': { guard: 'pay', lock: 'unchecked' },
-	'settleOrder.settlePaymentAttempt': { guard: 'pay', lock: 'required' },
-	// A bill's check finishes its own online payment and refuses a till payment; a stay's check has no order.
-	'settleOrder.settleTransferCheck': { guard: 'pay', lock: 'unchecked' },
-	'splitStayPayment.splitStayPayment': { guard: 'pay', lock: 'refused' },
-	'startPaymentAttempt.startPaymentAttempt': { guard: 'pay', lock: 'refused' },
-	'unlinkCustomer.unlinkCustomer': { guard: 'edit', lock: 'refused' },
-	'unlinkPaidLine.unlinkPaidLine': { guard: 'receipt', lock: 'unchecked' },
-	'updateLine.updateLine': { guard: 'edit', lock: 'refused' },
-	'updateSourceLine.updateSourceLine': { guard: 'edit', lock: 'refused' },
-	'voidOrder.voidOrder': { guard: 'receipt', lock: 'refused' },
-	'voidUnreceivedOrder.voidUnreceivedOrder': { guard: 'receipt', lock: 'refused' },
-} as const satisfies Record<string, { guard: OrderGuard | 'none'; lock: 'refused' | 'required' | 'unchecked' }>;
+	'addAppointmentFee.addAppointmentFee': 'edit',
+	'addItem.addItem': 'edit',
+	'adjust.adjust': 'receipt',
+	'amendOrderPayment.amendOrderPayment': 'receipt',
+	'applyOrderCoupon.applyOrderCoupon': 'edit',
+	'armPaymentLeg.armPaymentLeg': 'pay',
+	'attach.attach': 'edit',
+	'cancelPaymentAttempt.cancelPaymentAttempt': 'pay',
+	'changePaymentPlan.changePaymentPlan': 'pay',
+	'clearOrder.clearOrder': 'edit',
+	'createOrder.createOrder': 'none',
+	'discardOrder.discardOrder': 'discard',
+	'handoverPaymentAttempt.releasePaymentAttempt': 'pay',
+	'handoverPaymentAttempt.takeOverPaymentAttempt': 'pay',
+	'linkCustomer.linkCustomer': 'edit',
+	'linkPaidLine.linkPaidLine': 'receipt',
+	'openOrderForLink.openOrderForLink': 'none',
+	'openStayCheckout.openStayCheckout': 'edit',
+	'overrideLinePrice.overrideLinePrice': 'edit',
+	'paymentEmailChoice.setPaymentEmailChoice': 'pay',
+	'recheckOrderCoupon.recheckOrderCoupon': 'edit',
+	'recordPaymentLeg.recordPaymentLeg': 'pay',
+	'recoverPaymentAttempt.armPaymentGiveBack': 'pay',
+	'recoverPaymentAttempt.beginPaymentSwap': 'pay',
+	'recoverPaymentAttempt.previewPaymentRecovery': 'pay',
+	'recoverPaymentAttempt.startPaymentRecovery': 'pay',
+	'refundLine.refundLine': 'receipt',
+	'removeLine.removeLine': 'edit',
+	'removeOrderCoupon.removeOrderCoupon': 'edit',
+	'restoreOrder.restoreOrder': 'restore',
+	'returnItems.arm': 'none',
+	'returnItems.askManager': 'receipt',
+	'returnItems.authorize': 'receipt',
+	'returnItems.cancel': 'none',
+	'returnItems.claim': 'none',
+	'returnItems.decideApproval': 'none',
+	// The receipt guard applies only to a `given` payout.
+	'returnItems.recordPayout': 'receipt',
+	'returnItems.release': 'none',
+	'returnItems.retry': 'none',
+	'settleOrder.settleOrder': 'pay',
+	'settleOrder.settlePaymentAttempt': 'pay',
+	'settleOrder.settleTransferCheck': 'pay',
+	'splitStayPayment.splitStayPayment': 'pay',
+	'startPaymentAttempt.startPaymentAttempt': 'pay',
+	'unlinkCustomer.unlinkCustomer': 'edit',
+	'unlinkPaidLine.unlinkPaidLine': 'receipt',
+	'updateLine.updateLine': 'edit',
+	'updateSourceLine.updateSourceLine': 'edit',
+	'voidOrder.voidOrder': 'receipt',
+	'voidUnreceivedOrder.voidUnreceivedOrder': 'receipt',
+} as const satisfies Record<string, OrderGuard | 'none'>;
