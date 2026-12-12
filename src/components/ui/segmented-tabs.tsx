@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import {
   useEffect,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -48,6 +49,26 @@ type NavProps<T extends string> = Shared<T> & {
 };
 
 /**
+ * Scrolls `list` so `item` sits clear of the edge fades. Moves only the strip: scrollIntoView also
+ * moves the page when a below-fold tab list (such as the dashboard breakdown) mounts.
+ */
+function reveal(list: Element, item: Element) {
+  const row = list.getBoundingClientRect();
+  const tab = item.getBoundingClientRect();
+  if (tab.left < row.left + 16) list.scrollBy(tab.left - row.left - 16, 0);
+  // Leave room for the overflow fade so the label stays fully readable.
+  else if (tab.right > row.right - 32) list.scrollBy(tab.right - row.right + 32, 0);
+}
+
+/**
+ * Keyboard focus reveals its tab too: the browser scrolls a focused tab only barely into view,
+ * under the fade. A pointer press doesn't, so the strip never moves between press and release.
+ */
+function revealFocused(event: FocusEvent<HTMLElement>) {
+  if (event.target.matches(":focus-visible")) reveal(event.currentTarget, event.target);
+}
+
+/**
  * Horizontally scrollable tabs: a tablist of buttons, or with `as="nav"` a nav of section links.
  * When they don't fit, an edge fade and a More tabs button show, and the selected tab scrolls into
  * view. Route-backed tabs may require explicit activation before leaving a draft.
@@ -79,15 +100,8 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
     };
   }, [list, tabs.length]);
   useEffect(() => {
-    const selected = list?.querySelector<HTMLElement>('[aria-selected="true"], [aria-current="page"]');
-    if (!list || !selected) return;
-    // Move only the tab strip. scrollIntoView also moves the page when a below-fold
-    // tab list (such as the dashboard breakdown) mounts.
-    const row = list.getBoundingClientRect();
-    const tab = selected.getBoundingClientRect();
-    if (tab.left < row.left + 16) list.scrollBy(tab.left - row.left - 16, 0);
-    // Leave room for the overflow fade so the selected label stays fully readable.
-    else if (tab.right > row.right - 32) list.scrollBy(tab.right - row.right + 32, 0);
+    const selected = list?.querySelector('[aria-selected="true"], [aria-current="page"]');
+    if (list && selected) reveal(list, selected);
   }, [list, value, scrollable]);
 
   // The baseline is an inset shadow, not a border, so the selected tab's underline sits on it
@@ -104,14 +118,14 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
   );
   const tabClass = (selected: boolean) =>
     cn(
-      "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-1 pb-2.5 text-sm font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-1 pb-2.5 text-sm font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
       fill && "flex-1 pt-1",
       selected
         ? "border-foreground text-foreground"
         : "border-transparent text-muted-foreground hover:text-foreground",
     );
   const more = scrollable ? (
-    <button type="button" aria-label="More tabs" disabled={!overflow} onClick={() => list?.scrollBy({ left: Math.max(160, list.clientWidth - 80), behavior: "smooth" })} className="flex min-h-11 w-11 shrink-0 items-center justify-center border-b border-border bg-background text-muted-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <button type="button" aria-label={props.as === "nav" ? "More pages" : "More tabs"} disabled={!overflow} onClick={() => list?.scrollBy({ left: Math.max(160, list.clientWidth - 80), behavior: "smooth" })} className="flex min-h-11 w-11 shrink-0 items-center justify-center border-b border-border bg-background text-muted-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <ChevronRight aria-hidden className="size-4" />
     </button>
   ) : null;
@@ -119,7 +133,7 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
   if (props.as === "nav") {
     return (
       <nav aria-label={label} className="flex min-w-0">
-        <ul ref={setList} className={listClass}>
+        <ul ref={setList} onFocus={revealFocused} className={listClass}>
           {props.tabs.map((tab) => {
             const selected = tab.value === value;
             return (
@@ -160,7 +174,7 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
 
   return (
     <div className="flex min-w-0">
-      <div ref={setList} role="tablist" aria-label={label} onKeyDown={onKeyDown} className={listClass}>
+      <div ref={setList} role="tablist" aria-label={label} onKeyDown={onKeyDown} onFocus={revealFocused} className={listClass}>
         {tabs.map((tab, index) => {
           const selected = tab.value === value;
           return (
