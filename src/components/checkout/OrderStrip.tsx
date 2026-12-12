@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Row } from "@/components/ui/layout/row";
 import { Label } from "@/components/ui/label";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Spinner } from "@/components/ui/spinner";
@@ -678,47 +679,43 @@ function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFil
       {!results.length && filter === "returned" && status === "CanLoadMore" ? <p className="text-sm text-muted-foreground">No returns in these orders. Load older orders to keep looking.</p> : null}
       <ul ref={currentRow} className="max-h-[55dvh] divide-y divide-border overflow-y-auto" aria-label={`${FILTERS.find((f) => f.value === filter)!.label} orders`}>
         {results.map((row) => (
-          // Open and Restore… are sibling buttons on one row, never one inside the other. Discard is in the open order's ⋯.
-          <li key={row._id} className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onOpen(row._id)}
-              aria-current={row._id === currentId ? "true" : undefined}
-              className="flex min-h-14 min-w-0 flex-1 items-center justify-between gap-3 px-1 py-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-semibold">
-                  {row.title}
-                  {row._id === currentId ? <Badge variant="secondary" className="ml-2 font-medium">Current</Badge> : null}
-                </span>
-                <span className="flex min-w-0 flex-wrap gap-x-1 text-xs text-muted-foreground">
-                  <span className="min-w-0 truncate">{row.customerName ?? "No customer"}</span>
-                  {row.bookingReference && <span className="break-all">{row.bookingReference}{row.otherBookings ? ` +${row.otherBookings}` : ""}</span>}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {row.itemCount} {row.itemCount === 1 ? "item" : "items"} · {filter === "paid" ? (row.paidAt ? `Paid ${orderTime(row.paidAt)}` : "Payment time unavailable") : `Updated ${orderTime(row.updatedAt)}`}{filter === "paid" && row.paidAt && row.updatedAt > row.paidAt ? ` · Updated ${orderTime(row.updatedAt)}` : ""}
-                  {row.receiptNumber !== undefined ? ` · ${formatReceiptNumber(row.receiptNumber)}` : ""}
-                </span>
-                {row.discarded ? <span className="block text-xs text-muted-foreground">Discarded {orderTime(row.discarded.at)} · {row.discarded.by ?? "Unknown"}{row.discarded.reason ? ` · ${row.discarded.reason}` : ""}</span> : null}
+          // Discard is in the open order's ⋯.
+          <Row
+            key={row._id}
+            onClick={() => onOpen(row._id)}
+            current={row._id === currentId}
+            title={<span className="block truncate font-semibold">
+              {row.title}
+              {row._id === currentId ? <Badge variant="secondary" className="ml-2 font-medium">Current</Badge> : null}
+            </span>}
+            subtitle={<>
+              <span className="flex min-w-0 flex-wrap gap-x-1">
+                <span className="min-w-0 truncate">{row.customerName ?? "No customer"}</span>
+                {row.bookingReference && <span className="break-all">{row.bookingReference}{row.otherBookings ? ` +${row.otherBookings}` : ""}</span>}
               </span>
-              <span className="flex shrink-0 items-center gap-2">
-                <span className="text-right">
-                  {row.state === "unpaid" ? null : <span className="block text-xs text-muted-foreground">{row.state === "paid" ? "Paid" : row.state === "discarded" ? "Discarded" : "Voided"}</span>}
-                  <span className={cn("block text-sm font-semibold font-sans tabular-nums", row.state === "void" && "text-muted-foreground line-through")}>
-                    {formatMoney(row.state === "unpaid" ? row.due : row.total, row.currency)}
-                  </span>
-                  {row.refundedAmountSatang ? <span className="block text-xs text-muted-foreground font-sans tabular-nums">Refunded {formatMoney(row.refundedAmountSatang, row.currency)}</span> : null}
-                </span>
-                {/* The row itself opens the order. */}
-                <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
+              <span className="block">
+                {row.itemCount} {row.itemCount === 1 ? "item" : "items"} · {filter === "paid" ? (row.paidAt ? `Paid ${orderTime(row.paidAt)}` : "Payment time unavailable") : `Updated ${orderTime(row.updatedAt)}`}{filter === "paid" && row.paidAt && row.updatedAt > row.paidAt ? ` · Updated ${orderTime(row.updatedAt)}` : ""}
+                {row.receiptNumber !== undefined ? ` · ${formatReceiptNumber(row.receiptNumber)}` : ""}
               </span>
-            </button>
-            {row.state === "discarded" ? (
-              <Button variant="outline" size="sm" className="h-auto min-h-11 max-w-28 shrink-0 whitespace-normal" aria-label={`Restore ${row.title}`} onClick={() => onRestore(row._id)}>
+              {row.discarded ? <span className="block">Discarded {orderTime(row.discarded.at)} · {row.discarded.by ?? "Unknown"}{row.discarded.reason ? ` · ${row.discarded.reason}` : ""}</span> : null}
+            </>}
+            meta={<span className="flex items-center gap-2">
+              <span>
+                {row.state === "unpaid" ? null : <span className="block text-xs text-muted-foreground">{row.state === "paid" ? "Paid" : row.state === "discarded" ? "Discarded" : "Voided"}</span>}
+                <span className={cn("block text-sm font-semibold font-sans tabular-nums", row.state === "void" && "text-muted-foreground line-through")}>
+                  {formatMoney(row.state === "unpaid" ? row.due : row.total, row.currency)}
+                </span>
+                {row.refundedAmountSatang ? <span className="block text-xs text-muted-foreground font-sans tabular-nums">Refunded {formatMoney(row.refundedAmountSatang, row.currency)}</span> : null}
+              </span>
+              {/* The row itself opens the order. */}
+              <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
+            </span>}
+            trailing={row.state === "discarded" ? (
+              <Button variant="outline" size="sm" className="h-auto min-h-11 max-w-28 whitespace-normal" aria-label={`Restore ${row.title}`} onClick={() => onRestore(row._id)}>
                 Restore…
               </Button>
             ) : null}
-          </li>
+          />
         ))}
       </ul>
       {status === "CanLoadMore" || status === "LoadingMore" ? (

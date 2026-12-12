@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Row } from "@/components/ui/layout/row";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -336,19 +337,14 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                   </div>
                   <ul className="divide-y divide-border md:hidden">
                     {shown.map((campaign) => (
-                      <li key={campaign._id} className="flex items-start gap-1 py-1 pe-2">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(campaign)}
-                          className="grid min-w-0 flex-1 gap-2 px-4 py-2 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                        >
-                          <span className="flex items-start gap-2">
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-sm font-semibold text-foreground">{campaign.name}</span>
-                              <span className="block font-mono text-xs text-muted-foreground">{sourceMedium(campaign)}</span>
-                            </span>
-                            <StatusBadge {...CAMPAIGN_STATUS[campaign.status]} />
-                          </span>
+                      <Row
+                        key={campaign._id}
+                        onClick={() => openEdit(campaign)}
+                        title={<span className="font-semibold text-foreground">{campaign.name}</span>}
+                        subtitle={<span className="block font-mono">{sourceMedium(campaign)}</span>}
+                        meta={<StatusBadge {...CAMPAIGN_STATUS[campaign.status]} />}
+                        trailing={<RowMenu label={`Actions for ${campaign.name}`} actions={menu(campaign)} />}
+                        body={<>
                           <span className="text-xs text-muted-foreground">{dates(campaign)}</span>
                           <span className="grid grid-cols-3 gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
                             <span>
@@ -364,9 +360,8 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                               <span className="font-semibold tabular-nums text-foreground">{countLabel(campaign.opens, campaign.countsCapped)}</span>
                             </span>
                           </span>
-                        </button>
-                        <RowMenu label={`Actions for ${campaign.name}`} actions={menu(campaign)} className="mt-1" />
-                      </li>
+                        </>}
+                      />
                     ))}
                   </ul>
                 </>

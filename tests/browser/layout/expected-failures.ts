@@ -20,22 +20,10 @@ type ExpectedFailure = {
 
 const PHONES = ["phone-360", "phone-390"] as const;
 const TOUCH = ["phone-360", "phone-390", "tablet-768"] as const;
-const ALL = [...TOUCH, "desktop-1280"] as const;
 
 export const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
-  // Checkout: the line's highlight is on its toggle only; the stepper and opened editor sit outside.
-  { id: "F-13", owner: "L7", case: "checkout", viewports: ALL, state: "line editor open", check: "row-surface-focus", locator: "order line" },
-  { id: "F-13", owner: "L7", case: "checkout", viewports: ["desktop-1280"], state: "line editor open", check: "row-surface-hover", locator: "order line" },
-  // Orders › Discarded: Restore… sits outside the row's highlight.
-  { id: "F-18", owner: "L7", case: "checkout-orders", viewports: ALL, state: "discarded orders", check: "row-surface-focus", locator: "discarded order row" },
-  { id: "F-18", owner: "L7", case: "checkout-orders", viewports: ["desktop-1280"], state: "discarded orders", check: "row-surface-hover", locator: "discarded order row" },
-  // Hotel › Today: Take payment sits outside the guest row's highlight.
-  { id: "F-14", owner: "L7", case: "hotel-today", viewports: ALL, state: "balance due open", check: "row-surface-focus", locator: "today guest row" },
-  { id: "F-14", owner: "L7", case: "hotel-today", viewports: ["desktop-1280"], state: "balance due open", check: "row-surface-hover", locator: "today guest row" },
-
-  // Campaigns on phones: max-sm:min-w-0 crushes the search box; the row's ⋯ sits outside its highlight.
+  // Campaigns on phones: max-sm:min-w-0 crushes the search box.
   { id: "F-08", owner: "L8", case: "campaigns", viewports: PHONES, state: "list", check: "search-min-width", locator: "campaigns search" },
-  { id: "F-16", owner: "L7", case: "campaigns", viewports: PHONES, state: "list", check: "row-surface-focus", locator: "campaign row" },
 
   // Roster: "Lunch 12:00–13:00" is cut by 2px in the w-32 column of each phone and tablet staff
   // card, and by 23px in the table-fixed day columns on desktop.

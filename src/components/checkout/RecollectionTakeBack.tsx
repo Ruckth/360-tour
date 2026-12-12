@@ -26,7 +26,7 @@ export function RecollectionTakeBack({ handover, line, disabled }: { handover: H
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!saving) setOpen(next); }}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className="mx-3 mb-3" disabled={disabled}>Take back items</Button>
+        <Button type="button" size="sm" variant="outline" className="justify-self-start" disabled={disabled}>Take back items</Button>
       </DialogTrigger>
       {open ? <TakeBackForm handover={handover} line={line} disabled={disabled} saving={saving} onSaving={setSaving} onClose={() => setOpen(false)} /> : null}
     </Dialog>

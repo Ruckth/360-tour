@@ -64,7 +64,7 @@ const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(200); }
 const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
 const panel = () => document.querySelector<HTMLElement>('aside[aria-label="Order"]')!;
 const row = (name: string) => [...panel().querySelectorAll("li")].find((li) => li.querySelector("button")?.textContent?.startsWith(name))!;
-const subtitle = (name: string) => row(name).querySelector("button > span:not([aria-hidden])")?.textContent ?? "";
+const subtitle = (name: string) => row(name).querySelector('[data-slot="row-subtitle"]')?.textContent ?? "";
 const timeInput = () => panel().querySelector<HTMLInputElement>('input[aria-label="Service time"]')!;
 const dateButton = () => panel().querySelector<HTMLButtonElement>('button[aria-label="Service date"]')!;
 const day = (iso: string) => document.querySelector<HTMLElement>(`[data-day="${iso}"]:not([data-outside])`);

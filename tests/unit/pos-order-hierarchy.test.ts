@@ -166,7 +166,8 @@ it("lists unpaid orders without a Discard button and offers Restore… beside ea
   const restore = vi.spyOn(actions, "restoreOrder");
   await act(async () => root.render(provide(backend, createElement(OrdersBrowser, { currentId: saved, onOpen: vi.fn() }))));
   const selected = () => document.querySelector<HTMLButtonElement>('[aria-current="true"]')!;
-  const title = selected().querySelector("span span")!.firstChild!.textContent!;
+  // The selected row's name comes first in its button, before its Current badge.
+  const title = selected().textContent!.split("Current")[0]!;
   const action = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label} ${title}"]`);
   // Discard lives in the open order's ⋯ now.
   expect(action("Discard")).toBeNull();
@@ -174,7 +175,7 @@ it("lists unpaid orders without a Discard button and offers Restore… beside ea
 
   await run(actions.discardOrder({ orderId: saved, expectedRevision: 2, idempotencyKey: "hierarchy-discard" }));
   await press([...document.querySelectorAll("button")].find(b => b.textContent === "Discarded"));
-  expect(action("Restore")!.parentElement).toBe(selected().closest("li"));
+  expect(action("Restore")!.closest("li")).toBe(selected().closest("li"));
   expect(selected().contains(action("Restore"))).toBe(false);
   expect(action("Restore")!.textContent).toBe("Restore…");
   expect(action("Restore")!.className).toContain("min-h-11");
