@@ -12,15 +12,18 @@ import schema from './schema';
  * POS payload and read budget on one realistic till: 40 services, 10 villas, 15 staff, 300 history
  * rows, a 20-row draft and 20 open orders. Each entry records the result's UTF-8 JSON bytes and the
  * documents read (and written, for commands). Ceilings are the observed values + 5%, rounded up:
- * a perf PR lowers its rows here and quotes the before/after summary this test prints.
+ * a perf PR lowers its rows here and quotes the before/after summary, shown with
+ * `bun run vitest run convex/posPayloadBudget.test.ts --reporter=verbose`.
+ * Reads are documents returned (index ranges that return nothing cost 0); `(none)`/`(off)` entries
+ * measure only the empty path.
  */
 type Cost = { bytes?: number; reads: number; writes?: number };
 const CEILINGS: Record<string, Cost> = {
   'getOrder (checkout)': { bytes: 11435, reads: 45 },
   stableCatalog: { bytes: 28089, reads: 70 },
   recentCatalogRanking: { bytes: 388, reads: 3 }, // was 301 reads before the ranking row (#243)
-  forOrder: { bytes: 3, reads: 3 },
-  orderMembership: { bytes: 5, reads: 24 },
+  'forOrder (none)': { bytes: 3, reads: 3 },
+  'orderMembership (off)': { bytes: 5, reads: 24 },
   'listOpenOrders (20)': { bytes: 5012, reads: 23 },
   'displays.current': { bytes: 3471, reads: 26 },
   addItem: { reads: 47, writes: 4 },
@@ -32,7 +35,7 @@ const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-11-12T03:00:00Z');
 const CLIENT = 'checkout-budget-0001';
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now); });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); });
 
 const observed: Record<string, Cost> = {};
 async function measure<T>(label: string, run: () => Promise<T>, payload = true) {
@@ -118,8 +121,8 @@ it('keeps POS query payloads and command reads/writes within budget', async () =
   await measure('stableCatalog', () => admin.query(api.pos.catalog.stableCatalog, {}));
   await t.mutation(internal.pos.catalog.refreshRanking, {}); // steady state: the cron keeps one ranking row
   await measure('recentCatalogRanking', () => admin.query(api.pos.catalog.recentCatalogRanking, {}));
-  await measure('forOrder', () => admin.query(api.pos.staffApprovals.forOrder, { orderId }));
-  await measure('orderMembership', () => admin.query(api.pos.memberships.orderMembership, { orderId }));
+  await measure('forOrder (none)', () => admin.query(api.pos.staffApprovals.forOrder, { orderId }));
+  await measure('orderMembership (off)', () => admin.query(api.pos.memberships.orderMembership, { orderId }));
   const open = await measure('listOpenOrders (20)', () => admin.query(api.pos.orders.listOpenOrders, { paginationOpts: { numItems: 20, cursor: null } }));
   expect(open.page).toHaveLength(20);
   const shown = await measure('displays.current', () => t.query(api.pos.displays.current, { token }));
@@ -135,10 +138,12 @@ it('keeps POS query payloads and command reads/writes within budget', async () =
     const seen = observed[label];
     const cells = (['bytes', 'reads', 'writes'] as const).filter(key => ceiling[key] !== undefined)
       .map(key => `${key} ${seen?.[key] ?? '?'} / ${ceiling[key]}`);
-    const over = !seen || (['bytes', 'reads', 'writes'] as const).some(key => ceiling[key] !== undefined && (seen[key] ?? Infinity) > ceiling[key]!);
+    // reads 0 means the meter stopped counting (convex-test internals changed), not a free query.
+    const over = !seen || seen.reads === 0 || (['bytes', 'reads', 'writes'] as const).some(key => ceiling[key] !== undefined && (seen[key] ?? Infinity) > ceiling[key]!);
     return `${over ? 'OVER' : 'ok  '} ${label.padEnd(22)} ${cells.join(' · ')}`;
   });
   const summary = `POS budget (observed / ceiling)\n${rows.join('\n')}`;
   console.info(summary);
   expect(rows.filter(row => row.startsWith('OVER')), summary).toEqual([]);
+  expect(Object.keys(observed).filter(label => !CEILINGS[label]), 'measured without a ceiling').toEqual([]);
 }, 30_000);
