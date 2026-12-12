@@ -682,8 +682,9 @@ export function EditBookingDialog({
               <Input id="eb-name" value={guestName} onChange={(e) => setGuestName(e.target.value)} required />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="eb-guests">Guests{property ? ` (max ${staffCapacityLabel(property)})` : ""}</Label>
-              <GuestCountField id="eb-guests" value={guests} max={property ? capacityFor(property, { staff: true }) : undefined} onChange={setGuests} />
+              <Label htmlFor="eb-guests">Guests</Label>
+              <GuestCountField id="eb-guests" value={guests} max={property ? capacityFor(property, { staff: true }) : undefined} onChange={setGuests} describedBy={property ? "eb-guests-hint" : undefined} />
+              {property ? <p id="eb-guests-hint" className="text-xs text-muted-foreground">Max {staffCapacityLabel(property)}</p> : null}
             </div>
           </div>
           <div className="grid gap-2">
