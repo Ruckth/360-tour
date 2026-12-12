@@ -426,6 +426,9 @@ layoutCase("use-credit", (_vp, open) => test("use credit: large amounts at enlar
   const run = await open(page, info, "/tests/browser/checkout-parts.html?layout&part=use-credit&fontSize=24");
   const row = page.getByTestId("use-credit");
   await expect(row).toBeVisible();
+  // The amount fits at this size either way, so check the money rule directly: it opts out of the body's word breaking.
+  await expect(row).toHaveCSS("overflow-wrap", "break-word");
+  await expect(row.locator(".tabular-nums")).toHaveCSS("overflow-wrap", "normal");
   for (const state of ["unchecked", "checked"] as const) {
     if (state === "checked") await row.getByRole("checkbox").check();
     await run.check(state);
