@@ -33,7 +33,7 @@ export function ReturnLotChoice({ options, choice, disabled, onChange }: {
               {code}<span className="block text-xs text-muted-foreground">{t("returns.lotDetails", { date: date(expiresAt), units: quantity })}</span>
             </span>
             {automatic ? <span className="tabular-nums">{selected.find(lot => lot.lotId === lotId)?.quantity}</span> : (
-              <div className="grid justify-items-end gap-1">
+              <div className="grid min-w-20 justify-items-end gap-1">
                 <Input type="number" min={0} max={limit} step={1}
                   className="w-20 shrink-0 tabular-nums" value={choice.lotQuantities?.[lotId] ?? ""}
                   aria-label={t("returns.unitsForLot", { code })}

@@ -383,6 +383,76 @@ layoutCase("hotel-today", (_vp, open) => test("hotel today: the balance-due list
   await run.finish();
 }));
 
+layoutCase("hotel-agenda", (_vp, open) => test("hotel agenda: a long stay guest beside the balance", async ({ page }, info) => {
+  await page.clock.setFixedTime(DESK_NOW);
+  const run = await open(page, info, "/tests/browser/booking-desk.html?layout");
+  await expect(page.locator("[data-slot=event-calendar-agenda-view]")).toBeVisible();
+  await run.check("list");
+  // The balance column keeps its width beside a long guest name: its badge stays clear of the name
+  // and the amount stays on one line ("due" may wrap). The guest is found in the page, never printed.
+  const row = await page.locator("[data-slot=event-calendar-event]").evaluateAll((events, name) => {
+    const event = events.find((el) => el.textContent?.includes(name) && el.querySelector(".money"));
+    if (!event) return null;
+    const amount = event.querySelector(".money")!, side = amount.parentElement!, guest = side.previousElementSibling!;
+    const range = document.createRange();
+    range.selectNodeContents(amount.firstChild!);
+    const lines = new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+    return { lines, gap: Math.round(side.lastElementChild!.getBoundingClientRect().left - guest.getBoundingClientRect().right) };
+  }, LONG.name);
+  expect(row, "the hotel list shows the long stay guest with a balance").not.toBeNull();
+  run.expectExact("list", "badge-clear-of-guest", "hotel agenda › long guest", row!.gap >= 0, { gap: row!.gap });
+  run.expectExact("list", "amount-one-line", "hotel agenda › long guest", row!.lines === 1, { lines: row!.lines });
+  await run.finish();
+}));
+
+/** How many lines each occurrence of `value` in `scope`'s text takes (a price must take one). */
+const valueLines = (scope: Locator, value: string) => scope.evaluate((root, text) => {
+  const lines: number[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (let at = node.textContent!.indexOf(text); at >= 0; at = node.textContent!.indexOf(text, at + 1)) {
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + text.length);
+      lines.push(new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top))).size);
+    }
+  }
+  return lines;
+}, value);
+
+layoutCase("use-credit", (_vp, open) => test("use credit: large amounts at enlarged text", async ({ page }, info) => {
+  // ฿999,999.99 available and applied, with 24px root text: each amount stays in one piece, and
+  // the applied amount drops to its own line rather than pushing the row out.
+  const run = await open(page, info, "/tests/browser/checkout-parts.html?layout&part=use-credit&fontSize=24");
+  const row = page.getByTestId("use-credit");
+  await expect(row).toBeVisible();
+  for (const state of ["unchecked", "checked"] as const) {
+    if (state === "checked") await row.getByRole("checkbox").check();
+    await run.check(state);
+    const lines = await valueLines(row, "฿999,999.99");
+    run.expectExact(state, "amount-one-line", "use credit amounts", lines.length === (state === "checked" ? 2 : 1) && lines.every((n) => n === 1), { lines });
+    const spill = await row.evaluate((label) => Math.round(Math.max(...Array.from(label.children, (child) => child.getBoundingClientRect().right)) - label.getBoundingClientRect().right));
+    run.expectExact(state, "content-inside", "use credit row", spill <= 0, { spill });
+  }
+  await run.finish();
+}));
+
+layoutCase("return-lots", (_vp, open) => test("return lots: a long lot code beside its quantity", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/checkout-parts.html?layout&part=return-lots");
+  const inputs = page.getByRole("spinbutton");
+  await expect(inputs).toHaveCount(2);
+  await run.check("partial return");
+  // Each lot's code and details stay clear of its quantity field.
+  for (const [index, lot] of ["long code", "short code"].entries()) {
+    const gap = await inputs.nth(index).evaluate((input) => {
+      const label = input.closest("div.flex")!.firstElementChild!;
+      return Math.round(input.getBoundingClientRect().left - label.getBoundingClientRect().right);
+    });
+    run.expectExact("partial return", "label-clear-of-field", `return lot › ${lot}`, gap >= 0, { gap });
+  }
+  await run.finish();
+}));
+
 layoutCase("guest-header", (_vp, open) => test("guest header: the booking page under the fixed site header", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/guest-booking.html?layout&header=1&path=/booking");
   const header = page.getByRole("banner");
