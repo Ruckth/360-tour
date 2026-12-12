@@ -550,7 +550,8 @@ export function ChatsView() {
                 };
 
   // The ⋯ menu's dialogs; "?" opens Shortcuts too. The menu item that opened one is gone when it
-  // closes, so focus goes back to ⋯; after "?" it goes back to wherever it was.
+  // closes, so focus goes back to ⋯; after "?" it goes back to wherever it was. One stays open across
+  // a resize: the phone chat dialog waits until it closes (see below).
   const [toolDialog, setToolDialog] = useState<"quality" | "sms" | "shortcuts" | null>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const openedFromMenu = useRef(false);
@@ -561,7 +562,8 @@ export function ChatsView() {
   }
   const toolDialogProps = (dialog: NonNullable<typeof toolDialog>) => ({
     open: toolDialog === dialog,
-    onOpenChange: (open: boolean) => setToolDialog(open ? dialog : null),
+    // Closing clears only this dialog, never one opened since (a late SMS result can close SMS).
+    onOpenChange: (open: boolean) => setToolDialog((current) => (open ? dialog : current === dialog ? null : current)),
     onCloseAutoFocus: (event: Event) => {
       if (!openedFromMenu.current) return;
       event.preventDefault();
@@ -627,7 +629,7 @@ export function ChatsView() {
           {/* The list keeps its 22rem track at every width: nothing in it may widen the column. */}
           <aside
             aria-label="Chat list"
-            className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-card lg:border-r lg:border-border/60"
+            className="@container grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-card lg:border-r lg:border-border/60"
           >
             <div className="grid gap-3 p-4 pb-3">
               <div className="flex items-center justify-between gap-2">
@@ -922,13 +924,15 @@ export function ChatsView() {
                         disabled={settlingMessageIds.has(unansweredMessageId) || (selected && reply.pending)}
                         aria-label={`No reply needed for ${visitorLabel(session)}`}
                         title="No reply needed (e)"
+                        // On touch it is always shown: a 44px tick in a narrow list (phones, the 22rem
+                        // column), so the guest's name keeps its room, and the words in a wide one.
                         className={cn(
-                          "mr-1 size-8 shrink-0 rounded-full opacity-0 pointer-coarse:h-11 pointer-coarse:w-auto focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100",
+                          "mr-1 size-8 shrink-0 rounded-full opacity-0 pointer-coarse:size-11 @md:pointer-coarse:w-auto focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100",
                           TONES.warning.text,
                         )}
                       >
-                        <CheckCheck className="h-4 w-4 pointer-coarse:hidden" aria-hidden="true" />
-                        <span className="hidden pointer-coarse:inline">No reply needed</span>
+                        <CheckCheck className="h-4 w-4 @md:pointer-coarse:hidden" aria-hidden="true" />
+                        <span className="hidden @md:pointer-coarse:inline">No reply needed</span>
                       </Button>
                     ) : null}
                   </div>
@@ -968,7 +972,9 @@ export function ChatsView() {
         </div>
       </div>
       <Dialog
-        open={largeViewport === false && Boolean(selectedSession)}
+        // Not over an open ⋯ dialog (after narrowing the window): the chat stays selected and opens
+        // here once that dialog closes, taking focus from it.
+        open={largeViewport === false && Boolean(selectedSession) && toolDialog === null}
         onOpenChange={(isOpen) => {
           if (!isOpen) closeQueueSession();
         }}

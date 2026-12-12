@@ -10,7 +10,7 @@ import {
   type SmsConsentStoredSource,
 } from "convex/shared/sms";
 import { Plus, Search, ShieldAlert, ShieldCheck } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -78,66 +78,72 @@ export function SmsFollowUpDialog({
   const activeSenderInfo = config?.senders.find((item) => item.address === activeSender);
   const normalizedPhone = normalizeSmsDestination(phoneInput);
 
-  async function handleStartFollowUp(consentId: Id<"smsConsents">) {
-    setBusyKey(consentId);
+  // Each opening is numbered, and a request answers only the opening that sent it: one that finishes
+  // after staff closed SMS (or closed and reopened it) can't close it, open a chat or show a message.
+  // It still frees the buttons.
+  const opening = useRef(0);
+  useLayoutEffect(() => {
+    opening.current += 1;
+  }, [open]);
+  // A new opening starts without the last one's messages; draft fields, tab and filters stay.
+  const [shownOpen, setShownOpen] = useState(open);
+  if (shownOpen !== open) {
+    setShownOpen(open);
+    if (open) {
+      setError(null);
+      setNotice(null);
+    }
+  }
+
+  async function run<T>(key: string, request: () => Promise<T>, onResult: (result: T) => void, failure: string) {
+    const sentFrom = opening.current;
+    setBusyKey(key);
     setError(null);
     setNotice(null);
     try {
-      const result = await startFollowUp({ consentId });
+      const result = await request();
+      if (sentFrom === opening.current) onResult(result);
+    } catch (err) {
+      if (sentFrom === opening.current) setError(errorText(err, failure));
+    } finally {
+      setBusyKey((current) => (current === key ? null : current));
+    }
+  }
+
+  function handleStartFollowUp(consentId: Id<"smsConsents">) {
+    return run(consentId, () => startFollowUp({ consentId }), (result) => {
       onOpenChange(false);
       onOpenSession(result.sessionId);
-    } catch (err) {
-      setError(errorText(err, "Could not start SMS follow-up."));
-    } finally {
-      setBusyKey(null);
-    }
+    }, "Could not start SMS follow-up.");
   }
 
-  async function handleOptOut(phone: string, accountAddress: string, consentId: Id<"smsConsents">) {
-    setBusyKey(`optout:${consentId}`);
-    setError(null);
-    setNotice(null);
-    try {
-      await recordConsent({
-        phone,
-        accountAddress,
-        status: "opted_out",
-        source: "staff_opt_out",
-      });
-      setNotice(`Opt-out recorded for ${phone}. Outbound SMS to this number is now blocked.`);
-    } catch (err) {
-      setError(errorText(err, "Could not record SMS opt-out."));
-    } finally {
-      setBusyKey(null);
-    }
+  function handleOptOut(phone: string, accountAddress: string, consentId: Id<"smsConsents">) {
+    return run(
+      `optout:${consentId}`,
+      () => recordConsent({ phone, accountAddress, status: "opted_out", source: "staff_opt_out" }),
+      () => setNotice(`Opt-out recorded for ${phone}. Outbound SMS to this number is now blocked.`),
+      "Could not record SMS opt-out.",
+    );
   }
 
-  async function handleRecordConsent(event: React.FormEvent<HTMLFormElement>) {
+  function handleRecordConsent(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!normalizedPhone || !activeSender || !wordingConfirmed) return;
-    setBusyKey("record");
-    setError(null);
-    setNotice(null);
-    try {
-      const result = await recordConsent({
-        phone: normalizedPhone,
-        accountAddress: activeSender,
-        status: "opted_in",
-        source: consentSource,
-        wordingVersion: SMS_CONSENT_WORDING_V1.version,
-        ...(guestName.trim() ? { guestName: guestName.trim() } : {}),
-      });
+    return run("record", () => recordConsent({
+      phone: normalizedPhone,
+      accountAddress: activeSender,
+      status: "opted_in",
+      source: consentSource,
+      wordingVersion: SMS_CONSENT_WORDING_V1.version,
+      ...(guestName.trim() ? { guestName: guestName.trim() } : {}),
+    }), (result) => {
       setPhoneInput("");
       setGuestName("");
       setWordingConfirmed(false);
       setStatusFilter("opted_in");
       setTab("contacts");
       setNotice(`SMS consent recorded for ${result.phoneE164} on ${result.accountAddress}.`);
-    } catch (err) {
-      setError(errorText(err, "Could not save SMS consent."));
-    } finally {
-      setBusyKey(null);
-    }
+    }, "Could not save SMS consent.");
   }
 
   return (
@@ -221,7 +227,8 @@ export function SmsFollowUpDialog({
         {tab === "contacts" ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-0 flex-1">
+              {/* Its own full-width line when there's no room beside the tabs (phones). */}
+              <div className="relative min-w-0 flex-[1_1_14rem]">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <Input
                   value={search}

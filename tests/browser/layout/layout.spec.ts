@@ -242,6 +242,18 @@ layoutCase("chats", (vp, open) => test("chats: a long queue, the tools menu, the
   run.expectExact("queue", "header-action-inside", "chat list header › More chat tools", placed.outside <= 1 && !placed.painted && placed.rowOverflow <= 1, placed);
   // F-22: and ⋯ keeps its own width rather than stretching into a full-width row.
   run.expectExact("queue", "header-action-stretched", "chat list header › More chat tools", placed.share < 0.6, placed);
+  if (vp.hasTouch) {
+    // F-22: on touch No reply needed is always shown. It stays a 44px target, and a short guest name
+    // (Somchai P.) still fits beside the waiting time instead of being cut to "Somc…".
+    const row = await list.locator('[data-session-id="chat-somchai"]').evaluate((el) => {
+      const name = el.querySelector(":scope > button > span:first-child > span[title]")!;
+      const timer = name.nextElementSibling!.getBoundingClientRect();
+      const action = el.querySelector(':scope > button[aria-label^="No reply needed"]')!.getBoundingClientRect();
+      return { nameCut: name.scrollWidth - name.clientWidth, gap: Math.round(timer.left - name.getBoundingClientRect().right), actionWidth: Math.round(action.width), actionHeight: Math.round(action.height) };
+    });
+    run.expectExact("queue", "row-name-fits", "chat row › chat-somchai › name", row.nameCut <= 0 && row.gap >= 0, row);
+    run.expectExact("queue", "row-action-target", "chat row › chat-somchai › No reply needed", row.actionWidth >= 44 && row.actionHeight >= 44, row);
+  }
   // Shortcuts is a keyboard aid offered with a fine pointer only.
   await more.click();
   const menu = page.getByRole("menu", { name: "More chat tools" });
