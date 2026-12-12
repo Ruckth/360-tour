@@ -1,25 +1,14 @@
-// Layout lint rules (output/layout-overflow plan, L2). When in doubt, they skip: a miss is accepted
-// (the layout suite checks real geometry), a false positive is not.
+// Layout lint rules (output/layout-overflow plan, L2). When in doubt they skip: the layout suite checks
+// real geometry, so a miss is accepted and a false positive is not.
 //
-// Only className attributes are read, and only in these forms:
-// - a string literal, or a template literal with no interpolation;
-// - a cn/twMerge (merged with the installed tailwind-merge, as at runtime) or clsx/twJoin (joined)
-//   call whose arguments are such strings plus at most one conditional: a ternary with two string
-//   arms, or `condition && string`. Each outcome is checked. A literal condition folds; a condition
-//   on a plain const skips the element, since it can't go both ways.
-// Anything else skips the element: names, members, arrays, objects, interpolations, other calls, cva
-// and a second conditional. So does a spread, a `style` prop, or `asChild` on a UI primitive.
-// Each rule reports at most once per className attribute.
+// Only className values that are string literals, or cn/twMerge/clsx/twJoin calls over such strings
+// with at most one conditional, are read (see classOutcomes); each outcome is checked. A class counts
+// only at the widths and pointers its variants allow, and a cascade winner only when it is certain.
+// Each rule reports at most once per className. The truncate rule ignores states and child selectors;
+// a bare fr track is checked with its own states on.
 //
-// A class counts only at the widths and pointers its variants allow. When two classes set the same
-// property, a winner is settled only when it is certain: `!` beats no `!`, a variant beats no variant,
-// and a larger min-width breakpoint beats a smaller one. Anything else is ambiguous and not reported.
-// The truncate rule ignores states and child selectors (hover:, data-*, [&>a]:); a bare fr track is
-// checked with its own states on.
-//
-// eslint.config.mjs blocks the rules in `blockingRules`. Their old hits are counted in
-// eslint-suppressions.json under a per-file count limit (scripts/layout-suppressions-limit.mjs). The
-// `reportRules` only count (`bun run lint:layout-report`) until L10 makes them accurate enough to block.
+// eslint.config.mjs blocks `blockingRules`; their old hits are counted in eslint-suppressions.json
+// under a per-file count limit (scripts/layout-suppressions-limit.mjs).
 import path from "node:path";
 import { twMerge } from "tailwind-merge";
 
@@ -105,8 +94,8 @@ function valueIn(property, fallback, tokens, context) {
     if (value !== undefined && applies(token.variants, context) === true) active.push({ value, token });
   }
   if (!active.length) return fallback;
-  const winners = new Set(active.filter((a) => active.every((b) => b.value === a.value || beats(a.token, b.token))).map((a) => a.value));
-  return winners.size === 1 ? [...winners][0] : undefined;
+  // Two different values can't both win, since each would have to beat the other.
+  return active.find((a) => active.every((b) => b.value === a.value || beats(a.token, b.token)))?.value;
 }
 
 /** @param {string} u */
@@ -259,7 +248,7 @@ function stringOf(node) {
 
 /**
  * Whether a condition can go both ways: it reads a parameter, a `let`, a destructured value, a member,
- * a call or a global. Literals and plain same-file consts can't. @param {any} context @param {any} node @returns {boolean}
+ * a call, an imported flag or a global. Literals and plain same-file consts can't. @param {any} context @param {any} node @returns {boolean}
  */
 function varies(context, node) {
   node = unwrap(node);
@@ -282,7 +271,7 @@ function varies(context, node) {
  * strings plus at most one conditional (a ternary with two string arms, or `condition && string`).
  * @param {any} context @param {any} value JSXAttribute value @returns {string[][] | null}
  */
-export function classOutcomes(context, value) {
+function classOutcomes(context, value) {
   const node = unwrap(value?.type === "JSXExpressionContainer" ? value.expression : value);
   const text = stringOf(node);
   if (text !== undefined) return [tokensOf(text)];
@@ -299,9 +288,9 @@ export function classOutcomes(context, value) {
     let choices = /** @type {string[]} */ (arms);
     if (ternary || and) {
       const test = unwrap(ternary ? part.test : part.left);
-      if (varies(context, test)) { if (++conditionals > 1) return null; }
-      else if (test.type === "Literal") choices = [test.value ? choices[0] : choices[1]];
-      else return null; // a const condition can't go both ways, and its value isn't read
+      if (test.type === "Literal") choices = [test.value ? choices[0] : choices[1]];
+      // A const condition can't go both ways, and its value isn't read.
+      else if (++conditionals > 1 || !varies(context, test)) return null;
     }
     lists = lists.flatMap((list) => choices.map((choice) => [...list, ...tokensOf(choice)]));
   }
@@ -321,23 +310,22 @@ function isFlexPrimitive(context, opening) {
   return Boolean(source && flexPrimitives.get(source.module)?.has(source.imported));
 }
 
-/** @param {any} opening JSXOpeningElement @param {string} name */
-const hasAttribute = (opening, name) => opening.attributes.some((/** @type {any} */ a) => a.type === "JSXAttribute" && a.name.name === name);
-
 /** Native form controls: their text isn't laid out as flex or grid items, so truncate still shows the ellipsis. */
 const formControls = new Set(["input", "select", "textarea"]);
 
 /**
- * An element's className outcomes, merged after the inline-flex base of a UI primitive. Null when the
- * value isn't read, when the element is a native form control, or when something else may restyle it:
- * a spread, a `style` prop, or `asChild` (the child's classes join its root). @param {any} context @param {any} opening JSXOpeningElement
+ * An element's className outcomes, merged after the inline-flex base of a UI primitive. None when the
+ * value isn't read or the element is a native form control.
+ * @param {any} context @param {any} opening JSXOpeningElement @returns {string[][]}
  */
 function elementOutcomes(context, opening) {
-  if (opening.attributes.some((/** @type {any} */ a) => a.type === "JSXSpreadAttribute") || hasAttribute(opening, "style") || hasAttribute(opening, "asChild")) return null;
-  if (opening.name.type === "JSXIdentifier" && formControls.has(opening.name.name)) return null;
-  const attribute = opening.attributes.find((/** @type {any} */ a) => a.type === "JSXAttribute" && a.name.name === "className");
+  // A spread, a style prop or asChild (the child's classes join its root) may restyle the element.
+  if (opening.attributes.some((/** @type {any} */ a) => a.type === "JSXSpreadAttribute" || a.name.name === "style" || a.name.name === "asChild")) return [];
+  if (opening.name.type === "JSXIdentifier" && formControls.has(opening.name.name)) return [];
+  const attribute = opening.attributes.find((/** @type {any} */ a) => a.name.name === "className");
   const lists = attribute?.value ? classOutcomes(context, attribute.value) : [[]];
-  return lists && isFlexPrimitive(context, opening) ? lists.map((list) => mergeClasses(["inline-flex", ...list])) : lists;
+  if (!lists) return [];
+  return isFlexPrimitive(context, opening) ? lists.map((list) => mergeClasses(["inline-flex", ...list])) : lists;
 }
 
 /**
@@ -348,8 +336,7 @@ const eachClassName = (context, findings, report) => ({
   /** @param {any} node */
   JSXAttribute(node) {
     if (node.name.name !== "className" || !node.value) return;
-    const lists = elementOutcomes(context, node.parent);
-    const found = lists ? [...new Set(findings(lists))] : [];
+    const found = [...new Set(findings(elementOutcomes(context, node.parent)))];
     if (found.length) report(node, found);
   },
 });
@@ -416,20 +403,16 @@ function childElements(element, depth) {
   return depth > 1 ? [...direct, ...direct.flatMap((/** @type {any} */ child) => childElements(child, depth - 1))] : direct;
 }
 
-/** Known className outcomes of an element, or none. @param {any} context @param {any} opening */
-const listsOf = (context, opening) => elementOutcomes(context, opening) ?? [];
-/** @param {string[]} list */
-const parsedIn = (list) => list.map(parseToken);
 /** A `pointer-coarse:` height or size of 44px or more. @param {Token} t */
 const touchHeight = (t) => t.variants.includes("pointer-coarse") && /^(min-h|h|size)-(1[1-9]|[2-9]\d|\[.+\])$/.test(t.utility);
 
 /** @param {any} context @param {any} element JSXElement */
 function growsOnTouch(context, element) {
   const name = elementName(element.openingElement) ?? "";
-  const lists = listsOf(context, element.openingElement);
-  const reset = lists.length > 0 && lists.every((list) => parsedIn(list).some((t) => t.variants.includes("pointer-coarse") && /^(min-h|h)-(0|auto)$/.test(t.utility)));
+  const lists = elementOutcomes(context, element.openingElement).map((list) => list.map(parseToken));
+  const reset = lists.length > 0 && lists.every((list) => list.some((t) => t.variants.includes("pointer-coarse") && /^(min-h|h)-(0|auto)$/.test(t.utility)));
   const linkButton = element.openingElement.attributes.some((/** @type {any} */ a) => a.type === "JSXAttribute" && a.name.name === "variant" && a.value?.value === "link");
-  return (touchControls.has(name) && !reset && !linkButton) || lists.some((list) => parsedIn(list).some(touchHeight));
+  return (touchControls.has(name) && !reset && !linkButton) || lists.some((list) => list.some(touchHeight));
 }
 
 /** @type {import("eslint").Rule.RuleModule} */
@@ -439,8 +422,8 @@ const noFixedHeightAroundTouch = {
     return {
       /** @param {any} node */
       JSXElement(node) {
-        for (const list of listsOf(context, node.openingElement)) {
-          const tokens = parsedIn(list);
+        for (const list of elementOutcomes(context, node.openingElement)) {
+          const tokens = list.map(parseToken);
           const height = tokens.find((t) => !t.variants.length && /^h-(8|9|10)$/.test(t.utility));
           if (!height || tokens.some((t) => t.variants.includes("pointer-coarse") && /^(min-h|h|size)-/.test(t.utility))) continue;
           if (valueIn(display, "other", tokens, contexts[0]) !== "flex") continue;
@@ -485,7 +468,7 @@ const noHeaderOffset = {
         const fn = ancestors.findLastIndex((/** @type {any} */ a) => /Function/.test(a.type));
         const outer = ancestors.slice(fn + 1).filter((/** @type {any} */ a) => a.type === "JSXElement");
         if (outer.length > 1 || (outer.length === 1 && (node.parent !== outer[0] || childElements(outer[0], 1)[0] !== node))) return;
-        const offset = listsOf(context, node.openingElement).flat().find((token) => {
+        const offset = elementOutcomes(context, node.openingElement).flat().find((token) => {
           const { variants, utility } = parseToken(token);
           return /^p[ty]-(16|20|24|28|32)$/.test(utility) && variants.every((v) => breakpoints.includes(v));
         });
@@ -498,7 +481,7 @@ const noHeaderOffset = {
 /** A child that is a button, link or input of some kind. @param {any} element JSXElement */
 const isControl = (element) => {
   const name = elementName(element.openingElement) ?? "";
-  return /^(button|a|input|select|textarea)$/.test(name) || /^(Button|ButtonLink|CopyButton|RowMenu|MoreMenu|ThemeToggle)$|(Button|Menu|Trigger|Select|Link|Toggle)$/.test(name);
+  return name === "button" || name === "a" || formControls.has(name) || /(Button|Menu|Trigger|Select|Link|Toggle)$/.test(name);
 };
 
 /** @type {import("eslint").Rule.RuleModule} */
@@ -508,8 +491,8 @@ const wrapControlRows = {
     return {
       /** @param {any} node */
       JSXElement(node) {
-        const nowrapRow = listsOf(context, node.openingElement).some((list) => {
-          const tokens = parsedIn(list);
+        const nowrapRow = elementOutcomes(context, node.openingElement).some((list) => {
+          const tokens = list.map(parseToken);
           return valueIn(display, "other", tokens, contexts[0]) === "flex" && !tokens.some((t) => /^(inline-)?grid$/.test(t.utility)) &&
             valueIn(direction, "row", tokens, contexts[0]) === "row" && !tokens.some((t) => /^flex-wrap(-reverse)?$/.test(t.utility));
         });
