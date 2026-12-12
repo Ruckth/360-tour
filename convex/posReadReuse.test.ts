@@ -212,6 +212,12 @@ it('counts rows rather than quantity, excludes appointment fees and source rows,
   expect(frequent).toEqual([`room:${propertyId}`, `service:${serviceId}`, 'extra:High quantity']);
 });
 
+it('creates no ranking row while there is nothing to rank, so the seed still sees an empty database', async () => {
+  const { t } = await fixture();
+  await t.mutation(internal.pos.catalog.refreshRanking, {});
+  expect(await t.run(ctx => ctx.db.query('posCatalogRanking').first())).toBeNull();
+});
+
 it('keeps the stored ranking until the refresh runs, then updates it, and skips unchanged writes', async () => {
   const { t, admin, serviceId } = await fixture();
   const rank = () => admin.query(api.pos.catalog.recentCatalogRanking, {});

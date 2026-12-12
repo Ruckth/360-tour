@@ -637,11 +637,14 @@ export async function catalogRanking(ctx: QueryCtx) {
 	return row ? row.keys : computeCatalogRanking(ctx);
 }
 
-/** Rewrites the ranking row, leaving it untouched when the keys are unchanged so subscribers stay idle. */
+/**
+ * Rewrites the ranking row, leaving it untouched when the keys are unchanged so subscribers stay idle.
+ * Nothing to rank creates no row, so a fresh database stays empty for the seed (the live fallback is free then).
+ */
 export async function refreshCatalogRanking(ctx: MutationCtx) {
 	const keys = await computeCatalogRanking(ctx);
 	const row = await ctx.db.query('posCatalogRanking').first();
-	if (!row) await ctx.db.insert('posCatalogRanking', { keys, computedAt: Date.now() });
+	if (!row) { if (keys.length) await ctx.db.insert('posCatalogRanking', { keys, computedAt: Date.now() }); }
 	else if (row.keys.length !== keys.length || row.keys.some((k, i) => k !== keys[i])) await ctx.db.patch(row._id, { keys, computedAt: Date.now() });
 }
 
