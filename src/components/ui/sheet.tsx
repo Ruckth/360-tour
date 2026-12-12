@@ -1,6 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { useDialogFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 
@@ -28,6 +28,8 @@ export function SheetContent({
   side = "right",
   className,
   children,
+  header,
+  headerClassName,
   showCloseButton = true,
   onOpenAutoFocus,
   onCloseAutoFocus,
@@ -35,8 +37,22 @@ export function SheetContent({
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
+  /**
+   * The title, description and anything beside them (SheetTitle, SheetDescription, a badge). They
+   * sit in a header whose second column holds the ×, so no title or padding can run under it.
+   * Without a header the × floats in the corner over the children, and SheetHeader keeps room for it.
+   */
+  header?: ReactNode;
+  /** The header's own classes, such as its padding and bottom border. */
+  headerClassName?: string;
 }) {
-  const focus = useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus });
+  const focus = useDialogFocus({
+    onOpenAutoFocus: header === undefined ? onOpenAutoFocus : (event) => {
+      onOpenAutoFocus?.(event);
+      if (!event.defaultPrevented) focusPastClose(event);
+    },
+    onCloseAutoFocus,
+  });
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -54,16 +70,44 @@ export function SheetContent({
         {...props}
         {...focus}
       >
+        {header === undefined ? null : (
+          <div data-slot="sheet-header" className={cn("grid items-start gap-x-3", showCloseButton ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,1fr)]", headerClassName)}>
+            <div className="flex min-w-0 flex-col gap-1.5 text-left">{header}</div>
+            {/* Pulled into the header's padding, so the × sits near the corner and the header keeps its height. */}
+            {showCloseButton ? <SheetCloseButton className="-my-2 -me-2" /> : null}
+          </div>
+        )}
         {children}
-        {showCloseButton ? (
-          <DialogPrimitive.Close data-slot="sheet-close" className="absolute right-2 top-[max(0.5rem,env(safe-area-inset-top))] inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11">
-            <X className="h-4 w-4" />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
-        ) : null}
+        {showCloseButton && header === undefined ? <SheetCloseButton className="absolute right-2 top-[max(0.5rem,env(safe-area-inset-top))]" /> : null}
       </DialogPrimitive.Content>
     </SheetPortal>
   );
+}
+
+function SheetCloseButton({ className }: { className: string }) {
+  return (
+    <DialogPrimitive.Close data-slot="sheet-close" className={cn("inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11", className)}>
+      <X className="h-4 w-4" />
+      <span className="sr-only">Close</span>
+    </DialogPrimitive.Close>
+  );
+}
+
+/**
+ * Radix focuses the first tabbable element on open (skipping links, selecting a text input's text).
+ * The corner × comes last, so focus starts on the sheet's first control. The header's × comes first,
+ * so this skips it to keep that start; when the × is the only control, Radix focuses it.
+ */
+function focusPastClose(event: Event) {
+  if (!(event.currentTarget instanceof HTMLElement)) return;
+  for (const el of event.currentTarget.querySelectorAll<HTMLElement>("*")) {
+    if (el.tabIndex < 0 || el.dataset.slot === "sheet-close" || el.matches("a, :disabled, [hidden], input[type=hidden]")) continue;
+    el.focus({ preventScroll: true });
+    if (document.activeElement !== el) continue;
+    if (el instanceof HTMLInputElement) el.select();
+    event.preventDefault();
+    return;
+  }
 }
 
 // SheetContent carries the padding, so header and footer only add spacing.

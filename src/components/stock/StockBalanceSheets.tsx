@@ -293,7 +293,7 @@ export function StockCountSheet({
       wide
       onClose={requestClose}
       header={
-        <div className="flex flex-wrap items-start justify-between gap-2 pe-8">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <SheetTitle>Count stock · {branchName}</SheetTitle>
             <SheetDescription>
