@@ -324,17 +324,20 @@ function isFlexPrimitive(context, opening) {
 /** @param {any} opening JSXOpeningElement @param {string} name */
 const hasAttribute = (opening, name) => opening.attributes.some((/** @type {any} */ a) => a.type === "JSXAttribute" && a.name.name === name);
 
+/** Native form controls: their text isn't laid out as flex or grid items, so truncate still shows the ellipsis. */
+const formControls = new Set(["input", "select", "textarea"]);
+
 /**
  * An element's className outcomes, merged after the inline-flex base of a UI primitive. Null when the
- * value isn't read, or when something else may restyle the element: a spread, a `style` prop, or
- * `asChild` on a primitive (the child's classes join its root). @param {any} context @param {any} opening JSXOpeningElement
+ * value isn't read, when the element is a native form control, or when something else may restyle it:
+ * a spread, a `style` prop, or `asChild` (the child's classes join its root). @param {any} context @param {any} opening JSXOpeningElement
  */
 function elementOutcomes(context, opening) {
-  if (opening.attributes.some((/** @type {any} */ a) => a.type === "JSXSpreadAttribute") || hasAttribute(opening, "style")) return null;
+  if (opening.attributes.some((/** @type {any} */ a) => a.type === "JSXSpreadAttribute") || hasAttribute(opening, "style") || hasAttribute(opening, "asChild")) return null;
+  if (opening.name.type === "JSXIdentifier" && formControls.has(opening.name.name)) return null;
   const attribute = opening.attributes.find((/** @type {any} */ a) => a.type === "JSXAttribute" && a.name.name === "className");
   const lists = attribute?.value ? classOutcomes(context, attribute.value) : [[]];
-  if (!lists || !isFlexPrimitive(context, opening)) return lists;
-  return hasAttribute(opening, "asChild") ? null : lists.map((list) => mergeClasses(["inline-flex", ...list]));
+  return lists && isFlexPrimitive(context, opening) ? lists.map((list) => mergeClasses(["inline-flex", ...list])) : lists;
 }
 
 /**

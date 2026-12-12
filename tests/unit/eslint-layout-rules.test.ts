@@ -130,6 +130,11 @@ tester.run('no-truncate-on-flex', layout.rules['no-truncate-on-flex'], {
     `${button}function Row({ Button }) { return <Button className="truncate">{label}</Button>; }`,
     // asChild: the child's classes join the root, and its block! wins (r3 #4).
     `${button}const X = () => <Button asChild className="truncate"><a href="/" className="block!">Text</a></Button>;`,
+    // asChild on any Slot parent (r4 #3).
+    '<TooltipTrigger asChild className="flex truncate"><span className="block!">{name}</span></TooltipTrigger>',
+    // Native form controls show the ellipsis even with display: flex (r4 #1).
+    '<input readOnly value={url} className="flex h-10 w-full rounded-lg border px-3 truncate" />',
+    '<select className="flex h-10 w-full truncate">{options}</select>',
   ],
   invalid: [
     { code: '<p className="flex items-center gap-1 truncate">{name}</p>', errors: [violation] },
