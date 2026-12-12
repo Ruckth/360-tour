@@ -4,6 +4,7 @@ import { assertRangedPrice, rangedPriceValidator } from '../shared/rangedPrice';
 import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { amount, required } from '../shared/validation';
+import { MAX_DESK_EXTRA_GUESTS } from '../shared/guestCapacity';
 import { toPublicProperty, type PublicProperty } from './model';
 import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from '../shared/imageUrls';
 import { propertyImageUrl, propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
@@ -179,6 +180,7 @@ export const update = adminMutation({
 		rangedPrice: v.optional(v.union(rangedPriceValidator, v.null())),
 		currency: v.optional(v.string()),
 		maxGuests: v.optional(v.number()),
+		deskExtraGuests: v.optional(v.number()),
 		bedrooms: v.optional(v.number()),
 		bathrooms: v.optional(v.number()),
 		area: v.optional(v.number()),
@@ -211,6 +213,10 @@ export const update = adminMutation({
 			if (!/^[A-Z]{3}$/.test(changes.currency)) refuse('refused', 'Currency must be a 3-letter code');
 		}
 		if (args.maxGuests !== undefined) changes.maxGuests = amount(args.maxGuests, 'Max guests', { integer: true, min: 1 });
+		if (args.deskExtraGuests !== undefined) {
+			// 0 is stored as unset, so saving the form unchanged records no edit.
+			changes.deskExtraGuests = amount(args.deskExtraGuests, 'Extra guests staff can add', { integer: true, max: MAX_DESK_EXTRA_GUESTS }) || undefined;
+		}
 		if (args.bedrooms !== undefined) changes.bedrooms = amount(args.bedrooms, 'Bedrooms', { integer: true });
 		if (args.bathrooms !== undefined) changes.bathrooms = amount(args.bathrooms, 'Bathrooms');
 		if (args.area !== undefined) changes.area = amount(args.area, 'Area');
