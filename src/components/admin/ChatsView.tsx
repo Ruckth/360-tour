@@ -124,6 +124,8 @@ function useLatestDefined<T>(value: T | undefined, resetKey: string) {
   return next;
 }
 
+type ToolDialog = "quality" | "sms" | "shortcuts";
+
 export function ChatsView() {
   const now = usePresenceClock();
   const presenceMinute = Math.floor(now / 60_000) * 60_000;
@@ -549,18 +551,17 @@ export function ChatsView() {
                   message: "No chats yet. Guest chats from every channel appear here.",
                 };
 
-  // The ⋯ menu's dialogs; "?" opens Shortcuts too. The menu item that opened one is gone when it
-  // closes, so focus goes back to ⋯; after "?" it goes back to wherever it was. One stays open across
-  // a resize: the phone chat dialog waits until it closes (see below).
-  const [toolDialog, setToolDialog] = useState<"quality" | "sms" | "shortcuts" | null>(null);
+  // The ⋯ menu's dialogs ("?" also opens Shortcuts). The menu item that opened one is gone when it
+  // closes, so focus goes back to ⋯; after "?" it goes back to wherever it was.
+  const [toolDialog, setToolDialog] = useState<ToolDialog | null>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const openedFromMenu = useRef(false);
   const finePointer = useMediaQuery("(pointer: fine)") === true;
-  function openToolDialog(dialog: NonNullable<typeof toolDialog>, fromMenu: boolean) {
+  function openToolDialog(dialog: ToolDialog, fromMenu: boolean) {
     openedFromMenu.current = fromMenu;
     setToolDialog(dialog);
   }
-  const toolDialogProps = (dialog: NonNullable<typeof toolDialog>) => ({
+  const toolDialogProps = (dialog: ToolDialog) => ({
     open: toolDialog === dialog,
     // Closing clears only this dialog, never one opened since (a late SMS result can close SMS).
     onOpenChange: (open: boolean) => setToolDialog((current) => (open ? dialog : current === dialog ? null : current)),
@@ -924,7 +925,7 @@ export function ChatsView() {
                         disabled={settlingMessageIds.has(unansweredMessageId) || (selected && reply.pending)}
                         aria-label={`No reply needed for ${visitorLabel(session)}`}
                         title="No reply needed (e)"
-                        // On touch it is always shown: a 44px tick in a list narrower than 28rem (phones,
+                        // On touch it is always shown: a 44px tick in a list narrower than @md (28rem: phones,
                         // the 22rem column), so the guest's name keeps its room, and the words in a wider one.
                         className={cn(
                           "mr-1 size-8 shrink-0 rounded-full opacity-0 pointer-coarse:size-11 @md:pointer-coarse:w-auto focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100",
