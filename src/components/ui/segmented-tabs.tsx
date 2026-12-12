@@ -62,8 +62,8 @@ function reveal(list: Element, item: Element) {
 
 /**
  * Visible focus (keyboard, or a script's focus() in Chromium) reveals its tab too: the browser scrolls
- * a focused tab only barely into view, under the fade. A pointer press doesn't, so the strip never
- * moves between press and release.
+ * it only barely into view, under the fade. A pointer press doesn't, so the strip never moves
+ * between press and release.
  */
 function revealFocused(event: FocusEvent<HTMLElement>) {
   if (event.target.matches(":focus-visible")) reveal(event.currentTarget, event.target);
@@ -71,15 +71,15 @@ function revealFocused(event: FocusEvent<HTMLElement>) {
 
 /**
  * Horizontally scrollable tabs: a tablist of buttons, or with `as="nav"` a nav of section links.
- * When they don't fit, an edge fade and a › button ("More tabs", or "More pages" in nav mode) show, and the selected tab scrolls into
- * view. Route-backed tabs may require explicit activation before leaving a draft.
+ * When they don't fit, an edge fade and a › button ("More tabs", or "More pages" in nav mode) show,
+ * and the selected tab scrolls into view. Route-backed tabs may require explicit activation before
+ * leaving a draft.
  */
 export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProps<T>) {
   const { tabs, value, label, className } = props;
   const fill = props.as !== "nav" && props.fill === true;
-  // A state ref: the list is a div (tablist) or a ul (nav).
+  // A state ref, so the effects run with whichever element mounts: a div (tablist) or a ul (nav).
   const [list, setList] = useState<HTMLElement | null>(null);
-
   const [overflow, setOverflow] = useState(false);
   const [scrollable, setScrollable] = useState(false);
   const [scrolled, setScrolled] = useState(false);

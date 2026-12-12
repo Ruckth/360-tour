@@ -7,13 +7,14 @@ import { ADMIN_MARKETING_PAGES, adminMarketingPath } from "../admin-routes";
 /**
  * The Marketing pages as an underlined row of links (same look as the staff section tabs),
  * so phones, where the sidebar is behind Menu, can switch between them. When they don't fit,
- * the row scrolls with an edge fade and a More tabs button, and the current page stays in view.
+ * the row scrolls with an edge fade and a More pages button, and the current page stays in view.
  */
 export function MarketingSectionNav({ children }: { children: ReactNode }) {
   const access = useMarketingAccess();
   const segment = useSelectedLayoutSegment("/admin/marketing");
   // Access moved to Settings › Team; its old address redirects there.
-  const sections = ADMIN_MARKETING_PAGES.filter(({ id }) => id !== "access" && (id !== "profitability" || access.capabilities.spend))
+  const sections = ADMIN_MARKETING_PAGES
+    .filter(({ id }) => id !== "access" && (id !== "profitability" || access.capabilities.spend))
     .map(({ id, label }) => ({ value: id, label, href: adminMarketingPath(id) }));
   return (
     <>
