@@ -1,12 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
 
-/*
- * L4a · The shared sheet's × (sheet-close-fixture.tsx). Given a header, the × sits beside the title
- * in the header's own column, clear of a long title, and the description runs full width below it.
- * Focus still starts where Radix starts it with the corner ×: the first field (links skipped), or
- * the × when nothing else can take it. Hiding the × leaves the header as it was. Without a header
- * the corner × stays. Always exactly one × or none, never two.
- */
 const box = async (locator: Locator) => {
   const b = await locator.boundingBox();
   if (!b) throw new Error("expected a visible box");
@@ -22,26 +15,36 @@ for (const vp of [{ width: 390, height: 844, hasTouch: true }, { width: 1280, he
       const sheet = page.getByRole("dialog");
       const close = sheet.getByRole("button", { name: "Close", exact: true });
       const header = sheet.locator("[data-slot=sheet-header]");
+      const closeSlot = header.locator("> [data-slot=sheet-close]");
+      const heading = sheet.getByRole("heading");
       const name = sheet.getByRole("textbox", { name: "Name" });
+      const save = sheet.getByRole("button", { name: "Save", exact: true });
+      const finish = sheet.getByRole("button", { name: "Finish saving", exact: true });
 
       const withHeader = page.getByRole("button", { name: "Open with header" });
       await withHeader.click();
       await expect(close).toHaveCount(1);
-      await expect(header.locator("> [data-slot=sheet-close]")).toHaveCount(1);
+      await expect(closeSlot).toHaveCount(1);
       await expect(name).toBeFocused();
-      const [title, description, x] = await Promise.all([box(sheet.getByRole("heading")), box(header.locator("p")), box(close)]);
+      const [title, description, x] = await Promise.all([box(heading), box(header.locator("p")), box(close)]);
       expect(title.right, "the title ends before the ×").toBeLessThanOrEqual(x.left);
       expect(description.top, "the description starts below the ×").toBeGreaterThanOrEqual(x.bottom);
       expect(description.right, "and runs under it, full width").toBeGreaterThan(x.left);
 
-      // Hiding the × moves nothing: its space stays.
-      const before = { header: (await box(header)).height, field: (await box(name)).top };
-      await sheet.getByRole("button", { name: "Save", exact: true }).click();
+      // Hiding the × moves nothing. At 1280 a lost × column wouldn't change the title's line count, so pin its right edge too.
+      const layout = async () => ({
+        titleRight: (await box(heading)).right,
+        headerHeight: (await box(header)).height,
+        fieldTop: (await box(name)).top,
+      });
+      const before = await layout();
+      await save.click();
       await expect(close).toHaveCount(0);
-      expect({ header: (await box(header)).height, field: (await box(name)).top }).toEqual(before);
-      await sheet.getByRole("button", { name: "Finish saving", exact: true }).click();
+      expect(await layout()).toEqual(before);
+      expect(await box(closeSlot)).toEqual(x);
+      await finish.click();
       await expect(close).toHaveCount(1);
-      expect({ header: (await box(header)).height, field: (await box(name)).top }).toEqual(before);
+      expect(await layout()).toEqual(before);
       await page.keyboard.press("Escape");
       await expect(sheet).toBeHidden();
       await expect(withHeader).toBeFocused();
@@ -58,9 +61,9 @@ for (const vp of [{ width: 390, height: 844, hasTouch: true }, { width: 1280, he
       await expect(close).toHaveCount(1);
       await expect(header).toHaveCount(0);
       await expect(name).toBeFocused();
-      await sheet.getByRole("button", { name: "Save", exact: true }).click();
+      await save.click();
       await expect(close).toHaveCount(0);
-      await sheet.getByRole("button", { name: "Finish saving", exact: true }).click();
+      await finish.click();
       await close.click();
       await expect(sheet).toBeHidden();
     });

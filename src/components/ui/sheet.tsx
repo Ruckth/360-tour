@@ -38,19 +38,18 @@ export function SheetContent({
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
   /**
-   * The title first (SheetTitle, or a row holding it and a badge), then the description and anything
-   * else. The title sits beside the × in its own column, so no title or padding can run under it;
-   * what follows runs full width below. Without a header the × floats in the corner over the
-   * children, and SheetHeader keeps room for it.
+   * The first child is the title row beside the ×. Keep header controls in that row
+   * because later children span both columns below the × but precede it in tab order.
+   * Without a header, SheetHeader reserves space for the corner ×.
    */
   header?: ReactNode;
-  /** The header's own classes, such as its padding and bottom border. */
   headerClassName?: string;
 }) {
+  const hasHeader = header !== undefined;
   const focus = useDialogFocus({
-    onOpenAutoFocus: header === undefined ? onOpenAutoFocus : (event) => {
+    onOpenAutoFocus(event) {
       onOpenAutoFocus?.(event);
-      if (!event.defaultPrevented) focusPastClose(event);
+      if (hasHeader && !event.defaultPrevented) focusPastClose(event);
     },
     onCloseAutoFocus,
   });
@@ -71,29 +70,33 @@ export function SheetContent({
         {...props}
         {...focus}
       >
-        {header === undefined ? null : (
-          // The header's first child shares row 1 with the × (last); the rest span both columns below.
-          // A minmax(0,auto) track, not auto, so a long word below can't widen the header.
-          <div data-slot="sheet-header" className={cn("grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-start gap-x-3 gap-y-1.5 text-left pointer-coarse:gap-y-2 [&>:not(:first-child):not(:last-child)]:col-span-full", headerClassName)}>
+        {hasHeader && (
+          // The zero minimum keeps a long word in a spanning row from widening the header.
+          <div
+            data-slot="sheet-header"
+            className={cn(
+              "grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-start gap-x-3 gap-y-1.5 text-left pointer-coarse:gap-y-2 [&>:not(:first-child):not(:last-child)]:col-span-full",
+              headerClassName,
+            )}
+          >
             {header}
-            {/* While hidden, a space its size keeps the title from reflowing. */}
-            {showCloseButton ? <SheetCloseButton className={HEADER_CLOSE} /> : <span aria-hidden className={cn(CLOSE_SIZE, HEADER_CLOSE)} />}
+            {showCloseButton ? (
+              <SheetCloseButton className={HEADER_CLOSE} />
+            ) : (
+              // Share the slot so desk sheets also size the spacer to 44px.
+              <span aria-hidden data-slot="sheet-close" className={cn(CLOSE_SIZE, HEADER_CLOSE)} />
+            )}
           </div>
         )}
         {children}
-        {showCloseButton && header === undefined ? <SheetCloseButton className="absolute end-2 top-[max(0.5rem,env(safe-area-inset-top))]" /> : null}
+        {!hasHeader && showCloseButton && <SheetCloseButton className="absolute end-2 top-[max(0.5rem,env(safe-area-inset-top))]" />}
       </DialogPrimitive.Content>
     </SheetPortal>
   );
 }
 
 const CLOSE_SIZE = "size-9 pointer-coarse:size-11";
-/**
- * In the header: row 1, column 2, pulled 8px into the header's padding at the top and end so it sits
- * near the corner. It also reaches 8px below its share of row 1: a one-line title plus the 6px row
- * gap clears that on fine pointers, the 8px gap on coarse ones, so the description below never
- * meets it.
- */
+// The × extends 8px below row 1, hence the 8px gap above the description on touch.
 const HEADER_CLOSE = "col-start-2 row-start-1 -my-2 -me-2";
 
 function SheetCloseButton({ className }: { className: string }) {
@@ -105,11 +108,7 @@ function SheetCloseButton({ className }: { className: string }) {
   );
 }
 
-/**
- * Radix focuses the first tabbable element on open (skipping links, selecting a text input's text).
- * The corner × comes last, so focus starts on the sheet's first control. The header's × comes before
- * the body, so this skips it to keep that start; when the × is the only control, Radix focuses it.
- */
+// The header × precedes the body. Match Radix's initial focus, leaving the × as its fallback.
 function focusPastClose(event: Event) {
   if (!(event.currentTarget instanceof HTMLElement)) return;
   for (const el of event.currentTarget.querySelectorAll<HTMLElement>("*")) {
