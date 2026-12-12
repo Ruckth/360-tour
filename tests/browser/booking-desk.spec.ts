@@ -246,7 +246,9 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
         expect(box.clipped).toBe(false);
       }
       // Phones: two rows of two. Four across squeezed the tiles and left an empty band under three of them (F-17).
-      expect(new Set(boxes.map((b) => b.top)).size).toBe(viewport.width < 640 ? 2 : 1);
+      const tops = boxes.map((b) => b.top);
+      const perRow = [...new Set(tops)].map((top) => tops.filter((t) => t === top).length);
+      expect(perRow).toEqual(viewport.width < 640 ? [2, 2] : [4]);
     });
 
     test("hotel toolbar shares navigation; villa, search and cancelled tools stay reachable", async ({ page }) => {

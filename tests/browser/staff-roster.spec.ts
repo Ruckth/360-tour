@@ -70,3 +70,35 @@ test("the roster fits its panel and keeps the linked shift selected across views
   await page.setViewportSize({ width: 768, height: 900 });
   await expect(dayShift).toHaveAttribute("aria-pressed", "true");
 });
+
+test.describe("390 px phone: the week's own actions", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("sit behind one ⋯ menu, and its dialogs hand focus back to ⋯", async ({ page }) => {
+    await page.goto("/tests/browser/staff-roster.html?path=/admin/staff/roster&date=2027-03-01");
+    await page.locator("[data-fixture-ready]").waitFor();
+    // The wide-screen buttons are hidden on phones (F-25), so neither shows twice.
+    await expect(page.locator("button", { hasText: "Make this week the default" })).toBeHidden();
+    await expect(page.locator("button", { hasText: "Copy this week" })).toBeHidden();
+
+    const more = page.getByRole("button", { name: "Week actions" });
+    await more.click();
+    const menu = page.getByRole("menu", { name: "Week actions" });
+    await expect(menu.getByRole("menuitem")).toHaveText(["Copy this week…", "Make this week the default"]);
+    await menu.getByRole("menuitem", { name: "Make this week the default" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Make this week the default?" });
+    await expect(confirm).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(confirm).toBeHidden();
+    // The menu item that opened it is gone; focus must not fall to the page.
+    await expect(more).toBeFocused();
+
+    await more.click();
+    await menu.getByRole("menuitem", { name: "Copy this week…" }).click();
+    const copy = page.getByRole("dialog", { name: "Copy this week forward" });
+    await expect(copy).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(copy).toBeHidden();
+    await expect(more).toBeFocused();
+  });
+});

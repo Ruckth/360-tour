@@ -67,6 +67,10 @@ registerFixtureFunctions({
     "services/admin:listStaff": () => staff,
     "services/admin:listServices": () => services,
   },
+  mutations: {
+    // The copy dialog's preview never answers, so the dialog opens and stays on "Checking…".
+    "services/roster:copyWeek": () => new Promise(() => undefined),
+  },
 });
 
 createRoot(document.getElementById("root")!).render(

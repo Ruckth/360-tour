@@ -499,8 +499,11 @@ layoutCase("hotel-today", (vp, open) => test("hotel today: the balance-due list"
   const tiles = today.locator("button[aria-controls=today-list]");
   await expect(tiles).toHaveCount(4);
   await expect(tiles.last()).toBeEnabled();
-  const rows = await tiles.evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
-  run.expectExact("tiles", "tiles-per-row", "today tiles", rows === (vp.viewport.width < 640 ? 2 : 1), { rows });
+  const perRow = await tiles.evaluateAll((els) => {
+    const tops = els.map((el) => Math.round(el.getBoundingClientRect().top));
+    return [...new Set(tops)].map((top) => tops.filter((t) => t === top).length).join("+");
+  });
+  run.expectExact("tiles", "tiles-per-row", "today tiles", perRow === (vp.viewport.width < 640 ? "2+2" : "4"), { perRow });
   await today.getByRole("button", { name: /^Balance due/ }).click();
   const row = today.locator("#today-list > li").filter({ has: page.getByRole("button", { name: /Take payment/ }) }).first();
   await expect(row).toBeVisible();

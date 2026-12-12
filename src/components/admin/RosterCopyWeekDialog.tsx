@@ -19,10 +19,13 @@ const WEEK_CHOICES = ["4", "10", "20", "custom"] as const;
 /** Repeats the shown roster week forward, with a dry-run preview of what it adds, replaces and skips. */
 export function CopyWeekDialog({
   weekStart,
+  returnFocusTo,
   onClose,
   onDone,
 }: {
   weekStart: string;
+  /** Where focus goes on close when the opener is gone (a menu item); else back to the opener. */
+  returnFocusTo?: () => HTMLElement | null;
   onClose: () => void;
   onDone: (result: CopyResult, weeks: number) => void;
 }) {
@@ -70,7 +73,15 @@ export function CopyWeekDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent
+        className="max-w-lg"
+        onCloseAutoFocus={(event) => {
+          const target = returnFocusTo?.();
+          if (!target) return;
+          event.preventDefault();
+          target.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Copy this week forward</DialogTitle>
           <DialogDescription>

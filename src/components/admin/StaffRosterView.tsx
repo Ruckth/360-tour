@@ -104,6 +104,7 @@ export function StaffRosterView() {
   const [copyOpen, setCopyOpen] = useState(false);
   const dayListRef = useRef<HTMLUListElement>(null);
   const previousWeekRef = useRef<HTMLButtonElement>(null);
+  const weekMenuButton = useRef<HTMLButtonElement>(null);
   const gridRef = useRef<HTMLTableElement>(null);
   const drag = useRef<{ start: Pos; last: Pos; mode: "add" | "remove"; base: Set<string> } | null>(null);
   // The selection when the anchor was set: Shift extends from it, so the range can shrink as well as grow.
@@ -371,11 +372,15 @@ export function StaffRosterView() {
     toast.show(result.changed ? `${label}: ${plural(result.changed, "cell")} updated.` : "Nothing to change.");
   }
 
+  /** Phones: the ⋯ item that opened a week dialog is gone once it closes, so focus goes back to ⋯. */
+  const shownWeekMenu = () => (weekMenuButton.current?.offsetParent ? weekMenuButton.current : null);
+
   async function onMakeDefault() {
     const ok = await confirm({
       title: "Make this week the default?",
       description: `Each person's weekly default hours become what's shown for ${weekRange(weekStart, weekEnd)}. Days you changed individually in other weeks keep their changes.`,
       confirmLabel: "Make default",
+      returnFocusTo: shownWeekMenu,
     });
     if (!ok) return;
     const result = await run(() => makeDefault({ weekStart }), "Could not update the default hours.");
@@ -452,6 +457,7 @@ export function StaffRosterView() {
           </Button>
           <MoreMenu
             label="Week actions"
+            buttonRef={weekMenuButton}
             className="ms-auto sm:hidden"
             items={[
               { label: "Copy this week…", disabled: !data || busy || !staff.length, onSelect: () => setCopyOpen(true) },
@@ -802,7 +808,7 @@ export function StaffRosterView() {
         />
       ) : null}
       {copyOpen ? (
-        <CopyWeekDialog weekStart={weekStart} onClose={() => setCopyOpen(false)} onDone={onCopied} />
+        <CopyWeekDialog weekStart={weekStart} returnFocusTo={shownWeekMenu} onClose={() => setCopyOpen(false)} onDone={onCopied} />
       ) : null}
       <ConflictsDialog state={conflicts} busy={busy} onClose={() => setConflicts(null)} />
       <Toast {...toast} />
