@@ -2,10 +2,11 @@ import { ChevronRight } from "lucide-react";
 import {
   useEffect,
   useState,
-  useRef,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import type { Href } from "@/platform/href";
+import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
 
 export type SegmentedTab<T extends string> = { value: T; label: ReactNode };
@@ -19,24 +20,17 @@ export function tabPanelProps(id: string, value: string) {
   } as const;
 }
 
-/** Horizontally scrollable tabs. Route-backed tabs may require explicit activation before leaving a draft. */
-export function SegmentedTabs<T extends string>({
-  tabs,
-  value,
-  onValueChange,
-  label,
-  id,
-  controls,
-  activation = "automatic",
-  verticalArrowKeys = true,
-  fill = false,
-  className,
-}: {
-  tabs: readonly SegmentedTab<T>[];
+type Shared<T extends string> = {
   value: T | null;
-  onValueChange: (value: T) => void;
-  /** Accessible name of the tab list. */
+  /** Accessible name of the tab list or nav. */
   label: string;
+  className?: string;
+};
+
+type TabListProps<T extends string> = Shared<T> & {
+  as?: "tablist";
+  tabs: readonly SegmentedTab<T>[];
+  onValueChange: (value: T) => void;
   id?: string;
   /** Id of one shared panel (e.g. a filtered list), when the tabs filter instead of switching panels. */
   controls?: string;
@@ -45,15 +39,29 @@ export function SegmentedTabs<T extends string>({
   verticalArrowKeys?: boolean;
   /** Stretch the tabs to fill the row. */
   fill?: boolean;
-  className?: string;
-}) {
-  const listRef = useRef<HTMLDivElement>(null);
+};
+
+/** Section pages as a nav of real links (open in a new tab works); the current one has aria-current="page". */
+type NavProps<T extends string> = Shared<T> & {
+  as: "nav";
+  tabs: readonly (SegmentedTab<T> & { href: Href })[];
+};
+
+/**
+ * Horizontally scrollable tabs: a tablist of buttons, or with `as="nav"` a nav of section links.
+ * When they don't fit, an edge fade and a More tabs button show, and the selected tab scrolls into
+ * view. Route-backed tabs may require explicit activation before leaving a draft.
+ */
+export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProps<T>) {
+  const { tabs, value, label, className } = props;
+  const fill = props.as !== "nav" && props.fill === true;
+  // A state ref: the list is a div (tablist) or a ul (nav).
+  const [list, setList] = useState<HTMLElement | null>(null);
 
   const [overflow, setOverflow] = useState(false);
   const [scrollable, setScrollable] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const list = listRef.current;
     if (!list) return;
     const update = () => {
       // Reserve a separate button column instead of painting over a clipped tab label.
@@ -69,20 +77,66 @@ export function SegmentedTabs<T extends string>({
       observer.disconnect();
       list.removeEventListener("scroll", update);
     };
-  }, [tabs.length]);
+  }, [list, tabs.length]);
   useEffect(() => {
-    const list = listRef.current;
-    const selected = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    const selected = list?.querySelector<HTMLElement>('[aria-selected="true"], [aria-current="page"]');
     if (!list || !selected) return;
     // Move only the tab strip. scrollIntoView also moves the page when a below-fold
     // tab list (such as the dashboard breakdown) mounts.
     const row = list.getBoundingClientRect();
     const tab = selected.getBoundingClientRect();
-    if (tab.left < row.left + 16) list.scrollLeft += tab.left - row.left - 16;
+    if (tab.left < row.left + 16) list.scrollBy(tab.left - row.left - 16, 0);
     // Leave room for the overflow fade so the selected label stays fully readable.
-    else if (tab.right > row.right - 32) list.scrollLeft += tab.right - row.right + 32;
-  }, [value, scrollable]);
+    else if (tab.right > row.right - 32) list.scrollBy(tab.right - row.right + 32, 0);
+  }, [list, value, scrollable]);
 
+  // The baseline is an inset shadow, not a border, so the selected tab's underline sits on it
+  // without overflowing the scroll box (which would clip the tab's touch area).
+  const listClass = cn(
+    "flex min-w-0 max-w-full flex-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-border)]",
+    fill ? "w-full" : "gap-6",
+    scrolled && overflow
+      ? "[mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%_-_2rem),transparent)]"
+      : overflow
+        ? "[mask-image:linear-gradient(to_right,#000_calc(100%_-_2rem),transparent)]"
+        : scrolled && "[mask-image:linear-gradient(to_right,transparent,#000_1rem)]",
+    className,
+  );
+  const tabClass = (selected: boolean) =>
+    cn(
+      "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-1 pb-2.5 text-sm font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      fill && "flex-1 pt-1",
+      selected
+        ? "border-foreground text-foreground"
+        : "border-transparent text-muted-foreground hover:text-foreground",
+    );
+  const more = scrollable ? (
+    <button type="button" aria-label="More tabs" disabled={!overflow} onClick={() => list?.scrollBy({ left: Math.max(160, list.clientWidth - 80), behavior: "smooth" })} className="flex min-h-11 w-11 shrink-0 items-center justify-center border-b border-border bg-background text-muted-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <ChevronRight aria-hidden className="size-4" />
+    </button>
+  ) : null;
+
+  if (props.as === "nav") {
+    return (
+      <nav aria-label={label} className="flex min-w-0">
+        <ul ref={setList} className={listClass}>
+          {props.tabs.map((tab) => {
+            const selected = tab.value === value;
+            return (
+              <li key={tab.value} className="flex shrink-0">
+                <Link href={tab.href} aria-current={selected ? "page" : undefined} className={tabClass(selected)}>
+                  {tab.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+        {more}
+      </nav>
+    );
+  }
+
+  const { id, controls, onValueChange, activation = "automatic", verticalArrowKeys = true } = props;
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     const index = buttons.findIndex((button) => button === event.target);
@@ -106,24 +160,7 @@ export function SegmentedTabs<T extends string>({
 
   return (
     <div className="flex min-w-0">
-      <div
-        ref={listRef}
-        role="tablist"
-        aria-label={label}
-        onKeyDown={onKeyDown}
-        // The baseline is an inset shadow, not a border, so the selected tab's underline sits on it
-        // without overflowing the scroll box (which would clip the tab's touch area).
-        className={cn(
-          "flex min-w-0 max-w-full flex-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-border)]",
-          fill ? "w-full" : "gap-6",
-          scrolled && overflow
-            ? "[mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%_-_2rem),transparent)]"
-            : overflow
-              ? "[mask-image:linear-gradient(to_right,#000_calc(100%_-_2rem),transparent)]"
-              : scrolled && "[mask-image:linear-gradient(to_right,transparent,#000_1rem)]",
-          className,
-        )}
-      >
+      <div ref={setList} role="tablist" aria-label={label} onKeyDown={onKeyDown} className={listClass}>
         {tabs.map((tab, index) => {
           const selected = tab.value === value;
           return (
@@ -136,24 +173,14 @@ export function SegmentedTabs<T extends string>({
               aria-controls={controls ?? (id ? `${id}-panel-${tab.value}` : undefined)}
               tabIndex={selected || (value === null && index === 0) ? 0 : -1}
               onClick={() => onValueChange(tab.value)}
-              className={cn(
-                "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-1 pb-2.5 text-sm font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                fill && "flex-1 pt-1",
-                selected
-                  ? "border-foreground text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
+              className={tabClass(selected)}
             >
               {tab.label}
             </button>
           );
         })}
       </div>
-      {scrollable ? (
-        <button type="button" aria-label="More tabs" disabled={!overflow} onClick={() => listRef.current?.scrollBy({ left: Math.max(160, listRef.current.clientWidth - 80), behavior: "smooth" })} className="flex min-h-11 w-11 shrink-0 items-center justify-center border-b border-border bg-background text-muted-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <ChevronRight aria-hidden className="size-4" />
-        </button>
-      ) : null}
+      {more}
     </div>
   );
 }
