@@ -463,7 +463,7 @@ function CouponBuilder({
               <div className="grid content-start gap-2">
                 <Label htmlFor={`${id}-code`}>Code</Label>
                 {codeLocked ? (
-                  <div className="flex h-10 items-center gap-2 rounded-lg border border-dashed border-border bg-muted/50 px-3 text-muted-foreground">
+                  <div className="flex min-h-10 items-center gap-2 rounded-lg border border-dashed border-border bg-muted/50 px-3 text-muted-foreground">
                     <Lock aria-hidden className="size-4 shrink-0" />
                     <span className="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-foreground">{detail?.code}</span>
                     <span className="text-xs font-semibold">Locked</span>

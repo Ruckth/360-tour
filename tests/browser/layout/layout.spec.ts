@@ -521,7 +521,7 @@ layoutCase("checkout-rules", (_vp, open) => test("checkout rules: the sale switc
 /** Refund methods by label (app copy), as refund method values. */
 const REFUND_METHOD: Record<string, string> = { Cash: "cash", PromptPay: "promptpay", Card: "card", Transfer: "transfer", Other: "other" };
 
-layoutCase("receipt-refund", (_vp, open) => test("receipt: the refund form", async ({ page }, info) => {
+layoutCase("receipt-refund", (vp, open) => test("receipt: the refund form", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/staff-roles.html?layout&role=manager&scenario=refund");
   await page.getByTestId("receipt-items").getByRole("button", { name: "Refund Thai massage 60" }).click();
   const form = page.getByTestId("receipt-items").getByRole("form", { name: "Refund", exact: true });
@@ -533,6 +533,11 @@ layoutCase("receipt-refund", (_vp, open) => test("receipt: the refund form", asy
     const value = REFUND_METHOD[method.label];
     if (!value) throw new Error("a refund method has an unknown label");
     run.expectExact("refund form open", "option-label-fits", `refund method › ${value}`, method.fits, { over: method.over, scrolled: method.scrolled });
+  }
+  // L4b: on touch each method is a 44px target, also in its two-column phone layout.
+  if (vp.hasTouch) {
+    const sized = await methods.evaluateAll((els) => els.map((el) => ({ label: el.textContent?.trim() ?? "", height: Math.round(el.getBoundingClientRect().height * 10) / 10 })));
+    for (const method of sized) run.expectExact("refund form open", "touch-height", `refund method › ${REFUND_METHOD[method.label]}`, method.height >= 44, { height: method.height });
   }
   await run.finish();
 }));
@@ -565,5 +570,147 @@ layoutCase("settings-email", (_vp, open) => test("settings email: the expanded e
     return Math.round(Math.max(...parts.map((el) => el.getBoundingClientRect().right - inner)) * 10) / 10;
   });
   run.expectExact("email preview open", "card-content-inside", "email settings card", by <= 1, { by });
+  await run.finish();
+}));
+
+// ─── Bordered groups around touch controls (L4b) ─────────────────────────────────────────────────
+
+/**
+ * Per control in `group`: its accessible name (app copy, used only as a key), how far it pokes past
+ * the group's border, its height, and the height it needs on touch: 44px, less the group's own
+ * border when it draws one round them. A fixed height around controls that grow to 44px on touch
+ * lets them jut out, or cuts them off when the group hides overflow.
+ */
+const pokingOut = (group: Locator, controls: string) => group.evaluate((el, selector) => {
+  const g = el.getBoundingClientRect(), cs = getComputedStyle(el);
+  const top = g.top + parseFloat(cs.borderTopWidth), bottom = g.bottom - parseFloat(cs.borderBottomWidth);
+  return Array.from(el.querySelectorAll(selector), (control) => {
+    const r = control.getBoundingClientRect();
+    return {
+      name: control.getAttribute("aria-label") ?? control.textContent?.trim() ?? "",
+      by: Math.round(Math.max(top - r.top, r.bottom - bottom, 0)),
+      height: Math.round(r.height * 10) / 10,
+      touchMin: 44 - (g.height - (bottom - top)),
+    };
+  });
+}, controls);
+
+/** Services view options by label (app copy). */
+const SERVICES_VIEW: Record<string, string> = { List: "list", "Who does what": "matrix" };
+
+layoutCase("staff-services", (vp, open) => test("staff services: the List | Who does what switch", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/staff-roster.html?layout&tab=services");
+  const group = page.locator('[aria-label="Services view"]');
+  const options = group.locator("button");
+  await expect(options).toHaveCount(2);
+  const allow = [
+    tabStrip("Staff bookings sections"),
+    { check: "pane-scroll-x" as const, selector: ".overflow-x-auto:has(> table)", reason: "the staff × services table scrolls in its own box, its service column sticky" },
+  ];
+  for (const state of ["list", "who does what"] as const) {
+    if (state === "who does what") {
+      await options.nth(1).click();
+      await expect(page.getByRole("checkbox", { name: / performs / }).first()).toBeVisible();
+    }
+    await run.check(state, { allow });
+    // F-11: each option stays inside the switch's border, at 44px on touch.
+    for (const option of await pokingOut(group, "button")) {
+      const value = SERVICES_VIEW[option.name];
+      if (!value) throw new Error("a Services view option has an unknown label");
+      run.expectExact(state, "control-inside", `services view › ${value}`, option.by <= 1, { by: option.by });
+      if (vp.hasTouch) run.expectExact(state, "touch-height", `services view › ${value}`, option.height >= option.touchMin, { height: option.height });
+    }
+  }
+  await run.finish();
+}));
+
+/** The chat contact field's controls by accessible name (app copy). */
+const CONTACT_CONTROL: Record<string, string> = { "Preferred app": "app picker", "Contact handle": "handle" };
+
+layoutCase("chat-composer", (vp, open) => test("chat composer: the contact app and handle field", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/chat-composer.html?layout");
+  await page.getByTestId("chat-footer").locator("summary").click();
+  const field = page.getByTestId("contact-app-field");
+  await expect(field).toBeVisible();
+  await run.check("contact details open");
+  // N-1: the app picker and the handle stay whole inside the field, at 44px on touch.
+  const controls = await pokingOut(field, "button, input");
+  expect(controls.length, "the field holds the app picker and the handle").toBe(2);
+  for (const control of controls) {
+    const key = CONTACT_CONTROL[control.name];
+    if (!key) throw new Error("a contact field control has an unknown name");
+    run.expectExact("contact details open", "control-inside", `contact field › ${key}`, control.by <= 1, { by: control.by });
+    // The InputGroup field is 44px on touch and each control fills it inside the border. (This guards
+    // the field's own height; the ToggleGroup's touch height is checked by staff-services and receipt-refund.)
+    if (vp.hasTouch) run.expectExact("contact details open", "touch-height", `contact field › ${key}`, control.height >= control.touchMin, { height: control.height });
+  }
+  await run.finish();
+}));
+
+/**
+ * A short-link field: whether the box that cuts its address prefix shows an ellipsis (a flex or grid
+ * box never does), the field's height, and the input's share of its width.
+ */
+const shortLinkField = (input: Locator) => input.evaluate((el) => {
+  const field = el.parentElement!;
+  const text = document.createTreeWalker(field.firstElementChild!, NodeFilter.SHOW_TEXT).nextNode();
+  let clip: Element | null = null;
+  for (let node = text?.parentElement ?? null; node && node !== field; node = node.parentElement) {
+    if (getComputedStyle(node).overflowX !== "visible") { clip = node; break; }
+  }
+  const cut = !!clip && clip.scrollWidth > clip.clientWidth + 1;
+  const cs = clip ? getComputedStyle(clip) : null;
+  const f = field.getBoundingClientRect();
+  return {
+    cut,
+    ellipsis: !cut || (cs!.textOverflow === "ellipsis" && !/flex|grid/.test(cs!.display)),
+    height: Math.round(f.height),
+    share: Math.round((el.getBoundingClientRect().width / f.width) * 100) / 100,
+  };
+});
+
+layoutCase("short-link", (vp, open) => test("short link: a long site address before the slug", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/marketing-short-link.html?layout");
+  const states = [
+    { state: "link editor", locator: "link editor short link", input: page.getByRole("textbox", { name: "Short link" }) },
+    { state: "qr card setup", locator: "qr card short link", input: page.getByRole("dialog").getByRole("textbox", { name: "Short link" }) },
+  ];
+  for (const { state, locator, input } of states) {
+    if (state === "qr card setup") await page.getByRole("button", { name: "Open the QR card" }).click();
+    await expect(input).toBeVisible();
+    await run.check(state);
+    // F-12: the long address ends in an ellipsis inside its own span, the field is 44px tall on
+    // touch (40px with a mouse), and the slug keeps a usable width.
+    const field = await shortLinkField(input);
+    if (state === "link editor") expect(field.cut, "the long site address is cut in the link editor").toBe(true);
+    run.expectExact(state, "prefix-ellipsis", `${locator} › prefix`, field.ellipsis, { cut: field.cut });
+    run.expectExact(state, "field-height", `${locator} › field`, field.height >= (vp.hasTouch ? 44 : 40), { height: field.height });
+    run.expectExact(state, "input-width", `${locator} › slug`, field.share >= 0.4, { share: field.share });
+  }
+  await run.finish();
+}));
+
+layoutCase("record-payment", (_vp, open) => test("record payment: the Paid by options", async ({ page }, info) => {
+  await page.clock.setFixedTime(DESK_NOW);
+  const prefs = encodeURIComponent(JSON.stringify({ hotel: { calendar: "hotel", view: "month", updatedAt: 1 } }));
+  const run = await open(page, info, `/tests/browser/booking-desk.html?layout&prefs=${prefs}`);
+  await page.locator("[data-slot=event-calendar-event]", { hasText: "Maya Lin" }).first().click();
+  await page.getByRole("dialog", { name: "Booking for Maya Lin" }).getByRole("button", { name: "More stay actions" }).click();
+  await page.getByRole("menuitem", { name: "Record payment…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Record a payment taken elsewhere" });
+  const methods = dialog.getByRole("radiogroup", { name: "Paid by" }).getByRole("radio");
+  await expect(methods.first()).toBeVisible();
+  await run.check("record payment open");
+  // MethodPicker sizes its options to 44px with a mouse too: the segmented minimum must not override it.
+  // Each option is keyed by its label (app copy), as a slug.
+  const sized = await methods.evaluateAll((els) => els.map((el) => ({
+    key: (el.textContent ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+    height: Math.round(el.getBoundingClientRect().height * 10) / 10,
+  })));
+  expect(sized.length, "the picker lists the desk's payment methods").toBeGreaterThan(1);
+  for (const method of sized) {
+    if (!/^[a-z0-9-]{1,24}$/.test(method.key)) throw new Error("a Paid by option has an unexpected label");
+    run.expectExact("record payment open", "option-height", `paid by › ${method.key}`, method.height >= 44, { height: method.height });
+  }
   await run.finish();
 }));

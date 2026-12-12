@@ -37,6 +37,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { WEEKDAYS } from "@/lib/staff-bookings";
 import { timeOffInput, timeOffRange, timeOffRangeProblem } from "convex/shared/timeOff";
 import { resortTodayIso } from "convex/shared/time";
@@ -221,23 +222,10 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
           />
         ) : null}
         {section === "services" ? (
-          <div className="flex h-9 rounded-lg border border-border bg-muted/40 p-0.5" role="group" aria-label="Services view">
-            {([["list", "List"], ["matrix", "Who does what"]] as const).map(([key, label]) => (
-              <Button
-                key={key}
-                size="sm"
-                variant="ghost"
-                aria-pressed={view === key}
-                className={cn(
-                  "h-full rounded-md",
-                  view === key ? "bg-background text-foreground shadow-sm hover:bg-background" : "text-muted-foreground",
-                )}
-                onClick={() => switchView(key)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
+          <ToggleGroup variant="segmented" tone="subtle" sizing="fit" value={view} onValueChange={(next) => void switchView(next)} aria-label="Services view">
+            <ToggleGroupItem value="list">List</ToggleGroupItem>
+            <ToggleGroupItem value="matrix">Who does what</ToggleGroupItem>
+          </ToggleGroup>
         ) : null}
         {archivedCount && !(section === "services" && view === "matrix") ? (
           <Button

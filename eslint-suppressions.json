@@ -29,16 +29,6 @@
       "count": 1
     }
   },
-  "src/components/admin/marketing/CouponQrDialog.tsx": {
-    "layout/no-truncate-on-flex": {
-      "count": 1
-    }
-  },
-  "src/components/admin/marketing/LinkEditor.tsx": {
-    "layout/no-truncate-on-flex": {
-      "count": 1
-    }
-  },
   "src/components/admin/marketing/MarketingBits.tsx": {
     "layout/no-truncate-on-flex": {
       "count": 1
@@ -71,7 +61,7 @@
   },
   "src/components/checkout/RefundForm.tsx": {
     "layout/no-bare-fr-track": {
-      "count": 3
+      "count": 2
     }
   },
   "src/components/experiences/ExperiencesView.tsx": {

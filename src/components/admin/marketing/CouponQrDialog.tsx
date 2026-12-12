@@ -3,6 +3,7 @@ import { Send } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { InputGroup } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { CampaignPicker } from "./CampaignPicker";
@@ -249,8 +250,7 @@ function CardSetup({
         </div>
         <div className="grid gap-2">
           <Label htmlFor={`${id}-slug`}>Short link</Label>
-          <div className="flex h-10 min-w-0 overflow-hidden rounded-lg border border-input bg-background shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring">
-            <span className="flex max-w-[55%] shrink-0 items-center truncate border-r border-border bg-muted/60 px-3 text-sm text-muted-foreground">{shortUrl(origin, "/").display}</span>
+          <InputGroup prefix={shortUrl(origin, "/").display}>
             <input
               id={`${id}-slug`}
               value={slug}
@@ -263,9 +263,9 @@ function CardSetup({
               spellCheck={false}
               aria-invalid={slugError ? true : undefined}
               aria-describedby={`${id}-slug-error`}
-              className="min-w-0 flex-1 bg-transparent px-3 font-mono text-sm text-foreground outline-none max-md:text-base"
+              className="px-3 font-mono text-sm text-foreground max-md:text-base"
             />
-          </div>
+          </InputGroup>
           <FieldError id={`${id}-slug-error`}>{slugError}</FieldError>
         </div>
         {error ? (

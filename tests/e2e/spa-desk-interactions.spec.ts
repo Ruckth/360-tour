@@ -121,7 +121,7 @@ test("D44 D25 keyboard tabs protect an unsaved assignment before opening therapi
   const tabList = page.getByRole("tablist", { name: "Staff bookings sections" });
   const services = tabList.getByRole("tab", { name: "Services", exact: true });
   const therapists = tabList.getByRole("tab", { name: "Therapists", exact: true });
-  const matrix = page.getByRole("button", { name: "Who does what", exact: true });
+  const matrix = page.getByRole("radio", { name: "Who does what", exact: true });
   await chooseBranchIfPrompted(page, matrix);
   await matrix.click();
 

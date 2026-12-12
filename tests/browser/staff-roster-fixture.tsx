@@ -18,6 +18,7 @@ import "@/app.css";
  * Staff › Roster inside the real admin frame, on fixture data. Query parameters:
  *   date=YYYY-MM-DD   the week to open (the page's own ?date= deep link)
  *   lastBatch=1       a last change with Undo above the roster
+ *   tab=services      the Services tab instead, with its List | Who does what switch
  */
 const params = new URLSearchParams(location.search);
 const branch = { id: "fx-samui" as Id<"branches">, key: RESORT_BRANCH_KEY, slug: RESORT_BRANCH_KEY, name: "Koh Samui", state: "active" } as const;
@@ -35,6 +36,12 @@ const access: StaffAccessView = {
 const names = layoutMode ? [LONG.name, "Malee", LONG.thaiName] : ["Siriporn Chaiyaporn", "Malee", "Anan Wongsakul"];
 const staff = names.map((name, i) => ({
   _id: `fxstaff${i}` as Id<"staff">, name, role: "Therapist", color: "teal", avatarUrl: null, status: "active" as const,
+}));
+
+// ?layout: a long service name too.
+const services = [layoutMode ? LONG.title : "Thai massage", "Aromatherapy"].map((name, i) => ({
+  _id: `fxservice${i}` as Id<"services">, _creationTime: 0, name, category: "Spa", durationMin: 60, bufferMin: 0,
+  price: 150000, currency: "THB", staffIds: [staff[i]!._id], status: "active" as const,
 }));
 
 registerFixtureFunctions({
@@ -58,6 +65,7 @@ registerFixtureFunctions({
       };
     },
     "services/admin:listStaff": () => staff,
+    "services/admin:listServices": () => services,
   },
 });
 
@@ -67,7 +75,7 @@ createRoot(document.getElementById("root")!).render(
       <div data-fixture-ready="" className="contents">
         <AdminFrame userEmail={EMAIL}>
           <AdminStaffTabs>
-            <AdminStaffBookingsView tab="roster" />
+            <AdminStaffBookingsView tab={params.get("tab") === "services" ? "services" : "roster"} />
           </AdminStaffTabs>
         </AdminFrame>
       </div>
