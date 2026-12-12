@@ -24,6 +24,7 @@ import { appointmentHoldExpiresAt, buildServiceRangeOffer } from '../shared/serv
 import { resolveServiceOption } from './private/serviceCatalog';
 import { confirmServiceAttendee } from '../pos/model';
 import { refuse } from '../shared/refuse';
+import { canonicalPhone } from '../shared/phone';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -209,6 +210,19 @@ async function prepareQuote(
 	};
 }
 
+/**
+ * Spends one service booking from the guest's and the site's hourly budgets (Settings › Booking rules),
+ * kept apart from villa bookings. Call it after the appointment is written, in the same mutation and
+ * outside any try/catch: a refusal throws, so the appointment, its linked order and hold-expiry job roll
+ * back with the budget, and a slot that was just taken spends nothing.
+ */
+export async function spendServiceBookingBudget(ctx: MutationCtx, guestPhone: string) {
+	const HOUR = 60 * MINUTE;
+	const { guestBookingsPerHour, siteBookingsPerHour } = (await getEffectiveSettings(ctx)).bookingRules;
+	await enforceRateLimit(ctx, `service-booking-phone:${canonicalPhone(guestPhone) ?? guestPhone.trim()}`, guestBookingsPerHour, HOUR);
+	await enforceRateLimit(ctx, 'service-booking:global', siteBookingsPerHour, HOUR);
+}
+
 export const confirmChatServiceBooking = internalMutation({
 	args: { durableTool: v.optional(durableToolValidator), sessionId: v.id('conversations'), deadlineAt: v.optional(v.number()), expectedProposal: v.optional(v.string()) },
 	handler: async (ctx, args) => withDurableTool(ctx, args.sessionId, args.durableTool, async (event) => {
@@ -294,11 +308,7 @@ export const confirmChatServiceBooking = internalMutation({
 			const slots = await openStarts(ctx, staff, date, (option.durationMin + service.bufferMin) * MINUTE);
 			return { error: SLOT_CONFLICT, alternatives: nearestTimes(slots, quote.start) };
 		}
-		// Only bookings that succeed count. A refusal throws, rolling back the appointment and the hold-expiry
-		// job it scheduled with this transaction. Services keep their own budgets apart from villa bookings.
-		const { guestBookingsPerHour, siteBookingsPerHour } = (await getEffectiveSettings(ctx)).bookingRules;
-		await enforceRateLimit(ctx, `service-booking-phone:${quote.guestPhone}`, guestBookingsPerHour, 60 * 60 * 1000);
-		await enforceRateLimit(ctx, 'service-booking:global', siteBookingsPerHour, 60 * 60 * 1000);
+		await spendServiceBookingBudget(ctx, quote.guestPhone);
 		await ctx.db.patch(args.sessionId, {
 			pendingServiceQuote: { ...quote, appointmentId: created.appointmentId },
 			confirmedServiceContact: { guestName: quote.guestName, guestPhone: quote.guestPhone, createdAt: quote.createdAt },

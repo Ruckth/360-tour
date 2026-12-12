@@ -13,6 +13,8 @@ const modules = import.meta.glob('./**/*.ts');
 const date = '2026-09-25';
 const at = (time: string) => localDateTimeUtc(date, time);
 const phone = '66956823432';
+/** The key form of `phone`: budgets are kept per canonical number. */
+const phoneKey = '+66956823432';
 const days = [0, 1, 2, 3, 4, 5, 6];
 const HOUR = 60 * 60 * 1000;
 
@@ -53,12 +55,12 @@ async function setup(rules?: Partial<BookingRules>) {
 	};
 	let night = 10;
 	/** A web villa booking for the same guest phone, on fresh nights each time. */
-	const bookVilla = () => {
+	const bookVilla = (guestPhone = phone, guestEmail = 'guest@example.com') => {
 		const checkIn = new Date(Date.now() + night * 86_400_000).toISOString().slice(0, 10);
 		const checkOut = new Date(Date.now() + (night + 1) * 86_400_000).toISOString().slice(0, 10);
 		night += 2;
 		return t.mutation(api.bookings.bookings.create, {
-			propertySlug: 'villa', checkIn, checkOut, guests: 2, guestName: 'Guest', guestPhone: phone, guestEmail: 'guest@example.com'
+			propertySlug: 'villa', checkIn, checkOut, guests: 2, guestName: 'Guest', guestPhone, guestEmail
 		});
 	};
 	const fillBudget = (key: string, count: number) =>
@@ -66,7 +68,9 @@ async function setup(rules?: Partial<BookingRules>) {
 	const budget = (key: string) =>
 		t.run(async (ctx) => (await ctx.db.query('rateLimits').withIndex('by_key', (q) => q.eq('key', key)).unique())?.count ?? 0);
 	const appointments = () => t.run((ctx) => ctx.db.query('appointments').take(20));
-	return { t, admin, staffId, serviceId, bookService, bookVilla, fillBudget, budget, appointments };
+	/** Linked orders (`ensureLinkedOrder`) that confirmed appointments wrote. */
+	const orders = () => t.run(async (ctx) => (await ctx.db.query('orders').take(20)).length);
+	return { t, admin, staffId, serviceId, bookService, bookVilla, fillBudget, budget, appointments, orders };
 }
 
 describe('booking rate limits', () => {
@@ -83,39 +87,48 @@ describe('booking rate limits', () => {
 		}));
 		await expect(s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId }))
 			.resolves.toMatchObject({ error: expect.stringContaining('just taken') });
-		expect(await s.budget(`service-booking-phone:${phone}`)).toBe(0);
+		expect(await s.budget(`service-booking-phone:${phoneKey}`)).toBe(0);
 		expect(await s.budget('service-booking:global')).toBe(0);
 
 		await expect(s.bookService('10:00')).resolves.toMatchObject({ confirmationCode: expect.stringMatching(/^SVC-/) });
-		expect(await s.budget(`service-booking-phone:${phone}`)).toBe(1);
+		expect(await s.budget(`service-booking-phone:${phoneKey}`)).toBe(1);
 		expect(await s.appointments()).toHaveLength(2);
 
+		expect(await s.orders()).toBe(1);
 		await expect(s.bookService('16:00')).rejects.toThrow('Too many requests');
 		expect(await s.appointments()).toHaveLength(2);
-		expect(await s.budget(`service-booking-phone:${phone}`)).toBe(1);
+		expect(await s.orders()).toBe(1);
+		expect(await s.budget(`service-booking-phone:${phoneKey}`)).toBe(1);
 		expect(await s.budget('service-booking:global')).toBe(1);
 	});
 
 	it('keeps villa and service budgets apart', async () => {
 		const s = await setup();
 		// Full villa budgets do not block a service booking.
-		await s.fillBudget(`booking-phone:${phone}`, 1000);
+		await s.fillBudget(`booking-phone:${phoneKey}`, 1000);
 		await s.fillBudget('booking:global', 1000);
 		await expect(s.bookService('10:00')).resolves.toMatchObject({ confirmationCode: expect.stringMatching(/^SVC-/) });
 		await expect(s.bookVilla()).rejects.toThrow('Too many requests');
 
 		// Full service budgets do not block a villa booking.
 		const other = await setup();
-		await other.fillBudget(`service-booking-phone:${phone}`, 1000);
+		await other.fillBudget(`service-booking-phone:${phoneKey}`, 1000);
 		await expect(other.bookVilla()).resolves.toMatchObject({ bookingId: expect.any(String) });
 		await expect(other.bookService('10:00')).rejects.toThrow('Too many requests');
 		await other.t.run(async (ctx) => {
-			const row = await ctx.db.query('rateLimits').withIndex('by_key', (q) => q.eq('key', `service-booking-phone:${phone}`)).unique();
+			const row = await ctx.db.query('rateLimits').withIndex('by_key', (q) => q.eq('key', `service-booking-phone:${phoneKey}`)).unique();
 			await ctx.db.delete(row!._id);
 		});
 		await other.fillBudget('service-booking:global', 200);
 		await expect(other.bookService('10:00')).rejects.toThrow('Too many requests');
 		expect(await other.appointments()).toHaveLength(0);
+	});
+
+	it('gives one number one budget however it is typed', async () => {
+		const s = await setup({ guestBookingsPerHour: 1 });
+		await expect(s.bookVilla(phone, 'a@example.com')).resolves.toMatchObject({ bookingId: expect.any(String) });
+		await expect(s.bookVilla('095 682 3432', 'b@example.com')).rejects.toThrow('Too many requests');
+		await expect(s.bookVilla('+66 95-682-3432', 'c@example.com')).rejects.toThrow('Too many requests');
 	});
 
 	it('reads both limits from Booking rules settings', async () => {

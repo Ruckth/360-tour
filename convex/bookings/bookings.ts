@@ -28,6 +28,7 @@ import { queueCancellationEmail } from './private/stays';
 import { guestPayment, guestPayState, holdExpired } from './private/guestPay';
 import { activeCheck } from './private/transferCheck';
 import { refuse } from '../shared/refuse';
+import { canonicalPhone } from '../shared/phone';
 
 function assertBookingAccess(
 	booking: Doc<'bookings'>,
@@ -132,7 +133,8 @@ export const create = publicMutation({
 		// Villa budgets; chat service bookings count under their own keys (services/serviceBookings).
 		const { guestBookingsPerHour, siteBookingsPerHour } = (await getEffectiveSettings(ctx)).bookingRules;
 		await enforceRateLimit(ctx, `booking-email:${args.guestEmail.trim().toLowerCase()}`, guestBookingsPerHour, 60 * 60 * 1000);
-		await enforceRateLimit(ctx, `booking-phone:${args.guestPhone.trim()}`, guestBookingsPerHour, 60 * 60 * 1000);
+		// One budget per number however it is typed ("081 234 5678", "+66812345678").
+		await enforceRateLimit(ctx, `booking-phone:${canonicalPhone(args.guestPhone) ?? args.guestPhone.trim()}`, guestBookingsPerHour, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, 'booking:global', siteBookingsPerHour, 60 * 60 * 1000);
 		const termsAcceptance = await acceptedTermsSnapshot(ctx, acceptedTerms, 'booking_form');
 		// The terms version covers the cancellation text; the revision also covers the hold and times.

@@ -35,7 +35,6 @@ import {
   FAST_REPLIES_COST,
   SECTIONS,
   formatCompareValue,
-  formatHourlyLimit,
   formatTimerMinutes,
   toInput,
   type FieldDef,
@@ -369,7 +368,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
     },
     {
       title: "Booking limits",
-      description: `Per guest: ${formatHourlyLimit(values.guestBookingsPerHour)} · Whole site: ${formatHourlyLimit(values.siteBookingsPerHour)} · Villas and services count separately`,
+      description: "Villa and service bookings each have their own hourly count",
       names: ["guestBookingsPerHour", "siteBookingsPerHour"],
     },
   ];

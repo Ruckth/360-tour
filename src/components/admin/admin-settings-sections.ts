@@ -44,8 +44,8 @@ export const SECTIONS: Record<
       { name: "minNights", label: "Minimum stay", type: "number", unit: "nights" },
       { name: "maxAdvanceDays", label: "Book up to", type: "number", unit: "days ahead" },
       { name: "sameDayCutoff", label: "Same-day booking cutoff", type: "time", hint: "Resort time (Asia/Bangkok). Leave blank for no cutoff." },
-      { name: "guestBookingsPerHour", label: "Bookings per guest", type: "number", unit: "an hour", hint: "Per phone number, and per email for villas. Villa and service bookings each have their own count." },
-      { name: "siteBookingsPerHour", label: "Bookings across the site", type: "number", unit: "an hour", hint: "All guests together. Villa and service bookings each have their own count." },
+      { name: "guestBookingsPerHour", label: "Bookings per guest", type: "number", unit: "an hour", hint: "Per phone number, and per email for villas." },
+      { name: "siteBookingsPerHour", label: "Bookings across the site", type: "number", unit: "an hour", hint: "All guests together." },
     ],
     values: (s) => Object.fromEntries(Object.entries(s.bookingRules).map(([key, value]) => [key, String(value)])),
   },
@@ -170,9 +170,4 @@ export function formatCompareValue(name: string, value: string | undefined): str
 export function formatTimerMinutes(value: string | undefined): string {
   const parsed = Number(value);
   return value?.trim() && Number.isInteger(parsed) && parsed > 0 ? `${parsed} min` : "not set";
-}
-
-export function formatHourlyLimit(value: string | undefined): string {
-  const parsed = Number(value);
-  return value?.trim() && Number.isInteger(parsed) && parsed > 0 ? `${parsed} an hour` : "not set";
 }
