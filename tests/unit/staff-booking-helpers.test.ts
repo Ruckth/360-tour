@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { appointmentGuestLabel } from "@/lib/staff-bookings";
-import { pickSlot, timeOffRange, timeOffRangeProblem } from "convex/shared/timeOff";
-import { DAY_MS } from "convex/shared/time";
+import { MAX_TIME_OFF_DAYS, pickSlot, timeOffRange, timeOffRangeProblem } from "convex/shared/timeOff";
+import { addDaysIso } from "convex/shared/dates";
 
 describe("appointmentGuestLabel", () => {
   it("keeps a known guest name and identifies unnamed guests by their appointment reference", () => {
@@ -38,9 +38,14 @@ describe("timeOffRangeProblem", () => {
 
   it("rejects ranges the server would reject", () => {
     expect(timeOffRangeProblem(timeOffRange({ from: "2026-09-28", to: "", startTime: "12:00", endTime: "09:00" }))).toMatch(/end after/);
-    expect(timeOffRangeProblem(timeOffRange({ from: "2026-09-28", to: "2027-09-29", startTime: "", endTime: "" }))).toMatch(/366 days/); // 367 whole days
     expect(timeOffRangeProblem(timeOffRange({ from: "not-a-date", to: "", startTime: "", endTime: "" }))).toMatch(/valid/);
-    expect(timeOffRangeProblem({ start: 0, end: 366 * DAY_MS })).toBeNull();
+  });
+
+  it("counts the final whole day toward the limit", () => {
+    const from = "2026-09-28";
+    const problem = (days: number) => timeOffRangeProblem(timeOffRange({ from, to: addDaysIso(from, days - 1), startTime: "", endTime: "" }));
+    expect(problem(MAX_TIME_OFF_DAYS)).toBeNull();
+    expect(problem(MAX_TIME_OFF_DAYS + 1)).toBe(`Time off can be at most ${MAX_TIME_OFF_DAYS} days.`);
   });
 
   it("accepts long leave such as 120 days in one entry", () => {

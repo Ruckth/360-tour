@@ -6,7 +6,7 @@ import { addDaysIso, isCalendarDate, isIsoDate, nightsBetween, nightsBetweenIso 
 import { calculateDirectQuote } from 'convex/shared/pricing';
 import { evaluateOffer } from 'convex/shared/offers';
 import { bookingBalance, orderTotals } from 'convex/shared/orderMath';
-import { assertTimeOffRange, timeOffInput, timeOffRange, timeOffRangeProblem } from 'convex/shared/timeOff';
+import { MAX_TIME_OFF_DAYS, assertTimeOffRange, timeOffInput, timeOffRange, timeOffRangeProblem } from 'convex/shared/timeOff';
 import { DAY_MS, resortMidnight, resortLocalParts, resortTodayIso } from 'convex/shared/time';
 import { reportRangeBounds } from 'convex/shared/marketingReport';
 import { localDateTimeUtc, planUncovers } from 'convex/shared/schedule';
@@ -96,11 +96,12 @@ it('shares time-off acceptance, preserving whole days, exact limits and both err
   expect(timeOffInput(range)).toEqual(input);
   expect(timeOffRangeProblem(range)).toBeNull();
   expect(() => assertTimeOffRange(range.start, range.end)).not.toThrow();
-  for (const range of [{ start: NaN, end: 1 }, { start: 1, end: 1 }, { start: 0, end: 366 * DAY_MS + 1 }]) {
+  const maxDuration = MAX_TIME_OFF_DAYS * DAY_MS;
+  expect(() => assertTimeOffRange(0, maxDuration)).not.toThrow();
+  for (const range of [{ start: NaN, end: 1 }, { start: 1, end: 1 }, { start: 0, end: maxDuration + 1 }]) {
     expect(timeOffRangeProblem(range)).not.toBeNull();
-    expect(() => assertTimeOffRange(range.start, range.end)).toThrow('Time off must be positive and at most 366 days');
+    expect(() => assertTimeOffRange(range.start, range.end)).toThrow(`Time off must be positive and at most ${MAX_TIME_OFF_DAYS} days`);
   }
-  expect(() => assertTimeOffRange(0, 366 * DAY_MS)).not.toThrow();
 });
 
 it('shares half-open stay conflicts while keeping pending/cancelled rows and exclusions free', () => {

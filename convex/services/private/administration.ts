@@ -174,10 +174,14 @@ export async function archiveStaffRecord(ctx: MutationCtx, staff: Doc<'staff'>, 
 /** Booked appointments that would fall inside the time off. */
 export async function timeOffConflicts(ctx: MutationCtx, staffId: Id<'staff'>, start: number, end: number) {
 	const conflicts: Array<{ appointmentId: Id<'appointments'>; start: number }> = [];
+	const from = Math.max(start, Date.now());
+	// An appointment still in progress can overlap leave that already ended.
+	const earliestStart = from - APPOINTMENT_LOOKBACK;
+	if (end <= earliestStart) return conflicts;
 	for await (const appointment of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
-		q.eq('staffId', staffId).gte('start', start - APPOINTMENT_LOOKBACK).lt('start', end)
+		q.eq('staffId', staffId).gte('start', earliestStart).lt('start', end)
 	))) {
-		if (appointment.blockedUntil > Math.max(start, Date.now()) && blocksTime(appointment)) conflicts.push({ appointmentId: appointment._id, start: appointment.start });
+		if (appointment.blockedUntil > from && blocksTime(appointment)) conflicts.push({ appointmentId: appointment._id, start: appointment.start });
 	}
 	return conflicts;
 }

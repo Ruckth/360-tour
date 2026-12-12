@@ -12,7 +12,7 @@ import { ensureLinkedOrder } from '../../pos/model';
 import { assertValidEmail } from '../../shared/validation';
 import type { IntakeAnswers } from '../../shared/intakeRules';
 import { resolveAppointmentIntake } from '../../settings/model';
-import { resortLocalParts } from '../../shared/time';
+import { DAY_MS, resortLocalParts } from '../../shared/time';
 import type { RangedPrice } from '../../shared/rangedPrice';
 import { APPOINTMENT_HOLD_MS, appointmentHoldExpiresAt, buildServiceRangeOffer, isPendingServiceHold } from '../../shared/serviceRange';
 import { patternForDate, patternsForRange } from './rosterHistory';
@@ -23,11 +23,9 @@ import { appendRecordHistory } from '../../audit/model';
 
 const MINUTE = 60_000;
 
-const DAY = 24 * 60 * MINUTE;
+export const TIME_OFF_LOOKBACK = MAX_TIME_OFF_DAYS * DAY_MS;
 
-export const TIME_OFF_LOOKBACK = MAX_TIME_OFF_DAYS * DAY; // time off is capped at MAX_TIME_OFF_DAYS
-
-export const APPOINTMENT_LOOKBACK = DAY; // duration + buffer is capped at 24 hours
+export const APPOINTMENT_LOOKBACK = DAY_MS; // duration + buffer is capped at 24 hours
 
 function blocksStaffTime(appointment: Doc<'appointments'>, rangeEnd: number, now: number): boolean {
 	return blocksTime(appointment) && (rangeEnd <= now || !isPendingServiceHold(appointment) || now < appointmentHoldExpiresAt(appointment));
@@ -45,6 +43,16 @@ export async function* boundedIntegrityRows<T>(rows: AsyncIterable<T>, limit = 2
 	for await (const row of rows) {
 		if (++count > limit) refuse('refused', 'Too many records to check safely. Narrow the range or contact support.');
 		yield row;
+	}
+}
+
+/** Time off overlapping [from, to). Count even expired candidates against the read limit. */
+export async function* overlappingTimeOff(ctx: ReadCtx, staffId: Id<'staff'>, from: number, to: number) {
+	const rows = ctx.db.query('staffTimeOff').withIndex('by_staff_start', (q) =>
+		q.eq('staffId', staffId).gt('start', from - TIME_OFF_LOOKBACK).lt('start', to)
+	);
+	for await (const row of boundedIntegrityRows(rows)) {
+		if (row.end > from) yield row;
 	}
 }
 
@@ -122,10 +130,8 @@ async function staffAvailability(
 		}
 	}
 
-	for await (const row of boundedIntegrityRows(ctx.db.query('staffTimeOff').withIndex('by_staff_start', (q) =>
-		q.eq('staffId', staff._id).gte('start', from - TIME_OFF_LOOKBACK).lt('start', to)
-	))) {
-		if (row.end > from) busy.push([Math.max(row.start, from), Math.min(row.end, to)]);
+	for await (const row of overlappingTimeOff(ctx, staff._id, from, to)) {
+		busy.push([Math.max(row.start, from), Math.min(row.end, to)]);
 	}
 	const now = Date.now();
 	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
@@ -155,9 +161,7 @@ export async function firstStaffBlocker(ctx: ReadCtx, staff: Doc<'staff'>, from:
 	for (const { date, plan } of await scheduleDays(ctx, staff, from, to)) {
 		for (const [start, end] of planBusy(date, plan)) consider('off_shift', start, end);
 	}
-	for await (const row of boundedIntegrityRows(ctx.db.query('staffTimeOff').withIndex('by_staff_start', (q) =>
-		q.eq('staffId', staff._id).gte('start', from - TIME_OFF_LOOKBACK).lt('start', to)
-	))) consider('time_off', row.start, row.end);
+	for await (const row of overlappingTimeOff(ctx, staff._id, from, to)) consider('time_off', row.start, row.end);
 	const now = Date.now();
 	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
 		q.eq('staffId', staff._id).gte('start', from - APPOINTMENT_LOOKBACK).lt('start', to)
