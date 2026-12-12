@@ -9,6 +9,7 @@ import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { getOrder } from './pos/orders';
 import { stableCatalog, recentCatalogRanking } from './pos/catalog';
+import { internal } from './_generated/api';
 import schema from './schema';
 // Convex hides _handler from its public declaration; the test invokes it with a real local DB
 // so reads can be counted without substituting database behavior.
@@ -161,15 +162,18 @@ it('separately authorizes stable catalog and ranking, with disjoint reads, bound
   });
   const stable = await measure(handler(stableCatalog)), empty = await measure(handler(recentCatalogRanking));
   expect(stable.tables).toEqual(['staffGrants', 'services', 'properties', 'staff']);
-  expect(empty).toEqual({ result: [], tables: ['staffGrants', 'orderLines'] });
+  // Before the first refresh (a fresh deploy) the ranking is computed live.
+  expect(empty).toEqual({ result: [], tables: ['staffGrants', 'posCatalogRanking', 'orderLines'] });
+  await t.mutation(internal.pos.catalog.refreshRanking, {});
   const { orderId } = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'service', serviceId } });
   await t.run(async ctx => {
     // Older than the recent-300 cutoff; quantity never contributes to frequency.
     await insertFixture(ctx, 'orderLines', { orderId: orderId, kind: 'extra', name: 'Outside', qty: 99, unitPrice: 100, currency: 'THB', createdAt: 0 });
     for (let i = 0; i < 300; i++) await insertFixture(ctx, 'orderLines', { orderId: orderId, kind: 'extra', name: `Tie ${i % 10}`, qty: i % 99 + 1, unitPrice: 100, currency: 'THB', createdAt: i });
   });
+  await t.mutation(internal.pos.catalog.refreshRanking, {});
   const ranked = await measure(handler(recentCatalogRanking));
-  expect(ranked.tables).toEqual(['staffGrants', 'orderLines']);
+  expect(ranked.tables).toEqual(['staffGrants', 'posCatalogRanking']);
   expect(ranked.result).toEqual(Array.from({ length: 8 }, (_, i) => `extra:Tie ${9 - i}`));
   expect((await measure(handler(stableCatalog))).result).toEqual(stable.result);
   await t.run(async ctx => {
@@ -203,6 +207,29 @@ it('counts rows rather than quantity, excludes appointment fees and source rows,
   });
   const items = await admin.query(api.pos.catalog.stableCatalog, {});
   expect(items.services).toEqual([]); expect(items.staff).toEqual([]); expect(items.rooms).toHaveLength(1);
+  await t.mutation(internal.pos.catalog.refreshRanking, {});
   const frequent = await admin.query(api.pos.catalog.recentCatalogRanking, {});
   expect(frequent).toEqual([`room:${propertyId}`, `service:${serviceId}`, 'extra:High quantity']);
+});
+
+it('keeps the stored ranking until the refresh runs, then updates it, and skips unchanged writes', async () => {
+  const { t, admin, serviceId } = await fixture();
+  const rank = () => admin.query(api.pos.catalog.recentCatalogRanking, {});
+  const row = () => t.run(ctx => ctx.db.query('posCatalogRanking').first());
+  await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Tea', price: 100 } });
+  expect(await rank()).toEqual(['extra:Tea']);
+  await t.mutation(internal.pos.catalog.refreshRanking, {});
+  const first = await row();
+  expect(first?.keys).toEqual(['extra:Tea']);
+  await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'service', serviceId } });
+  await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'service', serviceId } });
+  expect(await rank()).toEqual(['extra:Tea']);
+  await t.mutation(internal.pos.catalog.refreshRanking, {});
+  const ranked = await rank();
+  expect(ranked[0]).toMatch(new RegExp(`^service:${serviceId}`));
+  expect(ranked).toContain('extra:Tea');
+  const second = await row();
+  await t.mutation(internal.pos.catalog.refreshRanking, {});
+  expect((await row())?._creationTime).toBe(first?._creationTime);
+  expect(await row()).toEqual(second);
 });

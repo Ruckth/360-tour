@@ -11,6 +11,7 @@ crons.interval('clean rate limits', { hours: 1 }, internal.messaging.maintenance
 crons.interval('clean unattached staff and service photos', { hours: 6 }, internal.services.maintenance.cleanStaffAvatarUploads, {});
 crons.interval('expire unpaid service holds', { minutes: 15 }, internal.services.maintenance.expirePendingHolds, {});
 crons.interval('clean pending customer displays', { minutes: 10 }, internal.pos.displays.cleanPending, {});
+crons.interval('refresh catalog ranking', { minutes: 15 }, internal.pos.catalog.refreshRanking, {});
 crons.interval('expire pending staff approvals', { minutes: 1 }, internal.pos.staffApprovals.expirePending, {});
 // 09:00 Asia/Bangkok, so guests get these in the resort's morning rather than at a deploy-relative time.
 crons.cron('queue pre-arrival emails', '0 2 * * *', internal.bookings.maintenance.queueLifecycleEmails, { kind: 'preArrival' });

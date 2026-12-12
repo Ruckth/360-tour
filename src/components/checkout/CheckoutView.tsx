@@ -383,10 +383,14 @@ function Backdrop({ src }: { src?: string }) {
   );
 }
 
-/** The till's catalog: items and the live "frequent" ranking (pos.catalog); undefined until both load. */
+/** The till's catalog: items and the "frequent" ranking (pos.catalog, refreshed every 15 minutes); undefined until both load. */
 export function useCatalog(): Catalog | undefined {
   const items = useQuery(api.pos.catalog.stableCatalog, {});
-  const frequent = useQuery(api.pos.catalog.recentCatalogRanking, {});
+  const ranking = useQuery(api.pos.catalog.recentCatalogRanking, {});
+  // Key on the ranking's contents so an unchanged ranking keeps the same catalog object.
+  const rankingKey = ranking?.join("\n");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- rankingKey stands for ranking's contents
+  const frequent = useMemo(() => ranking, [rankingKey]);
   return useMemo(() => (items === undefined || frequent === undefined ? undefined : { ...items, frequent }), [items, frequent]);
 }
 

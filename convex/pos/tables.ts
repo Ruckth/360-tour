@@ -808,6 +808,9 @@ export const posTables = {
 
 	orderCounters: defineTable({ key: v.string(), value: v.number() }).index('by_key', ['key']),
 
+	/** One row: the checkout's frequent-item keys, recomputed by the 'refresh catalog ranking' cron. */
+	posCatalogRanking: defineTable({ keys: v.array(v.string()), computedAt: v.number() }),
+
 
 	/**
 	 * The shop's till: a single row with key 'default'. `orderId` is the order the customer display
