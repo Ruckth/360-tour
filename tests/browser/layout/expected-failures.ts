@@ -8,7 +8,7 @@ import type { CaseName, ViewportName } from "./cases";
  * output/layout-overflow/findings.json and `owner` the plan PR that fixes it. Cases and their
  * viewports come from cases.ts; the manifest test refuses any other pair and duplicate keys.
  */
-export type ExpectedFailure = {
+type ExpectedFailure = {
   id: `F-${string}`;
   owner: `L${number}${string}`;
   case: CaseName;

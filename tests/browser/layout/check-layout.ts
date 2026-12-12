@@ -1,25 +1,14 @@
-import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { settle } from "../../qa/settle";
-import { audit, type AuditInput, type Finding } from "./audit";
-import { CASES, VIEWPORTS, type CaseName, type Viewport, type ViewportName } from "./cases";
+import { audit, type AuditInput, type AuditResult } from "./audit";
+import { CASES, type CaseName, type Viewport, type ViewportName } from "./cases";
 import { EXPECTED_FAILURES } from "./expected-failures";
 import { LONG_VALUES } from "./long-data";
-
-export { VIEWPORTS, test };
-
-/**
- * Fixture data is synthetic. The suite's own layout reports and count lines carry no page text
- * (`finish` counts long fixture values in its report and fails on any, without printing them).
- * Playwright's own failure context (locator and action errors, error-context.md) may include
- * fixture text. `test.use(QUIET)` keeps screenshots and traces off.
- */
-export const QUIET = { screenshot: "off", trace: "off" } as const;
 
 type Key = { state: string; check: string; locator: string };
 type Failure = Key & { detail?: Record<string, unknown> };
 type Entry = Key & { id: string; case: string; viewports: readonly string[] };
-type Checkpoint = { state: string; blocking: Finding[]; report: Finding[]; elements: number; modal: boolean };
-type CheckOptions = Partial<AuditInput>;
+type Checkpoint = AuditResult & { state: string };
 
 const keyOf = (key: Key) => `${key.state} · ${key.check} · ${key.locator}`;
 
@@ -70,7 +59,7 @@ const counts = (findings: readonly { check: string }[]) => {
 export class LayoutRun {
   private failures: Failure[] = [];
   private checkpoints: Checkpoint[] = [];
-  private exact: Array<Key & { ok: boolean; detail?: Record<string, unknown> }> = [];
+  private exact: Array<Failure & { ok: boolean }> = [];
   private keys = new Set<string>();
   constructor(private page: Page, private name: CaseName, private vp: Viewport, private info: TestInfo) {}
 
@@ -96,8 +85,9 @@ export class LayoutRun {
       const rendered = Array.from(document.querySelectorAll("body, body *")).filter((el) => drawsText(el) && el.checkVisibility());
       const used = new Set(rendered.map((el) => family(getComputedStyle(el).fontFamily)));
       const faces = Array.from(document.fonts);
-      const missing = ["Manrope", "Cormorant Garamond"].filter((name) => !faces.some((face) => family(face.family) === name));
-      const unloaded = ["Manrope", "Cormorant Garamond"].filter((name) => used.has(name) && !faces.some((face) => family(face.family) === name && face.status === "loaded"));
+      const required = ["Manrope", "Cormorant Garamond"];
+      const missing = required.filter((name) => !faces.some((face) => family(face.family) === name));
+      const unloaded = required.filter((name) => used.has(name) && !faces.some((face) => family(face.family) === name && face.status === "loaded"));
       return { width: innerWidth, pointer, fonts: { missing, unloaded, failed: faces.filter((face) => face.status === "error").length } };
     }, fonts);
     const want = { width: this.vp.viewport.width, pointer: this.vp.hasTouch ? "coarse" : "fine+hover" };
@@ -105,11 +95,11 @@ export class LayoutRun {
   }
 
   /** The geometry check, in the current state. Blocking findings are recorded as failures. */
-  async check(state: string, options: CheckOptions = {}) {
+  async check(state: string, options: AuditInput = {}) {
     if (this.checkpoints.some((checkpoint) => checkpoint.state === state)) throw new Error(`duplicate state: ${state}`);
     await settle(this.page);
     await this.assertEnvironment(true);
-    const result = await this.page.evaluate(audit, { panes: options.panes ?? [], allow: options.allow ?? [] });
+    const result = await this.page.evaluate(audit, options);
     this.checkpoints.push({ state, ...result });
     for (const finding of result.blocking) this.record({ state, check: finding.check, locator: finding.locator, detail: { by: finding.by, rect: finding.rect } });
   }
@@ -122,8 +112,9 @@ export class LayoutRun {
   }
 
   private claim(key: Key) {
-    if (this.keys.has(keyOf(key))) throw new Error(`duplicate observation: ${keyOf(key)}`);
-    this.keys.add(keyOf(key));
+    const id = keyOf(key);
+    if (this.keys.has(id)) throw new Error(`duplicate observation: ${id}`);
+    this.keys.add(id);
   }
 
   private record(failure: Failure) {
@@ -242,14 +233,13 @@ export async function rowSurface(row: Locator, trigger: Locator, mode: "hover" |
       }
       return steps.join(" > ");
     };
-    const round = (n: number) => Math.round(n);
     return {
       paints,
       result: {
         ok: Boolean(best && best.outside.length === 0 && holes.length === 0),
         lit: lit.length,
         parts: parts.length,
-        surface: best ? { x: round(best.r.x), y: round(best.r.y), w: round(best.r.width), h: round(best.r.height) } : null,
+        surface: best ? { x: Math.round(best.r.x), y: Math.round(best.r.y), w: Math.round(best.r.width), h: Math.round(best.r.height) } : null,
         outside: (best ? best.outside : parts).map(name),
         holes: holes.map(name),
       },

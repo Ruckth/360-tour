@@ -9,7 +9,7 @@
  */
 
 type Box = { x: number; y: number; w: number; h: number };
-export type Finding = {
+type Finding = {
   check: string;
   locator: string;
   role?: string;
@@ -23,18 +23,18 @@ export type Finding = {
 };
 export type AuditInput = {
   /** Named panes: always measured, and named that way in locators. */
-  panes: Array<{ name: string; selector: string }>;
+  panes?: Array<{ name: string; selector: string }>;
   /**
    * The exact horizontal scrollers that may scroll sideways, each with its reason. Matched with
    * `Element.matches` on the scroller itself. Named panes, dialogs, sheets and landmarks are always
    * measured, so an entry can't exempt them, and a scroller's own box still counts in its parent.
    */
-  allow: Array<{ check: "pane-scroll-x"; selector: string; reason: string }>;
+  allow?: Array<{ check: "pane-scroll-x"; selector: string; reason: string }>;
 };
 /** `elements` and `modal` describe what was audited: an empty report over 0 elements means nothing. */
-type AuditResult = { blocking: Finding[]; report: Finding[]; elements: number; modal: boolean };
+export type AuditResult = { blocking: Finding[]; report: Finding[]; elements: number; modal: boolean };
 
-export function audit({ panes, allow }: AuditInput): AuditResult {
+export function audit({ panes = [], allow = [] }: AuditInput): AuditResult {
   const TOL = 1;
   const vw = document.documentElement.clientWidth;
   const vh = document.documentElement.clientHeight;
@@ -118,14 +118,12 @@ export function audit({ panes, allow }: AuditInput): AuditResult {
     for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) if (node.matches(HIDDEN) && !hiddenFor.has(node)) return false;
     return true;
   };
-  const layers = Array.from(document.querySelectorAll(LAYER)).filter((el) =>
+  const layers = open.filter((el) =>
     visible(el) && !el.parentElement?.closest(LAYER) && !el.matches("[role=tooltip]") && !el.querySelector("[role=tooltip]"));
-  // Only a modal dialog replaces the page behind it (that page was checked in its own state): one
-  // marked modal, or a dialog while page nodes hidden for it, with something on screen, sit beside
-  // it. A library's own marker without real hiding (Base UI marks the page for every popup) doesn't
-  // count. Menus and selects never replace the page, even modal ones: the page is still on screen,
-  // so it is checked with them. A modal popover (role=dialog, page hidden) does count. Known gap: a
-  // decorative aria-hidden element on screen beside an open non-modal dialog also counts.
+  // Menus and selects never replace the page, even modal ones: it stays on screen, so it is checked
+  // with them. A dialog, popover or not, replaces it when marked modal or when it really hides page
+  // content on screen; a library's own marker alone doesn't count. Known gap: a decorative
+  // aria-hidden element on screen beside a non-modal dialog also makes that dialog count as modal.
   const hidesPage = (layer: Element) => [...hiddenFor].some((node) =>
     !node.contains(layer) && !layer.contains(node) && [node, ...Array.from(node.querySelectorAll("*"))].some(shown));
   const modal = layers.some((el) => el.matches(MODAL) || (el.matches("[role=dialog]") && hidesPage(el)));
@@ -142,10 +140,11 @@ export function audit({ panes, allow }: AuditInput): AuditResult {
   // auto or scroll, which an overflow-x of auto also produces). Only the spec's exact horizontal
   // scrollers are exempt.
   const PANE = "[role=dialog],[role=alertdialog],[data-modal-content],main,aside,[role=main],[role=complementary]";
-  const exempt = (el: Element) => !names.has(el) && !el.matches(PANE) && allow.some((entry) => entry.check === "pane-scroll-x" && el.matches(entry.selector));
   for (const el of all) {
-    if (!names.has(el) && !el.matches(PANE) && !/auto|scroll/.test(style(el).overflowY)) continue;
-    if (exempt(el)) continue;
+    if (!names.has(el) && !el.matches(PANE)) {
+      if (!/auto|scroll/.test(style(el).overflowY)) continue;
+      if (allow.some((entry) => entry.check === "pane-scroll-x" && el.matches(entry.selector))) continue;
+    }
     const by = el.scrollWidth - el.clientWidth;
     if (by > TOL) blocking.push({ check: "pane-scroll-x", locator: locate(el), role: roleOf(el), rect: box(el.getBoundingClientRect()), by });
   }

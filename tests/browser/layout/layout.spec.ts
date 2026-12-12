@@ -1,19 +1,24 @@
-import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { DESK_NOW } from "../helpers/desk-taps";
 import { audit, type AuditInput } from "./audit";
-import { CASES, type CaseName, type Viewport } from "./cases";
-import { LayoutRun, QUIET, VIEWPORTS, boxOverlap, compareExpected, manifestProblems, rowSurface, test } from "./check-layout";
+import { CASES, VIEWPORTS, type CaseName, type Viewport } from "./cases";
+import { LayoutRun, boxOverlap, compareExpected, manifestProblems, rowSurface } from "./check-layout";
 import { LONG, LONG_VALUES } from "./long-data";
 
 /*
  * The layout suite (plan L1): real screens on their component fixtures in ?layout mode (long data,
- * production fonts), on phones and a tablet with touch and a desktop with a mouse. Each case runs
- * the geometry check inside each state (queue full, sheet open, editor open) plus one exact check
- * per observed thing for its known findings. Known bugs are listed in expected-failures.ts;
- * anything else fails. QUIET: no screenshots or traces. Linux Chromium hints glyphs to whole
- * pixels by default; without hinting, text measures the same as on macOS (exact-fit checks allow 1px).
+ * production fonts), on phones, a tablet and a desktop. Each case runs the geometry check in each
+ * state plus one exact check per observed thing. Known bugs are listed in expected-failures.ts;
+ * anything else fails.
  */
-test.use({ timezoneId: "Asia/Bangkok", launchOptions: { args: ["--font-render-hinting=none"] }, ...QUIET });
+test.use({
+  timezoneId: "Asia/Bangkok",
+  // Linux Chromium rounds glyph widths by default. Match macOS for the 1px fit checks.
+  launchOptions: { args: ["--font-render-hinting=none"] },
+  // Layout reports omit page text. Playwright's own errors may still include synthetic data.
+  screenshot: "off",
+  trace: "off",
+});
 
 const registered: CaseName[] = [];
 type Open = (page: Page, info: TestInfo, url: string) => Promise<LayoutRun>;
@@ -76,12 +81,13 @@ function measureText(els: Element[]) {
   });
 }
 
-// ─── Self-tests: the audit, the row check, the expected list and the artifacts ───────────────────
+// ─── Self-tests: the audit, the row check and the expected list ──────────────────────────────────
 
-async function auditOf(page: Page, html: string, input: Partial<AuditInput> = {}) {
+async function auditOf(page: Page, html: string, input: AuditInput = {}) {
   await page.setContent(html);
-  const result = await page.evaluate(audit, { panes: input.panes ?? [], allow: input.allow ?? [] });
-  expect(LONG_VALUES.filter((value) => JSON.stringify(result).includes(value)).length, "long values in the audit output").toBe(0);
+  const result = await page.evaluate(audit, input);
+  const body = JSON.stringify(result);
+  expect(LONG_VALUES.filter((value) => body.includes(value)).length, "long values in the audit output").toBe(0);
   return { blocking: result.blocking.map((f) => `${f.check} ${f.locator}`), report: result.report.map((f) => f.check), modal: result.modal };
 }
 
