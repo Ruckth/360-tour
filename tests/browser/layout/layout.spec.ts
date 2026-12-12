@@ -449,7 +449,19 @@ layoutCase("settings-email", (_vp, open) => test("settings email: the expanded e
   await run.check("email tab", { allow, panes });
   // F-06: opening the preview shows the long test recipient; the page and its panes stay in bounds.
   await page.getByText("Email preview", { exact: true }).click();
-  await expect(page.getByRole("button", { name: "Send test email" })).toBeVisible();
+  const send = page.getByRole("button", { name: "Send test email" });
+  await expect(send).toBeVisible();
+  // The long address must really be the one shown, or the case stops testing long data (compared in the page, never printed).
+  const shown = await send.locator("xpath=..").evaluate((row, email) => row.textContent?.includes(email) ?? false, LONG.email);
+  expect(shown, "the preview names the long test recipient").toBe(true);
   await run.check("email preview open", { allow, panes });
+  // At 390 the spill stays inside the viewport: the card's sections, text and fields must stay inside its padding.
+  const by = await page.getByRole("region", { name: "Notifications" }).evaluate((section) => {
+    const card = section.parentElement!, cs = getComputedStyle(card);
+    const inner = card.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+    const parts = Array.from(card.querySelectorAll("section, details, p, input, textarea"));
+    return Math.round(Math.max(...parts.map((el) => el.getBoundingClientRect().right - inner)) * 10) / 10;
+  });
+  run.expectExact("email preview open", "card-content-inside", "email settings card", by <= 1, { by });
   await run.finish();
 }));

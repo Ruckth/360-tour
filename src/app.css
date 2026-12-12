@@ -160,11 +160,25 @@
 		background-color: var(--background);
 		color: var(--foreground);
 		font-family: var(--font-sans);
+		/* Last resort for long unbroken words (emails, URLs): break only what would overflow. */
+		overflow-wrap: break-word;
+	}
+	/* Prices, times and counts stay in one piece; their row wraps instead. */
+	:where(.money, .tabular-nums, time) {
+		overflow-wrap: normal;
 	}
 	/* Preflight fades placeholders to ~3:1; muted-foreground keeps them ≥4.5:1. */
 	input::placeholder,
 	textarea::placeholder {
 		color: var(--muted-foreground);
+	}
+	/*
+	 * A bare grid's one column can't grow past its parent: a long name or email no longer widens a
+	 * whole pane. Any grid-cols-*, arbitrary template or inline style still wins (this is the base
+	 * layer). The list names every display-grid variant in use; implicit-column grids are skipped.
+	 */
+	:where(.grid, .sm\:grid, .md\:grid, .lg\:grid, .max-sm\:grid, .max-md\:grid):not(.grid-flow-col, .auto-cols-fr) {
+		grid-template-columns: minmax(0, 1fr);
 	}
 }
 

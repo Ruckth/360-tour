@@ -85,7 +85,7 @@ function EmailPreview({ sender, footer, recipient, unavailable }: { sender: stri
 
   return (
     <Disclosure label="Email preview" className="border-t border-border">
-      <div className="grid gap-3 break-words text-sm [overflow-wrap:anywhere]">
+      <div className="grid gap-3 text-sm [overflow-wrap:anywhere]">
         <div>
           <p className="font-medium">From {sender}</p>
           <p className="text-muted-foreground">Sample booking confirmation</p>
