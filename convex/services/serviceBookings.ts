@@ -273,8 +273,6 @@ export const confirmChatServiceBooking = internalMutation({
 		// Link only a stay that covers the service date (arrival and departure days included).
 		const stay = stays.filter((booking) => booking.status !== 'cancelled' && booking.checkIn <= date && booking.checkOut >= date)
 			.sort((a, b) => a.checkIn.localeCompare(b.checkIn))[0];
-		await enforceRateLimit(ctx, `booking-phone:${quote.guestPhone}`, 5, 60 * 60 * 1000);
-		await enforceRateLimit(ctx, 'booking:global', 100, 60 * 60 * 1000);
 		const attendee = args.expectedProposal && session.channel === 'web' && event?.channel === 'web'
 			&& event.admittedAt !== undefined && quote.createdAt <= event.admittedAt
 			? await confirmServiceAttendee(ctx, event.serviceAttendee)
@@ -296,6 +294,11 @@ export const confirmChatServiceBooking = internalMutation({
 			const slots = await openStarts(ctx, staff, date, (option.durationMin + service.bufferMin) * MINUTE);
 			return { error: SLOT_CONFLICT, alternatives: nearestTimes(slots, quote.start) };
 		}
+		// Only bookings that succeed count. A refusal throws, rolling back the appointment and the hold-expiry
+		// job it scheduled with this transaction. Services keep their own budgets apart from villa bookings.
+		const { guestBookingsPerHour, siteBookingsPerHour } = (await getEffectiveSettings(ctx)).bookingRules;
+		await enforceRateLimit(ctx, `service-booking-phone:${quote.guestPhone}`, guestBookingsPerHour, 60 * 60 * 1000);
+		await enforceRateLimit(ctx, 'service-booking:global', siteBookingsPerHour, 60 * 60 * 1000);
 		await ctx.db.patch(args.sessionId, {
 			pendingServiceQuote: { ...quote, appointmentId: created.appointmentId },
 			confirmedServiceContact: { guestName: quote.guestName, guestPhone: quote.guestPhone, createdAt: quote.createdAt },

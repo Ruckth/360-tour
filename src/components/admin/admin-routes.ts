@@ -46,7 +46,7 @@ const STAFF_TAB_KEYWORDS: Record<AdminStaffTab, readonly string[]> = {
 /** Settings tabs; the first is the page's default and has no `?tab=`. */
 export const ADMIN_SETTINGS_TABS = [
   { id: "business", label: "Business", keywords: ["profile", "contact"] },
-  { id: "bookingRules", label: "Booking rules", keywords: ["holds", "minimum nights", "cutoff"] },
+  { id: "bookingRules", label: "Booking rules", keywords: ["holds", "minimum nights", "cutoff", "booking limits", "rate limit"] },
   { id: "checkoutRules", label: "Checkout rules", keywords: ["refunds", "VAT", "vouchers", "packages", "sale switches", "new payments"] },
   { id: "guestPayments", label: "Guest payments", keywords: ["bank transfer", "PromptPay", "Stripe", "remember guest details", "pay links", "bill payments", "embedded PromptPay"] },
   { id: "website", label: "Website", keywords: ["demo", "live", "launch", "all-in rates", "service charge", "Google reviews", "FAQ", "Good to know"] },

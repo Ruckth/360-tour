@@ -35,6 +35,7 @@ import {
   FAST_REPLIES_COST,
   SECTIONS,
   formatCompareValue,
+  formatHourlyLimit,
   formatTimerMinutes,
   toInput,
   type FieldDef,
@@ -365,6 +366,11 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
     {
       title: "Guest reminders",
       names: ["preArrivalDaysBefore", "reviewDaysAfter"],
+    },
+    {
+      title: "Booking limits",
+      description: `Per guest: ${formatHourlyLimit(values.guestBookingsPerHour)} · Whole site: ${formatHourlyLimit(values.siteBookingsPerHour)} · Villas and services count separately`,
+      names: ["guestBookingsPerHour", "siteBookingsPerHour"],
     },
   ];
 

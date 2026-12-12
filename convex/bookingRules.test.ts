@@ -5,7 +5,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import schema from './schema';
-import { BOOKING_RULE_DEFAULTS, type BookingRules } from './shared/siteSettings';
+import { BOOKING_RULE_DEFAULTS, publicBookingRules, type BookingRules } from './shared/siteSettings';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5); // Noon in Bangkok.
@@ -94,10 +94,11 @@ describe('booking rule settings', () => {
 		const { t, admin } = await setup();
 		expect((await admin.query(api.settings.settings.get, {})).bookingRules).toEqual(BOOKING_RULE_DEFAULTS);
 		await admin.mutation(api.settings.settings.update, { bookingRules: { minNights: 2 } });
-		expect((await t.query(api.settings.settings.publicProfile, {})).bookingRules).toEqual({
-			...BOOKING_RULE_DEFAULTS,
-			minNights: 2
-		});
+		const published = (await t.query(api.settings.settings.publicProfile, {})).bookingRules;
+		expect(published).toEqual(publicBookingRules({ ...BOOKING_RULE_DEFAULTS, minNights: 2 }));
+		// Booking-rate limits stay off the public profile.
+		expect(published).not.toHaveProperty('guestBookingsPerHour');
+		expect(published).not.toHaveProperty('siteBookingsPerHour');
 	});
 	it.each([
 		{ unpaidHoldMinutes: 9 },
@@ -113,6 +114,11 @@ describe('booking rule settings', () => {
 		{ minNights: 366 },
 		{ maxAdvanceDays: -1 },
 		{ maxAdvanceDays: 731 },
+		{ guestBookingsPerHour: 0 },
+		{ guestBookingsPerHour: 201 },
+		{ guestBookingsPerHour: 2.5 },
+		{ siteBookingsPerHour: 9 },
+		{ siteBookingsPerHour: 5001 },
 		{ sameDayCutoff: '24:00' },
 		{ sameDayCutoff: '9:00' },
 		{ sameDayCutoff: '12:60' },

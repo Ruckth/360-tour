@@ -49,7 +49,7 @@ import { emptyGuestPhone, guestPhoneE164, type GuestPhoneDraft } from "@/lib/boo
 import { useGuestFacts } from "@/lib/booking/use-guest-facts";
 import { addDaysIso, dateToIso, isDateInIsoList, nightsBetweenIso, rangeIntersectsDates } from '@/lib/booking/dates';
 import { isCalendarDate, MAX_STAY_NIGHTS } from 'convex/shared/dates';
-import { BOOKING_RULE_DEFAULTS, type BookingRules } from 'convex/shared/siteSettings';
+import { BOOKING_RULE_DEFAULTS, type PublicBookingRules } from 'convex/shared/siteSettings';
 import { resortTodayIso as todayIsoResort } from 'convex/shared/time';
 import { calendarMonths, monthOf, stayMonths } from "convex/shared/calendar";
 import {
@@ -110,7 +110,7 @@ export function BookingFunnel(props: FunnelProps) {
     return () => clearTimeout(timer);
   }, [savedHref]);
   const convex = useConvex();
-  const [bookingRules, setBookingRules] = useState<BookingRules>();
+  const [bookingRules, setBookingRules] = useState<PublicBookingRules>();
   useEffect(() => {
     let active = true;
     void convex.query(api.settings.settings.publicProfile, {}).then(profile => {
@@ -172,7 +172,7 @@ function LiveBookingFunnel({
   onRecoveryState,
 }: FunnelProps & {
   rows: FunctionReturnType<typeof api.catalog.properties.list>;
-  bookingRules: BookingRules;
+  bookingRules: PublicBookingRules;
   record: (metric: BookingMetric) => void;
   /** Set once this booking is written; a second write is never sent. */
   savedHref: string | null;

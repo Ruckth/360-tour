@@ -63,6 +63,8 @@ const LABELS: Record<string, string> = {
   minNights: "Minimum nights",
   maxAdvanceDays: "Maximum advance booking days",
   sameDayCutoff: "Same-day booking cutoff",
+  guestBookingsPerHour: "Bookings per guest an hour",
+  siteBookingsPerHour: "Bookings across the site an hour",
   ai: "AI preferences",
   tone: "Tone",
   maxWords: "Maximum words",

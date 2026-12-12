@@ -129,9 +129,11 @@ export const create = publicMutation({
       }
     }
 		assertValidEmail(args.guestEmail);
-		await enforceRateLimit(ctx, `booking-email:${args.guestEmail.trim().toLowerCase()}`, 5, 60 * 60 * 1000);
-		await enforceRateLimit(ctx, `booking-phone:${args.guestPhone.trim()}`, 5, 60 * 60 * 1000);
-		await enforceRateLimit(ctx, 'booking:global', 100, 60 * 60 * 1000);
+		// Villa budgets; chat service bookings count under their own keys (services/serviceBookings).
+		const { guestBookingsPerHour, siteBookingsPerHour } = (await getEffectiveSettings(ctx)).bookingRules;
+		await enforceRateLimit(ctx, `booking-email:${args.guestEmail.trim().toLowerCase()}`, guestBookingsPerHour, 60 * 60 * 1000);
+		await enforceRateLimit(ctx, `booking-phone:${args.guestPhone.trim()}`, guestBookingsPerHour, 60 * 60 * 1000);
+		await enforceRateLimit(ctx, 'booking:global', siteBookingsPerHour, 60 * 60 * 1000);
 		const termsAcceptance = await acceptedTermsSnapshot(ctx, acceptedTerms, 'booking_form');
 		// The terms version covers the cancellation text; the revision also covers the hold and times.
 		if (policyRevision !== undefined && policyRevision !== (await getGuestPolicy(ctx)).policyRevision) {
