@@ -239,7 +239,7 @@ export function StockActivityView() {
               </SelectContent>
             </Select>
             <Popover>
-              <PopoverTrigger asChild><Button variant="outline" className="max-w-40 truncate">{actorFilter || "Staff"}</Button></PopoverTrigger>
+              <PopoverTrigger asChild><Button variant="outline" className="max-w-40"><span className="min-w-0 truncate">{actorFilter || "Staff"}</span></Button></PopoverTrigger>
               <PopoverContent><Input aria-label="Staff name or email" value={actorFilter} onChange={event => setActorFilter(event.target.value)} /></PopoverContent>
             </Popover>
             <Popover>

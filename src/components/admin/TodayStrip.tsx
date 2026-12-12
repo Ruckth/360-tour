@@ -65,7 +65,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
     <section aria-label="Today" className="grid shrink-0 gap-2">
       {data?.complete === false ? <p role="status" className="text-xs text-muted-foreground">Some of today’s stays could not be loaded.</p> : null}
       <ChaseDueLink className="justify-self-end text-xs" />
-      <div className="grid grid-cols-[1fr_1fr_1fr_1.7fr] gap-1.5 sm:grid-cols-4 sm:gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         {GROUPS.map(({ key, label }) => (
           <button
             key={key}
@@ -76,7 +76,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
             disabled={!groups}
             onClick={() => setOpen((current) => (current === key ? null : key))}
             className={cn(
-              "grid min-h-14 min-w-0 content-start gap-1 rounded-xl border border-border bg-card px-1.5 py-1.5 text-start transition-colors hover:border-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:min-h-20 sm:gap-2 sm:px-4 sm:py-4",
+              "grid min-h-14 min-w-0 content-start gap-1 rounded-xl border border-border bg-card px-3 py-2.5 text-start transition-colors hover:border-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:min-h-20 sm:gap-2 sm:px-4 sm:py-4",
               open === key && "border-foreground/40 bg-muted",
             )}
           >

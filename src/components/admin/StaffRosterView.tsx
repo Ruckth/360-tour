@@ -32,6 +32,7 @@ import { TONES } from "@/components/admin/status-tones";
 import { SelectField } from "@/components/ui/select-field";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { MoreMenu } from "@/components/ui/more-menu";
 import {
   Dialog,
   DialogContent,
@@ -434,20 +435,29 @@ export function StaffRosterView() {
             aria-label={`Week of ${weekRange(weekStart, weekEnd)}. Choose another week`}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:ms-auto">
+        {/* Phones: Day/Week and one ⋯ for the week's own actions share the second row. */}
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full sm:ms-auto">
           {offerDay ? (
             <div role="group" aria-label="Roster view" className="flex rounded-lg border border-border p-0.5">
               <Button type="button" size="sm" variant={dayView ? "secondary" : "ghost"} aria-pressed={dayView} onClick={() => setShowWeek(false)}>Day</Button>
               <Button type="button" size="sm" variant={dayView ? "ghost" : "secondary"} aria-pressed={!dayView} onClick={() => setShowWeek(true)}>Week</Button>
             </div>
           ) : null}
-          <Button size="sm" variant="outline" disabled={!data || busy || !staff.length} onClick={onMakeDefault}>
+          <Button size="sm" variant="outline" className="max-sm:hidden" disabled={!data || busy || !staff.length} onClick={onMakeDefault}>
             Make this week the default
           </Button>
-          <Button size="sm" disabled={!data || busy || !staff.length} onClick={() => setCopyOpen(true)}>
+          <Button size="sm" className="max-sm:hidden" disabled={!data || busy || !staff.length} onClick={() => setCopyOpen(true)}>
             <Copy aria-hidden className="size-4" />
             Copy this week →
           </Button>
+          <MoreMenu
+            label="Week actions"
+            className="ms-auto sm:hidden"
+            items={[
+              { label: "Copy this week…", disabled: !data || busy || !staff.length, onSelect: () => setCopyOpen(true) },
+              { label: "Make this week the default", disabled: !data || busy || !staff.length, onSelect: () => void onMakeDefault() },
+            ]}
+          />
         </div>
       </div>
 
@@ -585,7 +595,7 @@ export function StaffRosterView() {
                   >
                     <StaffAvatar staff={person} className="size-8" />
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold">{person.name}</span>
-                    <span className="relative w-32 shrink-0"><CellContent cell={cell} /></span>
+                    <span className="relative min-w-32 max-w-1/2 shrink-0"><CellContent cell={cell} /></span>
                   </button>
                 </li>
               );
@@ -833,8 +843,9 @@ function CellContent({ cell }: { cell: Cell }) {
         <span className="font-medium text-muted-foreground">Off</span>
       )}
       {cell.breaks.length ? (
-        <span className="truncate text-muted-foreground tabular-nums">
-          {cell.breaks[0].label} {cell.breaks[0].start}–{cell.breaks[0].end}
+        // A narrow day column wraps the time under the break's name instead of cutting it.
+        <span className="text-muted-foreground">
+          {cell.breaks[0].label} <span className="whitespace-nowrap tabular-nums">{cell.breaks[0].start}–{cell.breaks[0].end}</span>
           {cell.breaks.length > 1 ? ` +${cell.breaks.length - 1}` : ""}
         </span>
       ) : null}

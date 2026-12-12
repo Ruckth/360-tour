@@ -37,12 +37,12 @@ export function CouponChip({ code, dim = false }: { code: string; dim?: boolean 
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 truncate whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-xs font-semibold",
+        "inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-xs font-semibold",
         dim ? "border-border bg-muted text-muted-foreground" : "border-gold/40 bg-gold/10 text-gold-text",
       )}
     >
       <TicketPercent aria-hidden className="size-3.5 shrink-0" />
-      {code}
+      <span className="min-w-0 truncate">{code}</span>
     </span>
   );
 }

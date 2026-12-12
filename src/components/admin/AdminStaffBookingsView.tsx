@@ -466,8 +466,10 @@ function StaffCalendar() {
           <StatusBadge {...appointmentStatus(status)} />
         </span>
       );
+      // w-full: tall chips stack items-start, so without it the chip takes its text's width and runs
+      // under the inline action instead of truncating inside the space the chip keeps for it.
       return (
-        <span data-appointment-chip className="flex h-full min-w-0 flex-1 flex-col gap-0.5 self-start">
+        <span data-appointment-chip className="flex h-full w-full min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1.5">
             <StatusIcon aria-label={appointmentStatus(status).label} className="size-3 shrink-0 @[12rem]:hidden" />
             <span className={cn("truncate text-sm font-semibold", !appointment.guestName && "text-muted-foreground", appointment.status === "cancelled" && "line-through")}>
