@@ -374,6 +374,7 @@ export function StaffRosterView() {
 
   /** Phones: the ⋯ item that opened a week dialog is gone once it closes, so focus goes back to ⋯. */
   const shownWeekMenu = () => (weekMenuButton.current?.offsetParent ? weekMenuButton.current : null);
+  const weekActionsOff = !data || busy || !staff.length;
 
   async function onMakeDefault() {
     const ok = await confirm({
@@ -448,10 +449,10 @@ export function StaffRosterView() {
               <Button type="button" size="sm" variant={dayView ? "ghost" : "secondary"} aria-pressed={!dayView} onClick={() => setShowWeek(true)}>Week</Button>
             </div>
           ) : null}
-          <Button size="sm" variant="outline" className="max-sm:hidden" disabled={!data || busy || !staff.length} onClick={onMakeDefault}>
+          <Button size="sm" variant="outline" className="max-sm:hidden" disabled={weekActionsOff} onClick={onMakeDefault}>
             Make this week the default
           </Button>
-          <Button size="sm" className="max-sm:hidden" disabled={!data || busy || !staff.length} onClick={() => setCopyOpen(true)}>
+          <Button size="sm" className="max-sm:hidden" disabled={weekActionsOff} onClick={() => setCopyOpen(true)}>
             <Copy aria-hidden className="size-4" />
             Copy this week →
           </Button>
@@ -460,8 +461,8 @@ export function StaffRosterView() {
             buttonRef={weekMenuButton}
             className="ms-auto sm:hidden"
             items={[
-              { label: "Copy this week…", disabled: !data || busy || !staff.length, onSelect: () => setCopyOpen(true) },
-              { label: "Make this week the default", disabled: !data || busy || !staff.length, onSelect: () => void onMakeDefault() },
+              { label: "Copy this week…", disabled: weekActionsOff, onSelect: () => setCopyOpen(true) },
+              { label: "Make this week the default", disabled: weekActionsOff, onSelect: () => void onMakeDefault() },
             ]}
           />
         </div>
