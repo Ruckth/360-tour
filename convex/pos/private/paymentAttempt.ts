@@ -18,6 +18,7 @@ import { reviewedVoucher } from '../validators';
 import { voucherSpendable } from './benefitUse';
 import { assertNoOnlinePayment } from './orderPaymentClaim';
 import { canReadCheckoutOrder } from './checkoutAccess';
+import { orderAllows } from './orderStates';
 
 export type PaymentCtx = QueryCtx | MutationCtx;
 export type Attempt = Doc<'paymentAttempts'>;
@@ -229,7 +230,7 @@ export function assertNoActivePayment(order: Doc<'orders'>) {
 }
 
 export function assertActiveAttempt(order: Doc<'orders'>, attempt: Attempt) {
-  if (order.activeAttemptId !== attempt._id || order.status !== 'draft') {
+  if (order.activeAttemptId !== attempt._id || !orderAllows('pay', order.status)) {
     paymentError('attempt_closed', 'This payment is no longer active.');
   }
 }

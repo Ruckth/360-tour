@@ -6,7 +6,6 @@ import { settleStayTransferCheck } from '../../bookings/model';
 import { syncAffiliateCredit } from '../../marketing/model';
 import { assertVisitReturnAvailable } from '../../services/model';
 import { effectiveTime } from '../../shared/bookingMoney';
-import { DISCARDED_ORDER } from '../private/orderLifecycle';
 import { orderLines } from '../private/orderLines';
 import { isOpenOrder } from '../private/orderLinks';
 import { assertTenders, roundMoney } from '../../shared/orderMath';
@@ -32,6 +31,7 @@ import { fundedAmounts } from '../private/creditSpend';
 import { assertNoOnlinePayment } from '../private/orderPaymentClaim';
 import { writeOrderPayment } from '../private/finalizeOrderPayment';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from '../private/checkoutAccess';
+import { closedOrderMessage, orderAllows } from '../private/orderStates';
 
 /**
  * Pays the order. `idempotencyKey` identifies one payment attempt: retrying it after a dropped
@@ -77,9 +77,7 @@ export const settleOrder = staffMutation({
 			return { receiptNumber: order.receiptNumber, replayed: true };
 		}
 		if (!inScope) throw new ConvexError('Order not found');
-		if (!isOpenOrder(order)) {
-			throw new ConvexError(order.status === 'void' ? 'This order was voided' : order.status === 'discarded' ? DISCARDED_ORDER : 'This order is already paid');
-		}
+		if (!orderAllows('pay', order.status)) throw new ConvexError(closedOrderMessage(order.status));
     assertNoOnlinePayment(order);
     const settings = await checkoutPaymentSettings(ctx);
     if (settings.paymentsMode === 'attempts') paymentError('attempt_required', 'Reload checkout before taking payment.');

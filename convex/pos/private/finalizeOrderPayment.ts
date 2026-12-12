@@ -11,13 +11,14 @@ import { lineNet, type Tender } from '../../shared/orderMath';
 import { serviceReceiptShares } from '../../shared/serviceVat';
 import { markCustomerValueStale } from './customerValueQueue';
 import { issueMemberships } from './membershipModel';
-import { RECEIPT_COUNTER, isOpenOrder, nextCounter } from './orderLinks';
+import { RECEIPT_COUNTER, nextCounter } from './orderLinks';
 import { isSourceRow, sourceIssue } from './orderModel';
 import { releaseOrderClaim } from './orderPaymentClaim';
 import { assertCurrentPaymentSource, checkPaymentTotals, type checkPaymentCart } from './paymentReview';
 import { guestPayableLines, openDeskInstruction, readOnlineAttempt, sameSource } from './onlinePayment';
 import { pendingApproval } from './staffApprovalState';
 import { appendRecordHistory } from '../../audit/model';
+import { orderAllows } from './orderStates';
 
 /**
  * W1b-1: one finishing step for every paid order. Endpoints authorize their caller; this posts the
@@ -128,7 +129,7 @@ const refusal = (reason: string) => ({ ok: false as const, reason });
 async function settlementProblem(ctx: MutationCtx, order: Doc<'orders'>, attempt: Attempt, money: { amountMinor: number; currency: string }) {
   if (order.settleKey === attempt.attemptKey) return refusal('duplicate_capture');
   if (money.amountMinor !== attempt.quote.amountMinor || money.currency !== attempt.quote.currency) return refusal('amount_mismatch');
-  if (!isOpenOrder(order)) return refusal('order_closed');
+  if (!orderAllows('pay', order.status)) return refusal('order_closed');
   if (order.activeAttemptId) return refusal('till_payment');
   // A released claim (our hold ended) can still complete when nothing else took the bill since.
   if (order.activeOnlineAttemptId && order.activeOnlineAttemptId !== attempt._id) return refusal('other_online_payment');

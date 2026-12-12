@@ -1,6 +1,5 @@
 import { releaseDraftRange } from '../private/retailRange';
 import { assertStayRowsRemovable } from '../private/directPanels';
-import { assertNoActivePayment } from '../private/paymentAttempt';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
@@ -14,7 +13,6 @@ export const clearOrder = staffMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.staff;
 		const order = await editableOrder(ctx, args.orderId, admin);
-		assertNoActivePayment(order);
 		await assertHandoverEditable(ctx, order);
 		const lines = await orderLines(ctx, order._id);
 		await assertStayRowsRemovable(ctx, order._id, lines);

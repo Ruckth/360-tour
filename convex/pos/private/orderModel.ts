@@ -12,7 +12,7 @@ import { attemptKey } from '../../shared/bookingMoney';
 import { couponVersion } from '../../marketing/model';
 import { resortTodayIso } from '../../shared/time';
 import { correctedTender } from '../../shared/financeValidators';
-import { DISCARDED_ORDER, feeBlocker, feePriceBlocker, liveFees, otherFeeMessage, readOrderProjection } from './orderLifecycle';
+import { feeBlocker, feePriceBlocker, liveFees, otherFeeMessage, readOrderProjection } from './orderLifecycle';
 import { MAX_LINES, orderLines } from './orderLines';
 import { insertOrder, linkedOpenOrder, openOrderCharging, ordersForSource, type OrderSource } from './orderLinks';
 import { isOpenOrder } from './orderLinks';
@@ -28,6 +28,7 @@ import { linkOrderCustomer } from './customerModel';
 import { assertNoOnlinePayment } from './orderPaymentClaim';
 import { assertCashierDiscount } from './checkoutAccess';
 import { appendRecordHistory } from '../../audit/model';
+import { closedOrderMessage, orderAllows } from './orderStates';
 
 /**
  * Staff POS orders. An order is the persistent commercial record: a permanent order number,
@@ -140,9 +141,7 @@ export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | un
 	if (!order || sellsAt && !actor.companyScope && !actor.branchIds?.includes(sellsAt)) {
 		throw new ConvexError('Order not found');
 	}
-	if (order.status === 'paid') throw new ConvexError('This order is already paid');
-	if (order.status === 'void') throw new ConvexError('This order was voided');
-	if (order.status === 'discarded') throw new ConvexError(DISCARDED_ORDER);
+	if (!orderAllows('edit', order.status)) throw new ConvexError(closedOrderMessage(order.status));
   if (order.activeAttemptId) {
     const { activeAttemptId } = order;
     const attempt = swap ? await readOrderProjection(ctx, () => ctx.db.get(activeAttemptId)) : null;

@@ -7,6 +7,7 @@ import {
   ownsPaymentAttempt, paymentError, paymentGet, paymentLoadArgs, paymentOperator, paymentOrder, paymentRefusal, paymentTabArgs,
 } from '../private/paymentAttempt';
 import { findPaymentTill, paymentTillLabel, paymentTillsAtRevision } from '../private/tillPayments';
+import { orderAllows } from '../private/orderStates';
 
 /**
  * Where the owner can hand a payment over (v27 Handover): every other till admitted at the current
@@ -58,7 +59,7 @@ export const takeOverPaymentAttempt = staffMutation({
       assertTillId(args.tillId);
       const order = await paymentOrder(ctx, args.orderId, ctx.staff);
       const attempt = order?.activeAttemptId ? await paymentGet(ctx, order.activeAttemptId) : null;
-      if (!attempt || order?.status !== 'draft') paymentError('attempt_missing', 'This payment was not found.');
+      if (!attempt || !order || !orderAllows('pay', order.status)) paymentError('attempt_missing', 'This payment was not found.');
       const { till, tabKey } = await assertOperatorLoad(ctx, args);
       if (attempt.ownerRevision === args.expectedOwnerRevision + 1 && await ownsPaymentAttempt(attempt, ctx.staff, args)) {
         return { status: 'taken_over' as const, attempt: attemptView(attempt), replayed: true };

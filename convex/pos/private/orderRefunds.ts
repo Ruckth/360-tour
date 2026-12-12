@@ -13,6 +13,7 @@ import { activeLineLink } from './lineLinks';
 import { markOrderValueStale } from './customerValueQueue';
 import { canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 import { appendRecordHistory } from '../../audit/model';
+import { orderAllows } from './orderStates';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -85,7 +86,7 @@ async function walkInRefundLines(ctx: ReadCtx, order: Doc<'orders'>) {
 }
 
 async function calculateRefundState(ctx: ReadCtx, args: OrderRefundInput, order: Doc<'orders'> | null, lines: Doc<'orderLines'>[]) {
-  if (!order || order.status !== 'paid' || order.paidAt === undefined || order.voidUnreceived)
+  if (!order || !orderAllows('receipt', order.status) || order.paidAt === undefined)
     fail('ORDER_NOT_PAID', 'Only a paid, settled order can be refunded.');
   const line = lines.find(row => row._id === args.lineId);
   if (!line || line.orderId !== order._id || !isWalkInLine(line) || await activeLineLink(ctx, line._id))

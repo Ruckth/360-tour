@@ -16,6 +16,7 @@ import { assertCorrectionRevision, correctionReplay, linkPaidLineArgs, oneSource
 import { appointmentLinkProblem, bookingLinkProblem, linkReversal, linkableRow } from './paidLinkModel';
 import { markOrderValueStale } from './customerValueQueue';
 import { canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
+import { orderAllows } from './orderStates';
 
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeLinkPaidLine(ctx: MutationCtx, args: Infer<typeof linkPaidLineArgs>, admin: StaffActor) {
@@ -30,7 +31,7 @@ export async function executeLinkPaidLine(ctx: MutationCtx, args: Infer<typeof l
 			if (!same) throw new ConvexError('This link attempt was already used for something else. Start again.');
 			return { sequence: existing.sequence, linkId: existing.linkId!, replayed: true };
 		}
-		if (order.status !== 'paid') throw new ConvexError('Only a paid order’s rows can be linked.');
+		if (!orderAllows('receipt', order.status)) throw new ConvexError('Only a paid order’s rows can be linked.');
 		assertCorrectionRevision(order, args.expectedCorrectionRevision);
 		const reason = cleanReason(args.reason, 'Reason for the link')!;
 		const { line, target, amount } = linkableRow(order, await ctx.db.get(args.lineId));
@@ -96,7 +97,7 @@ export async function executeUnlinkPaidLine(ctx: MutationCtx, args: Infer<typeof
 			if (existing.linkId !== args.linkId) throw new ConvexError('This unlink attempt was already used for something else. Start again.');
 			return { sequence: existing.sequence, replayed: true };
 		}
-		if (order.status !== 'paid') throw new ConvexError('Only a paid order’s links can be undone.');
+		if (!orderAllows('receipt', order.status)) throw new ConvexError('Only a paid order’s links can be undone.');
 		assertCorrectionRevision(order, args.expectedCorrectionRevision);
 		const reason = cleanReason(args.reason, 'Reason for the unlink')!;
 		const link = await ctx.db.get(args.linkId);

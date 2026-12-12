@@ -31,6 +31,7 @@ import { MAX_RETURN_LOTS, packedReturnLots, readReturnMovementLots } from './ret
 import { returnApprovalCheckpoint, isOwnApproval, requesterFingerprint, rulesFingerprint } from './staffApprovalState';
 import { coversBranch } from './creditSpend';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './checkoutAccess';
+import { orderAllows } from './orderStates';
 
 type ReadCtx = MutationCtx | QueryCtx;
 type Order = Doc<'orders'>;
@@ -224,7 +225,7 @@ export async function readReturnLots(ctx: QueryCtx, actor: StaffActor, orderId: 
 }
 
 function assertPaidReceipt(order: Order) {
-  if (order.status !== 'paid' || order.paidAt === undefined || order.voidUnreceived || order.currency !== 'THB') {
+  if (!orderAllows('receipt', order.status) || order.paidAt === undefined || order.currency !== 'THB') {
     returnError('RETURN_ORDER_NOT_PAID', 'Only a settled THB receipt can be returned here.');
   }
 }
@@ -685,7 +686,7 @@ export async function recordReturnPayout(ctx: MutationCtx, actor: StaffActor, ar
   const patch: Partial<OrderReturn> = { claims, operatorRevision: row.operatorRevision + 1 };
   const changedOrders = new Set([row.orderId]);
   if (args.outcome === 'given') {
-    if (order.status !== 'paid') returnError('RETURN_EFFECT_CHANGED', 'The receipt is no longer settled.');
+    if (!orderAllows('receipt', order.status)) returnError('RETURN_EFFECT_CHANGED', 'The receipt is no longer settled.');
     const lines = await readOrderProjection(ctx, () => orderLines(ctx, order._id));
     const planned = await planReturnParts(ctx, order, await selectReturnRows(ctx, lines, row.parts, row), row.createdAt, true, row);
     const amounts = [...row.voucherCredits.map(item => item.paid), ...claims.map(item => item.amount)];
