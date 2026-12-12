@@ -3,7 +3,7 @@ import formControls from "./scripts/eslint-form-controls.mjs";
 import architecture from "./scripts/eslint-architecture.mjs";
 import navigation from "./scripts/eslint-navigation.mjs";
 import convexReact from "./scripts/eslint-convex-react.mjs";
-import layout from "./scripts/eslint-layout.mjs";
+import layout, { blockingRules as layoutRules } from "./scripts/eslint-layout.mjs";
 
 const config = [
   ...reactApp,
@@ -92,7 +92,7 @@ const config = [
     // layout rules run in `bun run lint:layout-report`.
     files: ["src/**/*.{ts,tsx}"],
     plugins: { layout },
-    rules: { "layout/no-truncate-on-flex": "error", "layout/no-bare-fr-track": "error" },
+    rules: Object.fromEntries(layoutRules.map((rule) => [`layout/${rule}`, "error"])),
   },
   {
     // Same files scripts/eslint-react-app.mjs registers the react-hooks plugin for.

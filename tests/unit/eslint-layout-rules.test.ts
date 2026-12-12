@@ -1,9 +1,11 @@
 // layout/*: Tailwind class strings that are known to overflow or hide text. Two rules block; five
 // only report (scripts/layout-lint-report.mjs) until L10 makes them accurate enough to block.
-import { RuleTester } from 'eslint';
+import path from 'node:path';
+import { ESLint, RuleTester } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
-import layout, { bareFrTracks, parseToken, truncatesOnFlex } from '../../scripts/eslint-layout.mjs';
+import { cn } from '@/lib/utils';
+import layout, { bareFrTracks, blockingRules, mergeClasses, parseToken, reportRules, truncatesOnFlex } from '../../scripts/eslint-layout.mjs';
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -13,12 +15,26 @@ const tester = new RuleTester({
   languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
 });
 const violation = { messageId: 'violation' };
+const button = 'import { Button, ButtonLink } from "@/components/ui/button";\n';
+
+describe('rule lists', () => {
+  it('splits every rule into exactly one of the blocking and report lists', () => {
+    expect(blockingRules.filter((rule) => reportRules.includes(rule))).toEqual([]);
+    expect([...blockingRules, ...reportRules].sort()).toEqual(Object.keys(layout.rules).sort());
+  });
+
+  it('turns on exactly the blocking rules in eslint.config.mjs', async () => {
+    const config = await new ESLint().calculateConfigForFile(path.join(process.cwd(), 'src/components/admin/AdminPropertyEditor.tsx'));
+    const layoutRules = Object.keys(config.rules).filter((rule) => rule.startsWith('layout/'));
+    expect(layoutRules.sort()).toEqual(blockingRules.map((rule) => `layout/${rule}`).sort());
+  });
+});
 
 describe('class token parsing', () => {
-  it('splits variants outside brackets', () => {
-    expect(parseToken('max-md:[&>a]:grid-cols-[1fr_auto]')).toEqual({ variants: ['max-md', '[&>a]'], utility: 'grid-cols-[1fr_auto]' });
-    expect(parseToken('[grid-template-columns:1fr_2fr]')).toEqual({ variants: [], utility: '[grid-template-columns:1fr_2fr]' });
-    expect(parseToken('sm:truncate!')).toEqual({ variants: ['sm'], utility: 'truncate' });
+  it('splits variants outside brackets and keeps the important marker', () => {
+    expect(parseToken('max-md:[&>a]:grid-cols-[1fr_auto]')).toEqual({ variants: ['max-md', '[&>a]'], utility: 'grid-cols-[1fr_auto]', important: false });
+    expect(parseToken('[grid-template-columns:1fr_2fr]')).toEqual({ variants: [], utility: '[grid-template-columns:1fr_2fr]', important: false });
+    expect(parseToken('sm:block!')).toEqual({ variants: ['sm'], utility: 'block', important: true });
   });
 
   it('finds bare fr tracks at the top level and inside repeat()', () => {
@@ -30,15 +46,21 @@ describe('class token parsing', () => {
     expect(bareFrTracks('[full-start]_minmax(0,1fr)_[full-end]')).toEqual([]);
   });
 
-  it('settles truncation and display per width and pointer', () => {
+  it('settles display and truncation per width and pointer only when the winner is certain', () => {
     expect(truncatesOnFlex(['flex', 'truncate'])).toBe(true);
     expect(truncatesOnFlex(['hidden', 'sm:flex', 'truncate'])).toBe(true);
     expect(truncatesOnFlex(['flex', 'max-sm:block', 'truncate'])).toBe(true); // flex from sm up
     expect(truncatesOnFlex(['block', 'max-sm:flex', 'sm:truncate'])).toBe(false); // never at the same width
-    expect(truncatesOnFlex(['inline-flex', 'block', 'truncate'])).toBe(false); // which display wins is unknown
+    expect(truncatesOnFlex(['inline-flex', 'block', 'truncate'])).toBe(false); // same rank: no certain winner
     expect(truncatesOnFlex(['flex', 'truncate', 'whitespace-normal'])).toBe(false);
     expect(truncatesOnFlex(['grid', 'overflow-hidden', 'text-ellipsis', 'whitespace-nowrap'])).toBe(true);
     expect(truncatesOnFlex(['flex', 'overflow-hidden', 'text-ellipsis'])).toBe(false); // wraps, so no ellipsis is expected
+  });
+
+  it('merges like the repository cn()', () => {
+    for (const list of [['block', 'flex', 'truncate'], ['pe-10', 'px-5', 'sm:px-6'], ['grid-cols-[1fr_auto]', 'grid-cols-2'], ['block!', 'sm:flex']]) {
+      expect(mergeClasses(list).join(' ')).toBe(cn(...list));
+    }
   });
 });
 
@@ -49,32 +71,74 @@ tester.run('no-truncate-on-flex', layout.rules['no-truncate-on-flex'], {
     // Child selectors and states don't style this element's own display.
     '<div className="flex [&>span]:truncate">{name}</div>',
     '<div className="block group-hover:flex truncate">{name}</div>',
-    // Exclusive widths, exclusive branches, and a primitive's flex base replaced by block.
+    // Exclusive widths and exclusive branches.
     '<div className="max-sm:flex sm:block sm:truncate">{name}</div>',
     '<div className={open ? "flex items-center" : "truncate"}>{name}</div>',
-    '<Button className="block max-w-40 truncate">{label}</Button>',
+    // Two conditionals are never combined, and constant-false parts add nothing.
+    '<div className={cn({ flex: open, truncate: !open })}>{name}</div>',
+    '<div className={clsx(open && "flex", !open && "truncate")}>{name}</div>',
+    '<div className={cn("flex", false && "truncate")}>{name}</div>',
+    // tailwind-merge drops the earlier display, as at runtime.
+    '<div className={cn("flex truncate", "block")}>{name}</div>',
     '<div className={cn("flex", "truncate", "whitespace-normal")}>{name}</div>',
+    // `!` wins; a pointer variant against a min-width variant has no certain winner.
+    '<p className="block! sm:flex sm:truncate">{name}</p>',
+    '<p className="block! pointer-coarse:flex pointer-coarse:truncate">{name}</p>',
+    '<p className="pointer-coarse:flex md:block md:truncate">{name}</p>',
     // An unreadable part adds nothing.
     '<div className={cn(rowClass, "truncate")}>{name}</div>',
     '<div className={`${display} truncate`}>{name}</div>',
     'const chip = cva("inline-flex items-center", { variants: { size: { sm: "h-8", lg: "h-10" } } });',
+    'const chip = cva("flex", { variants: { size: { sm: "h-8" } } } as const);',
+    'const chip = cva("flex", { variants: { size: { sm: "h-8" } } } satisfies Config);',
+    // Only the imported UI primitives are inline-flex; a block override wins through cn().
+    `${button}<Button className="block max-w-40 truncate">{label}</Button>`,
+    'const Button = (props) => <span {...props} />; const A = () => <Button className="truncate">{label}</Button>;',
+    '<Other.Button className="truncate">{label}</Other.Button>',
+    `${button}function Row({ Button }) { return <Button className="truncate">{label}</Button>; }`,
   ],
   invalid: [
     { code: '<p className="flex items-center gap-1 truncate">{name}</p>', errors: [violation] },
     { code: '<p className="inline-grid overflow-hidden text-ellipsis whitespace-nowrap">{name}</p>', errors: [violation] },
     { code: '<p className="hidden sm:flex truncate">{name}</p>', errors: [violation] },
     { code: '<p className="pointer-coarse:flex truncate">{name}</p>', errors: [violation] },
-    // cn() arguments, conditional parts, template literals and object keys.
+    // A variant certainly beats the unqualified class it overrides.
+    { code: '<p className="hidden max-md:flex max-md:truncate">{name}</p>', errors: [violation] },
+    { code: '<p className="hidden pointer-coarse:flex pointer-coarse:truncate">{name}</p>', errors: [violation] },
+    // cn() arguments, one conditional part, template literals and object keys.
     { code: '<span className={cn("flex items-center", selected && "truncate")}>{name}</span>', errors: [violation] },
     { code: '<span className={clsx("inline-flex", { truncate: compact })}>{name}</span>', errors: [violation] },
     { code: '<span className={`flex ${tone} max-w-40 truncate`}>{name}</span>', errors: [violation] },
+    { code: '<div className={cn("block", "flex truncate")}>{name}</div>', errors: [violation] },
+    // Same-file constants, at the use site; a self-contained builder constant once, where it is written.
     { code: 'const chip = "inline-flex max-w-48 truncate rounded-full"; const C = () => <span className={chip}>{code}</span>;', errors: [violation] },
-    { code: 'const styles = { chip: "flex truncate" }; const C = () => <span className={styles.chip}>{code}</span>;', errors: [violation] },
-    { code: 'const row = cn("flex gap-2", "truncate");', errors: [violation] },
+    { code: 'const styles = { chip: "flex truncate" } as const; const C = () => <span className={styles.chip}>{code}</span>;', errors: [violation] },
+    { code: 'const row = cn("flex"); const C = () => <div className={cn(row, "truncate")}>{name}</div>;', errors: [violation] },
+    { code: 'const row = cn("flex gap-2", "truncate"); const A = () => <div className={row} />; const B = () => <p className={row} />;', errors: [violation] },
+    { code: `${button}const label = cn("truncate"); const C = () => <Button className={label}>{name}</Button>;`, errors: [violation] },
+    // cva: one variant value or one compound class at a time, with TypeScript assertions.
     { code: 'const chip = cva("inline-flex items-center", { variants: { size: { sm: "h-8 truncate", lg: "h-10" } } });', errors: [violation] },
-    // Button, ButtonLink and Badge are inline-flex.
-    { code: '<Button variant="ghost" className="max-w-40 truncate">{label}</Button>', errors: [violation] },
-    { code: '<ButtonLink href="/rooms" className="truncate">{label}</ButtonLink>', errors: [violation] },
+    { code: 'const chip = cva("flex", { variants: { size: { sm: "truncate" } } } as const);', errors: [violation] },
+    { code: 'const chip = cva("flex", { variants: { size: { sm: "truncate" } } } satisfies Config);', errors: [violation] },
+    { code: 'const chip = cva("flex", { variants: { size: { sm: "h-8" } }, compoundVariants: [{ size: "sm", className: "truncate" }] });', errors: [violation] },
+    {
+      code: `const chip = cva("flex items-center", { variants: {
+        size: { sm: "h-8", md: "h-9 truncate", lg: "h-10" },
+        tone: { gray: "bg-muted", blue: "bg-blue-100", green: "bg-green-100", red: "bg-red-100" },
+        state: { idle: "", busy: "opacity-60", done: "line-through" },
+      } });`,
+      errors: [violation],
+    },
+    // Button, ButtonLink and Badge imported from the UI primitives, under any local name.
+    { code: `${button}<Button variant="ghost" className="max-w-40 truncate">{label}</Button>`, errors: [violation] },
+    { code: `${button}<ButtonLink href="/rooms" className="truncate">{label}</ButtonLink>`, errors: [violation] },
+    { code: 'import { Button as UiButton } from "@/components/ui/button"; <UiButton className="truncate">{label}</UiButton>', errors: [violation] },
+    { code: 'import { Badge } from "@/components/ui/badge"; <Badge className="truncate">{label}</Badge>', errors: [violation] },
+    {
+      code: 'import { Button } from "./button"; <Button className="truncate">{label}</Button>',
+      filename: path.join(process.cwd(), 'src/components/ui/more-menu.tsx'),
+      errors: [violation],
+    },
     { code: '<Item triggerClassName="flex truncate" />', errors: [violation] },
   ],
 });
@@ -84,10 +148,13 @@ tester.run('no-bare-fr-track', layout.rules['no-bare-fr-track'], {
     '<div className="grid grid-cols-[minmax(0,1fr)_auto]" />',
     '<div className="grid lg:grid-cols-[22rem_minmax(0,1fr)]" />',
     '<div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]" />',
-    '<div className="grid grid-cols-[auto_minmax(0,1fr)_auto]" />',
     // A partial token next to an interpolation is not a whole class.
     '<div className={`grid grid-cols-[${first}_1fr]`} />',
+    // Strings that can't style a grid: prose, types, a disabled key, a class cn() replaces.
+    'export const label = "Avoid grid-cols-[1fr_auto] on mobile";',
     'type Template = "grid-cols-[1fr_auto]";',
+    'const c = cn({ "grid-cols-[1fr_auto]": false });',
+    '<div className={cn("grid-cols-[1fr_auto]", "grid-cols-2")} />',
   ],
   invalid: [
     {
@@ -110,6 +177,7 @@ tester.run('no-bare-fr-track', layout.rules['no-bare-fr-track'], {
     { code: '<div className={`grid ${gap} grid-cols-[2fr_1fr]`} />', errors: [violation] },
     { code: '<div className={clsx({ "grid-cols-[1fr_auto]": compact })} />', errors: [violation] },
     { code: 'const table = cva("grid", { variants: { size: { sm: "grid-cols-[1fr_6rem]" } } });', errors: [violation] },
+    { code: 'const COLS = "grid-cols-[1fr_auto]"; const A = () => <div className={cn("grid", COLS)} />;', errors: [violation] },
     { code: '<div className="[grid-template-columns:1fr_auto]" />', errors: [violation] },
   ],
 });
@@ -129,7 +197,7 @@ tester.run('no-fixed-height-around-touch', layout.rules['no-fixed-height-around-
 });
 
 tester.run('no-responsive-contents', layout.rules['no-responsive-contents'], {
-  valid: ['<div className="contents" />', '<div className="flex gap-2" />'],
+  valid: ['<div className="contents" />', '<div className="flex gap-2" />', 'const note = "max-md:contents";'],
   invalid: [
     { code: '<div className="flex max-md:contents" />', errors: [violation] },
     { code: '<div className={cn("grid", stacked && "lg:contents")} />', errors: [violation] },

@@ -2,23 +2,28 @@
 // Per-file count limit for layout lint suppressions (output/layout-overflow plan, L2).
 //
 // eslint-suppressions.json records the layout/* violations that existed when each rule was turned
-// on, as a count per file and rule. ESLint passes a file while its count of violations stays at or
-// below the recorded number. This check stops the file from growing: compared with the base commit,
-// no layout/* count may rise and no file may gain an entry. It is a count limit, not a ratchet:
-// swapping one old violation for a new one in the same file still passes.
+// on, as a count per file and rule. ESLint passes a file while its violations stay at or below that
+// count. Above it, ESLint reports every violation of that rule in the file (exit 1). Below it, the
+// entry is unused and ESLint exits 2 ("There are suppressions left that do not occur anymore") until
+// `bun run lint:eslint --prune-suppressions` rewrites the file. Commit the pruned file with the fix.
 //
-// A renamed file (git diff -M against the base) keeps its count under the new path, so folder moves
-// (D6/D8) pass. The file holds only layout/* rules, and added lines under src/ may not disable a
-// layout/* rule inline or disable every rule.
+// This check stops the file from growing. Compared with the base commit:
+// - every key is the canonical repo path of a tracked file, every count a positive integer, and
+//   every rule a layout/* rule;
+// - no count may rise and no file may gain an entry. A renamed file (git diff -M) keeps its count
+//   under its new path, and each base entry funds at most one head entry;
+// - no changed src/ TS file may hold more ESLint directive comments than at the base that name a
+//   layout/* rule or disable every rule (blanket).
+// It is a count limit, not a ratchet: swapping one old violation, or one such comment, for another in
+// the same file still passes.
 //
 // Usage: node scripts/layout-suppressions-limit.mjs [base]
 //   CI passes the PR base SHA or the push's previous SHA. Locally the default is the merge base with origin/main.
-//
-// After fixing old violations, prune with `bun run lint:eslint --prune-suppressions` and commit
-// eslint-suppressions.json with the fix.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
+import tseslint from "typescript-eslint";
 
 const FILE = "eslint-suppressions.json";
 const PREFIX = "layout/";
@@ -26,62 +31,76 @@ const ZERO = /^0+$/;
 
 /** @typedef {Record<string, Record<string, { count: number }>>} Suppressions */
 
-/** @param {string} file */
-const normalize = (file) => file.replace(/\\/g, "/").replace(/^\.\//, "");
+/** A repo-relative POSIX path with no `./`, `..`, `//` or backslash, as ESLint writes keys. @param {string} key */
+export const isCanonical = (key) =>
+  key.length > 0 && !key.includes("\\") && !key.startsWith("/") && path.posix.normalize(key) === key && key !== ".." && !key.startsWith("../");
 
-/** Parses a suppressions file, with normalized paths. @param {string} text @param {string} label @returns {Suppressions} */
+/** Reads a suppressions file, rejecting non-canonical keys and counts that aren't positive integers. @param {string} text @param {string} label @returns {Suppressions} */
 export function parseSuppressions(text, label) {
   const data = JSON.parse(text);
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(`${label} is not an object of files.`);
-  /** @type {Suppressions} */
-  const out = {};
+  const isObject = (/** @type {unknown} */ value) => !!value && typeof value === "object" && !Array.isArray(value);
+  if (!isObject(data)) throw new Error(`${label} is not an object of files.`);
   for (const [file, rules] of Object.entries(data)) {
-    if (!rules || typeof rules !== "object") throw new Error(`${label}: ${file} has no rule counts.`);
+    if (!isCanonical(file)) throw new Error(`${label}: "${file}" is not a canonical repo path (no ./, .., // or backslashes).`);
+    if (!isObject(rules)) throw new Error(`${label}: ${file} has no rule counts.`);
     for (const [rule, entry] of Object.entries(rules)) {
-      const count = Number(/** @type {any} */ (entry)?.count);
-      if (!Number.isInteger(count) || count < 0) throw new Error(`${label}: ${file} ${rule} has no valid count.`);
-      (out[normalize(file)] ??= {})[rule] = { count };
+      const count = isObject(entry) ? /** @type {{ count?: unknown }} */ (entry).count : undefined;
+      if (typeof count !== "number" || !Number.isInteger(count) || count < 1) throw new Error(`${label}: ${file} ${rule} needs a positive integer count.`);
     }
   }
-  return out;
+  // JSON.parse keeps the last of two identical keys, as ESLint's loader does, so this reads what ESLint reads.
+  return data;
 }
 
 /**
- * New path → old path for renames, from `git diff -M --name-status -z` output.
- * @param {string} output
+ * Changed paths from `git diff -M --name-status -z`: the status, the head path, and the base path of a rename.
+ * @param {string} output @returns {{ status: string, path: string, from?: string }[]}
  */
-export function parseRenames(output) {
+export function parseChanges(output) {
   const fields = output.split("\0");
-  /** @type {Map<string, string>} */
-  const renames = new Map();
+  const changes = [];
   for (let i = 0; i < fields.length - 1;) {
     const status = fields[i];
-    if (status.startsWith("R")) { renames.set(normalize(fields[i + 2]), normalize(fields[i + 1])); i += 3; }
-    else if (status.startsWith("C")) i += 3;
-    else i += 2;
+    if (status.startsWith("R") || status.startsWith("C")) {
+      changes.push(status.startsWith("R") ? { status, path: fields[i + 2], from: fields[i + 1] } : { status, path: fields[i + 2] });
+      i += 3;
+    } else { changes.push({ status, path: fields[i + 1] }); i += 2; }
   }
-  return renames;
+  return changes;
 }
 
 /**
  * Compares the head suppressions with the base. `bootstrap` means the base never had the file: the
  * baseline is being introduced, so its entries are listed for one review instead of failing.
- * @param {{ base: Suppressions, head: Suppressions, renames?: Map<string, string>, bootstrap?: boolean }} input
+ * @param {{ base: Suppressions, head: Suppressions, tracked: Set<string>, renames?: Map<string, string>, bootstrap?: boolean }} input
  */
-export function compareSuppressions({ base, head, renames = new Map(), bootstrap = false }) {
+export function compareSuppressions({ base, head, tracked, renames = new Map(), bootstrap = false }) {
   /** @type {string[]} */ const errors = [];
   /** @type {string[]} */ const entries = [];
+  /** @type {Map<string, string>} base file and rule → the head file it funds */
+  const funded = new Map();
   for (const [file, rules] of Object.entries(head)) {
+    if (!tracked.has(file)) {
+      errors.push(`${file}: not a tracked file at head. Remove its entry with \`bun run lint:eslint --prune-suppressions\`.`);
+      continue;
+    }
     for (const [rule, { count }] of Object.entries(rules)) {
       if (!rule.startsWith(PREFIX)) {
         errors.push(`${file}: ${rule} is suppressed, but ${FILE} may hold only ${PREFIX}* rules. Fix the violation instead.`);
         continue;
       }
       const from = renames.get(file) ?? file;
-      const before = base[from]?.[rule]?.count ?? 0;
       const moved = from === file ? "" : ` (renamed from ${from})`;
       entries.push(`${file}: ${rule} ${count}${moved}`);
-      if (bootstrap || count <= before) continue;
+      if (bootstrap) continue;
+      const before = base[from]?.[rule]?.count ?? 0;
+      const claimant = funded.get(`${from}\0${rule}`);
+      if (claimant) {
+        errors.push(`${file}: ${rule} reuses the count of ${from}, which already funds ${claimant}. Each old entry can move to one file only.`);
+        continue;
+      }
+      if (before) funded.set(`${from}\0${rule}`, file);
+      if (count <= before) continue;
       errors.push(before === 0
         ? `${file}: new entry for ${rule} (${count}). The per-file count limit allows no new files: new code must pass ${rule}.`
         : `${file}: ${rule} rose from ${before} to ${count}${moved}. The per-file count limit allows no increase.`);
@@ -91,32 +110,43 @@ export function compareSuppressions({ base, head, renames = new Map(), bootstrap
 }
 
 /**
- * ESLint directives on added lines of a unified diff (`git diff -U0`) that switch off a layout/*
- * rule: a disable or inline config naming one, or a disable with no rule list. Only files under
- * src/ count, because only they run the layout rules.
- * @param {string} diff
+ * Whether a comment's text is an ESLint directive that names a layout/* rule or disables every rule.
+ * Parsed like ESLint: the part before ` -- ` is the directive, and it must start with the keyword.
+ * @param {string} value comment text without its delimiters
  */
-export function scanDirectives(diff) {
-  /** @type {string[]} */ const errors = [];
-  let file = "";
-  let line = 0;
-  let header = false;
-  for (const text of diff.split("\n")) {
-    if (text.startsWith("diff --git ")) { header = true; file = ""; continue; }
-    if (header && text.startsWith("+++ ")) { file = text.startsWith("+++ b/") ? text.slice(6) : ""; continue; }
-    const hunk = /^@@ -\S+ \+(\d+)/.exec(text);
-    if (hunk) { header = false; line = Number(hunk[1]); continue; }
-    if (header || !text.startsWith("+")) continue;
-    const added = text.slice(1);
-    const at = `${file}:${line++}`;
-    if (!/^src\/.*\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/.test(file) || file === "src/start-app/routeTree.gen.ts" || file.startsWith("src/components/reui/")) continue;
-    if (/\beslint(-disable(-next-line|-line)?|-enable)?\b/.test(added) && added.includes(PREFIX)) {
-      errors.push(`${at}: an inline ESLint directive names a ${PREFIX}* rule. Fix the class string instead (the lint message names the fix).`);
-    } else if (/(\/\/|\/\*)\s*eslint-disable(-next-line|-line)?\s*(\*\/|--|$)/.test(added)) {
-      errors.push(`${at}: an eslint-disable with no rule list also switches off the ${PREFIX}* rules. Name the rule it is for.`);
-    }
-  }
-  return errors;
+export function isLayoutDirective(value) {
+  const description = /\s-{2,}\s/u.exec(value);
+  const directive = (description ? value.slice(0, description.index) : value).trim();
+  const keyword = /^(eslint(?:-disable(?:(?:-next)?-line)?)?)(?:\s|$)/u.exec(directive)?.[1];
+  if (!keyword) return false;
+  const body = directive.slice(keyword.length).trim();
+  if (keyword === "eslint") return body.includes(PREFIX);
+  return !body || body.split(",").some((rule) => rule.trim().startsWith(PREFIX));
+}
+
+/** The number of layout or blanket directive comments in a TS or TSX file. @param {string} text @param {string} file */
+export function countDirectives(text, file) {
+  let comments;
+  try { comments = /** @type {any} */ (tseslint.parser).parseForESLint(text, { ecmaFeatures: { jsx: file.endsWith(".tsx") }, filePath: file }).ast.comments; }
+  catch (error) { throw new Error(`Can't parse ${file} to count ESLint directives: ${error instanceof Error ? error.message : error}`); }
+  return comments.filter((/** @type {{ value: string }} */ comment) => isLayoutDirective(comment.value)).length;
+}
+
+/** TS files the layout rules lint, so the ones whose directives count. @param {string} file */
+export const lintedForLayout = (file) => /^src\/.*\.tsx?$/.test(file) && file !== "src/start-app/routeTree.gen.ts" && !file.startsWith("src/components/reui/");
+
+/**
+ * Changed files that hold more layout or blanket directive comments than at the base.
+ * @param {{ path: string, base: string | undefined, head: string }[]} files
+ */
+export function directiveErrors(files) {
+  return files.flatMap(({ path: file, base, head }) => {
+    const before = base === undefined ? 0 : countDirectives(base, file);
+    const after = countDirectives(head, file);
+    return after > before
+      ? [`${file}: ESLint directive comments that disable a ${PREFIX}* rule or every rule went from ${before} to ${after}. Fix the class string instead; name the rule a disable is for.`]
+      : [];
+  });
 }
 
 /** @param {string[]} args */
@@ -143,15 +173,18 @@ function main() {
   // Missing at the base: the baseline is new only if the file never existed in the base's history.
   const bootstrap = baseText === undefined && (!base || !git(["log", "-1", "--format=%H", base, "--", FILE]).trim());
   const baseCounts = baseText === undefined ? {} : parseSuppressions(baseText, `${FILE} at ${base}`);
-  const renames = base ? parseRenames(git(["diff", "-M", "--name-status", "-z", "--no-ext-diff", base])) : new Map();
-  const { errors, entries } = compareSuppressions({ base: baseCounts, head, renames, bootstrap });
-  const diff = base ? git(["diff", "-U0", "--no-color", "--no-ext-diff", base, "--", "src"]) : "";
-  errors.push(...scanDirectives(diff));
+  const changes = base ? parseChanges(git(["diff", "-M", "--name-status", "-z", "--no-ext-diff", base])) : [];
+  const renames = new Map(changes.flatMap((change) => change.from ? [[change.path, change.from]] : []));
+  const tracked = new Set(git(["ls-files", "-z"]).split("\0").filter((file) => file && existsSync(file)));
+  const { errors, entries } = compareSuppressions({ base: baseCounts, head, tracked, renames, bootstrap });
+  errors.push(...directiveErrors(changes.filter((change) => !change.status.startsWith("D") && lintedForLayout(change.path)).map((change) => ({
+    path: change.path,
+    base: change.status.startsWith("A") || change.status.startsWith("C") ? undefined : git(["show", `${base}:${change.from ?? change.path}`]),
+    head: readFileSync(change.path, "utf8"),
+  }))));
 
   const against = base ? base.slice(0, 12) : "an empty baseline";
-  if (bootstrap && entries.length) {
-    console.log(`${FILE} is new against ${against}: review this baseline once.\n  ${entries.join("\n  ")}\n`);
-  }
+  if (bootstrap && entries.length) console.log(`${FILE} is new against ${against}: review this baseline once.\n  ${entries.join("\n  ")}\n`);
   if (errors.length) {
     console.error(`Layout per-file count limit failed against ${against}:\n  ${errors.join("\n  ")}\n`);
     console.error(`Fix the new violations; don't raise counts, add files to ${FILE} or disable ${PREFIX}* rules inline.`);
