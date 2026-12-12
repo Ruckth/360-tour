@@ -8,7 +8,7 @@ import { clerkClient as createClerkClient } from "@clerk/tanstack-react-start/se
 
 /** Longer than any single E2E run, so a sweep reclaims cancelled runs quickly without touching live ones. */
 export const STALE_TEST_USER_MS = 30 * 60 * 1000;
-const RUN_USER_EMAIL = /^arch-e2e-(?:owner|cashier|nonstaff)-[0-9a-f]{32}\+clerk_test@example\.com$/;
+const RUN_USER_EMAIL = /^arch-e2e-(?:owner|cashier|manager|nonstaff)-[0-9a-f]{32}\+clerk_test@example\.com$/;
 
 /**
  * A run that is cancelled (CI cancels superseded runs) never reaches cleanupSessions, and the
@@ -38,7 +38,7 @@ export async function sweepStaleTestUsers(clerk, now = Date.now()) {
  * Dedicated users in a test tenant only. No email, invitation, session impersonation or owner reuse.
  * @param {Record<string, string | undefined>} env
  * @param {(options: {secretKey: string, publishableKey: string}) => TestClerkClient} createClient
- * @param {readonly ("owner" | "cashier" | "nonstaff")[]} roles
+ * @param {readonly ("owner" | "cashier" | "manager" | "nonstaff")[]} roles
  */
 export async function testUsers(env, createClient = createClerkClient, roles = ["owner", "cashier", "nonstaff"]) {
   if (

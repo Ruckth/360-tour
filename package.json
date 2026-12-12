@@ -28,6 +28,7 @@
     "test:booking-ui": "node scripts/heavy.mjs playwright test -c playwright.booking.config.ts",
     "test:e2e": "node scripts/heavy.mjs node scripts/local-integration.mjs",
     "test:e2e:smoke": "node scripts/heavy.mjs node scripts/local-integration.mjs -- bun run playwright test --grep @smoke",
+    "qa:personas": "node scripts/heavy.mjs node scripts/local-integration.mjs --personas -- bun run playwright test -c playwright.personas.config.ts",
     "bench:routes": "node scripts/bench/start-route-js-size.mjs",
     "verify": "node scripts/heavy.mjs node scripts/run-checks.mjs check test:unit build",
     "vercel-build": "node scripts/run-checks.mjs --parallel typecheck:app typecheck:tests && node scripts/vercel-build.mjs",

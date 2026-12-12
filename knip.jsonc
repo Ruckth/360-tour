@@ -18,10 +18,11 @@
     "tests/browser/fixture-modules.ts",
     "tests/unit/start-entries.fixture.ts",
     // Scripts started outside package.json: behind the heavy wrapper, by `convex deploy --cmd`,
-    // or by hand (the local OCR benchmark).
+    // or by hand (the local OCR benchmark, the persona QA artifact check).
     "scripts/local-integration.mjs",
     "scripts/preview-capture.mjs",
     "scripts/bench/guest-document.ts",
+    "scripts/qa/check-artifacts.ts",
     "*.config.{ts,mjs}"
   ],
   "project": ["src/**/*.{ts,tsx,css}", "convex/**/*.ts", "tests/**/*.{ts,tsx}", "scripts/**/*.{ts,mjs}"],
