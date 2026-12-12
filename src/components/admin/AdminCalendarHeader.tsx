@@ -27,6 +27,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PaneHeader } from "@/components/ui/layout/pane-header";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useTranslations } from "use-intl";
@@ -91,28 +92,39 @@ export function AdminCalendarHeader({
   return (
     <div className="border-b border-border [&_button]:text-[13px] pointer-coarse:[&_button]:text-sm" data-testid="calendar-toolbar">
       <TooltipProvider delay={400}>
-        <div className="hidden flex-wrap items-center gap-2 px-4 py-3 sm:flex">
-          <EventCalendarNavToday className="h-9 px-3 pointer-coarse:min-h-11" />
-          <EventCalendarNavPrev className="size-9 pointer-coarse:size-11" />
-          {picker}
-          <EventCalendarNavNext className="size-9 pointer-coarse:size-11" />
-          <span className="ms-auto">{loading}</span>
-          <ToggleGroup
-            variant="segmented"
-            tone="subtle"
-            value={view}
-            onValueChange={setView}
-            aria-label="Calendar view"
-            disabled={layoutLoading}
-            className="p-0.5"
-          >
-            {availableViews.map((option) => (
-              <ToggleGroupItem key={option} value={option} className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!">
-                {viewName(option)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <div className="shrink-0">{primaryAction}</div>
+        {/* The view switch and the primary action wrap together under the date navigation. */}
+        <div className="hidden px-4 py-3 sm:block">
+          <PaneHeader
+            leading={
+              <>
+                <EventCalendarNavToday className="h-9 px-3 pointer-coarse:min-h-11" />
+                <EventCalendarNavPrev className="size-9 pointer-coarse:size-11" />
+                {picker}
+                <EventCalendarNavNext className="size-9 pointer-coarse:size-11" />
+              </>
+            }
+            actions={
+              <>
+                {loading}
+                <ToggleGroup
+                  variant="segmented"
+                  tone="subtle"
+                  value={view}
+                  onValueChange={setView}
+                  aria-label="Calendar view"
+                  disabled={layoutLoading}
+                  className="p-0.5"
+                >
+                  {availableViews.map((option) => (
+                    <ToggleGroupItem key={option} value={option} className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!">
+                      {viewName(option)}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+                {primaryAction}
+              </>
+            }
+          />
         </div>
         <div className={compact ? "flex min-w-0 items-center gap-0.5 px-2 pt-2 sm:hidden" : "flex items-center gap-0.5 px-2 py-2 sm:hidden"}>
           <EventCalendarNavPrev className="size-9 shrink-0 pointer-coarse:size-11" />

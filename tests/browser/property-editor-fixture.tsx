@@ -1,0 +1,77 @@
+import type { Doc, Id } from "convex/_generated/dataModel";
+import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
+import { createRoot } from "react-dom/client";
+import { IntlProvider } from "use-intl";
+import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
+import { AdminPropertyEditor } from "@/components/admin/AdminPropertyEditor";
+import { AdminSidebar } from "@/components/admin/AdminSidebar";
+import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import type { StaffAccessView } from "@/components/admin/admin-access";
+import type { AdminPropertyTab } from "@/components/admin/admin-routes";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { registerFixtureFunctions } from "./convex-mock";
+import { layoutMode } from "./layout/fixture-mode";
+import { LONG } from "./layout/long-data";
+import en from "../../messages/en.json";
+import commerceEn from "../../messages/commerce/en.json";
+import "@/app.css";
+
+/*
+ * Properties › one villa's editor in the admin shell. Writes go nowhere.
+ * Query parameters:
+ *   tab=details|tourScenes|pricing   the open section (details by default)
+ *   status=active|draft              the villa's status (active by default)
+ *   theme=dark                       dark app theme
+ * With ?layout the villa and its first 360 room have long names.
+ */
+const params = new URLSearchParams(location.search);
+document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
+const tab = (params.get("tab") ?? "details") as AdminPropertyTab;
+const status = params.get("status") === "draft" ? "draft" : "active";
+const propertyId = "fxproperty000001" as Id<"properties">;
+const panorama = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="4" height="2"%3E%3Crect width="4" height="2" fill="teal"/%3E%3C/svg%3E';
+
+const property: Doc<"properties"> = {
+  _id: propertyId, _creationTime: 0, slug: "pool-villa", name: layoutMode ? LONG.property : "Tideglass Pool Residence",
+  tagline: "Private pool above the bay", description: "", pricePerNight: 850000, currency: "THB", maxGuests: 4, bedrooms: 2,
+  bathrooms: 2, area: 120, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 1500, status,
+};
+const room = (n: number, slug: string, name: string): Doc<"tourScenes"> => ({
+  _id: `fxroom00000${n}` as Id<"tourScenes">, _creationTime: 0, propertyId, slug, name, imagePath: panorama, hotspots: [],
+});
+const rooms = [room(1, "living-deck", layoutMode ? LONG.title : "Living deck"), room(2, "pool", "Pool")];
+
+const access: StaffAccessView = {
+  email: "narin@auraliscove.co", role: "owner", pendingInvitation: null, companyScope: true, branches: [], marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES,
+  capabilities: {
+    // manageTeam off: the arrival-questions editor (its own fixtures) stays out of the Details tab.
+    checkout: true, approve: true, operations: true, manageTeam: false, settings: true,
+    bookings: true, services: true, customers: true, orders: true, chats: true, properties: true, roster: true, reports: true, marketing: true,
+  },
+};
+
+registerFixtureFunctions({
+  queries: {
+    "catalog/adminProperties:get": () => ({ r2Uploads: false, property, rooms, slugLocked: true, deleteBlocker: null }),
+    "catalog/properties:listOtaRates": () => [],
+  },
+});
+
+createRoot(document.getElementById("root")!).render(
+  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{ ...en, ...commerceEn }}>
+    <StaffAccessProvider access={access}>
+      <ConfirmProvider>
+        <SidebarProvider className="min-h-dvh bg-background text-foreground" data-fixture-ready="">
+          <AdminSidebar userEmail={access.email ?? undefined} />
+          <AdminRail />
+          <SidebarInset className="min-h-0 min-w-0">
+            <header className="flex min-h-16 items-center border-b border-border px-4"><h1 className="font-serif text-2xl font-semibold">Villas</h1></header>
+            <div className="flex-1"><AdminPropertyEditor propertyId={propertyId} tab={tab} /></div>
+            <AdminTabBar />
+          </SidebarInset>
+        </SidebarProvider>
+      </ConfirmProvider>
+    </StaffAccessProvider>
+  </IntlProvider>,
+);

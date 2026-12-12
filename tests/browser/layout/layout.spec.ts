@@ -477,6 +477,17 @@ layoutCase("staff-calendar", (vp, open) => test("staff calendar: appointment chi
     expect(chip.start, "each action belongs to a chip with a start time").not.toBeNull();
     run.expectExact("today", "chip-text-clear-of-action", `appointment ${chip.start}`, chip.by === 0, { by: chip.by });
   }
+  // F-28: from sm up, New appointment shares its line with the view switch, never alone on a row.
+  if (vp.viewport.width >= 640) {
+    const toolbar = page.getByTestId("calendar-toolbar");
+    const [action, views] = await Promise.all([
+      toolbar.getByRole("button", { name: "New appointment" }).locator("visible=true").boundingBox(),
+      toolbar.getByRole("radiogroup", { name: "Calendar view" }).locator("visible=true").boundingBox(),
+    ]);
+    if (!action || !views) throw new Error("the toolbar shows New appointment and the view switch");
+    const apart = Math.round(Math.abs(action.y + action.height / 2 - (views.y + views.height / 2)));
+    run.expectExact("today", "action-beside-group", "calendar toolbar › New appointment", apart <= 2, { apart });
+  }
   await run.finish();
 }));
 
@@ -732,6 +743,64 @@ layoutCase("staff-services", (vp, open) => test("staff services: the List | Who 
   await run.finish();
 }));
 
+/** How far `el`'s content is cut by its own box, and whether its last child (a badge) shows whole inside it. */
+const clippedTitle = (el: Element) => {
+  const box = el.getBoundingClientRect(), badge = el.lastElementChild?.getBoundingClientRect();
+  return { cut: el.scrollWidth - el.clientWidth, badge: badge ? badge.left >= box.left - 1 && badge.right <= box.right + 1 && badge.width > 0 : false };
+};
+
+layoutCase("property-editor", (vp, open) => test("property editor: a long villa name, its 360 rooms and Pricing & OTA", async ({ page }, info) => {
+  const editor = "/tests/browser/property-editor.html?layout&path=/admin/properties/fx";
+  const run = await open(page, info, editor);
+  const heading = page.getByRole("main").getByRole("heading", { level: 2 }).first();
+  await expect(heading).toBeVisible();
+  // F-04: with a long villa name, Details, 360 rooms and Pricing & OTA keep the page and panes in bounds.
+  await run.check("details");
+  // F-07: the name isn't cut and its status badge shows whole.
+  const title = await heading.evaluate(clippedTitle);
+  run.expectExact("details", "title-and-badge-visible", "villa header", title.cut <= 1 && title.badge, title);
+
+  await page.goto(`${editor}&tab=tourScenes`);
+  const room = page.getByRole("main").locator("li").filter({ has: page.locator("form") }).first();
+  await expect(room).toBeVisible();
+  await run.check("360 rooms");
+  // F-09: the room's form keeps 14rem (or its whole row) beside the panorama, never a sliver.
+  const form = await room.locator(":scope > div > form").evaluate((el) => {
+    const row = el.parentElement!, cs = getComputedStyle(row);
+    return { width: Math.round(el.getBoundingClientRect().width), row: Math.round(row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
+  });
+  run.expectExact("360 rooms", "form-min-width", "360 room › form", form.width >= Math.min(224, form.row) - 1, form);
+  // F-09: Move earlier, Move later and Delete wrap together: one line.
+  const icons = await room.getByRole("button", { name: /^(Move .+ (earlier|later) in the tour|Delete .+)$/ }).evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+  expect(icons.length, "the room's reorder and delete buttons").toBe(3);
+  run.expectExact("360 rooms", "group-one-line", "360 room › reorder and delete", new Set(icons).size === 1, { lines: new Set(icons).size });
+
+  await page.goto(`${editor}&tab=pricing`);
+  const description = page.getByText(/^Nightly prices on Booking\.com/);
+  await expect(description).toBeVisible();
+  await run.check("pricing");
+  // F-10: the section's description keeps 12rem (or the whole header) beside its action link.
+  const text = await description.evaluate((el) => {
+    const header = el.closest("header")!, cs = getComputedStyle(header);
+    return { width: Math.round(el.getBoundingClientRect().width), row: Math.round(header.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
+  });
+  run.expectExact("pricing", "description-min-width", "OTA rates header", text.width >= Math.min(192, text.row) - 1, text);
+  await run.finish();
+}));
+
+layoutCase("room-detail", (_vp, open) => test("room detail: the breadcrumb with a long resort and villa name", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/room-detail.html?layout&path=/rooms/fixture-villa");
+  const crumbs = page.getByRole("navigation").first().getByRole("link");
+  await expect(crumbs).toHaveCount(2);
+  await run.check("top of page");
+  // F-24: the resort and Our Villas links each keep one line; the crumbs wrap whole instead.
+  for (const [index, name] of ["home", "villas"].entries()) {
+    const [crumb] = await crumbs.nth(index).evaluateAll(measureText);
+    run.expectExact("top of page", "crumb-one-line", `room breadcrumb › ${name}`, crumb!.lines === 1, { lines: crumb!.lines });
+  }
+  await run.finish();
+}));
+
 /** The chat contact field's controls by accessible name (app copy). */
 const CONTACT_CONTROL: Record<string, string> = { "Preferred app": "app picker", "Contact handle": "handle" };
 
@@ -819,6 +888,24 @@ layoutCase("record-payment", (_vp, open) => test("record payment: the Paid by op
   for (const method of sized) {
     if (!/^[a-z0-9-]{1,24}$/.test(method.key)) throw new Error("a Paid by option has an unexpected label");
     run.expectExact("record payment open", "option-height", `paid by › ${method.key}`, method.height >= 44, { height: method.height });
+  }
+  await run.finish();
+}));
+
+/** The report's date buttons by label (app copy). */
+const DATE_BUTTON: Record<string, string> = { "Apply dates": "apply", "Last month": "last month", "Month to date": "month to date" };
+
+layoutCase("profit-filters", (_vp, open) => test("profitability: the report's date filters and presets", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/profitability.html?layout");
+  const filters = page.getByRole("region", { name: "Report filters" });
+  const buttons = filters.getByRole("button", { name: /^(Apply dates|Last month|Month to date)$/ });
+  await expect(buttons).toHaveCount(3);
+  await run.check("filters");
+  // F-27: Apply dates and each preset keep their label on one line.
+  for (const button of await buttons.evaluateAll(measureText)) {
+    const name = DATE_BUTTON[button.label];
+    if (!name) throw new Error("a date button has an unknown label");
+    run.expectExact("filters", "button-label-one-line", `report dates › ${name}`, button.lines === 1, { lines: button.lines });
   }
   await run.finish();
 }));

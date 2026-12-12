@@ -717,7 +717,8 @@ function StaffCalendar() {
                   onClick={startNew}
                 >
                   <PlusIcon aria-hidden className="size-4" />
-                  <span className="sm:hidden">New</span><span className="hidden sm:inline">New appointment</span>
+                  {/* Short below lg, so the tablet toolbar keeps the view switch and this button on one row. */}
+                  <span className="lg:hidden">New</span><span className="hidden lg:inline">New appointment</span>
                 </Button>
               </DisabledReason>}>
             <span className="hidden items-center gap-1.5 px-1 text-xs text-muted-foreground lg:flex">

@@ -189,8 +189,9 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
           </p>
           {all.length ? (
             <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
-              <SearchBox value={query} onChange={setQuery} label="Search campaigns" className="max-sm:min-w-0 max-sm:[&_input]:h-11" />
-              <div className="w-30 shrink-0 sm:hidden">
+              {/* The search keeps its 14rem minimum: on phones the status and New campaign wrap under it. */}
+              <SearchBox value={query} onChange={setQuery} label="Search campaigns" className="max-sm:[&_input]:h-11" />
+              <div className="min-w-30 flex-1 sm:hidden">
                 <Select value={tab} onValueChange={(value) => {
                   const selected = tabs.find((option) => option.value === value);
                   if (selected) setTab(selected.value);

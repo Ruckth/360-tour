@@ -366,6 +366,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           </div>
         ) : (
           // From sm up the date controls join the filter row; tablets break after Apply so presets and Add filter share the second line.
+          // Phones: the dates, then Apply dates across the row, then the two presets side by side (each label on one line).
           <div className="grid grid-cols-6 items-end gap-2 sm:contents">
             <CalendarRange
               aria-hidden="true"
@@ -392,7 +393,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             </label>
             <Button
               size="sm"
-              className="col-span-2 max-sm:h-auto max-sm:min-h-10 max-sm:whitespace-normal max-sm:px-2 max-sm:leading-tight"
+              className="col-span-6 max-sm:h-auto max-sm:min-h-10 max-sm:whitespace-normal max-sm:px-2 max-sm:leading-tight"
               disabled={draftInvalid || (dates.start === from && dates.end === to)}
               onClick={() => {
                 if (!draftInvalid) {
@@ -412,7 +413,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             <Button
               size="sm"
               variant="outline"
-              className="col-span-2 max-sm:h-auto max-sm:min-h-10 max-sm:whitespace-normal max-sm:px-2 max-sm:leading-tight"
+              className="col-span-3 max-sm:h-auto max-sm:min-h-10 max-sm:whitespace-normal max-sm:px-2 max-sm:leading-tight"
               onClick={() => {
                 setDateDraft({ from, to, start: from, end: to });
                 pendingRefresh.current = null;
@@ -425,7 +426,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             <Button
               size="sm"
               variant="outline"
-              className="col-span-2 max-sm:h-auto max-sm:min-h-10 max-sm:whitespace-normal max-sm:px-2 max-sm:leading-tight"
+              className="col-span-3 max-sm:h-auto max-sm:min-h-10 max-sm:whitespace-normal max-sm:px-2 max-sm:leading-tight"
               onClick={() => {
                 setDateDraft({ from, to, start: from, end: to });
                 pendingRefresh.current = null;

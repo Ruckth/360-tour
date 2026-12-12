@@ -5,6 +5,7 @@ import { IMAGE_TYPES, uploadProblem, type UploadKind } from "convex/shared/image
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { PaneHeader } from "@/components/ui/layout/pane-header";
 import { Spinner } from "@/components/ui/spinner";
 import { platformMediaHost } from "@/platform/image-config";
 import { errorText } from "@/shared/format/errors";
@@ -26,12 +27,8 @@ export const PROPERTY_STATUS: Record<PropertyStatus, StatusMeta> = {
 export function Section({ title, description, actions, children }: { title: string; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
     <section className="border border-border bg-card">
-      <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3 sm:px-5">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-base font-semibold text-foreground">{title}</h2>
-          {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
-        </div>
-        {actions}
+      <header className="border-b border-border px-4 py-3 sm:px-5">
+        <PaneHeader title={title} description={description} actions={actions} />
       </header>
       <div className="p-4 sm:p-5">{children}</div>
     </section>

@@ -13,6 +13,7 @@ import { useRouter } from "@/platform/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PaneHeader } from "@/components/ui/layout/pane-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/shared/format/errors";
@@ -232,25 +233,9 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
     });
   }
 
-  return (
-    <section className="flex flex-wrap items-center gap-3 border border-border bg-card px-4 py-3">
-      <div className="min-w-0 flex-1">
-        {/* The admin shell already has the page's h1 (for screen readers). */}
-        <h2 className="flex items-center gap-2 truncate text-lg font-semibold text-foreground">
-          {property.name}
-          <StatusBadge {...PROPERTY_STATUS[property.status]} />
-        </h2>
-        <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
-          /rooms/{property.slug}
-          {property.status === "active" ? (
-            <a href={`/rooms/${property.slug}`} target="_blank" rel="noreferrer" aria-label="Open the villa page" className="rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <ExternalLink aria-hidden className="size-3" />
-            </a>
-          ) : null}
-        </p>
-        {dirty ? <p className="mt-1 text-xs font-medium text-muted-foreground">Unsaved changes</p> : null}
-        {error ? <p role="alert" className="mt-1 text-sm text-destructive">{error}</p> : null}
-      </div>
+  // The admin shell already has the page's h1 (for screen readers); the villa name is the h2.
+  const actions = (
+    <>
       <Button
         variant="outline"
         size="sm"
@@ -306,8 +291,32 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
           Restore
         </Button>
       )}
+    </>
+  );
+  return (
+    <section className="grid gap-2 border border-border bg-card px-4 py-3">
+      <PaneHeader
+        level="page"
+        title={property.name}
+        badge={<StatusBadge {...PROPERTY_STATUS[property.status]} />}
+        description={
+          <>
+            <p>
+              /rooms/{property.slug}
+              {property.status === "active" ? (
+                <a href={`/rooms/${property.slug}`} target="_blank" rel="noreferrer" aria-label="Open the villa page" className="ms-1 inline-flex rounded-sm align-middle hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <ExternalLink aria-hidden className="size-3" />
+                </a>
+              ) : null}
+            </p>
+            {dirty ? <p className="mt-1 font-medium">Unsaved changes</p> : null}
+            {error ? <p role="alert" className="mt-1 text-sm text-destructive">{error}</p> : null}
+          </>
+        }
+        actions={actions}
+      />
       {property.status === "draft" && deleteBlocker ? (
-        <p id="delete-blocker" className="w-full text-xs text-muted-foreground">
+        <p id="delete-blocker" className="text-xs text-muted-foreground">
           {deleteBlocker}
         </p>
       ) : null}

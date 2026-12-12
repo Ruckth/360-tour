@@ -58,8 +58,9 @@ export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (mes
                   onValueChange={(to) => setChange({ kind, to })}
                   className="w-full"
                 >
+                  {/* Sized to their labels, then sharing the spare width: "Managers only" stays on one line. */}
                   {SWITCH_STATES.map((option) => (
-                    <ToggleGroupItem key={option} value={option} disabled={!unlocked && switchRank(option) > switchRank(state)} className="min-h-11 flex-1 text-sm disabled:cursor-not-allowed disabled:opacity-45">
+                    <ToggleGroupItem key={option} value={option} disabled={!unlocked && switchRank(option) > switchRank(state)} className="min-h-11 flex-auto text-sm disabled:cursor-not-allowed disabled:opacity-45">
                       {t(`switches.${option}`)}
                     </ToggleGroupItem>
                   ))}

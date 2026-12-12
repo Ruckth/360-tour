@@ -105,7 +105,8 @@ export function RoomDetailClient({ property, renderer = "three" }: {
   return (
     <div className="pb-32 md:pb-0">
       <div className="mx-auto max-w-6xl px-4 pt-20 md:px-6 md:pt-24">
-        <nav className="flex items-center gap-2 text-xs text-muted-foreground md:text-sm">
+        {/* Crumbs wrap whole onto the next line rather than squeeze into word-by-word columns. */}
+        <nav className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground md:text-sm">
           <Link href={localizeHref("/", locale)} className="transition hover:text-foreground">
             {resort.name}
           </Link>
