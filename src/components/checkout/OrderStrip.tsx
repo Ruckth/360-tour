@@ -679,7 +679,7 @@ function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFil
       {!results.length && filter === "returned" && status === "CanLoadMore" ? <p className="text-sm text-muted-foreground">No returns in these orders. Load older orders to keep looking.</p> : null}
       <ul ref={currentRow} className="max-h-[55dvh] divide-y divide-border overflow-y-auto" aria-label={`${FILTERS.find((f) => f.value === filter)!.label} orders`}>
         {results.map((row) => (
-          // Open and Restore… are sibling buttons on one row, never one inside the other. Discard is in the open order's ⋯.
+          // Discard is in the open order's ⋯.
           <Row
             key={row._id}
             onClick={() => onOpen(row._id)}
@@ -700,7 +700,7 @@ function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFil
               {row.discarded ? <span className="block">Discarded {orderTime(row.discarded.at)} · {row.discarded.by ?? "Unknown"}{row.discarded.reason ? ` · ${row.discarded.reason}` : ""}</span> : null}
             </>}
             meta={<span className="flex items-center gap-2">
-              <span className="block">
+              <span>
                 {row.state === "unpaid" ? null : <span className="block text-xs text-muted-foreground">{row.state === "paid" ? "Paid" : row.state === "discarded" ? "Discarded" : "Voided"}</span>}
                 <span className={cn("block text-sm font-semibold font-sans tabular-nums", row.state === "void" && "text-muted-foreground line-through")}>
                   {formatMoney(row.state === "unpaid" ? row.due : row.total, row.currency)}

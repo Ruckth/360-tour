@@ -118,7 +118,7 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
         ) : null}
       </>}
       meta={<span className="flex items-start gap-3">
-        <span className="block">
+        <span>
           <span className="block text-sm font-semibold font-sans tabular-nums">{formatMoney(line.net)}</span>
           {line.net !== listPrice ? <span className="block text-xs text-muted-foreground font-sans tabular-nums line-through">{formatMoney(listPrice)}</span> : null}
           {lineMemberDiscount(line) ? <span className="block text-xs font-medium whitespace-nowrap text-gold-text font-sans tabular-nums">Member {formatMoney(-lineMemberDiscount(line))}</span> : null}

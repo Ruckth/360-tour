@@ -59,9 +59,8 @@ export function Overview({
           ? formatMoney(s.spend) + ' spend ÷ ' + s.newCount + (s.newCount === 1 ? ' new customer' : ' new customers')
           : 'No identified new customers in this period')),
   };
-  // The card's surface is the row's (stretched to the card's full height), so the month buttons
-  // light with its link. The arrow shares the name's line, so the figure keeps the full width; in
-  // the half-width cards on a phone a seven-figure amount still takes one line at text-xl.
+  // The row fills the card, so the month buttons light with its link. The arrow shares the name's
+  // line, so the figure keeps the full width (a seven-figure amount fits a phone's half-width card).
   const metricCard = (metric: ProfitMetric) => (
     <div className={box + ' grid min-w-0 overflow-hidden'}>
       <Row

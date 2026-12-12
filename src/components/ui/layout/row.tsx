@@ -37,6 +37,19 @@ const INSET = {
   card: { x: "px-4", y: "py-4", end: "pb-4" },
 };
 const PRIMARY_FOCUS = "has-[[data-slot=row-action]:focus-visible]:outline-2 has-[[data-slot=row-action]:focus-visible]:-outline-offset-2 has-[[data-slot=row-action]:focus-visible]:outline-ring";
+/** Each tone's surface at rest, while open (lit only while the pointer is on the main action, not inside its editor) and on hover. */
+const SURFACE = {
+  default: {
+    rest: "",
+    open: "bg-muted/50 ring-1 ring-inset ring-border/70 has-[[data-slot=row-action]:hover]:bg-muted/80",
+    hover: "hover:bg-muted/60",
+  },
+  warning: {
+    rest: "bg-amber-50/70 dark:bg-amber-400/5",
+    open: "ring-1 ring-inset ring-amber-500/30 has-[[data-slot=row-action]:hover]:bg-amber-100/70 dark:has-[[data-slot=row-action]:hover]:bg-amber-400/10",
+    hover: "hover:bg-amber-100/70 dark:hover:bg-amber-400/10",
+  },
+};
 
 /**
  * A list row that can hold controls and open into an editor (plan L7). One surface, the row itself,
@@ -52,6 +65,7 @@ export function Row(props: RowProps) {
   const Root = variant === "card" ? "div" : "li";
   const inset = INSET[variant ?? "row"];
   const open = Boolean(props.open);
+  const surface = SURFACE[tone ?? "default"];
   const content = (
     <>
       {leading ? <span className="shrink-0">{leading}</span> : null}
@@ -73,21 +87,12 @@ export function Row(props: RowProps) {
       data-slot="row"
       data-open={open || undefined}
       className={cn(
-        // Square in a divided list, so the hairlines between rows stay straight. An open row's ring
-        // replaces the hairlines on both its edges, so they don't double up.
+        // Square in a divided list (a parent with the literal `divide-y` class), so the hairlines
+        // between rows stay straight. An open row's ring replaces the hairlines on both its edges.
         "relative rounded-lg text-sm transition-colors motion-reduce:transition-none [.divide-y>&]:rounded-none data-open:border-b-transparent [&:has(+[data-open])]:border-b-transparent",
         PRIMARY_FOCUS,
-        // An open row lights while the pointer is on its main action, not inside its editor.
-        tone === "warning"
-          ? cn(
-              "bg-amber-50/70 dark:bg-amber-400/5",
-              open
-                ? "ring-1 ring-inset ring-amber-500/30 has-[[data-slot=row-action]:hover]:bg-amber-100/70 dark:has-[[data-slot=row-action]:hover]:bg-amber-400/10"
-                : !props.disabled && "hover:bg-amber-100/70 dark:hover:bg-amber-400/10",
-            )
-          : open
-            ? "bg-muted/50 ring-1 ring-inset ring-border/70 has-[[data-slot=row-action]:hover]:bg-muted/80"
-            : !props.disabled && "hover:bg-muted/60",
+        surface.rest,
+        open ? surface.open : !props.disabled && surface.hover,
       )}
     >
       {/* With a subtitle, trailing controls line up with the title, as the meta does. */}
