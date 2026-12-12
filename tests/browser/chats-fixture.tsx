@@ -7,6 +7,8 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AdminMessage, AdminSession, AdminSessionStatus } from "@/components/admin/admin-chat-types";
 import { registerFixtureFunctions } from "./convex-mock";
+import { layoutMode } from "./layout/fixture-mode";
+import { LONG } from "./layout/long-data";
 import { enableLiveNavigation } from "./navigation-mock";
 import "@/app.css";
 
@@ -110,6 +112,15 @@ const sessions: Row[] = [
     messages: messages(["user", "Could someone pick us up at 6 pm?", 40], ["assistant", "Staff will confirm shortly.", 39]),
   }),
 ];
+
+// ?layout (layout suite): long names, emails, villa names and Thai text, and two more waiting guests.
+if (layoutMode) {
+  Object.assign(sessions[0]!, { visitorName: LONG.name, visitorEmail: LONG.email, propertyName: LONG.property, currentPath: `/villas/${LONG.token}` });
+  sessions.push(
+    row({ _id: "chat-long-thai" as Id<"conversations">, channel: "line", visitorName: LONG.thaiName, channelRecipientId: LONG.token, propertyName: LONG.property, needsReply: true, inboxState: "needs_staff", inboxReason: "handoff", messages: messages(["user", LONG.thaiMessage, 2]) }),
+    row({ _id: "chat-long-email" as Id<"conversations">, channel: "web", visitorName: LONG.email, visitorEmail: LONG.email, needsReply: true, inboxState: "needs_staff", inboxReason: "staff_reply", messages: messages(["user", `${LONG.title} ${LONG.token}`, 1]) }),
+  );
+}
 
 const byId = (id: string) => {
   const session = sessions.find((candidate) => candidate._id === id);

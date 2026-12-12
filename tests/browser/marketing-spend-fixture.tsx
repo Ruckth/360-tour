@@ -6,12 +6,15 @@ import type { CampaignRow } from "@/components/admin/marketing/types";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { CampaignSpendSection } from "@/components/admin/marketing/CampaignSpendSection";
 import { CouponRefusalsCard } from "@/components/admin/marketing/CouponRefusalsCard";
+import { layoutMode } from "./layout/fixture-mode";
+import { LONG } from "./layout/long-data";
 import "@/app.css";
 
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 const empty = params.get("case") === "empty";
-const campaign: CampaignRow = { _creationTime: 1, source: "facebook", medium: "paid", status: "active", createdAt: 1, updatedAt: 1, updatedByEmail: "staff@example.com", linkCount: 0, couponCount: 0, opens: 0, countsCapped: false, _id: "c1" as Id<"marketingCampaigns">, name: "November escape", budget: 1000000 };
+// ?layout (layout suite): a long campaign name and updater email.
+const campaign: CampaignRow = { _creationTime: 1, source: "facebook", medium: "paid", status: "active", createdAt: 1, updatedAt: 1, updatedByEmail: layoutMode ? LONG.email : "staff@example.com", linkCount: 0, couponCount: 0, opens: 0, countsCapped: false, _id: "c1" as Id<"marketingCampaigns">, name: layoutMode ? LONG.title : "November escape", budget: 1000000 };
 const entries = [600000, 500000, 100000].map((amount, index) => ({ id: `s${index}` as Id<"marketingSpend">, campaignId: campaign._id, amount, from: "2026-11-01", to: `2026-11-0${index + 2}`, note: `Invoice ${index + 1}` }));
 function Fixture() {
   return <ConfirmProvider><main className="min-h-dvh bg-background p-4 text-foreground"><h1 className="text-xl">Marketing spend and refusals</h1>

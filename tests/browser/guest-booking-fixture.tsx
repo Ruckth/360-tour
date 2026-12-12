@@ -2,11 +2,14 @@ import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { BookingFunnel } from "@/components/booking/BookingFunnel";
 import { SiteHeader } from "@/components/global/SiteHeader";
+import { resort } from "@/lib/data/resort-config";
 import { addDaysIso } from "@/lib/booking/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
 import { ConvexError } from "convex/values";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
+import { layoutMode } from "./layout/fixture-mode";
+import { LONG } from "./layout/long-data";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 import "@/app.css";
@@ -76,6 +79,9 @@ window.__fixtureProductionLinks = true;
 
 const checkIn = addDaysIso(resortTodayIso(), 30);
 const locale = params.get("lang") === "th" ? "th" : "en";
+
+// ?layout (layout suite): a long resort name in the site header.
+if (layoutMode) resort.name = LONG.brand;
 
 createRoot(document.getElementById("root")!).render(
   <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={locale === "th" ? th : en}>

@@ -13,6 +13,8 @@ import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { enableLiveNavigation } from "./navigation-mock";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
+import { layoutMode } from "./layout/fixture-mode";
+import { LONG } from "./layout/long-data";
 import "@/app.css";
 
 /*
@@ -33,7 +35,8 @@ const stage = params.get("stage") ?? "before";
 const now = Date.UTC(2026, 10, 21, 3, 30);
 
 const access: StaffAccessView = {
-  email: role === "owner" ? "narin@auraliscove.co" : "ploy@auraliscove.co", role, pendingInvitation: null, companyScope: role === "owner", branches: [], marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES,
+  // ?layout: a long address, which Settings › Email shows as the preview's test recipient.
+  email: layoutMode ? LONG.email : role === "owner" ? "narin@auraliscove.co" : "ploy@auraliscove.co", role, pendingInvitation: null, companyScope: role === "owner", branches: [], marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES,
   capabilities: {
     checkout: true, approve: true, operations: true, manageTeam: role === "owner", settings: role === "owner",
     bookings: true, services: true, customers: true, orders: true, chats: true, properties: true, roster: true, reports: true, marketing: role === "owner",

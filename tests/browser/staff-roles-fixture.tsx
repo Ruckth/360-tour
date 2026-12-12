@@ -22,6 +22,7 @@ import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import en from "../../messages/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
+import "./layout/fixture-mode";
 import "@/app.css";
 
 /*
