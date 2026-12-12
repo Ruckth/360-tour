@@ -229,31 +229,36 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
     case 'confirm_service_booking': {
       kind = 'service';
       const preparing = trace.name === 'prepare_service_booking';
-      const min = money(result.minimum, result.currency);
-      const max = money(result.maximum, result.currency);
-      const deposit = money(result.dueNow ?? result.deposit, result.currency);
-      const ranged = Boolean(min && max && deposit);
-      const amount = ranged ? `${min}–${max}` : money(result.price, result.currency);
-      if (!amount) return;
-      // No generic yes button: an old card must never confirm a newer proposal.
-      const duration = validServiceDuration(result.durationMin) ? `${result.durationMin} ${minutes}` : '';
-      if (ranged) {
-        const paymentAction = !preparing && str(result.paymentUrl) ? uri(pay, str(result.paymentUrl)) : undefined;
-        add(
-          result.service,
-          [
-            preparing ? proposal : result.status === 'deposit_paid' ? paid : pending,
-            `${str(result.date)} ${str(result.time)}`,
-            duration,
-            `${amount} · ${depositLabel}: ${deposit}`,
-            str(result.conditions),
-            preparing ? yes : str(result.confirmationCode),
-          ],
-          [paymentAction],
-        );
-      } else {
-        add(result.service, [preparing ? proposal : confirmed, `${str(result.date)} ${str(result.time)}`, duration, `${total}: ${amount}`, atResort,
-          preparing ? yes : str(result.confirmationCode)], []);
+      // A family list shows one card item per service, numbered like the text summary. Cards never carry guest names.
+      const list = Array.isArray(result.items);
+      for (const item of list ? rows(result.items) : [result]) {
+        const min = money(item.minimum, item.currency);
+        const max = money(item.maximum, item.currency);
+        const deposit = money(item.dueNow ?? item.deposit, item.currency);
+        const ranged = Boolean(min && max && deposit);
+        const amount = ranged ? `${min}–${max}` : money(item.price, item.currency);
+        if (!amount) continue;
+        const title = list && typeof item.item === 'number' ? `${item.item}. ${str(item.service)}` : item.service;
+        // No generic yes button: an old card must never confirm a newer proposal.
+        const duration = validServiceDuration(item.durationMin) ? `${item.durationMin} ${minutes}` : '';
+        if (ranged) {
+          const paymentAction = !preparing && str(item.paymentUrl) ? uri(pay, str(item.paymentUrl)) : undefined;
+          add(
+            title,
+            [
+              preparing ? proposal : item.status === 'deposit_paid' ? paid : pending,
+              `${str(item.date)} ${str(item.time)}`,
+              duration,
+              `${amount} · ${depositLabel}: ${deposit}`,
+              str(item.conditions),
+              preparing ? yes : str(item.confirmationCode),
+            ],
+            [paymentAction],
+          );
+        } else {
+          add(title, [preparing ? proposal : confirmed, `${str(item.date)} ${str(item.time)}`, duration, `${total}: ${amount}`, atResort,
+            preparing ? yes : str(item.confirmationCode)], []);
+        }
       }
       break;
     }

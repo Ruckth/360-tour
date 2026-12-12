@@ -1,4 +1,5 @@
-import { recentServiceContact, retainedServiceContact } from '../shared/serviceChatContact';
+import { MAX_SERVICE_ITEMS, openServiceItems, pendingServiceList, recentServiceContact, retainedServiceContact, sameGuestName, serviceListBooked, serviceListPatch, serviceProposalIdentity, type ServiceQuote } from '../shared/serviceChatContact';
+import { internal } from '../_generated/api';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
@@ -7,7 +8,7 @@ import { cancelAppointmentRecord } from './private/appointmentChanges';
 import { appointmentRevision } from '../shared/appointmentWindow';
 import { bookingsByPhone } from '../bookings/model';
 import { assertChatWriteAllowed } from '../messaging/model';
-import { assertSameProposal } from '../shared/chatWriteGuard';
+import { assertSameProposalIdentity } from '../shared/chatWriteGuard';
 import { enforceRateLimit } from '../messaging/model';
 import { SLOT_CONFLICT, activeServiceStaff, assertAppointmentStart, createAppointmentRecord, openStarts, serviceDayAvailability, serviceRostered, type Slot } from './private/serviceSlots';
 import { localDateTimeUtc, localDayRange } from '../shared/schedule';
@@ -19,7 +20,7 @@ import { getEffectiveSettings, resolveAppointmentIntake } from '../settings/mode
 import { durableToolValidator, withDurableTool } from '../messaging/model';
 import { MINUTE, NOT_SCHEDULED } from './private/administration';
 import { serviceOptions } from '../shared/serviceOptions';
-import { DEFAULT_RANGE_CANCELLATION, sameRangedPrice } from '../shared/rangedPrice';
+import { DEFAULT_RANGE_CANCELLATION, rangedPriceValidator, sameRangedPrice } from '../shared/rangedPrice';
 import { appointmentHoldExpiresAt, buildServiceRangeOffer } from '../shared/serviceRange';
 import { resolveServiceOption } from './private/serviceCatalog';
 import { confirmServiceAttendee } from '../pos/model';
@@ -100,19 +101,118 @@ export const checkServiceAvailability = internalQuery({
 	}
 });
 
+type ServiceExtras = {
+	staffPreferenceIgnored?: string;
+	bookedQuestions?: Array<{ label: string; value: IntakeAnswers[string] }>;
+	privateFollowUp?: string;
+};
+
+/** One item as the guest reads it back; the same shape a single-service booking has always returned. */
+function itemSummary(quote: ServiceQuote, staff: string, extras: ServiceExtras = {}) {
+	const offer = quote.rangeOffer;
+	const { date, time } = resortLocalParts(quote.start);
+	return {
+		service: quote.serviceName, date, time, durationMin: quote.durationMin, staff,
+		...(extras.staffPreferenceIgnored ? { staffPreferenceIgnored: extras.staffPreferenceIgnored } : {}),
+		guestName: quote.guestName, guestPhone: quote.guestPhone, price: quote.price, currency: quote.currency,
+		...(offer ? {
+			pricingMode: 'range' as const,
+			minimum: offer.minimum,
+			maximum: offer.maximum,
+			deposit: offer.deposit,
+			dueNow: offer.dueNow,
+			conditions: offer.conditions,
+			cancellationPolicy: offer.cancellationPolicy,
+			offerVersion: offer.version,
+		} : {}),
+		...(quote.intakeProposalId ? { intakeProposalId: quote.intakeProposalId } : {}),
+		...(extras.bookedQuestions?.length ? { bookedQuestions: extras.bookedQuestions } : {}),
+		...(extras.privateFollowUp ? { privateFollowUp: extras.privateFollowUp } : {})
+	};
+}
+
+async function staffLabel(ctx: ReadCtx, staffId: Id<'staff'> | undefined) {
+	const person = staffId ? await ctx.db.get(staffId) : null;
+	return person ? firstName(person.name) : 'any available therapist/staff';
+}
+
+/** Fixed prices add up; range-priced items add their deposit due now instead. */
+function listTotals(items: Array<{ price: number; rangeOffer?: { dueNow: number } }>) {
+	const fixed = items.filter(item => !item.rangeOffer);
+	const ranged = items.filter(item => item.rangeOffer);
+	return {
+		...(fixed.length ? { total: fixed.reduce((sum, item) => sum + item.price, 0) } : {}),
+		...(ranged.length ? { dueNow: ranged.reduce((sum, item) => sum + item.rangeOffer!.dueNow, 0) } : {})
+	};
+}
+
+function itemIndex(items: ServiceQuote[], item: number | undefined) {
+	if (!items.length) refuse('refused', 'No services are waiting for confirmation.');
+	if (item === undefined || !Number.isInteger(item) || item < 1 || item > items.length) refuse('refused', `Choose an item number from 1 to ${items.length}.`);
+	return item - 1;
+}
+
+/** Store the list as the guest will see it and return its summary. One item reads exactly like a single booking. */
+async function showList(ctx: MutationCtx, session: Doc<'conversations'>, items: ServiceQuote[], fresh?: { index: number; summary: ReturnType<typeof itemSummary> }) {
+	if (new Set(items.map(item => item.currency)).size > 1) refuse('refused', 'Services priced in different currencies must be booked separately.');
+	const now = Date.now();
+	// One contact for the whole list; every change restarts its validity, because the guest sees the whole list again.
+	const guestPhone = items[fresh?.index ?? 0]?.guestPhone;
+	const next = items.map(item => ({ ...item, guestPhone: guestPhone ?? item.guestPhone, createdAt: now }));
+	await ctx.db.patch(session._id, { bookingFlowAt: now, ...serviceListPatch(session, next) });
+	if (!next.length) return { items: [], next: 'The service list is empty; nothing is waiting for confirmation and nothing was booked.' };
+	const summaries = await Promise.all(next.map(async (item, index) =>
+		index === fresh?.index ? { ...fresh.summary, guestPhone: item.guestPhone } : itemSummary(item, await staffLabel(ctx, item.staffId))));
+	if (summaries.length === 1) return summaries[0];
+	return {
+		items: summaries.map(({ guestPhone, ...summary }, index) => {
+			void guestPhone; // Shared by the whole list, shown once.
+			return { item: index + 1, ...summary };
+		}),
+		guestPhone: next[0].guestPhone, currency: next[0].currency, ...listTotals(next)
+	};
+}
+
+const itemActionValidator = v.union(v.literal('add'), v.literal('change'), v.literal('remove'), v.literal('review'));
+
 export const prepareChatServiceBooking = internalMutation({
 	args: { durableTool: v.optional(durableToolValidator),
 		sessionId: v.id('conversations'), serviceSlug: v.string(), durationMin: v.optional(v.number()), date: v.string(), time: v.string(),
-		guestName: v.string(), guestPhone: v.optional(v.string()), staffPreference: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator), deadlineAt: v.optional(v.number())
+		guestName: v.string(), guestPhone: v.optional(v.string()), staffPreference: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator), deadlineAt: v.optional(v.number()),
+		action: v.optional(itemActionValidator), item: v.optional(v.number())
 	},
 	handler: async (ctx, args) => withDurableTool(ctx, args.sessionId, args.durableTool, async () => {
 		const session = await sessionFor(ctx, args.sessionId);
 		assertChatWriteAllowed(session, args.deadlineAt);
+		const items = openServiceItems(session);
+		const action = args.action ?? 'add';
+		// The item this call replaces or removes. A failed change drops it, so it can never be confirmed.
+		let target = -1;
+		const failed = async () => ctx.db.patch(args.sessionId, serviceListPatch(session, items.filter((_, index) => index !== target), true));
 		try {
-			return await prepareQuote(ctx, session, args);
+			if (action === 'change' || action === 'remove') target = itemIndex(items, args.item);
+			if (action === 'remove') return await showList(ctx, session, items.filter((_, index) => index !== target));
+			if (action === 'review') {
+				if (!items.length) refuse('refused', 'No services are waiting for confirmation.');
+				return await showList(ctx, session, items);
+			}
+			if (!args.serviceSlug.trim() || !args.date.trim() || !args.time.trim()) refuse('refused', 'Pass serviceSlug, date and time to add or change a service.');
+			const guestName = args.guestName.trim() || session.visitorName?.trim();
+			// Preparing the same service for the same guest again replaces it, so a single booking still changes in place.
+			if (action === 'add') target = items.findIndex(item => item.serviceSlug === args.serviceSlug.trim() && sameGuestName(item.guestName, guestName));
+			if (target < 0 && items.length >= MAX_SERVICE_ITEMS) {
+				refuse('refused', `At most ${MAX_SERVICE_ITEMS} services can be booked together. Confirm these first, then book the rest.`);
+			}
+			const prepared = await prepareQuote(ctx, session, args, items[0]?.guestPhone);
+			if (!prepared.ok) {
+				await failed();
+				return prepared.result;
+			}
+			const next = target < 0 ? [...items, prepared.quote] : items.map((item, index) => index === target ? prepared.quote : item);
+			return await showList(ctx, session, next, { index: target < 0 ? next.length - 1 : target, summary: prepared.summary });
 		} catch (error) {
-			// A failed change must not leave the previous quote confirmable.
-			await ctx.db.patch(args.sessionId, { pendingServiceQuote: undefined, confirmedServiceContact: retainedServiceContact(session) });
+			// A failed change must not leave the previous list confirmable.
+			await failed();
 			return { error: error instanceof Error ? error.message : 'Could not prepare the service booking.', alternatives: [] };
 		}
 	})
@@ -121,22 +221,20 @@ export const prepareChatServiceBooking = internalMutation({
 async function prepareQuote(
 	ctx: MutationCtx,
 	session: Doc<'conversations'>,
-	args: { sessionId: Id<'conversations'>; serviceSlug: string; durationMin?: number; date: string; time: string; guestName: string; guestPhone?: string; staffPreference?: string; intakeAnswers?: IntakeAnswers }
+	args: { serviceSlug: string; durationMin?: number; date: string; time: string; guestName: string; guestPhone?: string; staffPreference?: string; intakeAnswers?: IntakeAnswers },
+	listPhone: string | undefined
 ) {
 	const service = await activeService(ctx, args.serviceSlug);
 	const choice = chatServiceOption(service, args.durationMin);
-	if (choice.needsDuration) {
-		await ctx.db.patch(args.sessionId, { pendingServiceQuote: undefined, confirmedServiceContact: retainedServiceContact(session) });
-		return choice;
-	}
+	if (choice.needsDuration) return { ok: false as const, result: choice };
 	const { option } = choice;
 	const guestName = args.guestName.trim() || session.visitorName?.trim();
 	if (!guestName) refuse('refused', 'Ask the guest for their name before preparing the booking.');
-	const recent = session.channel !== 'whatsapp' && args.guestPhone === undefined &&
-		(session.confirmedServiceContact || session.pendingServiceQuote?.appointmentId)
+	const recent = session.channel !== 'whatsapp' && args.guestPhone === undefined && listPhone === undefined && retainedServiceContact(session)
 		? recentServiceContact(session, Date.now(), (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes) : undefined;
 	const reusePhone = recent?.guestName === guestName ? recent.guestPhone : undefined;
-	const guestPhone = (session.channel === 'whatsapp' ? session.visitorPhone : args.guestPhone ?? reusePhone ?? session.visitorPhone)?.trim();
+	// The list shares one contact phone, so a family member's item uses the phone already agreed for the list.
+	const guestPhone = (session.channel === 'whatsapp' ? session.visitorPhone : args.guestPhone ?? listPhone ?? reusePhone ?? session.visitorPhone)?.trim();
 	if (!guestPhone) refuse('refused', 'Ask the guest for their phone number before preparing the booking.');
 	const start = localDateTimeUtc(args.date, args.time);
 	if (resortLocalParts(start).date !== args.date || resortLocalParts(start).time !== args.time) {
@@ -148,14 +246,13 @@ async function prepareQuote(
 	const preferred = requestedName ? staff.find((person) => firstName(person.name).toLowerCase() === requestedName.toLowerCase()) : undefined;
 	const { slots, rostered } = await serviceDayAvailability(ctx, preferred ? [preferred] : staff, localDayRange(args.date), (option.durationMin + service.bufferMin) * MINUTE);
 	if (!slots.some((slot) => slot.start === start)) {
-		await ctx.db.patch(args.sessionId, { pendingServiceQuote: undefined, confirmedServiceContact: retainedServiceContact(session) });
 		if (!slots.length && !rostered) {
 			// A preferred therapist can be off even when another therapist is rostered.
 			if (!preferred || !(await serviceRostered(ctx, staff.filter(person => person._id !== preferred._id), args.date))) {
-				return { error: NOT_SCHEDULED, alternatives: [] };
+				return { ok: false as const, result: { error: NOT_SCHEDULED, alternatives: [] } };
 			}
 		}
-		return { error: SLOT_CONFLICT, alternatives: nearestTimes(slots, start) };
+		return { ok: false as const, result: { error: SLOT_CONFLICT, alternatives: nearestTimes(slots, start) } };
 	}
 	const intake = await resolveAppointmentIntake(ctx, service);
 	const answers = validateAppointmentIntake(intake.fields, 'chat', args.intakeAnswers ?? {});
@@ -176,37 +273,22 @@ async function prepareQuote(
 			rangedPrice: option.rangedPrice,
 		})
 		: undefined;
-	const now = Date.now();
-	await ctx.db.patch(args.sessionId, {
-		bookingFlowAt: now,
-		confirmedServiceContact: retainedServiceContact(session),
-		pendingServiceQuote: {
-			serviceSlug: service.slug, serviceName: service.name, durationMin: option.durationMin, ...(preferred ? { staffId: preferred._id } : {}),
-			start, guestName, guestPhone, price: option.price,
-			...(option.rangedPrice ? { rangedPrice: option.rangedPrice } : {}),
-			...(rangeOffer ? { rangeOffer } : {}),
-			currency: service.currency, createdAt: now,
-			intakeRevision: intake.revision, ...(intakeProposalId ? { intakeProposalId } : {}), ...(Object.keys(answers).length ? { intakeAnswers: answers } : {})
-		}
-	});
+	const quote: ServiceQuote = {
+		serviceSlug: service.slug, serviceName: service.name, durationMin: option.durationMin, ...(preferred ? { staffId: preferred._id } : {}),
+		start, guestName, guestPhone, price: option.price,
+		...(option.rangedPrice ? { rangedPrice: option.rangedPrice } : {}),
+		...(rangeOffer ? { rangeOffer } : {}),
+		currency: service.currency, createdAt: Date.now(),
+		intakeRevision: intake.revision, ...(intakeProposalId ? { intakeProposalId } : {}), ...(Object.keys(answers).length ? { intakeAnswers: answers } : {})
+	};
 	return {
-		service: service.name, date: args.date, time: args.time, durationMin: option.durationMin,
-		staff: preferred ? firstName(preferred.name) : 'any available therapist/staff',
-		...(requestedName && !preferred ? { staffPreferenceIgnored: `No active ${requestedName} offers this service; any available staff member will be assigned.` } : {}),
-		guestName, guestPhone, price: option.price, currency: service.currency,
-		...(rangeOffer ? {
-			pricingMode: 'range' as const,
-			minimum: rangeOffer.minimum,
-			maximum: rangeOffer.maximum,
-			deposit: rangeOffer.deposit,
-			dueNow: rangeOffer.dueNow,
-			conditions: rangeOffer.conditions,
-			cancellationPolicy: rangeOffer.cancellationPolicy,
-			offerVersion: rangeOffer.version,
-		} : {}),
-		...(intakeProposalId ? { intakeProposalId } : {}),
-		...(bookedQuestions.length ? { bookedQuestions } : {}),
-		...(needsPrivateFollowUp ? { privateFollowUp: 'Arrange to provide the remaining details privately with the resort desk before the service.' } : {})
+		ok: true as const,
+		quote,
+		summary: itemSummary(quote, preferred ? firstName(preferred.name) : 'any available therapist/staff', {
+			...(requestedName && !preferred ? { staffPreferenceIgnored: `No active ${requestedName} offers this service; any available staff member will be assigned.` } : {}),
+			bookedQuestions,
+			...(needsPrivateFollowUp ? { privateFollowUp: 'Arrange to provide the remaining details privately with the resort desk before the service.' } : {})
+		})
 	};
 }
 
@@ -223,114 +305,187 @@ export async function spendServiceBookingBudget(ctx: MutationCtx, guestPhone: st
 	await enforceRateLimit(ctx, 'service-booking:global', siteBookingsPerHour, HOUR);
 }
 
+/** What the guest is told about one booked appointment, on first confirmation and on a repeated yes. */
+async function appointmentResult(ctx: ReadCtx, quote: ServiceQuote, appointment: Doc<'appointments'>, alreadyConfirmed: boolean) {
+	return {
+		appointmentId: appointment._id, confirmationCode: appointment.confirmationCode,
+		accessToken: appointment.accessToken,
+		paymentRequired: Boolean(appointment.rangeOffer),
+		depositPaid: appointment.amountPaid > 0,
+		...(appointment.rangeOffer ? {
+			pricingMode: 'range' as const,
+			minimum: appointment.rangeOffer.minimum,
+			maximum: appointment.rangeOffer.maximum,
+			deposit: appointment.rangeOffer.deposit,
+			dueNow: appointment.rangeOffer.dueNow,
+			conditions: appointment.rangeOffer.conditions,
+			cancellationPolicy: appointment.rangeOffer.cancellationPolicy,
+			offerVersion: appointment.rangeOffer.version,
+		} : {}),
+		service: quote.serviceName, durationMin: quote.durationMin ?? (appointment.end - appointment.start) / MINUTE, price: appointment.price, currency: appointment.currency, ...resortLocalParts(appointment.start),
+		staff: firstName((await ctx.db.get(appointment.staffId))?.name ?? 'Staff'), alreadyConfirmed
+	};
+}
+
+type AppointmentResult = Awaited<ReturnType<typeof appointmentResult>>;
+
+function confirmedList(quotes: ServiceQuote[], results: AppointmentResult[], alreadyConfirmed: boolean) {
+	const fixed = results.filter(result => !result.paymentRequired);
+	const unpaid = results.filter(result => result.paymentRequired && !result.depositPaid);
+	return {
+		items: results.map((result, index) => ({ item: index + 1, guestName: quotes[index].guestName, ...result })),
+		currency: results[0].currency,
+		...(fixed.length ? { total: fixed.reduce((sum, result) => sum + result.price, 0) } : {}),
+		...(unpaid.length ? { dueNow: unpaid.reduce((sum, result) => sum + (result.dueNow ?? 0), 0) } : {}),
+		alreadyConfirmed
+	};
+}
+
+function itemConflict(error: unknown): { item: number; alternatives: string[] } | null {
+	if (!(error instanceof ConvexError)) return null;
+	let data: unknown = error.data;
+	if (typeof data === 'string') {
+		try { data = JSON.parse(data); } catch { return null; }
+	}
+	if (!data || typeof data !== 'object' || !('code' in data) || data.code !== 'service_item_conflict' || !('item' in data) || typeof data.item !== 'number') return null;
+	const alternatives = 'alternatives' in data && Array.isArray(data.alternatives) ? data.alternatives.filter((time): time is string => typeof time === 'string') : [];
+	return { item: data.item, alternatives };
+}
+
+const appointmentSourceValidator = v.union(v.literal('web'), v.literal('whatsapp'), v.literal('messenger'), v.literal('line'), v.literal('instagram'), v.literal('admin'));
+
+const chatAppointmentInputValidator = v.object({
+	serviceId: v.id('services'), durationMin: v.number(), expectedPrice: v.number(), expectedRange: v.union(rangedPriceValidator, v.null()),
+	start: v.number(), staffId: v.optional(v.id('staff')), guestName: v.string(), guestPhone: v.string(), guestEmail: v.optional(v.string()),
+	contactOnlyChatQuote: v.optional(v.boolean()), intakeRevision: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator),
+	attendeeId: v.optional(v.id('customers')), bookingId: v.optional(v.id('bookings')), chatSessionId: v.id('conversations'), source: appointmentSourceValidator
+});
+
+/**
+ * Books a confirmed list in order inside a sub-transaction. Each item's staff check reads the appointments
+ * created for the earlier items, so overlapping items get different staff. A conflict on any item throws,
+ * which rolls back every appointment, order and counter this call wrote.
+ */
+export const createChatServiceAppointments = internalMutation({
+	args: { inputs: v.array(chatAppointmentInputValidator) },
+	handler: async (ctx, { inputs }) => {
+		const appointmentIds: Id<'appointments'>[] = [];
+		for (const [index, input] of inputs.entries()) {
+			let appointmentId: Id<'appointments'>;
+			try {
+				appointmentId = (await createAppointmentRecord(ctx, input)).appointmentId;
+			} catch (error) {
+				if (!(error instanceof Error) || error.message !== SLOT_CONFLICT) throw error;
+				// Alternatives account for the earlier items of this list, which roll back with this refusal.
+				const service = await ctx.db.get(input.serviceId);
+				const slots = service
+					? await openStarts(ctx, await activeServiceStaff(ctx, service, input.staffId), resortLocalParts(input.start).date, (input.durationMin + service.bufferMin) * MINUTE)
+					: [];
+				refuse('service_item_conflict', SLOT_CONFLICT, { item: index, alternatives: nearestTimes(slots, input.start) });
+			}
+			// Each appointment spends one booking. Outside the try/catch: a refusal rolls back the whole list.
+			await spendServiceBookingBudget(ctx, input.guestPhone);
+			appointmentIds.push(appointmentId);
+		}
+		return appointmentIds;
+	}
+});
+
 export const confirmChatServiceBooking = internalMutation({
 	args: { durableTool: v.optional(durableToolValidator), sessionId: v.id('conversations'), deadlineAt: v.optional(v.number()), expectedProposal: v.optional(v.string()) },
 	handler: async (ctx, args) => withDurableTool(ctx, args.sessionId, args.durableTool, async (event) => {
 		const session = await sessionFor(ctx, args.sessionId);
 		assertChatWriteAllowed(session, args.deadlineAt);
-		const quote = session.pendingServiceQuote;
-		assertSameProposal(quote, args.expectedProposal);
-		if (!quote) refuse('refused', 'No prepared service booking. Call prepare_service_booking first.');
-		const existing = quote.appointmentId ? await ctx.db.get(quote.appointmentId) : null;
-		if (existing) {
-			if (existing.status === 'cancelled') refuse('refused', 'That appointment has been cancelled. Prepare a new booking if the guest requests one.');
-			return {
-				appointmentId: existing._id, confirmationCode: existing.confirmationCode,
-				accessToken: existing.accessToken,
-				paymentRequired: Boolean(existing.rangeOffer),
-				depositPaid: existing.amountPaid > 0,
-				...(existing.rangeOffer ? {
-					pricingMode: 'range' as const,
-					minimum: existing.rangeOffer.minimum,
-					maximum: existing.rangeOffer.maximum,
-					deposit: existing.rangeOffer.deposit,
-					dueNow: existing.rangeOffer.dueNow,
-					conditions: existing.rangeOffer.conditions,
-					cancellationPolicy: existing.rangeOffer.cancellationPolicy,
-					offerVersion: existing.rangeOffer.version,
-				} : {}),
-				service: quote.serviceName, durationMin: quote.durationMin ?? (existing.end - existing.start) / MINUTE, price: existing.price, currency: existing.currency, ...resortLocalParts(existing.start),
-				staff: firstName((await ctx.db.get(existing.staffId))?.name ?? 'Staff'), alreadyConfirmed: true
-			};
+		assertSameProposalIdentity(serviceProposalIdentity(session), args.expectedProposal);
+		const list = pendingServiceList(session);
+		if (!list) refuse('refused', 'No prepared service booking. Call prepare_service_booking first.');
+		const { items } = list;
+		const single = items.length === 1;
+		if (serviceListBooked(items)) {
+			const existing = await Promise.all(items.map(item => item.appointmentId ? ctx.db.get(item.appointmentId) : null));
+			if (existing.some(row => !row || row.status === 'cancelled')) {
+				refuse('refused', single ? 'That appointment has been cancelled. Prepare a new booking if the guest requests one.' : 'One of these appointments has been cancelled. Prepare a new booking if the guest requests one.');
+			}
+			const results = await Promise.all(items.map((item, index) => appointmentResult(ctx, item, existing[index]!, true)));
+			return single ? results[0] : confirmedList(items, results, true);
 		}
-		if (Date.now() - quote.createdAt >= (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes * 60_000) {
+		if (list.reviewRequired) {
+			refuse('refused', 'The service list changed after the guest last saw it. Call prepare_service_booking with action "review", read the list back and ask for yes again.');
+		}
+		if (Date.now() - Math.min(...items.map(item => item.createdAt)) >= (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes * 60_000) {
 			refuse('refused', 'The prepared service booking expired. Call prepare_service_booking again.');
 		}
-		const service = await activeService(ctx, quote.serviceSlug);
-		const stale = { error: 'The service details changed. Call prepare_service_booking again.', alternatives: [] };
-		let option;
-		try {
-			option = resolveServiceOption(service, quote.durationMin);
-		} catch (error) {
-			if (!(error instanceof ConvexError)) throw error;
-			return stale;
+		const plans = [];
+		for (const [index, quote] of items.entries()) {
+			const service = await activeService(ctx, quote.serviceSlug);
+			const stale = { error: 'The service details changed. Call prepare_service_booking again.', alternatives: [], ...(single ? {} : { failedItem: index + 1, service: quote.serviceName, guestName: quote.guestName }) };
+			let option;
+			try {
+				option = resolveServiceOption(service, quote.durationMin);
+			} catch (error) {
+				if (!(error instanceof ConvexError)) throw error;
+				return stale;
+			}
+			if (option.price !== quote.price || service.currency !== quote.currency || !sameRangedPrice(option.rangedPrice, quote.rangedPrice)) return stale;
+			if (option.rangedPrice) {
+				const freshOffer = buildServiceRangeOffer({
+					serviceId: service._id,
+					serviceSlug: service.slug,
+					serviceName: service.name,
+					durationMin: option.durationMin,
+					start: quote.start,
+					currency: service.currency,
+					rangedPrice: option.rangedPrice,
+				});
+				if (quote.rangeOffer?.version !== freshOffer.version) return stale;
+			}
+			const intake = await resolveAppointmentIntake(ctx, service);
+			if (quote.intakeRevision === undefined ? intake.fields.length > 0 : intake.revision !== quote.intakeRevision) return stale;
+			plans.push({ quote, service, option });
 		}
-		if (option.price !== quote.price || service.currency !== quote.currency || !sameRangedPrice(option.rangedPrice, quote.rangedPrice)) return stale;
-		if (option.rangedPrice) {
-			const freshOffer = buildServiceRangeOffer({
-				serviceId: service._id,
-				serviceSlug: service.slug,
-				serviceName: service.name,
-				durationMin: option.durationMin,
-				start: quote.start,
-				currency: service.currency,
-				rangedPrice: option.rangedPrice,
-			});
-			if (quote.rangeOffer?.version !== freshOffer.version) return stale;
-		}
-		const intake = await resolveAppointmentIntake(ctx, service);
-		if (quote.intakeRevision === undefined ? intake.fields.length > 0 : intake.revision !== quote.intakeRevision) return stale;
-		const date = resortLocalParts(quote.start).date;
-		// Only the provider's verified sender number can establish a stay link.
+		// Only the provider's verified sender number can establish a stay link. The list shares one phone.
 		const verifiedPhone = session.channel === 'whatsapp' ? session.visitorPhone : undefined;
-		const stays = verifiedPhone && verifiedPhone.trim() === quote.guestPhone ? await bookingsByPhone(ctx, verifiedPhone, 100) : [];
-		// Link only a stay that covers the service date (arrival and departure days included).
-		const stay = stays.filter((booking) => booking.status !== 'cancelled' && booking.checkIn <= date && booking.checkOut >= date)
-			.sort((a, b) => a.checkIn.localeCompare(b.checkIn))[0];
+		const stays = verifiedPhone && verifiedPhone.trim() === items[0].guestPhone ? await bookingsByPhone(ctx, verifiedPhone, 100) : [];
 		const attendee = args.expectedProposal && session.channel === 'web' && event?.channel === 'web'
-			&& event.admittedAt !== undefined && quote.createdAt <= event.admittedAt
+			&& event.admittedAt !== undefined && items.every(item => item.createdAt <= event.admittedAt!)
 			? await confirmServiceAttendee(ctx, event.serviceAttendee)
 			: null;
-		let created: Awaited<ReturnType<typeof createAppointmentRecord>>;
-		try {
-			created = await createAppointmentRecord(ctx, {
-				serviceId: service._id, durationMin: option.durationMin, expectedPrice: quote.price, expectedRange: quote.rangedPrice ?? null, start: quote.start, ...(quote.staffId ? { staffId: quote.staffId } : {}),
+		const inputs = plans.map(({ quote, service, option }) => {
+			const date = resortLocalParts(quote.start).date;
+			// Link only a stay that covers the service date (arrival and departure days included).
+			const stay = stays.filter((booking) => booking.status !== 'cancelled' && booking.checkIn <= date && booking.checkOut >= date)
+				.sort((a, b) => a.checkIn.localeCompare(b.checkIn))[0];
+			// In a family list, "this is for me" belongs only to the items booked under the chat contact's own name.
+			return {
+				serviceId: service._id, durationMin: option.durationMin, expectedPrice: quote.price, expectedRange: quote.rangedPrice ?? null, start: quote.start,
+				...(quote.staffId ? { staffId: quote.staffId } : {}),
 				guestName: quote.guestName, guestPhone: quote.guestPhone,
-				...(quote.intakeRevision === undefined ? { contactOnlyChatQuote: true } : { intakeRevision: quote.intakeRevision, intakeAnswers: quote.intakeAnswers }),
-				guestEmail: session.visitorEmail,
-				attendeeId: attendee?.customerId,
+				...(quote.intakeRevision === undefined
+					? { contactOnlyChatQuote: true }
+					: { intakeRevision: quote.intakeRevision, ...(quote.intakeAnswers ? { intakeAnswers: quote.intakeAnswers } : {}) }),
+				...(session.visitorEmail ? { guestEmail: session.visitorEmail } : {}),
+				...(attendee && (single || sameGuestName(quote.guestName, session.visitorName)) ? { attendeeId: attendee.customerId } : {}),
 				...(stay ? { bookingId: stay._id } : {}), chatSessionId: args.sessionId,
-				source: session.channel === 'facebook' ? 'messenger' : session.channel === 'email' || session.channel === 'sms' ? 'admin' : session.channel
-			});
-		} catch (error) {
-			if (!(error instanceof Error) || error.message !== SLOT_CONFLICT) throw error;
-			const staff = await activeServiceStaff(ctx, service, quote.staffId);
-			const slots = await openStarts(ctx, staff, date, (option.durationMin + service.bufferMin) * MINUTE);
-			return { error: SLOT_CONFLICT, alternatives: nearestTimes(slots, quote.start) };
-		}
-		await spendServiceBookingBudget(ctx, quote.guestPhone);
-		await ctx.db.patch(args.sessionId, {
-			pendingServiceQuote: { ...quote, appointmentId: created.appointmentId },
-			confirmedServiceContact: { guestName: quote.guestName, guestPhone: quote.guestPhone, createdAt: quote.createdAt },
+				source: session.channel === 'facebook' ? 'messenger' as const : session.channel === 'email' || session.channel === 'sms' ? 'admin' as const : session.channel
+			};
 		});
-		return {
-			appointmentId: created.appointmentId, confirmationCode: created.confirmationCode,
-			accessToken: created.accessToken,
-			paymentRequired: Boolean(created.rangeOffer),
-			depositPaid: false,
-			...(created.rangeOffer ? {
-				pricingMode: 'range' as const,
-				minimum: created.rangeOffer.minimum,
-				maximum: created.rangeOffer.maximum,
-				deposit: created.rangeOffer.deposit,
-				dueNow: created.rangeOffer.dueNow,
-				conditions: created.rangeOffer.conditions,
-				cancellationPolicy: created.rangeOffer.cancellationPolicy,
-				offerVersion: created.rangeOffer.version,
-			} : {}),
-			service: service.name, durationMin: option.durationMin, price: option.price, currency: service.currency, ...resortLocalParts(quote.start),
-			staff: firstName((await ctx.db.get(created.staffId))?.name ?? 'Staff'), alreadyConfirmed: false
-		};
+		let appointmentIds: Id<'appointments'>[];
+		try {
+			appointmentIds = await ctx.runMutation(internal.services.serviceBookings.createChatServiceAppointments, { inputs });
+		} catch (error) {
+			const conflict = itemConflict(error);
+			if (!conflict) throw error;
+			const failed = items[conflict.item];
+			// Nothing was booked; only the failed item needs a new time.
+			return { error: SLOT_CONFLICT, alternatives: conflict.alternatives, ...(single ? {} : { failedItem: conflict.item + 1, service: failed.serviceName, guestName: failed.guestName, nothingBooked: true }) };
+		}
+		const booked = items.map((quote, index) => ({ ...quote, appointmentId: appointmentIds[index] }));
+		await ctx.db.patch(args.sessionId, {
+			...serviceListPatch(session, booked),
+			confirmedServiceContact: { guestName: items[0].guestName, guestPhone: items[0].guestPhone, createdAt: items[0].createdAt },
+		});
+		const results = await Promise.all(booked.map(async (quote) => appointmentResult(ctx, quote, (await ctx.db.get(quote.appointmentId))!, false)));
+		return single ? results[0] : confirmedList(items, results, false);
 	})
 });
 

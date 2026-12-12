@@ -1,4 +1,4 @@
-import { recentServiceContact } from '../shared/serviceChatContact';
+import { pendingServiceList, recentServiceContact, serviceListBooked, type ServiceQuote } from '../shared/serviceChatContact';
 import { chefMenuPrivacy } from '../shared/intakeCatalog';
 import type { Doc } from '../_generated/dataModel';
 import type { EffectiveSettings } from '../shared/siteSettings';
@@ -71,7 +71,7 @@ export function resortTodayLine(now = Date.now()): string {
 	return `Today is ${date} (${WEEKDAYS[weekday]}) in Koh Samui.`;
 }
 
-const serviceBookingGuidance = `- SERVICES: Follow list_services → check_service_availability → prepare_service_booking with service, local date/time, guest name and phone if needed. If the service offers multiple lengths or a tool returns needsDuration, show the durations and prices and ask which length the guest wants. Pass the chosen durationMin to both service tools. Ask only for applicable bookingQuestions returned by the availability tool. Pass typed intakeAnswers from the guest for this activity only. Keep one agreed contact across activities in the same itinerary and collect each activity’s own counts and preferences. If the route changes to an airport drop-off, remove any arrival flight answer. Offer the private desk step when requested by the tool. For chef dinner, ${chefMenuPrivacy} Use only the private callback flag for that request and leave the health details out of the quote. Read back the exact summary including duration and applicable answers and ask for "yes"; after the guest agrees in a later message, call confirm_service_booking. Fixed-price services are paid at the resort. Ranged-price services show their minimum–maximum range, deposit due now, pricing conditions, and cancellation terms, and return a paymentUrl after confirmation so the guest can review and pay the deposit online to secure the slot—share that paymentUrl exactly and never say a ranged service is paid at the resort without deposit. Never invent times or prices. If check_service_availability says scheduled: false, say that date is not scheduled yet (never "fully booked").`;
+const serviceBookingGuidance = `- SERVICES: Follow list_services → check_service_availability → prepare_service_booking with service, local date/time, guest name and phone if needed. If the service offers multiple lengths or a tool returns needsDuration, show the durations and prices and ask which length the guest wants. Pass the chosen durationMin to both service tools. Ask only for applicable bookingQuestions returned by the availability tool. Pass typed intakeAnswers from the guest for this activity only. Keep one agreed contact across activities in the same itinerary and collect each activity’s own counts and preferences. If the route changes to an airport drop-off, remove any arrival flight answer. Offer the private desk step when requested by the tool. For chef dinner, ${chefMenuPrivacy} Use only the private callback flag for that request and leave the health details out of the quote. When several people or services are booked together (for example a family), collect every person's service, time and preferences first and add each one with prepare_service_booking (up to 6; one shared contact phone). Use action "change" or "remove" with the item number to edit the list and "review" to show it again. Read back the whole list from the latest result, every item with its guest, duration and applicable answers plus the total, and ask for one "yes"; after the guest agrees in a later message, call confirm_service_booking once, which books every item or none. Never say anything is booked before confirm_service_booking returns confirmation codes. If it reports a failedItem, nothing was booked: offer that item's alternatives only, then change it and read the list back again. Fixed-price services are paid at the resort. Ranged-price services show their minimum–maximum range, deposit due now, pricing conditions, and cancellation terms, and return a paymentUrl after confirmation so the guest can review and pay the deposit online to secure the slot—share that paymentUrl exactly and never say a ranged service is paid at the resort without deposit. Never invent times or prices. If check_service_availability says scheduled: false, say that date is not scheduled yet (never "fully booked").`;
 
 function messagingBookingGuidance(channel: 'line' | 'facebook' | 'whatsapp' | 'instagram', siteUrl?: string) {
 	const bookingUrl = `${normalizeSiteUrl(siteUrl) ?? ''}/booking`;
@@ -118,17 +118,27 @@ function bookingStateGuidance(session: Doc<'conversations'>, properties: Doc<'pr
 			"- CANCELLATION waiting for the guest's yes. If the latest message agrees, call cancel_booking again with the same reference."
 		);
 	}
-	const serviceQuote = session.pendingServiceQuote;
+	const serviceList = pendingServiceList(session);
 	const recentContact = recentServiceContact(session, now, quoteValidityMinutes);
 	if (recentContact) {
 		lines.push(`- The guest already agreed to use ${recentContact.guestName} as the contact on their recent service booking. If they want to use that contact for another activity, pass the same name. The server can reuse the phone for that same contact in this conversation.`);
 	}
-	if (serviceQuote && !serviceQuote.appointmentId && fresh(serviceQuote.createdAt)) {
-		const local = resortLocalParts(serviceQuote.start);
-		const priceSummary = serviceQuote.rangeOffer
-			? `${serviceQuote.currency} ${serviceQuote.rangeOffer.minimum / 100}–${serviceQuote.rangeOffer.maximum / 100} (deposit ${serviceQuote.currency} ${serviceQuote.rangeOffer.dueNow / 100}; ${serviceQuote.rangeOffer.conditions})`
-			: `${serviceQuote.currency} ${serviceQuote.price / 100}`;
-		lines.push(`- HELD SERVICE BOOKING waiting for the guest's yes: ${serviceQuote.serviceName}${serviceQuote.durationMin === undefined ? '' : ` (${serviceQuote.durationMin} min)`}, ${local.date} ${local.time}, ${serviceQuote.guestName}, ${priceSummary}. Call confirm_service_booking only if the guest is agreeing to this exact summary as the latest service proposal shown. If the guest is choosing a duration, prepare and show a new summary before asking for confirmation.`);
+	const serviceItems = serviceList && !serviceListBooked(serviceList.items) ? serviceList.items : [];
+	if (serviceItems.length && serviceItems.every(item => fresh(item.createdAt))) {
+		const describe = (serviceQuote: ServiceQuote) => {
+			const local = resortLocalParts(serviceQuote.start);
+			const priceSummary = serviceQuote.rangeOffer
+				? `${serviceQuote.currency} ${serviceQuote.rangeOffer.minimum / 100}–${serviceQuote.rangeOffer.maximum / 100} (deposit ${serviceQuote.currency} ${serviceQuote.rangeOffer.dueNow / 100}; ${serviceQuote.rangeOffer.conditions})`
+				: `${serviceQuote.currency} ${serviceQuote.price / 100}`;
+			return `${serviceQuote.serviceName}${serviceQuote.durationMin === undefined ? '' : ` (${serviceQuote.durationMin} min)`}, ${local.date} ${local.time}, ${serviceQuote.guestName}, ${priceSummary}`;
+		};
+		if (serviceList?.reviewRequired) {
+			lines.push(`- SERVICE LIST (changed since the guest last saw it; not confirmable): ${serviceItems.map((item, index) => `${index + 1}. ${describe(item)}`).join('; ')}. Fix or show it with prepare_service_booking (action "review") and ask for yes again before confirming.`);
+		} else if (serviceItems.length === 1) {
+			lines.push(`- HELD SERVICE BOOKING waiting for the guest's yes: ${describe(serviceItems[0])}. Call confirm_service_booking only if the guest is agreeing to this exact summary as the latest service proposal shown. If the guest is choosing a duration, prepare and show a new summary before asking for confirmation.`);
+		} else {
+			lines.push(`- HELD SERVICE LIST waiting for one yes: ${serviceItems.map((item, index) => `${index + 1}. ${describe(item)}`).join('; ')}. Call confirm_service_booking only if the guest is agreeing to this exact list as the latest service proposal shown; it books every item or none.`);
+		}
 	}
 	if (isMessaging && session.pendingServiceCancellation && fresh(session.pendingServiceCancellation.createdAt)) {
 		lines.push("- SERVICE CANCELLATION waiting for the guest's yes. If the latest message agrees, call cancel_booking again with the same SVC- reference.");

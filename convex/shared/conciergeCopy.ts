@@ -647,6 +647,34 @@ function serviceDurationLabel(durationMin: unknown, locale: 'en' | 'th' | 'ko') 
 	return typeof durationMin === 'number' ? `${durationMin} ${{ en: 'min', th: 'นาที', ko: '분' }[locale]}` : '';
 }
 
+type ServiceListItem = Record<string, unknown>;
+
+function serviceListAmount(item: ServiceListItem) {
+	const amount = typeof item.minimum === 'number' && typeof item.maximum === 'number'
+		? `${item.minimum.toLocaleString('en-US')}–${item.maximum.toLocaleString('en-US')}`
+		: Number(item.price).toLocaleString('en-US');
+	return `${item.currency} ${amount}`;
+}
+
+/** One line per family member's service, then the combined total and any deposit due now. */
+function serviceListLines(result: Record<string, unknown>, locale: 'en' | 'th' | 'ko', booked: boolean) {
+	const items = (Array.isArray(result.items) ? result.items : []) as ServiceListItem[];
+	const lines = items.flatMap(item => {
+		const duration = serviceDurationLabel(item.durationMin, locale);
+		const details = [booked ? item.confirmationCode : undefined, item.guestName, `${item.service} · ${item.date} ${item.time}`, duration, item.staff, serviceListAmount(item)]
+			.filter(part => typeof part === 'string' && part).join(' · ');
+		const head = booked ? details : `${item.item}. ${details}`;
+		const answers = Array.isArray(item.bookedQuestions) ? item.bookedQuestions as Array<{ label: string; value: string | number | boolean }> : [];
+		const extras = booked
+			? [item.paymentUrl]
+			: [item.staffPreferenceIgnored, ...answers.map(({ label, value }) => `${label}: ${value}`), item.privateFollowUp];
+		return [head, ...extras.filter((extra): extra is string => typeof extra === 'string' && Boolean(extra)).map(extra => `   ${extra}`)];
+	});
+	if (typeof result.total === 'number') lines.push(`${{ en: 'Total', th: 'รวม', ko: '합계' }[locale]}: ${result.currency} ${result.total.toLocaleString('en-US')}`);
+	if (typeof result.dueNow === 'number') lines.push(`${{ en: 'Deposit due now', th: 'มัดจำที่ต้องชำระตอนนี้', ko: '지금 결제할 보증금' }[locale]}: ${result.currency} ${result.dueNow.toLocaleString('en-US')}`);
+	return lines;
+}
+
 /** Only committed tool results may supply transaction acknowledgements. */
 export function committedReply(name: string, result: Record<string, unknown>, message: string): string | null {
 	if (result.error || result.ok === false) return null;
@@ -654,6 +682,10 @@ export function committedReply(name: string, result: Record<string, unknown>, me
 	if (name === 'confirm_booking' && typeof result.confirmationCode === 'string' && typeof result.total === 'number') {
 		const title = { en: result.status === 'paid' ? 'Villa booking confirmed; payment received.' : 'Villa booking created; payment is pending.', th: result.status === 'paid' ? 'ยืนยันการจองวิลล่าแล้วครับ ชำระเงินแล้ว' : 'สร้างการจองวิลล่าแล้วครับ ยังรอชำระเงิน', ko: result.status === 'paid' ? '빌라 예약이 확정되었습니다. 결제가 완료되었습니다.' : '빌라 예약이 생성되었습니다. 결제 대기 중입니다.' }[locale];
 		return `${title}\n${result.confirmationCode}\n${result.property} · ${result.checkIn} → ${result.checkOut}\n${result.guests} guests · ${result.nights} nights\n${result.currency} ${result.total.toLocaleString('en-US')}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${typeof result.paymentUrl === 'string' ? result.paymentUrl : ''}`.trim();
+	}
+	if (name === 'confirm_service_booking' && Array.isArray(result.items) && result.items.length) {
+		const title = { en: 'Service bookings confirmed. Fixed-price services are paid at the resort.', th: 'ยืนยันการจองบริการทั้งหมดแล้วครับ บริการราคาคงที่ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 모두 확정되었습니다. 고정 요금 서비스는 리조트에서 결제해 주세요.' }[locale];
+		return [title, ...serviceListLines(result, locale, true)].join('\n');
 	}
 	if (name === 'confirm_service_booking' && typeof result.confirmationCode === 'string') {
 		const title = { en: 'Service booking confirmed. Payment is at the resort.', th: 'ยืนยันการจองบริการแล้วครับ ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 확정되었습니다. 리조트에서 결제해 주세요.' }[locale];
@@ -709,6 +741,11 @@ export function proposalReply(name: string, result: Record<string, unknown>, mes
 		const options = (result.options as Array<{ durationMin: number; price: number }>).map(({ durationMin, price }) =>
 			`${serviceDurationLabel(durationMin, locale)} · ${result.currency} ${price.toLocaleString('en-US')}`);
 		return [result.service, ...options, question].join('\n');
+	}
+	if (name === 'prepare_service_booking' && Array.isArray(result.items)) {
+		if (!result.items.length) return { en: 'The service list is now empty. Nothing was booked.', th: 'ไม่มีบริการในรายการแล้วครับ ยังไม่ได้จองอะไร', ko: '서비스 목록이 비었습니다. 예약된 것은 없습니다.' }[locale];
+		const title = { en: 'Service booking proposal — not confirmed yet. One yes books all of these.', th: 'รายละเอียดที่เตรียมไว้ ยังไม่ได้ยืนยันการจองบริการครับ ตอบ “ใช่” ครั้งเดียวเพื่อจองทั้งหมด', ko: '서비스 예약 제안입니다. 아직 확정되지 않았습니다. 한 번의 “네”로 모두 예약됩니다.' }[locale];
+		return [title, ...serviceListLines(result, locale, false), confirm].join('\n');
 	}
 	if (name === 'prepare_service_booking' && typeof result.price === 'number') {
 		const title = { en: 'Service booking proposal — not confirmed yet.', th: 'รายละเอียดที่เตรียมไว้ ยังไม่ได้ยืนยันการจองบริการครับ', ko: '서비스 예약 제안입니다. 아직 확정되지 않았습니다.' }[locale];

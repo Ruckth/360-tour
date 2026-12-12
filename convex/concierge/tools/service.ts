@@ -33,6 +33,11 @@ export async function checkServiceAvailability(ctx: ActionCtx, fnArgs: ToolArgs,
   return humanToolResult(result);
 }
 
+const itemActions = ['add', 'change', 'remove', 'review'] as const;
+function isItemAction(value: unknown): value is typeof itemActions[number] {
+  return typeof value === 'string' && (itemActions as readonly string[]).includes(value);
+}
+
 export async function prepareServiceBooking(ctx: ActionCtx, fnName: 'prepare_service_booking', fnArgs: ToolArgs, toolContext: ToolContext): Promise<string> {
   const summary = await ctx.runMutation(internal.services.serviceBookings.prepareChatServiceBooking, {
     sessionId: toolContext.sessionId,
@@ -43,7 +48,9 @@ export async function prepareServiceBooking(ctx: ActionCtx, fnName: 'prepare_ser
     time: String(fnArgs.time ?? ''), guestName: String(fnArgs.guestName ?? ''),
     ...(typeof fnArgs.guestPhone === 'string' ? { guestPhone: fnArgs.guestPhone } : {}),
     ...(fnArgs.intakeAnswers ? { intakeAnswers: fnArgs.intakeAnswers as IntakeAnswers } : {}),
-    ...(typeof fnArgs.staffPreference === 'string' ? { staffPreference: fnArgs.staffPreference } : {})
+    ...(typeof fnArgs.staffPreference === 'string' ? { staffPreference: fnArgs.staffPreference } : {}),
+    ...(isItemAction(fnArgs.action) ? { action: fnArgs.action } : {}),
+    ...(typeof fnArgs.item === 'number' ? { item: fnArgs.item } : {})
   });
   return presentMutationToolResult({ name: fnName, result: summary }, toolContext.siteUrl);
 }

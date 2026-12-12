@@ -6,7 +6,11 @@ export function proposalIdentity(quote: object | undefined): string {
 }
 
 export function assertSameProposal(quote: object | undefined, expected?: string) {
-	if (expected !== undefined && proposalIdentity(quote) !== expected) {
+	assertSameProposalIdentity(proposalIdentity(quote), expected);
+}
+
+export function assertSameProposalIdentity(identity: string, expected?: string) {
+	if (expected !== undefined && identity !== expected) {
 		throw new Error('The booking proposal changed. Show the current summary and ask for confirmation again.');
 	}
 }

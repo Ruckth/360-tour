@@ -18,6 +18,7 @@ import { enforceRateLimit } from './rateLimit';
 import { serviceAttendeeForTurn } from '../pos/model';
 import { propertyStaffReplyHours } from '../catalog/model';
 import { refuse } from '../shared/refuse';
+import { openServiceItems } from '../shared/serviceChatContact';
 
 const BROWSER_HANDOFF_TTL_MS = 5 * 60 * 1000;
 
@@ -55,7 +56,7 @@ function publicSession(session: Doc<'conversations'>, staffReplyHours: number, p
 		createdAt: session.createdAt,
 		aiPaused: Boolean(session.aiPaused),
 		pendingReplyMessageId,
-		pendingServiceConfirmation: Boolean(session.pendingServiceQuote && !session.pendingServiceQuote.appointmentId),
+		pendingServiceConfirmation: openServiceItems(session).length > 0,
 		handoffAccepted: handoffAccepted(session),
 		staffReplyHours,
 	};

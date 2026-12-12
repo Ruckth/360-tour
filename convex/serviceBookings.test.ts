@@ -14,7 +14,7 @@ import { api, internal } from './_generated/api';
 import { createAppointmentRecord, localDateTimeUtc } from './services/model';
 import schema from './schema';
 import type { IntakePlacements, IntakePreferences } from './shared/intakeCatalog';
-import { proposalIdentity } from './shared/chatWriteGuard';
+import { serviceProposalIdentity } from './shared/serviceChatContact';
 
 const modules = import.meta.glob('./**/*.ts');
 const date = '2026-09-25';
@@ -136,13 +136,14 @@ describe('service intake', () => {
 		const s = await setup();
 		await prepare(s);
 		await s.t.run(async ctx => {
-			const quote = (await ctx.db.get(s.sessionId))?.pendingServiceQuote;
+			const quote = (await ctx.db.get(s.sessionId))?.pendingServiceQuotes?.items[0];
 			if (!quote) throw new Error('Expected a prepared quote');
 			const { intakeRevision, intakeProposalId, ...historical } = quote;
 			void intakeRevision;
 			void intakeProposalId;
 			await ctx.db.patch(s.serviceId, { slug: 'airport-transfer' });
-			await ctx.db.patch(s.sessionId, { pendingServiceQuote: { ...historical, serviceSlug: 'airport-transfer' } });
+			// A legacy single quote, stored before lists existed.
+			await ctx.db.patch(s.sessionId, { pendingServiceQuotes: undefined, pendingServiceQuote: { ...historical, serviceSlug: 'airport-transfer' } });
 		});
 		const confirm = internal.services.serviceBookings.confirmChatServiceBooking;
 		if (enabled) {
@@ -320,7 +321,7 @@ describe('AI service booking', () => {
 		expect(await s.t.query(internal.services.serviceBookings.checkServiceAvailability, { serviceSlug, date, time, durationMin: 90 })).toEqual(choice);
 		expect(await prepare(s, { durationMin: 90 })).toEqual(choice);
 		const session = await s.t.run(ctx => ctx.db.get(s.sessionId));
-		expect(session?.pendingServiceQuote).toBeUndefined();
+		expect(session?.pendingServiceQuotes).toBeUndefined();
 	});
 
 	it('asks for a duration, then quotes and confirms the chosen option', async () => {
@@ -435,7 +436,7 @@ describe('AI service booking', () => {
 		expect(open).toMatchObject({ available: true });
 		const summary = await prepare(s);
 		expect(summary).toMatchObject({ service: 'Thai massage', date, time: '14:00', price: 200000, staff: 'any available therapist/staff' });
-		expect((await s.t.run(async (ctx) => ctx.db.get(s.sessionId)))?.pendingServiceQuote).toMatchObject({ start: at('14:00'), guestPhone: '66956823432' });
+		expect((await s.t.run(async (ctx) => ctx.db.get(s.sessionId)))?.pendingServiceQuotes?.items).toMatchObject([{ start: at('14:00'), guestPhone: '66956823432' }]);
 		expect(await appointments(s.t)).toHaveLength(0);
 	});
 
@@ -476,7 +477,8 @@ describe('AI service booking', () => {
 		await prepare(s);
 		await s.t.run(async (ctx) => {
 			const session = await ctx.db.get(s.sessionId);
-			await ctx.db.patch(s.sessionId, { pendingServiceQuote: { ...session!.pendingServiceQuote!, createdAt: Date.now() - 16 * 60_000 } });
+			const items = session!.pendingServiceQuotes!.items.map(item => ({ ...item, createdAt: Date.now() - 16 * 60_000 }));
+			await ctx.db.patch(s.sessionId, { pendingServiceQuotes: { items } });
 		});
 		await expect(s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId })).rejects.toThrow('expired');
 		expect(await appointments(s.t)).toHaveLength(0);
@@ -501,6 +503,7 @@ describe('AI service booking', () => {
 		});
 		const result = await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId });
 		expect(result).toMatchObject({ error: expect.stringContaining('just taken'), alternatives: expect.any(Array) });
+		if (!('error' in result)) throw new Error('Expected a conflict');
 		expect(result.alternatives).toHaveLength(3);
 		expect(await appointments(s.t)).toHaveLength(1);
 	});
@@ -628,7 +631,7 @@ describe('AI service booking', () => {
 		const s = await setup();
 		await prepare(s);
 		expect(await prepare(s, { time: '12:00' })).toMatchObject({ error: expect.any(String) });
-		expect((await s.t.run(async (ctx) => ctx.db.get(s.sessionId)))?.pendingServiceQuote).toBeUndefined();
+		expect((await s.t.run(async (ctx) => ctx.db.get(s.sessionId)))?.pendingServiceQuotes).toBeUndefined();
 		await expect(s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId })).rejects.toThrow(/No prepared/);
 	});
 
@@ -671,7 +674,7 @@ describe('AI service booking', () => {
 
 it('cannot confirm a service proposal that was replaced while the yes turn was running', async () => {
 	const s = await setup(); await prepare(s);
-	const expectedProposal = proposalIdentity((await s.t.run(ctx => ctx.db.get(s.sessionId)))?.pendingServiceQuote);
+	const expectedProposal = serviceProposalIdentity((await s.t.run(ctx => ctx.db.get(s.sessionId)))!);
 	await prepare(s, { time: '15:00' });
 	await expect(s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId, expectedProposal })).rejects.toThrow('proposal changed');
 	expect(await appointments(s.t)).toHaveLength(0);
@@ -697,8 +700,7 @@ describe('verified web service attendance', () => {
 			...request, sessionId: credentials.sessionId, guestPhone: '0812345678',
 		});
 		expect(prepared).toMatchObject({ service: 'Thai massage' });
-		const quote = (await s.t.run(ctx => ctx.db.get(credentials.sessionId)))?.pendingServiceQuote;
-		const expectedProposal = proposalIdentity(quote);
+		const expectedProposal = serviceProposalIdentity((await s.t.run(ctx => ctx.db.get(credentials.sessionId)))!);
 		expect(expectedProposal).toBeTruthy();
 		return { credentials, expectedProposal };
 	}
@@ -730,6 +732,23 @@ describe('verified web service attendance', () => {
 		const replay = await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: credentials.sessionId, expectedProposal, durableTool });
 		expect(replay).toEqual(confirmed);
 		expect(await appointments(s.t)).toHaveLength(1);
+	});
+
+	it('links the verified guest only to the family item booked under their own name', async () => {
+		const s = await setup('web', true);
+		const self = await linkedGuest(s, 'Rugby', 'guest@example.com');
+		const credentials = await s.t.mutation(api.messaging.chat.createSession, { channel: 'web' });
+		await s.t.run(ctx => ctx.db.patch(credentials.sessionId, { visitorName: 'Rugby' }));
+		const add = (guestName: string) => s.t.mutation(internal.services.serviceBookings.prepareChatServiceBooking, { ...request, guestName, sessionId: credentials.sessionId, guestPhone: '0812345678' });
+		await add(' rugby ');
+		expect(await add('Kid')).toMatchObject({ items: [{}, { guestName: 'Kid' }] });
+		const expectedProposal = serviceProposalIdentity((await s.t.run(ctx => ctx.db.get(credentials.sessionId)))!);
+		const durableTool = await turn(s, credentials, self.guest, self.serviceForMe);
+		expect(await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: credentials.sessionId, expectedProposal, durableTool }))
+			.toMatchObject({ items: [{ guestName: 'rugby' }, { guestName: 'Kid' }] });
+		const rows = await appointments(s.t);
+		expect(rows.find(row => row.guestName === 'rugby')?.attendeeId).toBe(self.id);
+		expect(rows.find(row => row.guestName === 'Kid')?.attendeeId).toBeUndefined();
 	});
 
 	it.each(['no consent', 'anonymous', 'unverified', 'wrong account', 'revoked before commit'] as const)(
@@ -786,5 +805,148 @@ describe('verified web service attendance', () => {
 		expect(history).toEqual(expect.arrayContaining([
 			expect.objectContaining({ reason: selected.reason, after: { attendeeId: self.id } }),
 		]));
+	});
+});
+
+describe('family service lists', () => {
+	const confirm = (s: Fixture, extra = {}) => s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId, ...extra });
+	const listOf = async (s: Fixture) => (await s.t.run(ctx => ctx.db.get(s.sessionId)))?.pendingServiceQuotes;
+	const block = (s: Fixture, staffId: Fixture['staffId'], time: string, code: string) => s.t.run(ctx => insertFixture(ctx, 'appointments', {
+		serviceId: s.serviceId, staffId, start: at(time), end: at(time) + 60 * 60_000, blockedUntil: at(time) + 75 * 60_000,
+		guestName: 'Other', guestPhone: '000', source: 'admin', status: 'booked', paymentStatus: 'unpaid',
+		price: 200000, currency: 'THB', confirmationCode: code, accessToken: code, createdAt: Date.now()
+	}));
+	const otherStaff = (s: Fixture) => s.t.run(async ctx => (await ctx.db.get(s.serviceId))!.staffIds.find(id => id !== s.staffId)!);
+
+	it('reads back every item with the total and books all of them with one yes', async () => {
+		const s = await setup('whatsapp', true);
+		await prepare(s, { guestName: 'Mom' });
+		await prepare(s, { guestName: 'Dad' });
+		const summary = await prepare(s, { guestName: 'Kid', time: '15:30' });
+		expect(summary).toMatchObject({
+			items: [{ item: 1, guestName: 'Mom', time: '14:00' }, { item: 2, guestName: 'Dad', time: '14:00' }, { item: 3, guestName: 'Kid', time: '15:30' }],
+			guestPhone: '66956823432', currency: 'THB', total: 600000
+		});
+		expect(await appointments(s.t)).toHaveLength(0);
+		const booked = await confirm(s);
+		if (!('items' in booked)) throw new Error('Expected a list confirmation');
+		expect(booked).toMatchObject({ total: 600000, alreadyConfirmed: false });
+		expect(booked.items.map(item => item.confirmationCode)).toEqual([expect.stringMatching(/^SVC-/), expect.stringMatching(/^SVC-/), expect.stringMatching(/^SVC-/)]);
+		const rows = await appointments(s.t);
+		expect(rows).toHaveLength(3);
+		const [mom, dad] = rows.filter(row => row.start === at('14:00'));
+		// Overlapping items get different staff.
+		expect(mom.staffId).not.toBe(dad.staffId);
+		// Not attached to a stay: one order per appointment.
+		const orders = await s.t.run(ctx => ctx.db.query('orders').take(10));
+		expect(orders.map(order => order.appointmentId).sort()).toEqual(rows.map(row => row._id).sort());
+		const replay = await confirm(s);
+		expect(replay).toMatchObject({ alreadyConfirmed: true, items: booked.items.map(({ appointmentId }) => ({ appointmentId })) });
+		expect(await appointments(s.t)).toHaveLength(3);
+	});
+
+	it('books nothing when one item was taken and offers alternatives for that item only', async () => {
+		const s = await setup('whatsapp', true);
+		await prepare(s, { guestName: 'Mom' });
+		await prepare(s, { guestName: 'Dad' });
+		await prepare(s, { guestName: 'Kid', time: '16:00' });
+		await block(s, s.staffId, '16:00', 'SVC-A');
+		await block(s, await otherStaff(s), '16:00', 'SVC-B');
+		const result = await confirm(s);
+		expect(result).toMatchObject({ error: expect.stringContaining('just taken'), failedItem: 3, guestName: 'Kid', nothingBooked: true, alternatives: expect.any(Array) });
+		if (!('alternatives' in result)) throw new Error('Expected alternatives');
+		expect(result.alternatives.length).toBeGreaterThan(0);
+		expect(result.alternatives).not.toContain('16:00');
+		expect((await appointments(s.t)).map(row => row.confirmationCode).sort()).toEqual(['SVC-A', 'SVC-B']);
+		// The earlier items' rate-limit counts and orders rolled back with them.
+		expect((await s.t.run(ctx => ctx.db.query('rateLimits').take(10))).filter(row => row.key.startsWith('service-booking'))).toEqual([]);
+		expect(await s.t.run(ctx => ctx.db.query('orders').take(10))).toEqual([]);
+		expect((await listOf(s))?.items).toHaveLength(3);
+		// Fixing only the failed item lets the same list book.
+		expect(await prepare(s, { action: 'change', item: 3, guestName: 'Kid', time: result.alternatives[0] })).toMatchObject({ items: [{}, {}, { guestName: 'Kid', time: result.alternatives[0] }] });
+		expect(await confirm(s)).toMatchObject({ items: [{}, {}, {}], alreadyConfirmed: false });
+	});
+
+	it('refuses the whole list when overlapping items have only one qualified person', async () => {
+		const s = await setup();
+		await prepare(s, { guestName: 'Mom' });
+		expect(await prepare(s, { guestName: 'Dad' })).toMatchObject({ items: [{ guestName: 'Mom' }, { guestName: 'Dad' }] });
+		expect(await confirm(s)).toMatchObject({ error: expect.stringContaining('just taken'), failedItem: 2, guestName: 'Dad', nothingBooked: true });
+		expect(await appointments(s.t)).toEqual([]);
+	});
+
+	it('changes, removes and reviews items, and refuses a yes after the list changed unseen', async () => {
+		const s = await setup('whatsapp', true);
+		await prepare(s, { guestName: 'Mom' });
+		await prepare(s, { guestName: 'Dad', time: '15:00' });
+		expect(await prepare(s, { action: 'change', item: 2, guestName: 'Dad', time: '16:00' })).toMatchObject({ items: [{ guestName: 'Mom' }, { guestName: 'Dad', time: '16:00' }] });
+		expect(await prepare(s, { action: 'change', item: 3 })).toMatchObject({ error: 'Choose an item number from 1 to 2.' });
+		// A failed change marks the list for review instead of discarding it.
+		expect(await listOf(s)).toMatchObject({ reviewRequired: true });
+		await expect(confirm(s)).rejects.toThrow('action "review"');
+		expect(await prepare(s, { action: 'review' })).toMatchObject({ items: [{ guestName: 'Mom' }, { guestName: 'Dad' }] });
+		// Removing down to one item reads exactly like a single booking.
+		const single = await prepare(s, { action: 'remove', item: 1 });
+		expect(single).toMatchObject({ service: 'Thai massage', guestName: 'Dad', time: '16:00', price: 200000 });
+		expect(single).not.toHaveProperty('items');
+		await s.t.mutation(internal.bookings.bookings.invalidateChatProposal, { sessionId: s.sessionId, kind: 'service' });
+		await expect(confirm(s)).rejects.toThrow('action "review"');
+		expect(await prepare(s, { action: 'remove', item: 1 })).toMatchObject({ items: [] });
+		expect(await listOf(s)).toBeUndefined();
+		await expect(confirm(s)).rejects.toThrow('No prepared service booking');
+	});
+
+	it('keeps a single booking changing in place when the same guest prepares the same service again', async () => {
+		const s = await setup();
+		await prepare(s);
+		const moved = await prepare(s, { time: '15:00' });
+		expect(moved).toMatchObject({ service: 'Thai massage', time: '15:00', guestName: 'Rugby', guestPhone: '66956823432' });
+		expect(moved).not.toHaveProperty('items');
+		expect((await listOf(s))?.items).toHaveLength(1);
+		expect(await confirm(s)).toMatchObject({ service: 'Thai massage', time: '15:00', alreadyConfirmed: false });
+	});
+
+	it('still confirms a legacy single quote stored before lists', async () => {
+		const s = await setup();
+		await prepare(s);
+		await s.t.run(async ctx => {
+			const [quote] = (await ctx.db.get(s.sessionId))!.pendingServiceQuotes!.items;
+			await ctx.db.patch(s.sessionId, { pendingServiceQuotes: undefined, pendingServiceQuote: quote });
+		});
+		const expectedProposal = serviceProposalIdentity((await s.t.run(ctx => ctx.db.get(s.sessionId)))!);
+		const booked = await confirm(s, { expectedProposal });
+		expect(booked).toMatchObject({ service: 'Thai massage', time: '14:00', alreadyConfirmed: false });
+		const session = await s.t.run(ctx => ctx.db.get(s.sessionId));
+		expect(session?.pendingServiceQuote).toBeUndefined();
+		expect(session?.pendingServiceQuotes?.items).toMatchObject([{ appointmentId: expect.any(String) }]);
+		expect(await confirm(s)).toMatchObject({ alreadyConfirmed: true });
+		expect(await appointments(s.t)).toHaveLength(1);
+	});
+
+	it('allows at most six items', async () => {
+		const s = await setup('whatsapp', true);
+		const times = ['09:00', '09:00', '10:30', '10:30', '13:00', '13:00'];
+		for (const [index, time] of times.entries()) await prepare(s, { guestName: `Guest ${index + 1}`, time });
+		expect(await prepare(s, { guestName: 'Guest 7', time: '15:00' })).toMatchObject({ error: expect.stringContaining('At most 6') });
+		expect((await listOf(s))?.items).toHaveLength(6);
+		expect(await prepare(s, { action: 'review' })).toMatchObject({ items: times.map(time => ({ time })), total: 1200000 });
+		// Six appointments fit the default service budget (20 per guest an hour).
+		expect(await confirm(s)).toMatchObject({ items: times.map(time => ({ time })), total: 1200000, alreadyConfirmed: false });
+		expect(await appointments(s.t)).toHaveLength(6);
+	});
+
+	it('refuses a whole list that exceeds the guest\'s hourly service budget and creates nothing', async () => {
+		const s = await setup('whatsapp', true);
+		const admin = await asTestOwner(s.t, { email: 'desk@example.com', emailVerified: true });
+		await admin.mutation(api.settings.settings.update, { bookingRules: { guestBookingsPerHour: 3 } });
+		for (const [index, time] of ['09:00', '09:00', '10:30', '10:30'].entries()) await prepare(s, { guestName: `Guest ${index + 1}`, time });
+		// Each appointment spends one booking: the fourth is refused, and the first three roll back with it.
+		await expect(confirm(s)).rejects.toThrow('Too many requests');
+		expect(await appointments(s.t)).toEqual([]);
+		expect(await s.t.run(ctx => ctx.db.query('orders').take(10))).toEqual([]);
+		expect((await s.t.run(ctx => ctx.db.query('rateLimits').take(10))).filter(row => row.key.startsWith('service-booking'))).toEqual([]);
+		// Dropping one item brings the list within the budget.
+		await prepare(s, { action: 'remove', item: 4 });
+		expect(await confirm(s)).toMatchObject({ items: [{}, {}, {}], alreadyConfirmed: false });
 	});
 });

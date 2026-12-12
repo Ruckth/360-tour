@@ -43,7 +43,7 @@ describe('authoritative facts and capability routing', () => {
 		const reply = await generateTestReply(t, { sessionId, userMessage: message });
 		expect(reply.model).toBe('guardrail'); expect(fetchMock).not.toHaveBeenCalled();
 		const session = await t.run(ctx => ctx.db.get(sessionId));
-		expect(session?.pendingServiceQuote).toBeUndefined(); expect(session?.pendingBookingQuote).toBeUndefined();
+		expect(session?.pendingServiceQuotes).toBeUndefined(); expect(session?.pendingBookingQuote).toBeUndefined();
 	});
 
 	it('redirects off-topic code requests without invoking the provider', async () => {

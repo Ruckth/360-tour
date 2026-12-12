@@ -103,7 +103,7 @@ it('does not reuse a failed service preparation for a corrected invocation in th
   expect(writes).toHaveLength(2);
   expect(JSON.parse(writes[0].resultJson)).toHaveProperty('error');
   expect(JSON.parse(writes[1].resultJson)).toMatchObject({ price: 240000 });
-  expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.pendingServiceQuote).toBeDefined();
+  expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.pendingServiceQuotes?.items).toHaveLength(1);
   expect(await recover(t, args)).toMatchObject({ response: reply.response, outcome: 'awaiting_guest' });
 });
 
@@ -213,7 +213,7 @@ it('never recovers an earlier success after a failed service replacement', async
   await t.mutation(internal.services.serviceBookings.prepareChatServiceBooking, { ...input, sessionId: event.sessionId!, durableTool: { ...args, key: 'first', name: 'prepare_service_booking' } });
   const failure = await t.mutation(internal.services.serviceBookings.prepareChatServiceBooking, { ...input, time: '03:00', sessionId: event.sessionId!, durableTool: { ...args, key: 'replacement', name: 'prepare_service_booking' } });
   expect(failure).toHaveProperty('error');
-  expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.pendingServiceQuote).toBeUndefined();
+  expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.pendingServiceQuotes).toBeUndefined();
   const recovered = await recover(t, args);
   expect(recovered).toMatchObject({ model: 'tool_recovery', outcome: 'needs_staff' });
   expect(recovered.response).not.toContain('Service booking proposal');
@@ -229,7 +229,7 @@ it('recovers a service duration question without preparing a new quote', async (
   expect(choice).toMatchObject({ outcome: 'awaiting_guest' });
   expect(choice.response).toContain('Which duration would you like?');
   expect(choice.response).toContain('90 min · THB 3,200');
-  expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.pendingServiceQuote).toBeUndefined();
+  expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.pendingServiceQuotes).toBeUndefined();
   expect(await recover(t, args)).toMatchObject({ response: choice.response, outcome: 'awaiting_guest' });
 });
 
@@ -245,13 +245,39 @@ it.each([undefined, 45])('cannot confirm a held service quote after availability
   mockModel([{ name: 'check_service_availability', args: { ...input, durationMin } }]);
   const choice = await t.action(ctx => runTurnHandler(ctx, chooseAgain.args));
   expect(choice.response).toContain('Which duration would you like?');
-  expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.pendingServiceQuote).toBeUndefined();
+  // The held item stays on the list but cannot be confirmed until the list is shown again.
+  expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.pendingServiceQuotes).toMatchObject({ reviewRequired: true });
   await complete(t, chooseAgain.args);
 
   const yes = await claim(t, 'yes', 'yes');
   mockModel([{ name: 'confirm_service_booking' }]);
   await t.action(ctx => runTurnHandler(ctx, yes.args));
   expect(await t.run(ctx => ctx.db.query('appointments').withIndex('by_chatSession', q => q.eq('chatSessionId', event.sessionId!)).take(1))).toEqual([]);
+});
+
+it('collects a family list in one turn, books it with one yes and recovers both replies after crashes', async () => {
+  const { t, args, event } = await setup();
+  const item = { serviceSlug: 'thai-massage', durationMin: 60, date: '2026-11-14' };
+  mockModel([
+    { name: 'prepare_service_booking', args: { ...item, time: '14:00', guestName: 'Mom Guest' } },
+    { name: 'prepare_service_booking', args: { ...item, time: '16:00', guestName: 'Kid Guest' } },
+  ]);
+  const proposal = await t.action(ctx => runTurnHandler(ctx, args));
+  expect(proposal.outcome).toBe('awaiting_guest');
+  expect(proposal.response).toContain('One yes books all of these');
+  expect(proposal.response).toContain('1. Mom Guest · Traditional Thai Massage · 2026-11-14 14:00 · 60 min');
+  expect(proposal.response).toContain('2. Kid Guest · Traditional Thai Massage · 2026-11-14 16:00');
+  expect(proposal.response).toContain('Total: THB 4,800');
+  expect(await recover(t, args)).toMatchObject({ response: proposal.response, outcome: 'awaiting_guest' });
+  await complete(t, { eventId: args.eventId, claimToken: 'recovery' });
+  const yes = await claim(t, 'family-yes', 'yes');
+  mockModel([{ name: 'confirm_service_booking' }]);
+  const confirmed = await t.action(ctx => runTurnHandler(ctx, yes.args));
+  expect(confirmed.outcome).toBe('answered');
+  expect(confirmed.response).toContain('Service bookings confirmed.');
+  expect(confirmed.response.match(/SVC-/g)).toHaveLength(2);
+  expect(await recover(t, yes.args)).toMatchObject({ response: confirmed.response, outcome: 'answered' });
+  expect(await t.run(ctx => ctx.db.query('appointments').withIndex('by_chatSession', q => q.eq('chatSessionId', event.sessionId!)).take(10))).toHaveLength(2);
 });
 
 it('presents real service confirmations and both cancellation steps identically live and after crashes', async () => {

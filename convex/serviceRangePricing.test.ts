@@ -1209,3 +1209,30 @@ it('requires a deposit for operational status changes and releases legacy unpaid
 	expect(await read(appointmentId)).toMatchObject({ status: 'cancelled', cancelledBy: 'system:expiry' });
 	await createAppointment();
 });
+
+it('puts deposit services in a family list: fixed-price total, deposit due now and one payment link per appointment', async () => {
+	const { t, admin, staffId } = await setup();
+	await admin.mutation(api.services.commands.createService.createService, {
+		slug: 'foot-massage', name: 'Foot Massage', description: 'Reflexology', category: 'Wellness',
+		durationMin: 60, bufferMin: 15, price: 80000, currency: 'THB', staffIds: [staffId],
+	});
+	const sessionId = await t.run((ctx) => ctx.db.insert('conversations', {
+		guestTokenHash: fixtureGuestTokenHash, channel: 'web', visitorId: 'web-family', visitorName: 'Nadia', visitorPhone: '+66899998888', createdAt: NOW,
+	}));
+	const add = (serviceSlug: string, time: string, guestName: string) => t.mutation(internal.services.serviceBookings.prepareChatServiceBooking, {
+		sessionId, serviceSlug, durationMin: 60, date: DATE, time, guestName,
+	});
+	await add('aroma-massage', '10:00', 'Nadia');
+	const prepared = await add('foot-massage', '12:00', 'Sam');
+	expect(prepared).toMatchObject({ items: [{ pricingMode: 'range', dueNow: 30000 }, { price: 80000 }], total: 80000, dueNow: 30000 });
+	const presentedPrep = JSON.parse(presentMutationToolResult({ name: 'prepare_service_booking', result: prepared }, 'https://example.com')) as { items: Array<Record<string, unknown>>; total: number; dueNow: number; next: string };
+	expect(presentedPrep).toMatchObject({ total: 800, dueNow: 300 });
+	expect(presentedPrep.items[0]).not.toHaveProperty('offerVersion');
+	expect(presentedPrep.next).toContain('deposit');
+	const confirmed = await t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId });
+	expect(confirmed).toMatchObject({ total: 80000, dueNow: 30000 });
+	const presented = JSON.parse(presentMutationToolResult({ name: 'confirm_service_booking', result: confirmed }, 'https://example.com')) as { items: Array<Record<string, unknown>> };
+	expect(presented.items[0]).toMatchObject({ status: 'pending_deposit', paymentUrl: expect.stringContaining('/booking/pay?appointmentId=') });
+	expect(presented.items[1]).not.toHaveProperty('paymentUrl');
+	expect(presented.items[1]).not.toHaveProperty('accessToken');
+});
