@@ -22,9 +22,14 @@ export const CASES = {
   roster: ALL,
   "staff-calendar": ALL,
   "hotel-today": ALL,
+  // Phones open the hotel calendar as a list; wider screens open the month.
+  "hotel-agenda": ["phone-360", "phone-390"],
   "guest-header": ALL,
   "checkout-rules": ALL,
   "receipt-refund": ALL,
   "settings-email": ALL,
+  // Checkout parts with no fuller fixture, in a phone-wide column (checkout-parts-fixture.tsx).
+  "use-credit": ["phone-360", "phone-390"],
+  "return-lots": ["phone-360", "phone-390"],
 } as const satisfies Record<string, readonly ViewportName[]>;
 export type CaseName = keyof typeof CASES;

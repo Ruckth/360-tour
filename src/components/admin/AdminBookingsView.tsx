@@ -342,7 +342,7 @@ function HotelBookings() {
                 <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><span className="truncate">{villaName(b.propertyId)}</span><span className="shrink-0">· {phase}</span></span>
                 <span className="text-xs text-muted-foreground">{displayDate(b.checkIn)} → {displayDate(b.checkOut)}</span>
               </span>
-              <span className="grid max-w-[49%] justify-items-end gap-0.5 text-right sm:max-w-none sm:gap-1">
+              <span className="grid max-w-[49%] grid-cols-[auto] justify-items-end gap-0.5 text-right sm:max-w-none sm:gap-1">
                 {b.owed > 0 && status !== "cancelled" ? <span className="money font-sans text-[15px] font-medium tabular-nums wrap-anywhere">{formatMoney(b.owed, b.currency)} due</span> : null}
                 <StatusBadge {...hotelStatus(status)} />
               </span>

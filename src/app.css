@@ -160,11 +160,22 @@
 		background-color: var(--background);
 		color: var(--foreground);
 		font-family: var(--font-sans);
+		/* Break long words on overflow without reducing min-content widths. */
+		overflow-wrap: break-word;
+	}
+	/* Keep emergency breaks out of prices, counts and times. */
+	:where(.money, .tabular-nums, time) {
+		overflow-wrap: normal;
 	}
 	/* Preflight fades placeholders to ~3:1; muted-foreground keeps them ≥4.5:1. */
 	input::placeholder,
 	textarea::placeholder {
 		color: var(--muted-foreground);
+	}
+	/* A bare grid's one column can't grow past its parent, so a long word can't widen a pane.
+	 * Explicit templates still win; implicit-column grids are skipped. List every grid variant in use. */
+	:where(.grid, .sm\:grid, .md\:grid, .lg\:grid, .max-sm\:grid, .max-md\:grid):not(.grid-flow-col, .auto-cols-fr) {
+		grid-template-columns: minmax(0, 1fr);
 	}
 }
 

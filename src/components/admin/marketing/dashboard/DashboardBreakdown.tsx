@@ -152,7 +152,7 @@ function NameButton({ row, onOpen, card = false }: { row: BreakdownRow; onOpen: 
     >
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className={cn("font-medium text-foreground group-hover:underline group-hover:underline-offset-2", row.mono && "font-mono text-[13px]")}>{row.name}</span>
+          <span className={cn("min-w-0 font-medium text-foreground group-hover:underline group-hover:underline-offset-2", row.mono && "font-mono text-[13px]")}>{row.name}</span>
           {row.status ? <StatusBadge tone={STATUS_TONE[row.status] ?? "neutral"} label={statusLabel(row.status)} /> : null}
         </span>
         {row.sub ? <span className="text-xs text-muted-foreground">{row.sub}</span> : null}

@@ -270,7 +270,7 @@ function CheckoutContent({
         <button type="button" onClick={onNoticeRetry} className="shrink-0 rounded px-2 py-1 font-medium underline">Try again</button>
       ) : null}
       {error || earlierError ? (
-        <button type="button" onClick={() => { if (error) setError(""); else setEarlierError(""); }} aria-label="Dismiss" className="grid place-items-center rounded p-0.5 hover:bg-red-100 dark:hover:bg-red-400/20">
+        <button type="button" onClick={() => { if (error) setError(""); else setEarlierError(""); }} aria-label="Dismiss" className="grid shrink-0 place-items-center rounded p-0.5 hover:bg-red-100 dark:hover:bg-red-400/20">
           <X aria-hidden className="size-4" />
         </button>
       ) : null}
