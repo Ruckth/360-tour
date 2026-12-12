@@ -126,9 +126,10 @@ function RoomCard({
 
   return (
     <li className="grid gap-3 rounded-lg border border-border p-3">
+      {/* Phones stack the panorama above a full-width form; wider cards keep them side by side. */}
       <div className="flex flex-wrap items-start gap-3">
-        <Thumb src={room.imagePath} className="aspect-[2/1] w-40" />
-        <form onSubmit={submit} className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] sm:items-end">
+        <Thumb src={room.imagePath} className="aspect-[2/1] w-full sm:w-40" />
+        <form onSubmit={submit} className="grid min-w-0 flex-1 basis-56 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] sm:items-end">
           <Field label={`${position}. Room name · ${room.slug}`} htmlFor={`room-${room._id}-name`}>
             <Input id={`room-${room._id}-name`} name="name" defaultValue={room.name} required />
           </Field>
@@ -156,16 +157,18 @@ function RoomCard({
         </Button>
         {retryFile && !save.saving && <Button size="sm" onClick={() => void replacePanorama(retryFile)}>Retry upload</Button>}
         <HotspotEditorButton room={room} rooms={rooms} />
-        <span className="flex-1" />
-        <Button size="icon" variant="ghost" className="size-9" disabled={!onMoveUp || reordering} onClick={onMoveUp} aria-label={`Move ${room.name} earlier in the tour`}>
-          <ArrowUp aria-hidden className="size-4" />
-        </Button>
-        <Button size="icon" variant="ghost" className="size-9" disabled={!onMoveDown || reordering} onClick={onMoveDown} aria-label={`Move ${room.name} later in the tour`}>
-          <ArrowDown aria-hidden className="size-4" />
-        </Button>
-        <Button size="icon" variant="ghost" className="size-9" disabled={save.saving} onClick={() => void remove()} aria-label={`Delete ${room.name}`}>
-          <Trash2 aria-hidden className="size-4" />
-        </Button>
+        {/* Reorder and delete wrap together, never one icon alone on a line. */}
+        <div className="ms-auto flex shrink-0 items-center gap-1">
+          <Button size="icon" variant="ghost" className="size-9" disabled={!onMoveUp || reordering} onClick={onMoveUp} aria-label={`Move ${room.name} earlier in the tour`}>
+            <ArrowUp aria-hidden className="size-4" />
+          </Button>
+          <Button size="icon" variant="ghost" className="size-9" disabled={!onMoveDown || reordering} onClick={onMoveDown} aria-label={`Move ${room.name} later in the tour`}>
+            <ArrowDown aria-hidden className="size-4" />
+          </Button>
+          <Button size="icon" variant="ghost" className="size-9" disabled={save.saving} onClick={() => void remove()} aria-label={`Delete ${room.name}`}>
+            <Trash2 aria-hidden className="size-4" />
+          </Button>
+        </div>
       </div>
       {rooms.length > 1 ? (
         <Disclosure label="More" hint="exact hotspot positions">

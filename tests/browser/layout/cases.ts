@@ -43,5 +43,10 @@ export const CASES = {
   // Admin rows with their own links or buttons that no fuller fixture renders (admin-rows-fixture.tsx).
   "admin-today": ALL,
   "profit-cards": ALL,
+  // A villa's editor (header, 360 rooms, Pricing & OTA) and the guest room page, with long names;
+  // Marketing › Profitability's report filters.
+  "property-editor": ALL,
+  "room-detail": ALL,
+  "profit-filters": ALL,
 } as const satisfies Record<string, readonly ViewportName[]>;
 export type CaseName = keyof typeof CASES;

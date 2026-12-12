@@ -1,9 +1,4 @@
 {
-  "src/components/admin/AdminPropertyEditor.tsx": {
-    "layout/no-truncate-on-flex": {
-      "count": 2
-    }
-  },
   "src/components/admin/AdminSettingsForm.tsx": {
     "layout/no-bare-fr-track": {
       "count": 2
