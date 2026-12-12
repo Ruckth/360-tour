@@ -3,6 +3,7 @@ import type { internal } from '../../_generated/api';
 import type { Doc } from '../../_generated/dataModel';
 import { resortLocalParts } from '../../shared/time';
 import { satangToBaht } from '../../shared/money';
+import { pendingServiceList, serviceListBooked, type ServiceQuote } from '../../shared/serviceChatContact';
 
 type MutationResults = {
   prepare_booking: FunctionReturnType<typeof internal.bookings.bookings.prepareChatBooking>;
@@ -24,6 +25,32 @@ export function servicePaymentUrl(siteUrl: string | undefined, appointmentId: st
 
 function proposalUrl(siteUrl: string | undefined, token: string, couponCode?: string) {
   return `${siteUrl?.replace(/\/+$/, '') ?? ''}/booking/pay?proposal=${encodeURIComponent(token)}${couponCode ? `&coupon=${encodeURIComponent(couponCode)}` : ''}`;
+}
+
+type ConfirmedService = Exclude<MutationResults['confirm_service_booking'], { error: string } | { items: unknown[] }>;
+
+/** Proposal and offer identities are server fences, never shown to the model. */
+function preparedServiceItem<T extends object>(item: T) {
+  const { intakeProposalId, offerVersion, ...summary } = item as T & { intakeProposalId?: string; offerVersion?: string };
+  void intakeProposalId;
+  void offerVersion;
+  return summary;
+}
+
+function confirmedServiceItem<T extends ConfirmedService>(item: T, siteUrl?: string) {
+  const { accessToken, paymentRequired, depositPaid, offerVersion, ...confirmed } = item as T & { offerVersion?: string };
+  void offerVersion;
+  if (paymentRequired && accessToken) {
+    return {
+      ...confirmed,
+      status: depositPaid ? 'deposit_paid' : 'pending_deposit',
+      ...(!depositPaid ? {
+        paymentUrl: servicePaymentUrl(siteUrl, confirmed.appointmentId, accessToken),
+        next: 'Share the confirmation code, price range, deposit due now, pricing conditions, cancellation terms, and paymentUrl exactly as returned. The slot is held pending deposit payment.',
+      } : {}),
+    };
+  }
+  return confirmed;
 }
 
 /** Raw mutation results stay in satang at rest. Both live execution and recovery present them here once. */
@@ -53,13 +80,20 @@ export function presentMutationToolResult(write: MutationToolResult, siteUrl?: s
     case 'prepare_service_booking': {
       if ('needsDuration' in write.result) return humanToolResult({ ...write.result, next: 'Ask the guest which duration they would like.' });
       if ('error' in write.result) return humanToolResult(write.result);
-      const { intakeProposalId, ...summary } = write.result;
-      void intakeProposalId;
-      if ('pricingMode' in summary && summary.pricingMode === 'range') {
-        const { offerVersion, ...disclosed } = summary;
-        void offerVersion;
+      if ('items' in write.result) {
+        const list = write.result;
+        if (!list.items.length) return humanToolResult(list);
+        const items = list.items.map(preparedServiceItem);
+        const ranged = items.some(item => 'pricingMode' in item && item.pricingMode === 'range');
         return humanToolResult({
-          ...disclosed,
+          ...list, items,
+          next: `Read back every item (guest, service, date, time, duration, staff, price) and the total${ranged ? ' of the fixed-price items, plus each price range, deposit, pricing conditions and cancellation terms and the deposit due now' : ''}, then ask the guest to reply "yes" once to book all of them. Nothing is booked yet.`,
+        });
+      }
+      const summary = preparedServiceItem(write.result);
+      if ('pricingMode' in summary && summary.pricingMode === 'range') {
+        return humanToolResult({
+          ...summary,
           next: 'Read back the price range, deposit due to reserve, pricing conditions, and cancellation terms, and ask the guest to reply "yes" to reserve and receive the deposit payment link.',
         });
       }
@@ -67,19 +101,14 @@ export function presentMutationToolResult(write: MutationToolResult, siteUrl?: s
     }
     case 'confirm_service_booking': {
       if ('error' in write.result) return humanToolResult(write.result);
-      const { accessToken, paymentRequired, depositPaid, offerVersion, ...confirmed } = write.result;
-      void offerVersion;
-      if (paymentRequired && accessToken) {
+      if ('items' in write.result) {
+        const items = write.result.items.map(item => confirmedServiceItem(item, siteUrl));
         return humanToolResult({
-          ...confirmed,
-          status: depositPaid ? 'deposit_paid' : 'pending_deposit',
-          ...(!depositPaid ? {
-            paymentUrl: servicePaymentUrl(siteUrl, confirmed.appointmentId, accessToken),
-            next: 'Share the confirmation code, price range, deposit due now, pricing conditions, cancellation terms, and paymentUrl exactly as returned. The slot is held pending deposit payment.',
-          } : {}),
+          ...write.result, items,
+          ...(items.some(item => 'paymentUrl' in item) ? { next: 'Share every confirmation code, and for range-priced items the price range, deposit due now, pricing conditions, cancellation terms and that item\'s paymentUrl exactly as returned.' } : {}),
         });
       }
-      return humanToolResult(confirmed);
+      return humanToolResult(confirmedServiceItem(write.result, siteUrl));
     }
     case 'cancel_booking':
       return humanToolResult(write.result.state === 'needs_confirmation' ? { ...write.result, next: 'Ask the guest to reply "yes" to cancel this booking.' } : write.result);
@@ -102,6 +131,12 @@ export function presentStoredToolResult(write: { name: string; resultJson: strin
   }
 }
 
+function serviceSummaryIsCurrent(result: Record<string, unknown>, pending: ServiceQuote) {
+  const { date, time } = resortLocalParts(pending.start);
+  return result.intakeProposalId === pending.intakeProposalId && result.offerVersion === pending.rangeOffer?.version && result.service === pending.serviceName && result.date === date && result.time === time &&
+    result.durationMin === pending.durationMin && result.price === pending.price && result.currency === pending.currency && result.guestName === pending.guestName && result.guestPhone === pending.guestPhone;
+}
+
 /** Also fence results written before replacement intents were recorded, or invalidated outside this turn. */
 export function storedProposalIsCurrent(write: { name: string; resultJson: string }, session: Doc<'conversations'>): boolean {
   const result = JSON.parse(write.resultJson) as Record<string, unknown>;
@@ -112,12 +147,12 @@ export function storedProposalIsCurrent(write: { name: string; resultJson: strin
     return !!pending?.proposalId && typeof quote.confirmToken === 'string' && quote.confirmToken.startsWith(`${session._id}.${pending.proposalId}.${pending.expiresAt}.`);
   }
   if (write.name === 'prepare_service_booking') {
-    const pending = session.pendingServiceQuote;
-    if (result.needsDuration === true) return !pending;
-    if (!pending) return false;
-    const { date, time } = resortLocalParts(pending.start);
-    return result.intakeProposalId === pending.intakeProposalId && result.offerVersion === pending.rangeOffer?.version && result.service === pending.serviceName && result.date === date && result.time === time &&
-      result.durationMin === pending.durationMin && result.price === pending.price && result.currency === pending.currency && result.guestName === pending.guestName && result.guestPhone === pending.guestPhone;
+    const list = pendingServiceList(session);
+    const open = list && !list.reviewRequired && !serviceListBooked(list.items) ? list.items : [];
+    if (result.needsDuration === true) return !open.length;
+    const summaries = Array.isArray(result.items) ? result.items as Record<string, unknown>[] : [result];
+    const sharedPhone = Array.isArray(result.items) ? { guestPhone: result.guestPhone } : {};
+    return summaries.length === open.length && summaries.every((summary, index) => serviceSummaryIsCurrent({ ...summary, ...sharedPhone }, open[index]));
   }
   return true;
 }

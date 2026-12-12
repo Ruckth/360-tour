@@ -10,6 +10,25 @@ import { marketingCaptureValidator } from '../shared/marketingAttribution';
 import { conversationSmsConsentValidator, smsConsentStatusValidator } from '../shared/sms';
 
 // Owned by messaging; assembled only by convex/schema.ts.
+const serviceQuoteValidator = v.object({
+	intakeProposalId: v.optional(v.string()),
+	intakeRevision: v.optional(v.string()),
+	intakeAnswers: v.optional(intakeAnswersValidator),
+	serviceSlug: v.string(),
+	serviceName: v.string(),
+	durationMin: v.optional(v.number()),
+	staffId: v.optional(v.id('staff')),
+	start: v.number(),
+	guestName: v.string(),
+	guestPhone: v.string(),
+	price: v.number(),
+	rangedPrice: v.optional(rangedPriceValidator),
+	rangeOffer: v.optional(serviceRangeOfferValidator),
+	currency: v.string(),
+	createdAt: v.number(),
+	appointmentId: v.optional(v.id('appointments'))
+});
+
 export const messagingTables = {
 
 	leads: defineTable({
@@ -152,24 +171,10 @@ export const messagingTables = {
 			})
 		),
 		confirmedServiceContact: v.optional(v.object({ guestName: v.string(), guestPhone: v.string(), createdAt: v.number() })),
-		pendingServiceQuote: v.optional(v.object({
-			intakeProposalId: v.optional(v.string()),
-			intakeRevision: v.optional(v.string()),
-			intakeAnswers: v.optional(intakeAnswersValidator),
-			serviceSlug: v.string(),
-			serviceName: v.string(),
-			durationMin: v.optional(v.number()),
-			staffId: v.optional(v.id('staff')),
-			start: v.number(),
-			guestName: v.string(),
-			guestPhone: v.string(),
-			price: v.number(),
-			rangedPrice: v.optional(rangedPriceValidator),
-			rangeOffer: v.optional(serviceRangeOfferValidator),
-			currency: v.string(),
-			createdAt: v.number(),
-			appointmentId: v.optional(v.id('appointments'))
-		})),
+		/** Legacy single service quote: still read (as a one-item list) until it expires; no longer written. */
+		pendingServiceQuote: v.optional(serviceQuoteValidator),
+		/** Services waiting for one guest yes. `reviewRequired`: the list must be shown again before it can be confirmed. */
+		pendingServiceQuotes: v.optional(v.object({ items: v.array(serviceQuoteValidator), reviewRequired: v.optional(v.boolean()) })),
 		pendingServiceCancellation: v.optional(v.object({
 			appointmentId: v.id('appointments'),
 			expectedRevision: v.optional(v.number()),

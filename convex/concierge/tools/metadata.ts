@@ -145,20 +145,22 @@ export const SERVICE_BOOKING_TOOLS: ToolDef[] = [
     type: 'function',
     function: {
       name: 'prepare_service_booking',
-      description: 'Prepare a service booking for guest approval. Checks the local time and price; creates no appointment. Read back the result and ask for yes. An unknown staff preference is ignored and reported.',
+      description: 'Build the list of services the guest wants to book together (up to 6, e.g. one per family member); creates no appointment. Each call returns the whole list with its total. action "add" (default) adds a service, or replaces the same service for the same guest; "change" replaces list item `item`; "remove" drops item `item`; "review" shows the list again. Read back the whole list and ask for one yes. An unknown staff preference is ignored and reported.',
       parameters: {
         type: 'object',
         properties: {
-          serviceSlug: { type: 'string', description: 'Service slug from list_services' },
+          action: { type: 'string', pattern: '^(?:add|change|remove|review)$', description: 'One of add (default), change, remove or review. remove and review need no service details.' },
+          item: { type: 'integer', minimum: 1, maximum: 6, description: 'Item number from the latest list, for change and remove. Later items move up after a remove, so remove several items highest number first.' },
+          serviceSlug: { type: 'string', description: 'Service slug from list_services. Required for add and change.' },
           durationMin: { type: 'integer', description: 'Chosen duration in minutes from the service options. Ask the guest to choose if several durations are offered.' },
-          date: { type: 'string', format: 'date', description: 'Resort local date, YYYY-MM-DD' },
-          time: { type: 'string', pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$', description: 'Resort local time, HH:mm' },
-          guestName: { type: 'string', description: 'Guest full name' },
-          guestPhone: { type: 'string', description: 'Guest phone (ignored on WhatsApp)' },
+          date: { type: 'string', format: 'date', description: 'Resort local date, YYYY-MM-DD. Required for add and change.' },
+          time: { type: 'string', pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$', description: 'Resort local time, HH:mm. Required for add and change.' },
+          guestName: { type: 'string', description: 'Full name of the person receiving this service. Required for add and change.' },
+          guestPhone: { type: 'string', description: 'Contact phone, shared by the whole list (ignored on WhatsApp)' },
           staffPreference: { type: 'string', description: 'Optional preferred staff first name' },
           intakeAnswers: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: 'Answers for the bookingQuestions from check_service_availability, keyed by question key. Include only applicable questions the guest answered for this activity.' }
         },
-        required: ['serviceSlug', 'date', 'time', 'guestName']
+        required: []
       }
     }
   },
@@ -166,7 +168,7 @@ export const SERVICE_BOOKING_TOOLS: ToolDef[] = [
     type: 'function',
     function: {
       name: 'confirm_service_booking',
-      description: 'Create the prepared service appointment only after the guest agrees to its summary in a later message. Takes no arguments. Payment is at the resort.',
+      description: 'Book every service in the prepared list only after the guest agrees to the whole list in a later message. All or nothing: if one time was taken, nothing is booked and the result names that item with alternatives. Takes no arguments. Fixed-price services are paid at the resort.',
       parameters: { type: 'object', properties: {} }
     }
   },

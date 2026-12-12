@@ -3,6 +3,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { type ActionCtx } from '../auth/model';
 import { mentionsCoupon, unverifiedCouponReply } from '../shared/chatCouponCopy';
 import { proposalIdentity } from '../shared/chatWriteGuard';
+import { serviceProposalIdentity } from '../shared/serviceChatContact';
 import { handoffAccepted, type ReplyOutcome } from '../messaging/model';
 import { handoffAcceptedReply, staffReplyHoursFor } from '../shared/handoffCopy';
 import { propertyMediaHost } from '../shared/imageUrls';
@@ -204,7 +205,7 @@ export async function generateConciergeReply(
     deadlineAt,
     request: (messages, requestTools, timeoutMs) => callAI(apiBase, apiKey, selectedModel, messages, requestTools, trace => { calls.push(trace); }, { timeoutMs, fast: settings.ai.fastReplies }),
     invalidateProposal: async (name, key) => { await ctx.runMutation(internal.bookings.bookings.invalidateChatProposal, { sessionId: args.sessionId, kind: name === 'prepare_booking' ? 'villa' : 'service', deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}) }); },
-    execute: (name, toolArgs, key) => executeTool(ctx, name, toolArgs, properties, { sessionId: args.sessionId, siteUrl: args.siteUrl, turnStartedAt, deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}), bookingProposal: proposalIdentity(session.pendingBookingQuote), serviceProposal: proposalIdentity(session.pendingServiceQuote) }),
+    execute: (name, toolArgs, key) => executeTool(ctx, name, toolArgs, properties, { sessionId: args.sessionId, siteUrl: args.siteUrl, turnStartedAt, deadlineAt, ...(args.durableTurn ? { durableTool: { ...args.durableTurn, key, name } } : {}), bookingProposal: proposalIdentity(session.pendingBookingQuote), serviceProposal: serviceProposalIdentity(session) }),
     metrics: {
       recordModelRequest: ms => recordModelRequest(metrics, ms),
       recordTool: (name, ms, ok) => recordTool(metrics, name, ms, ok)

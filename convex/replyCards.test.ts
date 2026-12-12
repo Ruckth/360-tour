@@ -144,6 +144,18 @@ describe('tool-grounded reply cards', () => {
     expect(JSON.stringify(card)).not.toContain('+661');
   });
 
+  it('shows one numbered card item per service in a family list, without guest names', () => {
+    const item = { service: 'Massage', date: '2027-01-01', time: '10:00', durationMin: 60, price: 1500, currency: 'THB' };
+    const card = make('prepare_service_booking', { items: [{ item: 1, ...item, guestName: 'Mom Private' }, { item: 2, ...item, time: '11:00', guestName: 'Dad Private' }], guestPhone: '+6612345678', currency: 'THB', total: 3000 });
+    expect(card?.items.map(entry => entry.title)).toEqual(['1. Massage', '2. Massage']);
+    expect(card?.items[1].lines).toContain('2027-01-01 11:00');
+    expect(card?.items.every(entry => entry.actions.length === 0)).toBe(true);
+    expect(JSON.stringify(card)).not.toContain('Private');
+    expect(JSON.stringify(card)).not.toContain('+661');
+    const booked = make('confirm_service_booking', { items: [{ item: 1, ...item, confirmationCode: 'SVC-1' }, { item: 2, ...item, confirmationCode: 'SVC-2' }], currency: 'THB', total: 3000 });
+    expect(booked?.items.map(entry => entry.lines[entry.lines.length - 1])).toEqual(['SVC-1', 'SVC-2']);
+  });
+
   it.each([{ error: 'Expired' }, { ok: false }, {}, { total: -1, currency: 'THB' }, { total: 123, currency: '???' }])('never produces a booking card from a failed or incomplete result', result => {
     expect(make('prepare_booking', result)).toBeUndefined();
   });
