@@ -19,6 +19,8 @@ export const CASES = {
   checkout: ALL,
   "checkout-orders": ALL,
   campaigns: ALL,
+  // Marketing's section links: they overflow on phones and fit from the tablet up.
+  "marketing-nav": ALL,
   roster: ALL,
   "staff-calendar": ALL,
   "hotel-today": ALL,

@@ -71,8 +71,10 @@ export function useRouter() {
 }
 /** Fixtures never load another document, so no link crosses a secret-link page boundary. */
 export const crossesSecretBoundary: (href: string) => boolean = () => false;
-export function useSelectedLayoutSegment() {
-  return null;
+/** The segment of `path` under `parentPath`, as the router's: `path=/admin/marketing/coupons` selects coupons. */
+export function useSelectedLayoutSegment(parentPath: string) {
+  const prefix = parentPath + "/";
+  return pathname.startsWith(prefix) ? pathname.slice(prefix.length).split("/")[0] || null : null;
 }
 /** Fixtures never load another page, so no page change is ever pending or rendered. */
 export function useNavigationPending() {

@@ -357,6 +357,57 @@ layoutCase("stock-access", (vp, open) => test("stock access: long staff grants i
   await run.finish();
 }));
 
+layoutCase("marketing-nav", (vp, open) => test("marketing nav: the current section in view, with a scroll cue only when the links overflow", async ({ page }, info) => {
+  const url = (section: string) => `/tests/browser/marketing-nav.html?layout&path=/admin/marketing/${section}`;
+  const nav = page.getByRole("navigation", { name: "Marketing pages" });
+  const allow = [{ check: "pane-scroll-x" as const, selector: 'nav[aria-label="Marketing pages"] ul', reason: "the section links scroll sideways on purpose, with an edge fade and a More pages button" }];
+  // The strip and where one link sits in it, against the edge fades (1rem left, 2rem right), which
+  // cover only a side with links hidden past it.
+  const measure = (link: string) => nav.evaluate((el, selector) => {
+    const list = el.querySelector("ul")!, item = list.querySelector(selector)!;
+    const row = list.getBoundingClientRect(), tab = item.getBoundingClientRect();
+    const hiddenLeft = list.scrollLeft > 1, hiddenRight = list.scrollWidth - list.clientWidth - list.scrollLeft > 1;
+    const left = row.left + (hiddenLeft ? 16 : 0), right = row.right - (hiddenRight ? 32 : 0);
+    const more = el.querySelector<HTMLElement>('button[aria-label="More pages"]');
+    return {
+      overflow: list.scrollWidth > list.clientWidth + 1,
+      fade: getComputedStyle(list).maskImage !== "none",
+      more: Boolean(more?.checkVisibility()),
+      clear: { left: Math.round(tab.left - left), right: Math.round(right - tab.right) },
+    };
+  }, link);
+  const clearOfFades = (strip: Awaited<ReturnType<typeof measure>>) => strip.clear.left >= -1 && strip.clear.right >= -1;
+  let run: LayoutRun | undefined;
+  // The first, a middle and the last section current.
+  for (const section of ["dashboard", "campaigns", "affiliates"]) {
+    if (run) await page.goto(url(section));
+    else run = await open(page, info, url(section));
+    await expect(nav.getByRole("link")).toHaveCount(6);
+    await expect(nav.locator(`a[aria-current="page"][href$="/${section}"]`)).toHaveCount(1);
+    const state = `${section} current`;
+    await run.check(state, { allow });
+    const strip = await measure('[aria-current="page"]');
+    // Six links overflow a phone, or the case stops testing the scroll cue.
+    if (vp.viewport.width < 768) expect(strip.overflow, "the section links overflow on phones").toBe(true);
+    // F-23: the current section's link is in view, clear of the fades, whichever section it is.
+    run.expectExact(state, "current-link-in-view", "marketing nav › current section", clearOfFades(strip), strip);
+    // F-23: links past the edge show a fade and the More pages button; links that fit show neither.
+    run.expectExact(state, "scroll-cue-when-overflowing", "marketing nav", strip.overflow ? strip.fade && strip.more : !strip.fade && !strip.more, strip);
+    if (section !== "dashboard") continue;
+    // Every link is in the Tab order. Tab through them all and Shift+Tab back: on phones each one
+    // past an edge lands clear of the fades, not barely in view.
+    const ids = ["dashboard", "profitability", "campaigns", "links", "coupons", "affiliates"];
+    const steps = [...ids.map((id) => ["Tab", id] as const), ...ids.slice(0, -1).reverse().map((id) => ["Shift+Tab", id] as const)];
+    for (const [key, target] of steps) {
+      await page.keyboard.press(key);
+      await expect(nav.locator(`a[href$="/${target}"]`)).toBeFocused();
+      const focused = await measure(":focus");
+      run.expectExact(state, "focused-link-in-view", `marketing nav › ${key} to ${target}`, clearOfFades(focused), focused);
+    }
+  }
+  await run!.finish();
+}));
+
 layoutCase("roster", (_vp, open) => test("roster: a week with long staff names", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/staff-roster.html?layout&date=2026-11-09");
   const lunch = page.getByText(/^Lunch 12:00–13:00/).locator("visible=true");
