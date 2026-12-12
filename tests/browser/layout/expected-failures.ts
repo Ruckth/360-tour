@@ -60,10 +60,12 @@ export const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
   // Receipt refund form: five fixed columns cut PromptPay and Transfer at 360px.
   { id: "F-29", owner: "L4b", case: "receipt-refund", viewports: ["phone-360"], state: "refund form open", check: "option-label-fits", locator: "refund method › promptpay" },
   { id: "F-29", owner: "L4b", case: "receipt-refund", viewports: ["phone-360"], state: "refund form open", check: "option-label-fits", locator: "refund method › transfer" },
-  // Settings › Email at 360: opening Email preview (a long test recipient) widens the page by 12px.
+  // Settings › Email at 360: opening Email preview (a long test recipient) spills the Email panel
+  // by 28px and widens the page by 12px.
   { id: "F-06", owner: "L3", case: "settings-email", viewports: ["phone-360"], state: "email preview open", check: "page-scroll-x", locator: "document" },
-  { id: "F-06", owner: "L3", case: "settings-email", viewports: ["phone-360"], state: "email preview open", check: "pane-scroll-x", locator: "div > div > main" },
-  { id: "F-06", owner: "L3", case: "settings-email", viewports: ["phone-360"], state: "email preview open", check: "pane-scroll-x", locator: "main > main" },
+  { id: "F-06", owner: "L3", case: "settings-email", viewports: ["phone-360"], state: "email preview open", check: "pane-scroll-x", locator: "«settings page»" },
+  { id: "F-06", owner: "L3", case: "settings-email", viewports: ["phone-360"], state: "email preview open", check: "pane-scroll-x", locator: "«settings content»" },
+  { id: "F-06", owner: "L3", case: "settings-email", viewports: ["phone-360"], state: "email preview open", check: "pane-scroll-x", locator: "«email settings»" },
   // Guest site header: a long brand wraps, the fixed header grows and covers the page top (pt-20).
   { id: "F-21", owner: "L5", case: "guest-header", viewports: PHONES, state: "top of page", check: "fixed-header-clear", locator: "site header" },
 ];

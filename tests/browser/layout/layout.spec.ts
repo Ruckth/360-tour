@@ -1,7 +1,3 @@
-import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { DESK_NOW } from "../helpers/desk-taps";
 import { audit, type AuditInput } from "./audit";
@@ -14,9 +10,10 @@ import { LONG, LONG_VALUES } from "./long-data";
  * production fonts), on phones and a tablet with touch and a desktop with a mouse. Each case runs
  * the geometry check inside each state (queue full, sheet open, editor open) plus one exact check
  * per observed thing for its known findings. Known bugs are listed in expected-failures.ts;
- * anything else fails. QUIET: no screenshots or traces, which could carry page text.
+ * anything else fails. QUIET: no screenshots or traces. Linux Chromium hints glyphs to whole
+ * pixels by default; without hinting, text measures the same as on macOS (exact-fit checks allow 1px).
  */
-test.use({ timezoneId: "Asia/Bangkok", ...QUIET });
+test.use({ timezoneId: "Asia/Bangkok", launchOptions: { args: ["--font-render-hinting=none"] }, ...QUIET });
 
 const registered: CaseName[] = [];
 type Open = (page: Page, info: TestInfo, url: string) => Promise<LayoutRun>;
@@ -85,7 +82,7 @@ async function auditOf(page: Page, html: string, input: Partial<AuditInput> = {}
   await page.setContent(html);
   const result = await page.evaluate(audit, { panes: input.panes ?? [], allow: input.allow ?? [] });
   expect(LONG_VALUES.filter((value) => JSON.stringify(result).includes(value)).length, "long values in the audit output").toBe(0);
-  return { blocking: result.blocking.map((f) => `${f.check} ${f.locator}`), report: result.report.map((f) => f.check) };
+  return { blocking: result.blocking.map((f) => `${f.check} ${f.locator}`), report: result.report.map((f) => f.check), modal: result.modal };
 }
 
 test("audit: measures dialogs and scroll bodies; exempts only the listed scroller", async ({ page }) => {
@@ -120,6 +117,17 @@ test("audit: only a modal layer replaces the page; a layer past the edge is repo
   const off = await auditOf(page, offEdge);
   expect(off.blocking).toEqual([]);
   expect(off.report).toEqual(expect.arrayContaining(["layer-off-viewport", "control-off-viewport"]));
+  // A modal menu hides the page from assistive tech (Radix marks it data-aria-hidden, Base UI
+  // data-base-ui-inert), but the page is still on screen: it is checked with the menu.
+  const spill = `<aside style="width:240px;height:100px;overflow-y:auto"><div style="width:400px">${LONG.property}</div></aside>`;
+  const menuOver = (hidden: string) => `<div ${hidden}>${spill}</div>
+    <div data-radix-popper-content-wrapper style="position:fixed;top:0;right:0"><div role="menu" style="width:120px;height:80px"><div role="menuitem" tabindex="0">x</div></div></div>`;
+  for (const hidden of ['aria-hidden="true" data-aria-hidden="true"', "inert data-base-ui-inert"]) {
+    expect(await auditOf(page, menuOver(hidden))).toMatchObject({ blocking: ["pane-scroll-x div:nth-of-type(1) > aside"], modal: false });
+  }
+  // A dialog whose page a library hid is modal, even without aria-modal: the page is out of scope.
+  const dialogOver = `<div aria-hidden="true" data-aria-hidden="true">${spill}</div><div role="dialog" style="position:fixed;top:0;right:0;width:200px;height:100px"><button>ok</button></div>`;
+  expect(await auditOf(page, dialogOver)).toMatchObject({ blocking: [], modal: true });
 });
 
 test("row surface: one highlight must hold the whole row", async ({ page }) => {
@@ -129,16 +137,26 @@ test("row surface: one highlight must hold the whole row", async ({ page }) => {
       #split .a:hover, #split:hover .c { background: rgb(220, 220, 220) }
       #split .a:focus-visible, #split:focus-within .c { outline: 2px solid blue }
       #full:hover, #full:focus-within { background: rgb(220, 220, 220) }
+      #wrapped:hover .wrap, #wrapped:focus-within .wrap { background: rgb(220, 220, 220) }
+      #hole:hover, #hole:focus-within { background: rgb(220, 220, 220) }
     </style>
     <div class="row" id="split"><button class="a">A</button><button>B</button><button class="c">C</button></div>
     <div class="row" id="none"><button class="a">A</button><button>B</button></div>
-    <div class="row" id="full"><button class="a">A</button><button>B</button></div>`);
+    <div class="row" id="full"><button class="a">A</button><button>B</button></div>
+    <div class="row" id="wrapped"><div class="wrap" style="position:relative;display:flex;gap:8px;width:300px"><button class="a">A</button><button>B</button><button style="position:absolute;left:320px;top:0">X</button></div></div>
+    <div class="row" id="hole"><button class="a">A</button><div style="width:200px;height:40px;background:rgb(255, 255, 255)"></div></div>`);
   const ok = async (id: string, mode: "hover" | "focus") => (await rowSurface(page.locator(id), page.locator(`${id} .a`), mode)).ok;
   expect({
     splitHover: await ok("#split", "hover"), splitFocus: await ok("#split", "focus"),
     noneHover: await ok("#none", "hover"), noneFocus: await ok("#none", "focus"),
     fullHover: await ok("#full", "hover"), fullFocus: await ok("#full", "focus"),
-  }).toEqual({ splitHover: false, splitFocus: false, noneHover: false, noneFocus: false, fullHover: true, fullFocus: true });
+    // An action placed outside the lit wrapper, and an opaque part that stays unlit inside the row.
+    wrappedHover: await ok("#wrapped", "hover"), wrappedFocus: await ok("#wrapped", "focus"),
+    holeHover: await ok("#hole", "hover"), holeFocus: await ok("#hole", "focus"),
+  }).toEqual({
+    splitHover: false, splitFocus: false, noneHover: false, noneFocus: false, fullHover: true, fullFocus: true,
+    wrappedHover: false, wrappedFocus: false, holeHover: false, holeFocus: false,
+  });
 });
 
 test("expected failures: a fixed entry with a failing sibling fails, and duplicates are refused", async ({ page }, info) => {
@@ -169,72 +187,6 @@ test("expected failures: a fixed entry with a failing sibling fails, and duplica
 test("manifest: every case is registered once and expected-failures.ts names only real pairs", () => {
   expect(manifestProblems()).toEqual([]);
   expect([...registered].sort()).toEqual(Object.keys(CASES).sort());
-});
-
-test("artifacts: a failing layout test leaves no page text in its report or attachments", async () => {
-  test.setTimeout(120_000);
-  const info = test.info();
-  const dir = info.outputPath("probe");
-  const layoutDir = path.resolve("tests/browser/layout");
-  await mkdir(dir, { recursive: true });
-  // A run of its own, with the component config's artifact settings, of a layout test that fails with page text on screen.
-  await writeFile(path.join(dir, "probe.spec.ts"), `
-import { LayoutRun, QUIET, VIEWPORTS, test } from ${JSON.stringify(path.join(layoutDir, "check-layout.ts"))};
-test.use(QUIET);
-test("probe", async ({ page }, info) => {
-  const secret = process.env.LAYOUT_SENTINEL ?? "";
-  const fonts = '@font-face{font-family:"Manrope";src:local("Arial")}@font-face{font-family:"Cormorant Garamond";src:local("Arial")}';
-  await page.setContent(\`<title>\${secret}</title><style>\${fonts}</style><main style="width:3000px"><h1 aria-label="\${secret}">\${secret}</h1><input value="\${secret}"><p>\${secret}</p></main>\`);
-  console.log(process.env.LAYOUT_CONTROL_STDOUT);
-  await info.attach("control", { body: process.env.LAYOUT_CONTROL_ATTACHMENT ?? "" });
-  const run = new LayoutRun(page, "settings-email", VIEWPORTS[3], info);
-  await run.check("probe");
-  await run.finish();
-});
-`);
-  await writeFile(path.join(dir, "probe.config.ts"), `
-import base from ${JSON.stringify(path.resolve("playwright.booking.config.ts"))};
-export default {
-  use: base.use,
-  testDir: ${JSON.stringify(dir)},
-  testMatch: "probe.spec.ts",
-  outputDir: ${JSON.stringify(path.join(dir, "out"))},
-  reporter: [["json", { outputFile: ${JSON.stringify(path.join(dir, "report.json"))} }], ["list"]],
-  workers: 1,
-  retries: 0,
-};
-`);
-  const sentinel = `SENTINEL-${randomUUID()}`, controlStdout = `STDOUT-${randomUUID()}`, controlAttachment = `ATTACHMENT-${randomUUID()}`;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(TEST_|PW_|PLAYWRIGHT_(?!BROWSERS_PATH))/.test(name)));
-  const child = await new Promise<{ code: number | null; out: string }>((resolve) => {
-    const proc = spawn(process.execPath, [path.resolve("node_modules/@playwright/test/cli.js"), "test", "-c", path.join(dir, "probe.config.ts")], {
-      env: { ...env, LAYOUT_SENTINEL: sentinel, LAYOUT_CONTROL_STDOUT: controlStdout, LAYOUT_CONTROL_ATTACHMENT: controlAttachment },
-    });
-    let out = "";
-    proc.stdout.on("data", (chunk) => (out += chunk));
-    proc.stderr.on("data", (chunk) => (out += chunk));
-    proc.on("close", (code) => resolve({ code, out }));
-  });
-  type Result = { status: string; errors: unknown[]; attachments: Array<{ body?: string }> };
-  type Suite = { suites?: Suite[]; specs?: Array<{ tests: Array<{ results: Result[] }> }> };
-  const reportText = await readFile(path.join(dir, "report.json"), "utf8").catch(() => "");
-  const results = (function walk(suite: Suite): Result[] {
-    return [...(suite.specs ?? []).flatMap((spec) => spec.tests.flatMap((t) => t.results)), ...(suite.suites ?? []).flatMap(walk)];
-  })(reportText ? (JSON.parse(reportText) as Suite) : {});
-  const decoded = results.flatMap((result) => result.attachments.map((attachment) => Buffer.from(attachment.body ?? "", "base64").toString("utf8")));
-  const files = (await readdir(path.join(dir, "out"), { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
-  const texts = [child.out, reportText, ...decoded, ...(await Promise.all(files.map((file) => readFile(file, "latin1"))))];
-  // Booleans and counts only: a leak must not be printed by the test that finds it.
-  expect({
-    exit: child.code,
-    failed: results.length === 1 && results[0]!.status === "failed",
-    layoutFailure: JSON.stringify(results[0]?.errors ?? []).includes("new failure"),
-    errorContextWritten: files.some((file) => file.endsWith("error-context.md")),
-    stdoutScanned: texts.some((text) => text.includes(controlStdout)),
-    attachmentsScanned: decoded.some((text) => text.includes(controlAttachment)),
-    sentinelHits: texts.filter((text) => text.includes(sentinel)).length,
-    imagesOrTraces: files.filter((file) => /\.(png|jpe?g|webm|zip)$/i.test(file)).length,
-  }).toEqual({ exit: 1, failed: true, layoutFailure: true, errorContextWritten: true, stdoutScanned: true, attachmentsScanned: true, sentinelHits: 0, imagesOrTraces: 0 });
 });
 
 // ─── Cases ───────────────────────────────────────────────────────────────────────────────────────
@@ -456,11 +408,18 @@ layoutCase("receipt-refund", (_vp, open) => test("receipt: the refund form", asy
 layoutCase("settings-email", (_vp, open) => test("settings email: the expanded email preview", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/checkout-rules.html?layout&path=/admin/settings&tab=email");
   const allow = [tabStrip("Settings sections")];
+  // Named from the page's own anchors: its "Settings" heading and the Email tab's panel.
+  const panes = [
+    { name: "settings page", selector: "main:has(> header h1)" },
+    { name: "settings content", selector: "main:has(> header h1) > main" },
+    { name: "email settings", selector: "#settings-panel-email" },
+  ];
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect(page.getByText("Email preview", { exact: true })).toBeVisible();
-  await run.check("email tab", { allow });
+  await run.check("email tab", { allow, panes });
   // F-06: opening the preview shows the long test recipient; the page and its panes stay in bounds.
   await page.getByText("Email preview", { exact: true }).click();
   await expect(page.getByRole("button", { name: "Send test email" })).toBeVisible();
-  await run.check("email preview open", { allow });
+  await run.check("email preview open", { allow, panes });
   await run.finish();
 }));

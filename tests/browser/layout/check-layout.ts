@@ -1,26 +1,19 @@
-import { test as base, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { settle } from "../../qa/settle";
 import { audit, type AuditInput, type Finding } from "./audit";
 import { CASES, VIEWPORTS, type CaseName, type Viewport, type ViewportName } from "./cases";
 import { EXPECTED_FAILURES } from "./expected-failures";
 import { LONG_VALUES } from "./long-data";
 
-export { VIEWPORTS };
+export { VIEWPORTS, test };
 
 /**
- * Page text never leaves a layout test: `test.use(QUIET)` turns off screenshots and traces, and
- * `test` below closes the pages before Playwright's failure snapshot (error-context.md) is taken.
- * What remains on failure are the messages, which carry locators and numbers only.
+ * Fixture data is synthetic. The suite's own layout reports and count lines carry no page text
+ * (`finish` counts long fixture values in its report and fails on any, without printing them).
+ * Playwright's own failure context (locator and action errors, error-context.md) may include
+ * fixture text. `test.use(QUIET)` keeps screenshots and traces off.
  */
 export const QUIET = { screenshot: "off", trace: "off" } as const;
-export const test = base.extend<{ closePagesFirst: void }>({
-  // Playwright 1.60 writes an accessibility snapshot of the first open page into error-context.md
-  // when the context closes after a failure. With no page left open there is nothing to snapshot.
-  closePagesFirst: [async ({ page }, use) => {
-    await use();
-    await Promise.all(page.context().pages().map((open) => open.close()));
-  }, { auto: true }],
-});
 
 type Key = { state: string; check: string; locator: string };
 type Failure = Key & { detail?: Record<string, unknown> };
@@ -95,7 +88,9 @@ export class LayoutRun {
       const pointer = matchMedia("(pointer: coarse)").matches ? "coarse" : fine ? "fine+hover" : "other";
       if (!withFonts) return { width: innerWidth, pointer };
       const family = (value: string) => value.split(",")[0]!.trim().replace(/["']/g, "");
-      const used = new Set(Array.from(document.querySelectorAll("body, body *"), (el) => family(getComputedStyle(el).fontFamily)));
+      // Only rendered elements load a face: a display:none heading in a serif face loads nothing.
+      const rendered = Array.from(document.querySelectorAll("body, body *")).filter((el) => el.checkVisibility());
+      const used = new Set(rendered.map((el) => family(getComputedStyle(el).fontFamily)));
       const faces = Array.from(document.fonts);
       const missing = ["Manrope", "Cormorant Garamond"].filter((name) => !faces.some((face) => family(face.family) === name));
       const unloaded = ["Manrope", "Cormorant Garamond"].filter((name) => used.has(name) && !faces.some((face) => family(face.family) === name && face.status === "loaded"));
@@ -175,13 +170,16 @@ async function settleMotion(page: Page) {
 
 /**
  * Whether hover or keyboard focus on `trigger` visibly changes one surface of the row (its
- * background, outline or shadow) whose box holds every part of the row: each visible direct child,
- * such as the toggle, a stepper, an opened editor and sibling actions. Two separate highlights,
- * or none, fail.
+ * background, outline or shadow) whose box holds every part of the row: each visible direct child
+ * (the toggle, a stepper, an opened editor) and every control inside it, wherever it is placed.
+ * Two separate highlights, or none, fail. So does a hole: when the surface lights by its
+ * background, the trigger, a wrapper around it or a part that is not a control must not paint an
+ * opaque background of its own over it.
  */
 export async function rowSurface(row: Locator, trigger: Locator, mode: "hover" | "focus") {
   const page = row.page();
-  const sample = (el: Element, before: string[][] | null) => {
+  const target = await trigger.elementHandle();
+  const sample = (el: Element, { before, from }: { before: string[][] | null; from: Element | null }) => {
     const paint = (node: Element) => {
       const cs = getComputedStyle(node);
       const outline = cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0 ? `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}` : "none";
@@ -190,31 +188,49 @@ export async function rowSurface(row: Locator, trigger: Locator, mode: "hover" |
     const nodes = [el, ...Array.from(el.querySelectorAll("*"))];
     const paints = nodes.map(paint);
     if (!before) return { paints, result: null };
-    const clear = (color: string) => color === "transparent" || /rgba\(.*,\s*0\)$/.test(color);
+    // Alpha of a computed colour: rgb(), rgba() and the "/ a" form of oklch() and color().
+    const alpha = (color: string) => {
+      if (color === "transparent") return 0;
+      const m = /\/\s*([\d.]+)(%?)\s*\)$/.exec(color) ?? /^rgba\([^)]*,\s*([\d.]+)()\)$/.exec(color);
+      return m ? parseFloat(m[1]!) / (m[2] ? 100 : 1) : 1;
+    };
     const lit = nodes.filter((_, i) => {
       const [bg, outline, shadow] = paints[i]!, [bg0, outline0, shadow0] = before[i] ?? [];
-      return (bg !== bg0 && !clear(bg!)) || (outline !== outline0 && outline !== "none") || (shadow !== shadow0 && shadow !== "none");
+      return (bg !== bg0 && alpha(bg!) > 0) || (outline !== outline0 && outline !== "none") || (shadow !== shadow0 && shadow !== "none");
     });
-    const parts = Array.from(el.children).filter((child) => {
-      const r = child.getBoundingClientRect();
-      return r.width > 1 && r.height > 1 && child.checkVisibility();
+    const CONTROL = "a[href],button,input,select,textarea,[role=button],[role=link],[role=group],[role=checkbox],[role=radio],[role=switch],[role=combobox]";
+    const parts = [...new Set([...Array.from(el.children), ...Array.from(el.querySelectorAll(CONTROL))])].filter((part) => {
+      const r = part.getBoundingClientRect();
+      return r.width > 1 && r.height > 1 && part.checkVisibility();
     });
     const holds = (outer: DOMRect, inner: DOMRect) => inner.left >= outer.left - 1 && inner.right <= outer.right + 1 && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
     const scored = lit.map((node) => {
       const r = node.getBoundingClientRect();
-      return { r, outside: parts.filter((part) => !holds(r, part.getBoundingClientRect())) };
+      return { node, r, outside: parts.filter((part) => !holds(r, part.getBoundingClientRect())) };
     }).sort((a, b) => a.outside.length - b.outside.length || b.r.width * b.r.height - a.r.width * a.r.height);
     const best = scored[0];
+    let holes: Element[] = [];
+    const litBg = best ? getComputedStyle(best.node).backgroundColor : "";
+    if (best && alpha(litBg) > 0 && litBg !== before[nodes.indexOf(best.node)]?.[0]) {
+      const chain: Element[] = [];
+      for (let node = from; node && node !== best.node && best.node.contains(node); node = node.parentElement) chain.push(node);
+      const candidates = new Set([...chain, ...parts.filter((part) => part !== best.node && best.node.contains(part) && !part.matches(CONTROL))]);
+      holes = [...candidates].filter((node) => {
+        const bg = getComputedStyle(node).backgroundColor;
+        return alpha(bg) >= 0.95 && bg !== litBg && !lit.includes(node);
+      });
+    }
     const name = (node: Element) => `${node.tagName.toLowerCase()}${node.getAttribute("role") ? `[role=${node.getAttribute("role")}]` : ""}:nth-child(${Array.from(node.parentElement!.children).indexOf(node) + 1})`;
     const round = (n: number) => Math.round(n);
     return {
       paints,
       result: {
-        ok: Boolean(best && best.outside.length === 0),
+        ok: Boolean(best && best.outside.length === 0 && holes.length === 0),
         lit: lit.length,
         parts: parts.length,
         surface: best ? { x: round(best.r.x), y: round(best.r.y), w: round(best.r.width), h: round(best.r.height) } : null,
         outside: (best ? best.outside : parts).map(name),
+        holes: holes.map(name),
       },
     };
   };
@@ -222,7 +238,7 @@ export async function rowSurface(row: Locator, trigger: Locator, mode: "hover" |
   await page.mouse.move(0, 0);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await settleMotion(page);
-  const { paints } = await row.evaluate(sample, null);
+  const { paints } = await row.evaluate(sample, { before: null, from: target });
   if (mode === "hover") await trigger.hover();
   else {
     // Keyboard focus, so :focus-visible styles apply.
@@ -230,8 +246,9 @@ export async function rowSurface(row: Locator, trigger: Locator, mode: "hover" |
     await page.keyboard.press("Shift");
   }
   await settleMotion(page);
-  const { result } = await row.evaluate(sample, paints);
+  const { result } = await row.evaluate(sample, { before: paints, from: target });
   await page.mouse.move(0, 0);
   await trigger.evaluate((el) => (el as HTMLElement).blur());
+  await target?.dispose();
   return result!;
 }

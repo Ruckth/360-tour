@@ -93,17 +93,22 @@ export function audit({ panes, allow }: AuditInput): AuditResult {
   // a trigger's own data-state="closed" means nothing here.
   const LAYER = "[role=dialog],[role=alertdialog],[data-modal-content],dialog[open],[role=menu],[role=listbox],[data-radix-popper-content-wrapper] > *";
   const MODAL = "[data-modal-content],[aria-modal=true],[role=alertdialog],dialog:modal";
+  // What a layer library hid while it is open: Radix (the aria-hidden package) marks those nodes
+  // data-aria-hidden, Base UI marks them data-base-ui-inert. That hiding alone keeps nothing out.
+  const LIBRARY_HIDDEN = "[data-aria-hidden],[data-base-ui-inert]";
   const visible = (el: Element) => {
     const r = el.getBoundingClientRect();
     if (r.width <= 1 || r.height <= 1) return false; // also skips sr-only
     if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-    return !el.closest(`[inert],[aria-hidden="true"]:not(body),:is(${LAYER})[data-state="closed"]`);
+    return !el.closest(`[inert]:not(${LIBRARY_HIDDEN}),[aria-hidden="true"]:not(body):not(${LIBRARY_HIDDEN}),:is(${LAYER})[data-state="closed"]`);
   };
   const layers = Array.from(document.querySelectorAll(LAYER)).filter((el) =>
     visible(el) && !el.parentElement?.closest(LAYER) && !el.matches("[role=tooltip]") && !el.querySelector("[role=tooltip]"));
-  // A modal layer replaces the page behind it (that page was checked in its own state). Menus,
-  // popovers and non-modal panels are checked together with the page.
-  const modal = layers.some((el) => el.matches(MODAL));
+  // Only a modal dialog replaces the page behind it (that page was checked in its own state): one
+  // marked modal, or a dialog whose page a library hid. Menus, selects, popovers and non-modal
+  // panels never do, even modal ones: the page is still on screen, so it is checked with them.
+  const pageHidden = document.querySelector(LIBRARY_HIDDEN) !== null;
+  const modal = layers.some((el) => el.matches(MODAL) || (pageHidden && el.matches("[role=dialog]")));
   const roots: Element[] = modal ? layers : [document.body];
   const inScope = (el: Element) => roots.some((root) => root.contains(el));
   const all = roots.flatMap((root) => [root, ...Array.from(root.querySelectorAll("*"))]).filter(visible);
