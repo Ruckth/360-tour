@@ -748,8 +748,13 @@ const clippedTitle = (el: Element) => {
   const box = el.getBoundingClientRect(), badge = el.lastElementChild?.getBoundingClientRect();
   return { cut: el.scrollWidth - el.clientWidth, badge: badge ? badge.left >= box.left - 1 && badge.right <= box.right + 1 && badge.width > 0 : false };
 };
+/** `el`'s width, and the content width of its nearest ancestor matching `row`. */
+const widthInRow = (el: Element, row: string) => {
+  const box = el.closest(row)!, cs = getComputedStyle(box);
+  return { width: Math.round(el.getBoundingClientRect().width), row: Math.round(box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
+};
 
-layoutCase("property-editor", (vp, open) => test("property editor: a long villa name, its 360 rooms and Pricing & OTA", async ({ page }, info) => {
+layoutCase("property-editor", (_vp, open) => test("property editor: a long villa name, its 360 rooms and Pricing & OTA", async ({ page }, info) => {
   const editor = "/tests/browser/property-editor.html?layout&path=/admin/properties/fx";
   const run = await open(page, info, editor);
   const heading = page.getByRole("main").getByRole("heading", { level: 2 }).first();
@@ -765,10 +770,7 @@ layoutCase("property-editor", (vp, open) => test("property editor: a long villa 
   await expect(room).toBeVisible();
   await run.check("360 rooms");
   // F-09: the room's form keeps 14rem (or its whole row) beside the panorama, never a sliver.
-  const form = await room.locator(":scope > div > form").evaluate((el) => {
-    const row = el.parentElement!, cs = getComputedStyle(row);
-    return { width: Math.round(el.getBoundingClientRect().width), row: Math.round(row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
-  });
+  const form = await room.locator(":scope > div > form").evaluate(widthInRow, "li > div");
   run.expectExact("360 rooms", "form-min-width", "360 room › form", form.width >= Math.min(224, form.row) - 1, form);
   // F-09: Move earlier, Move later and Delete wrap together: one line.
   const icons = await room.getByRole("button", { name: /^(Move .+ (earlier|later) in the tour|Delete .+)$/ }).evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
@@ -780,10 +782,7 @@ layoutCase("property-editor", (vp, open) => test("property editor: a long villa 
   await expect(description).toBeVisible();
   await run.check("pricing");
   // F-10: the section's description keeps 12rem (or the whole header) beside its action link.
-  const text = await description.evaluate((el) => {
-    const header = el.closest("header")!, cs = getComputedStyle(header);
-    return { width: Math.round(el.getBoundingClientRect().width), row: Math.round(header.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
-  });
+  const text = await description.evaluate(widthInRow, "header");
   run.expectExact("pricing", "description-min-width", "OTA rates header", text.width >= Math.min(192, text.row) - 1, text);
   await run.finish();
 }));

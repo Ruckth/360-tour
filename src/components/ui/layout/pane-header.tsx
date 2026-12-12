@@ -31,7 +31,7 @@ export type PaneHeaderProps = Heading & {
 };
 
 /**
- * One header for pages, panes and card sections (plan L8). The title sits in its own span, so
+ * One header for pages, panes and card sections. The title sits in its own span, so
  * `truncate` never lands on a flex box and the badge stays visible. The title keeps at least 12rem:
  * when the actions don't fit beside that, they drop under it together instead of crushing it.
  */

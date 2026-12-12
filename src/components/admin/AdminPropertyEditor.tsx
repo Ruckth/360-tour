@@ -233,7 +233,6 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
     });
   }
 
-  // The admin shell already has the page's h1 (for screen readers); the villa name is the h2.
   const actions = (
     <>
       <Button
@@ -293,6 +292,7 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
       )}
     </>
   );
+  // The admin shell already has the page's h1 (for screen readers); the villa name is the h2.
   return (
     <section className="grid gap-2 border border-border bg-card px-4 py-3">
       <PaneHeader
