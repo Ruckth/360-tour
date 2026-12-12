@@ -3,6 +3,7 @@ import formControls from "./scripts/eslint-form-controls.mjs";
 import architecture from "./scripts/eslint-architecture.mjs";
 import navigation from "./scripts/eslint-navigation.mjs";
 import convexReact from "./scripts/eslint-convex-react.mjs";
+import layout, { blockingRules as layoutRules } from "./scripts/eslint-layout.mjs";
 
 const config = [
   ...reactApp,
@@ -84,6 +85,14 @@ const config = [
         message: "Use Textarea from @/components/ui/textarea for multiline fields.",
       }],
     },
+  },
+  {
+    // Layout lint (scripts/eslint-layout.mjs). Old hits are listed in eslint-suppressions.json, which
+    // scripts/layout-suppressions-limit.mjs holds to a per-file count limit in CI. The report-only
+    // layout rules run in `bun run lint:layout-report`.
+    files: ["src/**/*.{ts,tsx}"],
+    plugins: { layout },
+    rules: Object.fromEntries(layoutRules.map((rule) => [`layout/${rule}`, "error"])),
   },
   {
     // Same files scripts/eslint-react-app.mjs registers the react-hooks plugin for.
