@@ -232,7 +232,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       expect(t.summary()).toMatchObject({ taps: 3, typed: 0, scrolls: 0 });
     });
 
-    test("Today strip: four compact columns, nothing clipped", async ({ page }) => {
+    test("Today strip: two tiles to a row on phones, one row on wider screens, nothing clipped", async ({ page }) => {
       await openDesk(page);
       const tiles = page.getByRole("region", { name: "Today" }).locator("button[aria-controls=today-list]");
       await expect(tiles).toHaveCount(4);
@@ -245,7 +245,8 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
         expect(box.right).toBeLessThanOrEqual(viewport.width);
         expect(box.clipped).toBe(false);
       }
-      expect(new Set(boxes.map((b) => b.top)).size).toBe(1);
+      // Phones: two rows of two. Four across squeezed the tiles and left an empty band under three of them (F-17).
+      expect(new Set(boxes.map((b) => b.top)).size).toBe(viewport.width < 640 ? 2 : 1);
     });
 
     test("hotel toolbar shares navigation; villa, search and cancelled tools stay reachable", async ({ page }) => {
