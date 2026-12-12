@@ -20,7 +20,6 @@ type ExpectedFailure = {
 
 const PHONES = ["phone-360", "phone-390"] as const;
 const TOUCH = ["phone-360", "phone-390", "tablet-768"] as const;
-const ALL = [...TOUCH, "desktop-1280"] as const;
 
 export const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
   // Campaigns on phones: max-sm:min-w-0 crushes the search box.
