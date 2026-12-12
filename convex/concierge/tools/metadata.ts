@@ -150,7 +150,7 @@ export const SERVICE_BOOKING_TOOLS: ToolDef[] = [
         type: 'object',
         properties: {
           action: { type: 'string', pattern: '^(?:add|change|remove|review)$', description: 'One of add (default), change, remove or review. remove and review need no service details.' },
-          item: { type: 'integer', minimum: 1, maximum: 6, description: 'Item number from the latest list, for change and remove' },
+          item: { type: 'integer', minimum: 1, maximum: 6, description: 'Item number from the latest list, for change and remove. Later items move up after a remove, so remove several items highest number first.' },
           serviceSlug: { type: 'string', description: 'Service slug from list_services. Required for add and change.' },
           durationMin: { type: 'integer', description: 'Chosen duration in minutes from the service options. Ask the guest to choose if several durations are offered.' },
           date: { type: 'string', format: 'date', description: 'Resort local date, YYYY-MM-DD. Required for add and change.' },

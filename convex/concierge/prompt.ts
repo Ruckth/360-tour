@@ -1,4 +1,4 @@
-import { pendingServiceList, recentServiceContact, serviceListBooked, type ServiceQuote } from '../shared/serviceChatContact';
+import { openServiceItems, recentServiceContact, type ServiceQuote } from '../shared/serviceChatContact';
 import { chefMenuPrivacy } from '../shared/intakeCatalog';
 import type { Doc } from '../_generated/dataModel';
 import type { EffectiveSettings } from '../shared/siteSettings';
@@ -118,12 +118,11 @@ function bookingStateGuidance(session: Doc<'conversations'>, properties: Doc<'pr
 			"- CANCELLATION waiting for the guest's yes. If the latest message agrees, call cancel_booking again with the same reference."
 		);
 	}
-	const serviceList = pendingServiceList(session);
 	const recentContact = recentServiceContact(session, now, quoteValidityMinutes);
 	if (recentContact) {
 		lines.push(`- The guest already agreed to use ${recentContact.guestName} as the contact on their recent service booking. If they want to use that contact for another activity, pass the same name. The server can reuse the phone for that same contact in this conversation.`);
 	}
-	const serviceItems = serviceList && !serviceListBooked(serviceList.items) ? serviceList.items : [];
+	const serviceItems = openServiceItems(session);
 	if (serviceItems.length && serviceItems.every(item => fresh(item.createdAt))) {
 		const describe = (serviceQuote: ServiceQuote) => {
 			const local = resortLocalParts(serviceQuote.start);
@@ -132,12 +131,13 @@ function bookingStateGuidance(session: Doc<'conversations'>, properties: Doc<'pr
 				: `${serviceQuote.currency} ${serviceQuote.price / 100}`;
 			return `${serviceQuote.serviceName}${serviceQuote.durationMin === undefined ? '' : ` (${serviceQuote.durationMin} min)`}, ${local.date} ${local.time}, ${serviceQuote.guestName}, ${priceSummary}`;
 		};
-		if (serviceList?.reviewRequired) {
-			lines.push(`- SERVICE LIST (changed since the guest last saw it; not confirmable): ${serviceItems.map((item, index) => `${index + 1}. ${describe(item)}`).join('; ')}. Fix or show it with prepare_service_booking (action "review") and ask for yes again before confirming.`);
+		const numbered = serviceItems.map((item, index) => `${index + 1}. ${describe(item)}`).join('; ');
+		if (session.pendingServiceQuotes?.reviewRequired) {
+			lines.push(`- SERVICE LIST (changed since the guest last saw it; not confirmable): ${numbered}. Fix or show it with prepare_service_booking (action "review") and ask for yes again before confirming.`);
 		} else if (serviceItems.length === 1) {
 			lines.push(`- HELD SERVICE BOOKING waiting for the guest's yes: ${describe(serviceItems[0])}. Call confirm_service_booking only if the guest is agreeing to this exact summary as the latest service proposal shown. If the guest is choosing a duration, prepare and show a new summary before asking for confirmation.`);
 		} else {
-			lines.push(`- HELD SERVICE LIST waiting for one yes: ${serviceItems.map((item, index) => `${index + 1}. ${describe(item)}`).join('; ')}. Call confirm_service_booking only if the guest is agreeing to this exact list as the latest service proposal shown; it books every item or none.`);
+			lines.push(`- HELD SERVICE LIST waiting for one yes: ${numbered}. Call confirm_service_booking only if the guest is agreeing to this exact list as the latest service proposal shown; it books every item or none.`);
 		}
 	}
 	if (isMessaging && session.pendingServiceCancellation && fresh(session.pendingServiceCancellation.createdAt)) {

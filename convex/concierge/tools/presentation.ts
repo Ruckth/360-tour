@@ -87,7 +87,7 @@ export function presentMutationToolResult(write: MutationToolResult, siteUrl?: s
         const ranged = items.some(item => 'pricingMode' in item && item.pricingMode === 'range');
         return humanToolResult({
           ...list, items,
-          next: `Read back every item (guest, service, date, time, duration, staff, price) and the total${ranged ? ', plus each price range, deposit, pricing conditions and cancellation terms' : ''}, then ask the guest to reply "yes" once to book all of them. Nothing is booked yet.`,
+          next: `Read back every item (guest, service, date, time, duration, staff, price) and the total${ranged ? ' of the fixed-price items, plus each price range, deposit, pricing conditions and cancellation terms and the deposit due now' : ''}, then ask the guest to reply "yes" once to book all of them. Nothing is booked yet.`,
         });
       }
       const summary = preparedServiceItem(write.result);

@@ -39,6 +39,9 @@ function isItemAction(value: unknown): value is typeof itemActions[number] {
 }
 
 export async function prepareServiceBooking(ctx: ActionCtx, fnName: 'prepare_service_booking', fnArgs: ToolArgs, toolContext: ToolContext): Promise<string> {
+  // An unknown action must not fall back to "add" and grow the list the guest is editing.
+  const action = fnArgs.action;
+  if (action !== undefined && !isItemAction(action)) throw new Error('action must be add, change, remove or review.'); // invariant-only: AI turn plumbing
   const summary = await ctx.runMutation(internal.services.serviceBookings.prepareChatServiceBooking, {
     sessionId: toolContext.sessionId,
     ...(toolContext.durableTool ? { durableTool: toolContext.durableTool } : {}),
@@ -49,7 +52,7 @@ export async function prepareServiceBooking(ctx: ActionCtx, fnName: 'prepare_ser
     ...(typeof fnArgs.guestPhone === 'string' ? { guestPhone: fnArgs.guestPhone } : {}),
     ...(fnArgs.intakeAnswers ? { intakeAnswers: fnArgs.intakeAnswers as IntakeAnswers } : {}),
     ...(typeof fnArgs.staffPreference === 'string' ? { staffPreference: fnArgs.staffPreference } : {}),
-    ...(isItemAction(fnArgs.action) ? { action: fnArgs.action } : {}),
+    ...(action !== undefined ? { action } : {}),
     ...(typeof fnArgs.item === 'number' ? { item: fnArgs.item } : {})
   });
   return presentMutationToolResult({ name: fnName, result: summary }, toolContext.siteUrl);

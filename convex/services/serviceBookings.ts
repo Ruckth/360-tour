@@ -1,4 +1,4 @@
-import { MAX_SERVICE_ITEMS, openServiceItems, pendingServiceList, recentServiceContact, retainedServiceContact, sameGuestName, serviceListBooked, serviceListPatch, serviceProposalIdentity, type ServiceQuote } from '../shared/serviceChatContact';
+import { MAX_SERVICE_ITEMS, openServiceItems, pendingServiceList, recentServiceContact, sameGuestName, serviceListBooked, serviceListExpired, serviceListPatch, serviceProposalIdentity, type ServiceQuote } from '../shared/serviceChatContact';
 import { internal } from '../_generated/api';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
@@ -21,7 +21,7 @@ import { durableToolValidator, withDurableTool } from '../messaging/model';
 import { MINUTE, NOT_SCHEDULED } from './private/administration';
 import { serviceOptions } from '../shared/serviceOptions';
 import { DEFAULT_RANGE_CANCELLATION, rangedPriceValidator, sameRangedPrice } from '../shared/rangedPrice';
-import { appointmentHoldExpiresAt, buildServiceRangeOffer } from '../shared/serviceRange';
+import { appointmentHoldExpiresAt, buildServiceRangeOffer, type ServiceRangeOffer } from '../shared/serviceRange';
 import { resolveServiceOption } from './private/serviceCatalog';
 import { confirmServiceAttendee } from '../pos/model';
 import { refuse } from '../shared/refuse';
@@ -107,24 +107,28 @@ type ServiceExtras = {
 	privateFollowUp?: string;
 };
 
+/** The range terms a guest reads for a deposit-priced service, before and after booking. */
+function rangeOfferFields(offer: ServiceRangeOffer | undefined) {
+	return offer ? {
+		pricingMode: 'range' as const,
+		minimum: offer.minimum,
+		maximum: offer.maximum,
+		deposit: offer.deposit,
+		dueNow: offer.dueNow,
+		conditions: offer.conditions,
+		cancellationPolicy: offer.cancellationPolicy,
+		offerVersion: offer.version,
+	} : {};
+}
+
 /** One item as the guest reads it back; the same shape a single-service booking has always returned. */
 function itemSummary(quote: ServiceQuote, staff: string, extras: ServiceExtras = {}) {
-	const offer = quote.rangeOffer;
 	const { date, time } = resortLocalParts(quote.start);
 	return {
 		service: quote.serviceName, date, time, durationMin: quote.durationMin, staff,
 		...(extras.staffPreferenceIgnored ? { staffPreferenceIgnored: extras.staffPreferenceIgnored } : {}),
 		guestName: quote.guestName, guestPhone: quote.guestPhone, price: quote.price, currency: quote.currency,
-		...(offer ? {
-			pricingMode: 'range' as const,
-			minimum: offer.minimum,
-			maximum: offer.maximum,
-			deposit: offer.deposit,
-			dueNow: offer.dueNow,
-			conditions: offer.conditions,
-			cancellationPolicy: offer.cancellationPolicy,
-			offerVersion: offer.version,
-		} : {}),
+		...rangeOfferFields(quote.rangeOffer),
 		...(quote.intakeProposalId ? { intakeProposalId: quote.intakeProposalId } : {}),
 		...(extras.bookedQuestions?.length ? { bookedQuestions: extras.bookedQuestions } : {}),
 		...(extras.privateFollowUp ? { privateFollowUp: extras.privateFollowUp } : {})
@@ -184,7 +188,10 @@ export const prepareChatServiceBooking = internalMutation({
 	handler: async (ctx, args) => withDurableTool(ctx, args.sessionId, args.durableTool, async () => {
 		const session = await sessionFor(ctx, args.sessionId);
 		assertChatWriteAllowed(session, args.deadlineAt);
-		const items = openServiceItems(session);
+		const validityMinutes = (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes;
+		const open = openServiceItems(session);
+		// An expired list is abandoned (the prompt no longer shows it), so the next request starts a new one.
+		const items = serviceListExpired(open, Date.now(), validityMinutes) ? [] : open;
 		const action = args.action ?? 'add';
 		// The item this call replaces or removes. A failed change drops it, so it can never be confirmed.
 		let target = -1;
@@ -203,7 +210,7 @@ export const prepareChatServiceBooking = internalMutation({
 			if (target < 0 && items.length >= MAX_SERVICE_ITEMS) {
 				refuse('refused', `At most ${MAX_SERVICE_ITEMS} services can be booked together. Confirm these first, then book the rest.`);
 			}
-			const prepared = await prepareQuote(ctx, session, args, items[0]?.guestPhone);
+			const prepared = await prepareQuote(ctx, session, args, items[0]?.guestPhone, validityMinutes);
 			if (!prepared.ok) {
 				await failed();
 				return prepared.result;
@@ -222,7 +229,8 @@ async function prepareQuote(
 	ctx: MutationCtx,
 	session: Doc<'conversations'>,
 	args: { serviceSlug: string; durationMin?: number; date: string; time: string; guestName: string; guestPhone?: string; staffPreference?: string; intakeAnswers?: IntakeAnswers },
-	listPhone: string | undefined
+	listPhone: string | undefined,
+	validityMinutes: number
 ) {
 	const service = await activeService(ctx, args.serviceSlug);
 	const choice = chatServiceOption(service, args.durationMin);
@@ -230,8 +238,8 @@ async function prepareQuote(
 	const { option } = choice;
 	const guestName = args.guestName.trim() || session.visitorName?.trim();
 	if (!guestName) refuse('refused', 'Ask the guest for their name before preparing the booking.');
-	const recent = session.channel !== 'whatsapp' && args.guestPhone === undefined && listPhone === undefined && retainedServiceContact(session)
-		? recentServiceContact(session, Date.now(), (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes) : undefined;
+	const recent = session.channel !== 'whatsapp' && args.guestPhone === undefined && listPhone === undefined
+		? recentServiceContact(session, Date.now(), validityMinutes) : undefined;
 	const reusePhone = recent?.guestName === guestName ? recent.guestPhone : undefined;
 	// The list shares one contact phone, so a family member's item uses the phone already agreed for the list.
 	const guestPhone = (session.channel === 'whatsapp' ? session.visitorPhone : args.guestPhone ?? listPhone ?? reusePhone ?? session.visitorPhone)?.trim();
@@ -312,16 +320,7 @@ async function appointmentResult(ctx: ReadCtx, quote: ServiceQuote, appointment:
 		accessToken: appointment.accessToken,
 		paymentRequired: Boolean(appointment.rangeOffer),
 		depositPaid: appointment.amountPaid > 0,
-		...(appointment.rangeOffer ? {
-			pricingMode: 'range' as const,
-			minimum: appointment.rangeOffer.minimum,
-			maximum: appointment.rangeOffer.maximum,
-			deposit: appointment.rangeOffer.deposit,
-			dueNow: appointment.rangeOffer.dueNow,
-			conditions: appointment.rangeOffer.conditions,
-			cancellationPolicy: appointment.rangeOffer.cancellationPolicy,
-			offerVersion: appointment.rangeOffer.version,
-		} : {}),
+		...rangeOfferFields(appointment.rangeOffer),
 		service: quote.serviceName, durationMin: quote.durationMin ?? (appointment.end - appointment.start) / MINUTE, price: appointment.price, currency: appointment.currency, ...resortLocalParts(appointment.start),
 		staff: firstName((await ctx.db.get(appointment.staffId))?.name ?? 'Staff'), alreadyConfirmed
 	};
@@ -362,30 +361,32 @@ const chatAppointmentInputValidator = v.object({
 });
 
 /**
- * Books a confirmed list in order inside a sub-transaction. Each item's staff check reads the appointments
- * created for the earlier items, so overlapping items get different staff. A conflict on any item throws,
- * which rolls back every appointment, order and counter this call wrote.
+ * Books a confirmed list inside a sub-transaction. Each item's staff check reads the appointments created
+ * for the items booked before it, so overlapping items get different staff. A conflict on any item throws,
+ * which rolls back every appointment, order, scheduled hold and counter this call wrote.
  */
 export const createChatServiceAppointments = internalMutation({
 	args: { inputs: v.array(chatAppointmentInputValidator) },
 	handler: async (ctx, { inputs }) => {
+		// Book the items with the fewest qualified staff first (a preferred person, or a service few people
+		// offer), so an item anyone can take does not take the only person another overlapping item needs.
+		const plans = await Promise.all(inputs.map(async (input, index) => {
+			const service = await ctx.db.get(input.serviceId);
+			return { input, index, service, staff: service ? await activeServiceStaff(ctx, service, input.staffId) : [] };
+		}));
+		plans.sort((a, b) => a.staff.length - b.staff.length || a.index - b.index);
 		const appointmentIds: Id<'appointments'>[] = [];
-		for (const [index, input] of inputs.entries()) {
-			let appointmentId: Id<'appointments'>;
+		for (const { input, index, service, staff } of plans) {
 			try {
-				appointmentId = (await createAppointmentRecord(ctx, input)).appointmentId;
+				appointmentIds[index] = (await createAppointmentRecord(ctx, input)).appointmentId;
 			} catch (error) {
 				if (!(error instanceof Error) || error.message !== SLOT_CONFLICT) throw error;
-				// Alternatives account for the earlier items of this list, which roll back with this refusal.
-				const service = await ctx.db.get(input.serviceId);
-				const slots = service
-					? await openStarts(ctx, await activeServiceStaff(ctx, service, input.staffId), resortLocalParts(input.start).date, (input.durationMin + service.bufferMin) * MINUTE)
-					: [];
+				// Alternatives account for the items booked before this one, which roll back with this refusal.
+				const slots = service ? await openStarts(ctx, staff, resortLocalParts(input.start).date, (input.durationMin + service.bufferMin) * MINUTE) : [];
 				refuse('service_item_conflict', SLOT_CONFLICT, { item: index, alternatives: nearestTimes(slots, input.start) });
 			}
 			// Each appointment spends one booking. Outside the try/catch: a refusal rolls back the whole list.
 			await spendServiceBookingBudget(ctx, input.guestPhone);
-			appointmentIds.push(appointmentId);
 		}
 		return appointmentIds;
 	}
@@ -412,7 +413,7 @@ export const confirmChatServiceBooking = internalMutation({
 		if (list.reviewRequired) {
 			refuse('refused', 'The service list changed after the guest last saw it. Call prepare_service_booking with action "review", read the list back and ask for yes again.');
 		}
-		if (Date.now() - Math.min(...items.map(item => item.createdAt)) >= (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes * 60_000) {
+		if (serviceListExpired(items, Date.now(), (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes)) {
 			refuse('refused', 'The prepared service booking expired. Call prepare_service_booking again.');
 		}
 		const plans = [];

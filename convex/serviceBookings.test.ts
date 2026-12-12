@@ -875,6 +875,28 @@ describe('family service lists', () => {
 		expect(await appointments(s.t)).toEqual([]);
 	});
 
+	it('books an item with a preferred person before an overlapping item anyone can take', async () => {
+		const s = await setup('whatsapp', true);
+		// Listed first, Mom would take Mali (the least busy, first by name) and leave Dad's preferred Mali taken.
+		await prepare(s, { guestName: 'Mom' });
+		expect(await prepare(s, { guestName: 'Dad', staffPreference: 'Mali' })).toMatchObject({ items: [{ staff: 'any available therapist/staff' }, { staff: 'Mali' }] });
+		expect(await confirm(s)).toMatchObject({ items: [{ item: 1, guestName: 'Mom', staff: 'Nok' }, { item: 2, guestName: 'Dad', staff: 'Mali' }], alreadyConfirmed: false });
+	});
+
+	it('starts a new list instead of reviving an expired one', async () => {
+		const s = await setup();
+		await prepare(s, { guestName: 'Mom' });
+		await s.t.run(async ctx => {
+			const items = (await ctx.db.get(s.sessionId))!.pendingServiceQuotes!.items.map(item => ({ ...item, createdAt: Date.now() - 16 * 60_000 }));
+			await ctx.db.patch(s.sessionId, { pendingServiceQuotes: { items } });
+		});
+		const fresh = await prepare(s, { guestName: 'Dad', time: '16:00' });
+		expect(fresh).toMatchObject({ guestName: 'Dad', time: '16:00' });
+		expect(fresh).not.toHaveProperty('items');
+		expect((await listOf(s))?.items).toMatchObject([{ guestName: 'Dad' }]);
+		expect(await prepare(s, { action: 'remove', item: 2 })).toMatchObject({ error: 'Choose an item number from 1 to 1.' });
+	});
+
 	it('changes, removes and reviews items, and refuses a yes after the list changed unseen', async () => {
 		const s = await setup('whatsapp', true);
 		await prepare(s, { guestName: 'Mom' });

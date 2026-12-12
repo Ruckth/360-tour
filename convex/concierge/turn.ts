@@ -20,6 +20,15 @@ type TurnOptions = {
   };
 };
 
+/** What a preparation is about: a later success for the same target in the same round corrects an earlier failure. */
+function preparationTarget(name: string, args: unknown): string {
+  if (name !== 'prepare_service_booking' || !args || typeof args !== 'object') return name;
+  const { action, item, serviceSlug, guestName } = args as Record<string, unknown>;
+  return action === 'change' || action === 'remove'
+    ? JSON.stringify([name, 'item', item])
+    : JSON.stringify([name, String(serviceSlug ?? '').trim(), String(guestName ?? '').trim().toLowerCase()]);
+}
+
 /** Bounded model/tool orchestration; writes stay sequential and are never retried here. */
 export async function runConciergeTurn(options: TurnOptions): Promise<{ content: string | null; failed: boolean; outcome?: 'answered' | 'awaiting_guest'; committedTool?: string }> {
   const { messages, tools, message } = options;
@@ -52,6 +61,11 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
       if (response.finishReason === 'length') return { content: toolFailureReply(message), failed: true };
       if (response.tool_calls.length > 12) return { content: toolFailureReply(message), failed: true };
       messages.push({ role: 'assistant', content: response.content, tool_calls: response.tool_calls, ...(response.responsesOutput ? { responsesOutput: response.responsesOutput } : {}) });
+      // Preparations that failed in this round and were not corrected by a later call for the same target.
+      // The model explains them; a later summary (e.g. a family list without one service) must not hide them.
+      const failedPreparations = new Set<string>();
+      // Whether each preparation tool's latest call in this round succeeded and left a confirmable proposal.
+      const preparedOk = new Map<string, boolean>();
       for (const call of response.tool_calls) {
         const name = call.function.name;
         // A model call is distinct from its operation and arguments. The event scopes this key.
@@ -91,7 +105,13 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
         if (toolOk) rememberDirectOffer(name, payload, directOfferEvidence);
         options.metrics?.recordTool?.(name, Date.now() - toolStartedAt, toolOk);
         failedTool ||= !toolOk;
-        if (name.startsWith('prepare_')) proposal = null;
+        if (name.startsWith('prepare_')) {
+          proposal = null;
+          const target = preparationTarget(name, args);
+          if (toolOk) failedPreparations.delete(target);
+          else failedPreparations.add(target);
+          preparedOk.set(name, toolOk);
+        }
         proposal = proposalReply(name, payload, message) ?? proposal;
         if (!committed) {
           committed = committedReply(name, payload, message);
@@ -103,6 +123,14 @@ export async function runConciergeTurn(options: TurnOptions): Promise<{ content:
       }
       // A committed transaction has an authoritative reply and needs no further model call.
       if (committed) return { content: committed, failed: false, outcome: 'answered', committedTool };
+      if (failedPreparations.size) {
+        // The guest reads the model's explanation, not a canonical summary, so a later yes must not confirm
+        // that proposal: it waits until a fresh summary is shown.
+        proposal = null;
+        for (const [name, ok] of preparedOk) {
+          if (ok) await options.invalidateProposal?.(name, JSON.stringify([requestCount, 'unresolved-failure', name]));
+        }
+      }
       if (proposal) return { content: proposal, failed: false, outcome: 'awaiting_guest' };
       if (status && !failedTool) return { content: status, failed: false, outcome: 'answered' };
       response = await request(tools);

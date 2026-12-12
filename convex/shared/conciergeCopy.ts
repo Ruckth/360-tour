@@ -670,7 +670,10 @@ function serviceListLines(result: Record<string, unknown>, locale: 'en' | 'th' |
 			: [item.staffPreferenceIgnored, ...answers.map(({ label, value }) => `${label}: ${value}`), item.privateFollowUp];
 		return [head, ...extras.filter((extra): extra is string => typeof extra === 'string' && Boolean(extra)).map(extra => `   ${extra}`)];
 	});
-	if (typeof result.total === 'number') lines.push(`${{ en: 'Total', th: 'รวม', ko: '합계' }[locale]}: ${result.currency} ${result.total.toLocaleString('en-US')}`);
+	// With range-priced items the total covers only the fixed prices; say so rather than imply a grand total.
+	const ranged = items.some(item => typeof item.minimum === 'number');
+	const totalLabel = ranged ? { en: 'Fixed-price total', th: 'รวมบริการราคาคงที่', ko: '고정 요금 합계' } : { en: 'Total', th: 'รวม', ko: '합계' };
+	if (typeof result.total === 'number') lines.push(`${totalLabel[locale]}: ${result.currency} ${result.total.toLocaleString('en-US')}`);
 	if (typeof result.dueNow === 'number') lines.push(`${{ en: 'Deposit due now', th: 'มัดจำที่ต้องชำระตอนนี้', ko: '지금 결제할 보증금' }[locale]}: ${result.currency} ${result.dueNow.toLocaleString('en-US')}`);
 	return lines;
 }

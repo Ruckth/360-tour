@@ -66,6 +66,37 @@ test('a canonical proposal includes its signed payment link and awaits the guest
   expect(result.content).toContain('not booked yet');
 });
 
+test('a family list never reads back without a service that failed to be added in the same round', async () => {
+  const add = (id: string, guestName: string) => ({ id, type: 'function' as const, function: { name: 'prepare_service_booking', arguments: JSON.stringify({ guestName }) } });
+  const listOf = (...guests: string[]) => ({ items: guests.map((guestName, index) => ({ item: index + 1, guestName, service: 'Massage', date: '2027-01-01', time: '14:00', durationMin: 60, staff: 'any', price: 1500, currency: 'THB' })), guestPhone: '+66812345678', currency: 'THB', total: 1500 * guests.length });
+  const results = [listOf('Mom'), { error: 'That time was just taken.', alternatives: ['15:00'] }, listOf('Mom', 'Kid')];
+  const explanation = 'Mom and Kid are on the list. Dad\'s 14:00 was just taken; 15:00 is open. Shall I add Dad at 15:00?';
+  const request = vi.fn<(...args: unknown[]) => Promise<LlmResponse>>()
+    .mockResolvedValueOnce({ content: null, finishReason: 'tool_calls', tool_calls: [add('a', 'Mom'), add('b', 'Dad'), add('c', 'Kid')] })
+    .mockResolvedValueOnce({ content: explanation });
+  const invalidateProposal = vi.fn(async () => {});
+  const result = await runConciergeTurn({ message: 'Book massages for Mom, Dad and Kid at 14:00', messages: [], tools: BOOKING_TOOLS, deadlineAt: Date.now() + 20000,
+    request, invalidateProposal, execute: async () => JSON.stringify(results.shift()) });
+  // The model sees the failure and explains it; the fixed list reply would have dropped Dad silently.
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(result).toEqual({ content: explanation, failed: false });
+  // What the model reads back is not the canonical list, so the list needs a fresh summary before a yes.
+  expect(invalidateProposal).toHaveBeenCalledTimes(4);
+  expect(invalidateProposal).toHaveBeenLastCalledWith('prepare_service_booking', expect.stringContaining('unresolved-failure'));
+});
+
+test('a failure corrected by a later call for the same booking in the same round keeps the canonical summary', async () => {
+  const prepare = (id: string, time: string) => ({ id, type: 'function' as const, function: { name: 'prepare_service_booking', arguments: JSON.stringify({ serviceSlug: 'massage', guestName: 'Mom', time }) } });
+  const results = [{ error: 'Choose a future local date and time in HH:mm format.', alternatives: [] }, { service: 'Massage', date: '2027-01-01', time: '14:00', durationMin: 60, staff: 'any', guestName: 'Mom', price: 1500, currency: 'THB' }];
+  const invalidateProposal = vi.fn(async () => {});
+  const request = vi.fn(async (): Promise<LlmResponse> => ({ content: null, finishReason: 'tool_calls', tool_calls: [prepare('a', '03:00'), prepare('b', '14:00')] }));
+  const result = await runConciergeTurn({ message: 'Massage for Mom at 2pm', messages: [], tools: BOOKING_TOOLS, deadlineAt: Date.now() + 20000,
+    request, invalidateProposal, execute: async () => JSON.stringify(results.shift()) });
+  expect(result).toMatchObject({ outcome: 'awaiting_guest', content: expect.stringContaining('Service booking proposal') });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(invalidateProposal).toHaveBeenCalledTimes(2);
+});
+
 test.each([
   'Use SAVE90 at checkout for 90% off.',
   'Enter SUMMER at checkout.',

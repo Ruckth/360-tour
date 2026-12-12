@@ -31,14 +31,14 @@ async function setup() {
   const bookingArgs = { sessionId: turn.event.sessionId!, propertySlug: property.slug, checkIn: '2027-02-01', checkOut: '2027-02-03', guests: 2, guestName: 'Test Guest' };
   return { t, property, ...turn, bookingArgs };
 }
-function mockModel(calls: Array<{ name: string; args?: Record<string, unknown>; rawArgs?: string }>) {
+function mockModel(calls: Array<{ name: string; args?: Record<string, unknown>; rawArgs?: string }>, followUp = 'Please check with the host.') {
   vi.stubEnv('AI_API_KEY', 'test-key');
   vi.stubEnv('AI_API_BASE_URL', 'https://ai.example.test/v1');
   vi.stubEnv('AI_SIMPLE_MODEL', 'openai/gpt-6-luna');
   vi.stubEnv('AI_COMPLEX_MODEL', 'openai/gpt-6-luna');
   const transport = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: transport.mock.calls.length === 1
     ? { content: null, tool_calls: calls.map((call, index) => ({ id: `call-${index}`, type: 'function', function: { name: call.name, arguments: call.rawArgs ?? JSON.stringify(call.args ?? {}) } })) }
-    : { content: 'Please check with the host.' } }] })));
+    : { content: followUp } }] })));
   vi.stubGlobal('fetch', transport);
   return transport;
 }
@@ -278,6 +278,24 @@ it('collects a family list in one turn, books it with one yes and recovers both 
   expect(confirmed.response.match(/SVC-/g)).toHaveLength(2);
   expect(await recover(t, yes.args)).toMatchObject({ response: confirmed.response, outcome: 'answered' });
   expect(await t.run(ctx => ctx.db.query('appointments').withIndex('by_chatSession', q => q.eq('chatSessionId', event.sessionId!)).take(10))).toHaveLength(2);
+});
+
+it('does not let a yes book a list read back by the model after one service failed to be added', async () => {
+  const { t, args, event } = await setup();
+  const item = { serviceSlug: 'thai-massage', durationMin: 60, date: '2026-11-14' };
+  mockModel([
+    { name: 'prepare_service_booking', args: { ...item, time: '03:00', guestName: 'Dad Guest' } },
+    { name: 'prepare_service_booking', args: { ...item, time: '16:00', guestName: 'Kid Guest' } },
+  ], 'Kid Guest is on the list for 16:00. 03:00 is not open for Dad Guest; which time suits him? [[AWAITING_GUEST]]');
+  const reply = await t.action(ctx => runTurnHandler(ctx, args));
+  // The fixed list (Kid only) would have hidden Dad's failure, so the model replies instead.
+  expect(reply).toMatchObject({ response: expect.stringContaining('Dad Guest'), outcome: 'awaiting_guest' });
+  expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.pendingServiceQuotes).toMatchObject({ items: [{ guestName: 'Kid Guest' }], reviewRequired: true });
+  await complete(t, args);
+  const yes = await claim(t, 'list-yes', 'yes');
+  mockModel([{ name: 'confirm_service_booking' }]);
+  await t.action(ctx => runTurnHandler(ctx, yes.args));
+  expect(await t.run(ctx => ctx.db.query('appointments').withIndex('by_chatSession', q => q.eq('chatSessionId', event.sessionId!)).take(1))).toEqual([]);
 });
 
 it('presents real service confirmations and both cancellation steps identically live and after crashes', async () => {

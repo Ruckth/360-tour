@@ -21,6 +21,11 @@ export function serviceListBooked(items: ServiceQuote[]): boolean {
 	return Boolean(items[0]?.appointmentId);
 }
 
+/** Every change shows the whole list again and restarts its validity, so the list expires as one. */
+export function serviceListExpired(items: ServiceQuote[], now: number, validityMinutes: number): boolean {
+	return items.length > 0 && now - Math.min(...items.map(item => item.createdAt)) >= validityMinutes * 60_000;
+}
+
 /** Items still waiting for a yes; a booked list is history and the next request starts a new one. */
 export function openServiceItems(session: Session): ServiceQuote[] {
 	const list = pendingServiceList(session);
