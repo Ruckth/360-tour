@@ -383,11 +383,11 @@ function Backdrop({ src }: { src?: string }) {
   );
 }
 
-/** The till's catalog: items and the live "frequent" ranking (pos.catalog); undefined until both load. */
+/** The till's catalog: items and the "frequent" ranking (pos.catalog, refreshed every 15 minutes); undefined until both load. */
 export function useCatalog(): Catalog | undefined {
   const items = useQuery(api.pos.catalog.stableCatalog, {});
-  const frequent = useQuery(api.pos.catalog.recentCatalogRanking, {});
-  return useMemo(() => (items === undefined || frequent === undefined ? undefined : { ...items, frequent }), [items, frequent]);
+  const ranking = useQuery(api.pos.catalog.recentCatalogRanking, {});
+  return useMemo(() => (items === undefined || ranking === undefined ? undefined : { ...items, frequent: ranking }), [items, ranking]);
 }
 
 /** A late refusal can belong to another order; validate it without moving the cashier there. */

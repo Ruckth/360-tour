@@ -40,10 +40,6 @@ import { appendRecordHistory } from '../../audit/model';
  * to bookings and appointments, and convex/pos/customers.ts for the optional customer link.
  */
 
-export const FREQUENT_SCAN = 300;
-
-export const FREQUENT_COUNT = 8;
-
 export const ORDERS_PAGE_MAX = 50;
 
 export const ATTACH_SCAN = 20;
@@ -618,8 +614,9 @@ export async function catalogItems(ctx: QueryCtx) {
 	};
 }
 
-export async function catalogRanking(ctx: QueryCtx) {
-	const recent = await ctx.db.query('orderLines').order('desc').take(FREQUENT_SCAN);
+/** Ranks the newest 300 order lines. Heavy: only the refresh cron and the first-deploy fallback call it. */
+async function computeCatalogRanking(ctx: QueryCtx) {
+	const recent = await ctx.db.query('orderLines').order('desc').take(300);
 	// Count rows, not quantities. Stable sort preserves newest-first encounter order on ties.
 	const counts = new Map<string, number>();
 	for (const line of recent) {
@@ -628,7 +625,27 @@ export async function catalogRanking(ctx: QueryCtx) {
 		const key = line.kind === 'service' ? `service:${line.serviceId}${durationMin === undefined ? '' : `:${durationMin}`}` : line.kind === 'room' ? `room:${line.propertyId}` : line.kind === 'extra' ? `extra:${line.name}` : null;
 		if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
 	}
-	return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, FREQUENT_COUNT).map(([key]) => key);
+	return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([key]) => key);
+}
+
+/**
+ * The checkout's "frequent" ranking, from the one row the refresh cron keeps, so order-line writes
+ * do not re-run every open checkout. Before the cron's first run (a fresh deploy) it ranks live.
+ */
+export async function catalogRanking(ctx: QueryCtx) {
+	const row = await ctx.db.query('posCatalogRanking').first();
+	return row ? row.keys : computeCatalogRanking(ctx);
+}
+
+/**
+ * Rewrites the ranking row, leaving it untouched when the keys are unchanged so subscribers stay idle.
+ * Nothing to rank creates no row, so a fresh database stays empty for the seed (the live fallback is free then).
+ */
+export async function refreshCatalogRanking(ctx: MutationCtx) {
+	const keys = await computeCatalogRanking(ctx);
+	const row = await ctx.db.query('posCatalogRanking').first();
+	if (!row) { if (keys.length) await ctx.db.insert('posCatalogRanking', { keys, computedAt: Date.now() }); }
+	else if (row.keys.length !== keys.length || row.keys.some((k, i) => k !== keys[i])) await ctx.db.patch(row._id, { keys, computedAt: Date.now() });
 }
 
 export type DiscardedInfo = { at: number; by: string | null; reason: string | null };
