@@ -159,6 +159,7 @@ export const duplicate = adminMutation({
 			rangedPrice: source.rangedPrice,
 			currency: source.currency,
 			maxGuests: source.maxGuests,
+			...(source.deskExtraGuests ? { deskExtraGuests: source.deskExtraGuests } : {}),
 			bedrooms: source.bedrooms,
 			bathrooms: source.bathrooms,
 			area: source.area,

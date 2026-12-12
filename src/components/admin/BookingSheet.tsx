@@ -1,5 +1,6 @@
 import { Switch } from "@/components/ui/switch";
 import { satangToBaht } from "convex/shared/money";
+import { capacityFor, staffCapacityLabel } from "convex/shared/guestCapacity";
 
 
 import { Pencil, X } from "lucide-react";
@@ -681,8 +682,8 @@ export function EditBookingDialog({
               <Input id="eb-name" value={guestName} onChange={(e) => setGuestName(e.target.value)} required />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="eb-guests">Guests</Label>
-              <GuestCountField id="eb-guests" value={guests} max={property?.maxGuests} onChange={setGuests} />
+              <Label htmlFor="eb-guests">Guests{property ? ` (max ${staffCapacityLabel(property)})` : ""}</Label>
+              <GuestCountField id="eb-guests" value={guests} max={property ? capacityFor(property, { staff: true }) : undefined} onChange={setGuests} />
             </div>
           </div>
           <div className="grid gap-2">

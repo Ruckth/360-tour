@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/shared/format/errors";
 import { handoffAcceptedReply, STAFF_REPLY_HOURS_MAX } from "convex/shared/handoffCopy";
+import { MAX_DESK_EXTRA_GUESTS } from "convex/shared/guestCapacity";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
 import { ADMIN_PROPERTY_TABS, adminPropertyTabPath, type AdminPropertyTab } from "./admin-routes";
@@ -372,6 +373,7 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
         currency: text("currency"),
         directDiscountPercent: percentToBasisPoints(Number(text("directDiscountPercent"))),
         maxGuests: Number(text("maxGuests")),
+        deskExtraGuests: Number(text("deskExtraGuests") || 0),
         bedrooms: Number(text("bedrooms")),
         bathrooms: Number(text("bathrooms")),
         area: Number(text("area")),
@@ -404,6 +406,10 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
           </Field>
           <Field label="Max guests" htmlFor="pr-guests">
             <Input id="pr-guests" name="maxGuests" type="number" min={1} defaultValue={property.maxGuests} required />
+          </Field>
+          <Field label="Extra guests staff can add" htmlFor="pr-extra-guests" className="col-span-full">
+            <Input id="pr-extra-guests" name="deskExtraGuests" type="number" min={0} max={MAX_DESK_EXTRA_GUESTS} step={1} defaultValue={property.deskExtraGuests ?? 0} aria-describedby="pr-extra-guests-hint" className="w-24" />
+            <p id="pr-extra-guests-hint" className="text-xs text-muted-foreground">For babies or an extra bed. Only staff bookings can use these; the website and chat stay at the maximum.</p>
           </Field>
           <Field label="Bedrooms" htmlFor="pr-bedrooms">
             <Input id="pr-bedrooms" name="bedrooms" type="number" min={0} defaultValue={property.bedrooms} required />

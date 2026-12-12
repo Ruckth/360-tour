@@ -78,6 +78,7 @@ const LABELS: Record<string, string> = {
   pricePerNight: "Price per night",
   rangedPrice: "Nightly price range",
   maxGuests: "Maximum guests",
+  deskExtraGuests: "Extra guests staff can add",
   bedrooms: "Bedrooms",
   bathrooms: "Bathrooms",
   area: "Area",

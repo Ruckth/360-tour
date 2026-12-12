@@ -29,6 +29,7 @@ function calendarProperty(property: Doc<'properties'>) {
 		name: property.name,
 		...(property.images[0] ? { imageUrl: property.images[0] } : {}),
 		maxGuests: property.maxGuests,
+		...(property.deskExtraGuests ? { deskExtraGuests: property.deskExtraGuests } : {}),
 		status: property.status,
 		pricePerNight: property.pricePerNight,
 		...(property.rangedPrice ? { rangedPrice: property.rangedPrice } : {}),
@@ -43,7 +44,7 @@ export const listCalendarProperties = adminQuery({
 	args: {},
 	returns: v.array(v.object({
 		_id: v.id('properties'), slug: v.string(), name: v.string(), imageUrl: v.optional(v.string()),
-		maxGuests: v.number(), status: v.union(v.literal('active'), v.literal('draft'), v.literal('archived')),
+		maxGuests: v.number(), deskExtraGuests: v.optional(v.number()), status: v.union(v.literal('active'), v.literal('draft'), v.literal('archived')),
 		pricePerNight: v.number(), rangedPrice: v.optional(rangedPriceValidator), directDiscountPercent: v.number(), currency: v.string(), calendarColor: v.optional(v.string())
 	})),
 	handler: async (ctx) => (await ctx.db.query('properties').take(MAX_CALENDAR_VILLAS)).map(calendarProperty)
@@ -380,7 +381,7 @@ export const quoteBookingEdit = adminQuery({
 		const stayChanged = property._id !== booking.propertyId || args.checkIn !== booking.checkIn || args.checkOut !== booking.checkOut;
 		// Archived historical stays still need a reason on save; the quote has no reason input.
 		if (stayChanged) archivedVillaPolicy(property, args.checkIn, undefined, false);
-		assertCapacity(property, args.guests);
+		assertCapacity(property, args.guests, { staff: true });
 		const nights = assertStayDates(args.checkIn, args.checkOut, { allowPastCheckIn: true });
 		const { pricing } = await planBookingEditPricing(ctx, booking, property, { checkIn: args.checkIn, checkOut: args.checkOut, nights }, args.clearPriceOverride ? null : undefined, admin.email);
 		if (stayChanged) await assertStayFree(ctx, property._id, args.checkIn, args.checkOut, booking._id);

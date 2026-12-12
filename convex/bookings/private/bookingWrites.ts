@@ -9,6 +9,7 @@ import { evaluateOffer, normalizeCouponCode } from '../../shared/offers';
 import { findStaffGrantByEmail } from '../../auth/model';
 import { ensureLinkedOrder } from '../../pos/model';
 import { calculateDirectQuote } from '../../shared/pricing';
+import { capacityFor, capacityRefusal } from '../../shared/guestCapacity';
 import { assertPositiveInt, assertValidEmail, assertValidIsoDate } from '../../shared/validation';
 import { captureAffiliateSnapshot, couponForNewUse, couponUnavailable, couponVersion, holdCouponRedemption, resolveMarketingAttribution, syncAffiliateCredit } from '../../marketing/model';
 import { getEffectiveSettings, getGuestPolicy } from '../../settings/model';
@@ -153,11 +154,10 @@ export function assertStayDates(checkIn: string, checkOut: string, { allowPastCh
 	return nights;
 }
 
-export function assertCapacity(property: Doc<'properties'>, guests: number): void {
+/** Staff bookings may use the villa's desk allowance above `maxGuests`; the website and chat may not. */
+export function assertCapacity(property: Doc<'properties'>, guests: number, { staff = false }: { staff?: boolean } = {}): void {
 	assertPositiveInt(guests, 'Guest count');
-	if (guests > property.maxGuests) {
-		refuse('refused', `Guest count exceeds max capacity (${property.maxGuests})`);
-	}
+	if (guests > capacityFor(property, { staff })) refuse('refused', capacityRefusal(property, { staff }));
 }
 
 /** Trims and validates guest contact details. */
@@ -186,7 +186,7 @@ export async function quoteBookableStay(ctx: QueryCtx | MutationCtx, input: Stay
 	assertPositiveInt(input.guests, 'Guest count');
 
 	const property = await loadProperty(ctx, input.propertySlug, policy);
-	assertCapacity(property, input.guests);
+	assertCapacity(property, input.guests, { staff: Boolean(policy.admin) });
 	const nights = assertStayDates(input.checkIn, input.checkOut, policy);
 	if (!policy.admin) {
 		const { bookingRules: rules } = await getEffectiveSettings(ctx);
