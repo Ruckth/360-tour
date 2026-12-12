@@ -19,6 +19,7 @@ import { isTimeValue } from "@/shared/format/dates";
 import { useNow } from "@/lib/staff-bookings";
 import { serviceScheduleValue, serviceStartLabel } from "./service-row-dates";
 import { cn } from "@/lib/utils";
+import { Row } from "@/components/ui/layout/row";
 import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineAppliedDeposit, lineCouponDiscount, lineMemberDiscount, retailRangeDiscountAllowed, roundMoney } from "convex/shared/orderMath";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
@@ -94,66 +95,68 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
   const issue = line.sourceIssue;
   // Already part of `net`: shown so staff can tell it from a line discount.
   const couponShare = line.couponDiscount ? lineCouponDiscount(line) : 0;
+  const subtitle = lineSubtitle(line, now);
   return (
-    <li className={cn("rounded-lg", issue && "bg-amber-50/60 dark:bg-amber-400/5")}>
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-h-14 w-full flex-wrap items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4">
-        <CheckoutPhoto src={line.imageUrl} kind={line.kind} className="size-11 sm:size-12" />
-        {/* With enlarged text the name keeps a readable width and the price wraps below it. */}
-        <span className="min-w-24 flex-1">
-          <span className="block text-[15px] font-medium [overflow-wrap:anywhere]">
-            {line.name}
+    <Row
+      open={open}
+      onClick={onToggle}
+      tone={issue ? "warning" : undefined}
+      leading={<CheckoutPhoto src={line.imageUrl} kind={line.kind} className="size-11 sm:size-12" />}
+      title={<span className="block text-[15px]">{line.name}</span>}
+      subtitle={<>
+        {subtitle ? <span className="block text-pretty leading-4">{subtitle}</span> : null}
+        {!open && line.kind === "service" && scheduleLabel(line.schedule, now) === "Not scheduled" ? <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">Not scheduled</span> : null}
+        {line.depositSurplus ? <PickupAdvance line={line} surplus={line.depositSurplus} /> : line.deposit ? (
+          <span className="block text-xs text-emerald-700 dark:text-emerald-300">{formatMoney(line.deposit)} paid in advance</span>
+        ) : null}
+        {line.priceOverride ? <span className="block truncate text-xs text-amber-700 dark:text-amber-300">Price changed: {line.priceOverride.note}</span> : null}
+        {line.stayCoupon ? (
+          <span className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground">
+            <TicketPercent aria-hidden className="mt-px size-3.5 shrink-0 text-gold-text" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">Priced with <span className="font-mono font-semibold">{line.stayCoupon.code}</span> on the booking</span>
           </span>
-          <span className="block text-pretty text-xs leading-4 text-muted-foreground">{lineSubtitle(line, now)}</span>
-          {!open && line.kind === "service" && scheduleLabel(line.schedule, now) === "Not scheduled" ? <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">Not scheduled</span> : null}
-          {line.depositSurplus ? <PickupAdvance line={line} surplus={line.depositSurplus} /> : line.deposit ? (
-            <span className="block text-xs text-emerald-700 dark:text-emerald-300">{formatMoney(line.deposit)} paid in advance</span>
-          ) : null}
-          {line.priceOverride ? <span className="block truncate text-xs text-amber-700 dark:text-amber-300">Price changed: {line.priceOverride.note}</span> : null}
-          {line.stayCoupon ? (
-            <span className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground">
-              <TicketPercent aria-hidden className="mt-px size-3.5 shrink-0 text-gold-text" />
-              <span className="min-w-0 [overflow-wrap:anywhere]">Priced with <span className="font-mono font-semibold">{line.stayCoupon.code}</span> on the booking</span>
-            </span>
-          ) : null}
-        </span>
-        <span className="ml-auto shrink-0 text-right">
+        ) : null}
+      </>}
+      meta={<span className="flex items-start gap-3">
+        <span className="block">
           <span className="block text-sm font-semibold font-sans tabular-nums">{formatMoney(line.net)}</span>
           {line.net !== listPrice ? <span className="block text-xs text-muted-foreground font-sans tabular-nums line-through">{formatMoney(listPrice)}</span> : null}
           {lineMemberDiscount(line) ? <span className="block text-xs font-medium whitespace-nowrap text-gold-text font-sans tabular-nums">Member {formatMoney(-lineMemberDiscount(line))}</span> : null}
           {couponShare ? <span className="block text-xs font-medium whitespace-nowrap text-gold-text font-sans tabular-nums">Coupon {formatMoney(-couponShare)}</span> : null}
         </span>
         <ChevronDown aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition motion-reduce:transition-none", open && "rotate-180")} />
-      </button>
-      {line.fee ? <div className="px-4 pb-3 text-xs text-muted-foreground"><p>Appointment fee · service not given. Appointment status, price and payment are unchanged.</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
-      {/* Rooms, extras and products can carry a quantity. Service and appointment rows keep their own schedules. */}
-      {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} run={run} /> : null}
-      {issue ? (
-        <div className="flex items-start gap-2 px-4 pb-2.5 text-xs text-amber-800 dark:text-amber-300">
-          <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1">{issue.message}</span>
-          {issue.kind === "online" ? null : (
-            <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={() => void updateSource()}>
-              {issue.kind === "changed" ? <><RefreshCw aria-hidden className="size-3.5" /> Update</> : <><Trash2 aria-hidden className="size-3.5" /> Remove</>}
-            </Button>
-          )}
-        </div>
-      ) : null}
-      {ask ? (
-        <ApprovalRequestForm
-          className="mx-3 mb-3"
-          what={ask.what}
-          onCancel={() => setAsk(null)}
-          onSend={async (reason) => {
-            const failed = await send(line.orderId, ask.payload, reason);
-            if (!failed) setAsk(null);
-            return failed;
-          }}
-        />
-      ) : null}
-      {takeBack}
-      {request ? <ApprovalInline key={request._id} request={request} lineName={line.name} className="mx-3 mb-3" /> : null}
-      {open && !line.fee ? <LineEditor line={line} catalog={catalog} run={run} waiting={waiting} onSent={onSent} /> : null}
-    </li>
+      </span>}
+      controls={<>
+        {line.fee ? <div className="text-xs text-muted-foreground"><p>Appointment fee · service not given. Appointment status, price and payment are unchanged.</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
+        {/* Rooms, extras and products can carry a quantity. Service and appointment rows keep their own schedules. */}
+        {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} run={run} /> : null}
+        {issue ? (
+          <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+            <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1">{issue.message}</span>
+            {issue.kind === "online" ? null : (
+              <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={() => void updateSource()}>
+                {issue.kind === "changed" ? <><RefreshCw aria-hidden className="size-3.5" /> Update</> : <><Trash2 aria-hidden className="size-3.5" /> Remove</>}
+              </Button>
+            )}
+          </div>
+        ) : null}
+        {ask ? (
+          <ApprovalRequestForm
+            what={ask.what}
+            onCancel={() => setAsk(null)}
+            onSend={async (reason) => {
+              const failed = await send(line.orderId, ask.payload, reason);
+              if (!failed) setAsk(null);
+              return failed;
+            }}
+          />
+        ) : null}
+        {takeBack}
+        {request ? <ApprovalInline key={request._id} request={request} lineName={line.name} /> : null}
+      </>}
+      detail={line.fee ? null : <LineEditor line={line} catalog={catalog} run={run} waiting={waiting} onSent={onSent} />}
+    />
   );
 }
 
@@ -170,7 +173,7 @@ function QtyStepper({ line, run }: { line: OrderLine; run: Run }) {
   const unit = words.unit(line.qty);
   const step = (qtyChange: 1 | -1) => run(() => actions.updateLine({ lineId: line._id, qtyChange }));
   return (
-    <div role="group" aria-label={`${words.group} for ${line.name}`} className="-mt-1.5 flex items-center justify-end gap-1 px-3 pb-2.5 sm:px-4">
+    <div role="group" aria-label={`${words.group} for ${line.name}`} className="flex items-center justify-end gap-1">
       <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.fewer} disabled={line.qty <= 1} onClick={() => step(-1)}>
         <Minus aria-hidden className="size-3.5" />
       </Button>
@@ -281,7 +284,7 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
         aria-expanded={open}
         aria-controls={`${id}-schedule`}
         onClick={() => setOpen(!open)}
-        className="flex min-h-12 w-full items-center justify-between gap-3 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
+        className="-mx-2 flex min-h-12 w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-md px-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
       >
         <span className="text-sm">Schedule</span>
         <span className="min-w-0 flex-1 text-right text-[13px] text-muted-foreground">{scheduleSummary(line, now)}</span>
@@ -387,7 +390,7 @@ function LineEditor({ line, catalog, run, waiting, onSent }: { line: OrderLine; 
   const unchangedPrice = line.priceOverride !== undefined && parseMoneyInput(price) === line.priceOverride.price && note.trim() === line.priceOverride.note;
 
   return (
-    <div ref={editor} className="mx-3 mb-3 divide-y divide-border overflow-hidden rounded-xl bg-muted/50 px-3">
+    <div ref={editor} className="divide-y divide-border">
       {line.kind === "product" || line.kind === "package" ? <PackedLotEditor key={line._id} line={line} disabled={waiting} /> : null}
       {/* The discount first: it is what a cashier opens a row for most often. */}
       {line.kind === "booking" || line.membershipPlanId || !retailRangeDiscountAllowed(line) ? null : <DiscountField line={line} run={run} waiting={waiting} onSent={() => { if (!priceDirty && !approvalDirty) onSent(); }} />}

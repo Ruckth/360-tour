@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { appointmentGuestLabel, isOpenAppointmentStartingIn, useNow } from "@/lib/staff-bookings";
 import { useResortBusinessDate, staffTime } from "@/shared/format/dates";
 import { resortMidnight } from "convex/shared/time";
+import { Row } from "@/components/ui/layout/row";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
@@ -122,34 +123,35 @@ export function AdminTodayView() {
         <section aria-label="Today's stays and appointments" className="grid gap-3 sm:grid-cols-2">
           {nextArrivals.length > 0 ? (
             <div>
-              <h2 className="text-sm font-semibold">Arrivals today</h2>
+              <h2 className="px-3 text-sm font-semibold sm:px-4">Arrivals today</h2>
               <ul className="mt-1 divide-y divide-border">
                 {nextArrivals.map(stay => (
-                  <li key={stay._id}>
-                    <Link href={`/admin/hotel?booking=${encodeURIComponent(stay._id)}`} className="flex min-h-11 items-center justify-between gap-2 py-1.5 text-sm hover:bg-muted/40">
-                      <span className="min-w-0 wrap-anywhere font-medium">{stay.guestName}</span>
-                      {stay.owed > 0 ? <span className="shrink-0 text-xs text-muted-foreground">{formatMoney(stay.owed, stay.currency)} due</span> : null}
-                    </Link>
-                    {profiles.has(stay._id) ? <span className="flex items-center gap-2">
+                  <Row
+                    key={stay._id}
+                    href={`/admin/hotel?booking=${encodeURIComponent(stay._id)}`}
+                    title={<span className="block wrap-anywhere">{stay.guestName}</span>}
+                    meta={stay.owed > 0 ? <span className="text-xs text-muted-foreground">{formatMoney(stay.owed, stay.currency)} due</span> : null}
+                    controls={profiles.has(stay._id) ? <span className="flex items-center gap-2">
                       <Link href={customerPath(profiles.get(stay._id)!.customerId)} aria-label={`View customer: ${stay.guestName}`} className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4">View customer</Link>
                       <TierBadge tier={profiles.get(stay._id)!.tier} />
                     </span> : null}
-                  </li>
+                  />
                 ))}
               </ul>
             </div>
           ) : null}
           {nextAppointments.length > 0 ? (
             <div>
-              <h2 className="text-sm font-semibold">Upcoming spa appointments</h2>
+              <h2 className="px-3 text-sm font-semibold sm:px-4">Upcoming spa appointments</h2>
               <ul className="mt-1 divide-y divide-border">
                 {nextAppointments.map(appointment => (
-                  <li key={appointment._id}>
-                    <Link href={staffCalendarHref({ date: today, appointmentId: appointment._id })} className="flex min-h-11 items-center justify-between gap-2 py-1.5 text-sm hover:bg-muted/40">
-                      <span className="min-w-0 wrap-anywhere"><span className="block font-medium">{appointmentGuestLabel(appointment)}</span><span className="block text-xs text-muted-foreground">{appointment.serviceNameSnapshot}</span></span>
-                      <span className="shrink-0 tabular-nums">{staffTime(appointment.start)}</span>
-                    </Link>
-                  </li>
+                  <Row
+                    key={appointment._id}
+                    href={staffCalendarHref({ date: today, appointmentId: appointment._id })}
+                    title={<span className="block wrap-anywhere">{appointmentGuestLabel(appointment)}</span>}
+                    subtitle={appointment.serviceNameSnapshot}
+                    meta={<span className="tabular-nums">{staffTime(appointment.start)}</span>}
+                  />
                 ))}
               </ul>
             </div>

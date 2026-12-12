@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import Link from '@/platform/link';
+import { Row } from '@/components/ui/layout/row';
 import { SelectField } from '@/components/ui/select-field';
 import { costTotal, metricNames, type ProfitFilters, type ProfitMetric } from 'convex/shared/profitability';
 import { formatMoney, formatNumber } from '@/shared/format';
@@ -58,51 +59,54 @@ export function Overview({
           ? formatMoney(s.spend) + ' spend ÷ ' + s.newCount + (s.newCount === 1 ? ' new customer' : ' new customers')
           : 'No identified new customers in this period')),
   };
+  // The card's surface is the row's (stretched to the card's full height), so the month buttons
+  // light with its link.
   const metricCard = (metric: ProfitMetric) => (
-    <div className={box + ' min-w-0'}>
-      <Link
+    <div className={box + ' grid min-w-0 overflow-hidden'}>
+      <Row
+        as="div"
         href={href(true, { metric, additional: null })}
-        className={
-          'group flex min-w-0 flex-col gap-3 p-4 transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring'
+        title={metricNames[metric]}
+        meta={<ArrowUpRight aria-hidden="true" size={16} className="text-muted-foreground" />}
+        subtitle={
+          <>
+            <span
+              className={
+                'mt-2 block break-words font-semibold tracking-tight tabular-nums text-foreground ' +
+                (s[metric] === null ? 'text-lg' : 'text-2xl')
+              }
+            >
+              {money(s[metric])}
+            </span>
+            <span className="mt-2 block leading-relaxed">
+              {metric === 'gross' && s.gross !== null && s.missingCount > 0 && <b>Partial · </b>}
+              {note[metric]}
+            </span>
+          </>
         }
-      >
-        <div className="flex items-start justify-between gap-3 text-sm font-medium">
-          {metricNames[metric]}
-          <ArrowUpRight aria-hidden="true" size={16} className="shrink-0 text-muted-foreground" />
-        </div>
-        <div
-          className={
-            'break-words font-semibold tracking-tight tabular-nums ' +
-            (s[metric] === null ? 'text-lg' : 'text-2xl')
-          }
-        >
-          {money(s[metric])}
-        </div>
-        <span className="text-xs leading-relaxed text-muted-foreground">
-          {metric === 'gross' && s.gross !== null && s.missingCount > 0 && <b>Partial · </b>}
-          {note[metric]}
-        </span>
-      </Link>
-      {metric === 'net' && s.net === null && !narrowed && report.missingMonths.length > 0 && (
-        <ul aria-label="Unconfirmed monthly accounts" className="px-4 pb-4 text-xs">
-          {report.missingMonths.map((month) => (
-            <li key={month}>
-              {openMonth ? (
-                <button
-                  type="button"
-                  className="min-h-11 text-primary underline"
-                  onClick={() => openMonth(month)}
-                  aria-label={'Review monthly accounts for ' + month}
-                >
-                  {month}
-                </button>
-              ) : (
-                <span>{month}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+        controls={
+          metric === 'net' && s.net === null && !narrowed && report.missingMonths.length > 0 ? (
+            <ul aria-label="Unconfirmed monthly accounts" className="text-xs">
+              {report.missingMonths.map((month) => (
+                <li key={month}>
+                  {openMonth ? (
+                    <button
+                      type="button"
+                      className="min-h-11 text-primary underline"
+                      onClick={() => openMonth(month)}
+                      aria-label={'Review monthly accounts for ' + month}
+                    >
+                      {month}
+                    </button>
+                  ) : (
+                    <span>{month}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : null
+        }
+      />
     </div>
   );
   return (

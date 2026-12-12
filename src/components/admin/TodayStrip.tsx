@@ -4,6 +4,7 @@ type AdminBooking = import("convex/server").FunctionReturnType<typeof import("co
 import { ChevronDown } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { addDaysIso } from "@/lib/booking/dates";
+import { Row } from "@/components/ui/layout/row";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useSearchParams } from "@/platform/navigation";
@@ -90,23 +91,21 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
         <ul id="today-list" aria-label={GROUPS.find((g) => g.key === open)!.label} className="grid gap-1 rounded-xl border border-border bg-card p-1 sm:grid-cols-2 lg:grid-cols-3">
           {list.length === 0 ? <li className="px-3 py-2 text-sm text-muted-foreground">{!data ? "Loading stays…" : data.complete === false ? "No matching stays were loaded. This list is partial." : "No one today."}</li> : null}
           {list.map((booking) => (
-            <li key={booking._id}>
-              <button
-                type="button"
-                className="grid min-h-11 w-full rounded-lg px-3 py-1.5 text-start text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-                onClick={(event) => onOpen(booking, event.currentTarget)}
-              >
-                <span className="truncate font-medium">{booking.guestName}</span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {villaName(booking.propertyId)} · {paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled"}
-                </span>
-              </button>
-              {profiles.has(booking._id) ? <span className="mx-3 mb-1 flex items-center gap-2">
-                <Link href={customerPath(profiles.get(booking._id)!.customerId)} aria-label={`View customer: ${booking.guestName}`} className={cn("inline-flex items-center text-xs font-medium underline underline-offset-4", TOUCH)}>View customer</Link>
-                <TierBadge tier={profiles.get(booking._id)!.tier} />
-              </span> : null}
-              {open === "balanceDue" && canEditBooking(booking) && booking.paymentStatus !== "failed" ? <StayPayment booking={booking} /> : null}
-            </li>
+            <Row
+              key={booking._id}
+              onClick={(event) => onOpen(booking, event.currentTarget)}
+              title={<span className="block truncate">{booking.guestName}</span>}
+              subtitle={<span className="block truncate">
+                {villaName(booking.propertyId)} · {paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled"}
+              </span>}
+              controls={<>
+                {profiles.has(booking._id) ? <span className="flex items-center gap-2">
+                  <Link href={customerPath(profiles.get(booking._id)!.customerId)} aria-label={`View customer: ${booking.guestName}`} className={cn("inline-flex items-center text-xs font-medium underline underline-offset-4", TOUCH)}>View customer</Link>
+                  <TierBadge tier={profiles.get(booking._id)!.tier} />
+                </span> : null}
+                {open === "balanceDue" && canEditBooking(booking) && booking.paymentStatus !== "failed" ? <StayPayment booking={booking} /> : null}
+              </>}
+            />
           ))}
         </ul>
       ) : null}
@@ -137,7 +136,7 @@ function StayPayment({ booking }: { booking: AdminBooking }) {
     }
   }
   return (
-    <div className="grid justify-items-start px-3 pb-2">
+    <div className="grid justify-items-start">
       <Button size="sm" disabled={!ready || opening} onClick={() => void pay()}>{opening ? "Opening checkout…" : "Take payment"}</Button>
       {detail?.checkoutLive ? <p className="text-xs">Guest checkout is in progress.</p> : null}
       {spa?.complete === false ? <p className="text-xs">Review linked appointments before collecting payment.</p> : null}

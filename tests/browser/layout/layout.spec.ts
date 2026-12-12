@@ -295,7 +295,7 @@ layoutCase("checkout-orders", (_vp, open) => test("checkout orders: a discarded 
   await expect(row).toHaveCount(1);
   await run.check("discarded orders");
   // F-18: one highlight holds the row and its Restore… button.
-  await expectRowSurface(run, "discarded orders", "discarded order row", row, row.locator("> button").first());
+  await expectRowSurface(run, "discarded orders", "discarded order row", row, row.locator("[data-slot=row-action]"));
   await run.finish();
 }));
 
@@ -314,12 +314,15 @@ layoutCase("campaigns", (vp, open) => test("campaigns: a long campaign in the li
   // F-16: phones list campaigns as rows (one in this fixture), wider screens as a table.
   const rows = page.getByRole("button", { name: /^Actions for / }).locator("visible=true").locator("xpath=ancestor::li[1]");
   await expect(rows).toHaveCount(vp.viewport.width < 768 ? 1 : 0);
-  if (vp.viewport.width < 768) await expectRowSurface(run, "list", "campaign row", rows, rows.locator("> button").first());
+  if (vp.viewport.width < 768) await expectRowSurface(run, "list", "campaign row", rows, rows.locator("[data-slot=row-action]"));
   await page.getByRole("button", { name: /^High-Season/ }).locator("visible=true").first().click();
   const sheet = page.getByRole("dialog");
   const title = sheet.getByRole("heading").first();
   await expect(title).toBeVisible();
   await run.check("editor sheet open");
+  // F-16: one highlight holds a spend row and its ⋯.
+  const spend = sheet.getByRole("list", { name: /^Spend for / }).locator("> li").first();
+  await expectRowSurface(run, "editor sheet open", "spend row", spend, spend.locator("[data-slot=row-action]"));
   // F-20: exactly one × in the sheet, and the long title's box stays clear of it.
   const close = sheet.locator("[data-slot=sheet-close]");
   run.expectExact("editor sheet open", "one-close-button", "sheet close", (await sheet.getByRole("button", { name: "Close", exact: true }).count()) === 1);
@@ -478,7 +481,7 @@ layoutCase("hotel-today", (_vp, open) => test("hotel today: the balance-due list
   await expect(row).toBeVisible();
   await run.check("balance due open");
   // F-14: one highlight holds the guest row and its payment action.
-  await expectRowSurface(run, "balance due open", "today guest row", row, row.locator("> button").first());
+  await expectRowSurface(run, "balance due open", "today guest row", row, row.locator("[data-slot=row-action]"));
   await run.finish();
 }));
 
@@ -501,6 +504,27 @@ layoutCase("hotel-agenda", (_vp, open) => test("hotel agenda: a long stay guest 
   expect(row, "the hotel list shows the long stay guest with a balance").not.toBeNull();
   run.expectExact("list", "badge-clear-of-guest", "hotel agenda › long guest", row!.gap >= 0, { gap: row!.gap });
   run.expectExact("list", "amount-one-line", "hotel agenda › long guest", row!.lines === 1, { lines: row!.lines });
+  await run.finish();
+}));
+
+layoutCase("admin-today", (_vp, open) => test("admin today: an arrival with its customer link", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/admin-rows.html?layout&part=today");
+  const row = page.getByRole("region", { name: "Today's stays and appointments" }).locator("li").filter({ has: page.getByRole("link", { name: /^View customer/ }) });
+  await expect(row).toHaveCount(1);
+  await run.check("arrivals");
+  // F-15: one highlight holds the arrival and its View customer link.
+  await expectRowSurface(run, "arrivals", "arrival row", row, row.locator("[data-slot=row-action]"));
+  await run.finish();
+}));
+
+layoutCase("profit-cards", (_vp, open) => test("profit cards: net profit with unconfirmed months", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/admin-rows.html?layout&part=profit");
+  const months = page.getByRole("list", { name: "Unconfirmed monthly accounts" });
+  await expect(months.getByRole("button")).toHaveCount(1);
+  await run.check("overview");
+  // N-4: one highlight holds the net profit link and its month buttons.
+  const card = months.locator("xpath=ancestor::*[@data-slot='row'][1]");
+  await expectRowSurface(run, "overview", "net profit card", card, card.locator("[data-slot=row-action]"));
   await run.finish();
 }));
 
