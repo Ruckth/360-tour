@@ -19,16 +19,8 @@ type ExpectedFailure = {
 };
 
 const PHONES = ["phone-360", "phone-390"] as const;
-const TOUCH = ["phone-360", "phone-390", "tablet-768"] as const;
 
 export const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
-  // Roster: "Lunch 12:00–13:00" is cut by 2px in the w-32 column of each phone and tablet staff
-  // card, and by 23px in the table-fixed day columns on desktop.
-  ...["fxstaff0", "fxstaff1", "fxstaff2"].map((staff) => ({ id: "F-25", owner: "L9", case: "roster", viewports: TOUCH, state: "week", check: "label-fits", locator: `roster lunch label › card ${staff}` }) as const),
-  ...["0:0", "1:0", "2:0"].map((cell) => ({ id: "F-25", owner: "L9", case: "roster", viewports: ["desktop-1280"], state: "week", check: "label-fits", locator: `roster lunch label › cell ${cell}` }) as const),
-  // Staff calendar: the 09:50 chip's text (long guest and service names) runs under its inline
-  // Mark arrived action; the 16:00 chip's shorter text clears it.
-  { id: "F-19", owner: "L9", case: "staff-calendar", viewports: ["tablet-768", "desktop-1280"], state: "today", check: "chip-text-clear-of-action", locator: "appointment 09:50" },
   // Guest site header: a long brand wraps, the fixed header grows and covers the page top (pt-20).
   { id: "F-21", owner: "L5", case: "guest-header", viewports: PHONES, state: "top of page", check: "fixed-header-clear", locator: "site header" },
 ];

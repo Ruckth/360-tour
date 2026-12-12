@@ -35,3 +35,7 @@ export function SignUp() {
 export function SignOutButton({ children }: { children?: ReactNode }) {
   return <>{children}</>;
 }
+/** The account page's "Manage sign-in" opens Clerk's profile; fixtures have none to open. */
+export function useClerk() {
+  return { openUserProfile: () => undefined, signOut };
+}

@@ -7,6 +7,8 @@ export const LONG = {
   name: "Alexandria Konstantopoulos-Vandenberghe",
   thaiName: "สมศรี ศรีสุวรรณวงศ์ไพบูลย์",
   email: "nav-qa-9115e4f8bc0f40bd941a82dbb5bebc82+clerk_test@example-resort-hospitality.com",
+  // The longest address there can be (254 characters), with no hyphen to break at.
+  maxEmail: "alexandria.konstantopoulos.vandenberghe+auraliscove.winters.2026@guestrelationsandreservationsdepartmentsamui.auraliscoveretreatandwellnesssanctuary.kohsamuiandphuketprivatevillacollection.internationalhospitalitygroupholdingsltd.exampleshq.booking.co.th",
   property: "Grand Panoramic Cliffside Infinity Oceanfront Sanctuary Penthouse",
   thaiMessage: "สวัสดีค่ะ ขอสอบถามเรื่องการรับส่งจากสนามบินสุวรรณภูมิไปยังวิลล่าสำหรับครอบครัวหกคนพร้อมกระเป๋าเดินทางขนาดใหญ่ค่ะ",
   title: "High-Season European Luxury Oceanfront Escape & Wellness Retreat 2026",

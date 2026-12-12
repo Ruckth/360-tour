@@ -19,16 +19,6 @@
       "count": 1
     }
   },
-  "src/components/admin/TodayStrip.tsx": {
-    "layout/no-bare-fr-track": {
-      "count": 1
-    }
-  },
-  "src/components/admin/marketing/MarketingBits.tsx": {
-    "layout/no-truncate-on-flex": {
-      "count": 1
-    }
-  },
   "src/components/booking/BookingFunnel.tsx": {
     "layout/no-bare-fr-track": {
       "count": 1
@@ -81,11 +71,6 @@
   },
   "src/components/rooms/RoomDetailClient.tsx": {
     "layout/no-bare-fr-track": {
-      "count": 1
-    }
-  },
-  "src/components/stock/StockActivityView.tsx": {
-    "layout/no-truncate-on-flex": {
       "count": 1
     }
   },

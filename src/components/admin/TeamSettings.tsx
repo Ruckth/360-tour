@@ -189,7 +189,7 @@ function OwnersRecoveryPanel({ owners }: { owners: Person[] | undefined }) {
               <li key={owner.email} data-testid="owner-recovery-row" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3">
                 <div className="min-w-0 flex-1 basis-48">
                   <p className="min-w-0 break-words text-[15px] font-medium text-foreground [overflow-wrap:anywhere]">{personLabel(owner.email)}</p>
-                  <p className="min-w-0 break-all text-[13px] text-muted-foreground">{owner.email} · Managed by the deployment admin</p>
+                  <p className="min-w-0 break-words text-[13px] text-muted-foreground">{owner.email} · Managed by the deployment admin</p>
                 </div>
                 <StatusBadge tone={owner.staffGrant?.claimed ? "success" : "warning"} label={owner.staffGrant?.claimed ? "Company owner" : "Pending claim"} />
               </li>
@@ -729,7 +729,7 @@ function PersonRow({
             ) : null}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="min-w-0 break-all text-[13px] text-muted-foreground">
+            <p className="min-w-0 break-words text-[13px] text-muted-foreground">
               {person.email}
               {owner ? " · Managed by the deployment admin" : ""}
             </p>

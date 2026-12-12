@@ -68,7 +68,7 @@ function ReadOnly({ label, value }: { label: string; value: string }) {
   return (
     <div className="grid gap-0.5 border-t border-border py-2.5 first:border-t-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-[15px] font-semibold text-foreground">{value}</dd>
+      <dd className="text-[15px] font-semibold text-foreground [overflow-wrap:anywhere]">{value}</dd>
     </div>
   );
 }
@@ -108,9 +108,9 @@ export function NameForm({ profile }: { profile: Profile }) {
   if (!draft) {
     return (
       <div className="flex items-center justify-between gap-3">
-        <div className="grid gap-0.5">
+        <div className="grid min-w-0 flex-1 gap-0.5">
           <span className="text-xs text-muted-foreground">{t("fullName")}</span>
-          <b className="text-[15px] text-foreground">{profile.name}</b>
+          <b className="text-[15px] text-foreground [overflow-wrap:anywhere]">{profile.name}</b>
           <span className="text-xs text-emerald-800 dark:text-emerald-300" role="status">{saved}</span>
         </div>
         <Button type="button" variant="outline" className="min-h-11" aria-label={t("changeName")} onClick={() => { setDraft({ text: profile.name, revision: profile.revision }); setSaved(""); setError(""); }}>
