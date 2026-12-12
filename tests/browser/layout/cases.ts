@@ -24,6 +24,11 @@ export const CASES = {
   roster: ALL,
   "staff-calendar": ALL,
   "hotel-today": ALL,
+  // Screens and parts with long values (layout-values-fixture.tsx), and Settings › Team.
+  "account-settings": ALL,
+  "settings-team": ALL,
+  "coupon-chip": ["phone-360", "phone-390"],
+  "stock-activity": ["phone-360", "desktop-1280"],
   // Phones open the hotel calendar as a list; wider screens open the month.
   "hotel-agenda": ["phone-360", "phone-390"],
   "guest-header": ALL,

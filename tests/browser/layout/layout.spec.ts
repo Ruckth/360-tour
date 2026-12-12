@@ -491,10 +491,16 @@ layoutCase("staff-calendar", (vp, open) => test("staff calendar: appointment chi
   await run.finish();
 }));
 
-layoutCase("hotel-today", (_vp, open) => test("hotel today: the balance-due list", async ({ page }, info) => {
+layoutCase("hotel-today", (vp, open) => test("hotel today: the balance-due list", async ({ page }, info) => {
   await page.clock.setFixedTime(DESK_NOW);
   const run = await open(page, info, "/tests/browser/booking-desk.html?layout");
   const today = page.getByRole("region", { name: "Today" });
+  // F-17: phones show the four tiles two to a row instead of squeezing four across; wider screens one row.
+  const tiles = today.locator("button[aria-controls=today-list]");
+  await expect(tiles).toHaveCount(4);
+  await expect(tiles.last()).toBeEnabled();
+  const rows = await tiles.evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+  run.expectExact("tiles", "tiles-per-row", "today tiles", rows === (vp.viewport.width < 640 ? 2 : 1), { rows });
   await today.getByRole("button", { name: /^Balance due/ }).click();
   const row = today.locator("#today-list > li").filter({ has: page.getByRole("button", { name: /Take payment/ }) }).first();
   await expect(row).toBeVisible();
@@ -601,6 +607,115 @@ layoutCase("return-lots", (_vp, open) => test("return lots: a long lot code besi
     });
     run.expectExact("partial return", "label-clear-of-field", `return lot › ${lot}`, gap >= 0, { gap });
   }
+  await run.finish();
+}));
+
+layoutCase("account-settings", (_vp, open) => test("account settings: a 254-character email and a long name", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/layout-values.html?layout&part=account&path=/account/settings");
+  const settings = page.getByTestId("account-settings");
+  const change = settings.getByRole("button", { name: "Change your name" });
+  await expect(change).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Turn on offers by Phone or SMS" })).toBeVisible();
+  await run.check("profile");
+  // F-02: the email and the name wrap inside the profile column, the Change button stays in it, and
+  // beside the offers column (md and up) the profile column stays clear of it. Values are found in
+  // the page and never printed.
+  const placed = await settings.evaluate((root, values) => {
+    const profile = root.querySelector("section[aria-labelledby=st-profile]")!, offers = root.querySelector("section[aria-labelledby=st-consent]")!;
+    const p = profile.getBoundingClientRect(), o = offers.getBoundingClientRect();
+    const spill = (r: DOMRect) => Math.round(Math.max(r.right - p.right, p.left - r.left));
+    const text = values.map((value) => {
+      const walker = document.createTreeWalker(profile, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent !== value) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return spill(range.getBoundingClientRect());
+      }
+      return null;
+    });
+    const button = profile.querySelector("button[aria-label]")!.getBoundingClientRect();
+    return { text, button: spill(button), overlap: Math.abs(p.top - o.top) < 1 ? Math.round(p.right - o.left) : null };
+  }, [LONG.maxEmail, LONG.name]);
+  for (const [index, value] of (["email", "name"] as const).entries()) {
+    const by = placed.text[index];
+    expect(by, `the profile shows the long ${value}`).not.toBeNull();
+    run.expectExact("profile", "value-inside-column", `account profile › ${value}`, by! <= 1, { by });
+  }
+  run.expectExact("profile", "control-inside-column", "account profile › change name", placed.button <= 1, { by: placed.button });
+  run.expectExact("profile", "columns-clear", "account profile column", (placed.overlap ?? 0) <= 0, { overlap: placed.overlap });
+  await run.finish();
+}));
+
+layoutCase("settings-team", (_vp, open) => test("settings team: the owner's subtitles", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/staff-roles.html?layout&view=settings&tab=team&path=/admin/settings");
+  const subtitles = page.locator("p").filter({ hasText: "Managed by the deployment admin" });
+  await expect(subtitles).toHaveCount(2);
+  await run.check("team", { allow: [tabStrip("Settings sections")] });
+  // F-26: the subtitle's words wrap whole; only the email in front of them may break where it must.
+  const rows = await subtitles.evaluateAll((els) => els.map((p) => {
+    let split = 0;
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent!.includes("Managed")) continue;
+      for (const word of node.textContent!.matchAll(/[^\s·]+/g)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        if (new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top))).size > 1) split += 1;
+      }
+    }
+    return { list: p.closest("[data-testid=owner-recovery-row]") ? "owners and recovery" : "people", split };
+  }));
+  for (const row of rows) run.expectExact("team", "words-whole", `owner subtitle › ${row.list}`, row.split === 0, { split: row.split });
+  await run.finish();
+}));
+
+/**
+ * Where `text` (found in `control`, never printed) is cut: whether the box that holds it overflows,
+ * whether that box can draw an ellipsis (text-overflow on a block, not a flex or grid box), and how
+ * far the box runs past the control's padding when it is an inner one.
+ */
+const cutLabel = (control: Locator, text: string) => control.evaluate((root, value) => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node && !node.textContent!.includes(value)) node = walker.nextNode();
+  const box = node?.parentElement;
+  if (!box) return null;
+  const cs = getComputedStyle(box), rs = getComputedStyle(root);
+  const inner = root.getBoundingClientRect().right - parseFloat(rs.paddingRight) - parseFloat(rs.borderRightWidth);
+  return {
+    cut: box.scrollWidth > box.clientWidth + 1,
+    ellipsis: cs.textOverflow === "ellipsis" && cs.overflowX !== "visible" && !/flex|grid/.test(cs.display),
+    spill: box === root ? 0 : Math.round(box.getBoundingClientRect().right - inner),
+  };
+}, text);
+const cutShows = (label: Awaited<ReturnType<typeof cutLabel>>) => label !== null && (!label.cut || label.ellipsis) && label.spill <= 1;
+
+layoutCase("coupon-chip", (_vp, open) => test("coupon chip: a long code in a campaign's coupon row", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/layout-values.html?layout&part=coupon");
+  const chip = page.getByRole("list", { name: "Coupons" }).locator("li > span").first();
+  await expect(chip).toBeVisible();
+  await run.check("coupon row");
+  // N-2: the chip stays in its row, and the cut code ends in an ellipsis inside the chip's padding.
+  const label = await cutLabel(chip, LONG.token);
+  run.expectExact("coupon row", "label-ellipsis", "coupon chip", cutShows(label), label ?? undefined);
+  await run.finish();
+}));
+
+layoutCase("stock-activity", (_vp, open) => test("stock activity: a long staff filter", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/layout-values.html?layout&part=stock&path=/admin/stock/activity");
+  // The staff filter is the first popover trigger in the filter row (named by its value once set).
+  const staff = page.locator("button[aria-haspopup=dialog]").first();
+  await expect(staff).toHaveText("Staff");
+  await staff.click();
+  await page.getByRole("textbox", { name: "Staff name or email" }).fill(LONG.email);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "Staff name or email" })).toBeHidden();
+  await run.check("staff filter set");
+  // N-3: the filter button keeps its width, and the cut value ends in an ellipsis inside its padding.
+  const label = await cutLabel(staff, LONG.email);
+  run.expectExact("staff filter set", "label-ellipsis", "stock activity › staff filter", cutShows(label), label ?? undefined);
   await run.finish();
 }));
 
