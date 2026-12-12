@@ -9,7 +9,7 @@ import {
   type SmsConsentRecordSource,
   type SmsConsentStoredSource,
 } from "convex/shared/sms";
-import { MessageSquareText, Plus, Search, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Plus, Search, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +18,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,12 +36,18 @@ function sourceDisplayLabel(source: string) {
   return SMS_CONSENT_SOURCE_LABELS[source as SmsConsentStoredSource] ?? source;
 }
 
+/** No trigger of its own: the Chats ⋯ menu opens it and takes focus back on close. */
 export function SmsFollowUpDialog({
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
   onOpenSession,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
   onOpenSession: (sessionId: Id<"conversations">) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<SmsDialogTab>("contacts");
   const [statusFilter, setStatusFilter] = useState<ConsentStatusFilter>("opted_in");
   const [search, setSearch] = useState("");
@@ -79,7 +84,7 @@ export function SmsFollowUpDialog({
     setNotice(null);
     try {
       const result = await startFollowUp({ consentId });
-      setOpen(false);
+      onOpenChange(false);
       onOpenSession(result.sessionId);
     } catch (err) {
       setError(errorText(err, "Could not start SMS follow-up."));
@@ -139,18 +144,12 @@ export function SmsFollowUpDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        setOpen(next);
+        onOpenChange(next);
         setError(null);
         setNotice(null);
       }}
     >
-      <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs">
-          <MessageSquareText className="size-3.5" aria-hidden="true" />
-          SMS follow-up
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>SMS pilot follow-ups</DialogTitle>
           <DialogDescription>

@@ -204,6 +204,17 @@ registerFixtureFunctions({
       };
     }),
     "messaging/adminChat:listTranscriptMessages": stable("transcript", ({ sessionId }: { sessionId: string }) => [...byId(sessionId).messages].reverse()),
+    // The ⋯ menu's dialogs: a week of chat quality, and an SMS pilot with one route and no contacts.
+    "messaging/adminChat:chatQuality": stable("quality", () => ({
+      sampled: 40, limit: 500, answered: 31, handoffs: 8, repeated: 3, observedAnswers: 28, duplicateAnswers: 0, uncertain: 1, failed: 0,
+      reviewed: 10, supported: 9, completedWaits: 7, waitP50: 6 * MIN, waitP90: 18 * MIN, unknowns: { resolvedWithFact: 2, sampled: 5, capped: false },
+    })),
+    "messaging/smsPilot:getPilotConfig": stable("smsConfig", () => ({
+      replyEnabled: false, inboundEnabled: false, credentialsConfigured: false,
+      senders: [{ address: "+6621234567", capability: "two_way" }], defaultSender: "+6621234567",
+      allowedUrlDomains: [], helpContact: null, wording: { version: "sms-pilot-v1", text: "Consent wording" },
+    })),
+    "messaging/smsPilot:listConsentedContacts": stable("smsContacts", () => []),
   },
   mutations: {
     "messaging/adminChat:setSessionStatus": (args: { sessionId: string; status: AdminSessionStatus }) => {
