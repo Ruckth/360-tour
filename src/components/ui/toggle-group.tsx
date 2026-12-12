@@ -70,7 +70,7 @@ export function ToggleGroupItem({
     <ToggleGroupPrimitive.Item
       className={cn(
         "inline-flex items-center justify-center gap-1 rounded-md px-3 py-2 text-xs font-semibold pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-muted-foreground transition data-[state=off]:hover:bg-muted data-[state=off]:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm",
-        "group-data-[variant=segmented]/toggle:min-h-9 group-data-[variant=segmented]/toggle:rounded-full group-data-[variant=segmented]/toggle:text-sm group-data-[tone=strong]/toggle:group-data-[variant=segmented]/toggle:data-[state=on]:bg-foreground group-data-[tone=strong]/toggle:group-data-[variant=segmented]/toggle:data-[state=on]:text-background",
+        "group-data-[variant=segmented]/toggle:min-h-9 pointer-coarse:group-data-[variant=segmented]/toggle:min-h-11 group-data-[variant=segmented]/toggle:rounded-full group-data-[variant=segmented]/toggle:text-sm group-data-[tone=strong]/toggle:group-data-[variant=segmented]/toggle:data-[state=on]:bg-foreground group-data-[tone=strong]/toggle:group-data-[variant=segmented]/toggle:data-[state=on]:text-background",
         "group-data-[tone=subtle]/toggle:data-[state=on]:bg-background group-data-[tone=subtle]/toggle:data-[state=on]:text-foreground",
         sizing === "equal" && "group-data-[variant=segmented]/toggle:flex-1",
         sizing === "fit" && "whitespace-nowrap",

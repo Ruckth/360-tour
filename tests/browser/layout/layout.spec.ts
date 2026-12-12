@@ -521,7 +521,7 @@ layoutCase("checkout-rules", (_vp, open) => test("checkout rules: the sale switc
 /** Refund methods by label (app copy), as refund method values. */
 const REFUND_METHOD: Record<string, string> = { Cash: "cash", PromptPay: "promptpay", Card: "card", Transfer: "transfer", Other: "other" };
 
-layoutCase("receipt-refund", (_vp, open) => test("receipt: the refund form", async ({ page }, info) => {
+layoutCase("receipt-refund", (vp, open) => test("receipt: the refund form", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/staff-roles.html?layout&role=manager&scenario=refund");
   await page.getByTestId("receipt-items").getByRole("button", { name: "Refund Thai massage 60" }).click();
   const form = page.getByTestId("receipt-items").getByRole("form", { name: "Refund", exact: true });
@@ -533,6 +533,11 @@ layoutCase("receipt-refund", (_vp, open) => test("receipt: the refund form", asy
     const value = REFUND_METHOD[method.label];
     if (!value) throw new Error("a refund method has an unknown label");
     run.expectExact("refund form open", "option-label-fits", `refund method › ${value}`, method.fits, { over: method.over, scrolled: method.scrolled });
+  }
+  // L4b: on touch each method is a 44px target, also in its two-column phone layout.
+  if (vp.hasTouch) {
+    const sized = await methods.evaluateAll((els) => els.map((el) => ({ label: el.textContent?.trim() ?? "", height: Math.round(el.getBoundingClientRect().height * 10) / 10 })));
+    for (const method of sized) run.expectExact("refund form open", "touch-height", `refund method › ${REFUND_METHOD[method.label]}`, method.height >= 44, { height: method.height });
   }
   await run.finish();
 }));
@@ -571,23 +576,29 @@ layoutCase("settings-email", (_vp, open) => test("settings email: the expanded e
 // ─── Bordered groups around touch controls (L4b) ─────────────────────────────────────────────────
 
 /**
- * Per control in `group`: its accessible name (app copy, used only as a key) and how far it pokes
- * past the group's border, in px. A fixed height around controls that grow to 44px on touch lets
- * them jut out, or cuts them off when the group hides overflow.
+ * Per control in `group`: its accessible name (app copy, used only as a key), how far it pokes past
+ * the group's border, its height, and the height it needs on touch: 44px, less the group's own
+ * border when it draws one round them. A fixed height around controls that grow to 44px on touch
+ * lets them jut out, or cuts them off when the group hides overflow.
  */
 const pokingOut = (group: Locator, controls: string) => group.evaluate((el, selector) => {
   const g = el.getBoundingClientRect(), cs = getComputedStyle(el);
   const top = g.top + parseFloat(cs.borderTopWidth), bottom = g.bottom - parseFloat(cs.borderBottomWidth);
   return Array.from(el.querySelectorAll(selector), (control) => {
     const r = control.getBoundingClientRect();
-    return { name: control.getAttribute("aria-label") ?? control.textContent?.trim() ?? "", by: Math.round(Math.max(top - r.top, r.bottom - bottom, 0)) };
+    return {
+      name: control.getAttribute("aria-label") ?? control.textContent?.trim() ?? "",
+      by: Math.round(Math.max(top - r.top, r.bottom - bottom, 0)),
+      height: Math.round(r.height * 10) / 10,
+      touchMin: 44 - (g.height - (bottom - top)),
+    };
   });
 }, controls);
 
 /** Services view options by label (app copy). */
 const SERVICES_VIEW: Record<string, string> = { List: "list", "Who does what": "matrix" };
 
-layoutCase("staff-services", (_vp, open) => test("staff services: the List | Who does what switch", async ({ page }, info) => {
+layoutCase("staff-services", (vp, open) => test("staff services: the List | Who does what switch", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/staff-roster.html?layout&tab=services");
   const group = page.locator('[aria-label="Services view"]');
   const options = group.locator("button");
@@ -607,6 +618,7 @@ layoutCase("staff-services", (_vp, open) => test("staff services: the List | Who
       const value = SERVICES_VIEW[option.name];
       if (!value) throw new Error("a Services view option has an unknown label");
       run.expectExact(state, "control-inside", `services view › ${value}`, option.by <= 1, { by: option.by });
+      if (vp.hasTouch) run.expectExact(state, "touch-height", `services view › ${value}`, option.height >= option.touchMin, { height: option.height });
     }
   }
   await run.finish();
@@ -615,7 +627,7 @@ layoutCase("staff-services", (_vp, open) => test("staff services: the List | Who
 /** The chat contact field's controls by accessible name (app copy). */
 const CONTACT_CONTROL: Record<string, string> = { "Preferred app": "app picker", "Contact handle": "handle" };
 
-layoutCase("chat-composer", (_vp, open) => test("chat composer: the contact app and handle field", async ({ page }, info) => {
+layoutCase("chat-composer", (vp, open) => test("chat composer: the contact app and handle field", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/chat-composer.html?layout");
   await page.getByTestId("chat-footer").locator("summary").click();
   const field = page.getByTestId("contact-app-field");
@@ -628,6 +640,8 @@ layoutCase("chat-composer", (_vp, open) => test("chat composer: the contact app 
     const key = CONTACT_CONTROL[control.name];
     if (!key) throw new Error("a contact field control has an unknown name");
     run.expectExact("contact details open", "control-inside", `contact field › ${key}`, control.by <= 1, { by: control.by });
+    // The field is 44px on touch; each control fills it inside the field's border.
+    if (vp.hasTouch) run.expectExact("contact details open", "touch-height", `contact field › ${key}`, control.height >= control.touchMin, { height: control.height });
   }
   await run.finish();
 }));

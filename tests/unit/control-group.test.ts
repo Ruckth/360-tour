@@ -40,7 +40,10 @@ it("keeps a fit group's labels on one line and an equal group's options the same
   await act(async () => root.render(createElement(ToggleGroup, { variant: "segmented", sizing: "fit", value: "list", onValueChange: noop, "aria-label": "View" }, createElement(ToggleGroupItem, { value: "list" }, "List"))));
   expect(host.querySelector("button")!.className.split(/\s+/)).toContain("whitespace-nowrap");
   await act(async () => root.render(createElement(ToggleGroup, { variant: "segmented", value: "list", onValueChange: noop, "aria-label": "View" }, createElement(ToggleGroupItem, { value: "list" }, "List"))));
-  expect(host.querySelector("button")!.className.split(/\s+/)).toContain("group-data-[variant=segmented]/toggle:flex-1");
+  const classes = host.querySelector("button")!.className.split(/\s+/);
+  expect(classes).toContain("group-data-[variant=segmented]/toggle:flex-1");
+  // The coarse minimum needs the segmented variant too: a plain pointer-coarse:min-h-11 loses to min-h-9.
+  expect(classes).toEqual(expect.arrayContaining(["group-data-[variant=segmented]/toggle:min-h-9", "pointer-coarse:group-data-[variant=segmented]/toggle:min-h-11"]));
 });
 
 it("truncates an InputGroup prefix in its own span and gives the field a minimum height", async () => {
