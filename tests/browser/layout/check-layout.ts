@@ -1,76 +1,147 @@
-import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { test as base, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { settle } from "../../qa/settle";
 import { audit, type AuditInput, type Finding } from "./audit";
-import { EXPECTED_FAILURES, type ExpectedFailure } from "./expected-failures";
+import { CASES, VIEWPORTS, type CaseName, type Viewport, type ViewportName } from "./cases";
+import { EXPECTED_FAILURES } from "./expected-failures";
 import { LONG_VALUES } from "./long-data";
 
-/** The suite's widths: phones and a tablet with touch, a desktop with a mouse. */
-export const VIEWPORTS = [
-  { name: "phone-360", viewport: { width: 360, height: 780 }, hasTouch: true },
-  { name: "phone-390", viewport: { width: 390, height: 844 }, hasTouch: true },
-  { name: "tablet-768", viewport: { width: 768, height: 1024 }, hasTouch: true },
-  { name: "desktop-1280", viewport: { width: 1280, height: 800 }, hasTouch: false },
-] as const;
-export type ViewportName = (typeof VIEWPORTS)[number]["name"];
-type Viewport = (typeof VIEWPORTS)[number];
+export { VIEWPORTS };
 
-type Failure = { state: string; check: string; locator: string; detail?: Record<string, unknown> };
-type Checkpoint = { state: string; blocking: Finding[]; report: Finding[] };
+/**
+ * Page text never leaves a layout test: `test.use(QUIET)` turns off screenshots and traces, and
+ * `test` below closes the pages before Playwright's failure snapshot (error-context.md) is taken.
+ * What remains on failure are the messages, which carry locators and numbers only.
+ */
+export const QUIET = { screenshot: "off", trace: "off" } as const;
+export const test = base.extend<{ closePagesFirst: void }>({
+  // Playwright 1.60 writes an accessibility snapshot of the first open page into error-context.md
+  // when the context closes after a failure. With no page left open there is nothing to snapshot.
+  closePagesFirst: [async ({ page }, use) => {
+    await use();
+    await Promise.all(page.context().pages().map((open) => open.close()));
+  }, { auto: true }],
+});
+
+type Key = { state: string; check: string; locator: string };
+type Failure = Key & { detail?: Record<string, unknown> };
+type Entry = Key & { id: string; case: string; viewports: readonly string[] };
+type Checkpoint = { state: string; blocking: Finding[]; report: Finding[]; elements: number; modal: boolean };
 type CheckOptions = Partial<AuditInput>;
 
-const keyOf = (failure: { state: string; check: string; locator: string }) => `${failure.state} · ${failure.check} · ${failure.locator}`;
+const keyOf = (key: Key) => `${key.state} · ${key.check} · ${key.locator}`;
+
+/** What `finish` reports for one case at one viewport: failures nobody listed, and listed entries that no longer fail. */
+export function compareExpected(name: CaseName, vp: ViewportName, failures: readonly Failure[], entries: readonly Entry[] = EXPECTED_FAILURES) {
+  const expected = entries.filter((entry) => entry.case === name && entry.viewports.includes(vp));
+  const listed = new Set(expected.map(keyOf));
+  const seen = new Set(failures.map(keyOf));
+  return [
+    ...failures.filter((failure) => !listed.has(keyOf(failure))).map((failure) =>
+      `new failure: { case: "${name}", viewports: ["${vp}"], state: "${failure.state}", check: "${failure.check}", locator: ${JSON.stringify(failure.locator)} } ${JSON.stringify(failure.detail ?? {})}`),
+    ...expected.filter((entry) => !seen.has(keyOf(entry))).map((entry) => `stale: delete this entry (${entry.id}, ${vp}): ${keyOf(entry)}`),
+  ];
+}
+
+/** Problems in the case list and expected-failures.ts as a whole, the same on every shard. */
+export function manifestProblems(entries: readonly Entry[] = EXPECTED_FAILURES, cases: Readonly<Record<string, readonly string[]>> = CASES) {
+  const problems: string[] = [];
+  for (const [name, viewports] of Object.entries(cases)) if (!viewports.length) problems.push(`case "${name}" runs at no viewport`);
+  const keys = new Set<string>();
+  for (const entry of entries) {
+    const viewports = cases[entry.case];
+    if (!viewports) { problems.push(`${entry.id}: no case "${entry.case}"`); continue; }
+    if (!entry.viewports.length) problems.push(`${entry.id}: no viewports: ${keyOf(entry)}`);
+    for (const vp of entry.viewports) {
+      if (!viewports.includes(vp)) problems.push(`${entry.id}: case "${entry.case}" doesn't run at ${vp}`);
+      const key = `${entry.case} ${vp} ${keyOf(entry)}`;
+      if (keys.has(key)) problems.push(`${entry.id}: duplicate entry: ${key}`);
+      keys.add(key);
+    }
+  }
+  return problems;
+}
+
+/** Per check name, how many findings: the calibration line each test prints. */
+const counts = (findings: readonly { check: string }[]) => {
+  const byCheck = new Map<string, number>();
+  for (const { check } of findings) byCheck.set(check, (byCheck.get(check) ?? 0) + 1);
+  return [...byCheck].sort(([a], [b]) => a.localeCompare(b)).map(([check, n]) => `${check}=${n}`).join(" ") || "none";
+};
 
 /**
  * One case at one viewport. Call `check` inside each state worth seeing (list full, sheet open,
- * menu open) and `expectExact` for a known case's own assertion. `finish` compares everything that
- * failed with expected-failures.ts: an unlisted failure fails the test, and so does a listed one
- * that no longer happens.
+ * menu open) and `expectExact` once per observed thing (one option, one chip, one label). `finish`
+ * compares everything that failed with expected-failures.ts: an unlisted failure fails the test,
+ * and so does a listed one that no longer happens.
  */
 export class LayoutRun {
   private failures: Failure[] = [];
   private checkpoints: Checkpoint[] = [];
-  private exact: Array<{ state: string; check: string; locator: string; ok: boolean; detail?: Record<string, unknown> }> = [];
-  constructor(private page: Page, private name: string, private vp: Viewport, private info: TestInfo) {}
+  private exact: Array<Key & { ok: boolean; detail?: Record<string, unknown> }> = [];
+  private keys = new Set<string>();
+  constructor(private page: Page, private name: CaseName, private vp: Viewport, private info: TestInfo) {}
 
   get coarse() { return this.vp.hasTouch; }
 
-  /** The project must really be this width and pointer, or a misconfiguration could pass silently. */
-  async assertEnvironment() {
-    const actual = await this.page.evaluate(() => ({ width: innerWidth, coarse: matchMedia("(pointer: coarse)").matches }));
-    expect(actual, "viewport width and pointer type").toEqual({ width: this.vp.viewport.width, coarse: this.vp.hasTouch });
+  /**
+   * The page must really be this width, with a fine hovering pointer on desktop and a coarse one on
+   * touch, or a misconfiguration could pass silently. Once settled, the app's web fonts in use must
+   * have loaded (Thai has no web font and falls back to system fonts, so no check may depend on
+   * Thai widths).
+   */
+  async assertEnvironment(fonts = false) {
+    const env = await this.page.evaluate((withFonts) => {
+      const fine = matchMedia("(pointer: fine)").matches && matchMedia("(hover: hover)").matches;
+      const pointer = matchMedia("(pointer: coarse)").matches ? "coarse" : fine ? "fine+hover" : "other";
+      if (!withFonts) return { width: innerWidth, pointer };
+      const family = (value: string) => value.split(",")[0]!.trim().replace(/["']/g, "");
+      const used = new Set(Array.from(document.querySelectorAll("body, body *"), (el) => family(getComputedStyle(el).fontFamily)));
+      const faces = Array.from(document.fonts);
+      const missing = ["Manrope", "Cormorant Garamond"].filter((name) => !faces.some((face) => family(face.family) === name));
+      const unloaded = ["Manrope", "Cormorant Garamond"].filter((name) => used.has(name) && !faces.some((face) => family(face.family) === name && face.status === "loaded"));
+      return { width: innerWidth, pointer, fonts: { missing, unloaded, failed: faces.filter((face) => face.status === "error").length } };
+    }, fonts);
+    const want = { width: this.vp.viewport.width, pointer: this.vp.hasTouch ? "coarse" : "fine+hover" };
+    expect(env, "viewport width, pointer and web fonts").toEqual(fonts ? { ...want, fonts: { missing: [], unloaded: [], failed: 0 } } : want);
   }
 
   /** The geometry check, in the current state. Blocking findings are recorded as failures. */
   async check(state: string, options: CheckOptions = {}) {
+    if (this.checkpoints.some((checkpoint) => checkpoint.state === state)) throw new Error(`duplicate state: ${state}`);
     await settle(this.page);
+    await this.assertEnvironment(true);
     const result = await this.page.evaluate(audit, { panes: options.panes ?? [], allow: options.allow ?? [] });
     this.checkpoints.push({ state, ...result });
-    for (const finding of result.blocking) this.failures.push({ state, check: finding.check, locator: finding.locator, detail: { by: finding.by, rect: finding.rect } });
+    for (const finding of result.blocking) this.record({ state, check: finding.check, locator: finding.locator, detail: { by: finding.by, rect: finding.rect } });
   }
 
-  /** A known case's own assertion, recorded like a blocking finding when it fails. */
+  /** One observation of a known case's own assertion, recorded like a blocking finding when it fails. */
   expectExact(state: string, check: string, locator: string, ok: boolean, detail?: Record<string, unknown>) {
     this.exact.push({ state, check, locator, ok, detail });
-    if (!ok) this.failures.push({ state, check, locator, detail });
+    if (ok) this.claim({ state, check, locator });
+    else this.record({ state, check, locator, detail });
+  }
+
+  private claim(key: Key) {
+    if (this.keys.has(keyOf(key))) throw new Error(`duplicate observation: ${keyOf(key)}`);
+    this.keys.add(keyOf(key));
+  }
+
+  private record(failure: Failure) {
+    this.claim(failure);
+    this.failures.push(failure);
   }
 
   async finish() {
     const body = JSON.stringify({ case: this.name, viewport: this.vp.name, checkpoints: this.checkpoints, exact: this.exact, failures: this.failures }, null, 1);
-    // Reports carry locators, roles and rects. Long fixture text must never reach them.
-    const leaked = LONG_VALUES.filter((value) => body.includes(value));
-    expect(leaked, "layout report contains fixture text").toEqual([]);
+    // Reports carry locators, roles and rects. Long fixture text must never reach them (counted, never printed).
+    expect(LONG_VALUES.filter((value) => body.includes(value)).length, "long fixture values found in the layout report").toBe(0);
     await this.info.attach(`layout-${this.name}-${this.vp.name}.json`, { body, contentType: "application/json" });
-
-    const expected = EXPECTED_FAILURES.filter((entry) => entry.case === this.name && entry.viewports.includes(this.vp.name));
-    const listed = new Map<string, ExpectedFailure>(expected.map((entry) => [keyOf(entry), entry]));
-    const seen = new Set(this.failures.map(keyOf));
-    const unexpected = this.failures.filter((failure) => !listed.has(keyOf(failure)));
-    const stale = expected.filter((entry) => !seen.has(keyOf(entry)));
-    const lines = [
-      ...unexpected.map((failure) => `new failure: { case: "${this.name}", viewports: ["${this.vp.name}"], state: "${failure.state}", check: "${failure.check}", locator: ${JSON.stringify(failure.locator)} } ${JSON.stringify(failure.detail ?? {})}`),
-      ...stale.map((entry) => `stale: delete this entry (${entry.id}, ${this.vp.name}): ${keyOf(entry)}`),
-    ];
-    expect(lines, `layout failures for ${this.name} at ${this.vp.name} (see tests/browser/layout/expected-failures.ts)`).toEqual([]);
+    const blocking = this.checkpoints.flatMap((checkpoint) => checkpoint.blocking);
+    const report = this.checkpoints.flatMap((checkpoint) => checkpoint.report);
+    const scope = this.checkpoints.map((checkpoint) => `${checkpoint.elements}${checkpoint.modal ? "m" : ""}`).join("/");
+    console.log(`[layout] ${this.name} ${this.vp.name} · elements ${scope} · blocking ${counts(blocking)} · report ${counts(report)} · exact ${this.exact.filter((row) => row.ok).length}/${this.exact.length} ok`);
+    expect(compareExpected(this.name, this.vp.name, this.failures), `layout failures for ${this.name} at ${this.vp.name} (see tests/browser/layout/expected-failures.ts)`).toEqual([]);
   }
 }
 
@@ -91,50 +162,76 @@ export async function boxOverlap(items: Locator, target: Locator) {
   return { by: Math.round(by), boxes: boxes.length, target: { x: Math.round(t.x), y: Math.round(t.y), w: Math.round(t.width), h: Math.round(t.height) } };
 }
 
+/** Waits (bounded) for running CSS transitions and animations to end, so styles are sampled at rest. */
+async function settleMotion(page: Page) {
+  await page.evaluate(async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    const finite = document.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
+    await Promise.race([Promise.all(finite.map((animation) => animation.finished.catch(() => null))), new Promise((resolve) => setTimeout(resolve, 1500))]);
+    await frame();
+  });
+}
+
 /**
- * Whether the row's highlight (its hover background, or its focus outline or ring) covers every
- * control and the opened editor inside the row. Returns the missing parts' locator names.
+ * Whether hover or keyboard focus on `trigger` visibly changes one surface of the row (its
+ * background, outline or shadow) whose box holds every part of the row: each visible direct child,
+ * such as the toggle, a stepper, an opened editor and sibling actions. Two separate highlights,
+ * or none, fail.
  */
-export async function surfaceCovers(row: Locator, trigger: Locator, mode: "hover" | "focus") {
+export async function rowSurface(row: Locator, trigger: Locator, mode: "hover" | "focus") {
   const page = row.page();
+  const sample = (el: Element, before: string[][] | null) => {
+    const paint = (node: Element) => {
+      const cs = getComputedStyle(node);
+      const outline = cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0 ? `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}` : "none";
+      return [cs.backgroundColor, outline, cs.boxShadow];
+    };
+    const nodes = [el, ...Array.from(el.querySelectorAll("*"))];
+    const paints = nodes.map(paint);
+    if (!before) return { paints, result: null };
+    const clear = (color: string) => color === "transparent" || /rgba\(.*,\s*0\)$/.test(color);
+    const lit = nodes.filter((_, i) => {
+      const [bg, outline, shadow] = paints[i]!, [bg0, outline0, shadow0] = before[i] ?? [];
+      return (bg !== bg0 && !clear(bg!)) || (outline !== outline0 && outline !== "none") || (shadow !== shadow0 && shadow !== "none");
+    });
+    const parts = Array.from(el.children).filter((child) => {
+      const r = child.getBoundingClientRect();
+      return r.width > 1 && r.height > 1 && child.checkVisibility();
+    });
+    const holds = (outer: DOMRect, inner: DOMRect) => inner.left >= outer.left - 1 && inner.right <= outer.right + 1 && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+    const scored = lit.map((node) => {
+      const r = node.getBoundingClientRect();
+      return { r, outside: parts.filter((part) => !holds(r, part.getBoundingClientRect())) };
+    }).sort((a, b) => a.outside.length - b.outside.length || b.r.width * b.r.height - a.r.width * a.r.height);
+    const best = scored[0];
+    const name = (node: Element) => `${node.tagName.toLowerCase()}${node.getAttribute("role") ? `[role=${node.getAttribute("role")}]` : ""}:nth-child(${Array.from(node.parentElement!.children).indexOf(node) + 1})`;
+    const round = (n: number) => Math.round(n);
+    return {
+      paints,
+      result: {
+        ok: Boolean(best && best.outside.length === 0),
+        lit: lit.length,
+        parts: parts.length,
+        surface: best ? { x: round(best.r.x), y: round(best.r.y), w: round(best.r.width), h: round(best.r.height) } : null,
+        outside: (best ? best.outside : parts).map(name),
+      },
+    };
+  };
   // Start from rest: no pointer over the row and nothing focused.
   await page.mouse.move(0, 0);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const before = await row.evaluate((el) => Array.from(el.querySelectorAll("*")).concat(el).map((node) => {
-    const cs = getComputedStyle(node);
-    return `${cs.backgroundColor}|${cs.outlineStyle}|${cs.boxShadow}`;
-  }));
+  await settleMotion(page);
+  const { paints } = await row.evaluate(sample, null);
   if (mode === "hover") await trigger.hover();
   else {
     // Keyboard focus, so :focus-visible styles apply.
     await trigger.focus();
     await page.keyboard.press("Shift");
   }
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const result = await row.evaluate((el, styles) => {
-    const nodes = Array.from(el.querySelectorAll("*")).concat(el);
-    const lit = nodes.filter((node, i) => {
-      const cs = getComputedStyle(node);
-      return `${cs.backgroundColor}|${cs.outlineStyle}|${cs.boxShadow}` !== styles[i];
-    });
-    const surface = lit.map((node) => node.getBoundingClientRect()).reduce<{ l: number; t: number; r: number; b: number } | null>(
-      (acc, r) => (acc ? { l: Math.min(acc.l, r.left), t: Math.min(acc.t, r.top), r: Math.max(acc.r, r.right), b: Math.max(acc.b, r.bottom) } : { l: r.left, t: r.top, r: r.right, b: r.bottom }),
-      null,
-    );
-    const parts = Array.from(el.querySelectorAll('button,input,select,textarea,a[href],[role=group],[role=region],[role=button]')).filter((node) => {
-      const r = node.getBoundingClientRect();
-      return r.width > 1 && r.height > 1;
-    });
-    const outside = parts.filter((node) => {
-      const r = node.getBoundingClientRect();
-      return !surface || r.left < surface.l - 1 || r.right > surface.r + 1 || r.top < surface.t - 1 || r.bottom > surface.b + 1;
-    });
-    const name = (node: Element) => `${node.tagName.toLowerCase()}${node.getAttribute("role") ? `[role=${node.getAttribute("role")}]` : ""}`;
-    const round = (n: number) => Math.round(n);
-    return { lit: lit.length, surface: surface && { x: round(surface.l), y: round(surface.t), w: round(surface.r - surface.l), h: round(surface.b - surface.t) }, outside: [...new Set(outside.map(name))] };
-  }, before);
+  await settleMotion(page);
+  const { result } = await row.evaluate(sample, paints);
   await page.mouse.move(0, 0);
   await trigger.evaluate((el) => (el as HTMLElement).blur());
-  return result;
+  return result!;
 }

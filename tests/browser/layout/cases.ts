@@ -1,0 +1,30 @@
+/** The suite's widths: phones and a tablet with touch, a desktop with a mouse. */
+export const VIEWPORTS = [
+  { name: "phone-360", viewport: { width: 360, height: 780 }, hasTouch: true },
+  { name: "phone-390", viewport: { width: 390, height: 844 }, hasTouch: true },
+  { name: "tablet-768", viewport: { width: 768, height: 1024 }, hasTouch: true },
+  { name: "desktop-1280", viewport: { width: 1280, height: 800 }, hasTouch: false },
+] as const;
+export type Viewport = (typeof VIEWPORTS)[number];
+export type ViewportName = Viewport["name"];
+
+const ALL = VIEWPORTS.map((vp) => vp.name);
+
+/**
+ * Every layout case and the viewports it runs at. layout.spec.ts registers one test per pair from
+ * this list, and expected-failures.ts may only name these pairs (the manifest test checks both).
+ */
+export const CASES = {
+  chats: ALL,
+  checkout: ALL,
+  "checkout-orders": ALL,
+  campaigns: ALL,
+  roster: ALL,
+  "staff-calendar": ALL,
+  "hotel-today": ALL,
+  "guest-header": ALL,
+  "checkout-rules": ALL,
+  "receipt-refund": ALL,
+  "settings-email": ALL,
+} as const satisfies Record<string, readonly ViewportName[]>;
+export type CaseName = keyof typeof CASES;

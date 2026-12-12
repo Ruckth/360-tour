@@ -1,233 +1,466 @@
-import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { DESK_NOW } from "../helpers/desk-taps";
-import { audit } from "./audit";
-import { LayoutRun, VIEWPORTS, boxOverlap, surfaceCovers } from "./check-layout";
+import { audit, type AuditInput } from "./audit";
+import { CASES, type CaseName, type Viewport } from "./cases";
+import { LayoutRun, QUIET, VIEWPORTS, boxOverlap, compareExpected, manifestProblems, rowSurface, test } from "./check-layout";
 import { LONG, LONG_VALUES } from "./long-data";
 
 /*
  * The layout suite (plan L1): real screens on their component fixtures in ?layout mode (long data,
  * production fonts), on phones and a tablet with touch and a desktop with a mouse. Each case runs
- * the geometry check inside each state (queue full, sheet open, editor open) plus the exact checks
- * for its known findings. Known bugs are listed in expected-failures.ts; anything else fails.
+ * the geometry check inside each state (queue full, sheet open, editor open) plus one exact check
+ * per observed thing for its known findings. Known bugs are listed in expected-failures.ts;
+ * anything else fails. QUIET: no screenshots or traces, which could carry page text.
  */
-test.use({ timezoneId: "Asia/Bangkok" });
+test.use({ timezoneId: "Asia/Bangkok", ...QUIET });
 
-/** Text-width checks allow this much (px), so font rasterising differences between macOS and the
- * Linux CI runners can't flip them. */
-const TEXT_SLACK = 3;
+const registered: CaseName[] = [];
+type Open = (page: Page, info: TestInfo, url: string) => Promise<LayoutRun>;
 
-type Vp = (typeof VIEWPORTS)[number];
-async function open(page: Page, info: TestInfo, vp: Vp, name: string, url: string) {
-  await page.goto(url);
-  const run = new LayoutRun(page, name, vp, info);
-  await run.assertEnvironment();
-  return run;
-}
-
-/** Hover (fine pointers only) and keyboard focus must light the whole row: its controls and opened editor. */
-async function expectRowSurface(run: LayoutRun, state: string, locator: string, row: Locator, trigger: Locator) {
-  for (const mode of run.coarse ? (["focus"] as const) : (["hover", "focus"] as const)) {
-    const covers = await surfaceCovers(row, trigger, mode);
-    run.expectExact(state, `row-surface-${mode}`, locator, covers.lit > 0 && covers.outside.length === 0, covers);
+/**
+ * Registers `name` once per viewport it has in CASES. `body` declares the test with `test(...)` on
+ * its own line, so the shard planner (which groups by file and line) spreads the cases out.
+ */
+function layoutCase(name: CaseName, body: (vp: Viewport, open: Open) => void) {
+  registered.push(name);
+  for (const vp of VIEWPORTS) {
+    if (!(CASES[name] as readonly string[]).includes(vp.name)) continue;
+    test.describe(vp.name, () => {
+      test.use({ viewport: vp.viewport, hasTouch: vp.hasTouch });
+      body(vp, async (page, info, url) => {
+        await page.goto(url);
+        const run = new LayoutRun(page, name, vp, info);
+        await run.assertEnvironment();
+        return run;
+      });
+    });
   }
 }
 
-/** Per option of a segmented control: how far its label overflows its box, and how many lines it takes. */
-const optionLabels = (options: Locator) => options.evaluateAll((els) => els.map((el) => {
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const cs = getComputedStyle(el);
-  const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  const lines = new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
-  return { over: Math.round((range.getBoundingClientRect().width - room) * 10) / 10, lines };
+/** A SegmentedTabs strip: the only kind of horizontal scroller the admin cases contain. */
+const tabStrip = (label: string) => ({ check: "pane-scroll-x" as const, selector: `[role=tablist][aria-label="${label}"]`, reason: "SegmentedTabs scrolls its tabs sideways on purpose, with an edge fade and a More tabs button" });
+
+/** Hover (fine pointers only) and keyboard focus must light one surface that holds the whole row. */
+async function expectRowSurface(run: LayoutRun, state: string, locator: string, row: Locator, trigger: Locator) {
+  for (const mode of run.coarse ? (["focus"] as const) : (["hover", "focus"] as const)) {
+    const surface = await rowSurface(row, trigger, mode);
+    run.expectExact(state, `row-surface-${mode}`, locator, surface.ok, surface);
+  }
+}
+
+/**
+ * Per element: whether its text fits exactly (nothing scrolled off, the text inside the content box,
+ * 1px tolerance), how many lines it takes, its label, and the identity hints the cases key on. The
+ * label is app copy used to name the option; it is never logged.
+ */
+function measureText(els: Element[]) {
+  return els.map((el) => {
+    const cs = getComputedStyle(el);
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const text = range.getBoundingClientRect().width;
+    const scrolled = el.scrollWidth - el.clientWidth;
+    const cell = el.closest("td[data-row][data-col]");
+    return {
+      fits: scrolled <= 1 && text <= room + 1,
+      over: Math.round((text - room) * 10) / 10,
+      scrolled,
+      lines: new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top))).size,
+      label: el.textContent?.trim() ?? "",
+      staff: el.closest("[data-staff-id]")?.getAttribute("data-staff-id") ?? null,
+      cell: cell ? `${cell.getAttribute("data-row")}:${cell.getAttribute("data-col")}` : null,
+      group: el.closest('[data-testid^="switch-"]')?.getAttribute("data-testid") ?? null,
+    };
+  });
+}
+
+// ─── Self-tests: the audit, the row check, the expected list and the artifacts ───────────────────
+
+async function auditOf(page: Page, html: string, input: Partial<AuditInput> = {}) {
+  await page.setContent(html);
+  const result = await page.evaluate(audit, { panes: input.panes ?? [], allow: input.allow ?? [] });
+  expect(LONG_VALUES.filter((value) => JSON.stringify(result).includes(value)).length, "long values in the audit output").toBe(0);
+  return { blocking: result.blocking.map((f) => `${f.check} ${f.locator}`), report: result.report.map((f) => f.check) };
+}
+
+test("audit: measures dialogs and scroll bodies; exempts only the listed scroller", async ({ page }) => {
+  // F-05's shape: a dialog body as wide as its table. Neither the table inside nor an allow entry exempts the dialog.
+  const dialog = `<div role="dialog" aria-modal="true" style="position:fixed;left:0;top:0;width:240px;height:300px;overflow:auto">
+    <div style="width:400px">${LONG.name}</div>
+    <div class="table-wrap" style="overflow-x:auto"><table><tr><td style="min-width:400px">${LONG.email}</td></tr></table></div></div>`;
+  const allowBoth = { allow: [
+    { check: "pane-scroll-x" as const, selector: ".table-wrap", reason: "the table scrolls on its own" },
+    { check: "pane-scroll-x" as const, selector: "[role=dialog]", reason: "a dialog can't be exempted" },
+  ] };
+  expect((await auditOf(page, dialog, allowBoth)).blocking).toEqual(["pane-scroll-x div[role=dialog]"]);
+  // A responsive overflow class that isn't active at this width exempts nothing.
+  const inactive = `<main style="width:300px"><div class="lg:overflow-x-auto" style="overflow-y:auto;height:60px"><p style="width:400px">${LONG.title}</p></div></main>`;
+  expect((await auditOf(page, inactive)).blocking).toEqual(["pane-scroll-x main > div"]);
+  // A plain photo strip: blocking until listed; once listed, its own box still counts in its parent.
+  const strip = (width: string) => `<main style="width:300px"><div role="group" aria-label="Photos" class="strip" style="display:flex;gap:8px;overflow-x:auto;width:${width}">${"<div style='flex:none;width:200px;height:80px'></div>".repeat(3)}</div></main>`;
+  const listed = { allow: [{ check: "pane-scroll-x" as const, selector: "[role=group].strip", reason: "a photo strip scrolls sideways" }] };
+  expect((await auditOf(page, strip("100%"))).blocking).toEqual(["pane-scroll-x main > div[role=group][aria-label]"]);
+  expect((await auditOf(page, strip("100%"), listed)).blocking).toEqual([]);
+  expect((await auditOf(page, strip("400px"), listed)).blocking).toEqual(["pane-scroll-x main"]);
+});
+
+test("audit: only a modal layer replaces the page; a layer past the edge is reported", async ({ page }) => {
+  // An open non-modal menu: the page around it is still checked.
+  const menu = `<aside style="width:240px;height:100px;overflow-y:auto"><div style="width:400px">${LONG.property}</div></aside>
+    <div role="menu" style="position:fixed;top:0;right:0;width:120px;height:80px"><div role="menuitem" tabindex="0">x</div></div>`;
+  expect((await auditOf(page, menu)).blocking).toEqual(["pane-scroll-x aside"]);
+  // A modal dialog 20px past the left edge: the page behind is out of scope, and the edge is a report.
+  const offEdge = `<aside style="width:240px"><div style="width:400px">${LONG.property}</div></aside>
+    <div role="dialog" aria-modal="true" style="position:fixed;left:-20px;top:0;width:300px;height:200px"><button>ok</button></div>`;
+  const off = await auditOf(page, offEdge);
+  expect(off.blocking).toEqual([]);
+  expect(off.report).toEqual(expect.arrayContaining(["layer-off-viewport", "control-off-viewport"]));
+});
+
+test("row surface: one highlight must hold the whole row", async ({ page }) => {
+  await page.setContent(`<style>
+      .row { display: flex; gap: 8px; width: 420px; margin: 8px }
+      .row button { width: 100px; height: 40px; border: 0; background: transparent }
+      #split .a:hover, #split:hover .c { background: rgb(220, 220, 220) }
+      #split .a:focus-visible, #split:focus-within .c { outline: 2px solid blue }
+      #full:hover, #full:focus-within { background: rgb(220, 220, 220) }
+    </style>
+    <div class="row" id="split"><button class="a">A</button><button>B</button><button class="c">C</button></div>
+    <div class="row" id="none"><button class="a">A</button><button>B</button></div>
+    <div class="row" id="full"><button class="a">A</button><button>B</button></div>`);
+  const ok = async (id: string, mode: "hover" | "focus") => (await rowSurface(page.locator(id), page.locator(`${id} .a`), mode)).ok;
+  expect({
+    splitHover: await ok("#split", "hover"), splitFocus: await ok("#split", "focus"),
+    noneHover: await ok("#none", "hover"), noneFocus: await ok("#none", "focus"),
+    fullHover: await ok("#full", "hover"), fullFocus: await ok("#full", "focus"),
+  }).toEqual({ splitHover: false, splitFocus: false, noneHover: false, noneFocus: false, fullHover: true, fullFocus: true });
+});
+
+test("expected failures: a fixed entry with a failing sibling fails, and duplicates are refused", async ({ page }, info) => {
+  const entry = { id: "F-00", case: "checkout-rules", viewports: ["phone-390"], state: "sale switches", check: "option-label-one-line", locator: "sale switch › products/managers" };
+  const sibling = { state: "sale switches", check: "option-label-one-line", locator: "sale switch › vouchers/managers" };
+  expect(compareExpected("checkout-rules", "phone-390", [sibling], [entry]).map((line) => line.split(":")[0])).toEqual(["new failure", "stale"]);
+  expect(compareExpected("checkout-rules", "phone-390", [entry], [entry])).toEqual([]);
+  // The whole list, whatever shard runs it: orphan pairs, empty viewport lists, duplicate keys.
+  const key = "sale switches · option-label-one-line · sale switch › products/managers";
+  expect(manifestProblems([
+    { ...entry, case: "gone" },
+    { ...entry, case: "a", viewports: ["phone-390"] },
+    { ...entry, case: "a", viewports: [] },
+    { ...entry, case: "a", viewports: ["phone-360"] },
+    { ...entry, case: "a", viewports: ["phone-360"] },
+  ], { a: ["phone-360"], b: [] })).toEqual([
+    'case "b" runs at no viewport',
+    'F-00: no case "gone"',
+    'F-00: case "a" doesn\'t run at phone-390',
+    `F-00: no viewports: ${key}`,
+    `F-00: duplicate entry: a phone-360 ${key}`,
+  ]);
+  const run = new LayoutRun(page, "checkout-rules", VIEWPORTS[3], info);
+  run.expectExact("s", "c", "one option", true);
+  expect(() => run.expectExact("s", "c", "one option", false)).toThrow("duplicate observation");
+});
+
+test("manifest: every case is registered once and expected-failures.ts names only real pairs", () => {
+  expect(manifestProblems()).toEqual([]);
+  expect([...registered].sort()).toEqual(Object.keys(CASES).sort());
+});
+
+test("artifacts: a failing layout test leaves no page text in its report or attachments", async () => {
+  test.setTimeout(120_000);
+  const info = test.info();
+  const dir = info.outputPath("probe");
+  const layoutDir = path.resolve("tests/browser/layout");
+  await mkdir(dir, { recursive: true });
+  // A run of its own, with the component config's artifact settings, of a layout test that fails with page text on screen.
+  await writeFile(path.join(dir, "probe.spec.ts"), `
+import { LayoutRun, QUIET, VIEWPORTS, test } from ${JSON.stringify(path.join(layoutDir, "check-layout.ts"))};
+test.use(QUIET);
+test("probe", async ({ page }, info) => {
+  const secret = process.env.LAYOUT_SENTINEL ?? "";
+  const fonts = '@font-face{font-family:"Manrope";src:local("Arial")}@font-face{font-family:"Cormorant Garamond";src:local("Arial")}';
+  await page.setContent(\`<title>\${secret}</title><style>\${fonts}</style><main style="width:3000px"><h1 aria-label="\${secret}">\${secret}</h1><input value="\${secret}"><p>\${secret}</p></main>\`);
+  console.log(process.env.LAYOUT_CONTROL_STDOUT);
+  await info.attach("control", { body: process.env.LAYOUT_CONTROL_ATTACHMENT ?? "" });
+  const run = new LayoutRun(page, "settings-email", VIEWPORTS[3], info);
+  await run.check("probe");
+  await run.finish();
+});
+`);
+  await writeFile(path.join(dir, "probe.config.ts"), `
+import base from ${JSON.stringify(path.resolve("playwright.booking.config.ts"))};
+export default {
+  use: base.use,
+  testDir: ${JSON.stringify(dir)},
+  testMatch: "probe.spec.ts",
+  outputDir: ${JSON.stringify(path.join(dir, "out"))},
+  reporter: [["json", { outputFile: ${JSON.stringify(path.join(dir, "report.json"))} }], ["list"]],
+  workers: 1,
+  retries: 0,
+};
+`);
+  const sentinel = `SENTINEL-${randomUUID()}`, controlStdout = `STDOUT-${randomUUID()}`, controlAttachment = `ATTACHMENT-${randomUUID()}`;
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(TEST_|PW_|PLAYWRIGHT_(?!BROWSERS_PATH))/.test(name)));
+  const child = await new Promise<{ code: number | null; out: string }>((resolve) => {
+    const proc = spawn(process.execPath, [path.resolve("node_modules/@playwright/test/cli.js"), "test", "-c", path.join(dir, "probe.config.ts")], {
+      env: { ...env, LAYOUT_SENTINEL: sentinel, LAYOUT_CONTROL_STDOUT: controlStdout, LAYOUT_CONTROL_ATTACHMENT: controlAttachment },
+    });
+    let out = "";
+    proc.stdout.on("data", (chunk) => (out += chunk));
+    proc.stderr.on("data", (chunk) => (out += chunk));
+    proc.on("close", (code) => resolve({ code, out }));
+  });
+  type Result = { status: string; errors: unknown[]; attachments: Array<{ body?: string }> };
+  type Suite = { suites?: Suite[]; specs?: Array<{ tests: Array<{ results: Result[] }> }> };
+  const reportText = await readFile(path.join(dir, "report.json"), "utf8").catch(() => "");
+  const results = (function walk(suite: Suite): Result[] {
+    return [...(suite.specs ?? []).flatMap((spec) => spec.tests.flatMap((t) => t.results)), ...(suite.suites ?? []).flatMap(walk)];
+  })(reportText ? (JSON.parse(reportText) as Suite) : {});
+  const decoded = results.flatMap((result) => result.attachments.map((attachment) => Buffer.from(attachment.body ?? "", "base64").toString("utf8")));
+  const files = (await readdir(path.join(dir, "out"), { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
+  const texts = [child.out, reportText, ...decoded, ...(await Promise.all(files.map((file) => readFile(file, "latin1"))))];
+  // Booleans and counts only: a leak must not be printed by the test that finds it.
+  expect({
+    exit: child.code,
+    failed: results.length === 1 && results[0]!.status === "failed",
+    layoutFailure: JSON.stringify(results[0]?.errors ?? []).includes("new failure"),
+    errorContextWritten: files.some((file) => file.endsWith("error-context.md")),
+    stdoutScanned: texts.some((text) => text.includes(controlStdout)),
+    attachmentsScanned: decoded.some((text) => text.includes(controlAttachment)),
+    sentinelHits: texts.filter((text) => text.includes(sentinel)).length,
+    imagesOrTraces: files.filter((file) => /\.(png|jpe?g|webm|zip)$/i.test(file)).length,
+  }).toEqual({ exit: 1, failed: true, layoutFailure: true, errorContextWritten: true, stdoutScanned: true, attachmentsScanned: true, sentinelHits: 0, imagesOrTraces: 0 });
+});
+
+// ─── Cases ───────────────────────────────────────────────────────────────────────────────────────
+
+layoutCase("chats", (vp, open) => test("chats: a long queue, then a selected chat", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/chats.html?layout&path=/admin/chats");
+  const desktop = vp.viewport.width >= 1024;
+  const list = page.getByRole("complementary", { name: "Chat list" });
+  await expect(list.locator("[data-session-id]")).toHaveCount(5);
+  // The header's actions; Shortcuts is a keyboard aid shown with a fine pointer only.
+  const actions = vp.hasTouch ? ["Chat quality", "SMS follow-up"] : ["Chat quality", "SMS follow-up", "Shortcuts"];
+  for (const name of actions) await expect(list.getByRole("button", { name, exact: true })).toBeVisible();
+  if (vp.hasTouch) await expect(list.getByRole("button", { name: "Shortcuts", exact: true })).toBeHidden();
+  const panes = [{ name: "chat list", selector: 'aside[aria-label="Chat list"]' }, { name: "selected chat", selector: 'section[aria-label="Selected chat"]' }];
+  await run.check("queue", { panes });
+  for (const name of actions) {
+    const placed = await list.getByRole("button", { name, exact: true }).evaluate((el) => {
+      const r = el.getBoundingClientRect(), aside = el.closest("aside")!;
+      const hit = document.elementFromPoint(Math.min(r.right, innerWidth) - 3, r.top + r.height / 2);
+      return { outside: Math.round(r.right - aside.getBoundingClientRect().right), painted: !hit || !el.contains(hit), share: Math.round((r.width / aside.clientWidth) * 100) / 100 };
+    });
+    // F-01: each action stays inside the list column, unpainted by the chat beside it.
+    run.expectExact("queue", "header-action-inside", `chat list header › ${name}`, placed.outside <= 1 && !placed.painted, placed);
+    // F-22: and keeps its own width rather than stretching into a full-width row.
+    run.expectExact("queue", "header-action-stretched", `chat list header › ${name}`, placed.share < 0.6, placed);
+  }
+  await list.locator("[data-session-id] > button").first().click();
+  if (desktop) await expect(page.getByRole("region", { name: "Selected chat" }).getByRole("textbox").first()).toBeVisible();
+  else await expect(page.getByTestId("admin-chat-detail-dialog")).toBeVisible();
+  await run.check("chat selected", { panes });
+  await run.finish();
 }));
 
-test("audit: flags sideways panes, exempts intentional scrollers and never reports text", async ({ page }) => {
-  await page.setContent(`<main style="width:300px">
-    <div style="overflow-y:auto;height:60px"><p style="width:400px">${LONG.name}</p></div>
-    <div role="tablist" class="overflow-x-auto" style="overflow-x:auto;display:flex"><button role="tab" style="flex:none;width:400px">${LONG.title}</button></div>
-    <div class="overflow-x-auto" style="overflow-x:auto"><table><tr><td style="min-width:400px">${LONG.email}</td></tr></table></div>
-    <div id="allowed" style="overflow-y:auto"><p style="width:400px">${LONG.property}</p></div>
-  </main>`);
-  const panes = await page.evaluate(audit, { panes: [], allow: [{ check: "pane-scroll-x", selector: "#allowed" }] });
-  expect(panes.blocking.map((f) => `${f.check} ${f.locator}`)).toEqual(["pane-scroll-x main > div:nth-of-type(1)"]);
-  expect(LONG_VALUES.filter((value) => JSON.stringify(panes).includes(value))).toEqual([]);
-  // An open dialog is the active layer: its sideways body is reported, the page behind it is not.
-  await page.setContent(`<div style="width:3000px">${LONG.name}</div><aside style="width:200px"><p style="width:400px">x</p></aside>
-    <div role="dialog" style="position:fixed;inset:0 auto 0 0;width:300px;overflow-y:auto"><p style="width:500px">${LONG.thaiName}</p></div>`);
-  const layered = await page.evaluate(audit, { panes: [], allow: [] });
-  expect(layered.blocking.map((f) => `${f.check} ${f.locator}`)).toEqual(["page-scroll-x document", "pane-scroll-x div[role=dialog]:nth-of-type(2)"]);
-});
-
-for (const vp of VIEWPORTS) test.describe(vp.name, () => {
-  test.use({ viewport: vp.viewport, hasTouch: vp.hasTouch });
+layoutCase("checkout", (vp, open) => test("checkout: an order line with its stepper and editor", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/checkout.html?layout&lines=3");
   const desktop = vp.viewport.width >= 1024;
+  if (!desktop) await page.locator("[data-admin-bottom-bar]").getByRole("button", { name: /^View order/ }).click();
+  const order = desktop ? page.getByRole("complementary", { name: "Order", exact: true }) : page.getByRole("dialog");
+  const line = order.locator("li").filter({ has: page.getByRole("group", { name: /^Quantity for / }) }).first();
+  await expect(line).toBeVisible();
+  await run.check("order");
+  const toggle = line.locator("button[aria-expanded]").first();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await run.check("line editor open");
+  // F-13: one highlight holds the line's toggle, stepper and opened editor.
+  await expectRowSurface(run, "line editor open", "order line", line, toggle);
+  await run.finish();
+}));
 
-  test("chats: a long queue, then a selected chat", async ({ page }, info) => {
-    const run = await open(page, info, vp, "chats", "/tests/browser/chats.html?layout&path=/admin/chats");
-    const list = page.getByRole("complementary", { name: "Chat list" });
-    await expect(list.locator("[data-session-id]")).toHaveCount(5);
-    const panes = [{ name: "chat list", selector: 'aside[aria-label="Chat list"]' }, { name: "selected chat", selector: 'section[aria-label="Selected chat"]' }];
-    await run.check("queue", { panes });
-    // F-01: the header's actions stay inside the list column, unpainted by the chat beside it.
-    for (const label of ["Quality", "SMS follow-up", "Shortcuts"]) {
-      const action = list.getByRole("button", { name: label, exact: true });
-      if (!(await action.isVisible())) continue;
-      const placed = await action.evaluate((el) => {
-        const r = el.getBoundingClientRect(), aside = el.closest("aside")!.getBoundingClientRect();
-        const hit = document.elementFromPoint(Math.min(r.right, innerWidth) - 3, r.top + r.height / 2);
-        return { outside: Math.round(r.right - aside.right), painted: !hit || !el.contains(hit) };
-      });
-      run.expectExact("queue", "header-action-inside", `chat list header › ${label}`, placed.outside <= 1 && !placed.painted, placed);
-    }
-    // F-22: on phones the header actions are stretched into full-width rows.
-    const widths = await list.evaluate((aside) => Array.from(aside.querySelectorAll("button")).slice(0, 4).filter((b) => b.getBoundingClientRect().width > 1).map((b) => b.getBoundingClientRect().width / aside.clientWidth));
-    run.expectExact("queue", "header-action-stretched", "chat list header", Math.max(...widths) < 0.6, { widest: Math.round(Math.max(...widths) * 100) / 100 });
-    await list.locator("[data-session-id] > button").first().click();
-    if (desktop) await expect(page.getByRole("region", { name: "Selected chat" }).getByRole("textbox").first()).toBeVisible();
-    else await expect(page.getByTestId("admin-chat-detail-dialog")).toBeVisible();
-    await run.check("chat selected", { panes });
-    await run.finish();
+layoutCase("checkout-orders", (_vp, open) => test("checkout orders: a discarded order with Restore", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/checkout.html?layout&scenario=source-conflict");
+  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: "Discarded", exact: true }).click();
+  const row = dialog.locator("li").filter({ has: page.getByRole("button", { name: /^Restore Order/ }) });
+  await expect(row).toHaveCount(1);
+  await run.check("discarded orders");
+  // F-18: one highlight holds the row and its Restore… button.
+  await expectRowSurface(run, "discarded orders", "discarded order row", row, row.locator("> button").first());
+  await run.finish();
+}));
+
+layoutCase("campaigns", (vp, open) => test("campaigns: a long campaign in the list and in its editor sheet", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/marketing-spend.html?layout");
+  const search = page.getByRole("searchbox", { name: "Search campaigns" });
+  await expect(search).toBeVisible();
+  await run.check("list");
+  // F-08: the search box keeps its 14rem minimum, or the whole row when that is narrower.
+  const field = await search.evaluate((input) => {
+    const box = input.parentElement!, row = box.parentElement!;
+    const cs = getComputedStyle(row);
+    return { width: Math.round(box.getBoundingClientRect().width), row: Math.round(row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
   });
+  run.expectExact("list", "search-min-width", "campaigns search", field.width >= Math.min(224, field.row) - 1, field);
+  // F-16: phones list campaigns as rows (one in this fixture), wider screens as a table.
+  const rows = page.getByRole("button", { name: /^Actions for / }).locator("visible=true").locator("xpath=ancestor::li[1]");
+  await expect(rows).toHaveCount(vp.viewport.width < 768 ? 1 : 0);
+  if (vp.viewport.width < 768) await expectRowSurface(run, "list", "campaign row", rows, rows.locator("> button").first());
+  await page.getByRole("button", { name: /^High-Season/ }).locator("visible=true").first().click();
+  const sheet = page.getByRole("dialog");
+  const title = sheet.getByRole("heading").first();
+  await expect(title).toBeVisible();
+  await run.check("editor sheet open");
+  // F-20: exactly one × in the sheet, and the long title's box stays clear of it.
+  const close = sheet.locator("[data-slot=sheet-close]");
+  run.expectExact("editor sheet open", "one-close-button", "sheet close", (await sheet.getByRole("button", { name: "Close", exact: true }).count()) === 1);
+  const overlap = await boxOverlap(title, close);
+  run.expectExact("editor sheet open", "close-clear-of-title", "sheet title", overlap?.by === 0, overlap ?? undefined);
+  await run.finish();
+}));
 
-  test("checkout: an order line with its stepper and editor", async ({ page }, info) => {
-    const run = await open(page, info, vp, "checkout", "/tests/browser/checkout.html?layout&lines=3");
-    if (!desktop) await page.locator("[data-admin-bottom-bar]").getByRole("button", { name: /^View order/ }).click();
-    const order = desktop ? page.getByRole("complementary", { name: "Order", exact: true }) : page.getByRole("dialog");
-    const line = order.locator("li").filter({ has: page.getByRole("group", { name: /^Quantity for / }) }).first();
-    await expect(line).toBeVisible();
-    await run.check("order");
-    const toggle = line.locator("button[aria-expanded]").first();
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await run.check("line editor open");
-    // F-13: the line's highlight holds its stepper and opened editor.
-    await expectRowSurface(run, "line editor open", "order line", line, toggle);
-    await run.finish();
-  });
+layoutCase("roster", (_vp, open) => test("roster: a week with long staff names", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/staff-roster.html?layout&date=2026-11-09");
+  const lunch = page.getByText(/^Lunch 12:00–13:00/).locator("visible=true");
+  await expect(lunch.first()).toBeVisible();
+  await run.check("week", { allow: [tabStrip("Staff bookings sections")] });
+  // F-25: each staff member's lunch label fits exactly: on phones and the tablet one per staff card
+  // (the day shown), on desktop the first day's cell of each staff row.
+  const labels = (await lunch.evaluateAll(measureText)).filter((label) => label.staff !== null || label.cell?.endsWith(":0"));
+  expect(labels.length, "lunch labels: one per staff member").toBe(3);
+  for (const label of labels) {
+    const who = label.staff !== null && /^[\w-]{1,40}$/.test(label.staff) ? `card ${label.staff}` : `cell ${label.cell}`;
+    run.expectExact("week", "label-fits", `roster lunch label › ${who}`, label.fits, { over: label.over, scrolled: label.scrolled });
+  }
+  await run.finish();
+}));
 
-  test("checkout orders: a discarded order with Restore", async ({ page }, info) => {
-    const run = await open(page, info, vp, "checkout-orders", "/tests/browser/checkout.html?layout&scenario=source-conflict");
-    await page.getByRole("button", { name: "Orders", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByRole("radio", { name: "Discarded", exact: true }).click();
-    const restore = dialog.getByRole("button", { name: /^Restore Order/ });
-    await expect(restore).toBeVisible();
-    await run.check("discarded orders");
-    // F-18: the row's highlight holds its Restore… button.
-    const row = dialog.locator("li").filter({ has: page.getByRole("button", { name: /^Restore Order/ }) });
-    await expectRowSurface(run, "discarded orders", "discarded order row", row, row.locator("> button").first());
-    await run.finish();
-  });
+/** Time-grid chips with an inline action, per viewport (phones show an agenda, whose actions sit in their own column). */
+const CHIPS_WITH_ACTION: Record<Viewport["name"], number> = { "phone-360": 0, "phone-390": 0, "tablet-768": 2, "desktop-1280": 2 };
 
-  test("campaigns: a long campaign in the list and in its editor sheet", async ({ page }, info) => {
-    const run = await open(page, info, vp, "campaigns", "/tests/browser/marketing-spend.html?layout");
-    const search = page.getByRole("searchbox", { name: "Search campaigns" });
-    await expect(search).toBeVisible();
-    await run.check("list");
-    // F-08: the search box keeps its 14rem minimum, or the whole row when that is narrower.
-    const field = await search.evaluate((input) => {
-      const box = input.parentElement!, row = box.parentElement!;
-      const cs = getComputedStyle(row);
-      return { width: Math.round(box.getBoundingClientRect().width), row: Math.round(row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
-    });
-    run.expectExact("list", "search-min-width", "campaigns search", field.width >= Math.min(224, field.row) - 1, field);
-    // F-16: on phones each campaign row's highlight holds its ⋯ menu (wider screens show a table).
-    const row = page.getByRole("button", { name: /^Actions for / }).locator("visible=true").first().locator("xpath=ancestor::li[1]");
-    if (await row.count()) await expectRowSurface(run, "list", "campaign row", row, row.locator("> button").first());
-    await page.getByRole("button", { name: /^High-Season/ }).locator("visible=true").first().click();
-    const sheet = page.getByRole("dialog");
-    const title = sheet.getByRole("heading").first();
-    await expect(title).toBeVisible();
-    await run.check("editor sheet open");
-    // F-20: exactly one × in the sheet, and the long title's box stays clear of it.
-    const close = sheet.locator("[data-slot=sheet-close]");
-    run.expectExact("editor sheet open", "one-close-button", "sheet close", (await sheet.getByRole("button", { name: "Close", exact: true }).count()) === 1);
-    const overlap = await boxOverlap(title, close);
-    run.expectExact("editor sheet open", "close-clear-of-title", "sheet title", overlap?.by === 0, overlap ?? undefined);
-    await run.finish();
-  });
-
-  test("roster: a week with long staff names", async ({ page }, info) => {
-    const run = await open(page, info, vp, "roster", "/tests/browser/staff-roster.html?layout&date=2026-11-09");
-    const lunch = page.getByText(/^Lunch 12:00–13:00/).locator("visible=true");
-    await expect(lunch.first()).toBeVisible();
-    await run.check("week");
-    // F-25: the lunch label fits its cell (its text's own width against the label's box).
-    const cut = await lunch.evaluateAll((els) => els.map((el) => {
+layoutCase("staff-calendar", (vp, open) => test("staff calendar: appointment chips with their inline action", async ({ page }, info) => {
+  await page.clock.setFixedTime(DESK_NOW);
+  const run = await open(page, info, "/tests/browser/booking-desk.html?layout&view=staff");
+  await expect(page.locator("[data-slot=event-calendar-event]").first()).toBeVisible();
+  const actions = page.locator("div:has(> [data-slot=event-calendar-event] [data-appointment-chip]) > [data-slot=event-calendar-action]").locator("visible=true");
+  await expect(actions).toHaveCount(CHIPS_WITH_ACTION[vp.name]);
+  await run.check("today", { allow: [tabStrip("Staff bookings sections")] });
+  // F-19: per appointment (named by its start time), the chip's painted text stays clear of the
+  // space it reserves for its inline action.
+  const chips = await actions.evaluateAll((els) => els.map((action) => {
+    const host = action.parentElement!;
+    const chip = host.querySelector("[data-appointment-chip]");
+    const a = action.getBoundingClientRect();
+    let by = 0;
+    const walker = chip ? document.createTreeWalker(chip, NodeFilter.SHOW_TEXT) : null;
+    for (let node = walker?.nextNode(); node; node = walker!.nextNode()) {
+      if (!node.textContent?.trim()) continue;
       const range = document.createRange();
-      range.selectNodeContents(el);
-      return range.getBoundingClientRect().width - el.getBoundingClientRect().width;
-    }));
-    const by = Math.round(Math.max(...cut) * 10) / 10;
-    run.expectExact("week", "label-fits", "roster lunch label", by < TEXT_SLACK, { by, labels: cut.length });
-    await run.finish();
-  });
-
-  test("staff calendar: appointment chips with their inline action", async ({ page }, info) => {
-    await page.clock.setFixedTime(DESK_NOW);
-    const run = await open(page, info, vp, "staff-calendar", "/tests/browser/booking-desk.html?layout&view=staff");
-    await expect(page.locator("[data-slot=event-calendar-event]").first()).toBeVisible();
-    await run.check("today");
-    // F-19: a chip's text stays out of the space it reserves for its inline action.
-    const actions = await page.locator("[data-slot=event-calendar-action]").locator("visible=true").all();
-    let worst = 0;
-    for (const action of actions) {
-      const overlap = await boxOverlap(action.locator("xpath=..").locator("[data-appointment-chip] span.truncate"), action);
-      worst = Math.max(worst, overlap?.by ?? 0);
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      let left = r.left, right = r.right;
+      // Only the painted part: clip to each ancestor up to the chip's host that hides overflow.
+      for (let p = node.parentElement; p && p !== host.parentElement; p = p.parentElement) {
+        if (getComputedStyle(p).overflowX === "visible") continue;
+        const c = p.getBoundingClientRect();
+        left = Math.max(left, c.left);
+        right = Math.min(right, c.right);
+      }
+      const ix = Math.min(right, a.right) - Math.max(left, a.left);
+      const iy = Math.min(r.bottom, a.bottom) - Math.max(r.top, a.top);
+      if (ix > 1 && iy > 1) by = Math.max(by, ix);
     }
-    run.expectExact("today", "chip-text-clear-of-action", "appointment chip", worst === 0, { by: worst, actions: actions.length });
-    await run.finish();
-  });
+    // The first HH:mm in the chip is its start time (text nodes run together, so no word boundaries).
+    return { start: chip?.textContent?.match(/\d{2}:\d{2}/)?.[0] ?? null, by: Math.round(by) };
+  }));
+  for (const chip of chips) {
+    expect(chip.start, "each action belongs to a chip with a start time").not.toBeNull();
+    run.expectExact("today", "chip-text-clear-of-action", `appointment ${chip.start}`, chip.by === 0, { by: chip.by });
+  }
+  await run.finish();
+}));
 
-  test("hotel today: the balance-due list", async ({ page }, info) => {
-    await page.clock.setFixedTime(DESK_NOW);
-    const run = await open(page, info, vp, "hotel-today", "/tests/browser/booking-desk.html?layout");
-    const today = page.getByRole("region", { name: "Today" });
-    await today.getByRole("button", { name: /^Balance due/ }).click();
-    const row = today.locator("#today-list > li").filter({ has: page.getByRole("button", { name: /Take payment/ }) }).first();
-    await expect(row).toBeVisible();
-    await run.check("balance due open");
-    // F-14: the guest row's highlight holds its payment action.
-    await expectRowSurface(run, "balance due open", "today guest row", row, row.locator("> button").first());
-    await run.finish();
-  });
+layoutCase("hotel-today", (_vp, open) => test("hotel today: the balance-due list", async ({ page }, info) => {
+  await page.clock.setFixedTime(DESK_NOW);
+  const run = await open(page, info, "/tests/browser/booking-desk.html?layout");
+  const today = page.getByRole("region", { name: "Today" });
+  await today.getByRole("button", { name: /^Balance due/ }).click();
+  const row = today.locator("#today-list > li").filter({ has: page.getByRole("button", { name: /Take payment/ }) }).first();
+  await expect(row).toBeVisible();
+  await run.check("balance due open");
+  // F-14: one highlight holds the guest row and its payment action.
+  await expectRowSurface(run, "balance due open", "today guest row", row, row.locator("> button").first());
+  await run.finish();
+}));
 
-  test("guest header: the booking page under the fixed site header", async ({ page }, info) => {
-    const run = await open(page, info, vp, "guest-header", "/tests/browser/guest-booking.html?layout&header=1&path=/booking");
-    const header = page.getByRole("banner");
-    const heading = page.getByRole("heading", { level: 1 });
-    await expect(heading).toBeVisible();
-    await run.check("top of page");
-    // F-21: the fixed header never covers the top of the page (the first line above the title).
-    const [bar, top] = await Promise.all([header.boundingBox(), heading.locator("xpath=../*[1]").boundingBox()]);
-    const by = Math.round((bar?.y ?? 0) + (bar?.height ?? 0) - (top?.y ?? 0));
-    run.expectExact("top of page", "fixed-header-clear", "site header", by <= 0, { by, header: Math.round(bar?.height ?? 0) });
-    await run.finish();
-  });
+layoutCase("guest-header", (_vp, open) => test("guest header: the booking page under the fixed site header", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/guest-booking.html?layout&header=1&path=/booking");
+  const header = page.getByRole("banner");
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toBeVisible();
+  await run.check("top of page", { allow: [{ check: "pane-scroll-x", selector: 'section[aria-label="Villa options"] > ul', reason: "the villa cards are a snap carousel" }] });
+  // F-21: the fixed header never covers the top of the page (the first line above the title).
+  const [bar, top] = await Promise.all([header.boundingBox(), heading.locator("xpath=../*[1]").boundingBox()]);
+  if (!bar || !top) throw new Error("the site header and the page top must both be on screen");
+  const by = Math.round(bar.y + bar.height - top.y);
+  run.expectExact("top of page", "fixed-header-clear", "site header", by <= 0, { by, header: Math.round(bar.height) });
+  await run.finish();
+}));
 
-  test("checkout rules: the sale switches", async ({ page }, info) => {
-    const run = await open(page, info, vp, "checkout-rules", "/tests/browser/checkout-rules.html?layout&path=/admin/settings&tab=checkoutRules");
-    const switches = page.getByTestId("sale-switches").getByRole("radio");
-    await expect(switches.first()).toBeVisible();
-    await run.check("sale switches");
-    // F-27: each switch option ("Managers only") stays on one line.
-    const labels = await optionLabels(switches);
-    run.expectExact("sale switches", "option-label-one-line", "sale switch option", labels.every((label) => label.lines <= 1), { lines: Math.max(...labels.map((label) => label.lines)) });
-    await run.finish();
-  });
+/** Sale switch options by label (app copy), as SwitchState values. */
+const SWITCH_OPTION: Record<string, string> = { Off: "off", "Managers only": "managers", Everyone: "everyone" };
 
-  test("receipt: the refund form", async ({ page }, info) => {
-    const run = await open(page, info, vp, "receipt-refund", "/tests/browser/staff-roles.html?layout&role=manager&scenario=refund");
-    await page.getByTestId("receipt-items").getByRole("button", { name: "Refund Thai massage 60" }).click();
-    const form = page.getByTestId("receipt-items").getByRole("form", { name: "Refund", exact: true });
-    const methods = form.getByRole("radiogroup", { name: "Refund to" }).getByRole("radio");
-    await expect(methods.first()).toBeVisible();
-    await run.check("refund form open");
-    // F-29: every refund method's label fits its column.
-    const labels = await optionLabels(methods);
-    const over = Math.max(...labels.map((label) => label.over));
-    run.expectExact("refund form open", "option-label-fits", "refund method option", over < TEXT_SLACK, { over, options: labels.length });
-    await run.finish();
-  });
-});
+layoutCase("checkout-rules", (_vp, open) => test("checkout rules: the sale switches", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/checkout-rules.html?layout&path=/admin/settings&tab=checkoutRules");
+  const rows = page.getByTestId("sale-switches").locator('li[data-testid^="switch-"]');
+  await expect(rows).toHaveCount(6);
+  const options = rows.getByRole("radio");
+  await expect(options).toHaveCount(18);
+  await run.check("sale switches", { allow: [tabStrip("Settings sections")] });
+  // F-27: each option of each switch stays on one line.
+  for (const option of await options.evaluateAll(measureText)) {
+    const value = SWITCH_OPTION[option.label];
+    if (!value || !option.group) throw new Error("a sale switch option has an unknown label or row");
+    run.expectExact("sale switches", "option-label-one-line", `sale switch › ${option.group.slice("switch-".length)}/${value}`, option.lines <= 1, { lines: option.lines });
+  }
+  await run.finish();
+}));
+
+/** Refund methods by label (app copy), as refund method values. */
+const REFUND_METHOD: Record<string, string> = { Cash: "cash", PromptPay: "promptpay", Card: "card", Transfer: "transfer", Other: "other" };
+
+layoutCase("receipt-refund", (_vp, open) => test("receipt: the refund form", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/staff-roles.html?layout&role=manager&scenario=refund");
+  await page.getByTestId("receipt-items").getByRole("button", { name: "Refund Thai massage 60" }).click();
+  const form = page.getByTestId("receipt-items").getByRole("form", { name: "Refund", exact: true });
+  const methods = form.getByRole("radiogroup", { name: "Refund to" }).getByRole("radio");
+  await expect(methods).toHaveCount(5);
+  await run.check("refund form open");
+  // F-29: each refund method's label fits its column exactly.
+  for (const method of await methods.evaluateAll(measureText)) {
+    const value = REFUND_METHOD[method.label];
+    if (!value) throw new Error("a refund method has an unknown label");
+    run.expectExact("refund form open", "option-label-fits", `refund method › ${value}`, method.fits, { over: method.over, scrolled: method.scrolled });
+  }
+  await run.finish();
+}));
+
+layoutCase("settings-email", (_vp, open) => test("settings email: the expanded email preview", async ({ page }, info) => {
+  const run = await open(page, info, "/tests/browser/checkout-rules.html?layout&path=/admin/settings&tab=email");
+  const allow = [tabStrip("Settings sections")];
+  await expect(page.getByText("Email preview", { exact: true })).toBeVisible();
+  await run.check("email tab", { allow });
+  // F-06: opening the preview shows the long test recipient; the page and its panes stay in bounds.
+  await page.getByText("Email preview", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Send test email" })).toBeVisible();
+  await run.check("email preview open", { allow });
+  await run.finish();
+}));
