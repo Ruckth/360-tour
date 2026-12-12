@@ -60,20 +60,25 @@ export function Overview({
           : 'No identified new customers in this period')),
   };
   // The card's surface is the row's (stretched to the card's full height), so the month buttons
-  // light with its link.
+  // light with its link. The arrow shares the name's line, so the figure keeps the full width; in
+  // the half-width cards on a phone a seven-figure amount still takes one line at text-xl.
   const metricCard = (metric: ProfitMetric) => (
     <div className={box + ' grid min-w-0 overflow-hidden'}>
       <Row
-        as="div"
+        variant="card"
         href={href(true, { metric, additional: null })}
-        title={metricNames[metric]}
-        meta={<ArrowUpRight aria-hidden="true" size={16} className="text-muted-foreground" />}
+        title={
+          <span className="flex items-start justify-between gap-3">
+            {metricNames[metric]}
+            <ArrowUpRight aria-hidden="true" size={16} className="shrink-0 text-muted-foreground" />
+          </span>
+        }
         subtitle={
           <>
             <span
               className={
                 'mt-2 block break-words font-semibold tracking-tight tabular-nums text-foreground ' +
-                (s[metric] === null ? 'text-lg' : 'text-2xl')
+                (s[metric] === null ? 'text-lg' : 'text-xl sm:text-2xl')
               }
             >
               {money(s[metric])}
@@ -136,7 +141,7 @@ export function Overview({
           <strong
             className={
               'break-words font-semibold tracking-tight tabular-nums ' +
-              (s.gross === null ? 'text-lg' : 'text-2xl')
+              (s.gross === null ? 'text-lg' : 'text-xl sm:text-2xl')
             }
           >
             {money(s.gross === null ? null : costTotal(s.costs))}

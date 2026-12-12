@@ -281,6 +281,14 @@ layoutCase("checkout", (vp, open) => test("checkout: an order line with its step
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await run.check("line editor open");
+  // A tap in the side inset beside the opened editor lands on the editor's band and keeps it open.
+  const detail = line.locator("[data-slot=row-detail]");
+  await detail.scrollIntoViewIfNeeded();
+  const [rowBox, detailBox] = [(await line.boundingBox())!, (await detail.boundingBox())!];
+  const gutter = { x: rowBox.x + 4, y: detailBox.y + Math.min(24, detailBox.height / 2) };
+  if (vp.hasTouch) await page.touchscreen.tap(gutter.x, gutter.y);
+  else await page.mouse.click(gutter.x, gutter.y);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   // F-13: one highlight holds the line's toggle, stepper and opened editor.
   await expectRowSurface(run, "line editor open", "order line", line, toggle);
   await run.finish();
@@ -522,6 +530,12 @@ layoutCase("profit-cards", (_vp, open) => test("profit cards: net profit with un
   const months = page.getByRole("list", { name: "Unconfirmed monthly accounts" });
   await expect(months.getByRole("button")).toHaveCount(1);
   await run.check("overview");
+  // Each figure takes one line: the ↗ arrow shares the name's line, not the figure's.
+  const figures = { revenue: "฿1,250,000", "service COGS": "฿460,000", "gross profit": "฿640,000", LTV: "฿18,500", CAC: "฿2,400" };
+  for (const [figure, value] of Object.entries(figures)) {
+    const lines = await valueLines(page.locator("body"), value);
+    run.expectExact("overview", "figure-one-line", `profit card › ${figure}`, lines.length > 0 && lines.every((n) => n === 1), { lines });
+  }
   // N-4: one highlight holds the net profit link and its month buttons.
   const card = months.locator("xpath=ancestor::*[@data-slot='row'][1]");
   await expectRowSurface(run, "overview", "net profit card", card, card.locator("[data-slot=row-action]"));
