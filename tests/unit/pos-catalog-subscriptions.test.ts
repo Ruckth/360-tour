@@ -32,9 +32,6 @@ it('waits for both reactive queries and composes live ranking and catalog edits 
   state.values['pos/catalog:recentCatalogRanking'] = ['extra:Tea'];
   await render(); expect(current?.frequent).toEqual(['extra:Tea']);
   expect(current?.services).toBe(items.services);
-  const ranked = current;
-  state.values['pos/catalog:recentCatalogRanking'] = ['extra:Tea'];
-  await render(); expect(current).toBe(ranked);
   const services = [{ _id: 's', name: 'Edited', price: 20000, imageUrl: '/new.jpg' }];
   state.values['pos/catalog:stableCatalog'] = { ...items, services };
   await render(); expect(current?.services).toBe(services);

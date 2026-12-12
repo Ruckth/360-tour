@@ -17,7 +17,7 @@ function handler<A extends Record<string, unknown>, R>(fn: RegisteredQuery<'publ
   return Reflect.get(fn, '_handler');
 }
 const modules = import.meta.glob('./**/*.ts');
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 async function fixture() {
   const t = convexTest(schema, modules);
   const admin = await asTestOwner(t, { emailVerified: true, email: 'reads@example.com', tokenIdentifier: 'reads' });
@@ -229,6 +229,7 @@ it('keeps the stored ranking until the refresh runs, then updates it, and skips 
   expect(ranked[0]).toMatch(new RegExp(`^service:${serviceId}`));
   expect(ranked).toContain('extra:Tea');
   const second = await row();
+  vi.setSystemTime(Date.now() + 60_000); // an unneeded patch would now change computedAt
   await t.mutation(internal.pos.catalog.refreshRanking, {});
   expect((await row())?._creationTime).toBe(first?._creationTime);
   expect(await row()).toEqual(second);

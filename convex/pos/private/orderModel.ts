@@ -642,7 +642,7 @@ export async function refreshCatalogRanking(ctx: MutationCtx) {
 	const keys = await computeCatalogRanking(ctx);
 	const row = await ctx.db.query('posCatalogRanking').first();
 	if (!row) await ctx.db.insert('posCatalogRanking', { keys, computedAt: Date.now() });
-	else if (row.keys.join('\n') !== keys.join('\n')) await ctx.db.patch(row._id, { keys, computedAt: Date.now() });
+	else if (row.keys.length !== keys.length || row.keys.some((k, i) => k !== keys[i])) await ctx.db.patch(row._id, { keys, computedAt: Date.now() });
 }
 
 export type DiscardedInfo = { at: number; by: string | null; reason: string | null };
