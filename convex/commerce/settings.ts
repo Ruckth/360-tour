@@ -1,14 +1,12 @@
 import { partial } from 'convex-helpers/validators';
 import { ConvexError, v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
-import { findDevicePaymentTill, paymentTillsAtRevision, validPaymentDeviceKey } from '../pos/model';
+import { findDevicePaymentTill, validPaymentDeviceKey } from '../pos/model';
 import { checkoutPaused, cutoverRevision, cutoverStarted, tillAcknowledged } from './private/paymentAdmission';
 import { readCommerceSettings, settingsDocument, termsOf } from './private/readSettings';
+import { assertSaleSwitchRaise, type SaleKind } from './private/saleSwitchRaise';
 import { editCommerceSettings, settingsEditArgs, settingsEditResult } from './private/settings';
 import { commerceTerms, paymentsMode, resolveCommerceSettings, saleSwitches } from './validators';
-
-const switchRank = { off: 0, managers: 1, everyone: 2 };
-const kinds = ['products', 'vouchers', 'sessionPackages', 'mixedPackages', 'credit', 'memberships'] as const;
 
 /**
  * Settings › Checkout rules (D20). Owners and managers read it; only the owner (settings) changes
@@ -47,7 +45,7 @@ export const getAccess = staffQuery({
     const revision = cutoverRevision(settings);
     const till = revision !== null && revision === loadedRevision && validPaymentDeviceKey(deviceKey)
       ? await findDevicePaymentTill(ctx, deviceKey) : undefined;
-    const allowed = (kind: typeof kinds[number]) => {
+    const allowed = (kind: SaleKind) => {
       const sale = settings.saleSwitches[kind] ?? 'off';
       return sale === 'everyone' || (sale === 'managers' && ctx.staff.capabilities.approve);
     };
@@ -85,20 +83,7 @@ export const updateRules = staffMutation({
       }
     }
     const nextSwitches = { ...current.saleSwitches, ...switches };
-    if (switchRank[nextSwitches.products] > switchRank[current.saleSwitches.products]) {
-      const unindexed = await ctx.db.query('productVariants').withIndex('by_active_product', q =>
-        q.eq('status', 'active').eq('productStatus', undefined)).first();
-      if (unindexed) {
-        throw new ConvexError({ code: 'PRODUCT_SEARCH_NOT_READY', message: 'Finish the Stock catalog search backfill before enabling product sales.' });
-      }
-    }
-    if (kinds.some(kind => switchRank[nextSwitches[kind] ?? 'off'] > switchRank[current.saleSwitches[kind] ?? 'off'])) {
-      const revision = cutoverRevision(current);
-      const tills = revision === null ? null : await paymentTillsAtRevision(ctx, revision, 1);
-      if (!tills?.acknowledged.length || tills.pending.length) {
-        throw new ConvexError({ code: 'PAYMENT_ROLLOUT_PENDING', message: 'Switch to new payments and reload every till before enabling sales.' });
-      }
-    }
+    await assertSaleSwitchRaise(ctx, current, nextSwitches);
     return { ...terms, ...(switches && { saleSwitches: nextSwitches }) };
   }),
 });
