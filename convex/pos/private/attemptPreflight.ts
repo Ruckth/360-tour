@@ -14,7 +14,7 @@ import { appendRecordHistory } from '../../audit/model';
 
 export async function preflightAttempt(
   ctx: MutationCtx, order: Doc<'orders'>, attempt: Attempt, settings: CommerceSettings,
-  actor: StaffActor, tenders: Tender[], now: number, persistRefusal = false, stockHoldUntil?: number,
+  actor: StaffActor, tenders: Tender[], now: number, persistRefusal = false, stockHoldUntil?: number, moneyTaken = false,
 ) {
   try {
     const frozen = holdsInstruction(attempt) ? await readFrozenCatalogue(ctx, attempt) : undefined;
@@ -23,7 +23,7 @@ export async function preflightAttempt(
     }
     const cart = await checkPaymentCart(ctx, order, attempt.reviewedRequest, { catalogueInstructed: Boolean(frozen) });
     const sale = await prepareCommercePayment(ctx, {
-      order, settings, actor, tenders, now, frozen, stockHoldUntil, lines: cart.lines, appointment: cart.appointment,
+      order, settings, actor, tenders, now, frozen, stockHoldUntil, moneyTaken, lines: cart.lines, appointment: cart.appointment,
       vouchers: attempt.reviewedRequest.vouchers, credit: reviewedCredit(attempt.reviewedRequest),
     });
     const catalogue = attempt.fingerprint.split(':')[1];

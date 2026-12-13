@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { requireBranchAccess } from '../../branches/model';
-import { readCommerceSettings, readStockAvailability } from '../../commerce/model';
+import { readCommerceSettings, readSellMode, readStockAvailability } from '../../commerce/model';
 import { openHandoversForOrder } from './handoverCustody';
 
 export function retailError(code: string, message: string): never {
@@ -36,7 +36,12 @@ export async function assertRetailQuantity(ctx: QueryCtx, args: {
   const stock = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q =>
     q.eq('variantId', variantId).eq('branchId', branchId)).unique();
   const { tracking, held, sellable, reservationId, unassigned } = await readStockAvailability(ctx, { branchId, variantId, orderId, onHand: stock?.onHand ?? 0 });
-  if ((tracking || held > 0 || reservationId || unassigned !== null) && demand > sellable) {
+  if (demand <= sellable) return;
+  if (tracking || held > 0 || reservationId || unassigned !== null) {
     retailError('stock_unavailable', 'There is not enough sellable stock at this branch. Reduce the quantity or choose another product.');
+  }
+  // Block: no line goes past sellable. Off and Warn decide at payment.
+  if (await readSellMode(ctx, branchId) === 'block') {
+    throw new ConvexError({ code: 'stock_short', message: `Only ${sellable} can be sold at this branch. Reduce the quantity or choose another product.`, sellable });
   }
 }

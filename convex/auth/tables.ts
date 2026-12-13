@@ -1,5 +1,6 @@
 import { grantRole, stockGrantRoles } from './validators';
 import { marketingRole } from '../shared/affiliateTypes';
+import { stockSellMode } from '../shared/commerce/stock';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 
@@ -37,6 +38,10 @@ export const authTables = {
   overReceiptTolerancePct: v.optional(v.number()),
   /** Printed on supplier copies of purchase orders. */
   receivingContact: v.optional(v.string()), receivingPhone: v.optional(v.string()),
+  /** Checkout stock mode (absent = Warn). Only the owner changes it (commerce.stock.setStockMode). */
+  sellMode: v.optional(stockSellMode),
+  /** When a whole-branch count last made Block available. Nothing sets it before the branch stocktake exists. */
+  blockUnlockedAt: v.optional(v.number()),
   revision: v.number(), changedBy: v.string(), changedAt: v.number(),
  }).index('by_branch', ['branchId']),
 };

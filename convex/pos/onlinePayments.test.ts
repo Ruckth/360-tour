@@ -93,6 +93,31 @@ it('refuses stay charges and goods until their own pay rules land', async () => 
   expect((await t.run(ctx => ctx.db.get(orderId)))?.activeOnlineAttemptId).toBeUndefined();
 });
 
+/** A product row as the till adds it; guests' online and transfer payments never take one. */
+const addProductRow = (t: T, orderId: Id<'orders'>) => t.run(async ctx => {
+  const line = (await ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', orderId)).first())!;
+  const { _id, _creationTime, ...fields } = line;
+  void _id; void _creationTime;
+  await ctx.db.insert('orderLines', { ...fields, kind: 'product', name: 'Straw beach hat' });
+});
+
+it('never sells goods through a guest payment: refused before money, refunded after, no stock written', async () => {
+  const before = await fixture();
+  await addProductRow(before.t, before.orderId);
+  await expect(reserve(before.t, before.orderId)).rejects.toMatchObject({ data: { code: 'item_not_online' } });
+  await expect(reserve(before.t, before.orderId, { choice: { method: 'transfer', providerId: null, mode: 'hosted' } }))
+    .rejects.toMatchObject({ data: { code: 'item_not_online' } });
+
+  // A product row that reached the bill after admission: the captured money is refunded, never posted.
+  const after = await fixture();
+  await reserve(after.t, after.orderId);
+  await addProductRow(after.t, after.orderId);
+  await expect(finish(after.t, after.orderId)).resolves.toMatchObject({ kind: 'refund_required', reason: 'order_changed' });
+  expect(await after.t.run(async ctx => ({
+    movements: await ctx.db.query('stockMovements').collect(), exceptions: await ctx.db.query('stockExceptions').collect(),
+  }))).toEqual({ movements: [], exceptions: [] });
+});
+
 it('posts a gateway capture once with its provenance and outbox, and replays later events', async () => {
   const { t, orderId } = await fixture();
   const { attempt } = await reserve(t, orderId);

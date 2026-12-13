@@ -35,7 +35,7 @@ export const changePaymentPlan = staffMutation({
       const combined = assertRecoveryPlan(kept, args.legs, fundedAmounts(attempt.reviewedRequest), due);
       const settings = await checkoutPaymentSettings(ctx);
       assertNewPayments(settings);
-      await preflightAttempt(ctx, order, attempt, settings, ctx.staff, attempt.parentAttemptId ? combined : live, Date.now(), kept.length > 0);
+      await preflightAttempt(ctx, order, attempt, settings, ctx.staff, attempt.parentAttemptId ? combined : live, Date.now(), kept.length > 0, undefined, kept.length > 0);
       const legs = [...protectedLegs, ...args.legs.map(leg => ({ ...leg, state: 'planned' as const }))];
       reserveWrites(ctx, 1);
       await ctx.db.patch(attempt._id, { legs, updatedAt: Date.now() });

@@ -1,5 +1,6 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
+import { stockSellMode } from '../shared/commerce/stock';
 import { stockOperationKind, stockOperationPreviewLine } from './stockValidators';
 
 export const stockCoreTables = {
@@ -47,4 +48,18 @@ export const stockCoreTables = {
   }).index('by_branch_status_date', ['branchId', 'status', 'createdAt'])
     .index('by_movement_actor', ['movementId', 'actor'])
     .index('by_movementId_and_branchId_and_status', ['movementId', 'branchId', 'status']),
+  /**
+   * Stock that needs a person's follow-up. Batch 1 writes only `oversold`: a paid sale took more units
+   * than were sellable (Off or Warn, or money already taken). One row per order and item (`dedupeKey`).
+   */
+  stockExceptions: defineTable({
+    branchId: v.id('branches'), variantId: v.id('productVariants'), kind: v.literal('oversold'),
+    orderId: v.id('orders'), attemptId: v.optional(v.id('paymentAttempts')),
+    quantity: v.number(), sellableSeen: v.number(), mode: stockSellMode,
+    /** The staff email that ticked "in hand" in Warn; absent when nobody was asked. */
+    confirmedBy: v.optional(v.string()),
+    status: v.union(v.literal('open'), v.literal('resolved')),
+    dedupeKey: v.string(), createdAt: v.number(),
+  }).index('by_branchId_and_status', ['branchId', 'status'])
+    .index('by_dedupeKey', ['dedupeKey']),
 };

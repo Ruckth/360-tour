@@ -18,7 +18,7 @@ import { assertCatalogueCollection } from '../private/catalogueCollection';
 import { paymentEvidence } from '../private/paymentRecovery';
 import { preflightAttempt } from '../private/attemptPreflight';
 import { settleOrderTransferCheck } from '../private/onlinePaymentRecovery';
-import { reviewedStock, stockReviewMatches, writeCommercePayment } from '../private/paymentCommerce';
+import { reviewedStock, stockCheck, writeCommercePayment } from '../private/paymentCommerce';
 import {
   assertActiveAttempt, attemptForOwner, attemptOwnerArgs, checkoutPaymentSettings, externalTenders,
   needsPaymentCheck, paymentError, paymentRefusal,
@@ -145,36 +145,39 @@ export const settlePaymentAttempt = staffMutation({
         if (tenders.reduce((sum, tender) => sum + tender.amount, 0) + fundedAmounts(attempt.reviewedRequest).reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0) !== attempt.reviewedRequest.due) {
           paymentError('payment_incomplete', 'Finish recording the payment first.');
         }
-        const checks = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now);
+        const checks = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, false, undefined, tenders.length > 0);
         for (const line of checks.cart.lines) if (line.appointmentId) assertVisitReturnAvailable(await checks.cart.appointment(line.appointmentId)); // W2B visit return guard (attempt settlement).
-        const confirmed = args.stockInHand && !order.stockBranchId || stockReviewMatches(checks.sale.stockShortages, args.stockReview);
+        const { confirmed, reviewed } = stockCheck(checks.sale, order, args, ctx.staff.email, now);
         if (!tenders.length && !confirmed) {
           return { status: 'confirm_stock' as const, shortages: checks.sale.stockShortages };
         }
         if (readBudget(ctx).documents > 4000) paymentError('pay_room_first', 'Split this order into smaller payments.');
-        prepared = { ...checks, attempt, order, effectiveAt, now };
+        prepared = { ...checks, attempt, order, effectiveAt, now, reviewed };
       } catch (error) {
         if (!(error instanceof ConvexError)) throw error;
-        const { status, code, message } = paymentRefusal(error);
+        const refusal = paymentRefusal(error);
+        const { status, code, message } = refusal;
         reserveWrites(ctx, 1);
         await ctx.db.patch(attempt._id, { status, refusal: { code, message }, updatedAt: now });
         await markOrderChaseStale(ctx, order);
-        return { status, code, message };
+        return refusal;
       }
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;
       return paymentRefusal(error);
     }
 
-    const { attempt, order, cart, sale, effectiveAt, now } = prepared;
+    const { attempt, order, cart, sale, effectiveAt, now, reviewed } = prepared;
+    // The tick taken now (a sale with nothing to collect), else the one stored when a part was armed.
+    const stockReview = reviewed ?? attempt.stockReview;
     const result = await writeOrderPayment(ctx, order, cart, sale.payments, ctx.staff, {
       key: attempt.key, now, effectiveAt, notifyGuest: args.notifyGuest ?? attempt.notifyGuest, paidShares: sale.snapshots.map(snapshot => snapshot.paidShare), vatBases: sale.snapshots.map(snapshot=>snapshot.vatBase),
     });
-    await writeCommercePayment(ctx, sale, ctx.staff.email, now);
+    await writeCommercePayment(ctx, sale, ctx.staff.email, now, { attemptId: attempt._id, confirmedBy: stockReview?.reviewedBy });
     await releaseCheckoutHolds(ctx, order._id, ctx.staff.email);
     await syncAffiliateCredit(ctx, { orderId: order._id }, ctx.staff.email);
     reserveWrites(ctx, 1);
-    await ctx.db.patch(attempt._id, { status: 'settled', updatedAt: now });
+    await ctx.db.patch(attempt._id, { status: 'settled', updatedAt: now, ...(reviewed ? { stockReview: reviewed } : {}) });
     return { status: 'settled' as const, ...result };
   },
 });

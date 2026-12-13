@@ -106,7 +106,7 @@ async function checkRecoveryCart(
   const cart = await checkPaymentCart(ctx, order, reviewedRequest, { lines: quote.lines });
   const sale = await prepareCommercePayment(ctx, {
     order, settings, actor, tenders, now, lines: cart.lines, appointment: cart.appointment, vouchers: reviewedRequest.vouchers,
-    credit: reviewedCredit(reviewedRequest),
+    credit: reviewedCredit(reviewedRequest), moneyTaken: kept.length > 0,
   });
   return { sale, stays: cart.stays };
 }
@@ -173,6 +173,7 @@ export const startPaymentRecovery = staffMutation({
         ownerToken: attempt.ownerToken, ownerDisplayName: attempt.ownerDisplayName, parentAttemptId: attempt._id,
         stayBookingIds, createdAt: now, updatedAt: now,
         ...(attempt.notifyGuest === undefined ? {} : { notifyGuest: attempt.notifyGuest }),
+        ...(attempt.stockReview ? { stockReview: attempt.stockReview } : {}),
       };
       reserveWrites(ctx, 3);
       const id = await ctx.db.insert('paymentAttempts', fields);
