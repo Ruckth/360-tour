@@ -28,8 +28,8 @@ export type StockMovementInput = {
   reservationId?: Id<'stockReservations'>;
 };
 
-export function stockError(code: string, message: string): never {
-  throw new ConvexError({ code, message });
+export function stockError(code: string, message: string, data: Record<string, string | number> = {}): never {
+  throw new ConvexError({ ...data, code, message });
 }
 
 export function stockQuantity(value: number, label: string, min = 0, max = Number.MAX_SAFE_INTEGER) {

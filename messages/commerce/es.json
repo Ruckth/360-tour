@@ -622,6 +622,7 @@
       "stockConfirmNeeded": "Stock de {variant}: {count}. Confirma que tienes el artículo para venderlo.",
       "stockShort": "No hay suficiente stock en esta sucursal. Reduce la cantidad o quita la línea.",
       "stockModeLocked": "Cuenta todo el stock de la sucursal antes de usar Bloquear.",
+      "stockModeLockedAt": "Cuenta todo el stock de {branch} antes de usar Bloquear.",
       "reasonTooLong": "El motivo puede tener como máximo {max} caracteres.",
       "otherBranchStock": "El stock de otra sucursal no se puede vender aquí.",
       "overCap": "Demasiados artículos de una vez (máximo {max}).",
@@ -944,13 +945,14 @@
         },
         "asOf": "a las {time}",
         "offline": "Sin conexión. Se muestra lo cargado a las {time}. Los cambios esperan hasta que vuelvas a estar en línea.",
+        "offlineSheet": "Sin conexión. Podrás guardar cuando vuelvas a estar en línea.",
         "ownerOnly": "Solo el propietario puede cambiar el modo de stock.",
         "title": "Ajustes de stock",
         "description": "{branch} · Solo propietario · se aplica al instante a los pagos nuevos",
         "picker": "Cuando falta stock al cobrar",
         "current": "actual",
         "blockLocked": "Cuenta todo {branch} para usar Bloquear.",
-        "offWarning": "Las ventas sin stock dejarán de avisarse en {branch}.",
+        "offWarning": "Las ventas sin stock dejarán de avisarse en {branch}. Los saldos pueden quedar por debajo de cero sin que nadie reciba aviso.",
         "reasonLabel": "¿Por qué relajar el modo?",
         "reasons": {
           "outOfDate": "El recuento está desactualizado",
@@ -960,6 +962,7 @@
         "save": "Guardar",
         "cancel": "Cancelar",
         "reload": "Recargar",
+        "changedElsewhere": "Cambiado a {state} desde otro lugar. Vuelve a elegir.",
         "saved": "{branch}: {state} · ya se aplica a los pagos nuevos",
         "history": "Historial del modo de stock"
       }

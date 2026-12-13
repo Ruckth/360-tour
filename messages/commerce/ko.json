@@ -622,6 +622,7 @@
       "stockConfirmNeeded": "{variant} 재고가 {count}입니다. 판매하려면 실물이 있는지 확인하세요.",
       "stockShort": "이 지점의 재고가 부족합니다. 수량을 줄이거나 줄을 삭제하세요.",
       "stockModeLocked": "차단을 사용하기 전에 지점 전체 재고를 세어 주세요.",
+      "stockModeLockedAt": "차단을 사용하기 전에 {branch} 전체 재고를 세어 주세요.",
       "reasonTooLong": "사유는 {max}자 이내로 입력하세요.",
       "otherBranchStock": "다른 지점 재고는 여기서 판매할 수 없습니다.",
       "overCap": "한 번에 처리할 수 있는 항목 수를 넘었습니다 (최대 {max}).",
@@ -944,13 +945,14 @@
         },
         "asOf": "{time} 기준",
         "offline": "연결이 끊겼습니다. {time}에 불러온 내용을 보여 줍니다. 변경은 다시 온라인이 될 때까지 기다립니다.",
+        "offlineSheet": "연결이 끊겼습니다. 다시 온라인이 되면 저장할 수 있습니다.",
         "ownerOnly": "재고 모드는 소유자만 바꿀 수 있습니다.",
         "title": "재고 설정",
         "description": "{branch} · 소유자 전용 · 새 결제에 바로 적용",
         "picker": "결제 시 재고가 부족할 때",
         "current": "현재",
         "blockLocked": "차단을 쓰려면 {branch} 전체를 실사하세요.",
-        "offWarning": "{branch}에서 재고 부족 판매가 더 이상 표시되지 않습니다.",
+        "offWarning": "{branch}에서 재고 부족 판매가 더 이상 표시되지 않습니다. 아무에게도 알리지 않고 재고가 0 아래로 내려갈 수 있습니다.",
         "reasonLabel": "모드를 완화하는 이유는?",
         "reasons": {
           "outOfDate": "실사 수량이 오래됨",
@@ -960,6 +962,7 @@
         "save": "저장",
         "cancel": "취소",
         "reload": "다시 불러오기",
+        "changedElsewhere": "다른 곳에서 {state}(으)로 바뀌었습니다. 다시 선택하세요.",
         "saved": "{branch}: {state} · 이제 새 결제에 적용됩니다",
         "history": "재고 모드 기록"
       }

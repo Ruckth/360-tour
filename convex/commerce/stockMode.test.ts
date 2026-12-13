@@ -96,3 +96,39 @@ it('refuses a stale revision and shares the purchasing policy row without touchi
   const policy = await t.run(ctx => ctx.db.query('stockBranchPolicies').withIndex('by_branch', q => q.eq('branchId', branchId as Id<'branches'>)).unique());
   expect(policy).toMatchObject({ sellMode: 'off', directOrder: false, directReceipt: true, overReceiptTolerancePct: 5, revision: 3 });
 });
+
+it('names the branch in the locked refusal data, for the client copy', async () => {
+  const { owner, branchId } = await fixture();
+  await expect(owner.mutation(stock.setStockMode, { branchId, sellMode: 'block', expectedRevision: 0 }))
+    .rejects.toMatchObject({ data: { code: 'stock_mode_locked', branchName: 'beach-shop' } });
+});
+
+it('shows stock mode history to the owner and to stock roles at that branch only', async () => {
+  const { t, owner, branchId } = await fixture();
+  await owner.mutation(stock.setStockMode, { branchId, sellMode: 'off', reason: 'Opening week', expectedRevision: 0 });
+  const roles = { requester: true, approver: false, buyer: false, receiver: false, lead: false };
+  const otherBranchId = await t.run(async ctx => {
+    const otherBranchId = await seedTestBranch(ctx, 'hill-shop');
+    for (const [email, stockAt] of [['elsewhere@example.com', otherBranchId], ['here@example.com', branchId]] as const) {
+      const staffGrantId = await ctx.db.insert('staffGrants', {
+        role: 'manager', branchIds: [branchId, otherBranchId], email, tokenIdentifier: email,
+        createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com',
+      });
+      await ctx.db.insert('stockGrants', { staffGrantId, branchId: stockAt, roles, revision: 1, changedBy: 'owner', changedAt: 1 });
+    }
+    return otherBranchId;
+  });
+  const read = (who: { query: typeof owner.query }, entityId?: string) =>
+    who.query(api.settings.recordHistory.list, { entityType: 'stockBranchPolicy', entityId, paginationOpts: { numItems: 10, cursor: null } });
+  const elsewhere = t.withIdentity({ email: 'elsewhere@example.com', emailVerified: true, tokenIdentifier: 'elsewhere@example.com' });
+  const here = t.withIdentity({ email: 'here@example.com', emailVerified: true, tokenIdentifier: 'here@example.com' });
+
+  await expect(read(owner, branchId)).resolves.toMatchObject({ page: [{ reason: 'Opening week', actor: 'owner@example.com' }] });
+  await expect(read(here, branchId)).resolves.toMatchObject({ page: [{ reason: 'Opening week' }] });
+  // A stock role at another branch, or operations access without one, isn't enough.
+  await expect(read(elsewhere, branchId)).rejects.toThrow();
+  await expect(read(elsewhere, otherBranchId)).resolves.toMatchObject({ page: [] });
+  // Every branch's history at once stays with the owner.
+  await expect(read(here)).rejects.toThrow();
+  await expect(read(owner)).resolves.toMatchObject({ page: [{ reason: 'Opening week' }] });
+});

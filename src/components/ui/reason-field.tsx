@@ -15,6 +15,8 @@ export type ReasonFieldProps = {
   required?: boolean;
   error?: string | null;
   placeholder?: string;
+  /** The longest reason the server keeps. */
+  maxLength?: number;
   /** Smaller chips and a screen-reader-only label, for a reason inside a tight panel. */
   compact?: boolean;
   /**
@@ -36,6 +38,7 @@ export function ReasonField({
   required = true,
   error,
   placeholder = "Pick one or type",
+  maxLength,
   compact = false,
   showInput = true,
   className,
@@ -88,6 +91,7 @@ export function ReasonField({
         aria-describedby={error ? errorId : undefined}
         disabled={disabled}
         placeholder={placeholder}
+        maxLength={maxLength}
         autoComplete="off"
         className={cn(error && "border-destructive focus-visible:ring-destructive")}
       /> : null}

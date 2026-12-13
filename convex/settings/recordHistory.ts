@@ -1,6 +1,7 @@
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { authenticatedQuery, requireAdmin, requireMarketingPermission, requireOwner, requireStaff } from '../auth/model';
+import { canReadStockPolicyHistory } from '../commerce/model';
 import { canSeeCustomerStays, requireCompanyScope, withoutStayCounts } from '../pos/model';
 import { canReadMarketingPersonalData, redactMarketingHistoryValue } from '../shared/marketingPrivacy';
 import { refuse } from '../shared/refuse';
@@ -16,6 +17,10 @@ export const list = authenticatedQuery({
   // A stay's customer link (and every stay's, with no entityId) is Customers data: company-wide staff only.
   // Follow-ups and chat or review customer links (Customers Phase 4a), and occasions (4b), are Customers data too.
   else if (['bookingCustomer', 'customerFollowUp', 'conversationCustomer', 'customerOccasions'].includes(args.entityType)) requireCompanyScope(await requireStaff(ctx, 'customers'));
+  // Stock mode reasons and actors: the owner, or a stock role at that branch.
+  else if (args.entityType === 'stockBranchPolicy') {
+   if (!await canReadStockPolicyHistory(ctx, await requireStaff(ctx, 'checkout'), args.entityId)) refuse('not_authorized', 'Not authorized');
+  }
   else await requireAdmin(ctx);
   // Merge rows on a customer carry how many stays moved; staff without company scope don't see it.
   const hideStays = args.entityType === 'customer' && !canSeeCustomerStays(await requireStaff(ctx, 'operations'));

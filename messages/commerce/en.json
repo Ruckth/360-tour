@@ -622,6 +622,7 @@
       "stockConfirmNeeded": "Stock says {count} for {variant}. Confirm it's in hand to sell it.",
       "stockShort": "There isn't enough stock at this branch. Reduce the quantity or remove the line.",
       "stockModeLocked": "Count the whole branch before using Block.",
+      "stockModeLockedAt": "Count the whole {branch} before using Block.",
       "reasonTooLong": "Keep the reason within {max} characters.",
       "otherBranchStock": "Stock at another branch can't be sold here.",
       "overCap": "Too many items for one go (at most {max}).",
@@ -944,13 +945,14 @@
         },
         "asOf": "as of {time}",
         "offline": "Connection lost. Showing what was loaded at {time}. Changes wait until you are back online.",
+        "offlineSheet": "Connection lost. You can save once you are back online.",
         "ownerOnly": "Only the owner can change the stock mode.",
         "title": "Stock settings",
         "description": "{branch} · Owner only · changes apply to new payments at once",
         "picker": "When stock is short at checkout",
         "current": "current",
         "blockLocked": "Count the whole {branch} to use Block.",
-        "offWarning": "Short sales will no longer be flagged at {branch}.",
+        "offWarning": "Short sales will no longer be flagged at {branch}. Balances can go below zero without anyone being told.",
         "reasonLabel": "Why loosen the mode?",
         "reasons": {
           "outOfDate": "Count is out of date",
@@ -960,6 +962,7 @@
         "save": "Save",
         "cancel": "Cancel",
         "reload": "Reload",
+        "changedElsewhere": "Changed to {state} elsewhere. Choose again.",
         "saved": "{branch}: {state} · applies to new payments now",
         "history": "Stock mode history"
       }

@@ -81,10 +81,18 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
         <TooltipProvider delayDuration={150}>
           <Tooltip>
             <TooltipTrigger asChild>
-              {/* Focusable so the tooltip opens from the keyboard; screen readers get the same sentence. */}
-              <span tabIndex={0} className="inline-flex min-h-11 items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {/*
+                Focusable so the tooltip opens from the keyboard. Screen readers hear the label once: the
+                tooltip only repeats it for sighted users, so it doesn't describe the chip as well.
+              */}
+              <span
+                tabIndex={0}
+                role="img"
+                aria-label={`${sentence} ${t("ownerOnly")}`}
+                aria-describedby={undefined}
+                className="inline-flex min-h-11 items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 {badge}
-                <span className="sr-only">{`${sentence} ${t("ownerOnly")}`}</span>
               </span>
             </TooltipTrigger>
             <TooltipContent className="max-w-xs text-pretty">{help} {t("ownerOnly")}</TooltipContent>
@@ -96,6 +104,7 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
           branchId={branchId}
           branchName={branchName}
           access={access}
+          offline={offline}
           onClose={() => setOpen(false)}
           onSaved={toast.show}
         />

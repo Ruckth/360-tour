@@ -622,6 +622,7 @@
       "stockConfirmNeeded": "Bestand für {variant}: {count}. Bestätigen, dass der Artikel vorhanden ist, um ihn zu verkaufen.",
       "stockShort": "In dieser Filiale ist nicht genug Bestand. Menge verringern oder die Zeile entfernen.",
       "stockModeLocked": "Erst den gesamten Bestand der Filiale zählen, dann Sperren verwenden.",
+      "stockModeLockedAt": "Erst den gesamten Bestand von {branch} zählen, dann Sperren verwenden.",
       "reasonTooLong": "Der Grund darf höchstens {max} Zeichen lang sein.",
       "otherBranchStock": "Bestand einer anderen Filiale kann hier nicht verkauft werden.",
       "overCap": "Zu viele Artikel auf einmal (höchstens {max}).",
@@ -944,13 +945,14 @@
         },
         "asOf": "Stand {time}",
         "offline": "Verbindung unterbrochen. Angezeigt wird der Stand von {time}. Änderungen warten, bis Sie wieder online sind.",
+        "offlineSheet": "Verbindung unterbrochen. Speichern ist möglich, sobald Sie wieder online sind.",
         "ownerOnly": "Nur der Inhaber kann den Lagermodus ändern.",
         "title": "Lagereinstellungen",
         "description": "{branch} · Nur Inhaber · gilt sofort für neue Zahlungen",
         "picker": "Wenn an der Kasse Bestand fehlt",
         "current": "aktuell",
         "blockLocked": "Zählen Sie den gesamten Standort {branch}, um Sperren zu nutzen.",
-        "offWarning": "Verkäufe ohne Bestand werden bei {branch} nicht mehr gemeldet.",
+        "offWarning": "Verkäufe ohne Bestand werden bei {branch} nicht mehr gemeldet. Bestände können unter null fallen, ohne dass jemand informiert wird.",
         "reasonLabel": "Warum den Modus lockern?",
         "reasons": {
           "outOfDate": "Zählung ist veraltet",
@@ -960,6 +962,7 @@
         "save": "Speichern",
         "cancel": "Abbrechen",
         "reload": "Neu laden",
+        "changedElsewhere": "Anderswo auf {state} geändert. Bitte erneut wählen.",
         "saved": "{branch}: {state} · gilt jetzt für neue Zahlungen",
         "history": "Verlauf des Lagermodus"
       }

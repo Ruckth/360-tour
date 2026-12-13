@@ -36,6 +36,16 @@ export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId
   };
 }
 
+/**
+ * Stock mode history carries reasons and who changed it: the owner sees every branch's, staff only
+ * the branch they hold a stock role at.
+ */
+export async function canReadStockPolicyHistory(ctx: QueryCtx, actor: StaffActor, entityId: string | undefined) {
+  if (actor.role === 'owner') return true;
+  const branchId = entityId === undefined ? null : ctx.db.normalizeId('branches', entityId);
+  return branchId !== null && (await readStockAccess(ctx, actor, branchId)).read;
+}
+
 /** The branch's checkout stock mode. The only place the default (Warn) lives. */
 export function sellModeOf(policy: Doc<'stockBranchPolicies'> | null): StockSellMode {
   return policy?.sellMode ?? 'warn';

@@ -622,6 +622,7 @@
       "stockConfirmNeeded": "{variant}の在庫は{count}です。販売するには現品があることを確認してください。",
       "stockShort": "この店舗の在庫が足りません。数量を減らすか、行を削除してください。",
       "stockModeLocked": "ブロックを使う前に、店舗の在庫をすべて棚卸ししてください。",
+      "stockModeLockedAt": "ブロックを使う前に、{branch} の在庫をすべて棚卸ししてください。",
       "reasonTooLong": "理由は{max}文字以内で入力してください。",
       "otherBranchStock": "他店舗の在庫はここでは販売できません。",
       "overCap": "一度に扱える商品数を超えています（最大{max}）。",
@@ -944,13 +945,14 @@
         },
         "asOf": "{time} 時点",
         "offline": "接続が切れました。{time} に読み込んだ内容を表示しています。変更はオンラインに戻るまで保留されます。",
+        "offlineSheet": "接続が切れました。オンラインに戻ると保存できます。",
         "ownerOnly": "在庫モードを変更できるのはオーナーのみです。",
         "title": "在庫設定",
         "description": "{branch} · オーナーのみ · 新しい支払いにすぐ適用",
         "picker": "会計時に在庫が足りないとき",
         "current": "現在",
         "blockLocked": "ブロックを使うには {branch} 全体を棚卸ししてください。",
-        "offWarning": "{branch} では在庫不足の販売が通知されなくなります。",
+        "offWarning": "{branch} では在庫不足の販売が通知されなくなります。誰にも知らされないまま在庫数がマイナスになることがあります。",
         "reasonLabel": "モードを緩める理由は?",
         "reasons": {
           "outOfDate": "棚卸しが古い",
@@ -960,6 +962,7 @@
         "save": "保存",
         "cancel": "キャンセル",
         "reload": "再読み込み",
+        "changedElsewhere": "別の場所で {state} に変更されました。もう一度選んでください。",
         "saved": "{branch}: {state} · 新しい支払いに適用されました",
         "history": "在庫モードの履歴"
       }
