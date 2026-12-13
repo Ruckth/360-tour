@@ -126,7 +126,8 @@
       "quantityFor": "Quantity for {name}",
       "addNamed": "Add {name}",
       "add": "Add",
-      "sellable": "{count} sellable"
+      "sellable": "{count} sellable",
+      "sellableUnknown": "Availability unknown"
     },
     "vouchers": {
       "presetAmount": "{amount} voucher",
@@ -343,7 +344,6 @@
         "bins": "Move the picked units to Unassigned before taking payment.",
         "expiring": "Some units expire before the ten-minute checkout hold ends. Reduce the quantity or remove the line.",
         "reserved": "{label} has insufficient sellable stock or its reserved quantity changed. Review the order.",
-        "fixInOrder": "This item is on more than one row. Change the order to fix it.",
         "unknown": "Stock unknown",
         "unknownHint": "Stock can't be read right now, so payment waits. Try again in a moment.",
         "checking": "Checking stock…",
@@ -351,7 +351,15 @@
         "fixFirst": "Fix the short products to take payment.",
         "paidTitle": "Paid, but stock needs a check",
         "paidRow": "{label}: sold {quantity}, {count} were sellable.",
-        "paidHint": "Count these items when you can; the difference is recorded for the stock team."
+        "paidHint": "Count these items when you can; the difference is recorded for the stock team.",
+        "packing": "{label}: the packed lots changed or don't cover the row. Pack it again on the order.",
+        "holds": "{label} has too many live holds to add this sale's. Try again when one ends.",
+        "branchUnavailable": "{branch} isn't taking sales right now, so payment can't start.",
+        "inPackage": "Inside package {name}",
+        "manyRows": "On {count} rows of the order. Change them there.",
+        "onHand": "{count} on record",
+        "removeNamed": "Remove {label}",
+        "lockedHint": "Payment has started. Go back to the order to change it."
       }
     },
     "returns": {

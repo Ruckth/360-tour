@@ -43,6 +43,19 @@ export async function creditBranchId(
 export const hasTopUp = (lines: readonly Pick<Doc<'orderLines'>, 'topUp'>[]) => lines.some(line => line.topUp);
 
 /**
+ * The credit branch a payment pins on the order: spending credit or selling a top-up pins one (see
+ * `creditBranchId`); a payment with neither has none, so a credit branch left by an earlier one no
+ * longer picks the selling branch. Payment (startPaymentAttempt) and the pay panel read it alike.
+ */
+export async function paymentCreditBranch(
+  ctx: PaymentCtx, order: Pick<Doc<'orders'>, 'stockBranchId' | 'creditBranchId'>, lines: readonly Pick<Doc<'orderLines'>, 'topUp'>[],
+  credit?: { amount: number; branchId?: Id<'branches'> },
+) {
+  const topUp = hasTopUp(lines);
+  return (credit?.amount ?? 0) > 0 || topUp ? await creditBranchId(ctx, order, credit?.branchId, topUp) : undefined;
+}
+
+/**
  * The bill's payer, who alone may spend their credit: linked to the order, a live (not merged)
  * profile, and not part of a merge that is still moving records.
  */

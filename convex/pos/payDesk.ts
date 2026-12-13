@@ -5,38 +5,52 @@ import { staffQuery } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
 import { allocateStockLots, readDefaultBranch, readSellMode, readStockAvailability } from '../commerce/model';
 import { readBudget } from '../lib/readBudget';
-import { orderSellingBranch } from '../shared/branchTypes';
+import { COMMERCE_LIMITS } from '../shared/commerce';
 import { CHECKOUT_STOCK_HOLD_MS } from '../shared/commerce/caps';
 import { stockSellMode } from '../shared/commerce/stock';
 import { canReadCheckoutOrder } from './private/checkoutAccess';
+import { paymentCreditBranch } from './private/creditSpend';
 import { orderLines } from './private/orderLines';
 import { readOrderStockRows, sumStockDemand } from './private/stockDemand';
+import { decideStock, packedLots, paymentSellsAt, type StockRefusalReason } from './private/stockDecision';
 
 /*
  * The pay panel's Products box: the order's stock demand per item (the same rows payment counts),
- * what the selling branch can sell of each, and the lot payment would take. Quantities only, never
+ * what the selling branch can sell of each, and the lot payment would take. Each item is decided by
+ * payment's own check (decideStock), on the branch payment would sell from. Quantities only, never
  * cost. Payment re-checks everything inside its own transaction; this read only shows it earlier.
  */
 
-/** Why payment refuses a line in every mode: lots, holds, the order's own hold, bins or lots expiring within the checkout hold. */
-const protectReason = v.union(v.literal('lots'), v.literal('held'), v.literal('till'), v.literal('reserved'), v.literal('bins'), v.literal('expiring'));
+/**
+ * Why payment refuses a line in every mode: lots, holds (another order's, a till's, too many to add
+ * one), the order's own hold, bins, packed lots, or lots expiring within the checkout hold.
+ */
+const protectReason = v.union(
+  v.literal('lots'), v.literal('held'), v.literal('till'), v.literal('reserved'), v.literal('bins'), v.literal('expiring'),
+  v.literal('packing'), v.literal('holds'),
+);
 const stockLine = v.object({
   variantId: v.id('productVariants'), label: v.string(),
   /** Units the order takes, over every row (package contents included). */
-  quantity: v.number(), onHand: v.number(),
+  quantity: v.number(),
+  /** The recorded count at the branch; it can be negative after an oversell. */
+  onHand: v.number(),
   /** Held for other orders or tills. */
   held: v.number(), sellable: v.number(),
   /** The most payment accepts now (sellable, less units still in bins or expiring within the hold). */
   limit: v.number(),
   protected: v.boolean(), protectReason: v.optional(protectReason),
+  /** Packed lots were chosen for this item on the order: only the order can change them. */
+  packed: v.boolean(),
   /** For a till's hold: when the earliest one ends. */
   heldUntil: v.optional(v.number()),
   /** Warn asks the in-hand question for this line, with `onHand` as the number seen. */
   confirm: v.boolean(),
   nextLot: v.optional(v.object({ code: v.string(), expiresAt: v.number() })),
-  /** The rows this item comes from, for Reduce and Remove. */
-  lines: v.array(v.object({ lineId: v.id('orderLines'), units: v.number(), package: v.boolean() })),
-  otherBranches: v.array(v.object({ branchId: v.id('branches'), name: v.string(), sellable: v.number() })),
+  /** The rows this item comes from, with the quantity and price read, for a guarded Reduce or Remove. */
+  lines: v.array(v.object({
+    lineId: v.id('orderLines'), units: v.number(), package: v.boolean(), name: v.string(), qty: v.number(), unitPrice: v.number(),
+  })),
 });
 
 /** Other branches shown per short line, and the stock rows read to find them. */
@@ -59,45 +73,53 @@ function variantLabel(variant: Doc<'productVariants'> | null) {
   return variant.productName && variant.productName !== variant.label ? `${variant.productName} · ${variant.label}` : variant.label;
 }
 
-async function onHandAt(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>) {
-  const rows = await counted(ctx, () => ctx.db.query('stockLevels')
-    .withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).take(2));
-  if (rows.length > 1) throw new ConvexError({ code: 'stock_changed', message: 'There is more than one stock record for this variant.' });
-  return rows[0]?.onHand ?? 0;
+type Availability = Awaited<ReturnType<typeof decideStock>>['availability'];
+
+/** Payment's refusal, named for the cashier: which kind of protected stock stops the line. */
+function reasonFor(reason: StockRefusalReason, quantity: number, stock: Availability): Infer<typeof protectReason> {
+  if (reason !== 'protected') return reason;
+  const { held, sellable, tracking, reservationQuantity } = stock;
+  if (reservationQuantity !== undefined && reservationQuantity !== quantity) return 'reserved';
+  if (held > 0 && quantity <= sellable + held) return stock.holds.every(hold => hold.checkout) ? 'till' : 'held';
+  return tracking ? 'lots' : held > 0 ? 'held' : 'reserved';
 }
 
-/** Sellable stock of the item at up to three other active branches. A branch whose stock can't be read is left out. */
-async function otherBranches(ctx: QueryCtx, variantId: Id<'productVariants'>, here: Id<'branches'>) {
-  const levels = await counted(ctx, () => ctx.db.query('stockLevels')
-    .withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId)).take(OTHER_BRANCH_SCAN));
-  const found: Array<{ branchId: Id<'branches'>; name: string; sellable: number }> = [];
-  for (const level of levels) {
-    if (found.length >= OTHER_BRANCHES) break;
-    if (level.branchId === here || level.onHand <= 0) continue;
-    const branch = await counted(ctx, () => ctx.db.get(level.branchId));
-    if (branch?.state !== 'active') continue;
-    try {
-      const { sellable } = await readStockAvailability(ctx, { branchId: branch._id, variantId, onHand: level.onHand });
-      if (sellable > 0) found.push({ branchId: branch._id, name: branch.name, sellable });
-    } catch (error) {
-      if (!(error instanceof ConvexError)) throw error;
-    }
-  }
-  return found;
+/** The first moment after `now` when this item's answer can change: a lot or hold expiring, or a lot crossing the hold's edge. */
+function nextChange(stock: Availability, now: number, charge: boolean) {
+  const times = [
+    ...stock.lots.flatMap(lot => charge ? [lot.expiresAt, lot.expiresAt - CHECKOUT_STOCK_HOLD_MS] : [lot.expiresAt]),
+    ...stock.holds.map(hold => hold.expiresAt),
+    ...(stock.reservationExpiresAt !== undefined ? [stock.reservationExpiresAt] : []),
+  ].filter(time => time > now);
+  return times.length ? Math.min(...times) : undefined;
 }
 
 export const stockLines = staffQuery({
   capability: 'checkout',
-  args: { orderId: v.id('orders') },
+  args: {
+    orderId: v.id('orders'),
+    /** A part will be charged, so arm places the ten-minute checkout hold. A sale with nothing to charge settles with none. Default true. */
+    charge: v.optional(v.boolean()),
+    /** The prepaid credit the panel spends, as startPaymentAttempt receives it: it can pin the selling branch. */
+    credit: v.optional(v.object({ amount: v.number(), branchId: v.optional(v.id('branches')) })),
+    /** The panel's re-check time (`recheckAt`): a new value reads again. The server's own clock decides. */
+    asOf: v.optional(v.number()),
+  },
   returns: v.union(v.null(), v.object({
-    sellMode: stockSellMode, branchId: v.id('branches'), branchName: v.string(), rows: v.array(stockLine),
+    sellMode: stockSellMode, branchId: v.id('branches'), branchName: v.string(),
+    /** Payment refuses at a suspended selling branch, whatever the stock. */
+    branchUnavailable: v.boolean(),
+    rows: v.array(stockLine),
+    /** When the answer can next change by time alone; the panel reads again then. */
+    recheckAt: v.optional(v.number()),
   })),
-  handler: async (ctx, { orderId }) => {
+  handler: async (ctx, { orderId, charge = true, credit }) => {
     const order = await counted(ctx, () => ctx.db.get(orderId));
     if (!order) return null;
     const lines = await counted(ctx, () => orderLines(ctx, order._id));
-    // The branch payment sells from: the order's own, a pickup's, else the default branch.
-    const sellsAt = orderSellingBranch(order) ?? lines.find(line => line.retailRange)?.retailRange?.branchId;
+    // The order as payment sees it: startPaymentAttempt pins or releases its credit branch first.
+    const paying = { ...order, creditBranchId: await paymentCreditBranch(ctx, order, lines, credit) };
+    const sellsAt = paymentSellsAt(paying, lines);
     const branchId = sellsAt ?? (await readDefaultBranch(ctx))?._id;
     if (!branchId) return null;
     const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
@@ -105,48 +127,81 @@ export const stockLines = staffQuery({
 
     const rows = await readOrderStockRows(ctx, order, lines);
     const demand = sumStockDemand(rows);
-    const sellMode = await readSellMode(ctx, branch._id);
-    const holdEnds = Date.now() + CHECKOUT_STOCK_HOLD_MS;
+    if (demand.size > COMMERCE_LIMITS.sale.distinctVariants) throw new ConvexError({ code: 'variant_limit', message: 'Split the product rows into two orders.' });
+    const sellMode = demand.size ? await readSellMode(ctx, branch._id) : 'warn';
+    const head = { sellMode, branchId: branch._id, branchName: branch.name };
+    if (sellsAt && branch.state !== 'active') return { ...head, branchUnavailable: true, rows: [] };
+
+    const packing = packedLots(rows);
+    const now = Date.now();
+    const stockHoldUntil = charge ? now + CHECKOUT_STOCK_HOLD_MS : undefined;
     const result = [];
+    let recheckAt: number | undefined;
     for (const [variantId, { quantity }] of demand) {
       const variant = await counted(ctx, () => ctx.db.get(variantId));
-      const onHand = await onHandAt(ctx, branch._id, variantId);
-      const stock = await readStockAvailability(ctx, { branchId: branch._id, variantId, onHand, orderId: order._id });
-      const { sellable, held, tracking, unassigned, reservationId, reservationQuantity, reservationAllocations } = stock;
-      // The same checks, in the same order, as payment (prepareCommercePayment).
-      const isProtected = tracking || held > 0 || reservationId !== undefined;
-      const survivesHold = tracking && !reservationId
-        ? stock.lots.filter(lot => lot.expiresAt > holdEnds).reduce((sum, lot) => sum + lot.available, 0)
+      const label = variantLabel(variant);
+      const packed = packing.byVariant.get(variantId);
+      const decided = await decideStock(ctx, { order: paying, branchId: branch._id, variant: { id: variantId, label }, quantity, packed, stockHoldUntil, now });
+      const { availability: stock, before: onHand, protectedStock } = decided;
+      const { sellable, held, tracking, unassigned, reservationId } = stock;
+      const from = rows.flatMap(({ line, handover, parts }) => {
+        const units = handover ? 0 : parts.reduce((sum, part) => sum + (part.variant?.id === variantId ? part.units : 0), 0);
+        return units ? [{ lineId: line._id, units, package: line.kind === 'package', name: line.name, qty: line.qty, unitPrice: line.unitPrice }] : [];
+      });
+      // Payment refuses a row whose packing doesn't add up before it reads any count.
+      const badPacking = from.some(line => packing.invalid.includes(line.lineId));
+      const reason = badPacking ? 'packing' as const : decided.refusal && reasonFor(decided.refusal.reason, quantity, stock);
+      const survivesHold = stockHoldUntil !== undefined && tracking && !reservationId
+        ? stock.lots.filter(lot => lot.expiresAt > stockHoldUntil).reduce((sum, lot) => sum + lot.available, 0)
         : Infinity;
       const limit = Math.max(0, Math.min(sellable, unassigned === null ? Infinity : unassigned - held, survivesHold));
-      let reason: Infer<typeof protectReason> | undefined;
-      if (unassigned !== null && quantity + held > unassigned) reason = 'bins';
-      else if (isProtected && (quantity > sellable || reservationQuantity !== undefined && reservationQuantity !== quantity)) {
-        reason = held > 0 && quantity <= sellable + held
-          ? (stock.holds.every(hold => hold.checkout) ? 'till' : 'held')
-          : tracking ? 'lots' : held > 0 ? 'held' : 'reserved';
-      } else if (quantity > survivesHold) reason = 'expiring';
       const heldUntil = reason === 'till' ? Math.min(...stock.holds.map(hold => hold.expiresAt)) : undefined;
 
-      // The lot payment takes first: the order's own hold, else first-expiry-first-out past the hold.
-      let lotId = reservationAllocations?.[0]?.lotId;
+      // The lot payment takes first: the order's own hold, the packed lot, else first-expiry-first-out past the hold.
+      let lotId = stock.reservationAllocations?.[0]?.lotId ?? decided.lotAllocations?.[0]?.lotId;
       const units = Math.min(quantity, limit);
-      if (!lotId && tracking && !reservationId && units > 0) lotId = allocateStockLots(stock.lots, units, holdEnds)[0]?.lotId;
+      if (!lotId && tracking && !reservationId && units > 0) lotId = allocateStockLots(stock.lots, units, stockHoldUntil ?? now)[0]?.lotId;
       const lot = lotId ? await counted(ctx, () => ctx.db.get(lotId)) : null;
 
+      const change = nextChange(stock, now, charge);
+      if (change !== undefined) recheckAt = Math.min(recheckAt ?? change, change);
       result.push({
-        variantId, label: variantLabel(variant), quantity, onHand, held, sellable, limit,
-        protected: isProtected, ...(reason ? { protectReason: reason } : {}), ...(heldUntil !== undefined ? { heldUntil } : {}),
-        confirm: !isProtected && reason === undefined && onHand < quantity,
+        variantId, label, quantity, onHand, held, sellable, limit, packed: packed !== undefined,
+        protected: protectedStock, ...(reason ? { protectReason: reason } : {}), ...(heldUntil !== undefined ? { heldUntil } : {}),
+        confirm: !protectedStock && !reason && onHand < quantity,
         ...(lot ? { nextLot: { code: lot.code, expiresAt: lot.expiresAt } } : {}),
-        lines: rows.flatMap(({ line, handover, parts }) => {
-          const take = handover ? 0 : parts.reduce((sum, part) => sum + (part.variant?.id === variantId ? part.units : 0), 0);
-          return take ? [{ lineId: line._id, units: take, package: line.kind === 'package' }] : [];
-        }),
-        otherBranches: quantity > limit ? await otherBranches(ctx, variantId, branch._id) : [],
+        lines: from,
       });
     }
-    return { sellMode, branchId: branch._id, branchName: branch.name, rows: result };
+    return { ...head, branchUnavailable: false, rows: result, ...(recheckAt !== undefined ? { recheckAt } : {}) };
+  },
+});
+
+/**
+ * Sellable stock of one item at up to three other active branches, for a short line the cashier
+ * opens. Strictly bounded and separate from the decision: a branch whose stock can't be read is left out.
+ */
+export const stockElsewhere = staffQuery({
+  capability: 'checkout',
+  args: { variantId: v.id('productVariants'), branchId: v.id('branches') },
+  returns: v.array(v.object({ branchId: v.id('branches'), name: v.string(), sellable: v.number() })),
+  handler: async (ctx, { variantId, branchId: here }) => {
+    const levels = await counted(ctx, () => ctx.db.query('stockLevels')
+      .withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId)).take(OTHER_BRANCH_SCAN));
+    const found: Array<{ branchId: Id<'branches'>; name: string; sellable: number }> = [];
+    for (const level of levels) {
+      if (found.length >= OTHER_BRANCHES) break;
+      if (level.branchId === here || level.onHand <= 0) continue;
+      const branch = await counted(ctx, () => ctx.db.get(level.branchId));
+      if (branch?.state !== 'active') continue;
+      try {
+        const { sellable } = await readStockAvailability(ctx, { branchId: branch._id, variantId, onHand: level.onHand });
+        if (sellable > 0) found.push({ branchId: branch._id, name: branch.name, sellable });
+      } catch (error) {
+        if (!(error instanceof ConvexError)) throw error;
+      }
+    }
+    return found;
   },
 });
 
@@ -158,8 +213,12 @@ export const stockFlags = staffQuery({
   handler: async (ctx, { orderId }) => {
     const order = await counted(ctx, () => ctx.db.get(orderId));
     if (!canReadCheckoutOrder(ctx.staff, order)) return [];
-    const flags = await counted(ctx, () => ctx.db.query('stockExceptions').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(50));
-    return await Promise.all(flags.filter(flag => flag.status === 'open').map(async ({ variantId, quantity, sellableSeen }) => ({
+    const flags = await counted(ctx, () => ctx.db.query('stockExceptions').withIndex('by_orderId', q => q.eq('orderId', orderId))
+      .take(COMMERCE_LIMITS.sale.distinctVariants));
+    // Each flag belongs to the branch that sold the item; only staff of that branch see it.
+    const { staff } = ctx;
+    const shown = flags.filter(flag => flag.status === 'open' && (staff.companyScope || staff.branchIds.includes(flag.branchId)));
+    return await Promise.all(shown.map(async ({ variantId, quantity, sellableSeen }) => ({
       variantId, quantity, sellableSeen, label: variantLabel(await counted(ctx, () => ctx.db.get(variantId))),
     })));
   },

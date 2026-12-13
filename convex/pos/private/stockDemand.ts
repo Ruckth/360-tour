@@ -50,13 +50,13 @@ export async function readOrderStockRows(ctx: QueryCtx, order: Doc<'orders'>, li
   const versions = new Map((await Promise.all(versionIds.map(id => ctx.db.get(id)))).flatMap(version => version ? [[version._id, version] as const] : []));
   return lines.map(line => {
     const variant = (id: Id<'productVariants'> | undefined) => id ? { id } : undefined;
-    let parts: Array<{ variant?: { id: Id<'productVariants'> }; units: number }> = [];
+    let parts: Array<{ contentKey: string; variant?: { id: Id<'productVariants'> }; units: number }> = [];
     // A pickup's stock is held separately (retailRange); it adds nothing here, as at payment.
     if (line.retailRange) return { line, handover: false, parts };
-    if (line.kind === 'product') parts = [{ variant: variant(line.variantId), units: line.qty }];
+    if (line.kind === 'product') parts = [{ contentKey: 'product', variant: variant(line.variantId), units: line.qty }];
     else if (line.kind === 'package' && line.packageVersionId) {
-      parts = (versions.get(line.packageVersionId)?.contents ?? []).flatMap(content =>
-        content.kind === 'product' || content.kind === 'chooseProduct' ? [{ variant: variant(packageContentVariant(line, content)), units: content.units }] : []);
+      parts = (versions.get(line.packageVersionId)?.contents ?? []).flatMap(content => content.kind === 'product' || content.kind === 'chooseProduct'
+        ? [{ contentKey: content.contentKey, variant: variant(packageContentVariant(line, content)), units: content.units }] : []);
     }
     return { line, handover: handedOver.has(line._id), parts };
   });

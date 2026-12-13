@@ -70,12 +70,18 @@ async function addLines({ owner, branchId }: Fixture, key: string, lines: Array<
   return orderId!;
 }
 
-async function payOrder({ t, owner, tillId, load }: Fixture, orderId: Id<'orders'>, key: string) {
+async function startPay({ t, owner, tillId, load }: Fixture, orderId: Id<'orders'>, key: string) {
   const order = (await t.run(ctx => ctx.db.get(orderId)))!;
-  const opened = await owner.mutation(payments.startPaymentAttempt.startPaymentAttempt, {
+  return owner.mutation(payments.startPaymentAttempt.startPaymentAttempt, {
     orderId, tillId, tabKey, load, clientKey: `pay-desk-${key}-payment`, expectedRevision: order.revision, expectedDue: order.due,
-    businessDate: resortTodayIso(), customers: order.customerId ? [{ customerId: order.customerId, revision: 0 }] : [], vouchers: [], legs: [{ key: 'card', method: 'card', amount: order.due }],
+    businessDate: resortTodayIso(), customers: order.customerId ? [{ customerId: order.customerId, revision: 0 }] : [], vouchers: [],
+    legs: order.due ? [{ key: 'card', method: 'card', amount: order.due }] : [],
   });
+}
+
+async function payOrder(fx: Fixture, orderId: Id<'orders'>, key: string) {
+  const { owner, tillId, load } = fx;
+  const opened = await startPay(fx, orderId, key);
   if (opened.status !== 'ready') throw new Error(JSON.stringify(opened));
   const attempt = { attemptId: opened.attempt.attemptId, ownerRevision: opened.attempt.ownerRevision, tillId, tabKey };
   return {
@@ -119,7 +125,7 @@ it('package contents and two rows of one item: the panel and a Block payment cou
   const [row] = panel.rows;
   expect(row).toMatchObject({ variantId, label: 'Straw beach hat · Natural', quantity: 4, onHand: 2, held: 0, sellable: 2, limit: 2, protected: false, confirm: true });
   expect(row.protectReason).toBeUndefined();
-  expect(row.lines).toEqual(expect.arrayContaining([{ lineId: packageLine, units: 2, package: true }]));
+  expect(row.lines).toEqual(expect.arrayContaining([{ lineId: packageLine, units: 2, package: true, name: 'Beach kit', qty: 1, unitPrice: 30000 }]));
   expect(row.lines.filter(line => !line.package).map(line => line.units)).toEqual([1, 1]);
 
   const sale = await payOrder(fx, orderId, 'package');
@@ -216,19 +222,27 @@ it('units still in a bin are not sellable until moved to Unassigned, in the pane
   await expect(sale.arm()).resolves.toMatchObject({ status: 'refused', code: 'stock_unavailable' });
 });
 
-it('a short line lists other branches\' sellable stock, quantities only and never cost', async () => {
+it('other branches are a separate, bounded read: the decision never reads them, and at most three show', async () => {
   const fx = await fixture(1);
-  const { t, variantId } = fx;
-  const resort = await t.run(async ctx => {
-    const id = await seedTestBranch(ctx, 'main-resort');
-    await ctx.db.patch(id, { name: 'Main resort' });
-    await writeStockMovement(ctx, { branchId: id, variantId, delta: 8, kind: 'opening', actor: 'seed', sourceKey: 'resort-opening' });
-    return id;
+  const { t, owner, branchId, variantId } = fx;
+  const others = await t.run(async ctx => {
+    const ids = [];
+    for (let index = 0; index < 14; index++) {
+      const id = await seedTestBranch(ctx, `resort-${index}`);
+      await ctx.db.patch(id, { name: `Resort ${index}`, state: 'active' });
+      await writeStockMovement(ctx, { branchId: id, variantId, delta: 8, kind: 'opening', actor: 'seed', sourceKey: `resort-opening-${index}` });
+      ids.push(id);
+    }
+    return ids;
   });
   const orderId = await addLines(fx, 'other-branches', [{ variantId, quantity: 3 }]);
-  const panel = (await fx.owner.query(stockLines, { orderId }))!;
-  expect(panel.rows[0].otherBranches).toEqual([{ branchId: resort, name: 'Main resort', sellable: 8 }]);
-  expect(JSON.stringify(panel)).not.toMatch(/cost/i);
+  const panel = (await owner.query(stockLines, { orderId }))!;
+  expect(panel.rows[0]).not.toHaveProperty('otherBranches');
+  expect(JSON.stringify(panel)).not.toMatch(/cost|Resort/i);
+  const elsewhere = await owner.query(api.pos.payDesk.stockElsewhere, { variantId, branchId });
+  expect(elsewhere).toHaveLength(3);
+  expect(elsewhere.every(other => others.includes(other.branchId) && other.sellable === 8)).toBe(true);
+  expect(JSON.stringify(elsewhere)).not.toMatch(/cost/i);
 });
 
 it('a cashier without access to the order\'s branch is refused', async () => {
@@ -242,4 +256,137 @@ it('a cashier without access to the order\'s branch is refused', async () => {
   const cashier = t.withIdentity({ email: 'resort.cashier@example.com', emailVerified: true, tokenIdentifier: 'resort-cashier' });
   await expect(cashier.query(stockLines, { orderId })).rejects.toThrow(/BRANCH_FORBIDDEN/);
   await expect(cashier.query(api.pos.payDesk.stockFlags, { orderId })).resolves.toEqual([]);
+});
+
+it('receipt flags show only to staff of the branch that sold the item, even on an order without a branch', async () => {
+  const fx = await fixture(1);
+  const { t, owner, variantId } = fx;
+  const orderId = await addLines(fx, 'flag-leak', [{ variantId, quantity: 3 }]);
+  const sale = await payOrder(fx, orderId, 'flag-leak');
+  await expect(sale.arm({ stockReview: [{ variantId, quantity: 3, onHandSeen: 1 }] })).resolves.toMatchObject({ status: 'instruct' });
+  await sale.take();
+  await expect(sale.settle()).resolves.toMatchObject({ status: 'settled' });
+  await t.run(async ctx => {
+    // An order with no branch of its own passes the order check for any cashier.
+    await ctx.db.patch(orderId, { stockBranchId: undefined, creditBranchId: undefined });
+    const elsewhere = await seedTestBranch(ctx, 'main-resort');
+    await ctx.db.insert('staffGrants', { email: 'resort.cashier@example.com', role: 'cashier', tokenIdentifier: 'resort-cashier', branchIds: [elsewhere], createdAt: 1, updatedAt: 1, updatedByEmail: OWNER });
+  });
+  const cashier = t.withIdentity({ email: 'resort.cashier@example.com', emailVerified: true, tokenIdentifier: 'resort-cashier' });
+  await expect(cashier.query(api.pos.payDesk.stockFlags, { orderId })).resolves.toEqual([]);
+  await expect(owner.query(api.pos.payDesk.stockFlags, { orderId })).resolves.toHaveLength(1);
+});
+
+it('Reduce and Remove carry the numbers they were read with: a second till acting on the same read is refused', async () => {
+  const fx = await fixture(3);
+  const { t, owner, variantId } = fx;
+  const orderId = await addLines(fx, 'stale', [{ variantId, quantity: 5 }]);
+  const [line] = (await rowOf(fx, orderId)).lines;
+  expect(line).toMatchObject({ qty: 5, unitPrice: 30000 });
+  // Both tills saw 5 and press "Reduce to 3".
+  const reduce = { lineId: line.lineId, qtyChange: 3 - line.qty, expectedQty: line.qty };
+  await owner.mutation(payments.updateLine.updateLine, reduce);
+  await expect(owner.mutation(payments.updateLine.updateLine, reduce)).rejects.toThrow(/line_changed/);
+  await expect(owner.mutation(payments.removeLine.removeLine, { lineId: line.lineId, expected: { qty: line.qty, unitPrice: line.unitPrice } })).rejects.toThrow(/line_changed/);
+  expect((await t.run(ctx => ctx.db.get(line.lineId)))?.qty).toBe(3);
+  await owner.mutation(payments.removeLine.removeLine, { lineId: line.lineId, expected: { qty: 3, unitPrice: 30000 } });
+  expect(await t.run(ctx => ctx.db.get(line.lineId))).toBeNull();
+});
+
+async function twoLots(fx: Fixture, soon: number) {
+  return fx.t.run(async ctx => {
+    await writeStockMovement(ctx, { branchId: fx.branchId, variantId: fx.variantId, delta: 2, kind: 'direct_receipt', actor: 'stock', sourceKey: 'soon-lot', lotReceipt: { code: 'L-SOON', expiresAt: soon } });
+    const lots = await ctx.db.query('stockLotBalances').collect();
+    return { late: lots.find(lot => lot.expiresAt !== soon)!.lotId, soon: lots.find(lot => lot.expiresAt === soon)!.lotId };
+  });
+}
+
+it('packed lots: the panel checks the packed lot as payment does, and names packing that no longer adds up', async () => {
+  vi.useFakeTimers();
+  const fx = await fixture(3, { tracked: true });
+  const { t, variantId } = fx;
+  const lots = await twoLots(fx, Date.now() + 5 * 60_000);
+  const orderId = await addLines(fx, 'packed', [{ variantId, quantity: 1 }]);
+  const [line] = (await rowOf(fx, orderId)).lines;
+  await t.run(ctx => ctx.db.patch(line.lineId, { packing: [{ contentKey: 'product', allocations: [{ lotId: lots.soon, quantity: 1 }] }] }));
+  expect(await rowOf(fx, orderId)).toMatchObject({ packed: true, protectReason: 'expiring', nextLot: { code: 'L-SOON' } });
+  const sale = await payOrder(fx, orderId, 'packed');
+  await expect(sale.arm()).resolves.toMatchObject({ status: 'refused', code: 'STOCK_HOLD_LOT_EXPIRY' });
+
+  // Packed for fewer units than the row takes: payment refuses the packing itself.
+  const partial = await addLines(fx, 'packed-partial', [{ variantId, quantity: 2 }]);
+  const [partialLine] = (await rowOf(fx, partial)).lines;
+  await t.run(ctx => ctx.db.patch(partialLine.lineId, { packing: [{ contentKey: 'product', allocations: [{ lotId: lots.late, quantity: 1 }] }] }));
+  expect(await rowOf(fx, partial)).toMatchObject({ protectReason: 'packing' });
+  await expect(startPay(fx, partial, 'packed-partial')).resolves.toMatchObject({ status: 'refused', code: 'packing_changed' });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
+it('nothing to charge: lots expiring within ten minutes stop only a sale that places a checkout hold', async () => {
+  vi.useFakeTimers();
+  const fx = await fixture(0, { tracked: true });
+  const { t, owner, branchId, variantId } = fx;
+  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, delta: 3, kind: 'opening', actor: 'seed', sourceKey: 'only-soon', lotReceipt: { code: 'L-SOON', expiresAt: Date.now() + 5 * 60_000 } }));
+  const orderId = await addLines(fx, 'zero-due', [{ variantId, quantity: 1 }]);
+  const [line] = (await rowOf(fx, orderId)).lines;
+  await owner.mutation(payments.updateLine.updateLine, { lineId: line.lineId, discount: { type: 'percent', value: 10000 } });
+  expect((await t.run(ctx => ctx.db.get(orderId)))?.due).toBe(0);
+  expect(await rowOf(fx, orderId)).toMatchObject({ protectReason: 'expiring' });
+  const free = (await owner.query(stockLines, { orderId, charge: false }))!.rows[0];
+  expect(free).toMatchObject({ quantity: 1, limit: 3, nextLot: { code: 'L-SOON' } });
+  expect(free.protectReason).toBeUndefined();
+  const sale = await payOrder(fx, orderId, 'zero-due');
+  await expect(sale.settle()).resolves.toMatchObject({ status: 'settled' });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
+it('an item at its live-hold cap: the panel refuses as arm does, when it can\'t add the checkout hold', async () => {
+  vi.useFakeTimers();
+  const fx = await fixture(101);
+  const { t, branchId, variantId } = fx;
+  const orderId = await addLines(fx, 'hold-cap', [{ variantId, quantity: 1 }]);
+  await t.run(async ctx => {
+    for (let index = 0; index < 100; index++) {
+      await ctx.db.insert('stockReservations', { branchId, variantId, sourceKey: `guest-hold-${index}`, quantity: 1, expiresAt: Date.now() + 3_600_000, allocations: [], state: 'active', actor: 'stock', createdAt: Date.now() });
+    }
+  });
+  expect(await rowOf(fx, orderId)).toMatchObject({ sellable: 1, protectReason: 'holds' });
+  const sale = await payOrder(fx, orderId, 'hold-cap');
+  await expect(sale.arm()).resolves.toMatchObject({ status: 'refused', code: 'STOCK_RESERVATION_LIMIT' });
+});
+
+it('a suspended selling branch: the panel says so instead of showing its stock, as payment refuses it', async () => {
+  const fx = await fixture(3);
+  const { t, owner, branchId, variantId } = fx;
+  const orderId = await addLines(fx, 'suspended', [{ variantId, quantity: 1 }]);
+  await t.run(ctx => ctx.db.patch(branchId, { state: 'suspended' }));
+  await expect(owner.query(stockLines, { orderId })).resolves.toMatchObject({ branchUnavailable: true, rows: [] });
+  await expect(startPay(fx, orderId, 'suspended')).resolves.toMatchObject({ status: 'refused', code: 'branch_unavailable' });
+});
+
+it('an order without a stock branch keeping an old credit branch sells from the default branch, as payment does', async () => {
+  const fx = await fixture(0);
+  const { t, owner, branchId, variantId } = fx;
+  const primary = await t.run(async ctx => {
+    const id = await seedTestBranch(ctx);
+    await writeStockMovement(ctx, { branchId: id, variantId, delta: 3, kind: 'opening', actor: 'seed', sourceKey: 'primary-opening' });
+    return id;
+  });
+  const orderId = await addLines(fx, 'old-credit', [{ variantId, quantity: 1 }]);
+  await t.run(ctx => ctx.db.patch(orderId, { stockBranchId: undefined, creditBranchId: branchId }));
+  const panel = (await owner.query(stockLines, { orderId }))!;
+  expect(panel.branchId).toBe(primary);
+  expect(panel.rows[0]).toMatchObject({ onHand: 3, sellable: 3, confirm: false });
+  const sale = await payOrder(fx, orderId, 'old-credit');
+  await expect(sale.arm()).resolves.toMatchObject({ status: 'instruct' });
+});
+
+it('the answer says when it next changes by time alone: a lot crossing the hold\'s edge', async () => {
+  const fx = await fixture(0, { tracked: true });
+  const { t, owner, branchId, variantId } = fx;
+  const expiresAt = Date.now() + 60 * 60_000;
+  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, delta: 3, kind: 'opening', actor: 'seed', sourceKey: 'hour-lot', lotReceipt: { code: 'L-HOUR', expiresAt } }));
+  const orderId = await addLines(fx, 'recheck', [{ variantId, quantity: 1 }]);
+  await expect(owner.query(stockLines, { orderId })).resolves.toMatchObject({ recheckAt: expiresAt - 10 * 60_000 });
+  await expect(owner.query(stockLines, { orderId, charge: false })).resolves.toMatchObject({ recheckAt: expiresAt });
 });

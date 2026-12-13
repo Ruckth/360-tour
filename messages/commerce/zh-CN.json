@@ -126,7 +126,8 @@
       "quantityFor": "{name}的数量",
       "addNamed": "添加{name}",
       "add": "添加",
-      "sellable": "可售 {count}"
+      "sellable": "可售 {count}",
+      "sellableUnknown": "库存情况未知"
     },
     "vouchers": {
       "presetAmount": "{amount} 礼券",
@@ -343,7 +344,6 @@
         "bins": "收款前请把已取出的商品移回未分配位置。",
         "expiring": "部分商品会在十分钟保留结束前过期。请减少数量或删除该行。",
         "reserved": "{label} 的可售库存不足，或保留数量已变更。请检查订单。",
-        "fixInOrder": "此商品在多行中。请修改订单来解决。",
         "unknown": "库存未知",
         "unknownHint": "目前无法读取库存，因此暂不收款。请稍后再试。",
         "checking": "正在检查库存…",
@@ -351,7 +351,15 @@
         "fixFirst": "请先处理缺货商品再收款。",
         "paidTitle": "已付款，但需要检查库存",
         "paidRow": "{label}：售出 {quantity}，可售为 {count}。",
-        "paidHint": "有空时请清点这些商品；差异已为库存团队记录。"
+        "paidHint": "有空时请清点这些商品；差异已为库存团队记录。",
+        "packing": "{label}：已打包的批次已变更或不足以覆盖该行。请在订单中重新打包。",
+        "holds": "{label} 的有效保留过多，无法添加本次销售的保留。请在有保留结束后重试。",
+        "branchUnavailable": "{branch} 目前不接受销售，因此无法开始收款。",
+        "inPackage": "在套餐 {name} 中",
+        "manyRows": "在订单的 {count} 行中。请在订单中修改。",
+        "onHand": "记录 {count}",
+        "removeNamed": "删除 {label}",
+        "lockedHint": "收款已开始。请返回订单进行修改。"
       }
     },
     "returns": {

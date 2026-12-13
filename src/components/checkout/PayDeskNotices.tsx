@@ -4,7 +4,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { newAttemptKey } from "./pay-desk";
 import type { OrderId, OrderView } from "./types";
 import type { PayMode } from "./pay-desk";
-import { reviewedCustomers, todayBusinessDate } from "./pay-desk-rules";
+import { hasGoods, reviewedCustomers, todayBusinessDate } from "./pay-desk-rules";
 import { payCopy } from "./pay-desk-copy";
 import { CheckoutPaused, ConnectionNotice, PaymentLock, ProblemNotice, TillReload, payProblem, type Problem } from "./PayRecovery";
 import { usePayActions, usePaymentAttempt } from "./pay-desk-backend";
@@ -50,7 +50,10 @@ export function OrderPayNotice({ view, mode, onResume, autoResume, onCheckPrevio
   return <div className="grid h-14 place-items-center"><Spinner /></div>;
 }
 
-/** Close ฿0: one keyed attempt with no parts, settled at once. A retry closes it once. */
+/**
+ * Close ฿0: one keyed attempt with no parts, settled at once. A retry closes it once. An order with
+ * products closes from the pay panel instead (`onReview`), where the stock check and its tick come first.
+ */
 export function CloseWithAttempt({ view, disabled, onPaid, onReview, mode }: { view: OrderView; disabled: boolean; onPaid: (orderId: OrderId) => void; onReview: () => void; mode: PayMode }) {
   const actions = usePayActions();
   const key = useRef<{ key: string; revision: number } | null>(null);
@@ -58,6 +61,9 @@ export function CloseWithAttempt({ view, disabled, onPaid, onReview, mode }: { v
   const [problem, setProblem] = useState<Problem | null>(null);
   if (mode === "reload") return <TillReload />;
   if (mode === "loading") return <Button className="h-12 w-full rounded-xl" disabled><Spinner className="text-current" /></Button>;
+  if (hasGoods(view)) {
+    return <Button className="h-12 w-full rounded-xl" data-testid="close-nothing-due-stock" disabled={disabled} onClick={onReview}>{t("pay.closeNothingDue", { amount: money(0) })}</Button>;
+  }
   async function close() {
     if (pending) return;
     // The order changed since the last try: a new close is a new attempt.

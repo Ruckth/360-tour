@@ -1,13 +1,12 @@
 import { reviewRetailRange, settleRetailRange } from './retailRange';
 import { eligibleGoodwill } from '../../shared/membership';
-import { orderSellingBranch } from '../../shared/branchTypes';
 import type { StockSellMode } from '../../shared/commerce/stock';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { markChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
-import { bumpOrderCommerceRevision, insertVoucherCode, readSellMode, readStockAvailability, recordOversell, writeStockMovement, type CommerceSettings } from '../../commerce/model';
+import { bumpOrderCommerceRevision, insertVoucherCode, readSellMode, recordOversell, writeStockMovement, type CommerceSettings } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { requireBranchAccess } from '../../branches/model';
 import {
@@ -21,6 +20,7 @@ import { MAX_PRICE, lineAppliedDeposit, lineBalance, lineNet, linePrice, type Te
 import { checkFundingVouchers, defaultPaymentBranch, paymentError, paymentGet, paymentRange, type FundingVoucher, type PaymentCtx } from './paymentAttempt';
 import { isCommerceLine } from './paymentReview';
 import { handoverLineId, packageContentVariant, sumStockDemand } from './stockDemand';
+import { decideStock, packedLots, paymentSellsAt } from './stockDecision';
 import { grantUsable } from './benefitUse';
 import { openHandoversForOrder, recollectionAmount } from './handoverCustody';
 import { creditFunding, creditPayer, type ReviewedCredit } from './creditSpend';
@@ -101,9 +101,7 @@ export async function prepareCommercePayment(
     packageValidityDays: terms.packageValidityDays, voucherValidityDays: terms.voucherValidityDays,
   };
   const hasGoods = lines.some(isCommerceLine);
-  // A pickup line pins the selling branch when the order has no branch of its own.
-  const pickupBranch = lines.find(line => line.retailRange)?.retailRange?.branchId;
-  const sellsAt = orderSellingBranch(order) ?? pickupBranch;
+  const sellsAt = paymentSellsAt(order, lines);
   const branch = sellsAt ? await requireBranchAccess(ctx, actor, sellsAt) :
     hasGoods || giftVouchers.length || spendsCredit || lines.some(line => line.coverage) ? await defaultPaymentBranch(ctx) : null;
   if (sellsAt && branch?.state !== 'active' && !frozen) {
@@ -332,19 +330,9 @@ export async function prepareCommercePayment(
     productQuantities: parts.flatMap(part => part.variant ? [part.units] : []), rowSnapshotBytes: [],
   });
 
-  const packedByVariant = new Map<Id<'productVariants'>, Map<Id<'stockLots'>, number>>();
-  for (const { line, parts, handover } of rows) {
-    if (handover) continue;
-    for (const packed of line.packing ?? []) {
-      const part = parts.find(candidate => candidate.contentKey === packed.contentKey);
-      if (!part?.variant || packed.allocations.reduce((sum, entry) => sum + entry.quantity, 0) !== part.units) {
-        paymentError('packing_changed', 'Review the packed lot quantities for this row.');
-      }
-      const lots = packedByVariant.get(part.variant.id) ?? new Map<Id<'stockLots'>, number>();
-      for (const { lotId, quantity } of packed.allocations) lots.set(lotId, (lots.get(lotId) ?? 0) + quantity);
-      packedByVariant.set(part.variant.id, lots);
-    }
-  }
+  const packing = packedLots(rows);
+  if (packing.invalid.length) paymentError('packing_changed', 'Review the packed lot quantities for this row.');
+  const packedByVariant = packing.byVariant;
 
   // Products come from a branch this staff member works at: the order's own was checked above, and the
   // default branch (an order without a selling branch) or packed lots are checked here.
@@ -353,47 +341,12 @@ export async function prepareCommercePayment(
 
   // Check the live counts at arm (or at settlement for a zero-leg sale).
   const restock = planning ? [] : await Promise.all([...demand.values()].map(async ({ variant, quantity }) => {
-    const stocks = await paymentRange(ctx, () => ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId',
-      q => q.eq('variantId', variant.id).eq('branchId', branch!._id)).take(2));
-    if (stocks.length > 1) paymentError('stock_changed', 'There is more than one stock record for this variant.');
-    const stock = stocks[0] ?? null;
-    const before = stock?.onHand ?? 0;
-    const availability = await readStockAvailability(ctx, { branchId: branch!._id, variantId: variant.id, onHand: before, orderId: order._id });
-    const { unassigned } = availability;
-    if (unassigned !== null && quantity + availability.held > unassigned) {
-      paymentError('stock_unavailable', `${variant.label}: move the picked units to Unassigned before taking payment.`);
-    }
-    const packed = packedByVariant.get(variant.id);
-    const lotAllocations = packed && Array.from(packed, ([lotId, quantity]) => ({ lotId, quantity }));
-    if (lotAllocations) {
-      if (!availability.tracking || lotAllocations.reduce((sum, lot) => sum + lot.quantity, 0) !== quantity) {
-        paymentError('packing_changed', 'Confirm packed lots for every row containing this variant.');
-      }
-      const held = availability.reservationAllocations;
-      const valid = held
-        ? held.length === lotAllocations.length && held.every(lot => packed?.get(lot.lotId) === lot.quantity)
-        : lotAllocations.every(lot => availability.lots.some(position =>
-          position.lotId === lot.lotId && position.available >= lot.quantity && position.expiresAt > now));
-      if (!valid) paymentError('packing_changed', 'A selected packed lot is no longer available or differs from the order hold.');
-    }
-    // Only what is true now protects: tracked lots, a live hold or this order's live reservation (packed
-    // lots are checked above). A hold that was released or expired no longer does.
-    const protectedStock = availability.tracking || availability.held > 0 || availability.reservationId !== undefined;
-    if (protectedStock && (quantity > availability.sellable || availability.reservationQuantity !== undefined && availability.reservationQuantity !== quantity)) {
-      paymentError('stock_unavailable', `${variant.label} has insufficient sellable stock or its reserved quantity changed. Review the order.`);
-    }
-    if (stockHoldUntil !== undefined && availability.tracking && !availability.reservationId) {
-      const survivesHold = new Map(availability.lots.filter(lot => lot.expiresAt > stockHoldUntil).map(lot => [lot.lotId, lot.available]));
-      const covered = lotAllocations
-        ? lotAllocations.every(lot => (survivesHold.get(lot.lotId) ?? 0) >= lot.quantity)
-        : [...survivesHold.values()].reduce((sum, units) => sum + units, 0) >= quantity;
-      if (!covered) paymentError('STOCK_HOLD_LOT_EXPIRY',
-        `${variant.label}: some units expire before the ten-minute checkout hold ends. Use a later-expiring lot or reduce the quantity.`);
-    }
+    const decided = await decideStock(ctx, { order, branchId: branch!._id, variant, quantity, packed: packedByVariant.get(variant.id), stockHoldUntil, now });
+    if (decided.refusal) paymentError(decided.refusal.code, decided.refusal.message);
+    const { stock, before, availability, lotAllocations, protectedStock, holdAtArm } = decided;
     return {
       variant, quantity, stock, before, lotAllocations, reservationExpiresAt: availability.reservationExpiresAt, allowNegative: !protectedStock, reservationId: availability.reservationId,
-      holdAtArm: Boolean(order.stockBranchId || protectedStock) && before >= quantity && !availability.reservationId,
-      sellable: availability.sellable,
+      holdAtArm, sellable: availability.sellable,
     };
   }));
   // The branch's stock mode, read in this transaction. Protected stock was refused above in every mode.

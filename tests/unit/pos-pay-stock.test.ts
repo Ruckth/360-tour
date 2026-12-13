@@ -12,7 +12,8 @@ import { PayPanel } from "@/components/checkout/PayPanel";
 import { resetLoadedPayMode } from "@/components/checkout/pay-desk";
 import { resetTabKey } from "@/components/checkout/pay-desk-tab";
 import { resetPinnedAccess } from "@/components/checkout/pay-desk-backend";
-import { StockCheckNotice } from "@/components/checkout/PayStockBox";
+import { PayStockBox, StockCheckNotice, type PayStock, type StockRow } from "@/components/checkout/PayStockBox";
+import { CloseWithAttempt } from "@/components/checkout/PayDeskNotices";
 import { writeStockMovement } from "../../convex/commerce/model";
 import { seedTestBranch } from "../../convex/testing/staff.test-support";
 import { createPayDeskBackend } from "../support/paydesk-backend";
@@ -40,14 +41,14 @@ const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
 const count = (desk: Desk, name: string) => desk.calls.filter((call) => call.name === name).length;
 const methodsOff = () => ["Cash", "Card", "PromptPay", "Transfer"].every((label) => button(label)?.disabled);
 
-function Probe({ orderId }: { orderId: OrderId }) {
+function Probe({ orderId, mode = "card" }: { orderId: OrderId; mode?: "card" | "none" }) {
   const view: OrderView | null | undefined = useQuery(api.pos.orders.getOrder, { orderId });
   if (!view) return null;
-  return createElement(PayPanel, { view, mode: "card", onBack: vi.fn(), onPaid: vi.fn() });
+  return createElement(PayPanel, { view, mode, onBack: vi.fn(), onPaid: vi.fn() });
 }
 
-async function mount(desk: Desk, orderId: OrderId) {
-  await act(async () => root.render(createElement(FixtureProvider, { backend: desk }, createElement(Probe, { orderId }))));
+async function mount(desk: Desk, orderId: OrderId, mode?: "card" | "none") {
+  await act(async () => root.render(createElement(FixtureProvider, { backend: desk }, createElement(Probe, { orderId, mode }))));
   await settle();
 }
 
@@ -135,12 +136,17 @@ describe("pay panel · Products box", () => {
     expect(boxText()).toContain("1 sellable · short 2");
     expect(boxText()).toContain("Yes, 3 × Straw beach hat are here");
     expect(boxText()).toContain("Tick the products in hand to take payment.");
+    // The tick binds the recorded count, so it shows beside sellable; the hint describes the checkbox.
+    expect(document.querySelector('[data-testid="pay-stock-on-hand"]')?.textContent).toBe("1 on record");
+    expect(document.getElementById(tickBox()!.getAttribute("aria-describedby")!)?.textContent).toContain("Tick only if every unit is in front of you");
     // The panel opened on Card but waits for the tick: nothing was started or armed.
     expect(count(desk, START)).toBe(0);
     expect(methodsOff()).toBe(true);
     await act(async () => tickBox()!.click());
     await settle();
     expect(methodsOff()).toBe(false);
+    // Nothing is left to fix, so nothing is announced.
+    expect(document.querySelector('[data-testid="pay-stock-status"]')?.textContent).toBe("");
     await act(async () => button("Card")!.click());
     await settle();
     const arm = desk.calls.find((call) => call.name === ARM)!.args as { stockReview?: unknown };
@@ -186,7 +192,8 @@ describe("pay panel · Products box", () => {
     expect(count(desk, START)).toBe(0);
     await act(async () => button("Reduce to 1")!.click());
     await settle();
-    expect(desk.calls.find((call) => call.name === UPDATE)?.args).toMatchObject({ qtyChange: -2 });
+    // The change carries the quantity it was worked out from, so a second till's stale press is refused.
+    expect(desk.calls.find((call) => call.name === UPDATE)?.args).toMatchObject({ qtyChange: -2, expectedQty: 3 });
     expect(boxText()).toContain("Products · all in stock");
     expect(methodsOff()).toBe(false);
 
@@ -195,10 +202,112 @@ describe("pay panel · Products box", () => {
     await act(() => desk.refresh());
     await settle();
     expect(button("Reduce to 0")).toBeUndefined();
-    await act(async () => button("Remove line")!.click());
+    await act(async () => button("Remove Straw beach hat")!.click());
     await settle();
     expect(count(desk, REMOVE)).toBe(1);
+    expect(desk.calls.find((call) => call.name === REMOVE)?.args).toMatchObject({ expected: { qty: 1, unitPrice: 45000 } });
     expect((await desk.t.run((ctx) => ctx.db.query("orderLines").collect())).map((line) => line.variantId)).toEqual([store.variants[1]]);
+  }, 30000);
+
+  it("warn: a tick voided by new numbers stays void when they change back", async () => {
+    const desk = await createPayDeskBackend();
+    const store = await shop(desk, "warn", [2]);
+    const orderId = await order(desk, store, [3]);
+    await mount(desk, orderId);
+    await act(async () => tickBox()!.click());
+    await settle();
+    const move = async (delta: number, key: string) => {
+      await desk.t.run((ctx) => writeStockMovement(ctx, { branchId: store.branchId, variantId: store.variants[0], delta, kind: delta < 0 ? "write_off" : "direct_receipt", actor: "stock", sourceKey: key }));
+      await act(() => desk.refresh());
+      await settle();
+    };
+    await move(-1, "two-to-one");
+    await move(1, "one-to-two");
+    expect(tickBox()!.checked).toBe(false);
+    expect(boxText()).toContain("Stock changed while you were checking. Check again.");
+    expect(methodsOff()).toBe(true);
+    expect(count(desk, START)).toBe(0);
+  }, 30000);
+
+  it("block: a product in a package and on several rows names them and offers only Back to order", async () => {
+    const desk = await createPayDeskBackend();
+    const store = await shop(desk, "block", [1]);
+    const orderId = await order(desk, store, [1]);
+    const [productRow] = await desk.t.run((ctx) => ctx.db.query("orderLines").collect());
+    await desk.t.run(async (ctx) => {
+      const packageId = await ctx.db.insert("packages", { name: "Beach kit", status: "active", sort: 0, revision: 0 });
+      const packageVersionId = await ctx.db.insert("packageVersions", {
+        packageId, version: 1, name: "Beach kit", price: 45000, validityDays: 180, allowTransfer: false, estimatedSplit: [],
+        contents: [{ kind: "product", contentKey: "hat", variantId: store.variants[0], units: 2 }],
+      });
+      await ctx.db.patch(packageId, { currentVersionId: packageVersionId });
+      await ctx.db.insert("orderLines", { orderId, kind: "package", name: "Beach kit", packageVersionId, qty: 1, unitPrice: 45000, catalogUnitPrice: 45000, currency: "THB", createdAt: Date.now() });
+    });
+    // Any edit refreshes the order's total with the package row on it.
+    await desk.rawMutation(api.pos.commands.updateLine.updateLine, { lineId: productRow._id, discount: { type: "amount", value: 1000 } });
+    await act(() => desk.refresh());
+    await mount(desk, orderId);
+    expect(boxText()).toContain("Inside package Beach kit");
+    expect(boxText()).toContain("On 2 rows of the order. Change them there.");
+    expect(button("Back to order")).toBeTruthy();
+    expect(buttons().some((b) => /^Remove|^Reduce/.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))).toBe(false);
+    expect(methodsOff()).toBe(true);
+  }, 30000);
+
+  it("a started payment hides Reduce and Remove: the order holds it, so Back to order is the way out", async () => {
+    const desk = await createPayDeskBackend();
+    const store = await shop(desk, "warn", [1]);
+    await order(desk, store, [3]);
+    const lines = await desk.t.run((ctx) => ctx.db.query("orderLines").collect());
+    const row: StockRow = {
+      variantId: store.variants[0], label: "Straw beach hat", quantity: 3, onHand: 1, held: 0, sellable: 1, limit: 1, protected: false, packed: false, confirm: true,
+      lines: [{ lineId: lines[0]._id, units: 3, package: false, name: "Straw beach hat", qty: 3, unitPrice: 45000 }],
+    };
+    const onBack = vi.fn();
+    const stock = {
+      goods: true, state: "ready", ready: false, review: undefined, needs: new Map([[row.variantId, "fix"]]), ticked: () => false, changed: () => false, toggle: vi.fn(),
+      lines: { sellMode: "block", branchId: store.branchId, branchName: "Beach shop", branchUnavailable: false, rows: [row] },
+    } as unknown as PayStock;
+    await act(async () => root.render(createElement(FixtureProvider, { backend: desk }, createElement(PayStockBox, { stock, disabled: false, locked: true, onBack }))));
+    await settle();
+    expect(boxText()).toContain("Payment has started. Go back to the order to change it.");
+    expect(button("Reduce to 1")).toBeUndefined();
+    expect(button("Remove Straw beach hat")).toBeUndefined();
+    await act(async () => button("Back to order")!.click());
+    expect(onBack).toHaveBeenCalledOnce();
+  }, 30000);
+
+  it("nothing to charge: a lot expiring within ten minutes doesn't stop a sale that settles at once", async () => {
+    const desk = await createPayDeskBackend();
+    const store = await shop(desk, "warn", [0]);
+    await desk.t.run(async (ctx) => {
+      await ctx.db.insert("stockTracking", { variantId: store.variants[0], enabledBy: "seed", enabledAt: Date.now() });
+      await writeStockMovement(ctx, { branchId: store.branchId, variantId: store.variants[0], delta: 3, kind: "opening", actor: "seed", sourceKey: "soon", lotReceipt: { code: "L-SOON", expiresAt: Date.now() + 5 * 60_000 } });
+    });
+    const orderId = await order(desk, store, [1]);
+    const [line] = await desk.t.run((ctx) => ctx.db.query("orderLines").collect());
+    await desk.rawMutation(api.pos.commands.updateLine.updateLine, { lineId: line._id, discount: { type: "percent", value: 10000 } });
+    await act(() => desk.refresh());
+    await mount(desk, orderId, "none");
+    expect(boxText()).toContain("From lot L-SOON");
+    expect(boxText()).not.toContain("expire before the ten-minute checkout hold");
+    await act(async () => button("Close ฿0")!.click());
+    await settle();
+    expect((await desk.orderDoc(orderId))?.status).toBe("paid");
+  }, 30000);
+
+  it("close ฿0 with products opens the pay panel, where the stock check comes first", async () => {
+    const desk = await createPayDeskBackend();
+    const orderId = await order(desk, await shop(desk, "warn", [1]), [3]);
+    // Only the rows matter here: an order with a product row.
+    const view = { order: { _id: orderId, revision: 1 }, lines: [{ kind: "product" }] } as unknown as OrderView;
+    const onReview = vi.fn();
+    await act(async () => root.render(createElement(FixtureProvider, { backend: desk }, createElement(CloseWithAttempt, { view, disabled: false, onPaid: vi.fn(), onReview, mode: "attempts" }))));
+    await settle();
+    await act(async () => button("Close ฿0")!.click());
+    await settle();
+    expect(onReview).toHaveBeenCalledOnce();
+    expect(count(desk, START)).toBe(0);
   }, 30000);
 
   it("off: grey numbers, the Off line, and nothing to tick or fix", async () => {

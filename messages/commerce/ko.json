@@ -126,7 +126,8 @@
       "quantityFor": "{name} 수량",
       "addNamed": "{name} 추가",
       "add": "추가",
-      "sellable": "판매 가능 {count}"
+      "sellable": "판매 가능 {count}",
+      "sellableUnknown": "재고 확인 불가"
     },
     "vouchers": {
       "presetAmount": "{amount} 상품권",
@@ -343,7 +344,6 @@
         "bins": "결제 전에 꺼낸 상품을 미지정 위치로 옮기세요.",
         "expiring": "일부 상품이 10분 확보가 끝나기 전에 유통기한이 지납니다. 수량을 줄이거나 줄을 삭제하세요.",
         "reserved": "{label}의 판매 가능 재고가 부족하거나 확보 수량이 바뀌었습니다. 주문을 확인하세요.",
-        "fixInOrder": "이 상품은 여러 줄에 있습니다. 주문을 수정하세요.",
         "unknown": "재고 알 수 없음",
         "unknownHint": "지금은 재고를 읽을 수 없어 결제가 대기 중입니다. 잠시 후 다시 시도하세요.",
         "checking": "재고 확인 중…",
@@ -351,7 +351,15 @@
         "fixFirst": "결제하려면 부족한 상품을 해결하세요.",
         "paidTitle": "결제 완료, 재고 확인 필요",
         "paidRow": "{label}: {quantity}개 판매, 판매 가능은 {count}개였습니다.",
-        "paidHint": "시간이 될 때 이 상품을 세어 주세요. 차이는 재고 팀을 위해 기록되었습니다."
+        "paidHint": "시간이 될 때 이 상품을 세어 주세요. 차이는 재고 팀을 위해 기록되었습니다.",
+        "packing": "{label}: 포장한 로트가 바뀌었거나 행 수량에 부족합니다. 주문에서 다시 포장하세요.",
+        "holds": "{label}에 활성 보류가 너무 많아 이 판매의 보류를 추가할 수 없습니다. 하나가 끝나면 다시 시도하세요.",
+        "branchUnavailable": "{branch}은(는) 지금 판매를 받지 않아 결제를 시작할 수 없습니다.",
+        "inPackage": "패키지 {name} 안",
+        "manyRows": "주문의 {count}개 행에 있습니다. 주문에서 변경하세요.",
+        "onHand": "기록상 {count}",
+        "removeNamed": "{label} 삭제",
+        "lockedHint": "결제가 시작되었습니다. 변경하려면 주문으로 돌아가세요."
       }
     },
     "returns": {

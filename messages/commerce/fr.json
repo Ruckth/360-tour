@@ -126,7 +126,8 @@
       "quantityFor": "Quantité pour {name}",
       "addNamed": "Ajouter {name}",
       "add": "Ajouter",
-      "sellable": "{count} vendables"
+      "sellable": "{count} vendables",
+      "sellableUnknown": "Disponibilité inconnue"
     },
     "vouchers": {
       "presetAmount": "Bon de {amount}",
@@ -343,7 +344,6 @@
         "bins": "Remets les unités prélevées dans Non attribué avant d’encaisser.",
         "expiring": "Certaines unités expirent avant la fin de la réservation de dix minutes. Réduis la quantité ou retire la ligne.",
         "reserved": "{label} n’a pas assez de stock vendable ou sa quantité réservée a changé. Vérifie la commande.",
-        "fixInOrder": "Cet article figure sur plusieurs lignes. Modifie la commande pour corriger.",
         "unknown": "Stock inconnu",
         "unknownHint": "Le stock ne peut pas être lu pour l’instant, le paiement attend. Réessaie dans un instant.",
         "checking": "Vérification du stock…",
@@ -351,7 +351,15 @@
         "fixFirst": "Corrige les produits manquants pour encaisser.",
         "paidTitle": "Payé, mais le stock doit être vérifié",
         "paidRow": "{label} : {quantity} vendus, {count} étaient vendables.",
-        "paidHint": "Compte ces articles dès que possible ; l’écart est enregistré pour l’équipe stock."
+        "paidHint": "Compte ces articles dès que possible ; l’écart est enregistré pour l’équipe stock.",
+        "packing": "{label} : les lots emballés ont changé ou ne couvrent pas la ligne. Emballez à nouveau dans la commande.",
+        "holds": "{label} a trop de réservations actives pour ajouter celle de cette vente. Réessayez quand l'une se termine.",
+        "branchUnavailable": "{branch} n'accepte pas de ventes pour le moment, le paiement ne peut donc pas commencer.",
+        "inPackage": "Dans le forfait {name}",
+        "manyRows": "Sur {count} lignes de la commande. Modifiez-les là-bas.",
+        "onHand": "{count} enregistrés",
+        "removeNamed": "Retirer {label}",
+        "lockedHint": "Le paiement a commencé. Revenez à la commande pour la modifier."
       }
     },
     "returns": {

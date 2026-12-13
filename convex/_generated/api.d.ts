@@ -394,6 +394,7 @@ import type * as pos_private_returnPlan from "../pos/private/returnPlan.js";
 import type * as pos_private_sourceModel from "../pos/private/sourceModel.js";
 import type * as pos_private_staffApprovalState from "../pos/private/staffApprovalState.js";
 import type * as pos_private_stayPaymentRouting from "../pos/private/stayPaymentRouting.js";
+import type * as pos_private_stockDecision from "../pos/private/stockDecision.js";
 import type * as pos_private_stockDemand from "../pos/private/stockDemand.js";
 import type * as pos_private_tillPayments from "../pos/private/tillPayments.js";
 import type * as pos_retail from "../pos/retail.js";
@@ -963,6 +964,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/sourceModel": typeof pos_private_sourceModel;
   "pos/private/staffApprovalState": typeof pos_private_staffApprovalState;
   "pos/private/stayPaymentRouting": typeof pos_private_stayPaymentRouting;
+  "pos/private/stockDecision": typeof pos_private_stockDecision;
   "pos/private/stockDemand": typeof pos_private_stockDemand;
   "pos/private/tillPayments": typeof pos_private_tillPayments;
   "pos/retail": typeof pos_retail;

@@ -110,7 +110,11 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
   const moneyHeld = attempt ? attempt.legs.some((leg) => leg.state === "taken" || isUnchecked(leg)) : false;
   const instructing = step?.kind === "instruct";
   // Products: the stock check comes before any method. Once money is held the sale finishes as the server decides.
-  const stock = usePayStock(view);
+  // As payment will receive it: whether a part is charged (and so held for ten minutes), and the credit spent.
+  const stock = usePayStock(view, {
+    charge: view.totals.due - credit > 0,
+    credit: credit ? { amount: credit, ...(creditOwner ? { branchId: creditOwner.branchId } : {}) } : undefined,
+  });
   // The tick the next arm or settle sends; kept current before this commit's other effects run.
   const stockReview = useRef(stock.review);
   useEffect(() => { stockReview.current = stock.review; });
@@ -337,7 +341,7 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
   return (
     <div ref={root} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] @container" data-testid="pay-panel" data-pay-desk="">
       <ConnectionNotice lost={problem !== null && "lost" in problem} busy={busy} onRetry={retry ?? undefined} />
-      {showStock ? <PayStockBox stock={stock} disabled={busy || !connected || instructing} /> : null}
+      {showStock ? <PayStockBox stock={stock} disabled={busy || !connected || instructing} locked={Boolean(active)} onBack={() => void back()} /> : null}
       {mode === "none" ? (
         <button type="button" onClick={() => void back()} disabled={submitting} className="inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-50">
           <ArrowLeft aria-hidden className="size-4" /> {t("pay.backToOrder")}

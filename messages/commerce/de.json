@@ -126,7 +126,8 @@
       "quantityFor": "Menge für {name}",
       "addNamed": "{name} hinzufügen",
       "add": "Hinzufügen",
-      "sellable": "{count} verkaufbar"
+      "sellable": "{count} verkaufbar",
+      "sellableUnknown": "Verfügbarkeit unbekannt"
     },
     "vouchers": {
       "presetAmount": "Gutschein über {amount}",
@@ -343,7 +344,6 @@
         "bins": "Bring die entnommenen Einheiten nach „Nicht zugeordnet“, bevor du kassierst.",
         "expiring": "Einige Einheiten laufen ab, bevor die zehnminütige Reservierung endet. Menge reduzieren oder Zeile entfernen.",
         "reserved": "{label} hat nicht genug verkaufbaren Bestand oder die reservierte Menge hat sich geändert. Prüfe die Bestellung.",
-        "fixInOrder": "Dieser Artikel steht in mehreren Zeilen. Ändere die Bestellung, um das zu beheben.",
         "unknown": "Bestand unbekannt",
         "unknownHint": "Der Bestand kann gerade nicht gelesen werden, daher wartet die Zahlung. Versuche es gleich noch einmal.",
         "checking": "Bestand wird geprüft…",
@@ -351,7 +351,15 @@
         "fixFirst": "Behebe die fehlenden Produkte, um zu kassieren.",
         "paidTitle": "Bezahlt, aber der Bestand muss geprüft werden",
         "paidRow": "{label}: {quantity} verkauft, {count} waren verkaufbar.",
-        "paidHint": "Zähle diese Artikel, wenn du Zeit hast; die Differenz ist für das Lagerteam erfasst."
+        "paidHint": "Zähle diese Artikel, wenn du Zeit hast; die Differenz ist für das Lagerteam erfasst.",
+        "packing": "{label}: Die gepackten Chargen haben sich geändert oder decken die Zeile nicht ab. Bitte in der Bestellung neu packen.",
+        "holds": "{label} hat zu viele aktive Reservierungen, um diesen Verkauf hinzuzufügen. Versuche es erneut, wenn eine endet.",
+        "branchUnavailable": "{branch} nimmt gerade keine Verkäufe an, daher kann die Zahlung nicht starten.",
+        "inPackage": "Im Paket {name}",
+        "manyRows": "In {count} Zeilen der Bestellung. Dort ändern.",
+        "onHand": "{count} erfasst",
+        "removeNamed": "{label} entfernen",
+        "lockedHint": "Die Zahlung hat begonnen. Zurück zur Bestellung, um sie zu ändern."
       }
     },
     "returns": {

@@ -90,3 +90,6 @@ export function paidFundingRows({ vouchers, credit }: { vouchers: readonly { pai
 export function externalTenderSlots(attempt: Pick<PaymentAttemptView, "vouchers" | "credit"> | null, paidCreditTender: boolean) {
   return MAX_TENDERS - (attempt ? paidFundingRows(attempt) : Number(paidCreditTender));
 }
+
+/** Rows payment counts stock for: products and packages (which may hold products). */
+export const hasGoods = (view: OrderView) => view.lines.some((line) => line.kind === "product" || line.kind === "package");

@@ -126,7 +126,8 @@
       "quantityFor": "Cantidad de {name}",
       "addNamed": "Añadir {name}",
       "add": "Añadir",
-      "sellable": "{count} vendibles"
+      "sellable": "{count} vendibles",
+      "sellableUnknown": "Disponibilidad desconocida"
     },
     "vouchers": {
       "presetAmount": "Vale de {amount}",
@@ -343,7 +344,6 @@
         "bins": "Pasa las unidades recogidas a Sin asignar antes de cobrar.",
         "expiring": "Algunas unidades caducan antes de que termine la reserva de diez minutos. Reduce la cantidad o quita la línea.",
         "reserved": "{label} no tiene stock vendible suficiente o cambió la cantidad reservada. Revisa el pedido.",
-        "fixInOrder": "Este artículo está en más de una línea. Cambia el pedido para corregirlo.",
         "unknown": "Stock desconocido",
         "unknownHint": "No se puede leer el stock ahora, así que el cobro espera. Inténtalo de nuevo en un momento.",
         "checking": "Comprobando stock…",
@@ -351,7 +351,15 @@
         "fixFirst": "Corrige los productos que faltan para cobrar.",
         "paidTitle": "Pagado, pero hay que revisar el stock",
         "paidRow": "{label}: vendidos {quantity}, había {count} vendibles.",
-        "paidHint": "Cuenta estos artículos cuando puedas; la diferencia queda registrada para el equipo de stock."
+        "paidHint": "Cuenta estos artículos cuando puedas; la diferencia queda registrada para el equipo de stock.",
+        "packing": "{label}: los lotes empaquetados cambiaron o no cubren la fila. Vuelve a empaquetar en el pedido.",
+        "holds": "{label} tiene demasiadas reservas activas para añadir la de esta venta. Inténtalo cuando termine una.",
+        "branchUnavailable": "{branch} no acepta ventas ahora, así que el cobro no puede empezar.",
+        "inPackage": "Dentro del paquete {name}",
+        "manyRows": "En {count} filas del pedido. Cámbialas allí.",
+        "onHand": "{count} registrados",
+        "removeNamed": "Quitar {label}",
+        "lockedHint": "El cobro ya empezó. Vuelve al pedido para cambiarlo."
       }
     },
     "returns": {

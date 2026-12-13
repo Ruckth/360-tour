@@ -126,7 +126,8 @@
       "quantityFor": "Quantità di {name}",
       "addNamed": "Aggiungi {name}",
       "add": "Aggiungi",
-      "sellable": "{count} vendibili"
+      "sellable": "{count} vendibili",
+      "sellableUnknown": "Disponibilità sconosciuta"
     },
     "vouchers": {
       "presetAmount": "Buono da {amount}",
@@ -343,7 +344,6 @@
         "bins": "Riporta le unità prelevate in Non assegnato prima di incassare.",
         "expiring": "Alcune unità scadono prima della fine della riserva di dieci minuti. Riduci la quantità o rimuovi la riga.",
         "reserved": "{label} non ha stock vendibile sufficiente o la quantità riservata è cambiata. Controlla l’ordine.",
-        "fixInOrder": "Questo articolo è su più righe. Modifica l’ordine per correggere.",
         "unknown": "Stock sconosciuto",
         "unknownHint": "Al momento non è possibile leggere lo stock, quindi il pagamento attende. Riprova tra poco.",
         "checking": "Controllo dello stock…",
@@ -351,7 +351,15 @@
         "fixFirst": "Correggi i prodotti mancanti per incassare.",
         "paidTitle": "Pagato, ma lo stock va controllato",
         "paidRow": "{label}: venduti {quantity}, {count} erano vendibili.",
-        "paidHint": "Conta questi articoli appena puoi; la differenza è registrata per il team di magazzino."
+        "paidHint": "Conta questi articoli appena puoi; la differenza è registrata per il team di magazzino.",
+        "packing": "{label}: i lotti confezionati sono cambiati o non coprono la riga. Riconfeziona nell'ordine.",
+        "holds": "{label} ha troppe prenotazioni attive per aggiungere quella di questa vendita. Riprova quando una scade.",
+        "branchUnavailable": "{branch} non accetta vendite al momento, quindi il pagamento non può iniziare.",
+        "inPackage": "Nel pacchetto {name}",
+        "manyRows": "Su {count} righe dell'ordine. Modificale lì.",
+        "onHand": "{count} registrati",
+        "removeNamed": "Rimuovi {label}",
+        "lockedHint": "Il pagamento è iniziato. Torna all'ordine per modificarlo."
       }
     },
     "returns": {
