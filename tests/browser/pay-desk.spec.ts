@@ -170,6 +170,9 @@ test("Pay the room first splits the stay before any instruction, then charges th
   const taps = new Taps(page);
   const panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
+  // The stay's shop line is short: Warn asks the cashier to confirm it in the Products box first.
+  await taps.tap(panel.getByRole("checkbox", { name: "Yes, 1 × Beach tote are here" }), "tick Beach tote");
+  await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
   await expect(panel.getByText("This bill is too large to pay in one go")).toBeVisible();
   await expect(panel.getByText("on the terminal")).toHaveCount(0);
   await taps.tap(panel.getByRole("button", { name: "Pay the room first" }), "Pay the room first");
@@ -179,7 +182,8 @@ test("Pay the room first splits the stay before any instruction, then charges th
   await taps.tap(panel.getByRole("button", { name: /^Confirm ฿/ }), "Confirm");
   await expect(page.getByTestId("receipt-screen")).toBeVisible();
   console.log(`room first: ${JSON.stringify(taps.summary().log)}`);
-  expect(taps.summary().log).toEqual(["tap Card", "tap Pay the room first", "tap Confirm"]);
+  // The tick and the second Card tap come from the short tote in this scenario, not from the room split.
+  expect(taps.summary().log).toEqual(["tap Card", "tap tick Beach tote", "tap Card", "tap Pay the room first", "tap Confirm"]);
 });
 
 test("another till's payment locks the order and shows who is taking it", async ({ page }) => {
@@ -914,13 +918,16 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 5 at ${
   });
 });
 
-test("reviews a product shortage before showing the payment instruction", async ({ page }) => {
+test("a product shortage is confirmed in the Products box before any payment instruction", async ({ page }) => {
   await open(page, "phone", "mode=attempts&scenario=tote&shortage=1");
   const panel = await order(page, new Taps(page));
   await panel.getByRole("button", { name: "Card", exact: true }).click();
-  await expect(panel.getByText("Beach tote · 1 needed · 0 recorded")).toBeVisible();
+  // Warn: the Products box shows the shortage and keeps the instruction back until the cashier ticks it.
+  await expect(panel.getByRole("heading", { name: "Products · 1 short" })).toBeVisible();
   await expect(panel.getByTestId("pay-instruction")).toHaveCount(0);
-  await panel.getByRole("button", { name: "Confirm items in hand" }).click();
+  await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeDisabled();
+  await panel.getByRole("checkbox", { name: "Yes, 1 × Beach tote are here" }).check();
+  await panel.getByRole("button", { name: "Card", exact: true }).click();
   await expect(panel.getByText("Charge ฿1,900 on the terminal")).toBeVisible();
   await panel.getByRole("button", { name: "Confirm ฿1,900" }).click();
   await expect(page.getByTestId("receipt-screen")).toBeVisible();

@@ -22,6 +22,7 @@ import { collected, deskStep, externalTenderSlots, isUnchecked, methodsWithinRow
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
 import { useConnected, usePayActions, usePaymentAttempt } from "./pay-desk-backend";
+import { PayStockBox, usePayStock } from "./PayStockBox";
 
 /*
  * The pay panel once payments go through attempts (paymentsMode "attempts"). The order is quoted,
@@ -108,6 +109,18 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
   const step = attempt ? deskStep(attempt, armedHere) : null;
   const moneyHeld = attempt ? attempt.legs.some((leg) => leg.state === "taken" || isUnchecked(leg)) : false;
   const instructing = step?.kind === "instruct";
+  // Products: the stock check comes before any method. Once money is held the sale finishes as the server decides.
+  // As payment will receive it: whether a part is charged (and so held for ten minutes), and the credit spent.
+  const stock = usePayStock(view, {
+    charge: view.totals.due - credit > 0,
+    credit: credit ? { amount: credit, ...(creditOwner ? { branchId: creditOwner.branchId } : {}) } : undefined,
+  });
+  // The tick the next arm or settle sends; kept current before this commit's other effects run.
+  const stockReview = useRef(stock.review);
+  useEffect(() => { stockReview.current = stock.review; });
+  const stockLocked = stock.goods && !stock.ready && !moneyHeld && !instructing;
+  // Shown until a part is taken (read-only while a part's instruction shows).
+  const showStock = stock.goods && (!moneyHeld || instructing) && !attempt?.legs.some((leg) => leg.state === "taken") && step?.kind !== "settle" && step?.kind !== "recovery";
   const remaining = attempt ? stillToCharge(attempt, view.totals.due) : view.totals.due - credit;
   const tenderSlots = externalTenderSlots(attempt, paidCreditTender);
   const submitting = busy || moneyHeld || instructing || step?.kind === "settle";
@@ -186,9 +199,9 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
     }
     if (!legKey) return;
     const armed = current;
-    async function armAfterReview(stockReview?: InHandConfirmation[]) {
+    async function armAfterReview(review?: InHandConfirmation[]) {
       reviewStock.current = armAfterReview;
-      await arm(legKey, async () => (await actions.armLeg({ ...ref(armed), legKey, stockReview })).instructed);
+      await arm(legKey, async () => (await actions.armLeg({ ...ref(armed), legKey, stockReview: review ?? stockReview.current })).instructed);
     }
     await armAfterReview();
   }
@@ -202,23 +215,25 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
     void run(() => charge([{ key, method, amount }], key));
   }
 
-  // Opening the panel on a method is the method tap (v27 Legs): start and arm at once.
+  // Opening the panel on a method is the method tap (v27 Legs): start and arm at once, once the
+  // stock check is known. A short line that needs the tick or a fix waits for the cashier instead.
   const opening = useRef(false);
   useEffect(() => {
-    if (opening.current || active || opened === "split" || opened === "none") return;
+    if (opening.current || active || opened === "split" || opened === "none" || stock.state === "loading") return;
     opening.current = true;
-    chooseMethod(opened);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the method the panel opened on
-  }, []);
+    // Nothing to charge yet while the stock check holds payment: the method just shows as chosen.
+    chooseMethod(opened, stockLocked ? 0 : remaining);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the method the panel opened on, when stock is known
+  }, [stock.state]);
 
   // Prepaid credit that covers the whole bill (Customers Phase 4c): start with no part to charge; it then settles.
   const creditOnly = useRef(false);
   useEffect(() => {
-    if (creditOnly.current || active || opened !== "none" || credit <= 0 || credit < view.totals.due) return;
+    if (creditOnly.current || active || opened !== "none" || credit <= 0 || credit < view.totals.due || stock.state === "loading") return;
     creditOnly.current = true;
-    void run(() => charge([], ""));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the panel opens on credit alone
-  }, []);
+    if (!stockLocked) void run(() => charge([], ""));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the panel opens on credit alone and stock is known
+  }, [stock.state]);
 
   // After Pay the room first the room order is re-quoted: charge its new total by the same method.
   const recharge = useRef<number | null>(null);
@@ -254,9 +269,9 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
     if (settled.current === attempt.attemptId) return;
     settled.current = attempt.attemptId;
     const finishing = attempt;
-    async function settleAfterReview(stockReview?: InHandConfirmation[]) {
+    async function settleAfterReview(review?: InHandConfirmation[]) {
       reviewStock.current = settleAfterReview;
-      const result = await actions.settleAttempt({ ...ref(finishing), orderId, stockReview, notifyGuest });
+      const result = await actions.settleAttempt({ ...ref(finishing), orderId, stockReview: review ?? stockReview.current, notifyGuest });
       if (!mounted.current) return;
       if (result.status === "settled") onPaid(orderId);
       else setProblem({ refusal: result.refusal });
@@ -319,13 +334,14 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
 
   const elsewhere = step?.kind === "elsewhere";
   // Nothing new starts while disconnected: the banner says why, and what was sent is kept.
-  const tenderLocked = busy || moneyHeld || step?.kind === "recovery" || elsewhere || attempt?.status === "recovering" || !connected || loadingAttempt;
+  const tenderLocked = busy || moneyHeld || step?.kind === "recovery" || elsewhere || attempt?.status === "recovering" || !connected || loadingAttempt || stockLocked;
   // A give-back part, and a recovery child's part, show on their own; a split's parts show in place.
   const holdUntil = step?.kind === "instruct" || step?.kind === "checkPrevious" ? step.leg.stockHoldUntil : undefined;
   const ownInstruction = instructing && (mode !== "split" || step.leg.direction === "giveBack" || attempt?.status === "recovering");
   return (
     <div ref={root} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] @container" data-testid="pay-panel" data-pay-desk="">
       <ConnectionNotice lost={problem !== null && "lost" in problem} busy={busy} onRetry={retry ?? undefined} />
+      {showStock ? <PayStockBox stock={stock} disabled={busy || !connected || instructing} locked={Boolean(active)} onBack={() => void back()} /> : null}
       {mode === "none" ? (
         <button type="button" onClick={() => void back()} disabled={submitting} className="inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-50">
           <ArrowLeft aria-hidden className="size-4" /> {t("pay.backToOrder")}
@@ -364,7 +380,7 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
       {ownInstruction ? (
         <Instruction key={step.leg.key} leg={step.leg} busy={busy} onTendered={saveCashTendered} onRecord={(outcome, extra) => void record(step.leg, outcome, extra)} />
       ) : mode === "split" && !loadingAttempt && (step === null || step.kind === "plan" || step.kind === "instruct") ? (
-        <SplitParts attempt={attempt} tenderSlots={tenderSlots} armedHere={armedHere} remaining={remaining} busy={busy || !connected} nextKey={nextKey} onTendered={saveCashTendered}
+        <SplitParts attempt={attempt} tenderSlots={tenderSlots} armedHere={armedHere} remaining={remaining} busy={busy || !connected || stockLocked} nextKey={nextKey} onTendered={saveCashTendered}
           onCharge={(plan, key) => void run(() => charge(plan, key))} onRecord={(leg, outcome, extra) => void record(leg, outcome, extra)} />
       ) : step?.kind === "settle" ? (
         <p role="status" className="text-sm text-muted-foreground">{t("pay.saving")}</p>
@@ -381,7 +397,7 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCredi
         <HandOver key={attempt.ownerRevision} attempt={attempt} disabled={busy || !connected} />
       ) : null}
       {mode === "none" && !attempt && !loadingAttempt ? (
-        <DeskButton busy={busy} disabled={!connected} className="mt-auto" onClick={() => void run(() => charge([], ""))}>{t("pay.closeNothingDue", { amount: money(0) })}</DeskButton>
+        <DeskButton busy={busy} disabled={!connected || stockLocked} className="mt-auto" onClick={() => void run(() => charge([], ""))}>{t("pay.closeNothingDue", { amount: money(0) })}</DeskButton>
       ) : null}
       <ReceivedOn value={businessDate} open={dateOpen} locked={moneyHeld || instructing} onToggle={() => setDateOpen(!dateOpen)}
         onChange={(date) => {

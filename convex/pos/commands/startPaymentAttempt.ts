@@ -1,9 +1,9 @@
 // invariant-only: plain Errors here are invariants: callers treat ConvexError as a refusal and must not swallow these. User-facing refusals use shared/refuse.
 import { ConvexError, v } from 'convex/values';
 import type { Infer } from 'convex/values';
-import type { Doc, Id } from '../../_generated/dataModel';
+import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
-import { creditBranchId, hasTopUp } from '../private/creditSpend';
+import { paymentCreditBranch } from '../private/creditSpend';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { staffMutation } from '../../auth/model';
 import { reserveWrites } from '../../lib/readBudget';
@@ -32,12 +32,9 @@ async function creditBranchForPayment(ctx: MutationCtx, order: Doc<'orders'>, li
   if (spends && credit!.customerId && credit!.customerId !== order.customerId) {
     paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
   }
-  let branchId: Id<'branches'> | undefined;
-  if (spends || hasTopUp(lines)) {
-    branchId = await creditBranchId(ctx, order, credit?.branchId, hasTopUp(lines));
-    if (spends && credit!.branchId && credit!.branchId !== branchId) {
-      paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
-    }
+  const branchId = await paymentCreditBranch(ctx, order, lines, credit);
+  if (spends && credit!.branchId && credit!.branchId !== branchId) {
+    paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
   }
   return order.creditBranchId === branchId ? order : { ...order, creditBranchId: branchId };
 }

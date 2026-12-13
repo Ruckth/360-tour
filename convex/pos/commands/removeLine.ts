@@ -4,15 +4,17 @@ import { assertNoActivePayment } from '../private/paymentAttempt';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
-import { swapOwnerArgs, editableLine, isSourceRow, lineSnapshot, logOrder, refreshOrder } from '../private/orderModel';
+import { assertLineAsSeen, swapOwnerArgs, editableLine, isSourceRow, lineSnapshot, logOrder, refreshOrder } from '../private/orderModel';
 import { appendRecordHistory } from '../../audit/model';
 
 export const removeLine = staffMutation({
   capability: 'checkout',
-	args: { ...swapOwnerArgs, lineId: v.id('orderLines') },
+	// `expected`: the quantity and price the row was read with (the pay panel's Remove); refused if it changed since.
+	args: { ...swapOwnerArgs, lineId: v.id('orderLines'), expected: v.optional(v.object({ qty: v.number(), unitPrice: v.number() })) },
 	handler: async (ctx, args) => {
 		const admin = ctx.staff;
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
+		if (args.expected) assertLineAsSeen(line, args.expected);
 		if (isSourceRow(line)) assertNoActivePayment(order);
 		await assertHandoverEditable(ctx, order, line);
 		await assertStayRowsRemovable(ctx, order._id, [line]);

@@ -669,8 +669,17 @@ export const updateLineArgs = v.object({
 		serviceDate: v.optional(v.union(v.string(), v.null())),
 		serviceTime: v.optional(v.union(v.string(), v.null())),
 		qtyChange: v.optional(v.number()),
+		/** The quantity the change was worked out from: refused if another till changed the row meanwhile. */
+		expectedQty: v.optional(v.number()),
 		discount: v.optional(v.union(discountValidator, v.null()))
 	});
+
+/** A row edit made from an older read (the pay panel's Reduce or Remove) is refused once another till changed it. */
+export function assertLineAsSeen(line: Pick<Line, 'qty' | 'unitPrice'>, seen: { qty?: number; unitPrice?: number }) {
+	if ((seen.qty !== undefined && seen.qty !== line.qty) || (seen.unitPrice !== undefined && seen.unitPrice !== line.unitPrice)) {
+		throw new ConvexError({ code: 'line_changed', message: 'This row changed on another till. Check the numbers again.' });
+	}
+}
 
 /** One-off price for a row. Setting a price needs a note; every change is kept in orderAudit. */
 export const overrideLinePriceArgs = v.object({ ...swapOwnerArgs, lineId: v.id('orderLines'), price: v.union(v.number(), v.null()), note: v.string() });

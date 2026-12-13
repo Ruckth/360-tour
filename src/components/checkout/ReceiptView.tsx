@@ -31,6 +31,7 @@ import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBoo
 import { CommerceReceiptRow, CommerceReceiptStatus, GoodwillTotals, NotTaxInvoice, RowHistory, ShareCopyBridge, VoucherTenderRows } from "./ReceiptCommerce";
 import { LineLink, linkTarget, useCanLink } from "./AfterPayment";
 import { useCommerceAccess } from "./pay-desk-backend";
+import { StockCheckNotice } from "./PayStockBox";
 
 type Paper = "58" | "80";
 /** Paper width is a per-device setting: each till has one printer. */
@@ -496,6 +497,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
             {view.paymentRecord.voidUnreceived ? <p>Entered by mistake · no money was received, no refund sent</p> : null}
           </div>
         ) : null}
+        {paid ? <StockCheckNotice orderId={order._id} /> : null}
         <OrderApprovalStatus requests={approvals} lines={lines} decide />
         {commerce ? <ShareCopyBridge copyRef={shareCopy} /> : null}
         <CommerceReceiptStatus orderId={order._id} />

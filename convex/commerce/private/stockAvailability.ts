@@ -111,6 +111,8 @@ export async function readStockAvailability(ctx: QueryCtx, args: StockScope & { 
   const ownHeld = reservation ? reservation.quantity : 0;
   return { unassigned, sellable: sellable + ownHeld, held: held - ownHeld, tracking,
     lots,
+    /** Other orders' and tills' live holds on this item. */
+    holds: reservations.filter(row => row !== reservation),
     reservationAllocations: reservation?.allocations, reservationExpiresAt: reservation?.expiresAt,
     reservationId: reservation ? reservation._id : undefined, reservationQuantity: reservation ? ownHeld : undefined };
 }
