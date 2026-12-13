@@ -140,6 +140,22 @@ it('off: a short unprotected item sells with no question, goes negative and writ
   expect(exceptions[0].confirmedBy).toBeUndefined();
 });
 
+it('warn: the tick still names its cashier when another till sells during the payment', async () => {
+  const fx = await fixture(1);
+  await setMode(fx, 'warn');
+  const sale = await openPayment(fx, 'warn-moved', [{ variantId: fx.variantId, quantity: 2 }]);
+  await expect(sale.arm('card', { stockReview: [{ variantId: fx.variantId, quantity: 2, onHandSeen: 1 }] })).resolves.toMatchObject({ status: 'instruct' });
+  // Another till sells the last unit while the card terminal runs.
+  await fx.t.run(async ctx => {
+    const level = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', fx.variantId)).first();
+    await ctx.db.patch(level!._id, { onHand: 0 });
+  });
+  await sale.take();
+  await expect(sale.settle()).resolves.toMatchObject({ status: 'settled' });
+  const { exceptions } = await readState(fx, fx.variantId);
+  expect(exceptions).toEqual([expect.objectContaining({ quantity: 2, mode: 'warn', confirmedBy: OWNER })]);
+});
+
 it('warn: the tick on the numbers seen is needed before payment, is stored on the attempt and names who ticked', async () => {
   const fx = await fixture(1);
   await setMode(fx, 'warn');

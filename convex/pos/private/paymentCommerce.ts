@@ -554,7 +554,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
   const changedOrders = new Set<Id<'orders'>>([rows[0].line.orderId]);
   const settingsRevision = snapshots[0].settingsRevision;
   const branchId = branch?._id;
-  for (const { variant, quantity, stock, allowNegative, reservationId, lotAllocations, sellable, before } of restock) {
+  for (const { variant, quantity, stock, allowNegative, reservationId, lotAllocations, sellable } of restock) {
     const orderId = rows[0].line.orderId;
     const { movementId } = await writeStockMovement(ctx, {
       branchId: branchId!, variantId: variant.id, delta: -quantity, kind: 'sale',
@@ -563,8 +563,9 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
     movementIds.set(variant.id, movementId);
     // Sold past sellable (Off, Warn, or money taken before Block applied): one open exception for follow-up.
     if (allowNegative && quantity > sellable) {
-      // The tick names its cashier only when it was for this item, this quantity and this balance.
-      const ticked = evidence.review?.rows.some(row => row.variantId === variant.id && row.quantity === quantity && row.onHandSeen === before);
+      // The tick names its cashier when it was for this item and this quantity. The balance they saw was already
+      // matched at arm and stays on the attempt's review; another till selling during the payment doesn't undo the tick.
+      const ticked = evidence.review?.rows.some(row => row.variantId === variant.id && row.quantity === quantity);
       await recordOversell(ctx, {
         branchId: branchId!, variantId: variant.id, orderId, quantity, sellableSeen: sellable, mode: sellMode, createdAt: now,
         ...(evidence.attemptId ? { attemptId: evidence.attemptId } : {}), ...(ticked ? { confirmedBy: evidence.review!.reviewedBy } : {}),
