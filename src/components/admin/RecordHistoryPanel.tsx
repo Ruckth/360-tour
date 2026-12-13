@@ -154,6 +154,8 @@ const LABELS: Record<string, string> = {
   usageLimit: "Usage limit",
   discountBudget: "Discount budget",
   terms: "Terms",
+  // Stock settings, per branch.
+  sellMode: "Stock mode",
 };
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const KINDS: Record<string, string> = {
@@ -173,12 +175,14 @@ const KINDS: Record<string, string> = {
   ota_rate_removed: "OTA rate removed",
   status_changed: "Status changed",
   version_added: "New version saved",
+  sell_mode_changed: "Stock mode changed",
 };
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 const BAHT_FIELDS = new Set(["budget", "minEligibleSubtotal", "maxSaving", "discountBudget"]);
 const COUPON_ITEMS: Record<string, string> = { service: "Services", addon: "Stay add-ons", product: "Products" };
+const SELL_MODES: Record<string, string> = { off: "Off", warn: "Warn", block: "Block" };
 const DESTINATIONS: Record<string, string> = { home: "Home", booking: "Booking", villa: "Villa page", experiences: "Experiences", chat: "Chat" };
 const baht = (amount: unknown) => {
   const value = Number(amount);
@@ -198,6 +202,7 @@ function display(value: unknown, field: string): string {
   }
   if (field === "weekday" && typeof value === "number") return DAYS[value] ?? "Unknown weekday";
   if (field === "eligibleKinds" && typeof value === "string") return COUPON_ITEMS[value] ?? value;
+  if (field === "sellMode" && typeof value === "string") return SELL_MODES[value] ?? value;
   if ((field === "start" || field === "end") && typeof value === "number")
     return `${staffDateTime(value)} (Bangkok)`;
   if (typeof value === "boolean") return value ? "Yes" : "No";

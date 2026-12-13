@@ -1,3 +1,4 @@
+import { STOCK_MODE_REASON_MAX } from "convex/shared/commerce/stock";
 import { lastUsableAt } from "convex/shared/commerce/validity";
 import type { CommerceCopy, CommerceRefusal, CommerceRefusalCode, ExternalMethod, GuestFact } from "./types";
 
@@ -52,9 +53,6 @@ export const COMMERCE_REFUSAL_MESSAGES = {
   RECEIPT_TOO_OLD: "receiptTooOld",
 } as const satisfies Record<CommerceRefusalCode, string>;
 
-/** The longest reason setStockMode keeps (convex/commerce/stock.ts). */
-const STOCK_MODE_REASON_MAX = 200;
-
 /** Stock mode's own server codes (sale checks and the mode setting), in the client's terms. */
 const STOCK_CODES: Record<string, (data: Record<string, unknown>) => CommerceRefusal> = {
   stock_short: ({ sellable, shortages }) => ({
@@ -62,7 +60,7 @@ const STOCK_CODES: Record<string, (data: Record<string, unknown>) => CommerceRef
     ...(typeof sellable === "number" ? { sellable } : {}),
     ...(Array.isArray(shortages) ? { shortages: shortages as Extract<CommerceRefusal, { code: "STOCK_SHORT" }>["shortages"] } : {}),
   }),
-  stock_mode_locked: () => ({ code: "STOCK_MODE_LOCKED" }),
+  stock_mode_locked: ({ branchName }) => ({ code: "STOCK_MODE_LOCKED", ...(typeof branchName === "string" ? { branchName } : {}) }),
   reason_required: () => ({ code: "REASON_REQUIRED" }),
   reason_too_long: () => ({ code: "REASON_TOO_LONG", max: STOCK_MODE_REASON_MAX }),
 };
@@ -119,6 +117,8 @@ export function refusalText(refusal: CommerceRefusal, { t, money, date }: Commer
       return t(key, { method: t(METHOD_KEYS[refusal.method]), amount: money(refusal.amount) });
     case "ROOM_CHARGES_OFF":
       return t(key, { room: refusal.roomLabel });
+    case "STOCK_MODE_LOCKED":
+      return refusal.branchName ? t("refusals.stockModeLockedAt", { branch: refusal.branchName }) : t(key);
     default:
       return t(key);
   }

@@ -428,7 +428,7 @@ type RefusalArgs = {
   STOCK_CONFIRM_NEEDED: { variantId: Id<"productVariants">; variantLabel: string; onHand: number; quantity: number; shortages?: { variantId: Id<"productVariants">; label: string; onHand: number; quantity: number }[] };
   /** Block: the line or lines past what the branch can sell (server code stock_short). */
   STOCK_SHORT: { sellable?: number; shortages?: { variantId: Id<"productVariants">; label: string; quantity: number; sellable: number }[] };
-  STOCK_MODE_LOCKED: object;
+  STOCK_MODE_LOCKED: { branchName?: string };
   REASON_TOO_LONG: { max: number };
   OTHER_BRANCH_STOCK: object;
   OVER_CAP: { cap: "variantsPerProduct" | "packageContents" | "orderRows" | "pins"; max: number };

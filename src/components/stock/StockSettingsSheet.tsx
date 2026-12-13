@@ -1,0 +1,201 @@
+import { useMutation } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { loosensSellMode, STOCK_MODE_REASON_MAX, type StockSellMode } from "convex/shared/commerce/stock";
+import { Lock } from "lucide-react";
+import { useState } from "react";
+import { useTranslations } from "use-intl";
+import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
+import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
+import { commerceRefusal, refusalText } from "@/components/checkout/commerce-refusals";
+import type { CommerceCopy } from "@/components/checkout/types";
+import { Button } from "@/components/ui/button";
+import { ReasonField } from "@/components/ui/reason-field";
+import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { formatMoney } from "@/shared/format";
+import { staffDate } from "@/shared/format/dates";
+import { parseStockError } from "./stock-format";
+
+const MODES: readonly StockSellMode[] = ["off", "warn", "block"];
+
+/** What the chip and sheet read from commerce.stock.access. */
+export type StockModeAccess = { sellMode: StockSellMode; blockUnlocked: boolean; canChangeMode: boolean; policyRevision: number };
+
+/**
+ * The owner's Stock settings for one branch: the checkout stock mode. Block stays disabled until a
+ * whole-branch count unlocks it; loosening (Block → Warn, anything → Off) needs a reason. The save
+ * sends the revision the sheet read, so a change made elsewhere meanwhile is refused, not lost; when
+ * the live mode moves under the open sheet, the owner's choice is dropped and they choose again.
+ */
+export function StockSettingsSheet({
+  branchId,
+  branchName,
+  access,
+  offline,
+  onClose,
+  onSaved,
+}: {
+  branchId: Id<"branches">;
+  branchName: string;
+  access: StockModeAccess;
+  /** Lost connection: Save is off (a save would only queue), and Cancel and close always work. */
+  offline: boolean;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const commerce = useTranslations("Commerce");
+  const t = useTranslations("Commerce.stock.mode");
+  const setStockMode = useMutation(api.commerce.stock.setStockMode);
+  // What the owner is changing from, and the revision the save sends.
+  const [read, setRead] = useState({ mode: access.sellMode, revision: access.policyRevision });
+  const [choice, setChoice] = useState<StockSellMode>(access.sellMode);
+  const [reason, setReason] = useState("");
+  const [missing, setMissing] = useState(false);
+  const [failure, setFailure] = useState<{ message: string; stale: boolean } | null>(null);
+  // The mode another owner switched to while this sheet was open.
+  const [changedTo, setChangedTo] = useState<StockSellMode | null>(null);
+  const [saving, setSaving] = useState(false);
+  const loosening = loosensSellMode(read.mode, choice);
+  const blockLocked = !access.blockUnlocked && read.mode !== "block";
+  // A queued save can't finish offline, so it doesn't hold the sheet open.
+  const locked = saving && !offline;
+
+  // The live policy moved past what the sheet read (adjusted during render, not in an effect).
+  if (!saving && access.policyRevision !== read.revision) catchUp();
+
+  /**
+   * Take the live mode and revision. A revision that moved without the mode (a purchasing policy save
+   * on the same row) keeps the owner's choice; a different mode drops it, and its reason, since both
+   * were made against a mode that is gone.
+   */
+  function catchUp() {
+    setRead({ mode: access.sellMode, revision: access.policyRevision });
+    if (failure?.stale) setFailure(null);
+    if (access.sellMode === read.mode) return;
+    setChoice(access.sellMode);
+    setReason("");
+    setMissing(false);
+    setChangedTo(access.sellMode);
+  }
+
+  async function save() {
+    if (saving || offline || choice === read.mode) return;
+    const why = reason.trim();
+    if (loosening && !why) {
+      setMissing(true);
+      return;
+    }
+    setSaving(true);
+    setFailure(null);
+    try {
+      const revision = await setStockMode({ branchId, sellMode: choice, expectedRevision: read.revision, ...(loosening ? { reason: why } : {}) });
+      // The sheet now reads its own save, so the live update isn't taken for someone else's.
+      setRead({ mode: choice, revision });
+      onSaved(t("saved", { branch: branchName, state: t(choice) }));
+      onClose();
+    } catch (err) {
+      setFailure(failureOf(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function failureOf(err: unknown) {
+    const { message, payload } = parseStockError(err, commerce("rules.couldNotSave"));
+    // A stale revision keeps the server's words: "This branch policy changed. Reload and try again."
+    if (payload?.code === "STALE_STOCK_POLICY") return { message, stale: true };
+    const refusal = commerceRefusal(err);
+    const copy: CommerceCopy = { t: commerce as unknown as CommerceCopy["t"], money: (satang) => formatMoney(satang), date: (at) => staffDate(at) };
+    return { message: refusal ? refusalText(refusal, copy) : message, stale: false };
+  }
+
+  function reload() {
+    catchUp();
+    setFailure(null);
+  }
+
+  return (
+    <EditorSheet
+      open
+      onClose={() => { if (!locked) onClose(); }}
+      header={
+        <>
+          <SheetTitle>{t("title")}</SheetTitle>
+          <SheetDescription>{t("description", { branch: branchName })}</SheetDescription>
+        </>
+      }
+    >
+      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 py-4 sm:px-6" data-testid="stock-settings">
+        {offline ? <Callout tone="warning" role="status">{t("offlineSheet")}</Callout> : null}
+        {changedTo ? <Callout tone="warning" role="status">{t("changedElsewhere", { state: t(changedTo) })}</Callout> : null}
+        {failure ? (
+          <Callout
+            tone="danger"
+            role="alert"
+            action={failure.stale ? <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={reload}>{t("reload")}</Button> : undefined}
+          >
+            {failure.message}
+          </Callout>
+        ) : null}
+        <section className="grid gap-2" aria-labelledby="stock-mode-picker">
+          <h3 id="stock-mode-picker" className="text-sm font-semibold">{t("picker")}</h3>
+          <ToggleGroup<StockSellMode>
+            aria-labelledby="stock-mode-picker"
+            aria-describedby={blockLocked ? "stock-mode-help stock-mode-lock" : "stock-mode-help"}
+            value={choice}
+            onValueChange={(next) => { setChoice(next); setMissing(false); setFailure(null); setChangedTo(null); }}
+            className="w-full"
+          >
+            {MODES.map((mode) => (
+              <ToggleGroupItem
+                key={mode}
+                value={mode}
+                disabled={saving || (mode === "block" && blockLocked)}
+                className="min-h-11 flex-auto text-sm disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {mode === "block" && blockLocked ? <Lock aria-hidden className="size-3.5" /> : null}
+                {t(mode)}
+                {mode === read.mode ? <span className="text-xs font-normal opacity-70">· {t("current")}</span> : null}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <p id="stock-mode-help" className="text-sm text-muted-foreground">{t(`detail.${choice}`)}</p>
+          {blockLocked ? (
+            <p id="stock-mode-lock" className="flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2 text-sm" data-testid="stock-mode-locked">
+              <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              {t("blockLocked", { branch: branchName })}
+            </p>
+          ) : null}
+        </section>
+        {choice === "off" && read.mode !== "off" ? (
+          <p className="text-sm text-amber-700 dark:text-amber-300">{t("offWarning", { branch: branchName })}</p>
+        ) : null}
+        {loosening ? (
+          <ReasonField
+            label={t("reasonLabel")}
+            value={reason}
+            onChange={(value) => { setReason(value); setMissing(false); }}
+            chips={[t("reasons.outOfDate"), t("reasons.busyEvent")]}
+            placeholder={t("reasonPlaceholder")}
+            maxLength={STOCK_MODE_REASON_MAX}
+            disabled={saving}
+            error={missing ? commerce("refusals.reasonRequired") : null}
+            className="[&_button]:min-h-11 [&_input]:min-h-11"
+          />
+        ) : null}
+        <HistoryDisclosure label={t("history")}>
+          <RecordHistoryPanel entityType="stockBranchPolicy" entityId={branchId} title={t("history")} />
+        </HistoryDisclosure>
+      </div>
+      <div className="flex justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+        <Button type="button" variant="outline" className="min-h-11" disabled={locked} onClick={onClose}>{t("cancel")}</Button>
+        <Button type="button" className="min-h-11" disabled={saving || offline || choice === read.mode} onClick={() => void save()}>
+          {saving ? <Spinner label={t("save")} className="text-current" /> : null}
+          {t("save")}
+        </Button>
+      </div>
+    </EditorSheet>
+  );
+}

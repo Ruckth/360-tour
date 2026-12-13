@@ -15,7 +15,7 @@ import { isLowStock } from '../shared/commerce/stock';
 import { MAX_MONEY } from '../shared/money';
 import { catalogueFields, recordCatalogueEdit, recordSkuRepairEdit } from './private/adjustments';
 import { listBranchStockGrants, purchasingPolicyPatch, readStockAccess, requireStockAccess, sellModeOf, type StockPermission } from './private/stockAccess';
-import { loosensSellMode, stockSellMode } from '../shared/commerce/stock';
+import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared/commerce/stock';
 import { appendRecordHistory } from '../audit/model';
 import { findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
 import { normalizeStockFilter, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
@@ -960,10 +960,10 @@ export const setStockMode = staffMutation({
     const before = sellModeOf(current);
     if (before === sellMode) return expectedRevision;
     if (sellMode === 'block' && current?.blockUnlockedAt === undefined) {
-      stockError('stock_mode_locked', `Count the whole ${branch.name} before using Block.`);
+      stockError('stock_mode_locked', `Count the whole ${branch.name} before using Block.`, { branchName: branch.name });
     }
     const why = reason?.trim() || undefined;
-    if (why && why.length > 200) stockError('reason_too_long', 'Keep the reason within 200 characters.');
+    if (why && why.length > STOCK_MODE_REASON_MAX) stockError('reason_too_long', `Keep the reason within ${STOCK_MODE_REASON_MAX} characters.`);
     if (loosensSellMode(before, sellMode) && !why) stockError('reason_required', 'Choose a reason first.');
     const values = { sellMode, revision: expectedRevision + 1, changedBy: ctx.staff.tokenIdentifier, changedAt: Date.now() };
     if (current) await ctx.db.patch(current._id, values);
