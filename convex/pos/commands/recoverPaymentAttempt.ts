@@ -173,6 +173,7 @@ export const startPaymentRecovery = staffMutation({
         ownerToken: attempt.ownerToken, ownerDisplayName: attempt.ownerDisplayName, parentAttemptId: attempt._id,
         stayBookingIds, createdAt: now, updatedAt: now,
         ...(attempt.notifyGuest === undefined ? {} : { notifyGuest: attempt.notifyGuest }),
+        // Kept as evidence: settlement credits it only to an item whose quantity and balance still match.
         ...(attempt.stockReview ? { stockReview: attempt.stockReview } : {}),
       };
       reserveWrites(ctx, 3);

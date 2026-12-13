@@ -14,7 +14,7 @@ import { ownsPaymentAttempt, paymentTabArgs, paymentGet, paymentTillLabel, valid
 import { tenderMethod } from '../../shared/financeValidators';
 import { isCalendarDate } from '../../shared/dates';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
-import { reviewedVoucher } from '../validators';
+import { reviewedVoucher, type stockShortRow } from '../validators';
 import { voucherSpendable } from './benefitUse';
 import { assertNoOnlinePayment } from './orderPaymentClaim';
 import { canReadCheckoutOrder } from './checkoutAccess';
@@ -54,7 +54,9 @@ export function paymentRefusal(error: ConvexError<Value>) {
   const data = error.data;
   if (data && typeof data === 'object' && 'message' in data && typeof data.message === 'string') {
     // A Block refusal names its short lines so checkout can offer "Reduce to n" or "Remove line".
-    const shortages = 'shortages' in data && Array.isArray(data.shortages) ? { shortages: data.shortages } : {};
+    const shortages = 'shortages' in data && Array.isArray(data.shortages)
+      ? { shortages: (data.shortages as Infer<typeof stockShortRow>[]).map(({ variantId, label, quantity, sellable }) => ({ variantId, label, quantity, sellable })) }
+      : {};
     return { status: 'refused' as const, code: typeof data.code === 'string' ? data.code : 'review_required', message: data.message, ...shortages };
   }
   return { status: 'refused' as const, code: 'review_required', message: typeof data === 'string' ? data : 'Review the payment again.' };

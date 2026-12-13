@@ -12,7 +12,8 @@ import { appendBookingHistory } from '../../bookings/model';
 import { syncOrderCouponRedemption } from '../../marketing/model';
 import { orderLineLinks } from './lineLinks';
 import { orderLines } from './orderLines';
-import { assertRetailQuantity, requireRetailBranch, retailError, retailProductLines } from './retailStock';
+import { assertRetailQuantity, requireRetailBranch, retailError } from './retailStock';
+import { readOrderStockDemand } from './stockDemand';
 import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, retailRangeDiscountAllowed, roundMoney } from '../../shared/orderMath';
 import { assertNoPosRefunds } from './orderRefunds';
 import { markOrderValueStale } from './customerValueQueue';
@@ -137,8 +138,9 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
               if (!order.stockBranchId || !line.variantId) retailError('retail_line_unavailable', 'Remove this product and add it again from Products.');
               if (patch.qty > line.qty) {
                 await requireRetailBranch(ctx, admin, order.stockBranchId);
-                const productLines = await retailProductLines(ctx, order, await orderLines(ctx, order._id), line.variantId);
-                const otherUnits = productLines.reduce((sum, row) => sum + (row._id === line._id ? 0 : row.qty), 0);
+                // Every other row's demand, package contents included, as payment will count it.
+                const others = (await orderLines(ctx, order._id)).filter(row => row._id !== line._id);
+                const otherUnits = (await readOrderStockDemand(ctx, order, others)).get(line.variantId) ?? 0;
                 await assertRetailQuantity(ctx, { branchId: order.stockBranchId, orderId: order._id, variantId: line.variantId,
                   demand: patch.qty + otherUnits });
               }

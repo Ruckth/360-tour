@@ -215,11 +215,11 @@ export type PayActions = {
    * instead: `instructed` is true only when this call armed the part, the one case where the
    * panel may show a fresh instruction (any other answer shows Check previous payment).
    */
-  armLeg(args: AttemptRef & { legKey: string; stockInHand?: boolean; stockReview?: InHandConfirmation[]; tendered?: Satang }): Promise<Armed>;
+  armLeg(args: AttemptRef & { legKey: string; stockReview?: InHandConfirmation[]; tendered?: Satang }): Promise<Armed>;
   saveCashTendered(args: AttemptRef & { legKey: string; tendered: Satang | null }): Promise<void>;
   recordLeg(args: AttemptRef & { legKey: string; direction?: PaymentLeg["direction"]; outcome: LegOutcome; received?: Satang; reference?: string }): Promise<PaymentAttemptView>;
   /** `notifyGuest`: the cashier's choice to email the booking payment confirmation, as on the direct panel. */
-  settleAttempt(args: AttemptRef & { orderId: OrderId; stockInHand?: boolean; stockReview?: InHandConfirmation[]; notifyGuest?: boolean }): Promise<SettleResult>;
+  settleAttempt(args: AttemptRef & { orderId: OrderId; stockReview?: InHandConfirmation[]; notifyGuest?: boolean }): Promise<SettleResult>;
   /** Keeps the booking email choice on the attempt, so a reload or the till it is handed to settles with it. */
   setEmailChoice(args: AttemptRef & { notifyGuest: boolean }): Promise<void>;
   /** Releases the order when nothing was taken. */
@@ -426,6 +426,10 @@ type RefusalArgs = {
   VOUCHER_LIMIT: { max: number };
   PAYMENT_ROWS_LIMIT: { max: number };
   STOCK_CONFIRM_NEEDED: { variantId: Id<"productVariants">; variantLabel: string; onHand: number; quantity: number; shortages?: { variantId: Id<"productVariants">; label: string; onHand: number; quantity: number }[] };
+  /** Block: the line or lines past what the branch can sell (server code stock_short). */
+  STOCK_SHORT: { sellable?: number; shortages?: { variantId: Id<"productVariants">; label: string; quantity: number; sellable: number }[] };
+  STOCK_MODE_LOCKED: object;
+  REASON_TOO_LONG: { max: number };
   OTHER_BRANCH_STOCK: object;
   OVER_CAP: { cap: "variantsPerProduct" | "packageContents" | "orderRows" | "pins"; max: number };
   ITEM_ARCHIVED: { name: string };

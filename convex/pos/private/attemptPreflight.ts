@@ -34,9 +34,9 @@ export async function preflightAttempt(
   } catch (error) {
     // Collection commands return the refusal as a value, so this write survives the failed review.
     if (persistRefusal && error instanceof ConvexError) {
-      const { status, code, message } = paymentRefusal(error);
+      const { status, ...refusal } = paymentRefusal(error);
       reserveWrites(ctx, 1);
-      await ctx.db.patch(attempt._id, { status, refusal: { code, message }, updatedAt: now });
+      await ctx.db.patch(attempt._id, { status, refusal, updatedAt: now });
       await markOrderChaseStale(ctx, order);
     }
     throw error;

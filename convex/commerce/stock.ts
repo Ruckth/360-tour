@@ -48,9 +48,7 @@ export const access = staffQuery({
   capability: 'checkout', scope: selected,
   args: branchIdArg,
   handler: async (ctx, { branchId }) => {
-    const [{ branch, ...access }, policyRow] = await Promise.all([
-      readStockAccess(ctx, ctx.staff, branchId), readStockPolicy(ctx, branchId),
-    ]);
+    const { branch, ...access } = await readStockAccess(ctx, ctx.staff, branchId);
     let recountCount = 0;
     let openReportCount = 0;
     let lastVerifiedCountAt: number | null = null;
@@ -75,11 +73,7 @@ export const access = staffQuery({
       canManageProducts: access.lead && ctx.staff.capabilities.operations,
       branchName: branch.name,
       actorEmail: ctx.staff.email,
-      sellMode: sellModeOf(policyRow),
-      blockUnlocked: policyRow?.blockUnlockedAt !== undefined,
       canChangeMode: ctx.staff.capabilities.manageTeam,
-      /** `expectedRevision` for setStockMode (and the purchasing policy, which shares the row). */
-      policyRevision: policyRow?.revision ?? 0,
       recountCount,
       openReportCount,
       lastVerifiedCountAt,

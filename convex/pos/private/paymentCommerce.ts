@@ -20,6 +20,7 @@ import { sha256 } from '../../shared/displayTokens';
 import { MAX_PRICE, lineAppliedDeposit, lineBalance, lineNet, linePrice, type Tender } from '../../shared/orderMath';
 import { checkFundingVouchers, defaultPaymentBranch, paymentError, paymentGet, paymentRange, type FundingVoucher, type PaymentCtx } from './paymentAttempt';
 import { isCommerceLine } from './paymentReview';
+import { handoverLineId, packageContentVariant, sumStockDemand } from './stockDemand';
 import { grantUsable } from './benefitUse';
 import { openHandoversForOrder, recollectionAmount } from './handoverCustody';
 import { creditFunding, creditPayer, type ReviewedCredit } from './creditSpend';
@@ -49,18 +50,6 @@ export function termsOf(settings: CommerceSettings): Snapshot['terms'] {
     allowSessionTransfer: terms.allowSessionTransfer, packageSplit: terms.packageSplit, packageVatTiming: terms.packageVatTiming,
     pointsVatTreatment: terms.pointsVatTreatment, pointsExpiryMonths: terms.pointsExpiryMonths,
   };
-}
-
-function demandByVariant(rows: SaleRow[]) {
-  const demand = new Map<Id<'productVariants'>, { variant: Variant; quantity: number }>();
-  for (const { parts, handover } of rows) {
-    if (handover) continue;
-    for (const { variant, units } of parts) {
-      if (!variant) continue;
-      demand.set(variant.id, { variant, quantity: units + (demand.get(variant.id)?.quantity ?? 0) });
-    }
-  }
-  return demand;
 }
 
 export type FrozenCatalogue = {
@@ -121,10 +110,7 @@ export async function prepareCommercePayment(
     paymentError('branch_unavailable', 'The selling branch is unavailable. Review this order before taking payment.');
   }
   const handovers = hasGoods ? await openHandoversForOrder(ctx, order) : [];
-  const handoverByLine = new Map(handovers.map(handover => [
-    // A recollection names its new row; a handover moved with its row (Pay the room first) keeps the line.
-    (handover.successorOrderId === order._id ? handover.successorLineId : undefined) ?? handover.lineId, handover,
-  ]));
+  const handoverByLine = new Map(handovers.map(handover => [handoverLineId(handover, order), handover]));
   if (handoverByLine.size !== handovers.length || [...handoverByLine.keys()].some(id => !lines.some(line => line._id === id))) {
     paymentError('handover_changed', 'Review the handed-over items before taking payment.');
   }
@@ -294,8 +280,7 @@ export async function prepareCommercePayment(
           parts.push({ ...common, label: 'Gift voucher', units: 1, vatProfile: 'exempt', benefit: { kind: 'voucher', packageVersionId: version._id,
             face: content.faceValue, expiresAt: benefitExpiresAt(now, 'voucher', rules)! } });
         } else {
-          const variantId = content.kind === 'product' ? content.variantId :
-            line.saleSnapshot?.chosenVariants.find(choice => choice.contentKey === content.contentKey)?.variantId;
+          const variantId = packageContentVariant(line, content);
           if (!variantId) paymentError('package_review_required', 'Choose the product variant in this package.');
           const variant = await variantFacts(variantId, !!handover);
           if (content.kind === 'chooseProduct' && variant.productId !== content.productId) {
@@ -361,16 +346,19 @@ export async function prepareCommercePayment(
     }
   }
 
-  if (packedByVariant.size && branch) await requireBranchAccess(ctx, actor, branch._id);
+  // Products come from a branch this staff member works at: the order's own was checked above, and the
+  // default branch (an order without a selling branch) or packed lots are checked here.
+  const demand = sumStockDemand(rows);
+  if (branch && (packedByVariant.size || !sellsAt && demand.size)) await requireBranchAccess(ctx, actor, branch._id);
 
   // Check the live counts at arm (or at settlement for a zero-leg sale).
-  const restock = planning ? [] : await Promise.all([...demandByVariant(rows).values()].map(async ({ variant, quantity }) => {
+  const restock = planning ? [] : await Promise.all([...demand.values()].map(async ({ variant, quantity }) => {
     const stocks = await paymentRange(ctx, () => ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId',
       q => q.eq('variantId', variant.id).eq('branchId', branch!._id)).take(2));
     if (stocks.length > 1) paymentError('stock_changed', 'There is more than one stock record for this variant.');
     const stock = stocks[0] ?? null;
     const before = stock?.onHand ?? 0;
-    const availability = await readStockAvailability(ctx, { branchId: branch!._id, variantId: variant.id, onHand: before, orderId: order._id, checkOrderHoldHistory: before < quantity });
+    const availability = await readStockAvailability(ctx, { branchId: branch!._id, variantId: variant.id, onHand: before, orderId: order._id });
     const { unassigned } = availability;
     if (unassigned !== null && quantity + availability.held > unassigned) {
       paymentError('stock_unavailable', `${variant.label}: move the picked units to Unassigned before taking payment.`);
@@ -388,7 +376,9 @@ export async function prepareCommercePayment(
           position.lotId === lot.lotId && position.available >= lot.quantity && position.expiresAt > now));
       if (!valid) paymentError('packing_changed', 'A selected packed lot is no longer available or differs from the order hold.');
     }
-    const protectedStock = availability.tracking || availability.hadOrderHold || availability.held > 0 || availability.reservationId !== undefined;
+    // Only what is true now protects: tracked lots, a live hold or this order's live reservation (packed
+    // lots are checked above). A hold that was released or expired no longer does.
+    const protectedStock = availability.tracking || availability.held > 0 || availability.reservationId !== undefined;
     if (protectedStock && (quantity > availability.sellable || availability.reservationQuantity !== undefined && availability.reservationQuantity !== quantity)) {
       paymentError('stock_unavailable', `${variant.label} has insufficient sellable stock or its reserved quantity changed. Review the order.`);
     }
@@ -523,19 +513,18 @@ export const reviewedStock = v.array(v.object({ variantId: v.id('productVariants
 type Shortage = { variantId: Id<'productVariants'>; quantity: number; onHand: number };
 
 /**
- * Whether checkout may go on without asking: Off never asks; Warn needs the cashier's tick on the
- * numbers they saw (or the legacy in-hand answer on an order without a selling branch). Block refused
- * every short line before this. `reviewed` is what to store on the attempt when a tick was needed.
+ * Whether checkout may go on without asking: Off never asks; Warn needs the cashier's tick on exactly
+ * the numbers they saw, on every order. Block refused every short line before this. `reviewed` is what
+ * to store on the attempt when a tick was needed.
  */
 export function stockCheck(
-  sale: { sellMode: StockSellMode; stockShortages: Shortage[] }, order: Doc<'orders'>,
-  answer: { stockInHand?: boolean; stockReview?: Infer<typeof reviewedStock> }, reviewer: string, now: number,
+  sale: { sellMode: StockSellMode; stockShortages: Shortage[] }, stockReview: Infer<typeof reviewedStock> | undefined, reviewer: string, now: number,
 ) {
   const { sellMode, stockShortages: shortages } = sale;
   if (sellMode === 'off' || !shortages.length) return { confirmed: true, reviewed: undefined };
-  const confirmed = answer.stockInHand && !order.stockBranchId || stockReviewMatches(shortages, answer.stockReview);
+  const confirmed = stockReviewMatches(shortages, stockReview);
   return {
-    confirmed: Boolean(confirmed),
+    confirmed,
     reviewed: confirmed ? {
       rows: shortages.map(({ variantId, quantity, onHand }) => ({ variantId, quantity, onHandSeen: onHand })), reviewedBy: reviewer, reviewedAt: now,
     } : undefined,
@@ -556,8 +545,8 @@ type SessionDebit = { line: Line; visit: Doc<'appointments'>; before: { paid: nu
   after: { paid: number; goodwill: number }; bucket: 'paid' | 'goodwill' };
 type SalePlan = Awaited<ReturnType<typeof prepareCommercePayment>>;
 
-/** The attempt being settled and who ticked its stock check, for the oversell records. */
-type StockEvidence = { attemptId?: Id<'paymentAttempts'>; confirmedBy?: string };
+/** The attempt being settled and the stock tick it holds, for the oversell records. */
+type StockEvidence = { attemptId?: Id<'paymentAttempts'>; review?: Pick<NonNullable<Doc<'paymentAttempts'>['stockReview']>, 'rows' | 'reviewedBy'> };
 
 export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, actor: string, now: number, evidence: StockEvidence = {}) {
   const { rows, snapshots, usedGrants, restock, funding, branch, terms, sellMode } = sale;
@@ -565,7 +554,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
   const changedOrders = new Set<Id<'orders'>>([rows[0].line.orderId]);
   const settingsRevision = snapshots[0].settingsRevision;
   const branchId = branch?._id;
-  for (const { variant, quantity, stock, allowNegative, reservationId, lotAllocations, sellable } of restock) {
+  for (const { variant, quantity, stock, allowNegative, reservationId, lotAllocations, sellable, before } of restock) {
     const orderId = rows[0].line.orderId;
     const { movementId } = await writeStockMovement(ctx, {
       branchId: branchId!, variantId: variant.id, delta: -quantity, kind: 'sale',
@@ -574,9 +563,11 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
     movementIds.set(variant.id, movementId);
     // Sold past sellable (Off, Warn, or money taken before Block applied): one open exception for follow-up.
     if (allowNegative && quantity > sellable) {
+      // The tick names its cashier only when it was for this item, this quantity and this balance.
+      const ticked = evidence.review?.rows.some(row => row.variantId === variant.id && row.quantity === quantity && row.onHandSeen === before);
       await recordOversell(ctx, {
         branchId: branchId!, variantId: variant.id, orderId, quantity, sellableSeen: sellable, mode: sellMode, createdAt: now,
-        ...(evidence.attemptId ? { attemptId: evidence.attemptId } : {}), ...(evidence.confirmedBy ? { confirmedBy: evidence.confirmedBy } : {}),
+        ...(evidence.attemptId ? { attemptId: evidence.attemptId } : {}), ...(ticked ? { confirmedBy: evidence.review!.reviewedBy } : {}),
       });
     }
   }

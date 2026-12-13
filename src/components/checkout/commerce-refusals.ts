@@ -25,6 +25,9 @@ export const COMMERCE_REFUSAL_MESSAGES = {
   VOUCHER_LIMIT: "voucherLimit",
   PAYMENT_ROWS_LIMIT: "paymentRowsLimit",
   STOCK_CONFIRM_NEEDED: "stockConfirmNeeded",
+  STOCK_SHORT: "stockShort",
+  STOCK_MODE_LOCKED: "stockModeLocked",
+  REASON_TOO_LONG: "reasonTooLong",
   OTHER_BRANCH_STOCK: "otherBranchStock",
   OVER_CAP: "overCap",
   ITEM_ARCHIVED: "itemArchived",
@@ -49,11 +52,32 @@ export const COMMERCE_REFUSAL_MESSAGES = {
   RECEIPT_TOO_OLD: "receiptTooOld",
 } as const satisfies Record<CommerceRefusalCode, string>;
 
+/** The longest reason setStockMode keeps (convex/commerce/stock.ts). */
+const STOCK_MODE_REASON_MAX = 200;
+
+/** Stock mode's own server codes (sale checks and the mode setting), in the client's terms. */
+const STOCK_CODES: Record<string, (data: Record<string, unknown>) => CommerceRefusal> = {
+  stock_short: ({ sellable, shortages }) => ({
+    code: "STOCK_SHORT",
+    ...(typeof sellable === "number" ? { sellable } : {}),
+    ...(Array.isArray(shortages) ? { shortages: shortages as Extract<CommerceRefusal, { code: "STOCK_SHORT" }>["shortages"] } : {}),
+  }),
+  stock_mode_locked: () => ({ code: "STOCK_MODE_LOCKED" }),
+  reason_required: () => ({ code: "REASON_REQUIRED" }),
+  reason_too_long: () => ({ code: "REASON_TOO_LONG", max: STOCK_MODE_REASON_MAX }),
+};
+/** A server error's data as a commerce refusal, or null when it isn't one. */
+export function refusalFromData(data: unknown): CommerceRefusal | null {
+  if (!data || typeof data !== "object") return null;
+  const code = (data as { code?: unknown }).code;
+  if (typeof code !== "string") return null;
+  if (Object.hasOwn(COMMERCE_REFUSAL_MESSAGES, code)) return data as CommerceRefusal;
+  return Object.hasOwn(STOCK_CODES, code) ? STOCK_CODES[code](data as Record<string, unknown>) : null;
+}
+
 /** The server's commerce refusal, or null for any other error, including a lost answer. */
 export function commerceRefusal(err: unknown): CommerceRefusal | null {
-  const data = err && typeof err === "object" && "data" in err ? (err as { data?: unknown }).data : undefined;
-  const code = data && typeof data === "object" ? (data as { code?: unknown }).code : undefined;
-  return typeof code === "string" && Object.hasOwn(COMMERCE_REFUSAL_MESSAGES, code) ? (data as CommerceRefusal) : null;
+  return refusalFromData(err && typeof err === "object" && "data" in err ? (err as { data?: unknown }).data : undefined);
 }
 
 const METHOD_KEYS = { cash: "pay.cash", promptpay: "pay.promptPay", card: "pay.card", transfer: "pay.transfer" } as const satisfies Record<ExternalMethod, string>;
@@ -76,6 +100,7 @@ export function refusalText(refusal: CommerceRefusal, { t, money, date }: Commer
     case "VOUCHER_LIMIT":
     case "PAYMENT_ROWS_LIMIT":
     case "OVER_CAP":
+    case "REASON_TOO_LONG":
       return t(key, { max: refusal.max });
     case "STOCK_CONFIRM_NEEDED":
       return t(key, { count: refusal.onHand, variant: refusal.variantLabel });

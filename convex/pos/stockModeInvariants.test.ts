@@ -13,8 +13,10 @@ import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
  * Seeded randomized invariant test for the checkout stock modes. Each run gets a fresh product (lot-
  * tracked or not) and takes random steps: receive, sell through the real payment commands (with a mode
  * change before arming or after the money is taken), hold, release, change the mode, and lot losses.
- * After every step: on hand = the sum of movements, lots add up to on hand, a protected item and Block
- * never sell past sellable, and every sale past sellable has exactly one exception.
+ * The test keeps its own expected balance and holds (it never asks the production availability code
+ * what to expect). After every step: on hand matches the expected balance and the sum of movements,
+ * sellable matches the expected one, lots add up to on hand, a protected item and Block never sell past
+ * sellable, a short Warn sale always asks first, and every sale past sellable has exactly one exception.
  *
  * Replay one failing run with STOCK_INVARIANT_SEED=<seed>; STOCK_INVARIANT_RUNS sets the run count.
  */
@@ -28,6 +30,8 @@ const deviceKey = 'stock-invariant-device-01';
 const tabKey = 'stock-invariant-tab-position';
 const DAY = 86_400_000;
 const RUNS_PER_WORLD = 50;
+/** The only refusals a lot loss may meet: the chosen lot's units are held. */
+const HELD_LOT_REFUSALS = ['INSUFFICIENT_STOCK', 'STOCK_RESERVED'];
 /** Outcomes seen across all runs, so the generator provably reaches every cell of the rules table. */
 const seen = new Map<string, number>();
 const saw = (outcome: string) => seen.set(outcome, (seen.get(outcome) ?? 0) + 1);
@@ -86,18 +90,15 @@ async function runSeed(w: World, seed: number) {
     });
   };
   await setMode(rng.pick(MODES));
-  const holds: Id<'stockReservations'>[] = [];
+  const holds: Array<{ id: Id<'stockReservations'>; quantity: number }> = [];
+  // The independent model: what on hand and sellable must be after the steps so far.
+  let expectedOnHand = 0;
+  const heldUnits = () => holds.reduce((sum, hold) => sum + hold.quantity, 0);
+  const expected = () => ({ onHand: expectedOnHand, sellable: Math.max(0, expectedOnHand - heldUnits()), protected: tracked || heldUnits() > 0 });
   const sales: Array<{ orderId: Id<'orders'>; quantity: number; sellable: number }> = [];
   let receipts = 0;
   let step = 0;
   const log: string[] = [];
-
-  const facts = () => t.run(async ctx => {
-    const stock = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique();
-    const onHand = stock?.onHand ?? 0;
-    const availability = await readStockAvailability(ctx, { branchId, variantId, onHand });
-    return { onHand, sellable: availability.sellable, protected: availability.tracking || availability.held > 0 };
-  });
 
   const check = async () => {
     const state = await t.run(async ctx => ({
@@ -107,11 +108,14 @@ async function runSeed(w: World, seed: number) {
         ...await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_variantId_and_inStock_and_expiresAt', q => q.eq('branchId', branchId).eq('variantId', variantId).eq('inStock', true)).collect(),
         ...await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_variantId_and_inStock_and_expiresAt', q => q.eq('branchId', branchId).eq('variantId', variantId).eq('inStock', false)).collect(),
       ],
+      sellable: (await readStockAvailability(ctx, { branchId, variantId, onHand: (await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique())?.onHand ?? 0 })).sellable,
       exceptions: (await ctx.db.query('stockExceptions').withIndex('by_branchId_and_status', q => q.eq('branchId', branchId).eq('status', 'open')).collect())
         .filter(row => row.variantId === variantId),
     }));
     const onHand = state.stock?.onHand ?? 0;
+    expect(onHand, 'on hand = the expected balance').toBe(expectedOnHand);
     expect(onHand, 'on hand = sum of movements').toBe(state.movements.reduce((sum, row) => sum + row.delta, 0));
+    expect(state.sellable, 'sellable = expected balance less live holds').toBe(expected().sellable);
     if (tracked) expect(state.lots.reduce((sum, row) => sum + row.onHand, 0), 'lots add up to on hand').toBe(onHand);
     for (const sale of sales) {
       expect(state.exceptions.filter(row => row.orderId === sale.orderId), 'one exception per sale past sellable')
@@ -123,7 +127,7 @@ async function runSeed(w: World, seed: number) {
   async function sell() {
     const quantity = rng.int(1, 4);
     const addMode = mode;
-    const atAdd = await facts();
+    const atAdd = expected();
     const added = await owner.mutation(api.pos.retail.add, {
       branchId, variantId, quantity, expectedPrice: 1000, clientKey: `invariant-${seed}-${step}-add`,
     }).then(result => ({ ok: true as const, result }), (error: { data?: { code?: string } }) => ({ ok: false as const, code: error.data?.code }));
@@ -141,7 +145,7 @@ async function runSeed(w: World, seed: number) {
     // Sometimes the owner changes the mode, or another guest's hold lands, before the first payment part.
     if (rng.int(0, 3) === 0) await setMode(rng.pick(MODES));
     if (rng.int(0, 4) === 0) await actions.hold();
-    const before = await facts();
+    const before = expected();
     const short = quantity > before.sellable;
     const armMode = mode;
     const order = (await t.run(ctx => ctx.db.get(orderId)))!;
@@ -152,8 +156,9 @@ async function runSeed(w: World, seed: number) {
     if (opened.status !== 'ready') throw new Error(JSON.stringify(opened));
     const attempt = { attemptId: opened.attempt.attemptId, ownerRevision: opened.attempt.ownerRevision, tillId, tabKey };
     let armed = await owner.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, { ...attempt, load, legKey: 'card' });
+    expect(armed.status === 'confirm_stock', 'a short unprotected Warn sale asks before arming, and nothing else asks')
+      .toBe(armMode === 'warn' && short && !before.protected);
     if (armed.status === 'confirm_stock') {
-      expect(armMode, 'only Warn asks').toBe('warn');
       armed = await owner.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, {
         ...attempt, load, legKey: 'card', stockReview: armed.shortages.map(row => ({ variantId: row.variantId, quantity: row.quantity, onHandSeen: row.onHand })),
       });
@@ -173,6 +178,7 @@ async function runSeed(w: World, seed: number) {
     await expect(owner.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, attempt)).resolves.toMatchObject({ status: 'settled' });
     await expect(owner.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, attempt)).resolves.toMatchObject({ status: 'settled', replayed: true });
     sales.push({ orderId, quantity, sellable: before.sellable });
+    expectedOnHand -= quantity;
     saw(short ? `sold short (${armMode} at arm${armMode === mode ? '' : `, ${mode} at settle`})` : 'sold in stock');
     log.push(`sell ${quantity} (${armMode}→${mode}) of ${before.sellable} sellable`);
   }
@@ -183,19 +189,20 @@ async function runSeed(w: World, seed: number) {
       receipts += 1;
       const lotReceipt = tracked ? { code: `L${receipts}`, expiresAt: Date.now() + rng.pick([2, 30, 90]) * DAY } : undefined;
       await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, delta: quantity, kind: 'direct_receipt', actor: 'stock', sourceKey: `inv-${seed}-${step}`, lotReceipt }));
+      expectedOnHand += quantity;
       log.push(`receive ${quantity}`);
     },
     sell,
     hold: async () => {
-      const { sellable } = await facts();
+      const { sellable } = expected();
       if (sellable < 1) return;
       const quantity = rng.int(1, sellable);
-      holds.push(await t.run(ctx => reserveStock(ctx, { branchId, variantId, sourceKey: `inv-hold-${seed}-${step}`, actor: 'stock', quantity, expiresAt: Date.now() + 3_600_000 })));
+      holds.push({ quantity, id: await t.run(ctx => reserveStock(ctx, { branchId, variantId, sourceKey: `inv-hold-${seed}-${step}`, actor: 'stock', quantity, expiresAt: Date.now() + 3_600_000 })) });
       log.push(`hold ${quantity}`);
     },
     release: async () => {
       const hold = holds.pop();
-      if (hold) await t.run(ctx => releaseStock(ctx, hold, 'stock'));
+      if (hold) await t.run(ctx => releaseStock(ctx, hold.id, 'stock'));
       log.push('release');
     },
     mode: async () => {
@@ -207,10 +214,16 @@ async function runSeed(w: World, seed: number) {
       const lot = await t.run(ctx => ctx.db.query('stockLotBalances')
         .withIndex('by_branchId_and_variantId_and_inStock_and_expiresAt', q => q.eq('branchId', branchId).eq('variantId', variantId).eq('inStock', true)).first());
       if (!lot) return;
-      // A held unit can't be written off; the ledger refuses and nothing changes.
+      // A held unit can't be written off: the ledger refuses (the lot's unheld units are too few, or the
+      // units are held) and nothing changes. Any other error, or a refusal with nothing held, fails the run.
       const written = await t.run(ctx => writeStockMovement(ctx, {
         branchId, variantId, delta: -1, kind: 'write_off', actor: 'stock', sourceKey: `inv-loss-${seed}-${step}`, lotAllocations: [{ lotId: lot.lotId, quantity: 1 }],
-      })).then(() => true, () => false);
+      })).then(() => true, (error: { data?: { code?: string } }) => {
+        if (!HELD_LOT_REFUSALS.includes(error.data?.code ?? '') || !heldUnits()) throw error;
+        return false;
+      });
+      if (written) expectedOnHand -= 1;
+      saw(written ? 'lot loss' : 'lot loss refused');
       log.push(written ? 'lot loss' : 'lot loss refused');
     },
   };

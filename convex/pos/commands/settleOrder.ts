@@ -120,6 +120,7 @@ export const settleOrder = staffMutation({
  */
 export const settlePaymentAttempt = staffMutation({
   capability: 'checkout',
+  // stockInHand is accepted and ignored: an older till may still send it; Warn needs stockReview.
   args: { ...attemptOwnerArgs, stockInHand: v.optional(v.boolean()), stockReview: v.optional(reviewedStock), notifyGuest: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     let prepared;
@@ -147,7 +148,7 @@ export const settlePaymentAttempt = staffMutation({
         }
         const checks = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, false, undefined, tenders.length > 0);
         for (const line of checks.cart.lines) if (line.appointmentId) assertVisitReturnAvailable(await checks.cart.appointment(line.appointmentId)); // W2B visit return guard (attempt settlement).
-        const { confirmed, reviewed } = stockCheck(checks.sale, order, args, ctx.staff.email, now);
+        const { confirmed, reviewed } = stockCheck(checks.sale, args.stockReview, ctx.staff.email, now);
         if (!tenders.length && !confirmed) {
           return { status: 'confirm_stock' as const, shortages: checks.sale.stockShortages };
         }
@@ -156,9 +157,9 @@ export const settlePaymentAttempt = staffMutation({
       } catch (error) {
         if (!(error instanceof ConvexError)) throw error;
         const refusal = paymentRefusal(error);
-        const { status, code, message } = refusal;
+        const { status, ...stored } = refusal;
         reserveWrites(ctx, 1);
-        await ctx.db.patch(attempt._id, { status, refusal: { code, message }, updatedAt: now });
+        await ctx.db.patch(attempt._id, { status, refusal: stored, updatedAt: now });
         await markOrderChaseStale(ctx, order);
         return refusal;
       }
@@ -173,7 +174,7 @@ export const settlePaymentAttempt = staffMutation({
     const result = await writeOrderPayment(ctx, order, cart, sale.payments, ctx.staff, {
       key: attempt.key, now, effectiveAt, notifyGuest: args.notifyGuest ?? attempt.notifyGuest, paidShares: sale.snapshots.map(snapshot => snapshot.paidShare), vatBases: sale.snapshots.map(snapshot=>snapshot.vatBase),
     });
-    await writeCommercePayment(ctx, sale, ctx.staff.email, now, { attemptId: attempt._id, confirmedBy: stockReview?.reviewedBy });
+    await writeCommercePayment(ctx, sale, ctx.staff.email, now, { attemptId: attempt._id, review: stockReview });
     await releaseCheckoutHolds(ctx, order._id, ctx.staff.email);
     await syncAffiliateCredit(ctx, { orderId: order._id }, ctx.staff.email);
     reserveWrites(ctx, 1);

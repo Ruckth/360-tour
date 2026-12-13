@@ -5,6 +5,7 @@ import type { StaffActor } from '../../auth/model';
 import { requireBranchAccess } from '../../branches/model';
 import { readCommerceSettings, readSellMode, readStockAvailability } from '../../commerce/model';
 import { openHandoversForOrder } from './handoverCustody';
+import { handoverLineId } from './stockDemand';
 
 export function retailError(code: string, message: string): never {
   throw new ConvexError({ code, message });
@@ -22,10 +23,9 @@ export async function requireRetailBranch(ctx: QueryCtx, actor: StaffActor, bran
   }
 }
 
-/** Demand at the branch excludes goods already handed over, which have their own stock movement. */
+/** This variant's standalone rows not yet handed over: the rows a new unit may merge into. */
 export async function retailProductLines(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], variantId: Id<'productVariants'>) {
-  const heldLines = new Set((await openHandoversForOrder(ctx, order)).map(handover =>
-    handover.successorOrderId === order._id ? handover.successorLineId ?? handover.lineId : handover.lineId));
+  const heldLines = new Set((await openHandoversForOrder(ctx, order)).map(handover => handoverLineId(handover, order)));
   return lines.filter(row => row.kind === 'product' && row.variantId === variantId && !row.retailRange && !heldLines.has(row._id));
 }
 

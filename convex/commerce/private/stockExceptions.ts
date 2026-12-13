@@ -1,6 +1,7 @@
 import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { reserveWrites } from '../../lib/readBudget';
+import { stockRead } from './stockLedger';
 import type { StockSellMode } from '../../shared/commerce/stock';
 
 export type Oversell = {
@@ -14,7 +15,7 @@ export type Oversell = {
  */
 export async function recordOversell(ctx: MutationCtx, row: Oversell) {
   const dedupeKey = `oversold:${row.orderId}:${row.variantId}`;
-  const existing = await ctx.db.query('stockExceptions').withIndex('by_dedupeKey', q => q.eq('dedupeKey', dedupeKey)).first();
+  const existing = await stockRead(ctx, () => ctx.db.query('stockExceptions').withIndex('by_dedupeKey', q => q.eq('dedupeKey', dedupeKey)).first());
   if (existing) return existing._id;
   reserveWrites(ctx, 1);
   return await ctx.db.insert('stockExceptions', { ...row, kind: 'oversold', status: 'open', dedupeKey });

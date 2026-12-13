@@ -17,6 +17,7 @@ import { reviewedStock, stockCheck } from '../private/paymentCommerce';
 export const armPaymentLeg = staffMutation({
   capability: 'checkout',
   args: { ...attemptOwnerArgs, ...paymentLoadArgs, legKey: v.string(), tendered: v.optional(v.union(v.number(), v.null())),
+    // stockInHand is accepted and ignored: an older till may still send it; Warn needs stockReview.
     updateTendered: v.optional(v.literal(true)), stockInHand: v.optional(v.boolean()), stockReview: v.optional(reviewedStock) },
   handler: async (ctx, args) => {
     try {
@@ -55,7 +56,7 @@ export const armPaymentLeg = staffMutation({
       const stockHoldUntil = now + CHECKOUT_STOCK_HOLD_MS;
       const { sale, frozen, cart } = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, kept.length > 0, stockHoldUntil, kept.length > 0);
       // Once money was taken the sale goes on whatever the stock says; settlement records any oversell.
-      const { confirmed, reviewed } = stockCheck(sale, order, args, ctx.staff.email, now);
+      const { confirmed, reviewed } = stockCheck(sale, args.stockReview, ctx.staff.email, now);
       if (!confirmed && !kept.length) {
         return { status: 'confirm_stock' as const, shortages: sale.stockShortages };
       }
