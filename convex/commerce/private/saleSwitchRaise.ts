@@ -19,9 +19,13 @@ export const raisesSwitch = (from: SaleSwitch | undefined, to: SaleSwitch | unde
  */
 export async function paymentRolloutState(ctx: QueryCtx, settings: CommerceSettings, limit?: number) {
   const revision = cutoverRevision(settings);
-  if (revision === null) return { ready: false, newPayments: false, pending: 0 };
+  if (revision === null) return { ready: false, newPayments: false, pending: 0, more: false };
   const tills = await paymentTillsAtRevision(ctx, revision, limit);
-  return { ready: tills.acknowledged.length > 0 && tills.pending.length === 0, newPayments: true, pending: tills.pending.length };
+  return {
+    ready: tills.acknowledged.length > 0 && tills.pending.length === 0, newPayments: true,
+    /** `more`: there are more pending tills than `pending` counts. */
+    pending: tills.pending.length, more: tills.moreTills,
+  };
 }
 
 /**

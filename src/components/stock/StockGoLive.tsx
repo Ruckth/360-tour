@@ -3,10 +3,10 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { AlertTriangle, CheckCircle2, CircleAlert, Lock } from "lucide-react";
-import { useState } from "react";
-import { adminSettingsTabPath, adminStockPath, type AdminHref } from "@/components/admin/admin-routes";
+import { useState, type ReactNode } from "react";
+import { adminSettingsTabPath, adminStockPath } from "@/components/admin/admin-routes";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
-import { refusal, t } from "@/components/admin/checkout-rules/checkout-rules-copy";
+import { refusal, t, when } from "@/components/admin/checkout-rules/checkout-rules-copy";
 import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
@@ -16,6 +16,7 @@ import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { withSearch, type AppHref } from "@/platform/href";
 import { useRouter } from "@/platform/navigation";
 
 type Report = FunctionReturnType<typeof api.commerce.stock.goLiveChecks>;
@@ -26,19 +27,21 @@ type Products = "managers" | "everyone";
 
 const g = (key: string, values?: Record<string, string | number>) => t(`stock.goLive.${key}`, values);
 const MODES: SellMode[] = ["off", "warn", "block"];
-const FIX_HREF: Record<Check["fix"]["kind"], AdminHref> = {
+/** Where each problem is fixed. There is no link that opens the stock roles sheet itself: it opens from Balances. */
+export const GO_LIVE_FIX_HREF: Record<Check["fix"]["kind"], AppHref> = {
+  branches: adminSettingsTabPath("branches"),
   checkoutRules: adminSettingsTabPath("checkoutRules"),
   stockRoles: adminStockPath("balances"),
   products: adminStockPath("products"),
-  lots: adminStockPath("expansion"),
+  lots: withSearch(adminStockPath("expansion"), "view=lots"),
   openingStock: adminStockPath("balances"),
-  costs: adminStockPath("purchasing"),
+  costs: withSearch(adminStockPath("purchasing"), "tab=receipts"),
 };
 
 /**
  * The owner's go-live entry in the Stock header: "Set up stock selling" until stock selling is live,
- * then "{n} setup tips" while warnings remain. The button never waits on the checks: a failed read
- * shows inside the sheet, and a failed access read still leaves the button.
+ * then a plain "Setup tips" link. Neither waits on the checks, which load only while the sheet is open:
+ * the button shows while access loads and if its read fails.
  */
 export function StockGoLiveEntry() {
   const { capabilities } = useStaffAccess();
@@ -55,23 +58,11 @@ export function StockGoLiveEntry() {
   );
 }
 
-function GoLiveEntryState({ setupButton, onOpen }: { setupButton: React.ReactNode; onOpen: () => void }) {
+function GoLiveEntryState({ setupButton, onOpen }: { setupButton: ReactNode; onOpen: () => void }) {
   const { current: branch } = useAdminBranch();
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
-  if (access === undefined) return null;
-  return access.stockGoLive ? <SetupTips onOpen={onOpen} /> : setupButton;
-}
-
-/** After go-live: the warnings that remain, as a small link that opens the same sheet. */
-function SetupTips({ onOpen }: { onOpen: () => void }) {
-  const report = useQuery(api.commerce.stock.goLiveChecks, {});
-  const tips = report?.checks.filter((check) => check.severity === "warning").length ?? 0;
-  if (!tips) return null;
-  return (
-    <Button type="button" variant="ghost" size="sm" onClick={onOpen}>
-      {g("tips", { count: tips })}
-    </Button>
-  );
+  if (!access?.stockGoLive) return setupButton;
+  return <Button type="button" variant="ghost" size="sm" onClick={onOpen}>{g("setupTips")}</Button>;
 }
 
 /** One sheet: the checks on top, the start options below with their defaults, and one Start button. */
@@ -103,15 +94,33 @@ export function StockGoLiveSheet({ canStart, onClose }: { canStart: boolean; onC
   );
 }
 
+/** The revisions the start options were last shown against. */
+type Seen = { settings: number; branches: Record<string, number> };
+const seenOf = (report: Report): Seen => ({
+  settings: report.settingsRevision, branches: Object.fromEntries(report.branches.map((branch) => [branch.branchId, branch.policyRevision])),
+});
+const sameSeen = (a: Seen, b: Seen) => a.settings === b.settings && JSON.stringify(a.branches) === JSON.stringify(b.branches);
+
 function GoLiveBody({ onClose }: { onClose: () => void }) {
   const report = useQuery(api.commerce.stock.goLiveChecks, {});
   const goLive = useMutation(api.commerce.stock.goLive);
   const [key] = useState(() => `golive-${crypto.randomUUID()}`);
-  const [modes, setModes] = useState<Partial<Record<Id<"branches">, SellMode>>>({});
-  const [products, setProducts] = useState<Products>("managers");
+  // Each choice keeps the revision it was made against; once that revision moves, the server's value shows again.
+  const [modes, setModes] = useState<Partial<Record<Id<"branches">, { mode: SellMode; revision: number }>>>({});
+  const [productsChoice, setProductsChoice] = useState<{ level: Products; revision: number } | null>(null);
+  const [seen, setSeen] = useState<Seen | null>(null);
+  const [changed, setChanged] = useState(false);
   const [reason, setReason] = useState(t("sell.reasons.rehearsal"));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  if (report !== undefined) {
+    const next = seenOf(report);
+    if (!seen || !sameSeen(seen, next)) {
+      if (seen) setChanged(true);
+      setSeen(next);
+    }
+  }
 
   if (report === undefined) {
     return (
@@ -130,14 +139,19 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
   if (report.live) {
     return (
       <>
-        <Callout tone="success" role="status" title={g("live", { state: t(`switches.${report.live.products}`) })}>
-          <ul className="grid gap-0.5">
+        <section aria-label={g("history")} className="grid gap-1 rounded-lg border border-border px-3 py-2.5 text-sm">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g("history")}</h3>
+          <p>{g("historyLine", { date: when(report.live.at), state: t(`switches.${report.live.products}`) })}</p>
+          <ul className="grid gap-0.5 text-muted-foreground">
             {report.live.startModes.map((row) => (
-              <li key={row.branchId}>{g("liveMode", { branch: nameOf(row.branchId), state: g(`modes.${row.sellMode}`) })}</li>
+              <li key={row.branchId}>{g("liveMode", { branch: nameOf(row.branchId) || row.branchId, state: g(`modes.${row.sellMode}`) })}</li>
             ))}
           </ul>
-        </Callout>
-        <CheckGroup title={g("shouldFix")} checks={warnings} nameOf={nameOf} onNavigate={onClose} />
+        </section>
+        <p className="text-sm font-medium" data-testid="go-live-products-now">{g("productsNow", { state: t(`switches.${report.products}`) })}</p>
+        {warnings.length
+          ? <CheckGroup title={g("shouldFix")} checks={warnings} nameOf={nameOf} onNavigate={onClose} />
+          : <p className="text-sm text-muted-foreground">{g("noTips")}</p>}
         <p className="text-xs text-muted-foreground">{g("liveHint")}</p>
         <Footer onClose={onClose} />
       </>
@@ -145,7 +159,15 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
   }
 
   const ready = blockers.length === 0;
-  const modeOf = (branch: Branch) => modes[branch.branchId] ?? "warn";
+  const modeOf = (branch: Branch) => {
+    const choice = modes[branch.branchId];
+    return choice && choice.revision === branch.policyRevision ? choice.mode : branch.sellMode;
+  };
+  // Go-live never lowers Products: the choice starts at the current level, and nothing below it is offered.
+  const productsLocked = report.products === "everyone";
+  const products: Products = productsLocked ? "everyone"
+    : productsChoice && productsChoice.revision === report.settingsRevision ? productsChoice.level : "managers";
+
   async function start() {
     if (!report || !reason.trim()) return;
     setSaving(true);
@@ -180,6 +202,7 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
 
       {ready ? (
         <section aria-label={g("startIn")} className="grid gap-4 border-t border-border pt-4" data-testid="go-live-options">
+          {changed ? <Callout tone="warning" role="status">{g("changedElsewhere")}</Callout> : null}
           <div className="grid gap-2">
             <h3 className="text-sm font-semibold">{g("startIn")}</h3>
             {report.branches.map((branch) => (
@@ -190,7 +213,12 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
                     <p className="flex items-center gap-1 text-xs text-muted-foreground"><Lock aria-hidden className="size-3" />{g("blockLocked")}</p>
                   )}
                 </div>
-                <ToggleGroup<SellMode> aria-label={g("startIn") + " · " + branch.name} value={modeOf(branch)} onValueChange={(mode) => setModes({ ...modes, [branch.branchId]: mode })} className="w-full">
+                <ToggleGroup<SellMode>
+                  aria-label={`${g("startIn")} · ${branch.name}`}
+                  value={modeOf(branch)}
+                  onValueChange={(mode) => setModes({ ...modes, [branch.branchId]: { mode, revision: branch.policyRevision } })}
+                  className="w-full"
+                >
                   {MODES.map((mode) => (
                     <ToggleGroupItem key={mode} value={mode} disabled={mode === "block" && !branch.blockUnlocked} className="min-h-10 flex-1 text-sm disabled:cursor-not-allowed disabled:opacity-45">
                       {g(`modes.${mode}`)}
@@ -202,12 +230,26 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
           </div>
           <div className="grid gap-2">
             <h3 className="text-sm font-semibold">{g("productSales")}</h3>
-            <ToggleGroup<Products> aria-label={g("productSales")} value={products} onValueChange={setProducts} className="w-full">
+            <ToggleGroup<Products>
+              aria-label={g("productSales")}
+              value={products}
+              onValueChange={(level) => setProductsChoice({ level, revision: report.settingsRevision })}
+              className="w-full"
+            >
               {(["managers", "everyone"] as const).map((option) => (
-                <ToggleGroupItem key={option} value={option} className="min-h-10 flex-1 text-sm">{t(`switches.${option}`)}</ToggleGroupItem>
+                <ToggleGroupItem key={option} value={option} disabled={productsLocked && option !== "everyone"} className="min-h-10 flex-1 text-sm disabled:cursor-not-allowed disabled:opacity-45">
+                  {t(`switches.${option}`)}
+                </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            <p className="text-xs text-muted-foreground">{t(`switches.${products}Help`)}</p>
+            {productsLocked ? (
+              <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                {g("productsLocked", { state: t("switches.everyone") })}
+                <FixLink check={{ fix: { kind: "checkoutRules" } }} onNavigate={onClose} />
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t(`switches.${products}Help`)}</p>
+            )}
           </div>
           <ReasonField value={reason} onChange={setReason} label={t("rules.reason")} chips={[t("sell.reasons.rehearsal"), t("sell.reasons.goLive")]} />
           <p className="text-xs text-muted-foreground">{g("lowerLater")}</p>
@@ -224,7 +266,7 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Footer({ onClose, hint, children }: { onClose: () => void; hint?: string | null; children?: React.ReactNode }) {
+function Footer({ onClose, hint, children }: { onClose: () => void; hint?: string | null; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
       {hint ? <p className="mr-auto text-xs text-muted-foreground">{hint}</p> : null}
@@ -248,7 +290,7 @@ function CheckGroup({ title, checks, nameOf, onNavigate }: { title: string; chec
   );
 }
 
-function CheckRow({ check, branch, action }: { check: Check; branch: string; action?: React.ReactNode }) {
+function CheckRow({ check, branch, action }: { check: Check; branch: string; action?: ReactNode }) {
   const { title, detail } = checkText(check, branch);
   const Icon = check.severity === "ok" ? CheckCircle2 : check.severity === "blocker" ? CircleAlert : AlertTriangle;
   return (
@@ -263,43 +305,53 @@ function CheckRow({ check, branch, action }: { check: Check; branch: string; act
   );
 }
 
-/** What is wrong and where, in one title and one line. */
+/** What is wrong and where, in one title and one line. A check that couldn't finish gets a neutral title. */
 function checkText(check: Check, branch: string): { title: string; detail?: string } {
   const count = check.count ?? 0;
   const c = (key: string, values?: Record<string, string | number>) => g(`checks.${key}`, values);
   const failed = check.severity !== "ok";
-  const unchecked = check.unchecked ? g("unchecked") : undefined;
+  if (check.unchecked) {
+    const neutral: Record<Check["id"], string> = {
+      sellingBranch: c("sellingBranch"), newPayments: c("newPayments"), productSearch: c("productSearch"),
+      stockLead: c("stockLead", { branch }), activeProducts: c("activeProductsUnchecked"), lotsMatch: c("lotsMatchUnchecked", { branch }),
+      neverStocked: c("neverStockedUnchecked", { branch }), noCost: c("noCostUnchecked"),
+    };
+    return { title: neutral[check.id], detail: g("unchecked") };
+  }
   switch (check.id) {
+    case "sellingBranch":
+      return { title: c("sellingBranch"), detail: failed ? c("sellingBranchMissing") : undefined };
     case "newPayments":
-      return { title: c("newPayments"), detail: unchecked ?? (!failed ? undefined : count ? c("newPaymentsWaiting", { count }) : c("newPaymentsOff")) };
+      return {
+        title: c("newPayments"),
+        detail: !failed ? undefined : count ? c(check.atLeast ? "newPaymentsWaitingMore" : "newPaymentsWaiting", { count }) : c("newPaymentsOff"),
+      };
+    case "productSearch":
+      return { title: c("productSearch"), detail: failed ? c("productSearchMissing") : undefined };
     case "stockLead":
-      return { title: c("stockLead", { branch }), detail: unchecked ?? (failed ? c("stockLeadMissing", { branch }) : c("stockLeadCount", { count })) };
+      return { title: c("stockLead", { branch }), detail: failed ? c("stockLeadMissing", { branch }) : c("stockLeadCount", { count }) };
     case "activeProducts":
       return {
         title: check.atLeast ? c("activeProductsMore", { count }) : c("activeProducts", { count }),
-        detail: unchecked ?? (failed ? c("activeProductsMissing") : undefined),
+        detail: failed ? c("activeProductsMissing") : undefined,
       };
     case "lotsMatch":
-      return { title: c("lotsMatch", { branch }), detail: unchecked ?? (failed ? c("lotsMatchDiffer", { count }) : c("lotsMatchCount", { count })) };
+      return { title: c("lotsMatch", { branch }), detail: failed ? c("lotsMatchDiffer", { count }) : c("lotsMatchCount", { count }) };
     case "neverStocked":
-      return failed
-        ? { title: unchecked ? c("neverStockedNone", { branch }) : c("neverStocked", { branch, count }), detail: unchecked ?? c("neverStockedDetail") }
-        : { title: c("neverStockedNone", { branch }) };
+      return failed ? { title: c("neverStocked", { branch, count }), detail: c("neverStockedDetail") } : { title: c("neverStockedNone", { branch }) };
     case "noCost":
-      return failed
-        ? { title: unchecked ? c("noCostNone") : c("noCost", { count }), detail: unchecked ?? c("noCostDetail") }
-        : { title: c("noCostNone") };
+      return failed ? { title: c("noCost", { count }), detail: c("noCostDetail") } : { title: c("noCostNone") };
   }
 }
 
 /** One fix per problem, on the existing page; a branch's fix switches to that branch first. */
-function FixLink({ check, onNavigate }: { check: Check; onNavigate: () => void }) {
+function FixLink({ check, onNavigate }: { check: Pick<Check, "branchId" | "fix">; onNavigate: () => void }) {
   const { current, select } = useAdminBranch();
   const router = useRouter();
   async function go() {
     if (check.branchId && check.branchId !== current?.id && !(await select(check.branchId))) return;
     onNavigate();
-    router.push(FIX_HREF[check.fix.kind]);
+    router.push(GO_LIVE_FIX_HREF[check.fix.kind]);
   }
   return (
     <Button type="button" variant="outline" size="sm" onClick={() => void go()}>

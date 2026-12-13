@@ -968,7 +968,6 @@
       },
       "goLive": {
         "open": "设置库存销售",
-        "tips": "{count, plural, other {# 条设置建议}}",
         "checking": "正在检查所有分店…",
         "couldNotLoad": "无法加载检查结果。",
         "tryAgain": "重试",
@@ -984,7 +983,7 @@
           "newPaymentsOff": "请先切换到新支付，并重新加载每台收银机。",
           "newPaymentsWaiting": "正在等待 {count, plural, other {# 台收银机}}重新加载。",
           "stockLead": "{branch} 的库存负责人",
-          "stockLeadMissing": "{branch} 没有库存负责人。需要有人管理那里的库存。",
+          "stockLeadMissing": "{branch} 没有库存负责人。请在 余额 › Branch stock access 中指定。",
           "stockLeadCount": "{count, plural, other {# 名库存负责人}}",
           "activeProducts": "{count, plural, =0 {没有在售商品} other {# 件商品可以销售}}",
           "activeProductsMore": "超过 {count} 件商品可以销售",
@@ -997,15 +996,25 @@
           "neverStockedNone": "{branch} 的每件商品都有库存",
           "noCost": "{count, plural, other {# 件商品没有成本}}",
           "noCostDetail": "库存价值将不完整。不影响销售。",
-          "noCostNone": "每件商品都有成本"
+          "noCostNone": "每件商品都有成本",
+          "newPaymentsWaitingMore": "正在等待 {count}+ 台收银机重新加载。",
+          "sellingBranch": "一个营业中的销售分店",
+          "sellingBranchMissing": "没有营业中的分店。请在 设置 › 分店 中启用。",
+          "productSearch": "商品搜索已就绪",
+          "productSearchMissing": "开启商品销售前，请先完成库存目录的搜索数据补全。",
+          "activeProductsUnchecked": "在售商品",
+          "lotsMatchUnchecked": "{branch} 的批次余额",
+          "neverStockedUnchecked": "{branch} 有库存的商品",
+          "noCostUnchecked": "商品成本"
         },
         "fix": {
           "checkoutRules": "结账规则",
-          "stockRoles": "分配角色",
+          "stockRoles": "余额",
           "products": "商品",
           "lots": "批次",
           "openingStock": "期初库存",
-          "costs": "查看收货单"
+          "costs": "查看收货单",
+          "branches": "分店"
         },
         "startIn": "各分店的起始模式",
         "modes": {
@@ -1021,10 +1030,16 @@
         "start": "开始销售 · {state}",
         "couldNotStart": "无法开始。未保存任何内容。请重试。",
         "blocked": "仍有项目阻碍库存销售。请在上方修正后重试。",
-        "live": "库存销售已开始 · 商品：{state}",
         "liveMode": "{branch}：{state}",
         "liveHint": "以后关闭商品不会撤销库存：模式和盘点都会保留。",
-        "close": "关闭"
+        "close": "关闭",
+        "setupTips": "设置建议",
+        "noTips": "没有需要设置的了。",
+        "changedElsewhere": "已在其他地方更改。请重新检查选项。",
+        "productsLocked": "商品已经是{state}。请在结账规则中调低。",
+        "history": "设置记录",
+        "historyLine": "开始于 {date} · 商品：{state}",
+        "productsNow": "当前结账时的商品销售：{state}"
       }
     },
     "calendar": {

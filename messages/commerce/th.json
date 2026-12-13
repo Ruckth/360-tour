@@ -968,7 +968,6 @@
       },
       "goLive": {
         "open": "ตั้งค่าการขายสินค้าจากสต็อก",
-        "tips": "{count, plural, other {คำแนะนำการตั้งค่า # ข้อ}}",
         "checking": "กำลังตรวจทุกสาขา…",
         "couldNotLoad": "โหลดผลการตรวจไม่ได้",
         "tryAgain": "ลองอีกครั้ง",
@@ -984,7 +983,7 @@
           "newPaymentsOff": "เปลี่ยนไปใช้ระบบรับชำระเงินแบบใหม่และโหลดทุกเครื่องคิดเงินใหม่ก่อน",
           "newPaymentsWaiting": "รอเครื่องคิดเงิน {count, plural, other {# เครื่อง}} โหลดใหม่",
           "stockLead": "หัวหน้าสต็อกที่ {branch}",
-          "stockLeadMissing": "{branch} ยังไม่มีหัวหน้าสต็อก ต้องมีคนดูแลสต็อกที่นี่",
+          "stockLeadMissing": "{branch} ยังไม่มีหัวหน้าสต็อก กำหนดได้ที่ ยอดคงเหลือ › Branch stock access",
           "stockLeadCount": "หัวหน้าสต็อก {count, plural, other {# คน}}",
           "activeProducts": "{count, plural, =0 {ไม่มีสินค้าที่เปิดขาย} other {สินค้าพร้อมขาย # รายการ}}",
           "activeProductsMore": "สินค้าพร้อมขายมากกว่า {count} รายการ",
@@ -997,15 +996,25 @@
           "neverStockedNone": "สินค้าทุกรายการมีสต็อกที่ {branch}",
           "noCost": "{count, plural, other {สินค้า # รายการ ยังไม่มีต้นทุน}}",
           "noCostDetail": "มูลค่าสต็อกจะไม่ครบ แต่ไม่กระทบการขาย",
-          "noCostNone": "สินค้าทุกรายการมีต้นทุน"
+          "noCostNone": "สินค้าทุกรายการมีต้นทุน",
+          "newPaymentsWaitingMore": "รอเครื่องคิดเงิน {count}+ เครื่อง โหลดใหม่",
+          "sellingBranch": "สาขาที่เปิดขายอยู่",
+          "sellingBranchMissing": "ยังไม่มีสาขาที่เปิดใช้งาน เปิดได้ที่ ตั้งค่า › สาขา",
+          "productSearch": "การค้นหาสินค้าพร้อมแล้ว",
+          "productSearchMissing": "ทำการเติมข้อมูลค้นหาแคตตาล็อกสต็อกให้เสร็จก่อนเปิดขายสินค้า",
+          "activeProductsUnchecked": "สินค้าที่เปิดขาย",
+          "lotsMatchUnchecked": "ยอดล็อตที่ {branch}",
+          "neverStockedUnchecked": "สินค้าที่มีสต็อกที่ {branch}",
+          "noCostUnchecked": "ต้นทุนสินค้า"
         },
         "fix": {
           "checkoutRules": "กฎการคิดเงิน",
-          "stockRoles": "มอบหมายบทบาท",
+          "stockRoles": "ยอดคงเหลือ",
           "products": "สินค้า",
           "lots": "ล็อต",
           "openingStock": "สต็อกตั้งต้น",
-          "costs": "ดูใบรับสินค้า"
+          "costs": "ดูใบรับสินค้า",
+          "branches": "สาขา"
         },
         "startIn": "เริ่มแต่ละสาขาในโหมด",
         "modes": {
@@ -1015,16 +1024,22 @@
         },
         "blockLocked": "ใช้โหมดห้ามขายได้หลังนับสต็อกทั้งสาขา",
         "productSales": "การขายสินค้าที่จุดคิดเงิน",
-        "lowerLater": "ปิดการขายสินค้ากลับเป็นปิดได้ทุกเมื่อที่ ตั้งค่า › กฎการคิดเงิน",
+        "lowerLater": "ปิดการขายสินค้าได้ทุกเมื่อที่ ตั้งค่า › กฎการคิดเงิน",
         "fixFirst": "{count, plural, other {แก้ # ข้อที่ติดอยู่ก่อนเริ่ม}}",
-        "warningsDontBlock": "คำเตือนไม่ทำให้เริ่มขายไม่ได้",
+        "warningsDontBlock": "เริ่มขายได้แม้ยังมีคำเตือน",
         "start": "เริ่มขาย · {state}",
         "couldNotStart": "เริ่มไม่ได้ ไม่มีอะไรถูกบันทึก ลองอีกครั้ง",
         "blocked": "ยังมีข้อที่ติดอยู่ แก้ตามด้านบนแล้วลองอีกครั้ง",
-        "live": "เริ่มขายสินค้าจากสต็อกแล้ว · สินค้า: {state}",
         "liveMode": "{branch}: {state}",
         "liveHint": "ถ้าปิดการขายสินค้าภายหลัง โหมดและยอดนับสต็อกจะยังอยู่",
-        "close": "ปิด"
+        "close": "ปิด",
+        "setupTips": "คำแนะนำการตั้งค่า",
+        "noTips": "ไม่มีอะไรต้องตั้งค่าเพิ่ม",
+        "changedElsewhere": "มีการเปลี่ยนแปลงจากที่อื่น ตรวจตัวเลือกอีกครั้ง",
+        "productsLocked": "สินค้าตั้งเป็น {state} อยู่แล้ว ลดระดับได้ที่ กฎการคิดเงิน",
+        "history": "ประวัติการตั้งค่า",
+        "historyLine": "เริ่มเมื่อ {date} · สินค้า: {state}",
+        "productsNow": "การขายสินค้าที่จุดคิดเงินตอนนี้: {state}"
       }
     },
     "calendar": {

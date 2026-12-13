@@ -968,7 +968,6 @@
       },
       "goLive": {
         "open": "在庫販売を設定",
-        "tips": "{count, plural, other {設定のヒント #件}}",
         "checking": "全店舗を確認しています…",
         "couldNotLoad": "確認結果を読み込めませんでした。",
         "tryAgain": "再試行",
@@ -984,7 +983,7 @@
           "newPaymentsOff": "まず新しい決済に切り替え、すべてのレジを再読み込みしてください。",
           "newPaymentsWaiting": "{count, plural, other {#台のレジ}}の再読み込みを待っています。",
           "stockLead": "{branch}の在庫責任者",
-          "stockLeadMissing": "{branch}には在庫責任者がいません。誰かが在庫を管理する必要があります。",
+          "stockLeadMissing": "{branch}には在庫責任者がいません。残高 › Branch stock access で設定してください。",
           "stockLeadCount": "{count, plural, other {在庫責任者 #人}}",
           "activeProducts": "{count, plural, =0 {販売中の商品がありません} other {販売可能な商品 #点}}",
           "activeProductsMore": "販売可能な商品 {count}点以上",
@@ -997,15 +996,25 @@
           "neverStockedNone": "{branch}ではすべての商品に在庫があります",
           "noCost": "{count, plural, other {原価のない商品 #点}}",
           "noCostDetail": "在庫金額が不完全になります。販売には影響しません。",
-          "noCostNone": "すべての商品に原価があります"
+          "noCostNone": "すべての商品に原価があります",
+          "newPaymentsWaitingMore": "{count}台以上のレジの再読み込みを待っています。",
+          "sellingBranch": "販売中の店舗",
+          "sellingBranchMissing": "有効な店舗がありません。設定 › 店舗 で有効にしてください。",
+          "productSearch": "商品検索の準備ができています",
+          "productSearchMissing": "商品販売を有効にする前に、在庫カタログの検索データ作成を完了してください。",
+          "activeProductsUnchecked": "販売中の商品",
+          "lotsMatchUnchecked": "{branch}のロット残高",
+          "neverStockedUnchecked": "{branch}の在庫がある商品",
+          "noCostUnchecked": "商品の原価"
         },
         "fix": {
           "checkoutRules": "会計ルール",
-          "stockRoles": "役割を付与",
+          "stockRoles": "残高",
           "products": "商品",
           "lots": "ロット",
           "openingStock": "期首在庫",
-          "costs": "入荷記録を見る"
+          "costs": "入荷記録を見る",
+          "branches": "店舗"
         },
         "startIn": "各店舗の開始モード",
         "modes": {
@@ -1021,10 +1030,16 @@
         "start": "販売を開始 · {state}",
         "couldNotStart": "開始できませんでした。何も保存されていません。もう一度お試しください。",
         "blocked": "在庫販売をまだ妨げている項目があります。上で修正してから再試行してください。",
-        "live": "在庫販売を開始しました · 商品: {state}",
         "liveMode": "{branch}: {state}",
         "liveHint": "後で商品をオフにしても、モードと棚卸しはそのまま残ります。",
-        "close": "閉じる"
+        "close": "閉じる",
+        "setupTips": "設定のヒント",
+        "noTips": "設定することはもうありません。",
+        "changedElsewhere": "別の場所で変更されました。オプションをもう一度確認してください。",
+        "productsLocked": "商品はすでに{state}です。下げるには会計ルールで変更してください。",
+        "history": "設定の履歴",
+        "historyLine": "{date}に開始 · 商品: {state}",
+        "productsNow": "現在の会計での商品販売: {state}"
       }
     },
     "calendar": {

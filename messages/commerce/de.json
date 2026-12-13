@@ -968,7 +968,6 @@
       },
       "goLive": {
         "open": "Lagerverkauf einrichten",
-        "tips": "{count, plural, one {# Einrichtungstipp} other {# Einrichtungstipps}}",
         "checking": "Alle Filialen werden geprüft…",
         "couldNotLoad": "Die Prüfungen konnten nicht geladen werden.",
         "tryAgain": "Erneut versuchen",
@@ -984,7 +983,7 @@
           "newPaymentsOff": "Zuerst auf neue Zahlungen umstellen und jede Kasse neu laden.",
           "newPaymentsWaiting": "Warte darauf, dass {count, plural, one {# Kasse} other {# Kassen}} neu laden.",
           "stockLead": "Eine Lagerleitung in {branch}",
-          "stockLeadMissing": "{branch} hat keine Lagerleitung. Jemand muss sich um den Bestand dort kümmern.",
+          "stockLeadMissing": "{branch} hat keine Lagerleitung. Vergeben Sie eine unter Bestände › Branch stock access.",
           "stockLeadCount": "{count, plural, one {# Lagerleitung} other {# Lagerleitungen}}",
           "activeProducts": "{count, plural, =0 {Keine aktiven Produkte} one {# Produkt verkaufsbereit} other {# Produkte verkaufsbereit}}",
           "activeProductsMore": "Mehr als {count} Produkte verkaufsbereit",
@@ -997,15 +996,25 @@
           "neverStockedNone": "Jeder Artikel ist in {branch} eingelagert",
           "noCost": "{count, plural, one {# Artikel hat keine Kosten} other {# Artikel haben keine Kosten}}",
           "noCostDetail": "Der Lagerwert bleibt unvollständig. Der Verkauf ist nicht betroffen.",
-          "noCostNone": "Jeder Artikel hat Kosten"
+          "noCostNone": "Jeder Artikel hat Kosten",
+          "newPaymentsWaitingMore": "Warte auf {count}+ Kassen, die neu laden.",
+          "sellingBranch": "Eine aktive Verkaufsfiliale",
+          "sellingBranchMissing": "Keine Filiale ist aktiv. Aktivieren Sie eine unter Einstellungen › Filialen.",
+          "productSearch": "Die Produktsuche ist bereit",
+          "productSearchMissing": "Schließen Sie die Suchdaten des Lagerkatalogs ab, bevor Sie den Produktverkauf aktivieren.",
+          "activeProductsUnchecked": "Aktive Produkte",
+          "lotsMatchUnchecked": "Chargenbestände in {branch}",
+          "neverStockedUnchecked": "Eingelagerte Artikel in {branch}",
+          "noCostUnchecked": "Artikelkosten"
         },
         "fix": {
           "checkoutRules": "Kassenregeln",
-          "stockRoles": "Rolle vergeben",
+          "stockRoles": "Bestände",
           "products": "Produkte",
           "lots": "Chargen",
           "openingStock": "Anfangsbestand",
-          "costs": "Wareneingänge ansehen"
+          "costs": "Wareneingänge ansehen",
+          "branches": "Filialen"
         },
         "startIn": "Jede Filiale starten in",
         "modes": {
@@ -1021,10 +1030,16 @@
         "start": "Verkauf starten · {state}",
         "couldNotStart": "Start fehlgeschlagen. Nichts wurde gespeichert. Erneut versuchen.",
         "blocked": "Etwas verhindert noch den Lagerverkauf. Beheben Sie es oben und versuchen Sie es erneut.",
-        "live": "Lagerverkauf ist aktiv · Produkte: {state}",
         "liveMode": "{branch}: {state}",
         "liveHint": "Wenn Sie Produkte später auf Aus stellen, bleiben Modi und Zählungen erhalten.",
-        "close": "Schließen"
+        "close": "Schließen",
+        "setupTips": "Einrichtungstipps",
+        "noTips": "Nichts mehr einzurichten.",
+        "changedElsewhere": "Woanders geändert. Prüfen Sie die Optionen erneut.",
+        "productsLocked": "Produkte steht bereits auf {state}. Senken Sie es in den Kassenregeln.",
+        "history": "Einrichtungsverlauf",
+        "historyLine": "Gestartet {date} · Produkte: {state}",
+        "productsNow": "Produkte an der Kasse jetzt: {state}"
       }
     },
     "calendar": {

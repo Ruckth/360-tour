@@ -19,12 +19,21 @@ export const settingsEditResult = v.object({
   adjustmentId: v.id('commerceAdjustments'),
 });
 
+type AuditValue = AdjustmentCommand['input'][string];
+export type AuditValues = { [K in keyof CommerceSettings]?: (value: NonNullable<CommerceSettings[K]>) => AuditValue };
+function audited(values: AuditValues | undefined, key: string, value: unknown): AuditValue {
+  const summarize = values?.[key as keyof CommerceSettings] as ((value: unknown) => AuditValue) | undefined;
+  return value !== null && summarize ? summarize(value) : value as AuditValue;
+}
+
 type SettingsEdit = Pick<AdjustmentCommand, 'expectedRevision' | 'clientKey' | 'input' | 'kind'> & { reason: string };
 
 export async function editCommerceSettings(
   ctx: MutationCtx, actor: StaffActor, { reason, ...edit }: SettingsEdit,
   changes: (current: CommerceSettings) => Promise<Partial<CommerceSettings>>,
   afterApply?: () => Promise<void>,
+  /** How a field is kept in the adjustment audit, when its full value doesn't belong there (default: as is). */
+  auditValues?: AuditValues,
 ) {
   const row = await settingsDocument(ctx);
   const current = resolveCommerceSettings(row);
@@ -45,8 +54,8 @@ export async function editCommerceSettings(
         const previous = current[key as keyof CommerceSettings] ?? null;
         const next = value ?? null;
         if (JSON.stringify(convexToJson(previous)) !== JSON.stringify(convexToJson(next))) {
-          before[key] = previous;
-          after[key] = next;
+          before[key] = audited(auditValues, key, previous);
+          after[key] = audited(auditValues, key, next);
         }
       }
       if (!Object.keys(after).length) {

@@ -968,7 +968,6 @@
       },
       "goLive": {
         "open": "स्टॉक से बिक्री सेट करें",
-        "tips": "{count, plural, one {# सेटअप सुझाव} other {# सेटअप सुझाव}}",
         "checking": "सभी शाखाओं की जाँच हो रही है…",
         "couldNotLoad": "जाँचें लोड नहीं हो सकीं।",
         "tryAgain": "फिर से कोशिश करें",
@@ -984,7 +983,7 @@
           "newPaymentsOff": "पहले नए भुगतान पर जाएँ और हर टिल को फिर से लोड करें।",
           "newPaymentsWaiting": "{count, plural, one {# टिल} other {# टिल}} के फिर से लोड होने का इंतज़ार है।",
           "stockLead": "{branch} पर एक स्टॉक प्रमुख",
-          "stockLeadMissing": "{branch} में कोई स्टॉक प्रमुख नहीं है। किसी को वहाँ का स्टॉक संभालना होगा।",
+          "stockLeadMissing": "{branch} में कोई स्टॉक प्रमुख नहीं है। शेष › Branch stock access में एक दें।",
           "stockLeadCount": "{count, plural, one {# स्टॉक प्रमुख} other {# स्टॉक प्रमुख}}",
           "activeProducts": "{count, plural, =0 {कोई सक्रिय उत्पाद नहीं} one {# उत्पाद बिक्री के लिए तैयार} other {# उत्पाद बिक्री के लिए तैयार}}",
           "activeProductsMore": "{count} से अधिक उत्पाद बिक्री के लिए तैयार",
@@ -997,15 +996,25 @@
           "neverStockedNone": "{branch} पर हर आइटम स्टॉक में है",
           "noCost": "{count, plural, one {# आइटम की कोई लागत नहीं} other {# आइटम की कोई लागत नहीं}}",
           "noCostDetail": "स्टॉक का मूल्य अधूरा रहेगा। बिक्री पर असर नहीं पड़ता।",
-          "noCostNone": "हर आइटम की लागत है"
+          "noCostNone": "हर आइटम की लागत है",
+          "newPaymentsWaitingMore": "{count}+ टिल के फिर से लोड होने का इंतज़ार है।",
+          "sellingBranch": "एक सक्रिय बिक्री शाखा",
+          "sellingBranchMissing": "कोई शाखा सक्रिय नहीं है। सेटिंग्स › शाखाएँ में एक सक्रिय करें।",
+          "productSearch": "उत्पाद खोज तैयार है",
+          "productSearchMissing": "उत्पाद बिक्री चालू करने से पहले स्टॉक कैटलॉग का खोज डेटा पूरा करें।",
+          "activeProductsUnchecked": "सक्रिय उत्पाद",
+          "lotsMatchUnchecked": "{branch} पर लॉट शेष",
+          "neverStockedUnchecked": "{branch} पर स्टॉक वाले आइटम",
+          "noCostUnchecked": "आइटम लागत"
         },
         "fix": {
           "checkoutRules": "चेकआउट नियम",
-          "stockRoles": "भूमिका दें",
+          "stockRoles": "शेष",
           "products": "उत्पाद",
           "lots": "लॉट",
           "openingStock": "शुरुआती स्टॉक",
-          "costs": "रसीदें देखें"
+          "costs": "रसीदें देखें",
+          "branches": "शाखाएँ"
         },
         "startIn": "हर शाखा को इसमें शुरू करें",
         "modes": {
@@ -1021,10 +1030,16 @@
         "start": "बिक्री शुरू करें · {state}",
         "couldNotStart": "शुरू नहीं हो सका। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
         "blocked": "अभी भी कुछ स्टॉक से बिक्री रोक रहा है। ऊपर ठीक करें, फिर कोशिश करें।",
-        "live": "स्टॉक से बिक्री चालू है · उत्पाद: {state}",
         "liveMode": "{branch}: {state}",
         "liveHint": "बाद में उत्पादों को बंद करने से स्टॉक नहीं बदलता: मोड और गिनतियाँ बनी रहती हैं।",
-        "close": "बंद करें"
+        "close": "बंद करें",
+        "setupTips": "सेटअप सुझाव",
+        "noTips": "सेट करने को कुछ नहीं बचा।",
+        "changedElsewhere": "कहीं और बदला गया। विकल्प फिर से जाँचें।",
+        "productsLocked": "उत्पाद पहले से {state} पर है। इसे चेकआउट नियम में कम करें।",
+        "history": "सेटअप इतिहास",
+        "historyLine": "{date} को शुरू हुआ · उत्पाद: {state}",
+        "productsNow": "चेकआउट पर उत्पाद अभी: {state}"
       }
     },
     "calendar": {

@@ -968,7 +968,6 @@
       },
       "goLive": {
         "open": "Set up stock selling",
-        "tips": "{count, plural, one {# setup tip} other {# setup tips}}",
         "checking": "Checking every branch…",
         "couldNotLoad": "Couldn't load the checks.",
         "tryAgain": "Try again",
@@ -984,7 +983,7 @@
           "newPaymentsOff": "Switch to new payments and reload every till first.",
           "newPaymentsWaiting": "Waiting for {count, plural, one {# till} other {# tills}} to reload.",
           "stockLead": "A stock lead at {branch}",
-          "stockLeadMissing": "{branch} has no stock lead. Someone must look after its stock.",
+          "stockLeadMissing": "{branch} has no stock lead. Give one in Balances › Branch stock access.",
           "stockLeadCount": "{count, plural, one {# stock lead} other {# stock leads}}",
           "activeProducts": "{count, plural, =0 {No active products} one {# product ready to sell} other {# products ready to sell}}",
           "activeProductsMore": "More than {count} products ready to sell",
@@ -997,15 +996,25 @@
           "neverStockedNone": "Every item stocked at {branch}",
           "noCost": "{count, plural, one {# item has no cost} other {# items have no cost}}",
           "noCostDetail": "Stock value will be incomplete. Selling is not affected.",
-          "noCostNone": "Every item has a cost"
+          "noCostNone": "Every item has a cost",
+          "newPaymentsWaitingMore": "Waiting for {count}+ tills to reload.",
+          "sellingBranch": "An active selling branch",
+          "sellingBranchMissing": "No branch is active. Activate one in Settings › Branches.",
+          "productSearch": "Product search is ready",
+          "productSearchMissing": "Finish the Stock catalog search backfill before enabling product sales.",
+          "activeProductsUnchecked": "Active products",
+          "lotsMatchUnchecked": "Lot balances at {branch}",
+          "neverStockedUnchecked": "Items stocked at {branch}",
+          "noCostUnchecked": "Item costs"
         },
         "fix": {
           "checkoutRules": "Checkout rules",
-          "stockRoles": "Give a role",
+          "stockRoles": "Balances",
           "products": "Products",
           "lots": "Lots",
           "openingStock": "Opening stock",
-          "costs": "See receipts"
+          "costs": "See receipts",
+          "branches": "Branches"
         },
         "startIn": "Start each branch in",
         "modes": {
@@ -1021,10 +1030,16 @@
         "start": "Start selling · {state}",
         "couldNotStart": "Couldn't start. Nothing was saved. Try again.",
         "blocked": "Something still blocks stock selling. Fix it above, then try again.",
-        "live": "Stock selling is live · Products: {state}",
         "liveMode": "{branch}: {state}",
         "liveHint": "Turning Products back to Off later doesn't undo stock: modes and counts stay.",
-        "close": "Close"
+        "close": "Close",
+        "setupTips": "Setup tips",
+        "noTips": "Nothing left to set up.",
+        "changedElsewhere": "Changed elsewhere. Check the options again.",
+        "productsLocked": "Products is already {state}. Lower it in Checkout rules.",
+        "history": "Setup history",
+        "historyLine": "Started {date} · Products: {state}",
+        "productsNow": "Products at checkout now: {state}"
       }
     },
     "calendar": {

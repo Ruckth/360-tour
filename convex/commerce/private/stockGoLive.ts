@@ -1,4 +1,4 @@
-import { ConvexError } from 'convex/values';
+import { ConvexError, convexToJson } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
@@ -6,8 +6,9 @@ import { readStockPolicy, type StaffActor } from '../../auth/model';
 import { listBranchesForAccess } from '../../branches/model';
 import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import type { StockSellMode } from '../../shared/commerce/stock';
+import { sha256 } from '../../shared/displayTokens';
 import type { CommerceSettings } from '../validators';
-import { readCommerceSettings } from './readSettings';
+import { readCommerceSettings, settingsDocument } from './readSettings';
 import { assertSaleSwitchRaise, paymentRolloutState, raisesSwitch } from './saleSwitchRaise';
 import { editCommerceSettings } from './settings';
 import { sellModeOf } from './stockAccess';
@@ -19,17 +20,25 @@ import { stockError, stockRead } from './stockLedger';
  * never passes.
  */
 export const GO_LIVE_LIMITS = {
-  variants: 1000, levels: 2000, lotBalances: 1000, tracked: 500, grants: 200, openings: 500, receiptLines: 3000,
+  variants: 1000, levels: 2000, lotBalances: 1000, tracked: 500, grants: 200, openings: 1000,
 };
 
-export type GoLiveCheckId = 'newPayments' | 'stockLead' | 'activeProducts' | 'lotsMatch' | 'neverStocked' | 'noCost';
-export type GoLiveFix = 'checkoutRules' | 'stockRoles' | 'products' | 'lots' | 'openingStock' | 'costs';
+/**
+ * The share of the invocation's read budget the warnings may never use: go-live still has to save
+ * the start modes, the settings edit (its replay and revision reads) and the history row after them.
+ * A warning read that would cut into it stops, and the warning reports `unchecked`.
+ */
+export const GO_LIVE_RESERVE = { documents: 500, ranges: 100, bytes: 1024 * 1024 };
+
+export type GoLiveCheckId =
+  | 'sellingBranch' | 'newPayments' | 'productSearch' | 'stockLead' | 'activeProducts' | 'lotsMatch' | 'neverStocked' | 'noCost';
+export type GoLiveFix = 'branches' | 'checkoutRules' | 'stockRoles' | 'products' | 'lots' | 'openingStock' | 'costs';
 export type GoLiveCheck = {
   id: GoLiveCheckId;
   severity: 'blocker' | 'warning' | 'ok';
   branchId?: Id<'branches'>;
   count?: number;
-  /** The count is a lower bound: there are more than the read limit. */
+  /** The count is a lower bound: there are more than it says. */
   atLeast?: true;
   /** The read could not finish within its limits: not a pass. */
   unchecked?: true;
@@ -37,34 +46,43 @@ export type GoLiveCheck = {
 };
 type Outcome = { failed: boolean; count?: number; atLeast?: true };
 
-/** A read that reached its limit. */
+/** A read that reached its limit, or would cut into the reserve. */
 class LimitReached extends Error {}
-
-async function bounded<T>(ctx: QueryCtx, limit: number, read: (take: number) => Promise<T[]>) {
-  const rows = await stockRead(ctx, () => read(limit + 1));
-  if (rows.length > limit) throw new LimitReached();
-  return rows;
-}
 
 function once<T>(load: () => Promise<T>) {
   let value: Promise<T> | undefined;
   return () => (value ??= load());
 }
 
-export async function readGoLiveChecks(ctx: QueryCtx, actor: StaffActor, settings?: CommerceSettings) {
-  const current = settings ?? await readCommerceSettings(ctx);
-  const branches = (await listBranchesForAccess(ctx, actor)).filter(branch => branch.state === 'active');
-  const policies = await Promise.all(branches.map(branch => stockRead(ctx, () => readStockPolicy(ctx, branch._id))));
+/** Everything the checks read: the report, and the policy rows go-live saves without reading them again. */
+async function collectGoLive(ctx: QueryCtx, actor: StaffActor, current: CommerceSettings) {
+  const budget = readBudget(ctx);
+  let optional = false;
+  /** While the warnings run, a read only starts if it leaves the reserve whole. */
+  const room = (documents: number, bytesPerDocument: number) => !optional || (
+    budget.documents + documents <= budget.maxDocuments - GO_LIVE_RESERVE.documents &&
+    budget.ranges + 1 <= budget.maxRanges - GO_LIVE_RESERVE.ranges &&
+    budget.bytes + documents * bytesPerDocument <= budget.maxBytes - GO_LIVE_RESERVE.bytes);
+  async function bounded<T>(limit: number, bytesPerDocument: number, read: (take: number) => Promise<T[]>) {
+    if (!room(limit + 1, bytesPerDocument)) throw new LimitReached();
+    const rows = await stockRead(ctx, () => read(limit + 1));
+    if (rows.length > limit) throw new LimitReached();
+    return rows;
+  }
 
-  const variants = once(() => bounded(ctx, GO_LIVE_LIMITS.variants, take => ctx.db.query('productVariants')
+  const branches = (await listBranchesForAccess(ctx, actor)).filter(branch => branch.state === 'active');
+  const policies = new Map<Id<'branches'>, Doc<'stockBranchPolicies'> | null>();
+  for (const branch of branches) policies.set(branch._id, await stockRead(ctx, () => readStockPolicy(ctx, branch._id)));
+
+  const variants = once(() => bounded(GO_LIVE_LIMITS.variants, 1024, take => ctx.db.query('productVariants')
     .withIndex('by_active_product', q => q.eq('status', 'active').eq('productStatus', 'active')).take(take)));
-  const tracked = once(() => bounded(ctx, GO_LIVE_LIMITS.tracked, take => ctx.db.query('stockTracking').take(take)));
-  const levels = new Map(branches.map(branch => [branch._id, once(() => bounded(ctx, GO_LIVE_LIMITS.levels, take =>
+  const tracked = once(() => bounded(GO_LIVE_LIMITS.tracked, 512, take => ctx.db.query('stockTracking').take(take)));
+  const levels = new Map(branches.map(branch => [branch._id, once(() => bounded(GO_LIVE_LIMITS.levels, 512, take =>
     ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q => q.eq('branchId', branch._id)).take(take)))]));
   const levelsAt = (branchId: Id<'branches'>) => levels.get(branchId)!();
 
   const checks: GoLiveCheck[] = [];
-  // Sequential on purpose: blockers read first, so a busy shop runs out of budget on a warning, not a blocker.
+  // Sequential on purpose: blockers read first, and the warnings only read what the reserve leaves.
   async function check(id: GoLiveCheckId, severity: 'blocker' | 'warning', fix: GoLiveFix, run: () => Promise<Outcome>, branchId?: Id<'branches'>) {
     const base = { id, fix: { kind: fix }, ...(branchId ? { branchId } : {}) };
     try {
@@ -77,13 +95,22 @@ export async function readGoLiveChecks(ctx: QueryCtx, actor: StaffActor, setting
   }
 
   // Blockers.
+  await check('sellingBranch', 'blocker', 'branches', async () => ({ failed: branches.length === 0, count: branches.length }));
   await check('newPayments', 'blocker', 'checkoutRules', async () => {
     const rollout = await paymentRolloutState(ctx, current);
-    return { failed: !rollout.ready, ...(rollout.pending ? { count: rollout.pending } : {}) };
+    return { failed: !rollout.ready, ...(rollout.pending ? { count: rollout.pending } : {}), ...(rollout.more ? { atLeast: true as const } : {}) };
   });
+  if (current.saleSwitches.products !== 'everyone') {
+    // Go-live raises Products, which needs the catalog search backfill finished (assertSaleSwitchRaise).
+    await check('productSearch', 'blocker', 'products', async () => {
+      const unindexed = await stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_active_product', q =>
+        q.eq('status', 'active').eq('productStatus', undefined)).first());
+      return { failed: unindexed !== null };
+    });
+  }
   for (const branch of branches) {
     await check('stockLead', 'blocker', 'stockRoles', async () => {
-      const grants = await bounded(ctx, GO_LIVE_LIMITS.grants, take =>
+      const grants = await bounded(GO_LIVE_LIMITS.grants, 512, take =>
         ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branch._id)).take(take));
       const staff = await Promise.all(grants.filter(grant => grant.roles.lead).map(grant => stockRead(ctx, () => ctx.db.get(grant.staffGrantId))));
       // As for approvers: only bound staff still assigned to the branch (or owners) look after it.
@@ -106,7 +133,7 @@ export async function readGoLiveChecks(ctx: QueryCtx, actor: StaffActor, setting
       const items = await tracked();
       if (!items.length) return { failed: false, count: 0 };
       const [lots, rows] = await Promise.all([
-        bounded(ctx, GO_LIVE_LIMITS.lotBalances, take => ctx.db.query('stockLotBalances')
+        bounded(GO_LIVE_LIMITS.lotBalances, 512, take => ctx.db.query('stockLotBalances')
           .withIndex('by_branchId_and_inStock_and_expiresAt', q => q.eq('branchId', branch._id).eq('inStock', true)).take(take)),
         levelsAt(branch._id),
       ]);
@@ -120,6 +147,7 @@ export async function readGoLiveChecks(ctx: QueryCtx, actor: StaffActor, setting
   }
 
   // Warnings.
+  optional = true;
   for (const branch of branches) {
     await check('neverStocked', 'warning', 'openingStock', async () => {
       const [items, rows] = await Promise.all([variants(), levelsAt(branch._id)]);
@@ -129,48 +157,47 @@ export async function readGoLiveChecks(ctx: QueryCtx, actor: StaffActor, setting
     }, branch._id);
   }
   await check('noCost', 'warning', 'costs', async () => {
+    // One shop-wide source for each kind of cost: opening-stock operations at any branch, then purchase receipt lines.
     const missing = new Set((await variants()).map(item => item._id));
-    // Opening stock lines first: one indexed range per branch, then each operation once.
-    for (const branch of branches) {
-      if (!missing.size) break;
-      const openings = await bounded(ctx, GO_LIVE_LIMITS.openings, take => ctx.db.query('stockMovements')
-        .withIndex('by_branch_and_kind_and_date', q => q.eq('branchId', branch._id).eq('kind', 'opening')).take(take));
-      const operationIds = new Set(openings.flatMap(row => {
-        const id = row.sourceId && ctx.db.normalizeId('stockOperations', row.sourceId);
-        return id ? [id] : [];
-      }));
-      for (const operationId of operationIds) {
-        const operation = await stockRead(ctx, () => ctx.db.get(operationId));
-        for (const line of operation?.lines ?? []) if (line.unitCost !== undefined) missing.delete(line.variantId);
-      }
-    }
-    // Purchase receipt lines have no item index: walk them until every item has a cost, within the limit.
     if (missing.size) {
-      const budget = readBudget(ctx);
+      if (!room(1, 16 * 1024)) throw new LimitReached();
       budget.range();
-      budget.assert();
       let read = 0;
-      for await (const line of ctx.db.query('supplierReceiptLines')) {
-        if (++read > GO_LIVE_LIMITS.receiptLines) throw new LimitReached();
-        budget.document(line);
+      for await (const operation of ctx.db.query('stockOperations').withIndex('by_kind', q => q.eq('kind', 'opening'))) {
+        if (++read > GO_LIVE_LIMITS.openings || !room(1, 16 * 1024)) throw new LimitReached();
+        budget.document(operation);
         budget.assert();
-        if (line.unitCost !== undefined) missing.delete(line.variantId);
+        for (const line of operation.lines) if (line.unitCost !== undefined) missing.delete(line.variantId);
         if (!missing.size) break;
       }
+    }
+    for (const variantId of [...missing]) {
+      if (!room(1, 4 * 1024)) throw new LimitReached();
+      const costed = await stockRead(ctx, () => ctx.db.query('supplierReceiptLines')
+        .withIndex('by_variantId_and_unitCost', q => q.eq('variantId', variantId).gte('unitCost', 0)).first());
+      if (costed) missing.delete(variantId);
     }
     return { failed: missing.size > 0, count: missing.size };
   });
 
-  return {
+  const report = {
     settingsRevision: current.revision,
     products: current.saleSwitches.products,
     live: current.stockGoLive ? goLiveResult(current.stockGoLive) : null,
-    branches: branches.map((branch, index) => ({
-      branchId: branch._id, name: branch.name, sellMode: sellModeOf(policies[index]),
-      blockUnlocked: policies[index]?.blockUnlockedAt !== undefined, policyRevision: policies[index]?.revision ?? 0,
-    })),
+    branches: branches.map(branch => {
+      const policy = policies.get(branch._id) ?? null;
+      return {
+        branchId: branch._id, name: branch.name, sellMode: sellModeOf(policy),
+        blockUnlocked: policy?.blockUnlockedAt !== undefined, policyRevision: policy?.revision ?? 0,
+      };
+    }),
     checks,
   };
+  return { report, policies };
+}
+
+export async function readGoLiveChecks(ctx: QueryCtx, actor: StaffActor) {
+  return (await collectGoLive(ctx, actor, await readCommerceSettings(ctx))).report;
 }
 
 function goLiveResult({ at, by, products, startModes }: NonNullable<CommerceSettings['stockGoLive']>) {
@@ -178,6 +205,8 @@ function goLiveResult({ at, by, products, startModes }: NonNullable<CommerceSett
 }
 
 const DEFAULT_REASON = 'Desk rehearsal';
+/** Go-live's own settings-edit keys: no Checkout rules save can share one, or stand in for its write. */
+const goLiveClientKey = (key: string) => `stock-go-live:${key}`;
 
 /**
  * Starts stock selling, once, in one transaction: re-runs the checks and refuses while anything
@@ -199,7 +228,7 @@ export async function startStockSelling(ctx: MutationCtx, actor: StaffActor, arg
   if (!reason) stockError('reason_required', 'Choose a reason first.');
   if (reason.length > 200) stockError('reason_too_long', 'Keep the reason within 200 characters.');
 
-  const report = await readGoLiveChecks(ctx, actor, settings);
+  const { report, policies } = await collectGoLive(ctx, actor, settings);
   const blockers = report.checks.filter(row => row.severity === 'blocker');
   if (blockers.length) throw new ConvexError({ code: 'go_live_blocked', message: 'Fix what blocks stock selling first.', blockers });
 
@@ -211,7 +240,8 @@ export async function startStockSelling(ctx: MutationCtx, actor: StaffActor, arg
   const startModes: { branchId: Id<'branches'>; sellMode: StockSellMode }[] = [];
   for (const branch of report.branches) {
     const { expectedRevision, sellMode = 'warn' } = chosen.get(branch.branchId)!;
-    const policy: Doc<'stockBranchPolicies'> | null = await stockRead(ctx, () => readStockPolicy(ctx, branch.branchId));
+    // Read by the checks in this transaction.
+    const policy = policies.get(branch.branchId) ?? null;
     if ((policy?.revision ?? 0) !== expectedRevision) stockError('STALE_STOCK_POLICY', 'This branch policy changed. Reload and try again.');
     if (sellMode === 'block' && policy?.blockUnlockedAt === undefined) {
       stockError('stock_mode_locked', `Count the whole ${branch.name} before using Block.`);
@@ -226,14 +256,21 @@ export async function startStockSelling(ctx: MutationCtx, actor: StaffActor, arg
   const requested = args.products ?? 'managers';
   const products = raisesSwitch(settings.saleSwitches.products, requested) ? requested : settings.saleSwitches.products;
   const stockGoLive = { at, by: actor.email, key: args.key, products, startModes };
+  // The settings audit keeps the go-live metadata and a fingerprint of the start modes, which the
+  // go-live record and the history row keep in full: a shop with many branches stays within its size.
+  const startModesSha256 = await sha256(JSON.stringify(convexToJson(startModes)));
   await editCommerceSettings(ctx, actor, {
-    kind: 'updateSettings', expectedRevision: args.settingsRevision, clientKey: args.key, reason,
-    input: { switches: { products: requested } },
+    kind: 'updateSettings', expectedRevision: args.settingsRevision, clientKey: goLiveClientKey(args.key), reason,
+    input: { operation: 'stockGoLive', switches: { products: requested }, startModesSha256 },
   }, async current => {
     const saleSwitches = { ...current.saleSwitches, products };
     await assertSaleSwitchRaise(ctx, current, saleSwitches);
     return { saleSwitches, stockGoLive };
+  }, undefined, {
+    stockGoLive: live => ({ at: live.at, by: live.by, key: live.key, products: live.products, branches: live.startModes.length, startModesSha256 }),
   });
+  // The settings edit returns an earlier receipt for a key it has seen; go-live succeeds only once its own record is saved.
+  if ((await settingsDocument(ctx))?.stockGoLive?.key !== args.key) throw new Error('The stock go-live record was not saved'); // invariant-only: the settings edit must write it
 
   const warnings = report.checks.filter(row => row.severity === 'warning')
     .map(({ id, branchId, count, unchecked }) => ({ id, ...(branchId ? { branchId } : {}), ...(count !== undefined ? { count } : {}), ...(unchecked ? { unchecked } : {}) }));

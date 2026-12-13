@@ -147,7 +147,6 @@ it('refuses go-live while the lots of a lot-tracked item do not add up to its ba
 it('reports a check that reaches its read limit as unchecked, never as a pass', async () => {
   const fx = await fixture();
   GO_LIVE_LIMITS.grants = 0;
-  GO_LIVE_LIMITS.receiptLines = 0;
   GO_LIVE_LIMITS.openings = 0;
   const report = await fx.checks();
   expect(report.checks.filter(row => row.id === 'stockLead')).toEqual([
@@ -240,4 +239,145 @@ it('refuses Block while the branch is locked and allows it once unlocked', async
   });
   const result = await fx.owner.mutation(stock.goLive, await fx.start('golive-block-unlocked', { sellMode: 'block' }));
   expect(result.startModes.map(row => row.sellMode)).toEqual(['block', 'block']);
+});
+
+it('returns the first result for the same key even with different arguments', async () => {
+  const fx = await fixture();
+  const first = await fx.owner.mutation(stock.goLive, await fx.start('golive-args'));
+  const changed = await fx.start('golive-args', { products: 'everyone', reason: 'Going live', sellMode: 'off' });
+  await expect(fx.owner.mutation(stock.goLive, { ...changed, settingsRevision: 0 })).resolves.toEqual(first);
+  expect((await fx.policies()).map(policy => policy?.sellMode)).toEqual(['warn', 'warn']);
+  expect(await fx.history()).toHaveLength(1);
+});
+
+it('never takes a Checkout rules save with the same key as the go-live write', async () => {
+  const fx = await fixture();
+  const args = await fx.start('shared-key', { reason: 'Desk rehearsal', products: 'managers' });
+  // The owner raised Products in Checkout rules with the key go-live is about to use.
+  await fx.owner.mutation(api.commerce.settings.updateRules, {
+    expectedRevision: args.settingsRevision, clientKey: 'shared-key', reason: 'Desk rehearsal', switches: { products: 'managers' },
+  });
+  await expect(fx.owner.mutation(stock.goLive, args)).rejects.toMatchObject({ data: { code: 'STALE_ADJUSTMENT_REVISION' } });
+  expect((await fx.settings()).stockGoLive).toBeUndefined();
+  expect((await fx.policies()).map(policy => policy?.sellMode)).toEqual([undefined, undefined]);
+  expect(await fx.history()).toHaveLength(0);
+  // With the current revision the same key goes live once, and only once.
+  await fx.owner.mutation(stock.goLive, await fx.start('shared-key'));
+  expect((await fx.settings()).stockGoLive).toMatchObject({ key: 'shared-key', products: 'managers' });
+  await expect(fx.owner.mutation(stock.goLive, await fx.start('another-key'))).rejects.toMatchObject({ data: { code: 'already_live' } });
+  expect(await fx.history()).toHaveLength(1);
+});
+
+/** Selling branches the owner leads, added to the fixture's two. */
+async function addBranches(fx: Fixture, count: number) {
+  return fx.t.run(async ctx => {
+    const roles = { requester: false, approver: false, buyer: false, receiver: true, lead: true };
+    const ids: Id<'branches'>[] = [];
+    for (let index = 0; index < count; index++) {
+      const branchId = await seedTestBranch(ctx, `branch-${index}`);
+      await ctx.db.insert('stockGrants', { branchId, staffGrantId: fx.ownerGrantId, roles, revision: 1, changedBy: 'seed', changedAt: 1 });
+      ids.push(branchId);
+    }
+    return ids;
+  });
+}
+
+it('goes live when a warning runs out of reads: the blockers and the write keep their share', async () => {
+  const fx = await fixture();
+  const extra = await addBranches(fx, 2);
+  // 499 opening operations at each of four branches, none with a cost: the robe stays costless.
+  await fx.t.run(async ctx => {
+    for (const branchId of [fx.resortId, fx.beachId, ...extra]) {
+      for (let index = 0; index < 499; index++) {
+        const operationId = await ctx.db.insert('stockOperations', { branchId, kind: 'opening', actor: 'seed', actorLabel: 'seed', createdAt: index, lines: [] });
+        await ctx.db.insert('stockMovements', {
+          branchId, variantId: fx.robeId, delta: 0, before: 0, after: 0, kind: 'opening', sourceKey: `bulk:${operationId}`,
+          actor: 'seed', createdAt: index, sourceId: operationId,
+        });
+      }
+    }
+  });
+  const report = await fx.checks();
+  expect(report.checks.filter(row => row.severity === 'blocker')).toEqual([]);
+  expect(report.checks.find(row => row.id === 'noCost')).toMatchObject({ severity: 'warning' });
+  await expect(fx.owner.mutation(stock.goLive, await fx.start('golive-busy'))).resolves.toMatchObject({ status: 'live' });
+  expect((await fx.settings()).stockGoLive).toMatchObject({ key: 'golive-busy' });
+});
+
+it('goes live with 130 selling branches, keeping the start modes out of the settings audit', async () => {
+  const fx = await fixture();
+  await addBranches(fx, 128);
+  const result = await fx.owner.mutation(stock.goLive, await fx.start('golive-wide'));
+  expect(result.startModes).toHaveLength(130);
+  expect((await fx.settings()).stockGoLive?.startModes).toHaveLength(130);
+  const history = await fx.history();
+  expect((history[0].after as { startModes: unknown[] }).startModes).toHaveLength(130);
+  const [edit] = (await fx.t.run(ctx => ctx.db.query('commerceAdjustments').collect())).filter(row => row.targetType === 'settings');
+  expect(edit.after).toMatchObject({ saleSwitches: { products: 'managers' }, stockGoLive: { key: 'golive-wide', branches: 130 } });
+  expect(JSON.stringify(edit.after)).not.toContain('"startModes"');
+  expect((edit.after as { stockGoLive: { startModesSha256: string } }).stockGoLive.startModesSha256).toMatch(/^[0-9a-f]{64}$/);
+});
+
+it('blocks go-live while the Products search backfill is unfinished', async () => {
+  const fx = await fixture();
+  await fx.t.run(ctx => ctx.db.patch(fx.robeId, { productStatus: undefined }));
+  await expectBlocked(fx, 'productSearch');
+});
+
+it('blocks go-live without an active selling branch, keeping the one go-live unused', async () => {
+  const fx = await fixture();
+  await fx.t.run(async ctx => {
+    for (const id of [fx.resortId, fx.beachId]) await ctx.db.patch(id, { state: 'suspended' });
+  });
+  const report = await fx.checks();
+  expect(report.branches).toEqual([]);
+  expect(report.checks.find(row => row.id === 'sellingBranch')).toMatchObject({ severity: 'blocker', count: 0 });
+  await expect(fx.owner.mutation(stock.goLive, { key: 'golive-empty', settingsRevision: 0, startModes: [] }))
+    .rejects.toMatchObject({ data: { code: 'go_live_blocked' } });
+  expect((await fx.settings()).stockGoLive).toBeUndefined();
+});
+
+it('says when there are more tills waiting than it counts', async () => {
+  const fx = await fixture();
+  await fx.t.run(async ctx => {
+    for (let index = 0; index < 33; index++) await ctx.db.insert('tills', { key: 'payment' });
+  });
+  expect((await fx.checks()).checks.find(row => row.id === 'newPayments')).toMatchObject({ severity: 'blocker', count: 32, atLeast: true });
+});
+
+it('takes costs from opening stock at any branch and from purchase receipt lines', async () => {
+  const fx = await fixture();
+  const noCost = async () => (await fx.checks()).checks.find(row => row.id === 'noCost');
+  // The robe's only cost is from opening stock at a branch that is now suspended.
+  const suspendedId = await fx.t.run(async ctx => {
+    const branchId = await seedTestBranch(ctx, 'old-kiosk');
+    await ctx.db.patch(branchId, { state: 'suspended' });
+    const movementId = await ctx.db.insert('stockMovements', {
+      branchId, variantId: fx.robeId, delta: 2, before: 0, after: 2, kind: 'opening', sourceKey: 'kiosk-opening', actor: 'seed', createdAt: 1,
+    });
+    await ctx.db.insert('stockOperations', {
+      branchId, kind: 'opening', actor: 'seed', actorLabel: 'seed', createdAt: 1,
+      lines: [{ variantId: fx.robeId, quantity: 2, before: 0, after: 2, delta: 2, revision: 0, needsRecount: false, movementId, unitCost: 9000 }],
+    });
+    return branchId;
+  });
+  expect(await noCost()).toMatchObject({ severity: 'ok', count: 0 });
+
+  // Without it, a purchase receipt line with a cost counts too; one without a cost doesn't.
+  await fx.t.run(async ctx => {
+    for (const row of await ctx.db.query('stockOperations').collect()) if (row.branchId === suspendedId) await ctx.db.delete(row._id);
+  });
+  expect(await noCost()).toMatchObject({ severity: 'warning', count: 1 });
+  const line = await fx.t.run(async ctx => {
+    const receiptId = await ctx.db.insert('supplierReceipts', {
+      branchId: fx.beachId, reference: 'R-1', kind: 'direct', lineCount: 2, acceptedUnits: 2, rejectedUnits: 0, heldUnits: 0,
+      hasExceptions: false, actorKey: 'seed', actorLabel: 'seed', createdAt: 1, revision: 0,
+    });
+    const line = { receiptId, branchId: fx.beachId, variantId: fx.robeId, item: { productName: 'Spa robe', variantLabel: 'Spa robe' }, accepted: 1, rejected: 0, corrected: 0, returned: 0 };
+    await ctx.db.insert('supplierReceiptLines', line);
+    return line;
+  });
+  expect(await noCost()).toMatchObject({ severity: 'warning', count: 1 });
+  await fx.t.run(ctx => ctx.db.insert('supplierReceiptLines', { ...line, unitCost: 0 }));
+  expect(await noCost()).toMatchObject({ severity: 'ok', count: 0 });
 });

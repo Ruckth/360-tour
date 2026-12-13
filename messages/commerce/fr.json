@@ -968,7 +968,6 @@
       },
       "goLive": {
         "open": "Configurer la vente sur stock",
-        "tips": "{count, plural, one {# conseil de configuration} other {# conseils de configuration}}",
         "checking": "Vérification de toutes les succursales…",
         "couldNotLoad": "Impossible de charger les vérifications.",
         "tryAgain": "Réessayer",
@@ -984,7 +983,7 @@
           "newPaymentsOff": "Passez d'abord aux nouveaux paiements et rechargez chaque caisse.",
           "newPaymentsWaiting": "En attente du rechargement de {count, plural, one {# caisse} other {# caisses}}.",
           "stockLead": "Un responsable du stock à {branch}",
-          "stockLeadMissing": "{branch} n'a pas de responsable du stock. Quelqu'un doit s'occuper de son stock.",
+          "stockLeadMissing": "{branch} n'a pas de responsable du stock. Attribuez-en un dans Soldes › Branch stock access.",
           "stockLeadCount": "{count, plural, one {# responsable du stock} other {# responsables du stock}}",
           "activeProducts": "{count, plural, =0 {Aucun produit actif} one {# produit prêt à la vente} other {# produits prêts à la vente}}",
           "activeProductsMore": "Plus de {count} produits prêts à la vente",
@@ -997,15 +996,25 @@
           "neverStockedNone": "Chaque article est en stock à {branch}",
           "noCost": "{count, plural, one {# article n'a pas de coût} other {# articles n'ont pas de coût}}",
           "noCostDetail": "La valeur du stock sera incomplète. La vente n'est pas affectée.",
-          "noCostNone": "Chaque article a un coût"
+          "noCostNone": "Chaque article a un coût",
+          "newPaymentsWaitingMore": "En attente du rechargement de {count}+ caisses.",
+          "sellingBranch": "Une succursale de vente active",
+          "sellingBranchMissing": "Aucune succursale n'est active. Activez-en une dans Paramètres › Succursales.",
+          "productSearch": "La recherche de produits est prête",
+          "productSearchMissing": "Terminez l'indexation de recherche du catalogue de stock avant d'activer la vente de produits.",
+          "activeProductsUnchecked": "Produits actifs",
+          "lotsMatchUnchecked": "Soldes des lots à {branch}",
+          "neverStockedUnchecked": "Articles en stock à {branch}",
+          "noCostUnchecked": "Coûts des articles"
         },
         "fix": {
           "checkoutRules": "Règles de caisse",
-          "stockRoles": "Attribuer un rôle",
+          "stockRoles": "Soldes",
           "products": "Produits",
           "lots": "Voir les lots",
           "openingStock": "Stock initial",
-          "costs": "Voir les réceptions"
+          "costs": "Voir les réceptions",
+          "branches": "Succursales"
         },
         "startIn": "Démarrer chaque succursale en",
         "modes": {
@@ -1021,10 +1030,16 @@
         "start": "Commencer à vendre · {state}",
         "couldNotStart": "Impossible de démarrer. Rien n'a été enregistré. Réessayez.",
         "blocked": "Quelque chose bloque encore la vente sur stock. Corrigez-le ci-dessus, puis réessayez.",
-        "live": "La vente sur stock est active · Produits : {state}",
         "liveMode": "{branch} : {state}",
         "liveHint": "Si vous désactivez Produits plus tard, les modes et les inventaires restent.",
-        "close": "Fermer"
+        "close": "Fermer",
+        "setupTips": "Conseils de configuration",
+        "noTips": "Plus rien à configurer.",
+        "changedElsewhere": "Modifié ailleurs. Vérifiez à nouveau les options.",
+        "productsLocked": "Produits est déjà sur {state}. Abaissez-le dans Règles de caisse.",
+        "history": "Historique de configuration",
+        "historyLine": "Démarré {date} · Produits : {state}",
+        "productsNow": "Produits en caisse maintenant : {state}"
       }
     },
     "calendar": {
