@@ -364,6 +364,73 @@ it('a suspended selling branch: the panel says so instead of showing its stock, 
   await expect(startPay(fx, orderId, 'suspended')).resolves.toMatchObject({ status: 'refused', code: 'branch_unavailable' });
 });
 
+it('a branch suspended after the first part was armed: payment goes on with the frozen catalogue, and so does the panel', async () => {
+  vi.useFakeTimers();
+  const fx = await fixture(3);
+  const { t, owner, branchId, variantId } = fx;
+  const orderId = await addLines(fx, 'frozen', [{ variantId, quantity: 1 }]);
+  const sale = await payOrder(fx, orderId, 'frozen');
+  await expect(sale.arm()).resolves.toMatchObject({ status: 'instruct' });
+  await t.run(ctx => ctx.db.patch(branchId, { state: 'suspended' }));
+  await expect(owner.query(stockLines, { orderId })).resolves.toMatchObject({ branchUnavailable: false, rows: [{ variantId, quantity: 1 }] });
+  await sale.take();
+  await expect(sale.settle()).resolves.toMatchObject({ status: 'settled' });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
+it('a started payment decides by what it stored, not by what this till holds: its credit branch and its parts still to charge', async () => {
+  vi.useFakeTimers();
+  const fx = await fixture(0, { tracked: true });
+  const { t, owner, branchId, variantId } = fx;
+  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, delta: 3, kind: 'opening', actor: 'seed', sourceKey: 'soon', lotReceipt: { code: 'L-SOON', expiresAt: Date.now() + 5 * 60_000 } }));
+  const orderId = await addLines(fx, 'stored', [{ variantId, quantity: 1 }]);
+  await payOrder(fx, orderId, 'stored');
+  // As payment reads it: the attempt pinned this branch as the order's credit branch, and a card part is still to arm.
+  await t.run(async ctx => {
+    await seedTestBranch(ctx);
+    await ctx.db.patch(orderId, { stockBranchId: undefined, creditBranchId: branchId });
+  });
+  // Another till (or a reload) knows of no credit and nothing to charge.
+  const panel = (await owner.query(stockLines, { orderId, charge: false }))!;
+  expect(panel.branchId).toBe(branchId);
+  expect(panel.rows[0]).toMatchObject({ protectReason: 'expiring' });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
+it('money already taken: a full hold cap refuses the next part without ending the payment, which goes on once a hold ends', async () => {
+  vi.useFakeTimers();
+  const fx = await fixture(103);
+  const { t, owner, tillId, load, branchId, variantId } = fx;
+  const orderId = await addLines(fx, 'split-cap', [{ variantId, quantity: 1 }]);
+  const order = (await t.run(ctx => ctx.db.get(orderId)))!;
+  const half = order.due / 2;
+  const opened = await owner.mutation(payments.startPaymentAttempt.startPaymentAttempt, {
+    orderId, tillId, tabKey, load, clientKey: 'pay-desk-split-cap-payment', expectedRevision: order.revision, expectedDue: order.due,
+    businessDate: resortTodayIso(), customers: [], vouchers: [],
+    legs: [{ key: 'card-one', method: 'card', amount: half }, { key: 'card-two', method: 'card', amount: order.due - half }],
+  });
+  if (opened.status !== 'ready') throw new Error(JSON.stringify(opened));
+  const attempt = { attemptId: opened.attempt.attemptId, ownerRevision: opened.attempt.ownerRevision, tillId, tabKey };
+  const arm = (legKey: string) => owner.mutation(payments.armPaymentLeg.armPaymentLeg, { ...attempt, load, legKey });
+  await expect(arm('card-one')).resolves.toMatchObject({ status: 'instruct' });
+  await owner.mutation(payments.recordPaymentLeg.recordPaymentLeg, { ...attempt, legKey: 'card-one', outcome: 'taken' });
+  // The first part's hold ends, and meanwhile the item fills up with other guests' holds.
+  await t.run(async ctx => {
+    for (const hold of await ctx.db.query('stockReservations').collect()) await ctx.db.patch(hold._id, { state: 'expired', closedAt: Date.now() });
+    for (let index = 0; index < 100; index++) {
+      await ctx.db.insert('stockReservations', { branchId, variantId, sourceKey: `guest-hold-${index}`, quantity: 1, expiresAt: Date.now() + 3_600_000, allocations: [], state: 'active', actor: 'stock', createdAt: Date.now() });
+    }
+  });
+  await expect(arm('card-two')).resolves.toMatchObject({ status: 'refused', code: 'STOCK_RESERVATION_LIMIT' });
+  expect((await t.run(ctx => ctx.db.get(attempt.attemptId)))?.status).toBe('collecting');
+  await t.run(async ctx => {
+    const hold = (await ctx.db.query('stockReservations').collect()).find(row => row.sourceKey === 'guest-hold-0')!;
+    await ctx.db.patch(hold._id, { state: 'released', closedAt: Date.now() });
+  });
+  await expect(arm('card-two')).resolves.toMatchObject({ status: 'instruct' });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
 it('an order without a stock branch keeping an old credit branch sells from the default branch, as payment does', async () => {
   const fx = await fixture(0);
   const { t, owner, branchId, variantId } = fx;

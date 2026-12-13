@@ -125,9 +125,7 @@
       "onHand": "现有库存 {count} 件",
       "quantityFor": "{name}的数量",
       "addNamed": "添加{name}",
-      "add": "添加",
-      "sellable": "可售 {count}",
-      "sellableUnknown": "库存情况未知"
+      "add": "添加"
     },
     "vouchers": {
       "presetAmount": "{amount} 礼券",
@@ -338,8 +336,8 @@
         "removeLine": "删除该行",
         "otherBranch": "{branch} 可售 {count}。",
         "off": "{branch} 的库存模式已关闭。此笔销售不会检查库存。",
-        "lots": "批次不能低于零，即使在警告模式下也是如此。",
-        "held": "{count} 件已为其他订单保留。保留的库存不能在此出售，即使在警告模式下也是如此。",
+        "lots": "批次在任何模式下都不能低于零。",
+        "held": "{count} 件已为其他订单保留。保留的库存在任何模式下都不能在此出售。",
         "till": "另一台收银机正在售出最后一件。请等到 {time}，或减少数量、删除该行。",
         "bins": "收款前请把已取出的商品移回未分配位置。",
         "expiring": "部分商品会在十分钟保留结束前过期。请减少数量或删除该行。",
@@ -358,7 +356,7 @@
         "inPackage": "在套餐 {name} 中",
         "manyRows": "在订单的 {count} 行中。请在订单中修改。",
         "onHand": "记录 {count}",
-        "removeNamed": "删除 {label}",
+        "removeNamed": "删除该行：{label}",
         "lockedHint": "收款已开始。请返回订单进行修改。"
       }
     },

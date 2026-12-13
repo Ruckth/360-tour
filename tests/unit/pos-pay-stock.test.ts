@@ -41,13 +41,13 @@ const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
 const count = (desk: Desk, name: string) => desk.calls.filter((call) => call.name === name).length;
 const methodsOff = () => ["Cash", "Card", "PromptPay", "Transfer"].every((label) => button(label)?.disabled);
 
-function Probe({ orderId, mode = "card" }: { orderId: OrderId; mode?: "card" | "none" }) {
+function Probe({ orderId, mode = "card" }: { orderId: OrderId; mode?: "card" | "none" | "split" }) {
   const view: OrderView | null | undefined = useQuery(api.pos.orders.getOrder, { orderId });
   if (!view) return null;
   return createElement(PayPanel, { view, mode, onBack: vi.fn(), onPaid: vi.fn() });
 }
 
-async function mount(desk: Desk, orderId: OrderId, mode?: "card" | "none") {
+async function mount(desk: Desk, orderId: OrderId, mode?: "card" | "none" | "split") {
   await act(async () => root.render(createElement(FixtureProvider, { backend: desk }, createElement(Probe, { orderId, mode }))));
   await settle();
 }
@@ -202,7 +202,7 @@ describe("pay panel · Products box", () => {
     await act(() => desk.refresh());
     await settle();
     expect(button("Reduce to 0")).toBeUndefined();
-    await act(async () => button("Remove Straw beach hat")!.click());
+    await act(async () => button("Remove line: Straw beach hat")!.click());
     await settle();
     expect(count(desk, REMOVE)).toBe(1);
     expect(desk.calls.find((call) => call.name === REMOVE)?.args).toMatchObject({ expected: { qty: 1, unitPrice: 45000 } });
@@ -272,7 +272,7 @@ describe("pay panel · Products box", () => {
     await settle();
     expect(boxText()).toContain("Payment has started. Go back to the order to change it.");
     expect(button("Reduce to 1")).toBeUndefined();
-    expect(button("Remove Straw beach hat")).toBeUndefined();
+    expect(button("Remove line: Straw beach hat")).toBeUndefined();
     await act(async () => button("Back to order")!.click());
     expect(onBack).toHaveBeenCalledOnce();
   }, 30000);
@@ -310,6 +310,27 @@ describe("pay panel · Products box", () => {
     expect(count(desk, START)).toBe(0);
   }, 30000);
 
+  it("a lot crossing the hold's edge is re-checked on time, keeping the last answer meanwhile", async () => {
+    const desk = await createPayDeskBackend();
+    const store = await shop(desk, "warn", [0]);
+    await desk.t.run(async (ctx) => {
+      await ctx.db.insert("stockTracking", { variantId: store.variants[0], enabledBy: "seed", enabledAt: Date.now() });
+      await writeStockMovement(ctx, { branchId: store.branchId, variantId: store.variants[0], delta: 3, kind: "opening", actor: "seed", sourceKey: "quarter", lotReceipt: { code: "L-QTR", expiresAt: Date.now() + 15 * 60_000 } });
+    });
+    const orderId = await order(desk, store, [1]);
+    await mount(desk, orderId, "split");
+    expect(boxText()).toContain("Products · all in stock");
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => seen.push(boxText()));
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    // Five minutes on, the lot ends inside a new checkout hold.
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000); });
+    await settle();
+    watch.disconnect();
+    expect(boxText()).toContain("Some units expire before the ten-minute checkout hold ends.");
+    expect(seen.some((text) => text.includes("Checking stock"))).toBe(false);
+  }, 30000);
+
   it("off: grey numbers, the Off line, and nothing to tick or fix", async () => {
     const desk = await createPayDeskBackend();
     const orderId = await order(desk, await shop(desk, "off", [1]), [3]);
@@ -336,7 +357,7 @@ describe("pay panel · Products box", () => {
     await act(() => desk.refresh());
     await mount(desk, orderId);
     expect(boxText()).toContain("From lot L-0415");
-    expect(boxText()).toContain("Lots can't go below zero, even in Warn.");
+    expect(boxText()).toContain("Lots can't go below zero in any mode.");
     expect(button("Reduce to 4")).toBeTruthy();
     expect(tickBox()).toBeNull();
     expect(methodsOff()).toBe(true);
@@ -369,6 +390,6 @@ describe("pay panel · Products box", () => {
     await settle();
     const notice = document.querySelector('[data-testid="receipt-stock-check"]')?.textContent ?? "";
     expect(notice).toContain("Paid, but stock needs a check");
-    expect(notice).toContain("Straw beach hat: sold 3, 1 were sellable.");
+    expect(notice).toContain("Straw beach hat: sold 3, 1 was sellable.");
   }, 30000);
 });

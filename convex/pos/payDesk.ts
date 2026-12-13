@@ -11,6 +11,7 @@ import { stockSellMode } from '../shared/commerce/stock';
 import { canReadCheckoutOrder } from './private/checkoutAccess';
 import { paymentCreditBranch } from './private/creditSpend';
 import { orderLines } from './private/orderLines';
+import { holdsInstruction } from './private/paymentAttempt';
 import { readOrderStockRows, sumStockDemand } from './private/stockDemand';
 import { decideStock, packedLots, paymentSellsAt, type StockRefusalReason } from './private/stockDecision';
 
@@ -113,12 +114,16 @@ export const stockLines = staffQuery({
     /** When the answer can next change by time alone; the panel reads again then. */
     recheckAt: v.optional(v.number()),
   })),
-  handler: async (ctx, { orderId, charge = true, credit }) => {
-    const order = await counted(ctx, () => ctx.db.get(orderId));
+  handler: async (ctx, args) => {
+    const order = await counted(ctx, () => ctx.db.get(args.orderId));
     if (!order) return null;
     const lines = await counted(ctx, () => orderLines(ctx, order._id));
+    // A started payment already pinned its credit branch on the order, and its own parts say whether a
+    // hold comes: payment reads those, whatever this till holds locally (another till, a reload).
+    const attempt = order.activeAttemptId ? await counted(ctx, () => ctx.db.get(order.activeAttemptId!)) : null;
+    const charge = attempt ? attempt.legs.some(leg => leg.state === 'planned' || leg.state === 'instructed') : args.charge ?? true;
     // The order as payment sees it: startPaymentAttempt pins or releases its credit branch first.
-    const paying = { ...order, creditBranchId: await paymentCreditBranch(ctx, order, lines, credit) };
+    const paying = attempt ? order : { ...order, creditBranchId: await paymentCreditBranch(ctx, order, lines, args.credit) };
     const sellsAt = paymentSellsAt(paying, lines);
     const branchId = sellsAt ?? (await readDefaultBranch(ctx))?._id;
     if (!branchId) return null;
@@ -130,7 +135,8 @@ export const stockLines = staffQuery({
     if (demand.size > COMMERCE_LIMITS.sale.distinctVariants) throw new ConvexError({ code: 'variant_limit', message: 'Split the product rows into two orders.' });
     const sellMode = demand.size ? await readSellMode(ctx, branch._id) : 'warn';
     const head = { sellMode, branchId: branch._id, branchName: branch.name };
-    if (sellsAt && branch.state !== 'active') return { ...head, branchUnavailable: true, rows: [] };
+    // Payment skips this once the attempt's catalogue is frozen (its first part was armed).
+    if (sellsAt && branch.state !== 'active' && !(attempt && holdsInstruction(attempt))) return { ...head, branchUnavailable: true, rows: [] };
 
     const packing = packedLots(rows);
     const now = Date.now();

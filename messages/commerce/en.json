@@ -125,9 +125,7 @@
       "onHand": "{count} on hand",
       "quantityFor": "Quantity for {name}",
       "addNamed": "Add {name}",
-      "add": "Add",
-      "sellable": "{count} sellable",
-      "sellableUnknown": "Availability unknown"
+      "add": "Add"
     },
     "vouchers": {
       "presetAmount": "{amount} voucher",
@@ -338,8 +336,8 @@
         "removeLine": "Remove line",
         "otherBranch": "{branch} has {count} sellable.",
         "off": "Stock mode is Off at {branch}. This sale won't be checked.",
-        "lots": "Lots can't go below zero, even in Warn.",
-        "held": "{count} are held for another order. Held stock can't be sold here, even in Warn.",
+        "lots": "Lots can't go below zero in any mode.",
+        "held": "{count, plural, one {# is held} other {# are held}} for another order. Held stock can't be sold here in any mode.",
         "till": "Another till is selling the last one. Wait until {time}, or reduce or remove the line.",
         "bins": "Move the picked units to Unassigned before taking payment.",
         "expiring": "Some units expire before the ten-minute checkout hold ends. Reduce the quantity or remove the line.",
@@ -350,7 +348,7 @@
         "changed": "Stock changed while you were checking. Check again.",
         "fixFirst": "Fix the short products to take payment.",
         "paidTitle": "Paid, but stock needs a check",
-        "paidRow": "{label}: sold {quantity}, {count} were sellable.",
+        "paidRow": "{label}: sold {quantity}, {count, plural, one {# was} other {# were}} sellable.",
         "paidHint": "Count these items when you can; the difference is recorded for the stock team.",
         "packing": "{label}: the packed lots changed or don't cover the row. Pack it again on the order.",
         "holds": "{label} has too many live holds to add this sale's. Try again when one ends.",
@@ -358,7 +356,7 @@
         "inPackage": "Inside package {name}",
         "manyRows": "On {count} rows of the order. Change them there.",
         "onHand": "{count} on record",
-        "removeNamed": "Remove {label}",
+        "removeNamed": "Remove line: {label}",
         "lockedHint": "Payment has started. Go back to the order to change it."
       }
     },

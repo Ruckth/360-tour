@@ -47,8 +47,10 @@ export type StockRefusalReason = 'bins' | 'packing' | 'protected' | 'expiring' |
 export async function decideStock(ctx: PaymentCtx, input: {
   order: Pick<Doc<'orders'>, '_id' | 'stockBranchId'>; branchId: Id<'branches'>; variant: { id: Id<'productVariants'>; label: string };
   quantity: number; packed?: Packed; stockHoldUntil?: number; now: number;
+  /** Money for this sale was already taken: a full hold cap is then left to the hold itself, which refuses without ending the payment. */
+  moneyTaken?: boolean;
 }) {
-  const { order, branchId, variant, quantity, packed, stockHoldUntil, now } = input;
+  const { order, branchId, variant, quantity, packed, stockHoldUntil, now, moneyTaken } = input;
   const stocks = await paymentRange(ctx, () => ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId',
     q => q.eq('variantId', variant.id).eq('branchId', branchId)).take(2));
   if (stocks.length > 1) paymentError('stock_changed', 'There is more than one stock record for this variant.');
@@ -90,7 +92,7 @@ export async function decideStock(ctx: PaymentCtx, input: {
       `${variant.label}: some units expire before the ten-minute checkout hold ends. Use a later-expiring lot or reduce the quantity.`);
   }
   // The checkout hold placed at arm (reserveStock) has room only below the item's live-hold cap.
-  if (stockHoldUntil !== undefined && holdAtArm && availability.holds.length >= maxActiveReservations) {
+  if (stockHoldUntil !== undefined && !moneyTaken && holdAtArm && availability.holds.length >= maxActiveReservations) {
     return refuse('STOCK_RESERVATION_LIMIT', 'holds', 'Too many active stock holds for this item.');
   }
   return { ...result, refusal: undefined };

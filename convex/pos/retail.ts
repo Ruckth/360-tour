@@ -5,10 +5,10 @@ import { assertFinalRangePrice, rangeAmounts, rangedPriceValidator, sameRangedPr
 import { reserveStock, releaseStock } from '../commerce/model';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
-import { ConvexError, v } from 'convex/values';
+import { v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
 import { listBranchesForAccess, requireBranchAccess } from '../branches/model';
-import { readCommerceSettings, readStockAvailability } from '../commerce/model';
+import { readCommerceSettings } from '../commerce/model';
 import { readBudget } from '../lib/readBudget';
 import { MAX_QTY } from '../shared/orderMath';
 import { assertRoom, CURRENCY, lineSnapshot, logOrder, orderForWrite, refreshOrder } from './private/orderModel';
@@ -22,8 +22,6 @@ const branchValidator = v.object({ branchId: v.id('branches'), name: v.string() 
 const variantValidator = v.object({
   variantId: v.id('productVariants'), productName: v.string(), label: v.string(),
   sku: v.union(v.string(), v.null()), price: v.number(), rangedPrice: v.optional(rangedPriceValidator), onHand: v.number(), needsRecount: v.boolean(),
-  /** What can be sold here now (readStockAvailability); null when the item's stock can't be read. */
-  sellable: v.union(v.number(), v.null()),
 });
 
 export const branches = staffQuery({
@@ -59,14 +57,7 @@ export const browse = staffQuery({
       const stock = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q =>
         q.eq('variantId', variant._id).eq('branchId', branchId)).unique();
       if (stock) budget.document(stock);
-      const onHand = stock?.onHand ?? 0;
-      let sellable: number | null = null;
-      try {
-        sellable = (await readStockAvailability(ctx, { branchId, variantId: variant._id, onHand })).sellable;
-      } catch (error) {
-        if (!(error instanceof ConvexError)) throw error;
-      }
-      return { sellable, variantId: variant._id, label: variant.label, productName: variant.productName ?? variant.label,
+      return { variantId: variant._id, label: variant.label, productName: variant.productName ?? variant.label,
         sku: variant.sku ?? null, price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: stock?.onHand ?? 0, needsRecount: stock?.needsRecount ?? false };
     }));
     budget.assert();

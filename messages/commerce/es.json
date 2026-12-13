@@ -125,9 +125,7 @@
       "onHand": "{count} en existencias",
       "quantityFor": "Cantidad de {name}",
       "addNamed": "Añadir {name}",
-      "add": "Añadir",
-      "sellable": "{count} vendibles",
-      "sellableUnknown": "Disponibilidad desconocida"
+      "add": "Añadir"
     },
     "vouchers": {
       "presetAmount": "Vale de {amount}",
@@ -338,8 +336,8 @@
         "removeLine": "Quitar línea",
         "otherBranch": "{branch} tiene {count} vendibles.",
         "off": "El modo de stock está desactivado en {branch}. Esta venta no se comprobará.",
-        "lots": "Los lotes no pueden quedar por debajo de cero, ni siquiera en Avisar.",
-        "held": "{count} están reservados para otro pedido. El stock reservado no se puede vender aquí, ni siquiera en Avisar.",
+        "lots": "Los lotes no pueden quedar por debajo de cero en ningún modo.",
+        "held": "{count, plural, one {# está reservado} other {# están reservados}} para otro pedido. El stock reservado no se puede vender aquí en ningún modo.",
         "till": "Otra caja está vendiendo la última unidad. Espera hasta las {time} o reduce o quita la línea.",
         "bins": "Pasa las unidades recogidas a Sin asignar antes de cobrar.",
         "expiring": "Algunas unidades caducan antes de que termine la reserva de diez minutos. Reduce la cantidad o quita la línea.",
@@ -350,7 +348,7 @@
         "changed": "El stock cambió mientras lo comprobabas. Vuelve a comprobarlo.",
         "fixFirst": "Corrige los productos que faltan para cobrar.",
         "paidTitle": "Pagado, pero hay que revisar el stock",
-        "paidRow": "{label}: vendidos {quantity}, había {count} vendibles.",
+        "paidRow": "{label}: vendidos {quantity}, {count, plural, one {había # vendible} other {había # vendibles}}.",
         "paidHint": "Cuenta estos artículos cuando puedas; la diferencia queda registrada para el equipo de stock.",
         "packing": "{label}: los lotes empaquetados cambiaron o no cubren la fila. Vuelve a empaquetar en el pedido.",
         "holds": "{label} tiene demasiadas reservas activas para añadir la de esta venta. Inténtalo cuando termine una.",
@@ -358,7 +356,7 @@
         "inPackage": "Dentro del paquete {name}",
         "manyRows": "En {count} filas del pedido. Cámbialas allí.",
         "onHand": "{count} registrados",
-        "removeNamed": "Quitar {label}",
+        "removeNamed": "Quitar línea: {label}",
         "lockedHint": "El cobro ya empezó. Vuelve al pedido para cambiarlo."
       }
     },

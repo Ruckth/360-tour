@@ -33,7 +33,7 @@ afterEach(async () => {
   calls.results.mockReset();
 });
 
-async function mountProducts(at: string, stock: { sellable?: number | null } = {}) {
+async function mountProducts(at: string) {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.setSystemTime(new Date(at));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -42,7 +42,7 @@ async function mountProducts(at: string, stock: { sellable?: number | null } = {
   root = createRoot(host);
   const variant = {
     variantId: "variant_1", productName: "Tea", label: "Tea", price: 10000, onHand: 8,
-    rangedPrice: { minimum: 10000, maximum: 15000, deposit: 3000, conditions: "ราคาขึ้นอยู่กับบรรจุภัณฑ์" }, ...stock,
+    rangedPrice: { minimum: 10000, maximum: 15000, deposit: 3000, conditions: "ราคาขึ้นอยู่กับบรรจุภัณฑ์" },
   };
   calls.results.mockReturnValue([variant]);
   const run: Run = async task => { await task(undefined, {}); return true; };
@@ -152,14 +152,4 @@ it("finishes a product addition that stayed pending across the cutoff", async ()
   expect(calls.add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     pickupBy: Date.parse("2026-12-04T23:59:59+07:00"),
   }));
-});
-
-it("shows the branch's sellable count, and availability unknown when stock can't be read, never the raw count", async () => {
-  await mountProducts("2026-12-03T18:00:00Z", { sellable: 5 });
-  expect(host.textContent).toContain(commerceTh.Commerce.retail.sellable.replace("{count}", "5"));
-  await act(async () => root.unmount());
-  host.remove();
-  await mountProducts("2026-12-03T18:00:00Z", { sellable: null });
-  expect(host.textContent).toContain(commerceTh.Commerce.retail.sellableUnknown);
-  expect(host.textContent).not.toContain(commerceTh.Commerce.retail.onHand.replace("{count}", "8"));
 });

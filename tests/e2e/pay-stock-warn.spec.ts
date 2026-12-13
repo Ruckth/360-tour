@@ -83,7 +83,7 @@ test('a Warn sale past sellable needs the in-hand tick before payment and flags 
 
     await expect(page.getByRole('article', { name: 'Receipt', exact: true })).toContainText(name);
     await expect(page.getByTestId('receipt-stock-check')).toContainText('Paid, but stock needs a check');
-    await expect(page.getByTestId('receipt-stock-check')).toContainText(`${name} · Natural: sold 3, 1 were sellable.`);
+    await expect(page.getByTestId('receipt-stock-check')).toContainText(`${name} · Natural: sold 3, 1 was sellable.`);
     const paid = await owner.query(api.pos.orders.getOrder, { orderId });
     expect(paid?.order.status).toBe('paid');
   }

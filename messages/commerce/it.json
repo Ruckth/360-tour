@@ -125,9 +125,7 @@
       "onHand": "{count} in giacenza",
       "quantityFor": "Quantità di {name}",
       "addNamed": "Aggiungi {name}",
-      "add": "Aggiungi",
-      "sellable": "{count} vendibili",
-      "sellableUnknown": "Disponibilità sconosciuta"
+      "add": "Aggiungi"
     },
     "vouchers": {
       "presetAmount": "Buono da {amount}",
@@ -338,8 +336,8 @@
         "removeLine": "Rimuovi riga",
         "otherBranch": "{branch} ha {count} vendibili.",
         "off": "La modalità stock è disattivata a {branch}. Questa vendita non sarà controllata.",
-        "lots": "I lotti non possono scendere sotto zero, nemmeno in Avvisa.",
-        "held": "{count} sono riservati a un altro ordine. Lo stock riservato non si può vendere qui, nemmeno in Avvisa.",
+        "lots": "I lotti non possono scendere sotto zero in nessuna modalità.",
+        "held": "{count, plural, one {# è riservato} other {# sono riservati}} a un altro ordine. Lo stock riservato non si può vendere qui in nessuna modalità.",
         "till": "Un’altra cassa sta vendendo l’ultimo pezzo. Aspetta fino alle {time}, oppure riduci o rimuovi la riga.",
         "bins": "Riporta le unità prelevate in Non assegnato prima di incassare.",
         "expiring": "Alcune unità scadono prima della fine della riserva di dieci minuti. Riduci la quantità o rimuovi la riga.",
@@ -350,7 +348,7 @@
         "changed": "Lo stock è cambiato mentre controllavi. Controlla di nuovo.",
         "fixFirst": "Correggi i prodotti mancanti per incassare.",
         "paidTitle": "Pagato, ma lo stock va controllato",
-        "paidRow": "{label}: venduti {quantity}, {count} erano vendibili.",
+        "paidRow": "{label}: venduti {quantity}, {count, plural, one {# era vendibile} other {# erano vendibili}}.",
         "paidHint": "Conta questi articoli appena puoi; la differenza è registrata per il team di magazzino.",
         "packing": "{label}: i lotti confezionati sono cambiati o non coprono la riga. Riconfeziona nell'ordine.",
         "holds": "{label} ha troppe prenotazioni attive per aggiungere quella di questa vendita. Riprova quando una scade.",
@@ -358,7 +356,7 @@
         "inPackage": "Nel pacchetto {name}",
         "manyRows": "Su {count} righe dell'ordine. Modificale lì.",
         "onHand": "{count} registrati",
-        "removeNamed": "Rimuovi {label}",
+        "removeNamed": "Rimuovi riga: {label}",
         "lockedHint": "Il pagamento è iniziato. Torna all'ordine per modificarlo."
       }
     },

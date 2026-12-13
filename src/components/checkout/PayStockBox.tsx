@@ -47,10 +47,14 @@ export function usePayStock(view: OrderView, plan: { charge: boolean; credit?: {
   const goods = hasGoods(view);
   // The answer can change by time alone (a lot expiring); the server says when, and it is read again then.
   const [asOf, setAsOf] = useState<number | undefined>(undefined);
-  const read = useQueryStatus(api.pos.payDesk.stockLines, goods
-    ? { orderId: view.order._id, charge: plan.charge, ...(plan.credit ? { credit: plan.credit } : {}), ...(asOf ? { asOf } : {}) }
-    : "skip");
-  const lines = read.status === "success" ? read.data : undefined;
+  const args = { orderId: view.order._id, charge: plan.charge, ...(plan.credit ? { credit: plan.credit } : {}) };
+  const read = useQueryStatus(api.pos.payDesk.stockLines, goods ? { ...args, ...(asOf ? { asOf } : {}) } : "skip");
+  // While a timed re-check reads again, the last answer for the same order and plan stays (no flash of "Checking stock…").
+  const key = JSON.stringify(args);
+  const [kept, setKept] = useState<{ key: string; data: StockLines | null } | null>(null);
+  if (read.status === "success" && (kept?.key !== key || kept.data !== read.data)) setKept({ key, data: read.data });
+  const rechecking = read.status === "pending" && asOf !== undefined && kept?.key === key;
+  const lines = read.status === "success" ? read.data : rechecking ? kept?.data : undefined;
   const recheckAt = lines?.recheckAt;
   useEffect(() => {
     if (recheckAt === undefined) return;
@@ -61,7 +65,7 @@ export function usePayStock(view: OrderView, plan: { charge: boolean; credit?: {
   const [ticks, setTicks] = useState<ReadonlyMap<string, string>>(() => new Map());
   // Rows whose tick was voided by new numbers, for the "stock changed" warning; kept apart from the ticks.
   const [changed, setChanged] = useState<ReadonlySet<string>>(() => new Set());
-  const state: "none" | "loading" | "unknown" | "ready" = !goods ? "none" : read.status === "pending" ? "loading" : read.status === "error" || !lines ? "unknown" : "ready";
+  const state: "none" | "loading" | "unknown" | "ready" = !goods ? "none" : read.status === "pending" && !rechecking ? "loading" : read.status === "error" || !lines ? "unknown" : "ready";
   const rows = state === "ready" && lines ? lines.rows : [];
   const mode: SellMode = lines?.sellMode ?? "warn";
   const needs = new Map<string, StockNeed>(rows.map((row) => [row.variantId, stockNeed(mode, row)]));
@@ -163,7 +167,8 @@ export function PayStockBox({ stock, disabled, locked, onBack }: { stock: PaySto
         </ul>
       )}
       {sellMode === "off" ? <p data-testid="pay-stock-off" className="text-muted-foreground [overflow-wrap:anywhere]">{s("pay.stock.off", { branch: branchName })}</p> : null}
-      <p role="status" data-testid="pay-stock-status" className="text-xs text-amber-800 empty:hidden dark:text-amber-300">{announce}</p>
+      {/* Always rendered, so screen readers announce a change; hidden while there is nothing to say. */}
+      <p role="status" data-testid="pay-stock-status" className={cn("text-xs text-amber-800 dark:text-amber-300", !announce && "sr-only")}>{announce}</p>
     </section>
   );
 }

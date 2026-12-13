@@ -816,38 +816,3 @@ it('refuses an expired quote replay and lets staff remove its unpaid line and ca
   })).resolves.toBe(orderId);
   expect(await owner.query(retail.pickups, { ...list, state: 'cancelled' })).toMatchObject({ page: [{ id: lineId, refundDue: 10000 }] });
 });
-
-it('the picker shows sellable stock per item: held, binned and tracked stock counted, unreadable stock as unknown', async () => {
-  const { t, owner, branchId, variantId } = await stockFixture(8);
-  const ids = await t.run(async ctx => {
-    const base = (await ctx.db.get(variantId))!;
-    const variant = (label: string) => ctx.db.insert('productVariants', {
-      productId: base.productId, label, sku: `POUCH-${label}`, normalizedSku: `pouch-${label.toLowerCase()}`, productName: 'Travel pouch', productStatus: 'active',
-      searchText: `Travel pouch ${label}`, price: 30000, status: 'active', optionValueIds: [], revision: 0,
-    });
-    // Held: 3 of the 8 pouches are held for another guest.
-    await ctx.db.insert('stockReservations', { branchId, variantId, sourceKey: 'picker-hold', quantity: 3, expiresAt: Date.now() + 3_600_000, allocations: [], state: 'active', actor: 'stock', createdAt: Date.now() });
-    // Binned: 4 of 6 still on a shelf, so only the 2 unassigned sell.
-    const binned = await variant('Binned');
-    await writeStockMovement(ctx, { branchId, variantId: binned, delta: 6, kind: 'opening', actor: 'seed', sourceKey: 'binned-opening' });
-    const binId = await ctx.db.insert('stockBins', { branchId, name: 'Back shelf', normalizedName: 'back shelf' });
-    await ctx.db.insert('stockBinPositions', { branchId, variantId: binned, binId, quantity: 4 });
-    // Tracked: one live lot of 4 and one expired lot of 2.
-    const tracked = await variant('Tracked');
-    await ctx.db.insert('stockTracking', { variantId: tracked, enabledBy: 'seed', enabledAt: Date.now() });
-    await writeStockMovement(ctx, { branchId, variantId: tracked, delta: 4, kind: 'opening', actor: 'seed', sourceKey: 'tracked-live', lotReceipt: { code: 'LIVE', expiresAt: Date.now() + 86_400_000 } });
-    await writeStockMovement(ctx, { branchId, variantId: tracked, delta: 2, kind: 'direct_receipt', actor: 'seed', sourceKey: 'tracked-old', lotReceipt: { code: 'OLD', expiresAt: Date.now() + 60_000 } });
-    // Unreadable: tracking switched on over untracked units, so lots and the branch count differ.
-    const broken = await variant('Broken');
-    await writeStockMovement(ctx, { branchId, variantId: broken, delta: 5, kind: 'opening', actor: 'seed', sourceKey: 'broken-opening' });
-    await ctx.db.insert('stockTracking', { variantId: broken, enabledBy: 'seed', enabledAt: Date.now() });
-    return { binned, tracked, broken };
-  });
-  await t.run(async ctx => {
-    const old = (await ctx.db.query('stockLotBalances').collect()).find(lot => lot.variantId === ids.tracked && lot.expiresAt < Date.now() + 120_000)!;
-    await ctx.db.patch(old._id, { expiresAt: Date.now() - 1 });
-  });
-  const { page } = await owner.query(retail.browse, { branchId, search: '', paginationOpts: { cursor: null, numItems: 24 } });
-  const sellable = Object.fromEntries(page.map(row => [row.label, row.sellable]));
-  expect(sellable).toEqual({ Blue: 5, Binned: 2, Tracked: 4, Broken: null });
-});

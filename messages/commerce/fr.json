@@ -125,9 +125,7 @@
       "onHand": "{count} en stock",
       "quantityFor": "Quantité pour {name}",
       "addNamed": "Ajouter {name}",
-      "add": "Ajouter",
-      "sellable": "{count} vendables",
-      "sellableUnknown": "Disponibilité inconnue"
+      "add": "Ajouter"
     },
     "vouchers": {
       "presetAmount": "Bon de {amount}",
@@ -338,8 +336,8 @@
         "removeLine": "Retirer la ligne",
         "otherBranch": "{branch} a {count} vendables.",
         "off": "Le mode stock est désactivé à {branch}. Cette vente ne sera pas vérifiée.",
-        "lots": "Les lots ne peuvent pas passer sous zéro, même en mode Avertir.",
-        "held": "{count} sont réservés pour une autre commande. Le stock réservé ne peut pas être vendu ici, même en mode Avertir.",
+        "lots": "Les lots ne peuvent passer sous zéro dans aucun mode.",
+        "held": "{count, plural, one {# est réservé} other {# sont réservés}} pour une autre commande. Le stock réservé ne peut être vendu ici dans aucun mode.",
         "till": "Une autre caisse vend la dernière unité. Attends jusqu’à {time}, ou réduis ou retire la ligne.",
         "bins": "Remets les unités prélevées dans Non attribué avant d’encaisser.",
         "expiring": "Certaines unités expirent avant la fin de la réservation de dix minutes. Réduis la quantité ou retire la ligne.",
@@ -350,7 +348,7 @@
         "changed": "Le stock a changé pendant ta vérification. Vérifie à nouveau.",
         "fixFirst": "Corrige les produits manquants pour encaisser.",
         "paidTitle": "Payé, mais le stock doit être vérifié",
-        "paidRow": "{label} : {quantity} vendus, {count} étaient vendables.",
+        "paidRow": "{label} : {quantity} vendus, {count, plural, one {# était vendable} other {# étaient vendables}}.",
         "paidHint": "Compte ces articles dès que possible ; l’écart est enregistré pour l’équipe stock.",
         "packing": "{label} : les lots emballés ont changé ou ne couvrent pas la ligne. Emballez à nouveau dans la commande.",
         "holds": "{label} a trop de réservations actives pour ajouter celle de cette vente. Réessayez quand l'une se termine.",
@@ -358,7 +356,7 @@
         "inPackage": "Dans le forfait {name}",
         "manyRows": "Sur {count} lignes de la commande. Modifiez-les là-bas.",
         "onHand": "{count} enregistrés",
-        "removeNamed": "Retirer {label}",
+        "removeNamed": "Retirer la ligne : {label}",
         "lockedHint": "Le paiement a commencé. Revenez à la commande pour la modifier."
       }
     },
