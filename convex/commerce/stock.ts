@@ -25,6 +25,8 @@ import { PURCHASING_MAX_QUANTITY } from './purchasingTables';
 import { lotReceipt } from './stockExpansionTables';
 import { catalogueStatus, stockMovementKind, vatProfile } from './validators';
 import { canReadCheckoutOrder } from '../pos/model';
+import { readCommerceSettings } from './private/readSettings';
+import { readGoLiveChecks, startStockSelling } from './private/stockGoLive';
 
 const branchIdArg = { branchId: v.id('branches') };
 const operationLine = v.object(stockOperationLine);
@@ -48,7 +50,7 @@ export const access = staffQuery({
   capability: 'checkout', scope: selected,
   args: branchIdArg,
   handler: async (ctx, { branchId }) => {
-    const { branch, ...access } = await readStockAccess(ctx, ctx.staff, branchId);
+    const [{ branch, ...access }, { stockGoLive }] = await Promise.all([readStockAccess(ctx, ctx.staff, branchId), readCommerceSettings(ctx)]);
     let recountCount = 0;
     let openReportCount = 0;
     let lastVerifiedCountAt: number | null = null;
@@ -74,6 +76,8 @@ export const access = staffQuery({
       branchName: branch.name,
       actorEmail: ctx.staff.email,
       canChangeMode: ctx.staff.capabilities.manageTeam,
+      /** Set once the owner started stock selling (goLive); until then the owner sees the checklist button. */
+      stockGoLive: stockGoLive ? { at: stockGoLive.at } : null,
       recountCount,
       openReportCount,
       lastVerifiedCountAt,
@@ -974,6 +978,27 @@ export const setStockMode = staffMutation({
     });
     return values.revision;
   },
+});
+
+/** The go-live checklist for every selling branch (owner only): blockers, warnings and passed checks. */
+export const goLiveChecks = staffQuery({
+  capability: 'manageTeam',
+  args: {},
+  handler: (ctx) => readGoLiveChecks(ctx, ctx.staff),
+});
+
+/**
+ * Starts stock selling (owner only, once): each branch's start mode (Warn unless chosen; Block only
+ * where unlocked) and the Products sale switch (Managers only unless chosen), in one transaction.
+ */
+export const goLive = staffMutation({
+  capability: 'manageTeam',
+  args: {
+    key: v.string(), settingsRevision: v.number(),
+    products: v.optional(v.union(v.literal('managers'), v.literal('everyone'))), reason: v.optional(v.string()),
+    startModes: v.array(v.object({ branchId: v.id('branches'), expectedRevision: v.number(), sellMode: v.optional(stockSellMode) })),
+  },
+  handler: (ctx, args) => startStockSelling(ctx, ctx.staff, args),
 });
 
 const binVariant = { ...branchIdArg, variantId: v.id('productVariants') };

@@ -15,8 +15,8 @@ export async function settingsDocument(ctx: QueryCtx) {
 export async function readCommerceSettings(ctx: QueryCtx): Promise<CommerceSettings> {
   const row = await settingsDocument(ctx);
   if (!row) return resolveCommerceSettings(null);
-  const { revision, saleSwitches, paymentsMode, cutover, cutoverStartedAt } = row;
-  return { ...termsOf(row), revision, saleSwitches, paymentsMode, cutover, cutoverStartedAt };
+  const { revision, saleSwitches, paymentsMode, cutover, cutoverStartedAt, stockGoLive } = row;
+  return { ...termsOf(row), revision, saleSwitches, paymentsMode, cutover, cutoverStartedAt, stockGoLive };
 }
 
 export function termsOf(settings: CommerceSettings) {

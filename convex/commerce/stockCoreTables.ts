@@ -30,7 +30,7 @@ export const stockCoreTables = {
     lines: v.array(v.object({
       ...stockOperationPreviewLine, movementId: v.id('stockMovements'), unitCost: v.optional(v.number()),
     })),
-  }),
+  }).index('by_kind', ['kind']),
   stockOperationKeys: defineTable({
     branchId: v.id('branches'), actor: v.string(), action: v.string(), key: v.string(),
     fingerprint: v.string(), resultId: v.string(), resultType: v.union(v.literal('operation'), v.literal('report')),

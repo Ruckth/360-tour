@@ -5,6 +5,7 @@ import { BranchChoices } from "@/components/admin/branch/BranchScreens";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { OpenHoldBadge } from "./open-hold-count";
 import { StockModeChip } from "./StockModeChip";
+import { StockGoLiveEntry } from "./StockGoLive";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useSelectedLayoutSegment } from "@/platform/navigation";
@@ -58,6 +59,7 @@ export function StockSectionShell({ children }: { children: ReactNode }) {
           <InlineErrorBoundary message="" resetKey={branch.id} renderFallback={() => null}>
             <StockModeChip />
           </InlineErrorBoundary>
+          <div className="mb-3 flex flex-wrap items-center justify-end gap-2 empty:hidden"><StockGoLiveEntry /></div>
           {children}
         </div>
       )}

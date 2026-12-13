@@ -1,5 +1,6 @@
 import { v, type Infer } from 'convex/values';
 import { commerceTermsFields } from '../shared/commerce/validators';
+import { stockSellMode } from '../shared/commerce/stock';
 
 export {
   adjustmentConsent, adjustmentEffect, adjustmentFields, adjustmentKind, adjustmentTarget, adjustmentTargets,
@@ -115,6 +116,15 @@ export const commerceSettingsFields = {
   })),
   /** When the owner first paused checkout for the payments cutover. Kept after an unpause. */
   cutoverStartedAt: v.optional(v.number()),
+  /**
+   * Stock selling went live (commerce.stock.goLive), once: who and when, the start mode it saved per
+   * branch and the Products level it set. `key` is the request's idempotency key: the same key
+   * returns this result again, any other is refused.
+   */
+  stockGoLive: v.optional(v.object({
+    at: v.number(), by: v.string(), key: v.string(), products: saleSwitch,
+    startModes: v.array(v.object({ branchId: v.id('branches'), sellMode: stockSellMode })),
+  })),
 };
 
 export const commerceSettingsValidator = v.object(commerceSettingsFields);
