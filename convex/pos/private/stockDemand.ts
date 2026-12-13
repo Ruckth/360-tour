@@ -39,8 +39,8 @@ export function sumStockDemand<V extends { id: Id<'productVariants'> }>(rows: Ar
   return demand;
 }
 
-/** The order's stock demand per variant before payment, as payment will count it. Bounded by the order's own row caps. */
-export async function readOrderStockDemand(ctx: QueryCtx, order: Doc<'orders'>, lines: Line[]) {
+/** The order's stock rows before payment, as payment will count them: each row's variants and units. Bounded by the order's own row caps. */
+export async function readOrderStockRows(ctx: QueryCtx, order: Doc<'orders'>, lines: Line[]) {
   const handedOver = new Set((await openHandoversForOrder(ctx, order)).map(handover => handoverLineId(handover, order)));
   const versionIds = [...new Set(lines.flatMap(line =>
     line.kind === 'package' && line.packageVersionId && !handedOver.has(line._id) ? [line.packageVersionId] : []))];
@@ -48,17 +48,22 @@ export async function readOrderStockDemand(ctx: QueryCtx, order: Doc<'orders'>, 
     throw new ConvexError({ code: 'package_limit', message: 'This order has too many packages. Split it into two orders.' });
   }
   const versions = new Map((await Promise.all(versionIds.map(id => ctx.db.get(id)))).flatMap(version => version ? [[version._id, version] as const] : []));
-  const rows = lines.map(line => {
+  return lines.map(line => {
     const variant = (id: Id<'productVariants'> | undefined) => id ? { id } : undefined;
     let parts: Array<{ variant?: { id: Id<'productVariants'> }; units: number }> = [];
     // A pickup's stock is held separately (retailRange); it adds nothing here, as at payment.
-    if (line.retailRange) return { handover: false, parts };
+    if (line.retailRange) return { line, handover: false, parts };
     if (line.kind === 'product') parts = [{ variant: variant(line.variantId), units: line.qty }];
     else if (line.kind === 'package' && line.packageVersionId) {
       parts = (versions.get(line.packageVersionId)?.contents ?? []).flatMap(content =>
         content.kind === 'product' || content.kind === 'chooseProduct' ? [{ variant: variant(packageContentVariant(line, content)), units: content.units }] : []);
     }
-    return { handover: handedOver.has(line._id), parts };
+    return { line, handover: handedOver.has(line._id), parts };
   });
+}
+
+/** The order's stock demand per variant before payment, as payment will count it. */
+export async function readOrderStockDemand(ctx: QueryCtx, order: Doc<'orders'>, lines: Line[]) {
+  const rows = await readOrderStockRows(ctx, order, lines);
   return new Map([...sumStockDemand(rows)].map(([id, { quantity }]) => [id, quantity]));
 }

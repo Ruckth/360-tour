@@ -61,5 +61,6 @@ export const stockCoreTables = {
     status: v.union(v.literal('open'), v.literal('resolved')),
     dedupeKey: v.string(), createdAt: v.number(),
   }).index('by_branchId_and_status', ['branchId', 'status'])
-    .index('by_dedupeKey', ['dedupeKey']),
+    .index('by_dedupeKey', ['dedupeKey'])
+    .index('by_orderId', ['orderId']),
 };

@@ -114,7 +114,7 @@ function ProductTile({ variant, firstPickupDate, busy, add }: { variant: Variant
   return (
     <form onSubmit={event => void submit(event)} className="grid min-w-0 gap-2 rounded-xl border bg-card p-3">
       <div className="flex items-start gap-2"><Package aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" /><p className="min-w-0 break-words text-sm font-medium">{name}</p></div>
-      <p className="text-xs text-muted-foreground">{variant.sku ? `${variant.sku} · ` : ""}{t("retail.onHand", { count: variant.onHand })}{variant.needsRecount ? ` · ${t("stock.states.needsRecount")}` : ""}</p>
+      <p className="text-xs text-muted-foreground">{variant.sku ? `${variant.sku} · ` : ""}{variant.sellable === null ? t("retail.onHand", { count: variant.onHand }) : t("retail.sellable", { count: variant.sellable })}{variant.needsRecount ? ` · ${t("stock.states.needsRecount")}` : ""}</p>
       <p className="text-sm font-medium tabular-nums">{range ? money(range.minimum) + "–" + money(range.maximum) : money(variant.price)}</p>
       {range && <div className="grid gap-2 rounded-md border p-3 text-sm">
         <p><b>{t("range.conditions")}</b><br />{range.conditions}</p>

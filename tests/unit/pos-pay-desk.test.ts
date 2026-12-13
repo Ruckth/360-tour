@@ -293,6 +293,8 @@ async function denseStay() {
     const bookingId = await ctx.db.insert("bookings", { propertyId, guestName: "Guest", guestPhone: "0812345678", guestPhoneDigits: "0812345678", checkIn: "2026-11-18", checkOut: "2026-11-20", guests: 2, nights: 601, subtotal: 60000, discountAmount: 0, total: 60000, amountPaid: 0, amountRefunded: 0, currency: "THB", paymentStatus: "pending", confirmationCode: "STAY", accessToken: "test-only", status: "confirmed", createdAt: Date.now() });
     const productId = await ctx.db.insert("products", { categoryId: await ctx.db.insert("productCategories", { name: "Shop", sort: 0 }), name: "Tote", status: "active", vatProfile: "standard", options: [], minPrice: 35000, maxPrice: 35000, variantCount: 1, sort: 0, revision: 0 });
     const variantId = await ctx.db.insert("productVariants", { productId, optionValueIds: [], label: "Tote", price: 35000, status: "active", revision: 0 });
+    // In stock, so the pay panel's stock check has nothing to ask before Pay the room first.
+    await ctx.db.insert("stockLevels", { branchId: await seedTestBranch(ctx), productId, variantId, onHand: 5, revision: 0 });
     const line = (await ctx.db.query("orderLines").first())!;
     await ctx.db.patch(line._id, { kind: "product", variantId });
     return bookingId;
