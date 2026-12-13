@@ -926,6 +926,42 @@
         "selectBranch": "재고를 관리할 지점을 선택하세요.",
         "noBalances": "이 지점에 일치하는 품목이 없습니다.",
         "noActivity": "현재 필터와 일치하는 재고 내역이 없습니다."
+      },
+      "mode": {
+        "off": "끔",
+        "warn": "경고",
+        "block": "차단",
+        "chipLabel": "재고 모드: {state}",
+        "help": {
+          "off": "평소처럼 판매합니다. 재고 이동은 계속 기록됩니다.",
+          "warn": "재고가 부족해도 판매하고 확인 필요에 추가합니다.",
+          "block": "판매 가능 수량보다 많이 팔 수 없습니다."
+        },
+        "detail": {
+          "off": "평소처럼 판매합니다. 재고 이동은 계속 기록됩니다.",
+          "warn": "계산원이 상품이 있다고 확인한 뒤 판매하고 확인 필요에 추가합니다.",
+          "block": "판매 가능 수량보다 많이 팔 수 없습니다."
+        },
+        "asOf": "{time} 기준",
+        "offline": "연결이 끊겼습니다. {time}에 불러온 내용을 보여 줍니다. 변경은 다시 온라인이 될 때까지 기다립니다.",
+        "ownerOnly": "재고 모드는 소유자만 바꿀 수 있습니다.",
+        "title": "재고 설정",
+        "description": "{branch} · 소유자 전용 · 새 결제에 바로 적용",
+        "picker": "결제 시 재고가 부족할 때",
+        "current": "현재",
+        "blockLocked": "차단을 쓰려면 {branch} 전체를 실사하세요.",
+        "offWarning": "{branch}에서 재고 부족 판매가 더 이상 표시되지 않습니다.",
+        "reasonLabel": "모드를 완화하는 이유는?",
+        "reasons": {
+          "outOfDate": "실사 수량이 오래됨",
+          "busyEvent": "행사로 바쁨, 먼저 판매"
+        },
+        "reasonPlaceholder": "하나를 고르거나 다른 이유를 입력하세요",
+        "save": "저장",
+        "cancel": "취소",
+        "reload": "다시 불러오기",
+        "saved": "{branch}: {state} · 이제 새 결제에 적용됩니다",
+        "history": "재고 모드 기록"
       }
     },
     "calendar": {

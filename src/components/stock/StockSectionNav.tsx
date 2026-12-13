@@ -3,6 +3,7 @@ import { ADMIN_STOCK_PAGES, adminStockPath } from "@/components/admin/admin-rout
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChoices } from "@/components/admin/branch/BranchScreens";
 import { OpenHoldBadge } from "./open-hold-count";
+import { StockModeChip } from "./StockModeChip";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useSelectedLayoutSegment } from "@/platform/navigation";
@@ -52,6 +53,7 @@ export function StockSectionShell({ children }: { children: ReactNode }) {
         </section>
       ) : (
         <div className="mx-auto w-full max-w-7xl flex-1 px-4 pt-3 pb-5 sm:px-6 sm:pt-5">
+          <StockModeChip />
           {children}
         </div>
       )}

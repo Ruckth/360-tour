@@ -926,6 +926,42 @@
         "selectBranch": "Choose a working branch to manage stock.",
         "noBalances": "No matching items in this branch.",
         "noActivity": "No stock movements match the current filter."
+      },
+      "mode": {
+        "off": "Off",
+        "warn": "Warn",
+        "block": "Block",
+        "chipLabel": "Stock mode: {state}",
+        "help": {
+          "off": "Sell normally. Movements are still recorded.",
+          "warn": "Sell when short and add it to Needs attention.",
+          "block": "Can't sell more than is sellable."
+        },
+        "detail": {
+          "off": "Sell normally. Movements are still recorded.",
+          "warn": "Sell after the cashier confirms the goods are there, and add it to Needs attention.",
+          "block": "Can't sell more than is sellable."
+        },
+        "asOf": "as of {time}",
+        "offline": "Connection lost. Showing what was loaded at {time}. Changes wait until you are back online.",
+        "ownerOnly": "Only the owner can change the stock mode.",
+        "title": "Stock settings",
+        "description": "{branch} · Owner only · changes apply to new payments at once",
+        "picker": "When stock is short at checkout",
+        "current": "current",
+        "blockLocked": "Count the whole {branch} to use Block.",
+        "offWarning": "Short sales will no longer be flagged at {branch}.",
+        "reasonLabel": "Why loosen the mode?",
+        "reasons": {
+          "outOfDate": "Count is out of date",
+          "busyEvent": "Busy event, sell first"
+        },
+        "reasonPlaceholder": "Pick one, or type another reason",
+        "save": "Save",
+        "cancel": "Cancel",
+        "reload": "Reload",
+        "saved": "{branch}: {state} · applies to new payments now",
+        "history": "Stock mode history"
       }
     },
     "calendar": {

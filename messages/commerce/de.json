@@ -926,6 +926,42 @@
         "selectBranch": "Wählen Sie eine Filiale für die Bestandsverwaltung.",
         "noBalances": "Keine passenden Artikel in dieser Filiale.",
         "noActivity": "Keine Lagerbewegungen für diesen Filter."
+      },
+      "mode": {
+        "off": "Aus",
+        "warn": "Warnen",
+        "block": "Sperren",
+        "chipLabel": "Lagermodus: {state}",
+        "help": {
+          "off": "Normal verkaufen. Bewegungen werden weiter erfasst.",
+          "warn": "Bei Fehlbestand verkaufen und unter Zu prüfen aufnehmen.",
+          "block": "Nicht mehr verkaufen, als verkaufbar ist."
+        },
+        "detail": {
+          "off": "Normal verkaufen. Bewegungen werden weiter erfasst.",
+          "warn": "Verkaufen, nachdem die Kasse bestätigt hat, dass die Ware da ist, und unter Zu prüfen aufnehmen.",
+          "block": "Nicht mehr verkaufen, als verkaufbar ist."
+        },
+        "asOf": "Stand {time}",
+        "offline": "Verbindung unterbrochen. Angezeigt wird der Stand von {time}. Änderungen warten, bis Sie wieder online sind.",
+        "ownerOnly": "Nur der Inhaber kann den Lagermodus ändern.",
+        "title": "Lagereinstellungen",
+        "description": "{branch} · Nur Inhaber · gilt sofort für neue Zahlungen",
+        "picker": "Wenn an der Kasse Bestand fehlt",
+        "current": "aktuell",
+        "blockLocked": "Zählen Sie den gesamten Standort {branch}, um Sperren zu nutzen.",
+        "offWarning": "Verkäufe ohne Bestand werden bei {branch} nicht mehr gemeldet.",
+        "reasonLabel": "Warum den Modus lockern?",
+        "reasons": {
+          "outOfDate": "Zählung ist veraltet",
+          "busyEvent": "Viel los, erst verkaufen"
+        },
+        "reasonPlaceholder": "Wählen Sie einen Grund oder geben Sie einen anderen ein",
+        "save": "Speichern",
+        "cancel": "Abbrechen",
+        "reload": "Neu laden",
+        "saved": "{branch}: {state} · gilt jetzt für neue Zahlungen",
+        "history": "Verlauf des Lagermodus"
       }
     },
     "calendar": {

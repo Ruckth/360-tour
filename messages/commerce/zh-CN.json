@@ -926,6 +926,42 @@
         "selectBranch": "请选择要管理库存的门店。",
         "noBalances": "此门店暂无匹配商品。",
         "noActivity": "当前筛选条件下暂无库存流水。"
+      },
+      "mode": {
+        "off": "关闭",
+        "warn": "警告",
+        "block": "阻止",
+        "chipLabel": "库存模式：{state}",
+        "help": {
+          "off": "正常销售，仍会记录库存变动。",
+          "warn": "库存不足时照常销售，并加入“待处理”。",
+          "block": "不能超出可售数量销售。"
+        },
+        "detail": {
+          "off": "正常销售，仍会记录库存变动。",
+          "warn": "收银员确认货物在场后再销售，并加入“待处理”。",
+          "block": "不能超出可售数量销售。"
+        },
+        "asOf": "截至 {time}",
+        "offline": "连接已断开。显示的是 {time} 加载的内容。恢复联网后才能更改。",
+        "ownerOnly": "只有所有者可以更改库存模式。",
+        "title": "库存设置",
+        "description": "{branch} · 仅限所有者 · 立即对新付款生效",
+        "picker": "结账时库存不足时",
+        "current": "当前",
+        "blockLocked": "先盘点整个 {branch} 才能使用阻止。",
+        "offWarning": "{branch} 的缺货销售将不再被标记。",
+        "reasonLabel": "为什么放宽模式？",
+        "reasons": {
+          "outOfDate": "盘点已过时",
+          "busyEvent": "活动繁忙，先销售"
+        },
+        "reasonPlaceholder": "选择一项，或输入其他原因",
+        "save": "保存",
+        "cancel": "取消",
+        "reload": "重新加载",
+        "saved": "{branch}：{state} · 已对新付款生效",
+        "history": "库存模式历史"
       }
     },
     "calendar": {

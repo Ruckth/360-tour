@@ -926,6 +926,42 @@
         "selectBranch": "Choisissez un établissement pour gérer le stock.",
         "noBalances": "Aucun article correspondant dans cet établissement.",
         "noActivity": "Aucun mouvement de stock ne correspond à ce filtre."
+      },
+      "mode": {
+        "off": "Désactivé",
+        "warn": "Avertir",
+        "block": "Bloquer",
+        "chipLabel": "Mode de stock : {state}",
+        "help": {
+          "off": "Vendre normalement. Les mouvements restent enregistrés.",
+          "warn": "Vendre en cas de manque et l'ajouter à À traiter.",
+          "block": "Impossible de vendre plus que la quantité vendable."
+        },
+        "detail": {
+          "off": "Vendre normalement. Les mouvements restent enregistrés.",
+          "warn": "Vendre après que le caissier a confirmé la présence de la marchandise, et l'ajouter à À traiter.",
+          "block": "Impossible de vendre plus que la quantité vendable."
+        },
+        "asOf": "à {time}",
+        "offline": "Connexion perdue. Affichage des données chargées à {time}. Les modifications attendent le retour de la connexion.",
+        "ownerOnly": "Seul le propriétaire peut changer le mode de stock.",
+        "title": "Réglages du stock",
+        "description": "{branch} · Propriétaire uniquement · s'applique tout de suite aux nouveaux paiements",
+        "picker": "Quand le stock manque à l'encaissement",
+        "current": "actuel",
+        "blockLocked": "Comptez tout le site {branch} pour utiliser Bloquer.",
+        "offWarning": "Les ventes sans stock ne seront plus signalées à {branch}.",
+        "reasonLabel": "Pourquoi assouplir le mode ?",
+        "reasons": {
+          "outOfDate": "Le comptage n'est plus à jour",
+          "busyEvent": "Forte affluence, vendre d'abord"
+        },
+        "reasonPlaceholder": "Choisissez-en un ou saisissez un autre motif",
+        "save": "Enregistrer",
+        "cancel": "Annuler",
+        "reload": "Recharger",
+        "saved": "{branch} : {state} · s'applique dès maintenant aux nouveaux paiements",
+        "history": "Historique du mode de stock"
       }
     },
     "calendar": {

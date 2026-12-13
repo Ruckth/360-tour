@@ -926,6 +926,42 @@
         "selectBranch": "Seleziona una sede per gestire le giacenze.",
         "noBalances": "Nessun articolo corrispondente in questa sede.",
         "noActivity": "Nessun movimento di magazzino per questo filtro."
+      },
+      "mode": {
+        "off": "Disattivato",
+        "warn": "Avvisa",
+        "block": "Blocca",
+        "chipLabel": "Modalità scorte: {state}",
+        "help": {
+          "off": "Vendi normalmente. I movimenti vengono comunque registrati.",
+          "warn": "Vendi anche se manca e aggiungilo a Da controllare.",
+          "block": "Non si può vendere più di quanto è vendibile."
+        },
+        "detail": {
+          "off": "Vendi normalmente. I movimenti vengono comunque registrati.",
+          "warn": "Vendi dopo che il cassiere conferma che la merce c'è, e aggiungilo a Da controllare.",
+          "block": "Non si può vendere più di quanto è vendibile."
+        },
+        "asOf": "alle {time}",
+        "offline": "Connessione persa. Mostra i dati caricati alle {time}. Le modifiche attendono il ritorno online.",
+        "ownerOnly": "Solo il proprietario può cambiare la modalità scorte.",
+        "title": "Impostazioni scorte",
+        "description": "{branch} · Solo proprietario · vale subito per i nuovi pagamenti",
+        "picker": "Quando le scorte mancano alla cassa",
+        "current": "attuale",
+        "blockLocked": "Conta tutta la sede {branch} per usare Blocca.",
+        "offWarning": "Le vendite senza scorte non saranno più segnalate a {branch}.",
+        "reasonLabel": "Perché allentare la modalità?",
+        "reasons": {
+          "outOfDate": "Il conteggio non è aggiornato",
+          "busyEvent": "Evento affollato, prima vendere"
+        },
+        "reasonPlaceholder": "Scegline uno o scrivi un altro motivo",
+        "save": "Salva",
+        "cancel": "Annulla",
+        "reload": "Ricarica",
+        "saved": "{branch}: {state} · vale ora per i nuovi pagamenti",
+        "history": "Cronologia modalità scorte"
       }
     },
     "calendar": {

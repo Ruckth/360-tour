@@ -926,6 +926,42 @@
         "selectBranch": "Selecciona una sucursal para gestionar el inventario.",
         "noBalances": "No hay artículos que coincidan en esta sucursal.",
         "noActivity": "No hay movimientos de inventario para este filtro."
+      },
+      "mode": {
+        "off": "Desactivado",
+        "warn": "Avisar",
+        "block": "Bloquear",
+        "chipLabel": "Modo de stock: {state}",
+        "help": {
+          "off": "Vender con normalidad. Los movimientos se siguen registrando.",
+          "warn": "Vender aunque falte stock y añadirlo a Requiere atención.",
+          "block": "No se puede vender más de lo disponible."
+        },
+        "detail": {
+          "off": "Vender con normalidad. Los movimientos se siguen registrando.",
+          "warn": "Vender después de que el cajero confirme que la mercancía está, y añadirlo a Requiere atención.",
+          "block": "No se puede vender más de lo disponible."
+        },
+        "asOf": "a las {time}",
+        "offline": "Sin conexión. Se muestra lo cargado a las {time}. Los cambios esperan hasta que vuelvas a estar en línea.",
+        "ownerOnly": "Solo el propietario puede cambiar el modo de stock.",
+        "title": "Ajustes de stock",
+        "description": "{branch} · Solo propietario · se aplica al instante a los pagos nuevos",
+        "picker": "Cuando falta stock al cobrar",
+        "current": "actual",
+        "blockLocked": "Cuenta todo {branch} para usar Bloquear.",
+        "offWarning": "Las ventas sin stock dejarán de avisarse en {branch}.",
+        "reasonLabel": "¿Por qué relajar el modo?",
+        "reasons": {
+          "outOfDate": "El recuento está desactualizado",
+          "busyEvent": "Evento con mucha gente, vender primero"
+        },
+        "reasonPlaceholder": "Elige uno o escribe otro motivo",
+        "save": "Guardar",
+        "cancel": "Cancelar",
+        "reload": "Recargar",
+        "saved": "{branch}: {state} · ya se aplica a los pagos nuevos",
+        "history": "Historial del modo de stock"
       }
     },
     "calendar": {
