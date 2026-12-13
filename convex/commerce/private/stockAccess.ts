@@ -5,6 +5,7 @@ import type { QueryCtx } from '../../_generated/server';
 import { findStaffGrantByEmail, readStockGrant, readStockPolicy, stockGrantRoles, type StaffActor } from '../../auth/model';
 import { requireBranchAccess } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
+import type { StockSellMode } from '../../shared/commerce/stock';
 import { stockError, stockRead } from './stockLedger';
 import { stockPage } from './stockOperations';
 
@@ -20,7 +21,7 @@ export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId
     .withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', actor.tokenIdentifier)).unique())?._id;
   const [grant, policy] = await Promise.all([
     staffGrantId ? readStockGrant(ctx, branchId, staffGrantId) : null,
-    readStockPolicy(ctx, branchId),
+    stockRead(ctx, () => readStockPolicy(ctx, branchId)),
   ]);
   const roles = grant?.roles ?? emptyStockRoles;
   return {
@@ -28,7 +29,21 @@ export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId
     directOrder: roles.buyer && (policy?.directOrder ?? false),
     directReceipt: roles.receiver && (policy?.directReceipt ?? false),
     policy: purchasingPolicy(policy),
+    sellMode: sellModeOf(policy),
+    blockUnlocked: policy?.blockUnlockedAt !== undefined,
+    /** `expectedRevision` for setStockMode (and the purchasing policy, which shares the row). */
+    policyRevision: policy?.revision ?? 0,
   };
+}
+
+/** The branch's checkout stock mode. The only place the default (Warn) lives. */
+export function sellModeOf(policy: Doc<'stockBranchPolicies'> | null): StockSellMode {
+  return policy?.sellMode ?? 'warn';
+}
+
+/** Read inside the mutation that relies on it, never from a mode the browser cached. */
+export async function readSellMode(ctx: QueryCtx, branchId: Id<'branches'>) {
+  return sellModeOf(await stockRead(ctx, () => readStockPolicy(ctx, branchId)));
 }
 
 export type PurchasingPolicy = ReturnType<typeof purchasingPolicy>;

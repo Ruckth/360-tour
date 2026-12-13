@@ -189,6 +189,8 @@ describe("pay desk rules", () => {
     expect(methodsWithinRows([{ method: "cash" }], 0, ["cash", "promptpay"])).toEqual(["cash", "promptpay"]);
     expect(payRefusal({ code: "payment_handed_over", message: "" })).toEqual({ code: "PAYMENT_HANDED_OVER" });
     expect(payRefusal({ code: "TILL_NEEDS_RELOAD", message: "Reload" })).toEqual({ code: "TILL_NEEDS_RELOAD" });
+    const shortages = [{ variantId: "v1", label: "Natural", quantity: 2, sellable: 1 }];
+    expect(payRefusal({ code: "stock_short", message: "Not enough stock.", shortages } as never)).toEqual({ code: "STOCK_SHORT", shortages });
     expect(payRefusal({ code: "pay_room_first", message: "Pay the room first." })).toEqual({ code: "SERVER", reason: "pay_room_first", message: "Pay the room first." });
   });
 });

@@ -37,6 +37,13 @@ describe("commerce view types follow storage", () => {
     expect(commerceRefusal(new Error("Network"))).toBeNull();
     expect(commerceRefusal(null)).toBeNull();
   });
+
+  it("reads stock mode's own server codes as refusals", () => {
+    expect(commerceRefusal(new ConvexError({ code: "stock_short", message: "Only 1 can be sold.", sellable: 1 }))).toEqual({ code: "STOCK_SHORT", sellable: 1 });
+    expect(commerceRefusal(new ConvexError({ code: "stock_mode_locked", message: "Count first." }))).toEqual({ code: "STOCK_MODE_LOCKED" });
+    expect(commerceRefusal(new ConvexError({ code: "reason_required", message: "Choose a reason first." }))).toEqual({ code: "REASON_REQUIRED" });
+    expect(commerceRefusal(new ConvexError({ code: "reason_too_long", message: "Too long." }))).toEqual({ code: "REASON_TOO_LONG", max: 200 });
+  });
 });
 
 let root: Root;

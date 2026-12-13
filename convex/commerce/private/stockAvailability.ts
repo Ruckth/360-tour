@@ -105,15 +105,11 @@ export async function stockAvailability(ctx: QueryCtx, scope: StockScope, onHand
   return { tracking: true, held, assigned, sellable, lots, reservations, unassigned };
 }
 
-export async function readStockAvailability(ctx: QueryCtx, args: StockScope & { onHand: number; orderId?: Id<'orders'>; checkOrderHoldHistory?: boolean }) {
+export async function readStockAvailability(ctx: QueryCtx, args: StockScope & { onHand: number; orderId?: Id<'orders'> }) {
   const { sellable, held, tracking, reservations, lots, unassigned } = await stockAvailability(ctx, args, args.onHand);
   const reservation = args.orderId && reservations.find(row => row.orderId === args.orderId);
   const ownHeld = reservation ? reservation.quantity : 0;
-  const { orderId } = args;
-  const hadOrderHold = Boolean(orderId && args.checkOrderHoldHistory && !reservation && await expansionRead(ctx, () =>
-    ctx.db.query('stockReservations').withIndex('by_orderId_and_branchId_and_variantId', q =>
-      q.eq('orderId', orderId).eq('branchId', args.branchId).eq('variantId', args.variantId)).first()));
-  return { unassigned, sellable: sellable + ownHeld, held: held - ownHeld, tracking, hadOrderHold,
+  return { unassigned, sellable: sellable + ownHeld, held: held - ownHeld, tracking,
     lots,
     reservationAllocations: reservation?.allocations, reservationExpiresAt: reservation?.expiresAt,
     reservationId: reservation ? reservation._id : undefined, reservationQuantity: reservation ? ownHeld : undefined };

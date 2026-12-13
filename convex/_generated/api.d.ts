@@ -130,6 +130,7 @@ import type * as commerce_private_stockAccess from "../commerce/private/stockAcc
 import type * as commerce_private_stockAvailability from "../commerce/private/stockAvailability.js";
 import type * as commerce_private_stockBins from "../commerce/private/stockBins.js";
 import type * as commerce_private_stockCatalog from "../commerce/private/stockCatalog.js";
+import type * as commerce_private_stockExceptions from "../commerce/private/stockExceptions.js";
 import type * as commerce_private_stockExpansionLedger from "../commerce/private/stockExpansionLedger.js";
 import type * as commerce_private_stockLedger from "../commerce/private/stockLedger.js";
 import type * as commerce_private_stockOperations from "../commerce/private/stockOperations.js";
@@ -694,6 +695,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/stockAvailability": typeof commerce_private_stockAvailability;
   "commerce/private/stockBins": typeof commerce_private_stockBins;
   "commerce/private/stockCatalog": typeof commerce_private_stockCatalog;
+  "commerce/private/stockExceptions": typeof commerce_private_stockExceptions;
   "commerce/private/stockExpansionLedger": typeof commerce_private_stockExpansionLedger;
   "commerce/private/stockLedger": typeof commerce_private_stockLedger;
   "commerce/private/stockOperations": typeof commerce_private_stockOperations;

@@ -14,7 +14,9 @@ import { readBudget } from '../lib/readBudget';
 import { isLowStock } from '../shared/commerce/stock';
 import { MAX_MONEY } from '../shared/money';
 import { catalogueFields, recordCatalogueEdit, recordSkuRepairEdit } from './private/adjustments';
-import { listBranchStockGrants, purchasingPolicyPatch, readStockAccess, requireStockAccess, type StockPermission } from './private/stockAccess';
+import { listBranchStockGrants, purchasingPolicyPatch, readStockAccess, requireStockAccess, sellModeOf, type StockPermission } from './private/stockAccess';
+import { loosensSellMode, stockSellMode } from '../shared/commerce/stock';
+import { appendRecordHistory } from '../audit/model';
 import { findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
 import { normalizeStockFilter, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
@@ -71,6 +73,7 @@ export const access = staffQuery({
       canManageProducts: access.lead && ctx.staff.capabilities.operations,
       branchName: branch.name,
       actorEmail: ctx.staff.email,
+      canChangeMode: ctx.staff.capabilities.manageTeam,
       recountCount,
       openReportCount,
       lastVerifiedCountAt,
@@ -937,6 +940,38 @@ export const setBranchPolicy = staffMutation({
     };
     if (current) await ctx.db.patch(current._id, values);
     else await ctx.db.insert('stockBranchPolicies', { ...values, branchId });
+    return values.revision;
+  },
+});
+
+/**
+ * The owner's checkout stock mode for one branch, a separate save from the purchasing policy above
+ * (same row and revision). Block needs a whole-branch count first; loosening needs a reason. Each
+ * change writes one history row.
+ */
+export const setStockMode = staffMutation({
+  capability: 'manageTeam', scope: selected,
+  args: { ...branchIdArg, sellMode: stockSellMode, reason: v.optional(v.string()), expectedRevision: v.number() },
+  returns: v.number(),
+  handler: async (ctx, { branchId, sellMode, reason, expectedRevision }) => {
+    const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
+    const current = await readStockPolicy(ctx, branchId);
+    if ((current?.revision ?? 0) !== expectedRevision) stockError('STALE_STOCK_POLICY', 'This branch policy changed. Reload and try again.');
+    const before = sellModeOf(current);
+    if (before === sellMode) return expectedRevision;
+    if (sellMode === 'block' && current?.blockUnlockedAt === undefined) {
+      stockError('stock_mode_locked', `Count the whole ${branch.name} before using Block.`);
+    }
+    const why = reason?.trim() || undefined;
+    if (why && why.length > 200) stockError('reason_too_long', 'Keep the reason within 200 characters.');
+    if (loosensSellMode(before, sellMode) && !why) stockError('reason_required', 'Choose a reason first.');
+    const values = { sellMode, revision: expectedRevision + 1, changedBy: ctx.staff.tokenIdentifier, changedAt: Date.now() };
+    if (current) await ctx.db.patch(current._id, values);
+    else await ctx.db.insert('stockBranchPolicies', { ...values, branchId, directOrder: false, directReceipt: false });
+    await appendRecordHistory(ctx, {
+      entityType: 'stockBranchPolicy', entityId: branchId, actor: ctx.staff.email, kind: 'sell_mode_changed',
+      before: { sellMode: before }, after: { sellMode }, ...(why ? { reason: why } : {}),
+    });
     return values.revision;
   },
 });

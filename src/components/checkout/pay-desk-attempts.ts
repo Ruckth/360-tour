@@ -3,7 +3,7 @@ import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { MAX_TENDERS } from "convex/shared/orderMath";
-import { COMMERCE_REFUSAL_MESSAGES } from "./commerce-refusals";
+import { refusalFromData } from "./commerce-refusals";
 import type { CommerceRefusal, OrderId, PayRefusal, PaymentAttemptView, PaymentLeg, RecoveryPreview } from "./types";
 import { paidFundingRows } from "./pay-desk-rules";
 import { serverTillId, tillId } from "./pay-desk";
@@ -43,8 +43,7 @@ const KNOWN: Record<string, (message: string) => CommerceRefusal> = {
 
 /** A stored or returned refusal in the client's terms. */
 export function payRefusal({ code, message, ...rest }: { code: string; message: string }): PayRefusal {
-  if (Object.hasOwn(COMMERCE_REFUSAL_MESSAGES, code)) return { code, ...rest } as CommerceRefusal;
-  return KNOWN[code]?.(message) ?? { code: "SERVER", reason: code, message };
+  return refusalFromData({ code, ...rest }) ?? KNOWN[code]?.(message) ?? { code: "SERVER", reason: code, message };
 }
 
 function refuse(result: Refused): never {
@@ -99,8 +98,8 @@ export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): A
       if (result.status === "refused") refuse(result);
       return attemptView(result.attempt);
     },
-    async armLeg({ legKey, stockInHand, stockReview, tendered, ...ref }) {
-      const result = await call.arm({ ...await owner(ref), ...readTillLoad(), legKey, stockInHand, stockReview, tendered });
+    async armLeg({ legKey, stockReview, tendered, ...ref }) {
+      const result = await call.arm({ ...await owner(ref), ...readTillLoad(), legKey, stockReview, tendered });
       if (result.status === "refused") refuse(result);
       if (result.status === "tendered") throw new Error("Unexpected cash tender update");
       if (result.status === "confirm_stock") {
@@ -122,8 +121,8 @@ export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): A
       if (result.status === "refused") refuse(result);
       return attemptView(result.attempt);
     },
-    async settleAttempt({ orderId, stockInHand, stockReview, notifyGuest, ...ref }) {
-      const result = await call.settle({ ...await owner(ref), stockInHand, stockReview, ...(notifyGuest === undefined ? {} : { notifyGuest }) });
+    async settleAttempt({ orderId, stockReview, notifyGuest, ...ref }) {
+      const result = await call.settle({ ...await owner(ref), stockReview, ...(notifyGuest === undefined ? {} : { notifyGuest }) });
       if (result.status === "settled") return { status: "settled", orderId, receiptNumber: result.receiptNumber };
       if (result.status === "confirm_stock") {
         const [first] = result.shortages;

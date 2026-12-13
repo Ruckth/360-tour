@@ -257,7 +257,7 @@ it('holds tracked stock before arming, excludes competing payment and transfers,
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
 
-it('won’t arm stock whose lots expire during the hold and won’t turn expired Checkout holds into negative stock', async () => {
+it('won’t arm stock whose lots expire during the hold, and a paid sale after its hold expired finishes with an exception', async () => {
   vi.useFakeTimers();
   const near = await stockFixture(2, Date.now() + 5 * 60_000);
   const soon = await openRetailPayment(near, 'soon-expiring');
@@ -284,10 +284,14 @@ it('won’t arm stock whose lots expire during the hold and won’t turn expired
     branchId, variantId, delta: -2, kind: 'transfer_out', sourceKey: 'after-hold-expiry', actor: 'stock',
   }));
   await owner.mutation(payments.recordPaymentLeg.recordPaymentLeg, { ...opened.attempt, legKey: 'card', outcome: 'taken' });
-  await expect(owner.mutation(payments.settleOrder.settlePaymentAttempt, { ...opened.attempt, stockInHand: true }))
-    .resolves.toMatchObject({ status: 'refused', code: 'stock_unavailable' });
+  // The expired hold no longer protects anything: the money is in, so the sale finishes short and says so.
+  await expect(owner.mutation(payments.settleOrder.settlePaymentAttempt, opened.attempt))
+    .resolves.toMatchObject({ status: 'settled' });
   expect(await t.run(ctx => ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q =>
-    q.eq('variantId', variantId).eq('branchId', branchId)).unique())).toMatchObject({ onHand: 0 });
+    q.eq('variantId', variantId).eq('branchId', branchId)).unique())).toMatchObject({ onHand: -2 });
+  expect(await t.run(ctx => ctx.db.query('stockExceptions').collect())).toMatchObject([
+    { branchId, variantId, orderId: opened.orderId, kind: 'oversold', quantity: 2, sellableSeen: 0, status: 'open' },
+  ]);
 });
 
 it('settles explicitly packed lots by row and rejects returning the package with the standalone lot', async () => {

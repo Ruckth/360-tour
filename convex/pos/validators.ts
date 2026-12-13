@@ -63,8 +63,15 @@ export const orderLineSaleSnapshot = v.object({
   goodwillDiscounts: v.array(v.object({ voucherId: v.id('vouchers'), amount: v.number() })),
 });
 
+/** One line Block refused for want of stock: checkout offers "Reduce to n" or "Remove line". */
+export const stockShortRow = v.object({
+  variantId: v.id('productVariants'), label: v.string(), quantity: v.number(), sellable: v.number(),
+});
+
 export const paymentAttemptRefusal = v.object({
   code: v.string(), message: v.string(), args: v.optional(commerceCopyArgs),
+  // Saved so a replayed Block refusal names the same short lines.
+  shortages: v.optional(v.array(stockShortRow)),
 });
 
 export const paymentAttemptStatus = v.union(

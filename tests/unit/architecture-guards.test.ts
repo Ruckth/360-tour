@@ -413,6 +413,7 @@ const functionReferenceAllowlist: Record<string, string> = {
   "messaging/staffInbox:resumePendingEmail": "Deployment operator resumes pending inbound mail after maintenance using the DEPLOYMENT.md recovery runbook.",
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
+  "commerce/stock:setStockMode": "Staged: stock batch 1 ships the server mode first; the Stock header's mode sheet (next PR) calls it.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

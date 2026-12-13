@@ -659,6 +659,11 @@ export const posTables = {
     stayBookingIds: v.optional(v.array(v.id('bookings'))),
     /** The cashier's booking payment confirmation email choice, kept across reloads and handovers. */
     notifyGuest: v.optional(v.boolean()),
+    /** Warn: the short lines the cashier confirmed in hand (the numbers they saw), who ticked and when. */
+    stockReview: v.optional(v.object({
+      rows: v.array(v.object({ variantId: v.id('productVariants'), quantity: v.number(), onHandSeen: v.number() })),
+      reviewedBy: v.string(), reviewedAt: v.number(),
+    })),
     refusal: v.optional(paymentAttemptRefusal),
     resolution: v.optional(v.object({
       settledAttemptId: v.optional(v.id('paymentAttempts')),

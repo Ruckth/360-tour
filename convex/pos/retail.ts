@@ -14,6 +14,7 @@ import { MAX_QTY } from '../shared/orderMath';
 import { assertRoom, CURRENCY, lineSnapshot, logOrder, orderForWrite, refreshOrder } from './private/orderModel';
 import { orderLines } from './private/orderLines';
 import { assertRetailQuantity, productsEnabled, requireRetailBranch, retailError, retailProductLines } from './private/retailStock';
+import { readOrderStockDemand } from './private/stockDemand';
 import { assertNoPendingApprovals } from './private/staffApprovalState';
 import { canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
 
@@ -106,8 +107,9 @@ export const add = staffMutation({
       retailError('branch_changed', 'This order belongs to a different branch.');
     }
     const productLines = await retailProductLines(ctx, order, lines, variantId);
+    // Package contents count too, exactly as payment will count them.
     await assertRetailQuantity(ctx, { branchId, variantId, orderId: order._id,
-      demand: quantity + productLines.reduce((total, line) => total + line.qty, 0) });
+      demand: quantity + ((await readOrderStockDemand(ctx, order, lines)).get(variantId) ?? 0) });
     if (variant.rangedPrice) {
       const now = Date.now();
       const pickupBy = args.pickupBy;

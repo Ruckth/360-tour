@@ -3,8 +3,9 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { requireBranchAccess } from '../../branches/model';
-import { readCommerceSettings, readStockAvailability } from '../../commerce/model';
+import { readCommerceSettings, readSellMode, readStockAvailability } from '../../commerce/model';
 import { openHandoversForOrder } from './handoverCustody';
+import { handoverLineId } from './stockDemand';
 
 export function retailError(code: string, message: string): never {
   throw new ConvexError({ code, message });
@@ -22,10 +23,9 @@ export async function requireRetailBranch(ctx: QueryCtx, actor: StaffActor, bran
   }
 }
 
-/** Demand at the branch excludes goods already handed over, which have their own stock movement. */
+/** This variant's standalone rows not yet handed over: the rows a new unit may merge into. */
 export async function retailProductLines(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], variantId: Id<'productVariants'>) {
-  const heldLines = new Set((await openHandoversForOrder(ctx, order)).map(handover =>
-    handover.successorOrderId === order._id ? handover.successorLineId ?? handover.lineId : handover.lineId));
+  const heldLines = new Set((await openHandoversForOrder(ctx, order)).map(handover => handoverLineId(handover, order)));
   return lines.filter(row => row.kind === 'product' && row.variantId === variantId && !row.retailRange && !heldLines.has(row._id));
 }
 
@@ -36,7 +36,12 @@ export async function assertRetailQuantity(ctx: QueryCtx, args: {
   const stock = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q =>
     q.eq('variantId', variantId).eq('branchId', branchId)).unique();
   const { tracking, held, sellable, reservationId, unassigned } = await readStockAvailability(ctx, { branchId, variantId, orderId, onHand: stock?.onHand ?? 0 });
-  if ((tracking || held > 0 || reservationId || unassigned !== null) && demand > sellable) {
+  if (demand <= sellable) return;
+  if (tracking || held > 0 || reservationId || unassigned !== null) {
     retailError('stock_unavailable', 'There is not enough sellable stock at this branch. Reduce the quantity or choose another product.');
+  }
+  // Block: no line goes past sellable. Off and Warn decide at payment.
+  if (await readSellMode(ctx, branchId) === 'block') {
+    throw new ConvexError({ code: 'stock_short', message: `Only ${sellable} can be sold at this branch. Reduce the quantity or choose another product.`, sellable });
   }
 }

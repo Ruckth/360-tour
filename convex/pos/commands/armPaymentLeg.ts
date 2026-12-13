@@ -12,11 +12,12 @@ import {
 import { reserveAttemptStays } from '../private/directPanels';
 import { combinePaymentMethods, paymentEvidence } from '../private/paymentRecovery';
 import { freezeAttemptCatalogue, preflightAttempt } from '../private/attemptPreflight';
-import { reviewedStock, stockReviewMatches } from '../private/paymentCommerce';
+import { reviewedStock, stockCheck } from '../private/paymentCommerce';
 
 export const armPaymentLeg = staffMutation({
   capability: 'checkout',
   args: { ...attemptOwnerArgs, ...paymentLoadArgs, legKey: v.string(), tendered: v.optional(v.union(v.number(), v.null())),
+    // stockInHand is accepted and ignored: an older till may still send it; Warn needs stockReview.
     updateTendered: v.optional(v.literal(true)), stockInHand: v.optional(v.boolean()), stockReview: v.optional(reviewedStock) },
   handler: async (ctx, args) => {
     try {
@@ -53,8 +54,9 @@ export const armPaymentLeg = staffMutation({
       const tendered = args.tendered ?? undefined;
       assertTenders([{ ...leg, received: tendered }], leg.amount);
       const stockHoldUntil = now + CHECKOUT_STOCK_HOLD_MS;
-      const { sale, frozen, cart } = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, kept.length > 0, stockHoldUntil);
-      const confirmed = args.stockInHand && !order.stockBranchId || stockReviewMatches(sale.stockShortages, args.stockReview);
+      const { sale, frozen, cart } = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, kept.length > 0, stockHoldUntil, kept.length > 0);
+      // Once money was taken the sale goes on whatever the stock says; settlement records any oversell.
+      const { confirmed, reviewed } = stockCheck(sale, args.stockReview, ctx.staff.email, now);
       if (!confirmed && !kept.length) {
         return { status: 'confirm_stock' as const, shortages: sale.stockShortages };
       }
@@ -83,7 +85,7 @@ export const armPaymentLeg = staffMutation({
       const legs = attempt.legs.map(candidate => candidate.key === leg.key ? instructed : candidate);
       if (!frozen) await freezeAttemptCatalogue(ctx, attempt, sale.frozenCatalogue);
       reserveWrites(ctx, 1);
-      await ctx.db.patch(attempt._id, { legs, stayBookingIds, updatedAt: now });
+      await ctx.db.patch(attempt._id, { legs, stayBookingIds, updatedAt: now, ...(reviewed ? { stockReview: reviewed } : {}) });
       await markOrderChaseStale(ctx, order);
       return { status: 'instruct' as const, leg: instructed, attempt: attemptView({ ...attempt, legs }) };
     } catch (error) {
