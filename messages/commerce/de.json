@@ -971,7 +971,6 @@
         "checking": "Alle Filialen werden geprüft…",
         "couldNotLoad": "Die Prüfungen konnten nicht geladen werden.",
         "tryAgain": "Erneut versuchen",
-        "ownerOnly": "Nur der Inhaber kann den Lagerverkauf starten.",
         "summaryBlocked": "Prüfungen · {count, plural, one {# Hindernis} other {# Hindernisse}}",
         "summaryReady": "Bereit · {count, plural, =0 {nichts zu beheben} one {# Warnung} other {# Warnungen}}",
         "mustFix": "Muss behoben werden",
@@ -1001,7 +1000,7 @@
           "sellingBranch": "Eine aktive Verkaufsfiliale",
           "sellingBranchMissing": "Keine Filiale ist aktiv. Aktivieren Sie eine unter Einstellungen › Filialen.",
           "productSearch": "Die Produktsuche ist bereit",
-          "productSearchMissing": "Schließen Sie die Suchdaten des Lagerkatalogs ab, bevor Sie den Produktverkauf aktivieren.",
+          "productSearchMissing": "Die Produktsuche wird noch vorbereitet. Versuchen Sie es in ein paar Minuten erneut.",
           "activeProductsUnchecked": "Aktive Produkte",
           "lotsMatchUnchecked": "Chargenbestände in {branch}",
           "neverStockedUnchecked": "Eingelagerte Artikel in {branch}",
@@ -1017,11 +1016,6 @@
           "branches": "Filialen"
         },
         "startIn": "Jede Filiale starten in",
-        "modes": {
-          "off": "Aus",
-          "warn": "Warnen",
-          "block": "Sperren"
-        },
         "blockLocked": "Sperren nach einer Inventur der ganzen Filiale",
         "productSales": "Produktverkauf an der Kasse",
         "lowerLater": "Sie können Produkte jederzeit unter Einstellungen › Kassenregeln wieder auf Aus stellen.",
@@ -1039,7 +1033,12 @@
         "productsLocked": "Produkte steht bereits auf {state}. Senken Sie es in den Kassenregeln.",
         "history": "Einrichtungsverlauf",
         "historyLine": "Gestartet {date} · Produkte: {state}",
-        "productsNow": "Produkte an der Kasse jetzt: {state}"
+        "productsNow": "Produkte an der Kasse jetzt: {state}",
+        "refusals": {
+          "alreadyLive": "Der Lagerverkauf läuft bereits. Schließen und erneut öffnen, um ihn zu sehen.",
+          "branchesChanged": "Die Filialen haben sich geändert. Prüfen Sie die Optionen erneut.",
+          "stalePolicy": "Der Lagermodus einer Filiale wurde woanders geändert. Prüfen Sie die Optionen erneut."
+        }
       }
     },
     "calendar": {

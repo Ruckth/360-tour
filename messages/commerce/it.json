@@ -971,7 +971,6 @@
         "checking": "Controllo di tutte le filiali…",
         "couldNotLoad": "Impossibile caricare i controlli.",
         "tryAgain": "Riprova",
-        "ownerOnly": "Solo il titolare può avviare la vendita da magazzino.",
         "summaryBlocked": "Controlli · {count, plural, one {# blocco} other {# blocchi}}",
         "summaryReady": "Pronto · {count, plural, =0 {niente da correggere} one {# avviso} other {# avvisi}}",
         "mustFix": "Da correggere",
@@ -1001,7 +1000,7 @@
           "sellingBranch": "Una filiale di vendita attiva",
           "sellingBranchMissing": "Nessuna filiale è attiva. Attivane una in Impostazioni › Filiali.",
           "productSearch": "La ricerca dei prodotti è pronta",
-          "productSearchMissing": "Completa l'indicizzazione di ricerca del catalogo di magazzino prima di attivare la vendita di prodotti.",
+          "productSearchMissing": "La ricerca dei prodotti è ancora in preparazione. Riprova tra qualche minuto.",
           "activeProductsUnchecked": "Prodotti attivi",
           "lotsMatchUnchecked": "Saldi dei lotti a {branch}",
           "neverStockedUnchecked": "Articoli in giacenza a {branch}",
@@ -1017,11 +1016,6 @@
           "branches": "Filiali"
         },
         "startIn": "Avvia ogni filiale in",
-        "modes": {
-          "off": "Disattivato",
-          "warn": "Avvisa",
-          "block": "Blocca"
-        },
         "blockLocked": "Blocca dopo un inventario dell'intera filiale",
         "productSales": "Vendita di prodotti alla cassa",
         "lowerLater": "Puoi riportare Prodotti su Disattivato in qualsiasi momento in Impostazioni › Regole di cassa.",
@@ -1039,7 +1033,12 @@
         "productsLocked": "Prodotti è già su {state}. Abbassalo in Regole di cassa.",
         "history": "Cronologia della configurazione",
         "historyLine": "Avviato {date} · Prodotti: {state}",
-        "productsNow": "Prodotti alla cassa ora: {state}"
+        "productsNow": "Prodotti alla cassa ora: {state}",
+        "refusals": {
+          "alreadyLive": "La vendita con magazzino è già attiva. Chiudi e riapri per vederla.",
+          "branchesChanged": "Le filiali sono cambiate. Ricontrolla le opzioni.",
+          "stalePolicy": "La modalità di magazzino di una filiale è cambiata altrove. Ricontrolla le opzioni."
+        }
       }
     },
     "calendar": {

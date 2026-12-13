@@ -971,7 +971,6 @@
         "checking": "Vérification de toutes les succursales…",
         "couldNotLoad": "Impossible de charger les vérifications.",
         "tryAgain": "Réessayer",
-        "ownerOnly": "Seul le propriétaire peut lancer la vente sur stock.",
         "summaryBlocked": "Vérifications · {count, plural, one {# blocage} other {# blocages}}",
         "summaryReady": "Prêt · {count, plural, =0 {rien à corriger} one {# avertissement} other {# avertissements}}",
         "mustFix": "À corriger",
@@ -1001,7 +1000,7 @@
           "sellingBranch": "Une succursale de vente active",
           "sellingBranchMissing": "Aucune succursale n'est active. Activez-en une dans Paramètres › Succursales.",
           "productSearch": "La recherche de produits est prête",
-          "productSearchMissing": "Terminez l'indexation de recherche du catalogue de stock avant d'activer la vente de produits.",
+          "productSearchMissing": "La recherche de produits est encore en préparation. Réessayez dans quelques minutes.",
           "activeProductsUnchecked": "Produits actifs",
           "lotsMatchUnchecked": "Soldes des lots à {branch}",
           "neverStockedUnchecked": "Articles en stock à {branch}",
@@ -1017,11 +1016,6 @@
           "branches": "Succursales"
         },
         "startIn": "Démarrer chaque succursale en",
-        "modes": {
-          "off": "Désactivé",
-          "warn": "Avertir",
-          "block": "Bloquer"
-        },
         "blockLocked": "Bloquer après un inventaire complet de la succursale",
         "productSales": "Vente de produits en caisse",
         "lowerLater": "Vous pouvez remettre Produits sur Désactivé à tout moment dans Paramètres › Règles de caisse.",
@@ -1039,7 +1033,12 @@
         "productsLocked": "Produits est déjà sur {state}. Abaissez-le dans Règles de caisse.",
         "history": "Historique de configuration",
         "historyLine": "Démarré {date} · Produits : {state}",
-        "productsNow": "Produits en caisse maintenant : {state}"
+        "productsNow": "Produits en caisse maintenant : {state}",
+        "refusals": {
+          "alreadyLive": "La vente avec stock est déjà active. Fermez puis rouvrez pour la voir.",
+          "branchesChanged": "Les succursales ont changé. Vérifiez à nouveau les options.",
+          "stalePolicy": "Le mode de stock d'une succursale a changé ailleurs. Vérifiez à nouveau les options."
+        }
       }
     },
     "calendar": {

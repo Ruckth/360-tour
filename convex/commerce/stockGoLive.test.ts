@@ -6,14 +6,21 @@ import type { Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { resolveCommerceSettings } from './validators';
-import { GO_LIVE_LIMITS } from './private/stockGoLive';
+import { READ_BUDGET_ERROR } from '../lib/readBudget';
+import { GO_LIVE_LIMITS, GO_LIVE_RESERVE } from './private/stockGoLive';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const stock = api.commerce.stock;
 const OWNER = 'golive-owner@example.com';
 const limits = { ...GO_LIVE_LIMITS };
+const reserve = { ...GO_LIVE_RESERVE };
+/** Lead grants per branch: ten branches' blocker reads then reach 1,997 of the 2,000 ranges, inside the reserve. */
+const LEADS_PER_BRANCH = 196;
 
-afterEach(() => Object.assign(GO_LIVE_LIMITS, limits));
+afterEach(() => {
+  Object.assign(GO_LIVE_LIMITS, limits);
+  Object.assign(GO_LIVE_RESERVE, reserve);
+});
 
 /**
  * A shop that is ready to go live: new payments on one reloaded till, an owner who leads stock at
@@ -177,7 +184,8 @@ it('sets every branch mode and the Products switch together, with one history ro
   // The Products switch went through the Checkout rules settings edit, so it is in that History too.
   const edits = await fx.t.run(ctx => ctx.db.query('commerceAdjustments').collect());
   expect(edits.filter(row => row.targetType === 'settings')).toEqual([expect.objectContaining({ reasonText: 'Going live', revisionAfter: 1 })]);
-  await expect(fx.owner.query(stock.access, { branchId: fx.beachId })).resolves.toMatchObject({ stockGoLive: { at: result.at, by: OWNER } });
+  // Checkout staff read access: it says when, never who.
+  expect((await fx.owner.query(stock.access, { branchId: fx.beachId })).stockGoLive).toEqual({ at: result.at });
   expect((await fx.checks()).live).toMatchObject({ status: 'live', products: 'managers' });
 });
 
@@ -282,26 +290,67 @@ async function addBranches(fx: Fixture, count: number) {
   });
 }
 
-it('goes live when a warning runs out of reads: the blockers and the write keep their share', async () => {
-  const fx = await fixture();
-  const extra = await addBranches(fx, 2);
-  // 499 opening operations at each of four branches, none with a cost: the robe stays costless.
+/** Active items with no opening stock and no purchase cost anywhere: each costs the noCost check one read. */
+async function addCostlessItems(fx: Fixture, count: number) {
   await fx.t.run(async ctx => {
-    for (const branchId of [fx.resortId, fx.beachId, ...extra]) {
-      for (let index = 0; index < 499; index++) {
-        const operationId = await ctx.db.insert('stockOperations', { branchId, kind: 'opening', actor: 'seed', actorLabel: 'seed', createdAt: index, lines: [] });
-        await ctx.db.insert('stockMovements', {
-          branchId, variantId: fx.robeId, delta: 0, before: 0, after: 0, kind: 'opening', sourceKey: `bulk:${operationId}`,
-          actor: 'seed', createdAt: index, sourceId: operationId,
-        });
+    const robe = (await ctx.db.get(fx.robeId))!;
+    for (let index = 0; index < count; index++) {
+      const sku = `BULK-${index}`;
+      await ctx.db.insert('productVariants', {
+        productId: robe.productId, label: sku, sku, normalizedSku: sku.toLowerCase(), productName: sku, productStatus: 'active',
+        searchText: sku, price: 30000, status: 'active', optionValueIds: [], revision: 0,
+      });
+    }
+  });
+  GO_LIVE_LIMITS.variants = count + 10;
+}
+
+/** More stock-lead grants at each branch, all the owner's: each costs the stockLead check one read. */
+async function addLeads(fx: Fixture, branchIds: Id<'branches'>[], perBranch: number) {
+  await fx.t.run(async ctx => {
+    const roles = { requester: false, approver: false, buyer: false, receiver: false, lead: true };
+    for (const branchId of branchIds) {
+      for (let index = 0; index < perBranch; index++) {
+        await ctx.db.insert('stockGrants', { branchId, staffGrantId: fx.ownerGrantId, roles, revision: 1, changedBy: 'seed', changedAt: 1 });
       }
     }
   });
+}
+
+it('goes live when a warning reaches the read budget: the reserve keeps room for the write', async () => {
+  const fx = await fixture();
+  // 2,500 costless items: the noCost check alone would read past the invocation's 2,000 ranges.
+  await addCostlessItems(fx, 2500);
   const report = await fx.checks();
   expect(report.checks.filter(row => row.severity === 'blocker')).toEqual([]);
-  expect(report.checks.find(row => row.id === 'noCost')).toMatchObject({ severity: 'warning' });
+  expect(report.checks.find(row => row.id === 'noCost')).toMatchObject({ severity: 'warning', unchecked: true });
   await expect(fx.owner.mutation(stock.goLive, await fx.start('golive-busy'))).resolves.toMatchObject({ status: 'live' });
   expect((await fx.settings()).stockGoLive).toMatchObject({ key: 'golive-busy' });
+});
+
+it('needs the reserve: without one, the same warning leaves the write no reads', async () => {
+  const fx = await fixture();
+  await addCostlessItems(fx, 2500);
+  Object.assign(GO_LIVE_RESERVE, { documents: 0, ranges: 0, bytes: 0 });
+  await expect(fx.owner.mutation(stock.goLive, await fx.start('golive-no-reserve'))).rejects.toThrow(READ_BUDGET_ERROR);
+  expect((await fx.settings()).stockGoLive).toBeUndefined();
+});
+
+it('reports a stock lead check that would cut into the reserve as unchecked, and refuses go-live without running out', async () => {
+  const fx = await fixture();
+  const branchIds = [fx.resortId, fx.beachId, ...await addBranches(fx, 8)];
+  await addLeads(fx, branchIds, LEADS_PER_BRANCH);
+  const report = await fx.checks();
+  expect(report.checks.filter(row => row.id === 'stockLead' && row.unchecked)).not.toEqual([]);
+  await expect(fx.owner.mutation(stock.goLive, await fx.start('golive-leads'))).rejects.toMatchObject({ data: { code: 'go_live_blocked' } });
+  expect((await fx.settings()).stockGoLive).toBeUndefined();
+});
+
+it('needs the reserve for blockers too: without one, the passing lead checks leave the write no reads', async () => {
+  const fx = await fixture();
+  await addLeads(fx, [fx.resortId, fx.beachId, ...await addBranches(fx, 8)], LEADS_PER_BRANCH);
+  Object.assign(GO_LIVE_RESERVE, { documents: 0, ranges: 0, bytes: 0 });
+  await expect(fx.owner.mutation(stock.goLive, await fx.start('golive-leads-no-reserve'))).rejects.toThrow(READ_BUDGET_ERROR);
 });
 
 it('goes live with 130 selling branches, keeping the start modes out of the settings audit', async () => {

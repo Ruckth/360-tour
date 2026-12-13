@@ -971,7 +971,6 @@
         "checking": "Comprobando todas las sucursales…",
         "couldNotLoad": "No se pudieron cargar las comprobaciones.",
         "tryAgain": "Reintentar",
-        "ownerOnly": "Solo el propietario puede iniciar la venta con stock.",
         "summaryBlocked": "Comprobaciones · {count, plural, one {# bloqueo} other {# bloqueos}}",
         "summaryReady": "Listo · {count, plural, =0 {nada que corregir} one {# aviso} other {# avisos}}",
         "mustFix": "Hay que corregir",
@@ -1001,7 +1000,7 @@
           "sellingBranch": "Una sucursal de venta activa",
           "sellingBranchMissing": "No hay ninguna sucursal activa. Active una en Ajustes › Sucursales.",
           "productSearch": "La búsqueda de productos está lista",
-          "productSearchMissing": "Termine la indexación de búsqueda del catálogo de stock antes de activar la venta de productos.",
+          "productSearchMissing": "La búsqueda de productos aún se está preparando. Vuelva a intentarlo en unos minutos.",
           "activeProductsUnchecked": "Productos activos",
           "lotsMatchUnchecked": "Saldos de lotes en {branch}",
           "neverStockedUnchecked": "Artículos con stock en {branch}",
@@ -1017,11 +1016,6 @@
           "branches": "Sucursales"
         },
         "startIn": "Iniciar cada sucursal en",
-        "modes": {
-          "off": "Apagado",
-          "warn": "Avisar",
-          "block": "Bloquear"
-        },
         "blockLocked": "Bloquear tras un recuento de toda la sucursal",
         "productSales": "Venta de productos en caja",
         "lowerLater": "Puede volver a poner Productos en Apagado cuando quiera en Ajustes › Reglas de caja.",
@@ -1039,7 +1033,12 @@
         "productsLocked": "Productos ya está en {state}. Bájelo en Reglas de caja.",
         "history": "Historial de configuración",
         "historyLine": "Iniciado {date} · Productos: {state}",
-        "productsNow": "Productos en caja ahora: {state}"
+        "productsNow": "Productos en caja ahora: {state}",
+        "refusals": {
+          "alreadyLive": "La venta con stock ya está activa. Cierre y vuelva a abrir para verla.",
+          "branchesChanged": "Las sucursales cambiaron. Revise las opciones de nuevo.",
+          "stalePolicy": "El modo de stock de una sucursal cambió en otro lugar. Revise las opciones de nuevo."
+        }
       }
     },
     "calendar": {

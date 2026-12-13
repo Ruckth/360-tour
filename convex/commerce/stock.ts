@@ -77,7 +77,7 @@ export const access = staffQuery({
       actorEmail: ctx.staff.email,
       canChangeMode: ctx.staff.capabilities.manageTeam,
       /** Set once the owner started stock selling (goLive); until then the owner sees the checklist button. */
-      stockGoLive: stockGoLive ? { at: stockGoLive.at, by: stockGoLive.by } : null,
+      stockGoLive: stockGoLive ? { at: stockGoLive.at } : null,
       recountCount,
       openReportCount,
       lastVerifiedCountAt,

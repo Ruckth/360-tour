@@ -5,7 +5,7 @@ import { appendRecordHistory } from '../../audit/model';
 import { readStockPolicy, type StaffActor } from '../../auth/model';
 import { listBranchesForAccess } from '../../branches/model';
 import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
-import type { StockSellMode } from '../../shared/commerce/stock';
+import { STOCK_MODE_REASON_MAX, type StockSellMode } from '../../shared/commerce/stock';
 import { sha256 } from '../../shared/displayTokens';
 import type { CommerceSettings } from '../validators';
 import { readCommerceSettings, settingsDocument } from './readSettings';
@@ -24,9 +24,9 @@ export const GO_LIVE_LIMITS = {
 };
 
 /**
- * The share of the invocation's read budget the warnings may never use: go-live still has to save
- * the start modes, the settings edit (its replay and revision reads) and the history row after them.
- * A warning read that would cut into it stops, and the warning reports `unchecked`.
+ * The share of the invocation's read budget no check may use: go-live still has to save the start
+ * modes, the settings edit (its replay, revision and sale-switch reads) and the history row after them.
+ * A check read that would cut into it stops, and the check reports `unchecked`.
  */
 export const GO_LIVE_RESERVE = { documents: 500, ranges: 100, bytes: 1024 * 1024 };
 
@@ -57,12 +57,14 @@ function once<T>(load: () => Promise<T>) {
 /** Everything the checks read: the report, and the policy rows go-live saves without reading them again. */
 async function collectGoLive(ctx: QueryCtx, actor: StaffActor, current: CommerceSettings) {
   const budget = readBudget(ctx);
-  let optional = false;
-  /** While the warnings run, a read only starts if it leaves the reserve whole. */
-  const room = (documents: number, bytesPerDocument: number) => !optional || (
+  /**
+   * A check read only starts if it leaves the reserve whole, blockers included: a blocker that
+   * would cut into it reports unchecked, which blocks, and go-live still has room to answer.
+   */
+  const room = (documents: number, bytesPerDocument: number, ranges = 1) =>
     budget.documents + documents <= budget.maxDocuments - GO_LIVE_RESERVE.documents &&
-    budget.ranges + 1 <= budget.maxRanges - GO_LIVE_RESERVE.ranges &&
-    budget.bytes + documents * bytesPerDocument <= budget.maxBytes - GO_LIVE_RESERVE.bytes);
+    budget.ranges + ranges <= budget.maxRanges - GO_LIVE_RESERVE.ranges &&
+    budget.bytes + documents * bytesPerDocument <= budget.maxBytes - GO_LIVE_RESERVE.bytes;
   async function bounded<T>(limit: number, bytesPerDocument: number, read: (take: number) => Promise<T[]>) {
     if (!room(limit + 1, bytesPerDocument)) throw new LimitReached();
     const rows = await stockRead(ctx, () => read(limit + 1));
@@ -82,7 +84,7 @@ async function collectGoLive(ctx: QueryCtx, actor: StaffActor, current: Commerce
   const levelsAt = (branchId: Id<'branches'>) => levels.get(branchId)!();
 
   const checks: GoLiveCheck[] = [];
-  // Sequential on purpose: blockers read first, and the warnings only read what the reserve leaves.
+  // Sequential on purpose: blockers read first, and the warnings only read what is left above the reserve.
   async function check(id: GoLiveCheckId, severity: 'blocker' | 'warning', fix: GoLiveFix, run: () => Promise<Outcome>, branchId?: Id<'branches'>) {
     const base = { id, fix: { kind: fix }, ...(branchId ? { branchId } : {}) };
     try {
@@ -97,12 +99,15 @@ async function collectGoLive(ctx: QueryCtx, actor: StaffActor, current: Commerce
   // Blockers.
   await check('sellingBranch', 'blocker', 'branches', async () => ({ failed: branches.length === 0, count: branches.length }));
   await check('newPayments', 'blocker', 'checkoutRules', async () => {
+    // Three till ranges of at most 33 rows each (paymentTillsAtRevision).
+    if (!room(3 * 33, 2 * 1024, 3)) throw new LimitReached();
     const rollout = await paymentRolloutState(ctx, current);
     return { failed: !rollout.ready, ...(rollout.pending ? { count: rollout.pending } : {}), ...(rollout.more ? { atLeast: true as const } : {}) };
   });
   if (current.saleSwitches.products !== 'everyone') {
     // Go-live raises Products, which needs the catalog search backfill finished (assertSaleSwitchRaise).
     await check('productSearch', 'blocker', 'products', async () => {
+      if (!room(1, 1024)) throw new LimitReached();
       const unindexed = await stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_active_product', q =>
         q.eq('status', 'active').eq('productStatus', undefined)).first());
       return { failed: unindexed !== null };
@@ -112,7 +117,11 @@ async function collectGoLive(ctx: QueryCtx, actor: StaffActor, current: Commerce
     await check('stockLead', 'blocker', 'stockRoles', async () => {
       const grants = await bounded(GO_LIVE_LIMITS.grants, 512, take =>
         ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branch._id)).take(take));
-      const staff = await Promise.all(grants.filter(grant => grant.roles.lead).map(grant => stockRead(ctx, () => ctx.db.get(grant.staffGrantId))));
+      const staff = [];
+      for (const grant of grants.filter(row => row.roles.lead)) {
+        if (!room(1, 2 * 1024)) throw new LimitReached();
+        staff.push(await stockRead(ctx, () => ctx.db.get(grant.staffGrantId)));
+      }
       // As for approvers: only bound staff still assigned to the branch (or owners) look after it.
       const leads = staff.filter(row => row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branch._id))).length;
       return { failed: leads === 0, count: leads };
@@ -147,7 +156,6 @@ async function collectGoLive(ctx: QueryCtx, actor: StaffActor, current: Commerce
   }
 
   // Warnings.
-  optional = true;
   for (const branch of branches) {
     await check('neverStocked', 'warning', 'openingStock', async () => {
       const [items, rows] = await Promise.all([variants(), levelsAt(branch._id)]);
@@ -226,7 +234,7 @@ export async function startStockSelling(ctx: MutationCtx, actor: StaffActor, arg
   }
   const reason = args.reason === undefined ? DEFAULT_REASON : args.reason.trim();
   if (!reason) stockError('reason_required', 'Choose a reason first.');
-  if (reason.length > 200) stockError('reason_too_long', 'Keep the reason within 200 characters.');
+  if (reason.length > STOCK_MODE_REASON_MAX) stockError('reason_too_long', `Keep the reason within ${STOCK_MODE_REASON_MAX} characters.`);
 
   const { report, policies } = await collectGoLive(ctx, actor, settings);
   const blockers = report.checks.filter(row => row.severity === 'blocker');
@@ -244,7 +252,7 @@ export async function startStockSelling(ctx: MutationCtx, actor: StaffActor, arg
     const policy = policies.get(branch.branchId) ?? null;
     if ((policy?.revision ?? 0) !== expectedRevision) stockError('STALE_STOCK_POLICY', 'This branch policy changed. Reload and try again.');
     if (sellMode === 'block' && policy?.blockUnlockedAt === undefined) {
-      stockError('stock_mode_locked', `Count the whole ${branch.name} before using Block.`);
+      stockError('stock_mode_locked', `Count the whole ${branch.name} before using Block.`, { branchName: branch.name });
     }
     const values = { sellMode, revision: expectedRevision + 1, changedBy: actor.tokenIdentifier, changedAt: at };
     if (policy) await ctx.db.patch(policy._id, values);

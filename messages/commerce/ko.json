@@ -971,7 +971,6 @@
         "checking": "모든 지점을 확인하는 중…",
         "couldNotLoad": "확인 결과를 불러올 수 없습니다.",
         "tryAgain": "다시 시도",
-        "ownerOnly": "재고 판매는 소유자만 시작할 수 있습니다.",
         "summaryBlocked": "확인 · {count, plural, other {차단 항목 #개}}",
         "summaryReady": "준비됨 · {count, plural, =0 {고칠 항목 없음} other {경고 #개}}",
         "mustFix": "반드시 수정",
@@ -1001,7 +1000,7 @@
           "sellingBranch": "판매 중인 지점",
           "sellingBranchMissing": "활성 지점이 없습니다. 설정 › 지점에서 활성화하세요.",
           "productSearch": "상품 검색 준비 완료",
-          "productSearchMissing": "상품 판매를 켜기 전에 재고 카탈로그 검색 데이터 작업을 마치세요.",
+          "productSearchMissing": "상품 검색을 아직 준비 중입니다. 몇 분 후에 다시 시도하세요.",
           "activeProductsUnchecked": "판매 중인 상품",
           "lotsMatchUnchecked": "{branch}의 로트 잔량",
           "neverStockedUnchecked": "{branch}의 재고 있는 상품",
@@ -1017,11 +1016,6 @@
           "branches": "지점"
         },
         "startIn": "각 지점 시작 모드",
-        "modes": {
-          "off": "끄기",
-          "warn": "경고",
-          "block": "차단"
-        },
         "blockLocked": "지점 전체 재고 조사 후 차단",
         "productSales": "계산대 상품 판매",
         "lowerLater": "설정 › 계산 규칙에서 언제든 상품을 다시 끄기로 바꿀 수 있습니다.",
@@ -1039,7 +1033,12 @@
         "productsLocked": "상품은 이미 {state}입니다. 계산 규칙에서 낮추세요.",
         "history": "설정 기록",
         "historyLine": "{date} 시작 · 상품: {state}",
-        "productsNow": "현재 계산대 상품 판매: {state}"
+        "productsNow": "현재 계산대 상품 판매: {state}",
+        "refusals": {
+          "alreadyLive": "재고 판매가 이미 시작되었습니다. 닫았다가 다시 열어 확인하세요.",
+          "branchesChanged": "지점이 변경되었습니다. 옵션을 다시 확인하세요.",
+          "stalePolicy": "지점의 재고 모드가 다른 곳에서 변경되었습니다. 옵션을 다시 확인하세요."
+        }
       }
     },
     "calendar": {

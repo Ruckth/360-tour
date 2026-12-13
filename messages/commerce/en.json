@@ -971,7 +971,6 @@
         "checking": "Checking every branch…",
         "couldNotLoad": "Couldn't load the checks.",
         "tryAgain": "Try again",
-        "ownerOnly": "Only the owner can start stock selling.",
         "summaryBlocked": "Checks · {count, plural, one {# blocker} other {# blockers}}",
         "summaryReady": "Ready · {count, plural, =0 {nothing to fix} one {# warning} other {# warnings}}",
         "mustFix": "Must fix",
@@ -1001,7 +1000,7 @@
           "sellingBranch": "An active selling branch",
           "sellingBranchMissing": "No branch is active. Activate one in Settings › Branches.",
           "productSearch": "Product search is ready",
-          "productSearchMissing": "Finish the Stock catalog search backfill before enabling product sales.",
+          "productSearchMissing": "Product search is still being prepared. Try again in a few minutes.",
           "activeProductsUnchecked": "Active products",
           "lotsMatchUnchecked": "Lot balances at {branch}",
           "neverStockedUnchecked": "Items stocked at {branch}",
@@ -1017,11 +1016,6 @@
           "branches": "Branches"
         },
         "startIn": "Start each branch in",
-        "modes": {
-          "off": "Off",
-          "warn": "Warn",
-          "block": "Block"
-        },
         "blockLocked": "Block after a whole-branch count",
         "productSales": "Product sales at checkout",
         "lowerLater": "You can switch Products back to Off at any time in Settings › Checkout rules.",
@@ -1039,7 +1033,12 @@
         "productsLocked": "Products is already {state}. Lower it in Checkout rules.",
         "history": "Setup history",
         "historyLine": "Started {date} · Products: {state}",
-        "productsNow": "Products at checkout now: {state}"
+        "productsNow": "Products at checkout now: {state}",
+        "refusals": {
+          "alreadyLive": "Stock selling is already live. Close this and open it again to see it.",
+          "branchesChanged": "The branches changed. Check the options again.",
+          "stalePolicy": "A branch's stock mode changed elsewhere. Check the options again."
+        }
       }
     },
     "calendar": {

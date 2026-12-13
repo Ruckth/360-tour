@@ -971,7 +971,6 @@
         "checking": "正在检查所有分店…",
         "couldNotLoad": "无法加载检查结果。",
         "tryAgain": "重试",
-        "ownerOnly": "只有店主可以开始库存销售。",
         "summaryBlocked": "检查 · {count, plural, other {# 项阻碍}}",
         "summaryReady": "就绪 · {count, plural, =0 {无需修正} other {# 条警告}}",
         "mustFix": "必须修正",
@@ -1001,7 +1000,7 @@
           "sellingBranch": "一个营业中的销售分店",
           "sellingBranchMissing": "没有营业中的分店。请在 设置 › 分店 中启用。",
           "productSearch": "商品搜索已就绪",
-          "productSearchMissing": "开启商品销售前，请先完成库存目录的搜索数据补全。",
+          "productSearchMissing": "商品搜索仍在准备中。请几分钟后再试。",
           "activeProductsUnchecked": "在售商品",
           "lotsMatchUnchecked": "{branch} 的批次余额",
           "neverStockedUnchecked": "{branch} 有库存的商品",
@@ -1017,11 +1016,6 @@
           "branches": "分店"
         },
         "startIn": "各分店的起始模式",
-        "modes": {
-          "off": "关闭",
-          "warn": "提醒",
-          "block": "禁止"
-        },
         "blockLocked": "全店盘点后才能禁止",
         "productSales": "结账时的商品销售",
         "lowerLater": "您可以随时在 设置 › 结账规则 中将商品改回关闭。",
@@ -1039,7 +1033,12 @@
         "productsLocked": "商品已经是{state}。请在结账规则中调低。",
         "history": "设置记录",
         "historyLine": "开始于 {date} · 商品：{state}",
-        "productsNow": "当前结账时的商品销售：{state}"
+        "productsNow": "当前结账时的商品销售：{state}",
+        "refusals": {
+          "alreadyLive": "库存销售已经开启。关闭后重新打开即可查看。",
+          "branchesChanged": "分店已变更。请重新检查选项。",
+          "stalePolicy": "某个分店的库存模式已在其他地方更改。请重新检查选项。"
+        }
       }
     },
     "calendar": {

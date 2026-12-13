@@ -58,7 +58,7 @@ function serve({ checks, access = { stockGoLive: null } }: { checks?: unknown; a
 }
 const render = async (node: ReturnType<typeof createElement>, role: ShellRole = "owner") =>
   act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor(role) }, node)));
-const sheet = (canStart = true) => createElement(StockGoLiveSheet, { canStart, onClose: () => {} });
+const sheet = () => createElement(StockGoLiveSheet, { onClose: () => {} });
 const text = () => document.body.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.trim() === label);
 const click = async (node: Element | null | undefined) => { expect(node).toBeTruthy(); await act(async () => (node as HTMLElement).click()); };
@@ -130,7 +130,8 @@ describe("go-live sheet", () => {
   });
 
   it("starts in one tap with the defaults filled when only warnings remain", async () => {
-    serve({ checks: report([...warnings, ...ok]) });
+    // Beach shop is Off today: it still starts in Warn unless the owner picks otherwise.
+    serve({ checks: { ...report([...warnings, ...ok]), branches: [branches[0], { ...branches[1], sellMode: "off" }] } });
     await render(sheet());
     expect(document.querySelector("[data-testid=go-live-summary]")?.textContent).toBe("Ready · 2 warnings");
     expect(text()).toContain("Warnings don't stop go-live.");
@@ -157,16 +158,30 @@ describe("go-live sheet", () => {
     expect(goLive.mock.calls[1][0].key).toBe(goLive.mock.calls[0][0].key);
   });
 
-  it("shows the server's refusal and keeps the sheet open", async () => {
+  it("shows each server refusal in the copy's words, never the server's, and keeps the sheet open", async () => {
     serve({ checks: report(ok) });
-    state.mutations["commerce/stock:goLive"] = vi.fn()
-      .mockRejectedValueOnce(new ConvexError({ code: "STALE_STOCK_POLICY", message: "This branch policy changed. Reload and try again." }))
-      .mockRejectedValueOnce(new ConvexError({ code: "go_live_blocked", blockers: [] }));
+    const refusals: [Record<string, unknown>, string][] = [
+      [{ code: "STALE_STOCK_POLICY" }, "A branch's stock mode changed elsewhere. Check the options again."],
+      [{ code: "go_live_blocked", blockers: [] }, "Something still blocks stock selling."],
+      [{ code: "go_live_branches" }, "The branches changed. Check the options again."],
+      [{ code: "already_live" }, "Stock selling is already live."],
+      [{ code: "stock_mode_locked", branchName: "Beach shop" }, "Count the whole Beach shop before using Block."],
+      [{ code: "reason_too_long" }, "Keep the reason within 200 characters."],
+      [{ code: "STALE_ADJUSTMENT_REVISION" }, "This changed on another screen."],
+      [{ code: "PAYMENT_ROLLOUT_PENDING" }, "Switch to new payments and reload every till before enabling sales."],
+      [{ code: "PRODUCT_SEARCH_NOT_READY" }, "Product search is still being prepared."],
+      [{ code: "SOMETHING_NEW" }, "Couldn't start. Nothing was saved."],
+    ];
+    const goLive = vi.fn();
+    for (const [data] of refusals) goLive.mockRejectedValueOnce(new ConvexError({ ...data, message: "server words" }));
+    state.mutations["commerce/stock:goLive"] = goLive;
     await render(sheet());
-    await click(button("Start selling · Managers only"));
-    expect(document.querySelector("[role=alert]")?.textContent).toContain("This branch policy changed. Reload and try again.");
-    await click(button("Start selling · Managers only"));
-    expect(document.querySelector("[role=alert]")?.textContent).toContain("Something still blocks stock selling.");
+    for (const [, words] of refusals) {
+      await click(button("Start selling · Managers only"));
+      const alert = document.querySelector("[role=alert]")?.textContent ?? "";
+      expect(alert).toContain(words);
+      expect(alert).not.toContain("server words");
+    }
   });
 
   it("shows the setup history apart from the current Products level, with the tips left", async () => {
@@ -200,7 +215,9 @@ describe("go-live sheet", () => {
     await render(sheet());
     const mustFix = document.querySelector("section[aria-label='Must fix']")!;
     expect(mustFix.textContent).toContain("No branch is active. Activate one in Settings › Branches.");
-    expect(mustFix.textContent).toContain("Finish the Stock catalog search backfill before enabling product sales.");
+    expect(mustFix.textContent).toContain("Product search is still being prepared. Try again in a few minutes.");
+    // Search finishes on its own: no fix button.
+    expect(document.querySelector("[data-testid=check-productSearch] button")).toBeNull();
     expect(mustFix.textContent).toContain("Waiting for 32+ tills to reload.");
     await click(button("Branches"));
     expect(state.push).toHaveBeenLastCalledWith("/admin/settings?tab=branches");
@@ -226,12 +243,6 @@ describe("go-live sheet", () => {
     expect(button("Try again")).toBeTruthy();
   });
 
-  it("is read-only for anyone but the owner", async () => {
-    serve({ checks: report(ok) });
-    await render(sheet(false), "manager");
-    expect(text()).toContain("Only the owner can start stock selling.");
-    expect(button("Start selling · Managers only")).toBeUndefined();
-  });
 });
 
 describe("go-live entry in the Stock header", () => {
@@ -257,7 +268,7 @@ describe("go-live entry in the Stock header", () => {
   });
 
   it("shows a plain Setup tips link after go-live, loading the checks only once it opens", async () => {
-    serve({ checks: report(warnings, { status: "live" }), access: { stockGoLive: { at: 1, by: "owner@example.com" } } });
+    serve({ checks: report(warnings, { status: "live" }), access: { stockGoLive: { at: 1 } } });
     await render(createElement(StockGoLiveEntry));
     expect(button("Set up stock selling")).toBeUndefined();
     expect(state.subscribed.has("commerce/stock:goLiveChecks")).toBe(false);
@@ -283,10 +294,12 @@ describe("go-live start options follow the server", () => {
     expect(state.mutations["commerce/stock:goLive"].mock.calls[0][0]).toMatchObject({ products: "everyone" });
   });
 
-  it("drops a choice made against an older revision back to the server's value", async () => {
+  it("drops a choice made against an older revision back to its default", async () => {
     serve({ checks: report(ok) });
     await render(sheet());
     await click(button("Everyone"));
+    const beach = () => document.querySelector("[aria-label='Start each branch in · Beach shop']")!;
+    await click([...beach().querySelectorAll("button")].find((node) => node.textContent === "Off"));
     // Another owner sets Beach shop to Off and edits the checkout settings.
     serve({ checks: { ...report(ok), settingsRevision: 5, branches: [branches[0], { ...branches[1], sellMode: "off", policyRevision: 3 }] } });
     await render(sheet());
@@ -294,7 +307,7 @@ describe("go-live start options follow the server", () => {
     await click(button("Start selling · Managers only"));
     expect(state.mutations["commerce/stock:goLive"].mock.calls[0][0]).toMatchObject({
       settingsRevision: 5, products: "managers",
-      startModes: [{ branchId: "resort", expectedRevision: 2, sellMode: "warn" }, { branchId: "beach", expectedRevision: 3, sellMode: "off" }],
+      startModes: [{ branchId: "resort", expectedRevision: 2, sellMode: "warn" }, { branchId: "beach", expectedRevision: 3, sellMode: "warn" }],
     });
   });
 });

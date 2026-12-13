@@ -971,7 +971,6 @@
         "checking": "全店舗を確認しています…",
         "couldNotLoad": "確認結果を読み込めませんでした。",
         "tryAgain": "再試行",
-        "ownerOnly": "在庫販売を開始できるのはオーナーだけです。",
         "summaryBlocked": "確認 · {count, plural, other {要対応 #件}}",
         "summaryReady": "準備完了 · {count, plural, =0 {修正事項なし} other {警告 #件}}",
         "mustFix": "必ず修正",
@@ -1001,7 +1000,7 @@
           "sellingBranch": "販売中の店舗",
           "sellingBranchMissing": "有効な店舗がありません。設定 › 店舗 で有効にしてください。",
           "productSearch": "商品検索の準備ができています",
-          "productSearchMissing": "商品販売を有効にする前に、在庫カタログの検索データ作成を完了してください。",
+          "productSearchMissing": "商品検索はまだ準備中です。数分後にもう一度お試しください。",
           "activeProductsUnchecked": "販売中の商品",
           "lotsMatchUnchecked": "{branch}のロット残高",
           "neverStockedUnchecked": "{branch}の在庫がある商品",
@@ -1017,11 +1016,6 @@
           "branches": "店舗"
         },
         "startIn": "各店舗の開始モード",
-        "modes": {
-          "off": "オフ",
-          "warn": "警告",
-          "block": "ブロック"
-        },
         "blockLocked": "店舗全体の棚卸し後にブロック",
         "productSales": "会計での商品販売",
         "lowerLater": "商品はいつでも 設定 › 会計ルール でオフに戻せます。",
@@ -1039,7 +1033,12 @@
         "productsLocked": "商品はすでに{state}です。下げるには会計ルールで変更してください。",
         "history": "設定の履歴",
         "historyLine": "{date}に開始 · 商品: {state}",
-        "productsNow": "現在の会計での商品販売: {state}"
+        "productsNow": "現在の会計での商品販売: {state}",
+        "refusals": {
+          "alreadyLive": "在庫販売はすでに開始されています。閉じてから開き直すと確認できます。",
+          "branchesChanged": "店舗が変更されました。オプションをもう一度確認してください。",
+          "stalePolicy": "店舗の在庫モードが別の場所で変更されました。オプションをもう一度確認してください。"
+        }
       }
     },
     "calendar": {

@@ -6,16 +6,20 @@ import { AlertTriangle, CheckCircle2, CircleAlert, Lock } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { adminSettingsTabPath, adminStockPath } from "@/components/admin/admin-routes";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
-import { refusal, t, when } from "@/components/admin/checkout-rules/checkout-rules-copy";
+import { refusal, refusalText as settingsRefusalText, t, when } from "@/components/admin/checkout-rules/checkout-rules-copy";
 import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { useStaffAccess } from "@/components/admin/staff-access";
+import { commerceRefusal, refusalText as commerceRefusalText } from "@/components/checkout/commerce-refusals";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import type { CommerceCopy } from "@/components/checkout/types";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { formatMoney } from "@/shared/format";
+import { staffDate } from "@/shared/format/dates";
 import { withSearch, type AppHref } from "@/platform/href";
 import { useRouter } from "@/platform/navigation";
 
@@ -27,6 +31,23 @@ type Products = "managers" | "everyone";
 
 const g = (key: string, values?: Record<string, string | number>) => t(`stock.goLive.${key}`, values);
 const MODES: SellMode[] = ["off", "warn", "block"];
+/** The same mode names as the Stock header chip. */
+const modeName = (mode: SellMode) => t(`stock.mode.${mode}`);
+const COPY: CommerceCopy = { t: t as CommerceCopy["t"], money: (satang) => formatMoney(satang), date: (at) => staffDate(at) };
+
+/** A refusal from goLive in words: go-live's own codes, the settings edit's, then the shared commerce ones. */
+function goLiveRefusalText(err: unknown): string {
+  switch (refusal(err)?.code) {
+    case "go_live_blocked": return g("blocked");
+    case "go_live_branches": return g("refusals.branchesChanged");
+    case "already_live": return g("refusals.alreadyLive");
+    case "STALE_STOCK_POLICY": return g("refusals.stalePolicy");
+    case "PRODUCT_SEARCH_NOT_READY": return g("checks.productSearchMissing");
+    case "STALE_ADJUSTMENT_REVISION": case "PAYMENT_ROLLOUT_PENDING": case "ADJUSTMENT_KEY_CONFLICT": return settingsRefusalText(err);
+  }
+  const shared = commerceRefusal(err);
+  return shared ? commerceRefusalText(shared, COPY) : g("couldNotStart");
+}
 /** Where each problem is fixed. There is no link that opens the stock roles sheet itself: it opens from Balances. */
 export const GO_LIVE_FIX_HREF: Record<Check["fix"]["kind"], AppHref> = {
   branches: adminSettingsTabPath("branches"),
@@ -53,7 +74,7 @@ export function StockGoLiveEntry() {
       <InlineErrorBoundary message="" renderFallback={() => setupButton}>
         <GoLiveEntryState setupButton={setupButton} onOpen={() => setOpen(true)} />
       </InlineErrorBoundary>
-      {open ? <StockGoLiveSheet canStart onClose={() => setOpen(false)} /> : null}
+      {open ? <StockGoLiveSheet onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
@@ -66,7 +87,7 @@ function GoLiveEntryState({ setupButton, onOpen }: { setupButton: ReactNode; onO
 }
 
 /** One sheet: the checks on top, the start options below with their defaults, and one Start button. */
-export function StockGoLiveSheet({ canStart, onClose }: { canStart: boolean; onClose: () => void }) {
+export function StockGoLiveSheet({ onClose }: { onClose: () => void }) {
   return (
     <EditorSheet
       open
@@ -79,16 +100,9 @@ export function StockGoLiveSheet({ canStart, onClose }: { canStart: boolean; onC
       }
     >
       <div className="grid gap-5 overflow-y-auto px-5 py-4 sm:px-6" data-testid="go-live-sheet">
-        {canStart ? (
-          <InlineErrorBoundary message={g("couldNotLoad")} retryLabel={g("tryAgain")}>
-            <GoLiveBody onClose={onClose} />
-          </InlineErrorBoundary>
-        ) : (
-          <>
-            <Callout tone="info">{g("ownerOnly")}</Callout>
-            <Button type="button" variant="outline" className="justify-self-start" onClick={onClose}>{g("close")}</Button>
-          </>
-        )}
+        <InlineErrorBoundary message={g("couldNotLoad")} retryLabel={g("tryAgain")}>
+          <GoLiveBody onClose={onClose} />
+        </InlineErrorBoundary>
       </div>
     </EditorSheet>
   );
@@ -144,7 +158,7 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
           <p>{g("historyLine", { date: when(report.live.at), state: t(`switches.${report.live.products}`) })}</p>
           <ul className="grid gap-0.5 text-muted-foreground">
             {report.live.startModes.map((row) => (
-              <li key={row.branchId}>{g("liveMode", { branch: nameOf(row.branchId) || row.branchId, state: g(`modes.${row.sellMode}`) })}</li>
+              <li key={row.branchId}>{g("liveMode", { branch: nameOf(row.branchId) || row.branchId, state: modeName(row.sellMode) })}</li>
             ))}
           </ul>
         </section>
@@ -159,9 +173,10 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
   }
 
   const ready = blockers.length === 0;
-  const modeOf = (branch: Branch) => {
+  // Every branch starts in Warn unless the owner picks another mode against the branch's current revision.
+  const modeOf = (branch: Branch): SellMode => {
     const choice = modes[branch.branchId];
-    return choice && choice.revision === branch.policyRevision ? choice.mode : branch.sellMode;
+    return choice && choice.revision === branch.policyRevision ? choice.mode : "warn";
   };
   // Go-live never lowers Products: the choice starts at the current level, and nothing below it is offered.
   const productsLocked = report.products === "everyone";
@@ -178,8 +193,7 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
         startModes: report.branches.map((branch) => ({ branchId: branch.branchId, expectedRevision: branch.policyRevision, sellMode: modeOf(branch) })),
       });
     } catch (err) {
-      const code = refusal(err)?.code;
-      setError(code === "go_live_blocked" ? g("blocked") : refusal(err)?.message ?? g("couldNotStart"));
+      setError(goLiveRefusalText(err));
     } finally {
       setSaving(false);
     }
@@ -221,7 +235,7 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
                 >
                   {MODES.map((mode) => (
                     <ToggleGroupItem key={mode} value={mode} disabled={mode === "block" && !branch.blockUnlocked} className="min-h-10 flex-1 text-sm disabled:cursor-not-allowed disabled:opacity-45">
-                      {g(`modes.${mode}`)}
+                      {modeName(mode)}
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
@@ -282,8 +296,9 @@ function CheckGroup({ title, checks, nameOf, onNavigate }: { title: string; chec
     <section aria-label={title} className="grid gap-2">
       <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
       <ul className="grid gap-2">
+        {/* The search backfill finishes on its own: there is nothing to fix by hand. */}
         {checks.map((check) => (
-          <CheckRow key={`${check.id}:${check.branchId ?? ""}`} check={check} branch={nameOf(check.branchId)} action={<FixLink check={check} onNavigate={onNavigate} />} />
+          <CheckRow key={`${check.id}:${check.branchId ?? ""}`} check={check} branch={nameOf(check.branchId)} action={check.id === "productSearch" ? null : <FixLink check={check} onNavigate={onNavigate} />} />
         ))}
       </ul>
     </section>
