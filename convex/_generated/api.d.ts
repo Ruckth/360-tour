@@ -226,6 +226,7 @@ import type * as messaging_adminChatMetadata from "../messaging/adminChatMetadat
 import type * as messaging_adminReply from "../messaging/adminReply.js";
 import type * as messaging_aiAssist from "../messaging/aiAssist.js";
 import type * as messaging_alerts from "../messaging/alerts.js";
+import type * as messaging_burst from "../messaging/burst.js";
 import type * as messaging_channelReplyWindow from "../messaging/channelReplyWindow.js";
 import type * as messaging_channels_adapter from "../messaging/channels/adapter.js";
 import type * as messaging_channels_email from "../messaging/channels/email.js";
@@ -797,6 +798,7 @@ declare const fullApi: ApiFromModules<{
   "messaging/adminReply": typeof messaging_adminReply;
   "messaging/aiAssist": typeof messaging_aiAssist;
   "messaging/alerts": typeof messaging_alerts;
+  "messaging/burst": typeof messaging_burst;
   "messaging/channelReplyWindow": typeof messaging_channelReplyWindow;
   "messaging/channels/adapter": typeof messaging_channels_adapter;
   "messaging/channels/email": typeof messaging_channels_email;

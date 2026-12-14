@@ -17,7 +17,9 @@ const payloads = {
   instagram: { object: 'instagram', entry: [{ messaging: [{ sender: { id: 'ig-guest' }, recipient: { id: 'account' }, timestamp: Date.now(), message: { mid: 'message-1', text: 'Hello' } }] }] },
   whatsapp: { object: 'whatsapp_business_account', entry: [{ changes: [{ value: { metadata: { phone_number_id: 'phone' }, contacts: [{ wa_id: 'wa-guest', profile: { name: 'Guest' } }], messages: [{ id: 'message-1', from: 'wa-guest', type: 'text', text: { body: 'Hello' }, timestamp: String(Math.floor(Date.now() / 1000)) }] } }] }] },
 };
-it.each(['line', 'facebook', 'instagram', 'whatsapp'] as const)('verifies raw %s bytes, stores one event and schedules work before HTTP acknowledgement', async channel => {
+// With the production quiet window (P1-4) the turn is scheduled for the end of the window instead of at once.
+it.each((['line', 'facebook', 'instagram', 'whatsapp'] as const).flatMap(channel => [[channel, 0], [channel, 2500]] as const))('verifies raw %s bytes, stores one event and schedules work before HTTP acknowledgement (QUIET_MS=%s)', async (channel, quiet) => {
+  vi.stubEnv('QUIET_MS', String(quiet));
   const t = createHarness(convexTest), raw = JSON.stringify(payloads[channel]);
   vi.stubEnv(channel === 'line' ? 'LINE_CHANNEL_SECRET' : `${channel.toUpperCase()}_APP_SECRET`, 'test-only');
   const header = channel === 'line' ? 'x-line-signature' : 'x-hub-signature-256';
@@ -32,7 +34,9 @@ it.each(['line', 'facebook', 'instagram', 'whatsapp'] as const)('verifies raw %s
   const events = await t.run(ctx => ctx.db.query('channelEvents').take(10));
   expect(events).toHaveLength(1); expect(events[0]).toMatchObject({ channel, status: 'received', arrivedAt: expect.any(Number) });
   expect(await t.run(ctx => ctx.db.query('messages').take(10))).toHaveLength(1);
-  expect((await t.run(ctx => ctx.db.system.query('_scheduled_functions').take(10))).some(row => row.name === 'messaging/worker:run')).toBe(true);
+  expect(events[0].nextAttemptAt).toBe(events[0].arrivedAt! + quiet);
+  const turn = (await t.run(ctx => ctx.db.system.query('_scheduled_functions').take(10))).find(row => row.name === 'messaging/worker:run');
+  expect(turn?.scheduledTime).toBe(events[0].arrivedAt! + quiet);
   expect((await t.fetch(`/${channel}/webhook`, { method: 'POST', headers: { [header]: signed }, body: raw })).status).toBe(200);
   expect(await t.run(ctx => ctx.db.query('messages').take(10))).toHaveLength(1);
 });

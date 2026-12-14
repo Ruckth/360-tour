@@ -39,3 +39,23 @@ it('measures same-turn handoffs and flags competing AI and staff replies regardl
     sampled: 3, answered: 1, handoffs: 2, completedWaits: 1, waitP50: 60_000, waitP90: 60_000, duplicateAnswers: 1,
   });
 });
+
+it('samples turns, not the coalesced lines a turn answered', async () => {
+  const t = createHarness(convexTest);
+  const owner = await asAdmin(t);
+  const guest = await guestSession(t);
+  const now = Date.now();
+  await t.run(async ctx => {
+    for (let line = 0; line < 30; line++) {
+      await ctx.db.insert('channelEvents', {
+        channel: 'line', eventKey: `line-${line}`, eventType: 'message', sessionId: guest.sessionId, status: 'coalesced',
+        processingStartedAt: now, createdAt: now - line, updatedAt: now,
+      });
+    }
+    await ctx.db.insert('channelEvents', {
+      channel: 'line', eventKey: 'turn', eventType: 'message', sessionId: guest.sessionId, status: 'replied',
+      processingStartedAt: now, createdAt: now - 60, updatedAt: now,
+    });
+  });
+  await expect(owner.query(api.messaging.adminChat.chatQuality, {})).resolves.toMatchObject({ sampled: 1 });
+});

@@ -11,10 +11,12 @@ function percentile(sorted: number[], fraction: number) {
 export async function readChatQuality(ctx: QueryCtx) {
   const now = Date.now();
   const since = now - 7 * DAY;
-  const [recent, unknowns] = await Promise.all([
-    ctx.db.query('channelEvents').withIndex('by_eventType_and_createdAt', q => q.eq('eventType', 'message').gte('createdAt', since)).order('desc').take(SAMPLE_LIMIT),
+  const [sampled, unknowns] = await Promise.all([
+    ctx.db.query('channelEvents').withIndex('by_eventType_and_createdAt', q => q.eq('eventType', 'message').gte('createdAt', since)).order('desc').take(SAMPLE_LIMIT * 4),
     unknownQuestionQuality(ctx, since),
   ]);
+  // A coalesced line has no turn of its own; the turn that answered it is sampled instead.
+  const recent = sampled.filter(event => event.status !== 'coalesced').slice(0, SAMPLE_LIMIT);
   const waits: number[] = [];
   let answered = 0, handoffs = 0, repeated = 0, observedAnswers = 0, duplicateAnswers = 0, uncertain = 0, failed = 0, reviewed = 0, supported = 0;
   for (const event of recent) {

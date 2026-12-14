@@ -4,7 +4,8 @@ import { handoffAcceptedReply } from '../shared/handoffCopy';
 import { internalQuery, type ActionCtx } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { internal } from '../_generated/api';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
 import { v } from 'convex/values';
 import { generateConciergeReply, withReplyOutcome, type ConciergeReply } from './generation';
 import { checkingDraft } from './staffDraft';
@@ -23,23 +24,32 @@ export const load = internalQuery({
     if (!session || session.aiPaused) throw new Error('AI paused');
     const callbackHours = event.userMessageId && session.handoffAcceptedMessageId === event.userMessageId
       ? (session.handoffPromisedHours ?? await propertyStaffReplyHours(ctx, session)) : null;
-    return { event, session, callbackHours };
+    return { event, session, callbackHours, burstText: await burstText(ctx, event) };
   },
 });
+/** P1-4: the guest lines a coalesced turn answers, oldest first, for the guards that read the guest's words. */
+async function burstText(ctx: QueryCtx, event: Doc<'channelEvents'>) {
+  const through = event.coalescedCount && event.sessionId && event.userMessageId ? await ctx.db.get(event.userMessageId) : null;
+  if (!through) return undefined;
+  const lines = await ctx.db.query('messages')
+    .withIndex('by_sessionId_and_role', q => q.eq('sessionId', through.sessionId).eq('role', 'user').lte('_creationTime', through._creationTime))
+    .order('desc').take(event.coalescedCount! + 1);
+  return lines.reverse().map(line => line.content).join('\n');
+}
 type TurnClaim = { eventId: Id<'channelEvents'>; claimToken: string };
 
 /** The one internal generation entry point for both web and every social channel. */
 export async function runTurnHandler(ctx: ActionCtx, args: TurnClaim): Promise<ConciergeReply> {
-    const { event, locale, reply } = await generateTurn(ctx, args);
+    const { locale, reply, guestText } = await generateTurn(ctx, args);
     // Every turn records its evidence (possibly none). A staff-needed turn always carries an editable draft.
     return { ...reply, evidence: reply.evidence ?? [],
-      ...(reply.outcome === 'needs_staff' && !reply.staffDraft ? { staffDraft: checkingDraft(event.messageText ?? '', locale) } : {}) };
+      ...(reply.outcome === 'needs_staff' && !reply.staffDraft ? { staffDraft: checkingDraft(guestText, locale) } : {}) };
 }
 
 async function generateTurn(ctx: ActionCtx, args: TurnClaim) {
-    const { event, session, callbackHours } = await ctx.runQuery(internal.concierge.runTurn.load, args);
+    const { event, session, callbackHours, burstText } = await ctx.runQuery(internal.concierge.runTurn.load, args);
     const locale = eventReplyLocale(event);
-    const done = (reply: ConciergeReply) => ({ event, locale, reply });
+    const done = (reply: ConciergeReply) => ({ locale, reply, guestText: burstText ?? event.messageText ?? '' });
     if (callbackHours !== null && callbackHours !== undefined && !event.toolResults?.length) {
       return done({ response: handoffAcceptedReply(locale, callbackHours), model: 'resort_callback', outcome: 'needs_staff' });
     }
@@ -61,6 +71,6 @@ async function generateTurn(ctx: ActionCtx, args: TurnClaim) {
     return done(withReplyOutcome(await generateConciergeReply(ctx, {
       sessionId: session._id, userMessage: event.messageText ?? '', replyToMessageId: event.userMessageId,
       propertySlug: event.propertySlug, locale, channel: event.channel, siteUrl: readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com',
-      bookingFlow: session.channel !== 'web', turnId: event.eventKey, durableTurn: args,
+      bookingFlow: session.channel !== 'web', turnId: event.eventKey, durableTurn: args, ...(burstText ? { burstText } : {}),
     }, session)));
 }

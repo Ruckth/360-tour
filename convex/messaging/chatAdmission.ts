@@ -2,7 +2,7 @@
 import { HOUR, RateLimiter, type RateLimitConfig } from '@convex-dev/rate-limiter';
 import { components } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { getSiteSettingsRow } from '../settings/model';
 import { CHAT_REPLY_LIMIT_DEFAULTS, resolveChatReplyLimits } from '../shared/siteSettings';
 
@@ -24,13 +24,28 @@ function budgetName(base: 'session' | 'global', rate: number, defaultRate: numbe
   return rate === defaultRate ? base : `${base}:${rate}`;
 }
 
-/** Both admissions and the message commit atomically; duplicate retries consume neither. */
-export async function consumeChatAdmission(ctx: MutationCtx, sessionId: Id<'conversations'>) {
+/** The two fixed-window budgets a reply spends: one per chat, one per channel. */
+async function admissionBudgets(ctx: QueryCtx, sessionId: Id<'conversations'>) {
   const session = await ctx.db.get(sessionId);
   if (!session) throw new Error('Session not found');
   if (session.channel === 'email' || session.channel === 'sms') throw new Error('Staff-owned channels are never answered automatically');
   const limits = resolveChatReplyLimits(await getSiteSettingsRow(ctx));
   const perChat = limits.perChat, channel = limits[session.channel];
-  await chatLimiter.limit(ctx, budgetName('session', perChat, CHAT_REPLY_LIMIT_DEFAULTS.perChat), { key: sessionId, config: { kind: 'fixed window', rate: perChat, period: HOUR }, throws: true });
-  await chatLimiter.limit(ctx, budgetName('global', channel, CHAT_REPLY_LIMIT_DEFAULTS[session.channel]), { key: session.channel, config: channelLimitConfig(channel), throws: true });
+  return [
+    { name: budgetName('session', perChat, CHAT_REPLY_LIMIT_DEFAULTS.perChat), key: sessionId as string, config: { kind: 'fixed window', rate: perChat, period: HOUR } as RateLimitConfig },
+    { name: budgetName('global', channel, CHAT_REPLY_LIMIT_DEFAULTS[session.channel]), key: session.channel as string, config: channelLimitConfig(channel) },
+  ];
+}
+
+/** Both admissions and the message commit atomically; duplicate retries consume neither. */
+export async function consumeChatAdmission(ctx: MutationCtx, sessionId: Id<'conversations'>) {
+  for (const budget of await admissionBudgets(ctx, sessionId)) await chatLimiter.limit(ctx, budget.name, { key: budget.key, config: budget.config, throws: true });
+}
+
+/** Whether a reply would be admitted now, without spending anything. */
+export async function chatAdmissionOpen(ctx: QueryCtx, sessionId: Id<'conversations'>) {
+  for (const budget of await admissionBudgets(ctx, sessionId)) {
+    if (!(await chatLimiter.check(ctx, budget.name, { key: budget.key, config: budget.config })).ok) return false;
+  }
+  return true;
 }

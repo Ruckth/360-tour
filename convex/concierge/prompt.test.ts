@@ -59,3 +59,16 @@ it('prints a range-priced service with its deposit in baht', async () => {
     expect(String(prompt[0].content)).toContain(`Guest, ฿800–฿1,400 (deposit ฿300; ${conditions}).`);
   } finally { clock.mockRestore(); }
 });
+
+it('asks for one reply to every line only on a coalesced burst turn', async () => {
+  const t = createHarness(convexTest);
+  await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+  const properties = await t.run(ctx => ctx.db.query('properties').take(10));
+  const settings = await t.query(internal.settings.settings.effective, {});
+  const session = (await t.run(ctx => ctx.db.query('conversations').take(1)))[0];
+  const system = (burstText?: string) => String(buildPrompt({ userMessage: 'And a pool?', channel: 'line', ...(burstText ? { burstText } : {}) },
+    { ...session, channel: 'line' }, properties, settings, [{ role: 'user', content: 'And a pool?' }], Date.now())[0].content);
+  const rule = 'Answer every guest message since your last reply together in one coherent reply';
+  expect(system()).not.toContain(rule);
+  expect(system('Is Villa A free?\nAnd a pool?')).toContain(rule);
+});

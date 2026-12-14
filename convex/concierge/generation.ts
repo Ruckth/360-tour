@@ -38,21 +38,27 @@ export type GenerateConciergeReplyArgs = {
   /** Collects each tool call of this turn (used by the booking eval). */
   toolTrace?: Array<{ name: string; args: Record<string, unknown>; result: string }>;
   durableTurn?: Pick<DurableTool, 'eventId' | 'claimToken'>;
+  /**
+   * P1-4: every guest line a coalesced turn answers, joined oldest first. Guards and heuristics read it instead of
+   * the newest line, and single-question canned replies never cut such a turn short.
+   */
+  burstText?: string;
 };
 
 async function recordUnknownFallback(
   ctx: ActionCtx,
   args: Pick<
     GenerateConciergeReplyArgs,
-    "sessionId" | "userMessage" | "propertySlug" | "locale" | "replyToMessageId" | "durableTurn"
+    "sessionId" | "userMessage" | "propertySlug" | "locale" | "replyToMessageId" | "durableTurn" | "burstText"
   >,
   session: Doc<"conversations">,
   staffReplyHours: number,
 ) {
+  const guestText = args.burstText ?? args.userMessage;
   await ctx.runMutation(internal.concierge.knowledge.recordUnknownQuestion, {
     sessionId: args.sessionId,
     ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}),
-    userQuestion: args.userMessage,
+    userQuestion: guestText,
     replyToMessageId: args.replyToMessageId,
     propertySlug: args.propertySlug ?? session.propertySlug,
     pageUrl: session.currentPath,
@@ -62,8 +68,8 @@ async function recordUnknownFallback(
   const after = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId: args.sessionId });
   return {
     response: after && handoffAccepted(after) && (!args.replyToMessageId || args.replyToMessageId === after.handoffAcceptedMessageId)
-      ? unknownHandoffReply(args.userMessage, args.locale, after.handoffPromisedHours ?? staffReplyHours)
-      : getUnknownFallbackResponse(args.userMessage, args.locale),
+      ? unknownHandoffReply(guestText, args.locale, after.handoffPromisedHours ?? staffReplyHours)
+      : getUnknownFallbackResponse(guestText, args.locale),
     model: "unknown_fallback",
   };
 }
@@ -146,7 +152,8 @@ export async function generateConciergeReply(
   };
 
   const guardrailStartedAt = Date.now();
-  const guardrail = await policyReply(ctx, args.userMessage, args.siteUrl, args.locale);
+  const guestText = args.burstText ?? args.userMessage;
+  const guardrail = args.burstText ? null : await policyReply(ctx, args.userMessage, args.siteUrl, args.locale);
   recordStage(metrics, 'guardrail', Date.now() - guardrailStartedAt);
   if (guardrail) {
     emit('guardrail', 'guardrail');
@@ -163,7 +170,7 @@ export async function generateConciergeReply(
   if (isMessaging && args.bookingFlow) {
     await ctx.runMutation(internal.bookings.bookings.touchChatBookingFlow, { sessionId: args.sessionId, ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}) });
   }
-  const realityDisclosure = getResortRealityDisclosure(args.userMessage, args.siteUrl, settings.siteMode === 'live' ? settings.businessName : undefined);
+  const realityDisclosure = args.burstText ? null : getResortRealityDisclosure(args.userMessage, args.siteUrl, settings.siteMode === 'live' ? settings.businessName : undefined);
   if (realityDisclosure) {
     emit('guardrail', 'guardrail');
     return { response: realityDisclosure, model: 'guardrail' };
@@ -175,7 +182,7 @@ export async function generateConciergeReply(
   // A size only — never the prompt text; keeps the turn log leak-free.
   addPromptChars(metrics, apiMessages.reduce((sum, m) => sum + (typeof m.content === 'string' ? m.content.length : 0), 0));
 
-  const complexity = classifyComplexity(args.userMessage);
+  const complexity = classifyComplexity(guestText);
 
   const apiKey = readEnv('AI_API_KEY');
   const apiBase = readEnv('AI_API_BASE_URL') || DEFAULT_AI_API_BASE_URL;
@@ -183,9 +190,9 @@ export async function generateConciergeReply(
   const complexModel = readEnv('AI_COMPLEX_MODEL')?.trim() || simpleModel;
 
   if (!apiKey) {
-    if (mentionsCoupon(args.userMessage)) {
+    if (mentionsCoupon(guestText)) {
       emit('fallback', 'fallback');
-      return { response: unverifiedCouponReply(args.locale ?? replyLocale(args.userMessage)), model: 'fallback', outcome: 'awaiting_guest' };
+      return { response: unverifiedCouponReply(args.locale ?? replyLocale(guestText)), model: 'fallback', outcome: 'awaiting_guest' };
     }
     emit('unknown_fallback', 'unknown_fallback');
     return await recordUnknownFallback(ctx, args, session, staffReplyHoursFor(properties, session.propertySlug));
@@ -199,7 +206,7 @@ export async function generateConciergeReply(
   const factRevisions: Array<{ factId: string; revision: number }> = [];
   const frozen: FactEvidence[] = [];
   const response = await runConciergeTurn({
-    message: args.userMessage,
+    message: guestText,
     messages: apiMessages,
     tools,
     deadlineAt,
@@ -221,7 +228,7 @@ export async function generateConciergeReply(
         addFactEvidence(frozen, factEvidenceFromResult(trace.result));
       }
       if (trace.result.includes('Offer to connect the guest with the host.')) {
-        await ctx.runMutation(internal.messaging.staffHandoff.alertStaffForHandoff, { sessionId: args.sessionId, ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}), lastMessage: args.userMessage, replyToMessageId: args.replyToMessageId })
+        await ctx.runMutation(internal.messaging.staffHandoff.alertStaffForHandoff, { sessionId: args.sessionId, ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}), lastMessage: guestText, replyToMessageId: args.replyToMessageId })
           .catch(error => console.error('Could not queue staff handoff alert:', error));
       }
     }
@@ -262,15 +269,15 @@ export async function generateConciergeReply(
     const accepted = await ctx.runMutation(internal.messaging.staffHandoff.alertStaffForHandoff, {
       sessionId: args.sessionId,
       ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}),
-      lastMessage: args.userMessage,
+      lastMessage: guestText,
       replyToMessageId: args.replyToMessageId,
     });
     const current = accepted ? await ctx.runQuery(internal.messaging.chat.getSessionInternal, {sessionId: args.sessionId}) : null;
     const recorded = current && handoffAccepted(current) && (!args.replyToMessageId || current.handoffAcceptedMessageId === args.replyToMessageId);
     emit('handoff', finalModel);
-    return {response: recorded ? handoffAcceptedReply(args.locale ?? detectReplyLocale(args.userMessage), current.handoffPromisedHours)
-      : getUnknownFallbackResponse(args.userMessage, args.locale), model: finalModel, outcome, evidence: frozen,
-      staffDraft: staffDraftFor(response.failed ? undefined : response.content, args.userMessage, args.locale ?? replyLocale(args.userMessage))};
+    return {response: recorded ? handoffAcceptedReply(args.locale ?? detectReplyLocale(guestText), current.handoffPromisedHours)
+      : getUnknownFallbackResponse(guestText, args.locale), model: finalModel, outcome, evidence: frozen,
+      staffDraft: staffDraftFor(response.failed ? undefined : response.content, guestText, args.locale ?? replyLocale(guestText))};
   }
 
   emit(response.failed ? 'tool_fallback' : 'ai', finalModel);

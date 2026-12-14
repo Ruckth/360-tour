@@ -108,6 +108,7 @@ const DELIVERY_STATUS: Record<LineWebhookStatus, { label: string; tone: Tone }> 
   ignored: { label: "ignored", tone: "muted" },
   reconciliation: { label: "needs delivery review", tone: "danger" },
   failed: { label: "failed", tone: "danger" },
+  coalesced: { label: "merged into the next message's turn", tone: "muted" },
 };
 
 /** How the automatic reply was chosen, in words (raw enum values stay out of the UI). */
