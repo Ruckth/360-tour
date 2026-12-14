@@ -8,6 +8,9 @@ crons.interval('purge expired guest registrations', { minutes: 10 }, internal.bo
 crons.interval('expire unpaid bookings', { hours: 1 }, internal.bookings.maintenance.expirePending, {});
 crons.interval('sync OTA calendars', { minutes: 30 }, internal.bookings.calendar.ical.syncAll, {});
 crons.interval('clean rate limits', { hours: 1 }, internal.messaging.maintenance.cleanRateLimits, {});
+// 03:40 / 03:50 Asia/Bangkok: bounded messaging retention (ignored/coalesced events after 14 days, provider message ids after 30/90).
+crons.cron('purge old messaging events', '40 20 * * *', internal.messaging.maintenance.purgeChannelEvents, {});
+crons.cron('purge old provider message ids', '50 20 * * *', internal.messaging.maintenance.purgeProviderMessages, {});
 crons.interval('clean unattached staff and service photos', { hours: 6 }, internal.services.maintenance.cleanStaffAvatarUploads, {});
 crons.interval('expire unpaid service holds', { minutes: 15 }, internal.services.maintenance.expirePendingHolds, {});
 crons.interval('clean pending customer displays', { minutes: 10 }, internal.pos.displays.cleanPending, {});

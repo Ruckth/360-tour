@@ -1,6 +1,7 @@
 import { chatCouponSummary } from './chatCouponCopy';
 import { chatMoney } from './conciergeCopy';
 import { allowedImageUrl, PRODUCTION_MEDIA_HOST } from './imageUrls';
+import { clipText } from './clipText';
 
 /** Presentation data comes only from successful tool results, never model prose. */
 export type ReplyCardAction =
@@ -27,7 +28,7 @@ const copy = {
 export function cardText(value: string, max: number): string {
   // Count UTF-16 units conservatively, but never split a surrogate pair.
   if (value.length <= max) return value;
-  return value.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
+  return clipText(value, max - 1) + '…';
 }
 function str(value: unknown): string { return typeof value === 'string' ? value.trim() : ''; }
 function record(value: unknown): Record<string, unknown> {

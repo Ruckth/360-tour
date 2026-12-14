@@ -151,6 +151,15 @@ export const chatGetSessionResult = v.object({
 
 export const messageDocument = v.object({ ...messagesFields, _id: v.id('messages'), _creationTime: v.number() });
 export const channelEventDocument = v.object({ ...channelEventsFields, _id: v.id('channelEvents'), _creationTime: v.number() });
+const { channel, eventType, status, dispatchState, replyMode, messageText, postbackData, error, lineReplyStatus, facebookReplyStatus,
+  instagramReplyStatus, whatsappReplyStatus, accountId, pageId, instagramAccountId, phoneNumberId, createdAt, updatedAt, processedAt } = channelEventsFields;
+/**
+ * P2-4: the conversation's copy of its newest channel event. Only what the chat list shows and server routing reads
+ * (account ids); texts are clipped. Rows written before P2-4 hold the whole event and are replaced on the next refresh.
+ */
+export const deliverySummaryDocument = v.object({ _id: v.id('channelEvents'), channel, eventType, status, dispatchState, replyMode, messageText,
+  postbackData, error, lineReplyStatus, facebookReplyStatus, instagramReplyStatus, whatsappReplyStatus, accountId, pageId, instagramAccountId,
+  phoneNumberId, createdAt, updatedAt, processedAt });
 export const chatGetMessagesResult = v.array(v.object({ ...guestMessageFields, _id: v.id('messages'), _creationTime: v.number() }));
 
 export const chatSuggestionsNextForSessionResult = v.array(v.object({
