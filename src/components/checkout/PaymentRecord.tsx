@@ -542,8 +542,8 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
         </Button>
       ) : (
         <HoldButton
-          // A new answer or reason drops a running hold: it confirms only what was on screen.
-          resetKey={`${picked}|${reason.trim()}`}
+          // A new answer, reason or total drops a running hold: it confirms only what was on screen.
+          resetKey={`${picked}|${reason.trim()}|${total}`}
           data-void-hold=""
           label={pending ?? hold.t("void", { amount: total })}
           doneLabel={hold.t("voided")}
