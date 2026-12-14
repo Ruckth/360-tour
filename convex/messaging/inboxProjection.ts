@@ -1,6 +1,7 @@
 import type { Infer } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { clipText } from '../shared/clipText';
 import { deliverySummaryDocument } from './validators';
 import { inboxNeedsStaff } from './inboxState';
 import { getAdminChatSortAt } from './adminChatMetadata';
@@ -16,7 +17,10 @@ const PROJECTED_KEYS = new Set<string>([...SUMMARY_KEYS, 'sessionId']);
 export function deliverySummary(event: DeliverySummary): DeliverySummary {
   const summary: Record<string, unknown> = {};
   for (const key of SUMMARY_KEYS) if (event[key] !== undefined) summary[key] = event[key];
-  for (const [key, max] of Object.entries(CLIP)) if (typeof summary[key] === 'string') summary[key] = (summary[key] as string).slice(0, max);
+  for (const [key, max] of Object.entries(CLIP)) {
+    const text = summary[key];
+    if (typeof text === 'string') summary[key] = clipText(text, max);
+  }
   return summary as DeliverySummary;
 }
 

@@ -6,6 +6,7 @@ import type { Id } from '../_generated/dataModel';
 import { asAdmin, createHarness } from '../testing/harness';
 import { acceptTestEvent } from '../testing/turn.test-support';
 import { withDurableTool } from './claims';
+import { clipText } from '../shared/clipText';
 import { patchChannelEvent } from './inboxProjection';
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -80,4 +81,23 @@ it('reads and replaces projections written before P2-4 (the whole event)', async
   const projected = await t.run(async ctx => (await ctx.db.get(sessionId!))!.lastDeliveryStatus!);
   expect(projected).not.toHaveProperty('eventKey');
   expect(projected).toMatchObject({ _id: eventId as Id<'channelEvents'>, status: 'processing', accountId: 'line-account' });
+});
+
+const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+it('clips text without splitting an emoji, on the write path and the legacy read path', async () => {
+  expect(clipText('a'.repeat(198) + '😀b', 200)).toBe('a'.repeat(198) + '😀');
+  expect(clipText('a'.repeat(199) + '😀b', 200)).toBe('a'.repeat(199));
+  expect(clipText('ab\uD800c', 10)).toBe('ab�c');
+  const t = createHarness(convexTest), admin = await asAdmin(t);
+  const text = 'a'.repeat(199) + '😀 tail';
+  const { eventId, sessionId } = await acceptTestEvent(t, 'line', { eventKey: 'emoji', recipient: 'guest', eventType: 'message', messageText: text });
+  await t.run(ctx => patchChannelEvent(ctx, eventId, { status: 'failed', error: 'x'.repeat(399) + '😀 more', updatedAt: Date.now() + 1 }));
+  const projected = await t.run(async ctx => (await ctx.db.get(sessionId!))!.lastDeliveryStatus!);
+  expect(projected).toMatchObject({ messageText: 'a'.repeat(199), error: 'x'.repeat(399) });
+  // A legacy full copy holding the whole text is clipped safely when listed.
+  await t.run(async ctx => ctx.db.patch(sessionId!, { lastDeliveryStatus: await ctx.db.get(eventId) }));
+  const listed = (await admin.query(api.messaging.adminChat.listSessions, { status: 'all', empty: 'all' })).sessions[0].latestLineEvent!;
+  expect(listed).toMatchObject({ messageText: 'a'.repeat(199), error: 'x'.repeat(399) });
+  expect(LONE.test(JSON.stringify(listed))).toBe(false);
 });
