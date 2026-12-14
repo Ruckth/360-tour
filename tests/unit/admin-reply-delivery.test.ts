@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { deliverAdminReply } from "@/lib/admin/reply-delivery";
+import { deliverAdminReply, PartialReplyDeliveryError } from "@/lib/admin/reply-delivery";
 
 describe("admin reply delivery", () => {
   it("sends a LINE push message to the session recipient", async () => {
@@ -160,6 +160,33 @@ describe("admin reply delivery", () => {
       ),
     ).rejects.toThrow(/Instagram account mismatch/);
     expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it("returns Meta message ids for delivery statuses, including parts accepted before a partial failure", async () => {
+    const whatsapp = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ messages: [{ id: "wamid.1" }] }));
+    expect(await deliverAdminReply(
+      { channel: "whatsapp", recipient: "66812345678", content: "Hello", requestId: "req-wa" },
+      { WHATSAPP_ACCESS_TOKEN: "wa-tok", WHATSAPP_PHONE_NUMBER_ID: "wa-phone" },
+      whatsapp,
+    )).toEqual({ partsSent: 1, providerMessageIds: ["wamid.1"] });
+
+    const line = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ sentMessages: [{ id: "line-1" }] }));
+    expect(await deliverAdminReply(
+      { channel: "line", recipient: "U1", content: "Hello", requestId: "req-line" },
+      { LINE_CHANNEL_ACCESS_TOKEN: "tok" },
+      line,
+    )).toEqual({ partsSent: 1, providerMessageIds: [] });
+
+    const instagram = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ message_id: "mid.1" }))
+      .mockResolvedValueOnce(new Response("bad", { status: 400 }));
+    const partial = await deliverAdminReply(
+      { channel: "instagram", recipient: "ig-1", content: "x".repeat(1500), requestId: "req-ig-partial" },
+      { INSTAGRAM_ACCESS_TOKEN: "ig-tok" },
+      instagram,
+    ).catch((error: unknown) => error);
+    expect(partial).toBeInstanceOf(PartialReplyDeliveryError);
+    expect((partial as PartialReplyDeliveryError).providerMessageIds).toEqual(["mid.1"]);
   });
 
   it("warns staff to check the channel on 5xx and network failures instead of claiming explicit rejection", async () => {

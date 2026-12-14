@@ -31,12 +31,15 @@ function aiReplyParts(channel: 'facebook' | 'instagram', event: Doc<'channelEven
 }
 
 /**
- * Our own send seen as an echo. Provider message IDs settle it once a send is committed. Before the commit, and on
+ * Our own send seen as an echo. Provider message IDs settle it once a send is recorded: any AI, holding, desk or
+ * follow-up send in `providerMessages`, or a recent turn's channel event. Before the record, and on
  * Instagram (whose echoes carry no app_id), the echo text must equal one part we are sending or just sent.
  * WhatsApp `smb_message_echoes` only ever carry WhatsApp Business app sends.
  */
 async function isOwnSend(ctx: MutationCtx, channel: SocialChannel, sessionId: Id<'conversations'>, event: InboundEvent) {
   const mid = event.eventKey.startsWith('message:') ? event.eventKey.slice('message:'.length) : undefined;
+  if (mid && channel !== 'line' && await ctx.db.query('providerMessages')
+    .withIndex('by_channel_and_providerMessageId', q => q.eq('channel', channel).eq('providerMessageId', mid)).first()) return true;
   const recent = await ctx.db.query('channelEvents')
     .withIndex('by_channel_and_sessionId', q => q.eq('channel', channel).eq('sessionId', sessionId)).order('desc').take(20);
   if (mid && recent.some(row => row.providerMessageIds?.includes(mid))) return true;

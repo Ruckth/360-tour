@@ -14,14 +14,17 @@ type ReplyDelivery = {
 
 export type ReplyDeliveryResult = {
   partsSent: number;
+  /** Meta message ids (mid / wamid) for delivery statuses; empty for LINE and Web. */
+  providerMessageIds: string[];
 };
 
 export class PartialReplyDeliveryError extends Error {
   readonly channel: ReplyChannel;
   readonly acceptedParts: number;
   readonly totalParts: number;
+  readonly providerMessageIds: string[];
 
-  constructor(channel: ReplyChannel, acceptedParts: number, totalParts: number, detail?: string) {
+  constructor(channel: ReplyChannel, acceptedParts: number, totalParts: number, detail?: string, providerMessageIds: string[] = []) {
     const label = channelDisplayName(channel);
     const base = `${label} accepted ${acceptedParts} of ${totalParts} message parts before failing. Check ${label} before resending.`;
     super(detail ? `${base} (${detail})` : base);
@@ -29,6 +32,7 @@ export class PartialReplyDeliveryError extends Error {
     this.channel = channel;
     this.acceptedParts = acceptedParts;
     this.totalParts = totalParts;
+    this.providerMessageIds = providerMessageIds;
   }
 }
 
@@ -42,7 +46,7 @@ async function postProviderMessage(
   headers: Record<string, string>,
   body: object,
   send: typeof fetch,
-) {
+): Promise<string | undefined> {
   const label = channelDisplayName(channel);
   let response: Response;
   try {
@@ -66,6 +70,14 @@ async function postProviderMessage(
     }
     throw new Error(`${label} rejected the reply (${response.status})`);
   }
+  if (channel === "line") return undefined;
+  try {
+    const sent: { message_id?: unknown; messages?: { id?: unknown }[] } = await response.json();
+    const id = sent.message_id ?? sent.messages?.[0]?.id;
+    return typeof id === "string" && id ? id : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function deliverAdminReply(
@@ -73,7 +85,7 @@ export async function deliverAdminReply(
   env: Readonly<Record<string, string | undefined>> = process.env,
   send: typeof fetch = fetch,
 ): Promise<ReplyDeliveryResult> {
-  if (reply.channel === "web") return { partsSent: 0 };
+  if (reply.channel === "web") return { partsSent: 0, providerMessageIds: [] };
   if (!reply.recipient) throw new Error("This chat has no channel recipient");
 
   const headers: Record<string, string> = { "content-type": "application/json" };
@@ -85,9 +97,11 @@ export async function deliverAdminReply(
     const url = `https://graph.instagram.com/${graphVersion(env.INSTAGRAM_GRAPH_API_VERSION)}/${account.pathId}/messages`;
     const parts = splitInstagramStaffReply(reply.content);
     let acceptedParts = 0;
+    const providerMessageIds: string[] = [];
     for (const part of parts) {
+      let id: string | undefined;
       try {
-        await postProviderMessage(
+        id = await postProviderMessage(
           "instagram",
           url,
           headers,
@@ -101,13 +115,15 @@ export async function deliverAdminReply(
             acceptedParts,
             parts.length,
             error instanceof Error ? error.message : undefined,
+            providerMessageIds,
           );
         }
         throw error;
       }
       acceptedParts++;
+      if (id) providerMessageIds.push(id);
     }
-    return { partsSent: acceptedParts };
+    return { partsSent: acceptedParts, providerMessageIds };
   }
 
   let url: string;
@@ -156,6 +172,6 @@ export async function deliverAdminReply(
   }
 
   headers.authorization = `Bearer ${token}`;
-  await postProviderMessage(reply.channel, url, headers, body, send);
-  return { partsSent: 1 };
+  const id = await postProviderMessage(reply.channel, url, headers, body, send);
+  return { partsSent: 1, providerMessageIds: id ? [id] : [] };
 }

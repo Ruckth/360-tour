@@ -138,6 +138,9 @@ export const messagingTables = {
 		keepWithStaff: v.optional(v.boolean()),
 		inboxSendRequestId: v.optional(v.string()),
 		inboxSendError: v.optional(v.string()),
+		// Messenger/Instagram/WhatsApp receipts: the newest time the guest's app received or read our messages.
+		guestDeliveredAt: v.optional(v.number()),
+		guestReadAt: v.optional(v.number()),
 		resolutionSource: v.optional(v.union(v.literal('ai'), v.literal('staff'), v.literal('manual'))),
 		resolutionMessageId: v.optional(v.id('messages')),
 		// Inbox lifecycle set by admins; undefined = open. A new guest message reopens it.
@@ -268,6 +271,24 @@ export const messagingTables = {
  .index('by_channel_and_createdAt', ['channel', 'createdAt'])
 		.index('by_channel_and_sessionId', ['channel', 'sessionId'])
 		.index('by_channel_and_status_and_createdAt', ['channel', 'status', 'createdAt']),
+
+	/** One row per message id Meta returned for our send; WhatsApp statuses only move it forward. */
+	providerMessages: defineTable({
+		channel: v.union(v.literal('facebook'), v.literal('instagram'), v.literal('whatsapp')),
+		providerMessageId: v.string(),
+		sessionId: v.id('conversations'),
+		channelEventId: v.optional(v.id('channelEvents')),
+		// Set only for the transcript reply (AI or staff), and the guest message it answered.
+		messageId: v.optional(v.id('messages')),
+		replyToMessageId: v.optional(v.id('messages')),
+		status: v.union(v.literal('sent'), v.literal('delivered'), v.literal('read'), v.literal('failed')),
+		statusAt: v.number(),
+		errorCode: v.optional(v.number()),
+		errorTitle: v.optional(v.string()),
+		createdAt: v.number(),
+	})
+		.index('by_channel_and_providerMessageId', ['channel', 'providerMessageId'])
+		.index('by_sessionId', ['sessionId']),
 
 
 	/** Durable, idempotent ingress for staff-owned channels (email, SMS). One row per provider message. */

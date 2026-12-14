@@ -471,6 +471,20 @@ describe('P1-1 native staff echoes', () => {
     expect(await t.mutation(internal.messaging.worker.prepareDispatch, { eventId: event._id, claimToken: 'turn', text: 'AI answer', model: 'test' })).toBe(false);
   });
 
+  it('recognises a desk reply echoed more than 10 minutes late by its recorded message ID', async () => {
+    const { t, sessionId } = await guestThread('instagram');
+    const admin = await asAdmin(t);
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'desk-late', content: 'Sent from the desk' });
+    await admin.mutation(api.messaging.adminReply.complete, { requestId: 'desk-late', providerMessageIds: ['desk-mid'] });
+    const before = await t.run(ctx => ctx.db.get(sessionId));
+    later(15 * 60_000);
+    await accept(t, 'instagram', [echo('desk-mid', 'Sent from the desk')]);
+    expect((await transcript(t, sessionId)).map(m => m.source ?? m.role)).toEqual(['user', 'admin']);
+    const after = await t.run(ctx => ctx.db.get(sessionId));
+    expect(after?.aiPaused).toBe(before?.aiPaused);
+    expect(after?.aiPaused).toBeFalsy();
+  });
+
   it('treats a Messenger echo from another app that matches our in-flight send as ours and warns', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { t, event, sessionId } = await guestThread();

@@ -302,7 +302,8 @@ it('rejects Messenger, Instagram and WhatsApp account mismatches before sending 
   };
   expect(permittedFollowUp('instagram', 0, day + 1, multiEnv, 'ig-2')).toBe('manual');
   expect(permittedFollowUp('instagram', 0, day + 1, multiEnv, 'ig-3')).toBeNull();
-  await deliverFollowUp('instagram', 'ig-user', 'Hi', undefined, multiEnv, 'ig-2', send);
+  // The returned provider message id lets delivery statuses find this follow-up.
+  expect(await deliverFollowUp('instagram', 'ig-user', 'Hi', undefined, multiEnv, 'ig-2', send)).toBe('ok');
   expect(send).toHaveBeenCalledTimes(1);
   expect(send.mock.calls[0][0]).toBe('https://graph.instagram.com/v25.0/ig-2/messages');
   expect(send.mock.calls[0][1]?.headers).toMatchObject({ authorization: 'Bearer tok-2' });

@@ -19,6 +19,7 @@ import { startLineLoadingIndicator } from './channels/line';
 import { startMetaTypingIndicator } from './channels/metaSignals';
 import type { SendResult } from './channels/adapter';
 import { answerAccepted } from './inboxState';
+import { recordProviderMessages } from './deliveryStatus';
 import type { ConciergeReply } from '../concierge/model';
 import type { ReplyCard } from '../shared/replyCards';
 import { holdingReply, nextHoldingReplyIndex } from '../shared/holdingReplyCopy';
@@ -172,9 +173,12 @@ export const holdingReplyShown = internalMutation({
   returns: v.null(),
   handler: async (ctx, { eventId, index, providerMessageIds }) => {
     const event = await ctx.db.get(eventId);
+    if (!event?.sessionId) return null;
     // Its message IDs let a later echo of the holding reply be recognized as ours.
-    if (event && providerMessageIds?.length) await patchChannelEvent(ctx, eventId, { providerMessageIds: withProviderIds(event, providerMessageIds) });
-    if (event?.sessionId) await ctx.db.patch(event.sessionId, { lastHoldingReplyIndex: index });
+    if (providerMessageIds?.length) await patchChannelEvent(ctx, eventId, { providerMessageIds: withProviderIds(event, providerMessageIds) });
+    await ctx.db.patch(event.sessionId, { lastHoldingReplyIndex: index });
+    // Not linked to the turn: a failed holding line must never mark the answer itself as rejected.
+    await recordProviderMessages(ctx, event.sessionId, providerMessageIds);
     return null;
   },
 });
@@ -265,6 +269,7 @@ export const commitTurn = internalMutation({
       claimToken: undefined,
       leaseExpiresAt: undefined,
     });
+    await recordProviderMessages(ctx, event.sessionId, args.providerMessageIds, { channelEventId: event._id, messageId, replyToMessageId: event.userMessageId });
     await answerAccepted(ctx, { sessionId: event.sessionId, replyToMessageId: event.userMessageId, messageId, source: 'ai', outcome: event.responseOutcome ?? 'answered' });
     await scheduleNext(ctx, event.sessionId);
     return true;
@@ -315,6 +320,7 @@ export const fail = internalMutation({
       if (args.rejected) failurePatch.dispatchState = 'rejected';
       if (args.providerMessageIds?.length) failurePatch.providerMessageIds = withProviderIds(event, args.providerMessageIds);
       if (Object.keys(failurePatch).length > 0) await patchChannelEvent(ctx, event._id, failurePatch);
+      if (event.sessionId) await recordProviderMessages(ctx, event.sessionId, args.providerMessageIds, { channelEventId: event._id });
     } else {
       const delay = 1000 * 2 ** (event.attempts ?? 1);
       await patchChannelEvent(ctx, event._id, { status: 'received', nextAttemptAt: Date.now() + delay, claimToken: undefined, leaseExpiresAt: undefined, error: 'Turn interrupted before delivery; retry scheduled', updatedAt: Date.now() });

@@ -14,6 +14,7 @@ import { sessionWithLiveSmsConsent } from './channels/smsConsent';
 import { staffChannelReplyBlocked } from './channels/staff';
 import { refuse } from '../shared/refuse';
 import { runtimeEnv } from '../lib/env';
+import { recordProviderMessages } from './deliveryStatus';
 
 export function recipientForSession(session: {
   channel: 'web' | 'line' | 'facebook' | 'whatsapp' | 'instagram' | 'email' | 'sms';
@@ -235,8 +236,9 @@ export const sendFollowUp = adminAction({
     });
     if (attempt.state === 'sent') return;
     if (attempt.state !== 'new' || !attempt.recipient) refuse('refused', 'Already attempted. Check the conversation before sending again.');
+    let providerMessageId: string | undefined;
     try {
-      await deliverFollowUp(attempt.channel as FollowUpChannel, attempt.recipient, content, template, runtimeEnv(), attempt.accountId);
+      providerMessageId = await deliverFollowUp(attempt.channel as FollowUpChannel, attempt.recipient, content, template, runtimeEnv(), attempt.accountId);
     } catch (error) {
       const message =
         error instanceof FollowUpPreSendError
@@ -247,11 +249,11 @@ export const sendFollowUp = adminAction({
       await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, error: message });
       refuse('refused', message);
     }
-    await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId });
+    await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, ...(providerMessageId ? { providerMessageIds: [providerMessageId] } : {}) });
   },
 });
 
-async function finishAttempt(ctx: MutationCtx, requestId: string, mode: 'provider' | 'desk', error?: string, actor?: string) {
+async function finishAttempt(ctx: MutationCtx, requestId: string, mode: 'provider' | 'desk', error?: string, actor?: string, providerMessageIds?: string[]) {
   const attempt = await ctx.db.query('adminReplyAttempts').withIndex('by_requestId', q => q.eq('requestId', requestId)).unique();
   if (!attempt) refuse('not_found', 'Reply request not found');
   const session = await ctx.db.get(attempt.sessionId);
@@ -269,6 +271,8 @@ async function finishAttempt(ctx: MutationCtx, requestId: string, mode: 'provide
   }
   if (error !== undefined) {
     await sendFailed(ctx, attempt.sessionId, attempt.replyToMessageId, error, requestId, !!attempt.followUpMode);
+    // Parts accepted before a failure can still report their own delivery.
+    await recordProviderMessages(ctx, attempt.sessionId, providerMessageIds);
     await ctx.db.patch(attempt._id, {
       status: 'failed',
       completedAt: Date.now(),
@@ -293,27 +297,29 @@ async function finishAttempt(ctx: MutationCtx, requestId: string, mode: 'provide
     await answerAccepted(ctx, { sessionId: attempt.sessionId, replyToMessageId: attempt.replyToMessageId,
       messageId, source: 'staff', outcome: 'answered', requestId: attempt.requestId });
     await ctx.db.patch(attempt._id, { status: 'sent', completedAt: timestamp });
+    await recordProviderMessages(ctx, attempt.sessionId, providerMessageIds, { messageId, replyToMessageId: attempt.replyToMessageId });
     return messageId;
 }
 
 export const finishProviderSend = internalMutation({
-  args: {requestId: v.string(), error: v.optional(v.string())},
-  handler: (ctx, args) => finishAttempt(ctx, args.requestId, 'provider', args.error),
+  args: {requestId: v.string(), error: v.optional(v.string()), providerMessageIds: v.optional(v.array(v.string()))},
+  handler: (ctx, args) => finishAttempt(ctx, args.requestId, 'provider', args.error, undefined, args.providerMessageIds),
 });
 
+// Provider ids are bounded inside recordProviderMessages.
 export const complete = adminMutation({
-  args: {requestId: v.string()},
+  args: {requestId: v.string(), providerMessageIds: v.optional(v.array(v.string()))},
   handler: async (ctx, args) => {
     if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
-    return finishAttempt(ctx, args.requestId, 'desk', undefined, ctx.admin.email);
+    return finishAttempt(ctx, args.requestId, 'desk', undefined, ctx.admin.email, args.providerMessageIds);
   },
 });
 
 export const fail = adminMutation({
-  args: {requestId: v.string(), error: v.string()},
+  args: {requestId: v.string(), error: v.string(), providerMessageIds: v.optional(v.array(v.string()))},
   handler: async (ctx, args) => {
     if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
-    await finishAttempt(ctx, args.requestId, 'desk', args.error, ctx.admin.email);
+    await finishAttempt(ctx, args.requestId, 'desk', args.error, ctx.admin.email, args.providerMessageIds);
     return null;
   },
 });

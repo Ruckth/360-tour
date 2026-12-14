@@ -19,7 +19,8 @@ vi.mock("convex/browser", () => ({
     action = action;
   },
 }));
-vi.mock("@/lib/admin/reply-delivery", () => ({ deliverAdminReply: deliver }));
+vi.mock("@/lib/admin/reply-delivery", async (importOriginal) => ({ ...(await importOriginal<object>()), deliverAdminReply: deliver }));
+import { PartialReplyDeliveryError } from "@/lib/admin/reply-delivery";
 import { sendAdminReply as POST } from "@/lib/server/http/admin-chat-reply.server";
 
 function request() {
@@ -40,7 +41,7 @@ describe("admin reply endpoint configuration", () => {
     vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", undefined);
     vi.stubEnv("PUBLIC_CONVEX_URL", undefined);
     mutation.mockResolvedValueOnce({ state: "new", channel: "web" }).mockResolvedValueOnce(null);
-    deliver.mockResolvedValue(undefined);
+    deliver.mockResolvedValue({ partsSent: 0, providerMessageIds: [] });
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -90,7 +91,7 @@ describe("admin reply endpoint configuration", () => {
     mutation.mockReset()
       .mockResolvedValueOnce({ state: "new", channel: "facebook", recipient: "psid-1", accountId: "page-42" })
       .mockResolvedValueOnce(null);
-    deliver.mockResolvedValueOnce({ partsSent: 1 });
+    deliver.mockResolvedValueOnce({ partsSent: 1, providerMessageIds: ["mid.ok"] });
     const okRes = await POST(request());
     expect(okRes.status).toBe(200);
     expect(deliver).toHaveBeenCalledWith(expect.objectContaining({
@@ -98,6 +99,8 @@ describe("admin reply endpoint configuration", () => {
       recipient: "psid-1",
       accountId: "page-42",
     }));
+    // Provider ids go with the completion so later delivery statuses can find the reply.
+    expect(mutation).toHaveBeenLastCalledWith(expect.anything(), { requestId: "00000000-0000-4000-8000-000000000001", providerMessageIds: ["mid.ok"] });
 
     // Idempotent replay of an already-sent requestId returns 200 with the channel and does not resend.
     deliver.mockReset();
@@ -117,12 +120,27 @@ describe("admin reply endpoint configuration", () => {
     mutation.mockReset()
       .mockResolvedValueOnce({ state: "new", channel: "instagram", recipient: "ig-1", accountId: "ig-acct-1" })
       .mockResolvedValueOnce(null);
-    deliver.mockRejectedValueOnce(new Error("Instagram accepted 1 of 2 message parts before failing. Check Instagram before resending."));
+    deliver.mockRejectedValueOnce(new PartialReplyDeliveryError("instagram", 1, 2, undefined, ["mid.part1"]));
     const partialRes = await POST(request());
     expect(partialRes.status).toBe(502);
     expect(await partialRes.json()).toEqual({
       error: "Instagram accepted 1 of 2 message parts before failing. Check Instagram before resending.",
     });
     expect(mutation).toHaveBeenCalledTimes(2);
+    expect(mutation).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ providerMessageIds: ["mid.part1"] }));
+
+    // Delivered, but the transcript completion failed: the failure record still gets the delivered ids.
+    mutation.mockReset()
+      .mockResolvedValueOnce({ state: "new", channel: "facebook", recipient: "psid-1", accountId: "page-42" })
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce(null);
+    deliver.mockResolvedValueOnce({ partsSent: 1, providerMessageIds: ["mid.delivered"] });
+    const unconfirmed = await POST(request());
+    expect(unconfirmed.status).toBe(502);
+    expect(mutation).toHaveBeenCalledTimes(3);
+    expect(mutation).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      error: "Channel accepted the reply; transcript confirmation failed. Check before resending.",
+      providerMessageIds: ["mid.delivered"],
+    }));
   });
 });

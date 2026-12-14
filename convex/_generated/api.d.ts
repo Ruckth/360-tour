@@ -243,6 +243,7 @@ import type * as messaging_chatAdmission from "../messaging/chatAdmission.js";
 import type * as messaging_chatQuality from "../messaging/chatQuality.js";
 import type * as messaging_chatSuggestions from "../messaging/chatSuggestions.js";
 import type * as messaging_claims from "../messaging/claims.js";
+import type * as messaging_deliveryStatus from "../messaging/deliveryStatus.js";
 import type * as messaging_followUpDelivery from "../messaging/followUpDelivery.js";
 import type * as messaging_inboxLifecycle from "../messaging/inboxLifecycle.js";
 import type * as messaging_inboxProjection from "../messaging/inboxProjection.js";
@@ -813,6 +814,7 @@ declare const fullApi: ApiFromModules<{
   "messaging/chatQuality": typeof messaging_chatQuality;
   "messaging/chatSuggestions": typeof messaging_chatSuggestions;
   "messaging/claims": typeof messaging_claims;
+  "messaging/deliveryStatus": typeof messaging_deliveryStatus;
   "messaging/followUpDelivery": typeof messaging_followUpDelivery;
   "messaging/inboxLifecycle": typeof messaging_inboxLifecycle;
   "messaging/inboxProjection": typeof messaging_inboxProjection;
