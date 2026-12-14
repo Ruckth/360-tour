@@ -121,13 +121,43 @@ function useMedia(query: string) {
   return useSyncExternalStore(subscribe, () => window.matchMedia?.(query).matches ?? false, () => false);
 }
 
+/** Done is remembered per paid order (paidAt names it: the display gets no ids), across a reload too. */
+const DONE_KEY = "display-done";
+function rememberedDone() {
+  try {
+    return Number(window.sessionStorage.getItem(DONE_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+function remember(paidAt: number | null) {
+  try {
+    if (paidAt === null) window.sessionStorage.removeItem(DONE_KEY);
+    else window.sessionStorage.setItem(DONE_KEY, String(paidAt));
+  } catch {
+    // Kept in memory only.
+  }
+}
+
 export function Screen({ state }: { state: DisplayOrderState }) {
   const showing = useBefore(shownUntil(state));
-  // Done hides that order's Paid screen until the next order. paidAt names it: the display gets no ids.
-  const [doneFor, setDoneFor] = useState<number | null>(null);
+  // Done hides that order's Paid screen until the next order.
+  const [doneFor, setDoneFor] = useState(rememberedDone);
+  const ordering = state.state === "order";
+  useEffect(() => {
+    if (ordering) remember(null);
+  }, [ordering]);
+  // Up before this receipt opened, so the order's first row prints too. On first open (a reload) the paper shows at once.
+  const [opened, setOpened] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- marks the first commit; later receipts are new orders, not a reload
+  useEffect(() => setOpened(true), []);
   if (state.state === "idle" || !showing || (state.state === "paid" && state.paidAt === doneFor)) return <Idle businessName={state.businessName} />;
+  const done = (paidAt: number) => {
+    setDoneFor(paidAt);
+    remember(paidAt);
+  };
   // One receipt per order: it stays mounted from the first item to Paid, so the paper only adds what is new.
-  return <Receipt key={state.orderNumber ?? "draft"} state={state} onDone={setDoneFor} />;
+  return <Receipt key={state.orderNumber ?? "draft"} state={state} fresh={opened} onDone={done} />;
 }
 
 function Idle({ businessName }: { businessName: string }) {
@@ -145,10 +175,13 @@ function Idle({ businessName }: { businessName: string }) {
 
 const canAnimate = (element: Element, reduced: boolean): boolean => !reduced && typeof element.animate === "function";
 
-/** A row that just printed or changed lights up once. */
+/** A row that just printed or changed lights up once: its gold overlay fades out (opacity only). */
 function flash(row: Element) {
-  row.animate([{ backgroundColor: "color-mix(in oklch, var(--gold) 30%, transparent)" }, { backgroundColor: "transparent" }], { duration: 1200, easing: "ease-out" });
+  row.querySelector("[data-flash]")?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1200, easing: "ease-out" });
 }
+
+/** The gold behind a row, at rest invisible. */
+const FLASH = <span data-flash aria-hidden className="pointer-events-none absolute inset-0 rounded-lg bg-gold/30 opacity-0" />;
 
 /**
  * The paper's rows print one at a time: each new row slides the paper up out of the slot by its
@@ -156,46 +189,61 @@ function flash(row: Element) {
  * were there when the screen opened (the first item, a reload) show at once, and so does everything
  * with reduced motion.
  */
-function useReceiptRoll(lines: readonly DisplayLine[], rows: number, reduced: boolean) {
+function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: number, reduced: boolean) {
   const paper = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(rows);
-  if (visible > rows) setVisible(rows);
+  const [visible, setVisible] = useState(initial);
+  if (visible > rows || (reduced && visible < rows)) setVisible(rows);
   const shown = reduced ? rows : Math.min(visible, rows);
 
+  // Read by the feed's callbacks, so a new row (a fast scanner) never cuts the running feed short.
+  const total = useRef(rows);
   const printed = useRef(shown);
+  /** A feed is running or the next row is scheduled. */
+  const busy = useRef(false);
+  const frame = useRef(0);
+  const next = () => {
+    if (busy.current || printed.current >= total.current) return;
+    busy.current = true;
+    frame.current = window.requestAnimationFrame(() => setVisible(printed.current + 1));
+  };
+
   useLayoutEffect(() => {
     const view = viewport.current;
     const element = paper.current;
     if (!view || !element) return;
     const from = printed.current;
     printed.current = shown;
+    busy.current = false;
     view.scrollTop = view.scrollHeight;
-    let frame = 0;
-    const next = () => {
-      if (shown < rows) frame = window.requestAnimationFrame(() => setVisible(shown + 1));
-    };
     const fresh = shown > from ? [...element.querySelectorAll<HTMLElement>("[data-row]")].filter((row) => Number(row.dataset.row) >= from) : [];
     const height = fresh.reduce((sum, row) => sum + row.offsetHeight, 0);
-    if (!height || !canAnimate(element, reduced)) {
-      next();
-      return () => window.cancelAnimationFrame(frame);
-    }
+    if (!height || !canAnimate(element, reduced)) return next();
     fresh.forEach(flash);
-    fresh.find((row) => "stamp" in row.dataset)?.firstElementChild?.animate(
+    fresh.find((row) => "stamp" in row.dataset)?.querySelector("[data-stamp-mark]")?.animate(
       [{ transform: "scale(1.8)", opacity: 0 }, { transform: "scale(0.94)", opacity: 1, offset: 0.7 }, { transform: "none", opacity: 1 }],
       { duration: 380, delay: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: "backwards" },
     );
+    busy.current = true;
     const feed = element.animate([{ transform: `translateY(${height}px)` }, { transform: "none" }], {
       duration: Math.min(450, Math.max(200, height * 3)),
       easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
     });
-    feed.onfinish = next;
-    return () => {
-      feed.cancel();
-      window.cancelAnimationFrame(frame);
+    feed.onfinish = () => {
+      busy.current = false;
+      next();
     };
-  }, [shown, rows, reduced]);
+    return () => {
+      feed.onfinish = null;
+      feed.cancel();
+    };
+  }, [shown, reduced]);
+
+  useLayoutEffect(() => {
+    total.current = rows;
+    next();
+  }, [rows]);
+  useEffect(() => () => window.cancelAnimationFrame(frame.current), []);
 
   // A row whose quantity or price changed keeps its place and flashes. Rows carry no ids: position + name.
   const before = useRef(lines);
@@ -219,7 +267,8 @@ const NO_LINES: DisplayLine[] = [];
 /** Touch screens get buttons; a TV or monitor without touch shows a countdown instead. */
 const TOUCH = "(any-pointer: coarse)";
 
-function Receipt({ state, onDone }: { state: OrderState | PaidState; onDone: (paidAt: number) => void }) {
+/** `fresh`: the screen was already up when this receipt opened, so what it holds prints rather than showing at once. */
+function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fresh: boolean; onDone: (paidAt: number) => void }) {
   const t = useTranslations("Display");
   const reduced = useMedia(REDUCED_MOTION);
   const money = (amount: number) => formatMoney(amount, state.currency);
@@ -229,9 +278,10 @@ function Receipt({ state, onDone }: { state: OrderState | PaidState; onDone: (pa
   const coupon = state.coupon && state.coupon.saving > 0 ? state.coupon : null;
   // A server from before the Paid screen carried its rows sends none.
   const lines = state.lines ?? NO_LINES;
-  const footer = paid ? paidRows(paid, coupon, t, money) : [];
+  const footer = paid ? paidRows(paid, lines, coupon, t, money) : [];
   const rows = lines.length + footer.length;
-  const { paper, viewport, shown } = useReceiptRoll(lines, rows, reduced);
+  const [initial] = useState(() => (fresh ? (paid ? lines.length : 0) : rows));
+  const { paper, viewport, shown } = useReceiptRoll(lines, rows, initial, reduced);
   const cut = paid !== null && shown >= rows;
   const items = lines.reduce((sum, line) => sum + line.qty, 0);
 
@@ -278,7 +328,10 @@ function Receipt({ state, onDone }: { state: OrderState | PaidState; onDone: (pa
                 ))}
               </ol>
               {footer.slice(0, Math.max(0, shown - lines.length)).map(({ key, node, stamp }, index) => (
-                <div key={key} data-row={lines.length + index} data-stamp={stamp || undefined}>{node}</div>
+                <div key={key} data-row={lines.length + index} data-stamp={stamp || undefined} className="relative">
+                  {FLASH}
+                  {node}
+                </div>
               ))}
             </div>
           </div>
@@ -330,21 +383,23 @@ type Money = (amount: number) => string;
 type Translate = ReturnType<typeof useTranslations<"Display">>;
 
 /** What the paper prints once paid: totals, VAT, the receipt number and the PAID stamp. No tenders. */
-function paidRows(paid: PaidState, coupon: DisplayCoupon | null, t: Translate, money: Money) {
+function paidRows(paid: PaidState, lines: readonly DisplayLine[], coupon: DisplayCoupon | null, t: Translate, money: Money) {
   const rows: { key: string; node: ReactNode; stamp?: boolean }[] = [
     { key: "rule", node: <div className="py-3"><div className="border-t-2 border-dashed border-neutral-300" /></div> },
   ];
   if (coupon) rows.push({ key: "coupon", node: <PaperRow label={t("couponRow", { code: coupon.code })} value={`−${money(coupon.saving)}`} /> });
   rows.push({ key: "total", node: <PaperRow label={t("total")} value={money(paid.total)} strong /> });
   rows.push({ key: "vat", node: <PaperRow label={t("vatIncluded")} value={money(paid.vat)} /> });
-  if (paid.total > paid.amountPaid) rows.push({ key: "advance", node: <PaperRow label={t("paidInAdvance")} value={`−${money(paid.total - paid.amountPaid)}`} /> });
+  // Worded as the Order screen had it.
+  const advance = t(lines.some((line) => line.depositSurplus) ? "advanceApplied" : "paidInAdvance");
+  if (paid.total > paid.amountPaid) rows.push({ key: "advance", node: <PaperRow label={advance} value={`−${money(paid.total - paid.amountPaid)}`} /> });
   if (paid.receiptNumber !== null) rows.push({ key: "receipt", node: <p className="px-3 pt-4 text-center text-xl tabular-nums">{t("receiptNumber", { number: formatReceiptNumber(paid.receiptNumber) })}</p> });
   rows.push({
     key: "stamp",
     stamp: true,
     node: (
       <div className="grid place-items-center pb-2 pt-5">
-        <span className="-rotate-9 rounded-xl border-4 border-emerald-600 px-5 py-1.5 font-sans text-3xl font-bold uppercase tracking-[0.2em] text-emerald-600">{t("paidStamp")}</span>
+        <span data-stamp-mark className="relative -rotate-9 rounded-xl border-4 border-emerald-600 px-5 py-1.5 font-sans text-3xl font-bold uppercase tracking-[0.2em] text-emerald-600">{t("paidStamp")}</span>
       </div>
     ),
   });
@@ -372,8 +427,9 @@ function ReceiptLine({ line, index, coupon, money }: { line: DisplayLine; index:
     line.depositSurplus ? t("lineDepositSurplus", { amount: money(line.depositSurplus) }) : null,
   ].filter(Boolean);
   return (
-    <li data-row={index} className="flex items-baseline gap-6 rounded-lg px-3 py-3">
-      <div className="min-w-0 flex-1">
+    <li data-row={index} className="relative flex items-baseline gap-6 rounded-lg px-3 py-3">
+      {FLASH}
+      <div className="relative min-w-0 flex-1">
         <p className="break-words text-2xl font-medium leading-snug xl:text-3xl">{maskVoucherCodes(line.name)}</p>
         {notes.length ? (
           <p className="mt-1.5 flex flex-wrap gap-x-5 text-lg tabular-nums text-neutral-600 xl:text-xl">
@@ -381,7 +437,7 @@ function ReceiptLine({ line, index, coupon, money }: { line: DisplayLine; index:
           </p>
         ) : null}
       </div>
-      <p className="max-w-[50%] shrink-0 text-right text-2xl font-semibold tabular-nums [overflow-wrap:anywhere] xl:text-3xl">{money(line.total)}</p>
+      <p className="relative max-w-[50%] shrink-0 text-right text-2xl font-semibold tabular-nums [overflow-wrap:anywhere] xl:text-3xl">{money(line.total)}</p>
     </li>
   );
 }
@@ -396,13 +452,14 @@ function ProgressSteps({ done, items, paidAt, receiptNumber }: { done: number; i
     { label: t("stepReceipt"), note: receiptNumber === null || done < 3 ? null : formatReceiptNumber(receiptNumber) },
   ];
   return (
-    <ol aria-label={t("progress")} className="relative grid grid-cols-3 text-center">
+    <div className="relative">
       <span aria-hidden className="absolute inset-x-[16.66%] top-[1.125rem] h-1 -translate-y-1/2 rounded-full bg-border" />
       <span
         aria-hidden
         className="absolute left-[16.66%] top-[1.125rem] h-1 w-[66.68%] origin-left -translate-y-1/2 rounded-full bg-gold transition-transform duration-700 motion-reduce:transition-none"
         style={{ transform: `scaleX(${Math.max(0, done - 1) / 2})` }}
       />
+      <ol aria-label={t("progress")} className="relative grid grid-cols-3 text-center">
       {steps.map((step, index) => {
         const finished = index < done;
         return (
@@ -421,7 +478,8 @@ function ProgressSteps({ done, items, paidAt, receiptNumber }: { done: number; i
           </li>
         );
       })}
-    </ol>
+      </ol>
+    </div>
   );
 }
 
@@ -429,9 +487,19 @@ function ProgressSteps({ done, items, paidAt, receiptNumber }: { done: number; i
 function PaidActions({ paidAt, onDone }: { paidAt: number; onDone: () => void }) {
   const t = useTranslations("Display");
   const touch = useMedia(TOUCH);
+  const reduced = useMedia(REDUCED_MOTION);
   const left = Math.max(0, paidAt + PAID_SHOWN_MS - useNow());
   const seconds = Math.ceil(left / 1000);
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  // One linear drain over the time left; with reduced motion the bar just steps with the clock.
+  const bar = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const element = bar.current;
+    if (!element || !canAnimate(element, reduced)) return;
+    const remaining = Math.max(0, paidAt + PAID_SHOWN_MS - Date.now());
+    const drain = element.animate([{ transform: `scaleX(${remaining / PAID_SHOWN_MS})` }, { transform: "scaleX(0)" }], { duration: remaining, easing: "linear", fill: "forwards" });
+    return () => drain.cancel();
+  }, [paidAt, reduced, touch]);
   if (!touch) return <p className="display-line-in text-xl text-muted-foreground tabular-nums lg:text-2xl">{t("backToWelcomeIn", { time })}</p>;
   return (
     // "Receipt on phone" will sit beside Done.
@@ -439,15 +507,16 @@ function PaidActions({ paidAt, onDone }: { paidAt: number; onDone: () => void })
       <button
         type="button"
         onClick={onDone}
-        className="relative flex min-h-16 flex-1 items-center justify-center gap-3 overflow-hidden rounded-2xl border-2 border-border bg-card px-6 text-2xl font-semibold outline-none focus-visible:ring-4 focus-visible:ring-ring"
+        className="relative flex min-h-16 flex-1 items-center justify-center gap-3 overflow-hidden rounded-2xl border-2 border-primary bg-primary px-6 text-2xl font-semibold text-primary-foreground outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         <Check aria-hidden className="size-7" />
         {t("done")}
-        <span aria-hidden className="text-lg font-medium tabular-nums text-muted-foreground">{time}</span>
+        <span aria-hidden className="text-lg font-medium tabular-nums opacity-70">{time}</span>
         <span
+          ref={bar}
           aria-hidden
-          className="absolute inset-x-0 bottom-0 h-1 origin-left bg-gold transition-transform duration-1000 ease-linear motion-reduce:transition-none"
-          style={{ transform: `scaleX(${left / PAID_SHOWN_MS})` }}
+          className="absolute inset-x-0 bottom-0 h-1 origin-left bg-gold"
+          style={reduced ? { transform: `scaleX(${left / PAID_SHOWN_MS})` } : undefined}
         />
       </button>
     </div>
@@ -485,6 +554,8 @@ const COUNT_MS = 500;
 /** A total that counts to its new value (ease-out), once per change. With reduced motion it just changes. */
 function CountUp({ value, format, reduced }: { value: number; format: Money; reduced: boolean }) {
   const [shown, setShown] = useState(value);
+  // With reduced motion the total just changes, and stays right when motion comes back.
+  if (reduced && shown !== value) setShown(value);
   const from = useRef(value);
   useEffect(() => {
     const start = from.current;
@@ -501,7 +572,7 @@ function CountUp({ value, format, reduced }: { value: number; format: Money; red
     });
     return () => window.cancelAnimationFrame(frame);
   }, [value, reduced]);
-  return format(reduced ? value : shown);
+  return format(shown);
 }
 
 function TotalRow({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
