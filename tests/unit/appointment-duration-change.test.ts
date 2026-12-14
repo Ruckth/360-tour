@@ -251,7 +251,7 @@ it.each([
   [{ paymentStatus: 'refunded' }, "Refunded, so the add-ons can't change."],
   [{ amountPaid: 30000 }, "A deposit is paid, so the add-ons can't change."],
   [{ stripeCheckoutExpiresAt: Date.now() + 600_000 }, "Checkout is in progress, so the add-ons can't change."],
-  [{}, 'It’s on open order #77. Change the add-ons in that order.'],
+  [{}, 'It’s on open order #77. Remove it from that order before changing the add-ons.'],
 ])('says why the add-ons are locked: %o', async (patch, reason) => {
   mocks.addOns = [hot];
   mocks.finance = { openOrderNumber: 77, money: { owed: 0 } };

@@ -153,9 +153,13 @@ export function NewAppointmentDialog({
   const clearStart = () => {
     setStart(null);
     setStartChange(null);
+    setStruck(false);
   };
   /** Another service keeps the tapped or chosen time when it is open, else shows the next open one. */
-  const keepStart = () => setStartChange(null);
+  const keepStart = () => {
+    setStartChange(null);
+    setStruck(false);
+  };
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const [error, setError] = useState("");
@@ -246,6 +250,7 @@ export function NewAppointmentDialog({
     setPicked({ serviceId, ids });
     setStart(selectedSlot?.start ?? start);
     setStartChange("duration");
+    setStruck(false);
   };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -419,6 +424,7 @@ export function NewAppointmentDialog({
                       setDuration(minutes);
                       setStart(selectedSlot?.start ?? start);
                       setStartChange("duration");
+                      setStruck(false);
                     }}
                     formatPrice={(amount) => formatMoney(amount, service.currency)}
                     className="mt-2"
@@ -473,6 +479,7 @@ export function NewAppointmentDialog({
                     onValueChange={(choice) => {
                       setStaffChoice(choice);
                       if (startChange !== null) setStartChange("staff");
+                      setStruck(false);
                     }}
                   >
                     <SelectTrigger id="na-staff" className="rounded-lg">

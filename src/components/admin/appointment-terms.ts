@@ -21,7 +21,7 @@ export function termsLock(appointment: Appointment, what: keyof typeof SUBJECT, 
     case "checkout": return `Checkout is in progress, so ${subject} can't change.`;
     case null: break;
   }
-  return openOrderNumber == null ? null : `It’s on open order ${formatOrderNumber(openOrderNumber)}. Change ${subject} in that order.`;
+  return openOrderNumber == null ? null : `It’s on open order ${formatOrderNumber(openOrderNumber)}. Remove it from that order before changing ${subject}.`;
 }
 
 /**
