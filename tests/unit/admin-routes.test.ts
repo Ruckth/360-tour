@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ADMIN_NAV,
@@ -178,8 +180,10 @@ describe("admin routes", () => {
       ]);
       expect(activeAdminSubLink(hotel, "/admin/hotel", null)).toBe("/admin/hotel");
       expect(activeAdminSubLink(hotel, "/admin/hotel/stay-addons", null)).toBe("/admin/hotel/stay-addons");
+      expect(activeAdminSubLink(hotel, "/admin/hotel/stay-addons/to-prepare", null)).toBe("/admin/hotel/stay-addons");
       expect(adminPageTitle("/admin/hotel", null)).toBe("Bookings · Hotel bookings · Admin");
       expect(adminPageTitle("/admin/hotel/stay-addons", null)).toBe("Stay add-ons · Hotel bookings · Admin");
+      expect(adminPageTitle("/admin/hotel/stay-addons/to-prepare", null)).toBe("Stay add-ons · Hotel bookings · Admin");
     });
 
     it("matches the staff tab from the path", () => {
@@ -248,5 +252,26 @@ describe("admin routes", () => {
     ["/rooms", "/rooms"],
   ])("names the page %s opens: %s", (pathname, page) => {
     expect(adminPagePath(pathname)).toBe(page);
+  });
+
+  it("accounts for the Hotel tab strip height in AdminBookingsView when data-hotel-pages is absent", () => {
+    const bookingsSource = readFileSync(resolve(process.cwd(), "src/components/admin/AdminBookingsView.tsx"), "utf8");
+    expect(bookingsSource).toContain(
+      "h-[calc(100dvh-16rem)] xl:group-has-[[data-hotel-pages]]/sidebar-wrapper:h-[calc(100dvh-13rem)]",
+    );
+  });
+
+  it("code-splits Hotel bookings and Stay add-ons routes into separate entry files", () => {
+    const layoutSource = readFileSync(resolve(process.cwd(), "src/start-app/routes/admin.hotel.tsx"), "utf8");
+    const indexSource = readFileSync(resolve(process.cwd(), "src/start-app/routes/admin.hotel.index.tsx"), "utf8");
+    const addOnsSource = readFileSync(resolve(process.cwd(), "src/start-app/routes/admin.hotel.stay-addons.tsx"), "utf8");
+    const hotelRouteSource = readFileSync(resolve(process.cwd(), "src/start-app/admin/StartAdminHotelRoute.tsx"), "utf8");
+
+    expect(layoutSource).not.toContain("AdminBookingsView");
+    expect(layoutSource).not.toContain("StayAddOnsCatalogueView");
+    expect(indexSource).not.toContain("StayAddOnsCatalogueView");
+    expect(hotelRouteSource).not.toContain("StayAddOnsCatalogueView");
+    expect(addOnsSource).toContain("StayAddOnsCatalogueView");
+    expect(addOnsSource).not.toContain("AdminBookingsView");
   });
 });

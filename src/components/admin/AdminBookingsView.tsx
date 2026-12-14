@@ -427,7 +427,12 @@ function HotelBookings() {
           }}
           loading={data === undefined}
           scrollMode={view === "month" || (phone && view === "agenda") ? "page" : "contained"}
-          className={cn(DENSITY_CLASS[prefs.density], view === "month" || (phone && view === "agenda") ? "[--ec-month-bar-h:2.375rem] w-full" : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-13rem)] min-h-96 w-full")}
+          className={cn(
+            DENSITY_CLASS[prefs.density],
+            view === "month" || (phone && view === "agenda")
+              ? "[--ec-month-bar-h:2.375rem] w-full"
+              : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-16rem)] xl:group-has-[[data-hotel-pages]]/sidebar-wrapper:h-[calc(100dvh-13rem)] min-h-96 w-full",
+          )}
         >
           <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></Button>}>
             <GuestSearch properties={properties ?? []} onPick={openFromSearch} />

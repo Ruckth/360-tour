@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { StayAddOnsCatalogueView } from "@/components/admin/StayAddOnsCatalogueView";
 import { StartAdminViewError } from "../admin/AdminBoundaries";
-import { StartAdminHotelStayAddOnsRoute } from "../admin/StartAdminHotelRoute";
 
 export const Route = createFileRoute("/admin/hotel/stay-addons")({
-  component: StartAdminHotelStayAddOnsRoute,
+  component: StayAddOnsCatalogueView,
   errorComponent: StartAdminViewError,
 });

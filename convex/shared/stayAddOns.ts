@@ -1,14 +1,6 @@
 import { v, type Infer } from 'convex/values';
 import type { IntakePreferences } from './intakeCatalog';
 
-export const STAY_ADD_ON_CHARGE_UNITS = [
-  'per_stay',
-  'per_night',
-  'per_evening',
-  'per_guest_per_morning',
-  'per_item',
-] as const;
-
 export const stayAddOnChargeUnitValidator = v.union(
   v.literal('per_stay'),
   v.literal('per_night'),
@@ -37,12 +29,13 @@ export const STAY_ADD_ON_CHARGE_UNIT_OPTIONS: readonly { value: StayAddOnChargeU
 export const STAY_ADD_ON_NOTICE_HOURS = [12, 24, 48, 72] as const;
 export type StayAddOnNoticeHours = (typeof STAY_ADD_ON_NOTICE_HOURS)[number];
 
-export const stayAddOnMaxScopeValidator = v.union(
-  v.literal('none'),
-  v.literal('per_stay'),
-  v.literal('per_property'),
+export const stayAddOnLimitValidator = v.union(
+  v.object({ kind: v.literal('none') }),
+  v.object({ kind: v.literal('per_stay'), max: v.number() }),
+  v.object({ kind: v.literal('per_property'), byPropertyId: v.record(v.id('properties'), v.number()) }),
 );
-export type StayAddOnMaxScope = Infer<typeof stayAddOnMaxScopeValidator>;
+export type StayAddOnLimit = Infer<typeof stayAddOnLimitValidator>;
+export type StayAddOnLimitKind = StayAddOnLimit['kind'];
 
 export const stayAddOnPropertyScopeValidator = v.union(
   v.literal('all'),
@@ -54,7 +47,6 @@ export const stayAddOnStatusValidator = v.union(
   v.literal('active'),
   v.literal('archived'),
 );
-export type StayAddOnStatus = Infer<typeof stayAddOnStatusValidator>;
 
 export const STAY_ADD_ON_NAME_MAX = 120;
 export const STAY_ADD_ON_DESCRIPTION_MAX = 500;

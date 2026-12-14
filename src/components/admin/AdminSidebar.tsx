@@ -253,7 +253,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
                     {children?.length && expanded ? (
                       <SidebarMenuSub
                         data-stock-pages={href === "/admin/stock/balances" && !searching ? "" : undefined}
-                        data-hotel-pages={href === "/admin/hotel" && !searching ? "" : undefined}
+                        data-hotel-pages={href === "/admin/hotel" && !searching && state === "expanded" ? "" : undefined}
                       >
                         {children.map((child) => (
                           <SidebarMenuSubItem key={child.href}>

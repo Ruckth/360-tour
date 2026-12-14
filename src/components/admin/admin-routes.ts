@@ -323,7 +323,13 @@ export function activeAdminSubLink(item: AdminNavItem, pathname: string, tabPara
   return (
     links.find((link) => parts(link.href).path === pathname && parts(link.href).tab === tab) ??
     links.find((link) => parts(link.href).path === pathname && parts(link.href).tab === null) ??
-    // A detail page such as /admin/marketing/coupons/<id> keeps its list page highlighted.
-    links.find((link) => pathname.startsWith(`${parts(link.href).path}/`))
+    // A detail or nested page such as /admin/hotel/stay-addons/to-prepare or /admin/marketing/coupons/<id>
+    // keeps its most specific (longest-prefix) list page highlighted.
+    links
+      .filter((link) => {
+        const { path } = parts(link.href);
+        return pathname.startsWith(path.endsWith("/") ? path : `${path}/`);
+      })
+      .sort((a, b) => parts(b.href).path.length - parts(a.href).path.length)[0]
   )?.href;
 }

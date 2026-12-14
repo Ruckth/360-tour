@@ -7,7 +7,7 @@ import { stayRangeFinalValidator, stayRangeOfferValidator } from '../shared/stay
 import { vatProfile } from '../shared/commerce/validators';
 import {
   stayAddOnChargeUnitValidator,
-  stayAddOnMaxScopeValidator,
+  stayAddOnLimitValidator,
   stayAddOnPropertyScopeValidator,
   stayAddOnStatusValidator,
 } from '../shared/stayAddOns';
@@ -476,20 +476,18 @@ export const bookingsTables = {
 		imageStorageId: v.optional(v.id('_storage')),
 		/** Price in integer satang (minor units). */
 		price: v.number(),
-		currency: v.string(),
+		currency: v.literal('THB'),
 		chargeUnit: stayAddOnChargeUnitValidator,
 		vatProfile,
 		noticeHours: v.number(),
-		maxScope: stayAddOnMaxScopeValidator,
-		maxPerStay: v.optional(v.number()),
-		maxByPropertyId: v.optional(v.record(v.id('properties'), v.number())),
+		limit: stayAddOnLimitValidator,
 		propertyScope: stayAddOnPropertyScopeValidator,
 		propertyIds: v.array(v.id('properties')),
 		requiresConfirmation: v.boolean(),
 		questionPreferences: intakePreferencesValidator,
 		status: stayAddOnStatusValidator,
 		archivedAt: v.optional(v.number()),
-		revision: v.optional(v.number()),
+		revision: v.number(),
 		createdAt: v.number(),
 		updatedAt: v.number(),
 	}).index('by_status', ['status']),

@@ -160,17 +160,6 @@ const LABELS: Record<string, string> = {
   terms: "Terms",
   // Stock settings, per branch.
   sellMode: "Stock mode",
-  // Stay add-ons catalogue (Hotel › Stay add-ons).
-  chargeUnit: "Charged",
-  vatProfile: "VAT",
-  noticeHours: "Notice (hours)",
-  maxScope: "Maximum applies",
-  maxPerStay: "Maximum per stay",
-  maxByPropertyId: "Maximum per villa",
-  propertyScope: "Villas",
-  propertyIds: "Selected villas",
-  requiresConfirmation: "Needs staff to confirm",
-  questionPreferences: "Questions to the guest",
 };
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const KINDS: Record<string, string> = {
