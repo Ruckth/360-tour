@@ -36,8 +36,11 @@ export function ServiceCardBooking({ service, locale, t, returnTo }: { service: 
     <>
       <p className="flex items-baseline justify-between gap-3 text-sm">
         <span>{durationList(service, t.minutes)}</span>
-        {/* Open chips carry each length's own price, so the span would say them twice. */}
-        {multiple && choosing ? null : <span className="text-lg font-semibold tabular-nums">{multiple ? priceSpan(service, money) : formatOptionPrice(chosen, money)}</span>}
+        {/* Open chips carry each length's own price, so the span would say them twice. An empty
+            stand-in of the same size keeps the row's height and baseline, so the card doesn't jump. */}
+        {multiple && choosing
+          ? <span aria-hidden className="text-lg">{"\u00a0"}</span>
+          : <span className="text-lg font-semibold tabular-nums">{multiple ? priceSpan(service, money) : formatOptionPrice(chosen, money)}</span>}
       </p>
       {multiple ? (
         // One flex child, so the card's gap doesn't jump as the chips open and close.
@@ -45,7 +48,7 @@ export function ServiceCardBooking({ service, locale, t, returnTo }: { service: 
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <p className="text-sm">
               {picked && !choosing
-                ? <span className="font-medium tabular-nums">{`${chosen.durationMin} ${t.minutes} · ${formatOptionPrice(chosen, money)}`}</span>
+                ? t.chosenDuration.replace("{duration}", `${chosen.durationMin} ${t.minutes}`).replace("{price}", formatOptionPrice(chosen, money))
                 : t.defaultDuration.replace("{duration}", `${defaultDuration} ${t.minutes}`)}
             </p>
             <Button type="button" variant="ghost" aria-expanded={choosing} aria-controls={choosing ? panelId : undefined} onClick={() => setChoosing((open) => !open)}>

@@ -687,6 +687,7 @@
     "minutes": "min",
     "fromPrice": "da {price}",
     "defaultDuration": "Predefinita: {duration}",
+    "chosenDuration": "Scelta: {duration} · {price}",
     "chooseDuration": "Scegli la durata",
     "next": "Servizi successivi",
     "first": "Prima pagina",

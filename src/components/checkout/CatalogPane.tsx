@@ -163,8 +163,19 @@ export function CatalogPane({
     return counts;
   }, [lines]);
 
+  // A new tab or search shows a fresh set of tiles. A picker left open would mount already open, with
+  // no opening animation to scroll it into view, and pull focus out of the search box; close it.
+  const changeTab = (next: Tab) => {
+    setTab(next);
+    setPicking(null);
+  };
+  const changeSearch = (next: string) => {
+    setSearch(next);
+    setPicking(null);
+  };
+
   function clearSearch() {
-    setSearch("");
+    changeSearch("");
     searchField.current?.focus({ preventScroll: true });
   }
 
@@ -193,7 +204,7 @@ export function CatalogPane({
         <SegmentedTabs
           tabs={searching ? tabs.map((item) => item.value === "frequent" ? { ...item, label: "All results" } : item) : tabs}
           value={tab}
-          onValueChange={setTab}
+          onValueChange={changeTab}
           label="Item type"
           controls="checkout-catalog"
           className="shrink-0 gap-7 border-border/70 [&_[aria-selected=true]]:border-gold-text [&_[role=tab]]:pt-2"
@@ -204,7 +215,7 @@ export function CatalogPane({
             ref={searchField}
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => changeSearch(e.target.value)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === "Escape" && search) {

@@ -78,6 +78,27 @@ it('gives each tile its own picker id, so one folding away and the next opening 
   expect(document.getElementById(second)?.getAttribute('aria-label')).toBe('Hot stone duration');
 });
 
+it('closes an open picker on a new tab or search, so it never comes back unscrolled or pulls focus', async () => {
+  await render({ catalog: catalog([`service:${thai._id}`]) });
+  await act(async () => tile('Thai massage').click());
+  expect(picker()).not.toBeNull();
+  const spa = [...document.querySelectorAll<HTMLElement>('[role=tab]')].find((el) => el.textContent === 'Spa')!;
+  await act(async () => spa.click());
+  expect(picker()).toBeNull();
+  expect(tile('Thai massage').getAttribute('aria-expanded')).toBe('false');
+
+  await act(async () => tile('Thai massage').click());
+  expect(picker()).not.toBeNull();
+  const search = document.querySelector<HTMLInputElement>('input[type=search]')!;
+  search.focus();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Th');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(picker()).toBeNull();
+  expect(document.activeElement).toBe(search);
+});
+
 it('closes the picker with Escape or Cancel, returning focus to the tile', async () => {
   await render();
   await act(async () => tile('Thai massage').click());
