@@ -8,6 +8,7 @@ import { inboundContent, type InboundEvent } from './channels/adapter';
 import type { Id } from '../_generated/dataModel';
 import { INSTAGRAM_TEXT_BYTE_LIMIT, splitUtf8Text } from '../shared/richMessages';
 import { getChannelReplyWindow } from './channelReplyWindow';
+import { answerAccepted, changeStaffOwnership, finishWithoutReply } from './inboxState';
 import { holdingReply } from '../shared/holdingReplyCopy';
 
 beforeEach(() => {
@@ -44,6 +45,7 @@ async function runTurn(t: ReturnType<typeof createHarness>, eventId: Id<'channel
   expect(await t.mutation(internal.messaging.worker.beginDispatch, { eventId, claimToken: `turn-${eventId}` })).toBe(true);
   return () => t.mutation(internal.messaging.worker.commitTurn, { eventId, claimToken: `turn-${eventId}`, ...(providerMessageIds ? { providerMessageIds } : {}) });
 }
+const later = (ms: number) => vi.setSystemTime(now() + ms);
 describe('P1-2 non-text inbound', () => {
   it('describes Messenger media, stickers, shares and drops reactions', async () => {
     const events = await adapters.facebook.normalize(page([
@@ -115,7 +117,8 @@ describe('P1-2 non-text inbound', () => {
     expect(event).toMatchObject({ status: 'ignored', replyMode: 'ignored', messageText: '📷 Photo', userMessageId: message._id,
       attachments: [{ type: 'image', mediaId: 'media-1', mimeType: 'image/jpeg' }] });
     const session = (await t.run(ctx => ctx.db.get(event.sessionId!)))!;
-    expect(session).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'staff_reply', latestGuestMessageId: message._id });
+    expect(session).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'staff_reply', latestGuestMessageId: message._id, staffAttentionMessageId: message._id });
+    expect(session.inboxHandoff).toBeUndefined();
     expect(await scheduledTurns(t)).toBe(0);
     const window = await t.run(ctx => getChannelReplyWindow(ctx, session));
     expect(window).toMatchObject({ applies: true, lastGuestMessageAt: sent });
@@ -153,13 +156,53 @@ describe('P1-2 non-text inbound', () => {
   const photo = (key: string): InboundEvent => ({ eventKey: key, eventType: 'message', recipient: 'guest-1', accountId: 'wa-1', eventTimestamp: now(), attachments: [{ type: 'image', mediaId: key }] });
   const words = (key: string, text: string): InboundEvent => ({ eventKey: key, eventType: 'message', recipient: 'guest-1', accountId: 'wa-1', eventTimestamp: now(), messageText: text });
 
-  it('keeps a photo with staff when the AI answers the text that follows it', async () => {
+  it('keeps a photo with staff while the AI keeps answering the texts that follow it', async () => {
     const t = createHarness(convexTest);
     await accept(t, 'whatsapp', [photo('message:p-1')]);
-    await accept(t, 'whatsapp', [words('message:t-1', 'Here is my slip, is the booking confirmed?')]);
-    const textEvent = (await t.run(ctx => ctx.db.query('channelEvents').collect())).find(row => row.eventKey === 'message:t-1')!;
-    await (await runTurn(t, textEvent._id))();
-    expect(await t.run(ctx => ctx.db.get(textEvent.sessionId!))).toMatchObject({ inboxState: 'needs_staff', inboxHandoff: true });
+    const photoMessage = (await t.run(ctx => ctx.db.query('messages').take(1)))[0];
+    const textTurn = async (key: string, text: string) => {
+      later(10_000);
+      await accept(t, 'whatsapp', [words(key, text)]);
+      const event = (await t.run(ctx => ctx.db.query('channelEvents').collect())).find(row => row.eventKey === key)!;
+      await (await runTurn(t, event._id))();
+      return event;
+    };
+    const first = await textTurn('message:t-1', 'Here is my slip, is the booking confirmed?');
+    const sessionId = first.sessionId!;
+    expect(await t.run(ctx => ctx.db.get(sessionId))).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'staff_reply', staffAttentionMessageId: photoMessage._id });
+    const second = await textTurn('message:t-2', 'Also, is breakfast included?');
+    expect(await t.run(ctx => ctx.db.get(second._id))).toMatchObject({ status: 'replied', dispatchState: 'sent' });
+    const waiting = await t.run(ctx => ctx.db.get(sessionId));
+    expect(waiting).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'staff_reply', answeredGuestMessageId: second.userMessageId });
+    expect(waiting?.aiPaused).toBeUndefined();
+    expect(waiting?.inboxHandoff).toBeUndefined();
+    // Staff act: the photo no longer holds the chat.
+    await t.run(ctx => answerAccepted(ctx, { sessionId, replyToMessageId: second.userMessageId, source: 'staff', outcome: 'answered' }));
+    const settled = await t.run(ctx => ctx.db.get(sessionId));
+    expect(settled).toMatchObject({ inboxState: 'done' });
+    expect(settled?.staffAttentionMessageId).toBeUndefined();
+  });
+
+  it('lets staff resume or resolve a chat that holds a photo', async () => {
+    const t = createHarness(convexTest);
+    await accept(t, 'whatsapp', [photo('message:p-1')]);
+    const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(1));
+    await t.run(ctx => changeStaffOwnership(ctx, event.sessionId!, 'staff@example.com', { paused: false }));
+    await t.run(ctx => finishWithoutReply(ctx, event.sessionId!));
+    const session = await t.run(ctx => ctx.db.get(event.sessionId!));
+    expect(session).toMatchObject({ inboxState: 'done' });
+    expect(session?.staffAttentionMessageId).toBeUndefined();
+  });
+
+  it('does not open a chat for a 👍 alone', async () => {
+    const t = createHarness(convexTest);
+    await accept(t, 'facebook', await adapters.facebook.normalize(page([guestMessage({ mid: 'like-only', attachments: [{ type: 'sticker', payload: { sticker_id: 369239263222822 } }] })])));
+    const [session] = await t.run(ctx => ctx.db.query('conversations').take(5));
+    expect(session).toMatchObject({ inboxState: 'done', inboxReason: 'no_reply_needed' });
+    expect(session.latestGuestMessageId).toBeUndefined();
+    expect(session.staffAttentionMessageId).toBeUndefined();
+    expect((await t.run(ctx => ctx.db.query('messages').take(5)))[0]).toMatchObject({ content: '👍', ack: true });
+    expect(await scheduledTurns(t)).toBe(0);
   });
 
   it('keeps media that arrives during an AI turn waiting for staff', async () => {
@@ -185,6 +228,7 @@ describe('P1-1 Messenger standby', () => {
     expect((await t.run(ctx => ctx.db.query('messages').take(5))).map(m => m.content)).toEqual(['Hello?']);
     const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(5));
     expect(event).toMatchObject({ status: 'ignored', standby: true });
+    expect(await t.run(ctx => ctx.db.get(event.sessionId!))).toMatchObject({ inboxState: 'needs_staff', inboxHandoff: true });
     expect(await scheduledTurns(t)).toBe(0);
   });
 
@@ -250,7 +294,6 @@ describe('P1-1 native staff echoes', () => {
   }
   const echo = (mid: string, text: string, extra: Partial<InboundEvent> = {}): InboundEvent =>
     ({ eventKey: `message:${mid}`, eventType: 'echo', recipient: 'guest-1', accountId: 'page-1', messageText: text, eventTimestamp: now(), ...extra });
-  const later = (ms: number) => vi.setSystemTime(now() + ms);
   const transcript = (t: ReturnType<typeof createHarness>, sessionId: Id<'conversations'>) =>
     t.run(ctx => ctx.db.query('messages').withIndex('by_session', q => q.eq('sessionId', sessionId)).collect());
 
@@ -314,6 +357,20 @@ describe('P1-1 native staff echoes', () => {
     await t.run(ctx => ctx.db.patch(sessionId, { assignedAdminEmail: 'staff@example.com' }));
     await accept(t, 'facebook', [echo('e-fast-staff', 'On it.', { appId: '263902037430900' })]);
     expect(await t.run(ctx => ctx.db.get(sessionId))).toMatchObject({ aiPaused: true });
+  });
+
+  it('answers the question, not a 👍 that followed it', async () => {
+    const { t, sessionId } = await guestThread();
+    later(8_000);
+    await accept(t, 'facebook', [{ eventKey: 'message:like', eventType: 'message', recipient: 'guest-1', accountId: 'page-1', eventTimestamp: now(),
+      attachments: [{ type: 'sticker', mediaId: '369239263222822' }] }]);
+    later(2_000);
+    await accept(t, 'facebook', [echo('e-after-like', 'Yes, every villa has one.', { appId: '263902037430900' })]);
+    const messages = await transcript(t, sessionId);
+    const question = messages.find(m => m.content === 'Do you have a pool?')!;
+    expect(messages.find(m => m.source === 'staff_native')).toMatchObject({ replyToMessageId: question._id });
+    // The 5 s automation window runs from the question, not from the sticker.
+    expect(await t.run(ctx => ctx.db.get(sessionId))).toMatchObject({ aiPaused: true, inboxState: 'done', answeredGuestMessageId: question._id });
   });
 
   it('records media echoes with a readable line', async () => {

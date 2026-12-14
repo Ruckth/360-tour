@@ -13,7 +13,7 @@ export const LEASE_MS = 60_000;
 export const MAX_ATTEMPTS = 4;
 
 /** `staffOnly`: no AI turn follows (media without text, Messenger standby), so the message waits for staff. */
-export async function recordGuest(ctx: MutationCtx, sessionId: Id<'conversations'>, content: string, timestamp = Date.now(), explicitCallback = false, staffOnly = false) {
+export async function recordGuest(ctx: MutationCtx, sessionId: Id<'conversations'>, content: string, timestamp = Date.now(), explicitCallback = false, staffOnly: false | 'attention' | 'handoff' = false) {
   const messageId = await ctx.db.insert('messages', { sessionId, role: 'user', content, timestamp });
   await patchSessionAfterMessages(ctx, sessionId, { addedMessages: 1, latestMessageAt: timestamp, lastSeenAt: Date.now() });
   await guestReceived(ctx, sessionId, messageId, staffOnly);

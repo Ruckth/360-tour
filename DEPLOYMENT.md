@@ -125,6 +125,8 @@ Replies staff write in a Meta app arrive as echoes. Before setting `META_APP_ID`
 2. Turn off Meta's automated messages: Business Suite instant reply, away message and FAQ, Meta Business AI, and Instagram instant replies. They echo like a staff reply. Echoes that arrive within 5 seconds of the guest's message are saved without pausing the AI, but do not rely on that guard alone.
 3. Test on one page: a reply from Page Inbox or the Instagram app should appear as a staff reply and pause the AI. An AI reply must not pause it. If an AI reply is recognized as ours under another app ID, Convex logs `META_APP_ID looks wrong`.
 
+After a reply from a Meta app, the AI stays paused for that chat: staff who work in Meta's apps cannot see the desk, so resuming on its own would bring back double replies. The chat list marks such chats **AI paused**, and staff turn the AI back on from the chat's **More chat actions → Resume AI**.
+
 Convex environment variables can be managed in the Convex dashboard or with:
 
 ```sh

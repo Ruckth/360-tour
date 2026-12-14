@@ -865,6 +865,7 @@ export const setSessionStatus = adminMutation({
 			staffTask: args.status === 'open' ? (session.staffTask ?? 'Review conversation') : undefined,
 			staffTaskDueAt: args.status === 'open' ? session.staffTaskDueAt : undefined,
 			staffTaskRevision: (session.staffTaskRevision ?? 0) + 1,
+			staffAttentionMessageId: undefined,
 			aiPaused: args.status === 'open' ? true : session.keepWithStaff ? true : undefined,
 			resolutionSource: undefined,
 			inboxSendRequestId: undefined,

@@ -65,15 +65,18 @@ export async function recordStaffEcho(ctx: MutationCtx, channel: SocialChannel, 
     return;
   }
   const timestamp = event.eventTimestamp ?? Date.now();
-  const repliedTo = await ctx.db.query('messages')
+  // The newest guest question when the echo followed it; otherwise the last one before the echo. Stickers are not questions.
+  const latestId = await latestGuestId(ctx, session);
+  const latest = latestId ? await ctx.db.get(latestId) : null;
+  const repliedTo = latest && latest.timestamp <= timestamp ? latest : (await ctx.db.query('messages')
     .withIndex('by_sessionId_and_role_and_timestamp', q => q.eq('sessionId', session._id).eq('role', 'user').lte('timestamp', timestamp))
-    .order('desc').first();
+    .order('desc').take(20)).find(message => !message.ack) ?? null;
   const messageId = await ctx.db.insert('messages', { sessionId: session._id, role: 'assistant', source: 'staff_native',
     replyToMessageId: repliedTo?._id, content: content.slice(0, 2000), timestamp });
   await patchSessionAfterMessages(ctx, session._id, { addedMessages: 1, latestMessageAt: timestamp, fromAdmin: true });
   const staffActive = !!(session.aiPaused || session.assignedAdminEmail || session.inboxReason === 'sending');
   if (repliedTo && !staffActive && timestamp - repliedTo.timestamp < AUTOMATED_ECHO_MS) return;
-  if (repliedTo?._id === await latestGuestId(ctx, session)) {
+  if (repliedTo?._id === latestId) {
     await answerAccepted(ctx, { sessionId: session._id, replyToMessageId: repliedTo?._id, messageId, source: 'staff', outcome: 'answered' });
     await ctx.db.patch(session._id, { aiPaused: true });
     return;

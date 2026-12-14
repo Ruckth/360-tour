@@ -39,11 +39,12 @@ export async function guestReceived(
   ctx: MutationCtx,
   sessionId: Id<"conversations">,
   messageId: Id<"messages">,
-  staffOnly = false,
+  /** `attention`: media only staff can act on; `handoff`: another app owns the thread (Messenger standby). */
+  staffOnly: false | "attention" | "handoff" = false,
 ) {
   const session = await ctx.db.get(sessionId);
   if (!session || session.latestGuestMessageId === messageId) return;
-  const needsStaff = !!(staffOnly || session.aiPaused || session.inboxHandoff);
+  const needsStaff = !!(staffOnly || session.aiPaused || session.inboxHandoff || session.staffAttentionMessageId);
   await ctx.db.patch(sessionId, {
     latestGuestMessageId: messageId,
     adminStatus: undefined,
@@ -51,8 +52,8 @@ export async function guestReceived(
     archivedAt: undefined,
     inboxState: needsStaff ? "needs_staff" : "processing",
     inboxReason: needsStaff ? "staff_reply" : "answering",
-    // Media or a standby message waits for staff even after the AI answers a later text.
-    ...(staffOnly ? { inboxHandoff: true } : {}),
+    ...(staffOnly === "attention" ? { staffAttentionMessageId: messageId } : {}),
+    ...(staffOnly === "handoff" ? { inboxHandoff: true } : {}),
     resolutionSource: undefined,
     resolutionMessageId: undefined,
     inboxSendError: undefined,
@@ -93,6 +94,7 @@ export async function staffNeeded(
     inboxState: "needs_staff",
     inboxReason: "handoff",
     inboxHandoff: true,
+    staffAttentionMessageId: undefined,
     handoffAcceptedMessageId: replyToMessageId ?? session.latestGuestMessageId,
     handoffPromisedHours: session.handoffAcceptedMessageId && session.handoffAcceptedMessageId === (replyToMessageId ?? session.latestGuestMessageId) && session.handoffPromisedHours !== undefined
       ? session.handoffPromisedHours : await ctx.runQuery(internal.catalog.adminProperties.callbackHours, {propertySlug: session.propertySlug, propertyId: session.propertyId}),
@@ -128,11 +130,14 @@ export async function answerAccepted(
     args.outcome === "needs_staff" ||
     (args.source === "ai" && session.inboxHandoff);
   const task = session.staffTask;
-  const done = !handoff && !task;
+  // Media the guest sent earlier still waits for staff; the AI keeps answering text meanwhile.
+  const attention = args.source === "ai" && !!session.staffAttentionMessageId;
+  const done = !handoff && !task && !attention;
   await ctx.db.patch(args.sessionId, {
     answeredGuestMessageId: args.replyToMessageId,
-    inboxState: handoff ? "needs_staff" : task ? "processing" : "done",
-    inboxReason: handoff ? "handoff" : task ? "follow_up" : args.outcome,
+    inboxState: handoff || attention ? "needs_staff" : task ? "processing" : "done",
+    inboxReason: handoff ? "handoff" : attention ? "staff_reply" : task ? "follow_up" : args.outcome,
+    staffAttentionMessageId: args.source === "staff" ? undefined : session.staffAttentionMessageId,
     inboxHandoff: handoff ? true : undefined,
     inboxSendError: undefined,
     adminStatus: done ? "resolved" : undefined,
@@ -140,7 +145,7 @@ export async function answerAccepted(
     archivedAt: undefined,
     resolutionSource: done ? args.source : undefined,
     resolutionMessageId: done ? args.messageId : undefined,
-    aiPaused: done ? (session.keepWithStaff || session.channel === "email" || session.channel === "sms" ? true : undefined) : true,
+    aiPaused: done ? (session.keepWithStaff || session.channel === "email" || session.channel === "sms" ? true : undefined) : handoff || task ? true : session.aiPaused,
     assignedAdminEmail:
       done && !session.keepWithStaff ? undefined : session.assignedAdminEmail,
   });
@@ -187,6 +192,7 @@ export async function finishWithoutReply(
     inboxState: "done",
     inboxReason: "no_reply_needed",
     inboxHandoff: undefined,
+    staffAttentionMessageId: undefined,
     staffTask: undefined,
     staffTaskDueAt: undefined,
     staffTaskRevision: (session.staffTaskRevision ?? 0) + 1,

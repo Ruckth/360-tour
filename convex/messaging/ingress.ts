@@ -166,8 +166,13 @@ async function rotateWhatsAppUserId(ctx: MutationCtx, event: InboundEvent) {
 }
 
 async function recordGuestAcknowledgement(ctx: MutationCtx, sessionId: Id<'conversations'>, content: string, timestamp: number) {
-  const messageId = await ctx.db.insert('messages', { sessionId, role: 'user', content, timestamp });
+  const messageId = await ctx.db.insert('messages', { sessionId, role: 'user', content, timestamp, ack: true });
   await patchSessionAfterMessages(ctx, sessionId, { addedMessages: 1, latestMessageAt: timestamp, lastSeenAt: Date.now() });
+  // A new chat that holds only a sticker has nothing to answer.
+  const session = await ctx.db.get(sessionId);
+  if (session && !session.latestGuestMessageId && session.inboxState === 'processing') {
+    await ctx.db.patch(sessionId, { inboxState: 'done', inboxReason: 'no_reply_needed' });
+  }
   return messageId;
 }
 
@@ -204,10 +209,10 @@ export const accept = internalMutation({
         parseLineIntentFromPostback(event.postbackData) === 'contact';
       if (sessionId && content) {
         const timestamp = event.eventTimestamp ?? now;
-        // A sticker-only acknowledgement (👍) in an ongoing chat is kept in the transcript without reopening it.
-        userMessageId = stickerOnly(event) && (await ctx.db.get(sessionId))?.latestGuestMessageId
+        // A sticker-only acknowledgement (👍) is kept in the transcript without opening or reopening the chat.
+        userMessageId = stickerOnly(event)
           ? await recordGuestAcknowledgement(ctx, sessionId, content, timestamp)
-          : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, usable && explicitCallback, !usable);
+          : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, usable && explicitCallback, usable ? false : event.standby ? 'handoff' : 'attention');
       }
       const eventId = await insertChannelEvent(ctx, { ...row, ...(content ? { messageText: content } : {}), ...(sessionId ? { sessionId } : {}), ...(userMessageId ? { userMessageId } : {}),
         status: usable ? 'received' : 'ignored', ...(recordable && !usable ? { replyMode: 'ignored' as const } : {}),
