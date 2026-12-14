@@ -1,6 +1,7 @@
 import { satangToBaht } from "convex/shared/money";
 import { MAX_PRICE } from "convex/shared/orderMath";
 import { blockMinutes } from "convex/shared/appointmentWindow";
+import { DAY_MINUTES } from "convex/shared/serviceAddOns";
 import { sameRangedPrice, type RangedPrice } from "convex/shared/rangedPrice";
 import type { Doc } from "convex/_generated/dataModel";
 import { Plus, Trash2 } from "lucide-react";
@@ -17,7 +18,6 @@ import { formatOptionPrice, serviceOptions, suggestedPrice, type ServiceOption }
 
 const PRESETS = [30, 45, 60, 75, 90, 120, 150, 180];
 const MAX_OPTIONS = 6;
-const DAY_MIN = 1440;
 
 type Row = { key: number; duration: string; price: string; rangedPrice?: RangedPrice; savedDuration?: number };
 type Problem = { field: "duration" | "price" | "range"; message: string };
@@ -62,7 +62,7 @@ function rangeProblem(range: RangedPrice): string | null {
 }
 
 /** Each row's first problem, in the order staff fix them: length, repeat, day limit, then price/range. */
-function optionProblems(rows: readonly Row[], bufferMin: number) {
+function optionProblems(rows: readonly Row[], bufferMin: number, addOnMin: number) {
   const problems = new Map<number, Problem>();
   const seen = new Set<number>();
   for (const row of rows) {
@@ -73,8 +73,8 @@ function optionProblems(rows: readonly Row[], bufferMin: number) {
         ? { field: "duration", message: "Duration must be a multiple of 15 minutes" }
         : seen.has(durationMin)
           ? { field: "duration", message: `${durationMin} min is already listed` }
-          : blockMinutes(durationMin, Number.isFinite(bufferMin) ? bufferMin : 0) > DAY_MIN
-            ? { field: "duration", message: "Duration plus turnaround must fit in one day" }
+          : blockMinutes(durationMin + addOnMin, Number.isFinite(bufferMin) ? bufferMin : 0) > DAY_MINUTES
+            ? { field: "duration", message: addOnMin ? "Duration, every add-on and turnaround must fit in one day" : "Duration plus turnaround must fit in one day" }
             : rangedPrice
               ? (rangeError ? { field: "range", message: rangeError } : null)
               : !row.price.trim()
@@ -166,9 +166,9 @@ export function useServiceOptions(service?: Saved) {
       return next;
     },
     /** Validated options and default for the save, or null after showing the problems. */
-    payload(bufferMin: number) {
+    payload(bufferMin: number, addOnMin = 0) {
       flushSync(() => setChecked(true));
-      if (optionProblems(rows, bufferMin).size || defaultKey === null) return null;
+      if (optionProblems(rows, bufferMin, addOnMin).size || defaultKey === null) return null;
       const options = rows.map(rowOption).sort((a, b) => a.durationMin - b.durationMin);
       return { options, defaultDurationMin: Number(rows.find((row) => row.key === defaultKey)!.duration) };
     },
@@ -179,12 +179,15 @@ export function useServiceOptions(service?: Saved) {
 export function ServiceOptionsEditor({
   state,
   bufferMin,
+  addOnMin = 0,
   currency,
   serviceName,
   usage,
 }: {
   state: ReturnType<typeof useServiceOptions>;
   bufferMin: number;
+  /** Minutes of every add-on that goes with this service; they count toward the one-day limit. */
+  addOnMin?: number;
   currency: string;
   serviceName: string;
   /** Upcoming booked or arrived appointments per saved length. */
@@ -194,7 +197,7 @@ export function ServiceOptionsEditor({
   const symbol = currencySymbol(currency);
   const list = useRef<HTMLDivElement>(null);
   const [announcement, setAnnouncement] = useState("");
-  const problems = state.checked ? optionProblems(rows, bufferMin) : new Map<number, Problem>();
+  const problems = state.checked ? optionProblems(rows, bufferMin, addOnMin) : new Map<number, Problem>();
   const used = new Set(rows.map((row) => Number(row.duration)));
   const presets = PRESETS.filter((minutes) => !used.has(minutes));
   const full = rows.length >= MAX_OPTIONS;

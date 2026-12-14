@@ -28,7 +28,7 @@ afterEach(async () => {
 const key = (k: string) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
 
 it('D44: arrows and End move focus between staff route tabs without activating; Enter/click activates only the focused tab', async () => {
-  const { AdminStaffTabs } = await import('@/components/admin/AdminStaffBookingsView');
+  const { AdminStaffTabs } = await import('@/components/admin/AdminStaffTabs');
   await act(async () => root.render(createElement(ConfirmProvider, null, createElement(AdminStaffTabs, null, 'panel'))));
   document.getElementById('staff-tab-calendar')!.focus();
   await key('ArrowRight');
@@ -37,17 +37,17 @@ it('D44: arrows and End move focus between staff route tabs without activating; 
   expect(document.activeElement?.id).toBe('staff-tab-services');
   await key('Home');
   await key('End');
-  expect(document.activeElement?.id).toBe('staff-tab-services');
+  expect(document.activeElement?.id).toBe('staff-tab-addons');
   expect(nav.push).not.toHaveBeenCalled();
   // A button's Enter/Space activation is its click.
   await act(async () => (document.activeElement as HTMLButtonElement).click());
   expect(nav.push).toHaveBeenCalledTimes(1);
-  expect(nav.push).toHaveBeenCalledWith('/admin/staff/services', { ignoreBlocker: true });
+  expect(nav.push).toHaveBeenCalledWith('/admin/staff/addons', { ignoreBlocker: true });
 }, 30_000);
 
 
 it('D44: restores the pressed tab on either confirmation outcome and leaves plain route changes alone', async () => {
-  const { AdminStaffTabs } = await import('@/components/admin/AdminStaffBookingsView');
+  const { AdminStaffTabs } = await import('@/components/admin/AdminStaffTabs');
   function DirtyPanel() {
     useUnsavedGuard(true);
     return createElement('input', { 'aria-label': 'Draft' });

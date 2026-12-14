@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
-import { act, createElement, useState, type ComponentProps } from 'react';
+import { act, createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ExpandableContent } from '@/components/ui/expandable';
-import { QuantityStepper } from '@/components/ui/quantity-stepper';
 
 // Motion's animation features load in their own chunk; hold them back until a test lets them in.
 const gate = vi.hoisted(() => {
@@ -26,11 +25,6 @@ const panel = () => document.getElementById('panel');
 // Motion writes a hidden start as 0.001, not 0.
 const opacity = (element: HTMLElement) => Number(element.style.opacity || 1);
 
-function Stepper() {
-  const [value, setValue] = useState(1);
-  return createElement(QuantityStepper, { value, max: 4, onChange: setValue, decreaseLabel: 'Remove', increaseLabel: 'Add' });
-}
-
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   onOpened.mockReset();
@@ -52,15 +46,6 @@ it('opens and closes at once, fully shown, before the features arrive', async ()
   expect(onOpened).toHaveBeenCalledOnce();
   await show(false);
   expect(panel()).toBeNull();
-});
-
-it('shows a new count as it is, before the features arrive', async () => {
-  await act(async () => root.render(createElement(Stepper)));
-  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click());
-  const rolled = document.querySelector<HTMLElement>('[aria-hidden="true"].tabular-nums > span')!;
-  expect(rolled.textContent).toBe('2');
-  expect(opacity(rolled)).toBe(1);
-  expect(rolled.style.transform).not.toContain('translate');
 });
 
 it('reports "opened" once per opening after the features arrive', async () => {

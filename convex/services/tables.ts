@@ -137,6 +137,25 @@ export const servicesTables = {
 		.searchIndex('search_name', { searchField: 'name', filterFields: ['status', 'category'] }),
 
 
+	/**
+	 * Spa add-ons a guest can add to a service, e.g. Hot stones. Price in satang; `durationMin` keeps the
+	 * therapist booked before the turnaround. Applies to whole `categories` and single `serviceIds`, never
+	 * to a range-priced service (shared/serviceAddOns). Archived, never deleted.
+	 */
+	serviceAddOns: defineTable({
+		name: v.string(),
+		price: v.number(),
+		currency: v.string(),
+		durationMin: v.number(),
+		categories: v.array(v.string()),
+		serviceIds: v.array(v.id('services')),
+		status: v.union(v.literal('active'), v.literal('archived')),
+		revision: v.optional(v.number()),
+		createdAt: v.number(),
+		updatedAt: v.number()
+	}).index('by_status', ['status']),
+
+
 	staffTimeOff: defineTable({
 		staffId: v.id('staff'),
 		start: v.number(),

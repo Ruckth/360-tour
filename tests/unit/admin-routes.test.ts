@@ -22,6 +22,7 @@ describe("admin routes", () => {
     ["/admin/staff/calendar", "Staff bookings"],
     ["/admin/staff/staff", "Staff bookings"],
     ["/admin/staff/services", "Staff bookings"],
+    ["/admin/staff/addons", "Staff bookings"],
     ["/admin/checkout", "Checkout"],
     ["/admin/receipt/abc123", "Checkout"],
     ["/admin/stock/balances", "Stock"],
@@ -92,6 +93,8 @@ describe("admin routes", () => {
     expect(adminStaffTabPath("calendar")).toBe("/admin/staff/calendar");
     expect(adminStaffTabPath("staff")).toBe("/admin/staff/staff");
     expect(adminStaffTabPath("services")).toBe("/admin/staff/services");
+    expect(isAdminStaffTab("addons")).toBe(true);
+    expect(adminStaffTabPath("addons")).toBe("/admin/staff/addons");
   });
 
   it("lists the marketing pages in order and builds their paths", () => {
@@ -123,6 +126,7 @@ describe("admin routes", () => {
 
     it("finds sub-pages by label or keyword and keeps their section", () => {
       expect(shown("roster")).toEqual([["Staff bookings", ["Roster"]]]);
+      expect(shown("hot stones")).toEqual([["Staff bookings", ["Add-ons"]]]);
       expect(shown("whatsapp")).toEqual([["Settings", ["Channels"]]]);
       expect(shown("coupon")).toEqual([["Marketing", ["Coupons"]]]);
       expect(shown("qr")).toEqual([["Marketing", ["Links & QR"]]]);
@@ -164,6 +168,7 @@ describe("admin routes", () => {
 
     it("matches the staff tab from the path", () => {
       expect(activeAdminSubLink(staff, "/admin/staff/roster", null)).toBe("/admin/staff/roster");
+      expect(activeAdminSubLink(staff, "/admin/staff/addons", null)).toBe("/admin/staff/addons");
     });
 
     it("matches the settings tab from ?tab and falls back to the default tab", () => {

@@ -1,14 +1,13 @@
-import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
 import { useMutation, useQuery } from "convex/react";
-import { useRouter, useSearchParams, useSelectedLayoutSegment } from "@/platform/navigation";
+import { useRouter, useSearchParams } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { AllDatesResults, NextAppointmentJump, type SearchResult } from "./StaffCalendarLookup";
 import { appointmentRevision, canEditTurnaround, canCorrectAppointmentTime, turnaroundMinutes } from "convex/shared/appointmentWindow";
 import { Ban, CalendarDays, Check, CircleDollarSign, Clock, Coffee, Filter, Play, PlusIcon, Timer, UserCheck, UserX, Users } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EventCalendar } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
 import { AdminCalendarHeader, AdminCalendarSearch } from "@/components/admin/AdminCalendarHeader";
@@ -20,10 +19,10 @@ import type {
 } from "@/components/reui/event-calendar/event-calendar-types";
 import { AdminStaffServicesManager, TimeOffDialog } from "@/components/admin/AdminStaffServicesManager";
 import { AppointmentSheet } from "@/components/admin/AppointmentSheet";
+import { ServiceAddOnsLoading } from "@/components/admin/ServiceAddOnsNotes";
 import { ServiceStripeCaptureReviews } from "@/components/admin/ServiceStripeCaptureReviews";
 import { BreakEditDialog } from "@/components/admin/BreakEditDialog";
-import { ADMIN_STAFF_TABS, ADMIN_STAFF_TAB_LABELS, adminStaffTabPath, isAdminStaffTab, type AdminStaffTab } from "@/components/admin/admin-routes";
-import { useConfirm } from "@/components/admin/ConfirmDialog";
+import { adminStaffTabPath, type AdminStaffTab } from "@/components/admin/admin-routes";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { NewAppointmentDialog, type AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
 import { useNewShortcut } from "@/components/admin/use-new-shortcut";
@@ -59,7 +58,6 @@ import {
 import { DAY_MS, RESORT_TIME_ZONE, resortTodayIso, resortMidnight } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
 import { STAFF_CALENDAR_FORMATS, staffDate, staffTime } from "@/shared/format/dates";
-import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { appointmentServiceLabel } from "@/lib/service-options";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { useStoredState } from "@/lib/use-stored-state";
@@ -121,60 +119,19 @@ export function staffFilterLabel(visible: number, total: number, hiddenAppointme
   return `${visible} of ${total} staff${hiddenAppointments ? ` · ${hiddenAppointments} hidden ${hiddenAppointments === 1 ? "appt" : "appts"}` : ""}`;
 }
 
-const TABS = ADMIN_STAFF_TABS.map((tab) => ({ value: tab, label: ADMIN_STAFF_TAB_LABELS[tab] }));
-
-/**
- * The Staff bookings tab strip and panel. It lives in the staff layout, so it stays mounted
- * (and keeps keyboard focus) while each tab is its own route.
- */
-export function AdminStaffTabs({ children }: { children: ReactNode }) {
-  const router = useRouter();
-  const segment = useSelectedLayoutSegment("/admin/staff");
-  const tab = segment && isAdminStaffTab(segment) ? segment : null;
-  const confirm = useConfirm();
-
-  async function openTab(key: AdminStaffTab) {
-    if (key === tab) return;
-    if (hasDirtyUnsavedGuard()) {
-      const discard = await confirm({
-        ...DISCARD_CHANGES,
-        // The programmatic dialog has no trigger. Restore focus after its trap closes.
-        returnFocusTo: () => document.getElementById(`staff-tab-${key}`),
-      });
-      if (!discard) return;
-    } else {
-      document.getElementById(`staff-tab-${key}`)?.focus();
-    }
-    // Asked above, with focus kept on the tabs, so the leave guard doesn't ask again.
-    router.push(adminStaffTabPath(key), { ignoreBlocker: true });
-  }
-
-  return (
-    // The calendar fills the viewport from tablet up (the admin has no top bar); the other tabs scroll the page.
-    <div
-      className={cn(
-        "mx-auto flex w-full max-w-7xl flex-col px-4 py-4 sm:px-6",
-        tab === "calendar" && "md:h-[calc(100dvh-env(safe-area-inset-top))] md:min-h-[40rem]",
-      )}
-    >
-      <div className="mb-4 shrink-0">
-        <SegmentedTabs id="staff" controls="staff-tabpanel" label="Staff bookings sections"
-          activation="manual" verticalArrowKeys={false} tabs={TABS} value={tab} onValueChange={openTab} />
-      </div>
-      <div
-        role="tabpanel"
-        id="staff-tabpanel"
-        aria-labelledby={tab ? `staff-tab-${tab}` : undefined}
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
+// Add-ons is its own chunk: the other Staff tabs never load its editor.
+const AdminServiceAddOnsView = lazy(() =>
+  import("@/components/admin/AdminServiceAddOnsView").then((module) => ({ default: module.AdminServiceAddOnsView })));
 
 /** One Staff bookings tab's content; the page for each [tab] route. */
 export function AdminStaffBookingsView({ tab }: { tab: AdminStaffTab }) {
+  if (tab === "addons") {
+    return (
+      <Suspense fallback={<ServiceAddOnsLoading />}>
+        <AdminServiceAddOnsView />
+      </Suspense>
+    );
+  }
   return tab === "calendar" ? <StaffCalendar /> : tab === "roster" ? <StaffRosterView /> : <AdminStaffServicesManager section={tab} />;
 }
 

@@ -25,7 +25,7 @@ export type AdminNavLink = { href: AdminHref; label: string; keywords?: readonly
  */
 export type AdminNavItem = AdminNavLink & { icon: LucideIcon; shortLabel?: string; tabBar?: true; children?: readonly AdminNavLink[] };
 
-export const ADMIN_STAFF_TABS = ["calendar", "roster", "staff", "services"] as const;
+export const ADMIN_STAFF_TABS = ["calendar", "roster", "staff", "services", "addons"] as const;
 export type AdminStaffTab = (typeof ADMIN_STAFF_TABS)[number];
 
 export const ADMIN_STAFF_TAB_LABELS: Record<AdminStaffTab, string> = {
@@ -34,6 +34,8 @@ export const ADMIN_STAFF_TAB_LABELS: Record<AdminStaffTab, string> = {
   // Therapist profiles (who performs services); staff logins and access live in Settings → Team.
   staff: "Therapists",
   services: "Services",
+  // Spa add-ons such as Hot stones; never "Extras" on screen.
+  addons: "Add-ons",
 };
 
 const STAFF_TAB_KEYWORDS: Record<AdminStaffTab, readonly string[]> = {
@@ -41,6 +43,7 @@ const STAFF_TAB_KEYWORDS: Record<AdminStaffTab, readonly string[]> = {
   roster: ["shifts", "schedule", "time off"],
   staff: ["staff", "people", "profiles"],
   services: ["treatments", "activities"],
+  addons: ["extras", "upgrades", "hot stones"],
 };
 
 /** Settings tabs; the first is the page's default and has no `?tab=`. */

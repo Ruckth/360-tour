@@ -1,10 +1,6 @@
-import { AnimatePresence, useReducedMotion } from "motion/react";
-import * as m from "motion/react-m";
 import { Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { EASE_OUT } from "@/components/ui/expandable";
-import { MotionFeatures, useMotionReady } from "@/components/ui/lazy-motion";
 import { cn } from "@/lib/utils";
 
 /** Press and hold − or +: wait, then repeat faster and faster (Kokonut UI's Cart Button). */
@@ -13,8 +9,11 @@ const REPEAT_FIRST = 150;
 const REPEAT_FASTEST = 55;
 /** How long the "at most" message stays up. */
 const LIMIT_FOR = 1600;
-/** A small "no" shake. Two copies, flipped on each press, so a repeat press shakes again. */
-const SHAKE = { rest: { x: 0 }, a: { x: [0, 3, -3, 2, 0], transition: { duration: 0.3 } }, b: { x: [0, 3, -3, 2, 0], transition: { duration: 0.3 } } };
+/**
+ * CSS only (app.css), so screens using it load no animation library. A small "no" shake has two copies,
+ * flipped on each press, so a repeat press shakes again. Reduced motion turns every animation off.
+ */
+const SHAKE = { rest: undefined, a: "stepper-shake-a", b: "stepper-shake-b" } as const;
 
 function nextStepUp(value: number, min: number, step: number): number {
   if (value < min) return min;
@@ -58,16 +57,14 @@ export function QuantityStepper({
   limitMessage?: string;
   className?: string;
 }) {
-  const reduce = useReducedMotion();
-  // Before Motion's features load, new numbers and the message appear as they are (no `initial`).
-  const ready = useMotionReady();
   const [shake, setShake] = useState<keyof typeof SHAKE>("rest");
   // The latest count: ahead of the next render while a hold repeats, synced when the caller's lands.
   const current = useRef(value);
   useEffect(() => {
     current.current = value;
   }, [value]);
-  const [direction, setDirection] = useState(1);
+  // 0 until the first step, so the first count shows as it is and only changes roll in.
+  const [direction, setDirection] = useState<-1 | 0 | 1>(0);
   const [limitShown, setLimitShown] = useState(false);
   const limitTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(limitTimer.current), []);
@@ -77,7 +74,7 @@ export function QuantityStepper({
     setLimitShown(true);
     clearTimeout(limitTimer.current);
     limitTimer.current = setTimeout(() => setLimitShown(false), LIMIT_FOR);
-    if (!reduce) setShake((last) => (last === "a" ? "b" : "a"));
+    setShake((last) => (last === "a" ? "b" : "a"));
   };
 
   const increment = Number.isInteger(step) && step > 0 ? step : 1;
@@ -110,74 +107,58 @@ export function QuantityStepper({
   const minFormatted = format(min);
 
   return (
-    <MotionFeatures>
-      <m.div variants={SHAKE} initial={false} animate={shake} className={cn("relative flex items-center gap-2", className)}>
-        <HoldButton label={decreaseLabel} disabled={value <= min} onStep={() => applyStep(-1)}>
-          <Minus aria-hidden className="size-4" />
-        </HoldButton>
-        {/* The rolling copy is visual only (two can overlap mid-roll); this one is what's read. */}
-        <span className="sr-only">{formattedValue}</span>
+    <div className={cn("relative flex items-center gap-2", SHAKE[shake], className)}>
+      <HoldButton label={decreaseLabel} disabled={value <= min} onStep={() => applyStep(-1)}>
+        <Minus aria-hidden className="size-4" />
+      </HoldButton>
+      {/* The rolling copy is visual only; this one is what's read. */}
+      <span className="sr-only">{formattedValue}</span>
+      <span
+        aria-hidden
+        className={cn(
+          "relative grid h-7 min-w-7 place-items-center overflow-hidden text-lg font-semibold whitespace-nowrap tabular-nums",
+          formatValue ? "px-1" : undefined,
+        )}
+      >
+        {/* Keyed by the count, so each change starts the roll again. */}
         <span
-          aria-hidden
+          key={value}
+          data-stepper-value="true"
           className={cn(
-            "relative grid h-7 min-w-7 place-items-center overflow-hidden text-lg font-semibold whitespace-nowrap tabular-nums",
-            formatValue ? "px-1" : undefined,
+            "col-start-1 row-start-1 whitespace-nowrap",
+            direction > 0 ? "stepper-roll-up" : direction < 0 ? "stepper-roll-down" : undefined,
           )}
         >
-          <AnimatePresence initial={false} custom={direction}>
-            <m.span
-              key={value}
-              custom={direction}
-              data-stepper-value="true"
-              className="col-start-1 row-start-1 whitespace-nowrap"
-              variants={{
-                enter: (dir: number) => ({ y: reduce ? 0 : `${dir * 70}%`, opacity: 0 }),
-                center: { y: 0, opacity: 1 },
-                leave: (dir: number) => ({ y: reduce ? 0 : `${dir * -70}%`, opacity: 0 }),
-              }}
-              initial={ready ? "enter" : false}
-              animate="center"
-              exit="leave"
-              transition={{ duration: reduce ? 0 : 0.22, ease: EASE_OUT }}
-            >
-              {formattedValue}
-            </m.span>
-          </AnimatePresence>
-          {/* Invisible sizers reserve the widest bound so the + button never shifts mid-hold. */}
-          {formatValue || Math.max(maxFormatted.length, minFormatted.length) > 2 ? (
-            <>
-              <span className="invisible col-start-1 row-start-1 whitespace-nowrap" data-stepper-sizer="max">
-                {maxFormatted}
-              </span>
-              {minFormatted.length > maxFormatted.length ? (
-                <span className="invisible col-start-1 row-start-1 whitespace-nowrap" data-stepper-sizer="min">
-                  {minFormatted}
-                </span>
-              ) : null}
-            </>
-          ) : null}
+          {formattedValue}
         </span>
-        <HoldButton label={increaseLabel} softDisabled={atMax} onStep={() => applyStep(1)}>
-          <Plus aria-hidden className="size-4" />
-        </HoldButton>
-        <AnimatePresence>
-          {limitShown && limitMessage ? (
-            <m.span
-              key="limit"
-              initial={ready ? { opacity: 0, y: -4 } : false}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: reduce ? 0 : 0.18 }}
-              className="pointer-events-none absolute top-full right-0 z-10 mt-1.5 w-max max-w-64 rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background shadow-md"
-            >
-              {limitMessage}
-            </m.span>
-          ) : null}
-        </AnimatePresence>
-        {/* Always in the tree, so the message is announced when it appears. */}
-        <span role="status" className="sr-only">{limitShown ? limitMessage : ""}</span>
-      </m.div>
-    </MotionFeatures>
+        {/* Invisible sizers reserve the widest bound so the + button never shifts mid-hold. */}
+        {formatValue || Math.max(maxFormatted.length, minFormatted.length) > 2 ? (
+          <>
+            <span className="invisible col-start-1 row-start-1 whitespace-nowrap" data-stepper-sizer="max">
+              {maxFormatted}
+            </span>
+            {minFormatted.length > maxFormatted.length ? (
+              <span className="invisible col-start-1 row-start-1 whitespace-nowrap" data-stepper-sizer="min">
+                {minFormatted}
+              </span>
+            ) : null}
+          </>
+        ) : null}
+      </span>
+      <HoldButton label={increaseLabel} softDisabled={atMax} onStep={() => applyStep(1)}>
+        <Plus aria-hidden className="size-4" />
+      </HoldButton>
+      {limitShown && limitMessage ? (
+        <span
+          data-stepper-limit="true"
+          className="stepper-note-in pointer-events-none absolute top-full right-0 z-10 mt-1.5 w-max max-w-64 rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background shadow-md"
+        >
+          {limitMessage}
+        </span>
+      ) : null}
+      {/* Always in the tree, so the message is announced when it appears. */}
+      <span role="status" className="sr-only">{limitShown ? limitMessage : ""}</span>
+    </div>
   );
 }
 
