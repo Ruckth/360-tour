@@ -22,7 +22,8 @@ describe("receipt row diff", () => {
 
   it("doesn't count a row that only moved up as new", () => {
     const [a, b, c] = [line("Tea", 8000), line("Coconut scrub", 65000), line("Sun cream", 39000)];
-    expect(diffRows([a, b, c], [b, c])).toEqual({ added: [], changed: [], removed: [0, 1, 2] });
+    expect(diffRows([a, b, c], [b, c])).toEqual({ added: [], changed: [], removed: [0] });
+    expect(diffRows([a, b, c], [a, c])).toEqual({ added: [], changed: [], removed: [1] });
     // Moved and changed at once: nothing to match it to, so it is new where it lands.
     expect(diffRows([a, b], [line("Coconut scrub", 130000, 2)])).toEqual({ added: [0], changed: [], removed: [0, 1] });
   });
@@ -41,12 +42,19 @@ const IDLE: DisplayOrderState = { state: "idle", businessName: shared.businessNa
 type FakeAnimation = { element: Element; keyframes: Keyframe[]; onfinish: (() => void) | null; cancelled: boolean; cancel: () => void };
 let root: Root;
 let media: Set<string>;
-let frames: FrameRequestCallback[];
+/** Queued animation frames by id; cancelling one drops it. */
+let frames: Map<number, FrameRequestCallback>;
+let frameId: number;
 let animations: FakeAnimation[];
 const realAnimate = Element.prototype.animate;
 
 /** Runs the animation frames queued so far: each prints at most one more row. */
-const nextFrame = () => act(async () => frames.splice(0).forEach((frame) => frame(performance.now())));
+const nextFrame = () =>
+  act(async () => {
+    const due = [...frames.values()];
+    frames.clear();
+    due.forEach((frame) => frame(performance.now()));
+  });
 const isFeed = (animation: FakeAnimation) => String(animation.keyframes[0]?.transform).startsWith("translateY");
 const feeds = () => animations.filter(isFeed);
 const flashes = () => animations.filter((animation) => animation.element.hasAttribute("data-flash"));
@@ -81,10 +89,14 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.sessionStorage.clear();
   media = new Set();
-  frames = [];
+  frames = new Map();
+  frameId = 0;
   animations = [];
-  vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) => frames.push(frame));
-  vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) => {
+    frames.set(++frameId, frame);
+    return frameId;
+  });
+  vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => void frames.delete(id));
   vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
     matches: media.has(query), media: query, onchange: null,
     addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
@@ -191,6 +203,24 @@ describe("customer display receipt", () => {
     await show(order([a, b, d]));
     await printAll();
     expect(rows().map((row) => row.textContent)).toEqual(["Tea฿80", "Juice฿120", "Sun cream฿390"]);
+  });
+
+  it("still prints the waiting rows when a printed row above them is removed", async () => {
+    const [tea, juice, towel, cream] = [line("Tea", 8000), line("Juice", 12000), line("Towel", 10000), line("Sun cream", 39000)];
+    await show(order([tea]));
+    await show(order([tea, juice, towel, cream]));
+    await nextFrame();
+    // Tea printed, Juice feeding, Towel and Sun cream waiting. Staff remove Tea.
+    expect(rows().map((row) => row.textContent)).toEqual(["Tea฿80", "Juice฿120"]);
+    await show(order([juice, towel, cream]));
+    expect(rows().map((row) => row.textContent)).toEqual(["Juice฿120"]);
+    const fed = feeds().length;
+    await nextFrame();
+    expect(rows().map((row) => row.textContent)).toEqual(["Juice฿120", "Towel฿100"]);
+    expect(feeds()).toHaveLength(fed + 1);
+    expect(flashes().at(-1)?.element.closest("li")).toBe(rows()[1]);
+    await printAll();
+    expect(rows().map((row) => row.textContent)).toEqual(["Juice฿120", "Towel฿100", "Sun cream฿390"]);
   });
 
   it("with reduced motion, shows the finished paper at once", async () => {

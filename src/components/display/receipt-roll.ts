@@ -12,7 +12,7 @@ export type RowDiff = {
   added: number[];
   /** Indexes in `next` of rows still there whose quantity, price or notes changed. */
   changed: number[];
-  /** Indexes in `prev` of rows that are gone. */
+  /** Indexes in `prev` of rows that are gone. A row that only moved isn't gone. */
   removed: number[];
 };
 
@@ -21,9 +21,8 @@ const sameRow = (a: DisplayLine, b: DisplayLine) => JSON.stringify(a) === JSON.s
 export function diffRows(prev: readonly DisplayLine[], next: readonly DisplayLine[]): RowDiff {
   const before = new Map(prev.map((line, index) => [rowKey(line, index), line]));
   const after = new Set(next.map(rowKey));
+  // Rows whose key went away, each matched at most once by an identical row that moved; the rest are gone.
   const removed = prev.flatMap((line, index) => (after.has(rowKey(line, index)) ? [] : [index]));
-  // Rows whose key went away, each to be matched once by an identical row that moved.
-  const moved = removed.map((index) => prev[index]);
   const added: number[] = [];
   const changed: number[] = [];
   next.forEach((line, index) => {
@@ -32,9 +31,9 @@ export function diffRows(prev: readonly DisplayLine[], next: readonly DisplayLin
       if (!sameRow(old, line)) changed.push(index);
       return;
     }
-    const match = moved.findIndex((row) => sameRow(row, line));
+    const match = removed.findIndex((gone) => sameRow(prev[gone], line));
     if (match === -1) added.push(index);
-    else moved.splice(match, 1);
+    else removed.splice(match, 1);
   });
   return { added, changed, removed };
 }

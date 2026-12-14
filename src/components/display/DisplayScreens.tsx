@@ -192,6 +192,13 @@ function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: nu
   const paper = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(initial);
+  // `visible` counts positions: a printed row that goes takes its place with it, so the rows waiting below still print.
+  const [seen, setSeen] = useState(lines);
+  if (seen !== lines) {
+    setSeen(lines);
+    const gone = diffRows(seen, lines).removed.filter((index) => index < visible).length;
+    if (gone) setVisible(visible - gone);
+  }
   if (visible > rows || (reduced && visible < rows)) setVisible(rows);
   const shown = reduced ? rows : Math.min(visible, rows);
 
@@ -211,7 +218,7 @@ function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: nu
     });
   };
 
-  // Before the feed effect, so the feed never counts rows that were just removed.
+  // Before the feed effect, so it starts from the current count; the waiting frame re-checks it anyway.
   useLayoutEffect(() => {
     total.current = rows;
     next();
@@ -288,7 +295,9 @@ function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fres
   const footer = paid ? paidRows(paid, lines, coupon, t, money) : [];
   const rows = lines.length + footer.length;
   // Opened on a screen that was already up: a new order's last row (often its first) prints, and the
-  // rest of a recalled order shows at once; a fresh Paid receipt prints only its totals. A reload shows everything.
+  // rest shows at once. That covers a recalled order, a new order whose first update already holds 2+ rows,
+  // and a receipt that remounts after the checkout's lease lapsed (its last row prints again). A fresh Paid
+  // receipt prints only its totals. A reload shows everything.
   const [initial] = useState(() => (fresh ? (paid ? lines.length : Math.max(0, lines.length - 1)) : rows));
   const { paper, viewport, shown } = useReceiptRoll(lines, rows, initial, reduced);
   const cut = paid !== null && shown >= rows;
