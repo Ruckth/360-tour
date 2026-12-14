@@ -1,0 +1,173 @@
+import { AnimatePresence, LazyMotion, domAnimation, useAnimationControls, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
+import { Minus, Plus } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { EASE_OUT } from "@/components/ui/expandable";
+import { cn } from "@/lib/utils";
+
+/** Press and hold − or +: wait, then repeat faster and faster (Kokonut UI's Cart Button). */
+const HOLD_DELAY = 380;
+const REPEAT_FIRST = 150;
+const REPEAT_FASTEST = 55;
+/** How long the "at most" message stays up. */
+const LIMIT_FOR = 1600;
+
+/**
+ * − count + for a small whole number (after Kokonut UI's Cart Button). Holding a button repeats,
+ * the count rolls up or down as it changes, and + never moves, so repeated taps land in one place.
+ * At the most, + stays pressable and says why it stopped (`limitMessage`) instead of going dead.
+ * The count is announced by the caller's own status line, not here.
+ */
+export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, increaseLabel, limitMessage, className }: {
+  value: number;
+  min?: number;
+  max: number;
+  onChange: (next: number) => void;
+  /** Accessible names, e.g. "Remove child" and "Add child". */
+  decreaseLabel: string;
+  increaseLabel: string;
+  /** Shown and announced when + is pressed at the most, e.g. "Pool Villa hosts up to 6 guests." */
+  limitMessage?: string;
+  className?: string;
+}) {
+  const reduce = useReducedMotion();
+  const shake = useAnimationControls();
+  // The latest count: ahead of the next render while a hold repeats, synced when the caller's lands.
+  const current = useRef(value);
+  useEffect(() => {
+    current.current = value;
+  }, [value]);
+  const [direction, setDirection] = useState(1);
+  const [limitShown, setLimitShown] = useState(false);
+  const limitTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(limitTimer.current), []);
+
+  const showLimit = () => {
+    if (!limitMessage) return;
+    setLimitShown(true);
+    clearTimeout(limitTimer.current);
+    limitTimer.current = setTimeout(() => setLimitShown(false), LIMIT_FOR);
+    if (!reduce) void shake.start({ x: [0, 3, -3, 2, 0], transition: { duration: 0.3 } });
+  };
+
+  /** One step; false when it can't happen, which ends a hold. */
+  const step = (by: 1 | -1) => {
+    const next = current.current + by;
+    if (by > 0 && next > max) {
+      showLimit();
+      return false;
+    }
+    if (by < 0 && next < min) return false;
+    current.current = next;
+    setDirection(by);
+    onChange(next);
+    return true;
+  };
+
+  const atMax = value >= max;
+  return (
+    <LazyMotion features={domAnimation}>
+      <m.div animate={shake} className={cn("relative flex items-center gap-2", className)}>
+        <HoldButton label={decreaseLabel} disabled={value <= min} onStep={() => step(-1)}>
+          <Minus aria-hidden className="size-4" />
+        </HoldButton>
+        <span aria-hidden className="relative grid h-7 w-7 place-items-center overflow-hidden text-lg font-semibold tabular-nums">
+          <AnimatePresence initial={false} custom={direction}>
+            <m.span
+              key={value}
+              custom={direction}
+              className="col-start-1 row-start-1"
+              variants={{
+                enter: (dir: number) => ({ y: reduce ? 0 : `${dir * 70}%`, opacity: 0 }),
+                center: { y: 0, opacity: 1 },
+                leave: (dir: number) => ({ y: reduce ? 0 : `${dir * -70}%`, opacity: 0 }),
+              }}
+              initial="enter"
+              animate="center"
+              exit="leave"
+              transition={{ duration: reduce ? 0 : 0.22, ease: EASE_OUT }}
+            >
+              {value}
+            </m.span>
+          </AnimatePresence>
+        </span>
+        <HoldButton label={increaseLabel} softDisabled={atMax} onStep={() => step(1)}>
+          <Plus aria-hidden className="size-4" />
+        </HoldButton>
+        <AnimatePresence>
+          {limitShown && limitMessage ? (
+            <m.span
+              key="limit"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduce ? 0 : 0.18 }}
+              className="pointer-events-none absolute top-full right-0 z-10 mt-1.5 w-max max-w-64 rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background shadow-md"
+            >
+              {limitMessage}
+            </m.span>
+          ) : null}
+        </AnimatePresence>
+        {/* Always in the tree, so the message is announced when it appears. */}
+        <span role="status" className="sr-only">{limitShown ? limitMessage : ""}</span>
+      </m.div>
+    </LazyMotion>
+  );
+}
+
+/**
+ * A step button that repeats while held. A tap (or Enter / Space) steps once on click; a hold starts
+ * repeating after a pause, and the click that ends the hold is swallowed. `softDisabled` keeps the
+ * button pressable but marked disabled, so pressing it can explain why.
+ */
+function HoldButton({ label, disabled, softDisabled, onStep, children }: {
+  label: string;
+  disabled?: boolean;
+  softDisabled?: boolean;
+  onStep: () => boolean;
+  children: ReactNode;
+}) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const repeated = useRef(false);
+  const stop = () => clearTimeout(timer.current);
+  useEffect(() => stop, []);
+  const start = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 || softDisabled) return;
+    repeated.current = false;
+    stop();
+    let delay = REPEAT_FIRST;
+    const repeat = () => {
+      if (!onStep()) return;
+      repeated.current = true;
+      delay = Math.max(REPEAT_FASTEST, delay * 0.8);
+      timer.current = setTimeout(repeat, delay);
+    };
+    timer.current = setTimeout(repeat, HOLD_DELAY);
+  };
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="icon"
+      className="size-11 touch-manipulation select-none [-webkit-touch-callout:none] aria-disabled:opacity-45"
+      aria-label={label}
+      aria-disabled={softDisabled || undefined}
+      disabled={disabled}
+      onPointerDown={start}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop}
+      onContextMenu={(event) => event.preventDefault()}
+      onClick={() => {
+        if (repeated.current) {
+          repeated.current = false;
+          return;
+        }
+        onStep();
+      }}
+    >
+      {children}
+    </Button>
+  );
+}

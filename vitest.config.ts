@@ -29,7 +29,7 @@ export default defineConfig({
         name,
         include,
         environment: name === "dom" ? "happy-dom" : name === "convex" ? "edge-runtime" : "node",
-        setupFiles: ["dom", "convex"].includes(name) ? ["./tests/unit/convex-components.ts"] : [],
+        setupFiles: ["dom", "convex"].includes(name) ? ["./tests/unit/convex-components.ts", ...(name === "dom" ? ["./tests/unit/dom-setup.ts"] : [])] : [],
         ...(name === "guards" ? { testTimeout: 60_000, fileParallelism: false, maxWorkers: 1 } : {}),
       },
     })),
