@@ -6,7 +6,8 @@ import { createHarness } from '../testing/harness';
 import { asTestOwner } from '../testing/staff.test-support';
 import { adapters } from './channels';
 import { fetchLinePushQuota, startLineLoadingIndicator } from './channels/line';
-import { profileName } from './channels/profile';
+import { META_TYPING_REFRESH_MS, startMetaTypingIndicator } from './channels/metaSignals';
+import { fetchChannelProfile, profileName } from './channels/profile';
 import { runTurnHandler } from '../concierge/runTurn';
 import { lineReplyMessages, metaReplyMessages, splitUtf8Text, utf8ByteLength } from '../shared/richMessages';
 import type { ReplyCard } from '../shared/replyCards';
@@ -834,5 +835,358 @@ describe('LINE multi-resort provider routing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toMatchObject({ authorization: 'Bearer tok-north' });
     warnSpy.mockRestore();
+  });
+});
+
+describe('Meta P0 quick wins: profile fields/caching, typing signals, providerMessageIds, and WhatsApp parity', () => {
+  it('requests Instagram name,username,profile_pic and Facebook first_name,last_name,name via fetchChannelProfile', async () => {
+    vi.stubEnv('INSTAGRAM_ACCESS_TOKEN', 'ig-tok');
+    vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'fb-tok');
+
+    const seenUrls: string[] = [];
+    const igTransport = vi.fn<typeof fetch>(async input => {
+      seenUrls.push(String(input));
+      return Response.json({ name: 'Nadia', username: 'nadia.travels', profile_pic: 'https://cdn.example/p.jpg' });
+    });
+    const igProfile = await fetchChannelProfile('instagram', 'ig-u-1', 'ig-acct-1', igTransport);
+    expect(igProfile).toEqual({ ok: true, name: 'Nadia', username: 'nadia.travels' });
+    expect(seenUrls[0]).toContain('graph.instagram.com/v25.0/ig-u-1?fields=name,username,profile_pic');
+    expect(seenUrls[0]).not.toContain('first_name');
+    expect(seenUrls[0]).not.toContain('last_name');
+
+    const fbTransport = vi.fn<typeof fetch>(async input => {
+      seenUrls.push(String(input));
+      return Response.json({ first_name: 'Ada', last_name: 'Lovelace' });
+    });
+    const fbProfile = await fetchChannelProfile('facebook', 'fb-u-1', 'fb-page-1', fbTransport);
+    expect(fbProfile).toEqual({ ok: true, name: 'Ada Lovelace' });
+    expect(seenUrls[1]).toContain('graph.facebook.com/v25.0/fb-u-1?fields=first_name,last_name,name');
+  });
+
+  it('stores visitorUsername without touching visitorContactHandle, caches profile failures for 24h, and never blocks dispatch on a hanging profile fetch', async () => {
+    vi.stubEnv('INSTAGRAM_ACCESS_TOKEN', 'ig-tok');
+    const t = createHarness(convexTest);
+
+    // 1. Successful IG profile lookup populates visitorName, visitorUsername, profileCheckedAt, adminSearchText; leaves visitorContactHandle undefined.
+    const successFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes('?fields=name,username,profile_pic')) {
+        return Response.json({ name: 'Nadia', username: 'nadia.travels' });
+      }
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (body.sender_action) return Response.json({ recipient_id: 'ig-user-1' });
+      return Response.json({ message_id: 'm_ig_1' });
+    });
+    vi.stubGlobal('fetch', successFetch);
+
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel: 'instagram',
+      events: [{
+        eventKey: 'ig-prof-1',
+        recipient: 'ig-user-1',
+        accountId: 'ig-acct-1',
+        eventType: 'postback',
+        postbackData: 'intent=contact&locale=en',
+        messageText: 'Contact host',
+        eventTimestamp: Date.now(),
+      }],
+    });
+    const [evt1] = await t.run(ctx => ctx.db.query('channelEvents').take(5));
+    await t.action(internal.messaging.worker.run, { eventId: evt1._id });
+
+    const session1 = await t.run(ctx => ctx.db.get(evt1.sessionId!));
+    expect(session1).toMatchObject({
+      visitorName: 'Nadia',
+      visitorUsername: 'nadia.travels',
+      profileCheckedAt: expect.any(Number),
+    });
+    expect(session1?.visitorContactHandle).toBeUndefined();
+    expect(session1?.adminSearchText).toContain('nadia');
+    expect((await t.run(ctx => ctx.db.get(evt1._id)))?.providerMessageIds).toEqual(['m_ig_1']);
+
+    // 2. Failed/consent-blocked profile lookup stamps profileCheckedAt so a second turn within 24h skips profile fetch.
+    let profileCalls = 0;
+    const failProfileFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes('?fields=name,username,profile_pic')) {
+        profileCalls++;
+        return Response.json({ error: { code: 10 } }, { status: 403 });
+      }
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (body.sender_action) return Response.json({});
+      return Response.json({ message_id: `m_ig_${profileCalls}` });
+    });
+    vi.stubGlobal('fetch', failProfileFetch);
+
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel: 'instagram',
+      events: [{
+        eventKey: 'ig-fail-prof-1',
+        recipient: 'ig-user-blocked',
+        accountId: 'ig-acct-1',
+        eventType: 'postback',
+        postbackData: 'intent=contact&locale=en',
+        messageText: 'Contact host',
+        eventTimestamp: Date.now(),
+      }],
+    });
+    const blocked1 = (await t.run(ctx => ctx.db.query('channelEvents').collect())).find(e => e.eventKey === 'ig-fail-prof-1')!;
+    await t.action(internal.messaging.worker.run, { eventId: blocked1._id });
+    expect(profileCalls).toBe(1);
+    const blockedSession = await t.run(ctx => ctx.db.get(blocked1.sessionId!));
+    expect(blockedSession?.visitorName).toBeUndefined();
+    expect(blockedSession?.profileCheckedAt).toBeTypeOf('number');
+
+    // Second turn within 24h makes 0 profile calls.
+    await t.run(ctx => ctx.db.patch(blocked1.sessionId!, { aiPaused: false }));
+    vi.setSystemTime(Date.now() + 60_000);
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel: 'instagram',
+      events: [{
+        eventKey: 'ig-fail-prof-2',
+        recipient: 'ig-user-blocked',
+        accountId: 'ig-acct-1',
+        eventType: 'postback',
+        postbackData: 'intent=contact&locale=en',
+        messageText: 'Contact host',
+        eventTimestamp: Date.now(),
+      }],
+    });
+    const blocked2 = (await t.run(ctx => ctx.db.query('channelEvents').collect())).find(e => e.eventKey === 'ig-fail-prof-2')!;
+    await t.action(internal.messaging.worker.run, { eventId: blocked2._id });
+    expect(profileCalls).toBe(1);
+
+    // 3. Hanging profile fetch never blocks reply dispatch and is aborted cleanly on exit.
+    let profileAborted = false;
+    const hangingProfileFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes('?fields=name,username,profile_pic')) {
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            profileAborted = true;
+            reject(new Error('Aborted'));
+          }, { once: true });
+        });
+      }
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (body.sender_action) return Response.json({});
+      return Response.json({ message_id: 'm_ig_fast' });
+    });
+    vi.stubGlobal('fetch', hangingProfileFetch);
+
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel: 'instagram',
+      events: [{
+        eventKey: 'ig-hang-prof',
+        recipient: 'ig-user-hang',
+        accountId: 'ig-acct-1',
+        eventType: 'postback',
+        postbackData: 'intent=contact&locale=en',
+        messageText: 'Contact host',
+        eventTimestamp: Date.now(),
+      }],
+    });
+    const hangEvt = (await t.run(ctx => ctx.db.query('channelEvents').collect())).find(e => e.eventKey === 'ig-hang-prof')!;
+    await t.action(internal.messaging.worker.run, { eventId: hangEvt._id });
+    expect(profileAborted).toBe(true);
+    expect(await t.run(ctx => ctx.db.get(hangEvt._id))).toMatchObject({ status: 'replied', providerMessageIds: ['m_ig_fast'] });
+  });
+
+  it('sends mark_seen + typing_on with 15s refresh for Messenger/Instagram and read + typing_indicator for WhatsApp', async () => {
+    const fbBodies: Array<Record<string, unknown>> = [];
+    const fbTransport = vi.fn<typeof fetch>(async (_url, init) => {
+      fbBodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ recipient_id: 'psid-1' });
+    });
+    const controller = new AbortController();
+    const typingPromise = startMetaTypingIndicator('facebook', 'psid-1', {
+      accountId: 'page-1',
+      env: { FACEBOOK_ACCESS_TOKEN: 'fb-tok' },
+      transport: fbTransport,
+      controller,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fbBodies).toEqual([
+      { recipient: { id: 'psid-1' }, sender_action: 'mark_seen' },
+      { recipient: { id: 'psid-1' }, sender_action: 'typing_on' },
+    ]);
+    await vi.advanceTimersByTimeAsync(META_TYPING_REFRESH_MS);
+    expect(fbBodies).toHaveLength(3);
+    expect(fbBodies[2]).toEqual({ recipient: { id: 'psid-1' }, sender_action: 'typing_on' });
+    controller.abort();
+    expect(await typingPromise).toBe(true);
+
+    // WhatsApp sends status:'read' + typing_indicator only when eventKey starts with 'message:'.
+    const waBodies: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const waTransport = vi.fn<typeof fetch>(async (url, init) => {
+      waBodies.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return Response.json({ success: true });
+    });
+    expect(await startMetaTypingIndicator('whatsapp', '66812345678', {
+      accountId: 'phone-1',
+      eventKey: 'message:wamid.HBgL123',
+      env: { WHATSAPP_ACCESS_TOKEN: 'wa-tok' },
+      transport: waTransport,
+    })).toBe(true);
+    expect(waBodies).toEqual([{
+      url: 'https://graph.facebook.com/v25.0/phone-1/messages',
+      body: {
+        messaging_product: 'whatsapp',
+        status: 'read',
+        message_id: 'wamid.HBgL123',
+        typing_indicator: { type: 'text' },
+      },
+    }]);
+
+    expect(await startMetaTypingIndicator('whatsapp', '66812345678', {
+      accountId: 'phone-1',
+      eventKey: 'derived:abc',
+      env: { WHATSAPP_ACCESS_TOKEN: 'wa-tok' },
+      transport: waTransport,
+    })).toBe(false);
+    expect(waTransport).toHaveBeenCalledTimes(1);
+
+    // Wired in worker.run: WhatsApp fires read+typing once when newlyAdmitted, aborts lagging signal before dispatch, and persists wamid.
+    vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'wa-tok');
+    vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'phone-1');
+    const t = createHarness(convexTest);
+    const eventsOrder: string[] = [];
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>((_input, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (body.status === 'read') {
+        expect(body).toMatchObject({
+          messaging_product: 'whatsapp',
+          status: 'read',
+          message_id: 'wamid.admit.1',
+          typing_indicator: { type: 'text' },
+        });
+        eventsOrder.push('typing');
+        return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => {
+          eventsOrder.push('typing aborted');
+          reject(new Error('Aborted'));
+        }, { once: true }));
+      }
+      eventsOrder.push('reply');
+      return Promise.resolve(Response.json({ messages: [{ id: 'wamid.reply.1' }] }));
+    }));
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel: 'whatsapp',
+      events: [{
+        eventKey: 'message:wamid.admit.1',
+        recipient: '66812345678',
+        accountId: 'phone-1',
+        profileName: 'Somchai',
+        eventType: 'follow',
+        eventTimestamp: Date.now(),
+      }],
+    });
+    const [waEvt] = await t.run(ctx => ctx.db.query('channelEvents').take(5));
+    await t.action(internal.messaging.worker.run, { eventId: waEvt._id });
+    expect(eventsOrder).toEqual(['typing', 'typing aborted', 'reply']);
+    expect(await t.run(ctx => ctx.db.get(waEvt._id))).toMatchObject({
+      status: 'replied',
+      providerMessageIds: ['wamid.reply.1'],
+    });
+  });
+
+  it('captures multipart providerMessageIds for Messenger/Instagram and WhatsApp, and honors WhatsApp plainText + postbackData locale parity', async () => {
+    vi.stubEnv('INSTAGRAM_ACCESS_TOKEN', 'ig-tok');
+    vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'wa-tok');
+    vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'wa-phone-1');
+    const t = createHarness(convexTest);
+
+    // Multipart Instagram send collects every message_id.
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel: 'instagram',
+      events: [{ eventKey: 'ig-mp-1', recipient: 'ig-u-mp', accountId: 'ig-acct', eventType: 'message', messageText: 'Villas?' }],
+    });
+    const igEvent = (await t.run(ctx => ctx.db.query('channelEvents').collect())).find(e => e.eventKey === 'ig-mp-1')!;
+    let igSeq = 0;
+    const igResult = await adapters.instagram.send({
+      event: igEvent,
+      text: 'See this villa.',
+      card: sampleCard,
+      siteUrl: 'https://resort.example',
+      transport: async () => Response.json({ message_id: `m_ig_${++igSeq}` }),
+    });
+    expect(igResult).toMatchObject({ state: 'sent', providerMessageIds: ['m_ig_1', 'm_ig_2'] });
+
+    // WhatsApp interactive reply preserves postbackData for valid IDs (never untrusted titles), resolves Thai locale via eventReplyLocale, honors plainText, and captures wamid.
+    const waEvents = await adapters.whatsapp.normalize({
+      object: 'whatsapp_business_account',
+      entry: [{
+        changes: [{
+          value: {
+            metadata: { phone_number_id: 'wa-phone-1' },
+            contacts: [{ wa_id: '66812345678', profile: { name: 'Somchai' } }],
+            messages: [{
+              id: 'wamid.inbound.1',
+              from: '66812345678',
+              timestamp: String(Math.floor(Date.now() / 1000)),
+              type: 'interactive',
+              interactive: {
+                type: 'list_reply',
+                list_reply: { id: 'card:v2:s:thai-massage:th:90', title: 'Untrusted title' },
+              },
+            }],
+          },
+        }],
+      }],
+    });
+    expect(waEvents[0]).toMatchObject({
+      eventType: 'message',
+      postbackData: 'card:v2:s:thai-massage:th:90',
+      messageText: 'สนใจบริการ thai-massage · 90 นาที.',
+    });
+    expect(waEvents[0].messageText).not.toContain('Untrusted title');
+
+    await t.mutation(internal.messaging.ingress.accept, { channel: 'whatsapp', events: waEvents });
+    const waEvent = (await t.run(ctx => ctx.db.query('channelEvents').collect())).find(e => e.eventKey === 'message:wamid.inbound.1')!;
+
+    // plainText: true sends a single text payload even when a card is supplied.
+    const waPayloads: Array<Record<string, unknown>> = [];
+    const waPlainResult = await adapters.whatsapp.send({
+      event: waEvent,
+      text: 'One moment please',
+      card: sampleCard,
+      plainText: true,
+      siteUrl: 'https://resort.example',
+      transport: async (_url, init) => {
+        waPayloads.push(JSON.parse(String(init?.body)));
+        return Response.json({ messages: [{ id: 'wamid.out.plain' }] });
+      },
+    });
+    expect(waPlainResult).toMatchObject({ state: 'sent', providerMessageIds: ['wamid.out.plain'] });
+    expect(waPayloads).toHaveLength(1);
+    expect(waPayloads[0]).toMatchObject({ type: 'text', text: { body: 'One moment please' } });
+
+    // Rich card without explicit locale picks up Thai from postbackData via eventReplyLocale.
+    const durationCard: ReplyCard = {
+      kind: 'services',
+      items: [{
+        title: 'Thai Massage',
+        lines: ['60 min', '90 min'],
+        actions: [
+          { type: 'message', label: '60 min', id: 'card:v2:s:thai-massage:th:60', text: '60 min' },
+          { type: 'message', label: '90 min', id: 'card:v2:s:thai-massage:th:90', text: '90 min' },
+        ],
+      }],
+    };
+    const waRichPayloads: Array<Record<string, unknown>> = [];
+    const waRichResult = await adapters.whatsapp.send({
+      event: { ...waEvent, messageText: 'Choose a duration' },
+      text: 'Choose a duration',
+      card: durationCard,
+      siteUrl: 'https://resort.example',
+      transport: async (_url, init) => {
+        waRichPayloads.push(JSON.parse(String(init?.body)));
+        return Response.json({ messages: [{ id: 'wamid.out.rich' }] });
+      },
+    });
+    expect(waRichResult).toMatchObject({ state: 'sent', providerMessageIds: ['wamid.out.rich'] });
+    expect(waRichPayloads[0]).toMatchObject({
+      type: 'interactive',
+      interactive: { type: 'list', action: { button: 'เลือก' } },
+    });
   });
 });

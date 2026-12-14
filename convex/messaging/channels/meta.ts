@@ -29,7 +29,8 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
         const quickReplyPayload = string(object(message.quick_reply).payload);
         const rawPostback = string(postback.payload);
         const rawText = string(message.text);
-        const kind = message.is_echo || event.delivery || event.read
+        const transportNoise = Boolean(event.delivery || event.read);
+        const kind = message.is_echo || transportNoise
           ? 'unsupported'
           : rawText || quickReplyPayload
             ? 'message'
@@ -51,6 +52,7 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
           messageText: kind === 'message' ? (decodedQuickReply ?? rawText) : kind === 'postback' ? decodedPostback : undefined,
           postbackData: kind === 'message' ? quickReplyPayload : rawPostback,
           eventTimestamp: number(event.timestamp),
+          ...(transportNoise ? { transportNoise: true } : {}),
         } satisfies InboundEvent;
       }));
     },
@@ -71,6 +73,7 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
 
       const sendSequence = async (sequence: MetaMessagePayload[], alreadyAccepted: boolean): Promise<SendResult> => {
         let accepted = alreadyAccepted;
+        const providerMessageIds: string[] = [];
         for (const message of sequence) {
           const result = await dispatch(message);
           if (result.state !== 'sent') {
@@ -79,12 +82,13 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
               return await sendSequence(fallbackMessages, false);
             }
             return accepted
-              ? { state: 'uncertain', reason: `${label} accepted part of the reply; check before resending` }
+              ? { state: 'uncertain', reason: `${label} accepted part of the reply; check before resending`, ...(providerMessageIds.length ? { providerMessageIds } : {}) }
               : result;
           }
+          if (result.providerMessageId) providerMessageIds.push(result.providerMessageId);
           accepted = true;
         }
-        return { state: 'sent', status: 200 };
+        return { state: 'sent', status: 200, ...(providerMessageIds.length ? { providerMessageIds } : {}) };
       };
 
       return await sendSequence(messages, false);

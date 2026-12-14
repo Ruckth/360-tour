@@ -197,3 +197,106 @@ it.each([{ code: 100, calls: 2 }, { code: 131009, calls: 2 }, { code: 131047, ca
   expect(transport).toHaveBeenCalledTimes(calls);
   expect(result.state).toBe(calls === 2 ? 'sent' : 'rejected');
 });
+
+it('reconciles terminal Meta 4xx immediately with classified reason and schedules backoff for 429 and 131056 while keeping 5xx/network uncertain', async () => {
+  vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'fb-tok');
+  vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'wa-tok');
+  vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'phone');
+
+  // 1. Terminal 4xx (window_closed 2018278) -> 0 retries, immediate reconciliation with classified reason & trace.
+  const term = await queued('facebook');
+  await term.t.mutation(internal.messaging.worker.claim, { eventId: term.event._id, token: 'term-claim' });
+  await term.t.mutation(internal.messaging.worker.prepareDispatch, { eventId: term.event._id, claimToken: 'term-claim', text: 'Reply', model: 'test' });
+  await term.t.mutation(internal.messaging.worker.beginDispatch, { eventId: term.event._id, claimToken: 'term-claim' });
+  const termResult = await adapters.facebook.send({
+    event: term.event,
+    text: 'Reply',
+    siteUrl: 'https://example.test',
+    transport: async () => Response.json({ error: { code: 10, error_subcode: 2018278, fbtrace_id: 'tr-win' } }, { status: 400 }),
+  });
+  expect(termResult).toMatchObject({ state: 'rejected', retryable: false, fbtraceId: 'tr-win' });
+  await term.t.mutation(internal.messaging.worker.fail, {
+    eventId: term.event._id,
+    claimToken: 'term-claim',
+    rejected: true,
+    retryable: termResult.retryable,
+    reason: termResult.reason,
+  });
+  const storedTerm = await term.t.run(ctx => ctx.db.get(term.event._id));
+  expect(storedTerm).toMatchObject({ status: 'reconciliation', dispatchState: 'rejected' });
+  expect(storedTerm?.error).toContain('Meta code 10/2018278');
+  expect(storedTerm?.error).toContain('trace tr-win');
+
+  // 2. Retryable 429 with Retry-After schedules retry respecting Retry-After (capped at 300s).
+  const rl = await queued('facebook');
+  await rl.t.mutation(internal.messaging.worker.claim, { eventId: rl.event._id, token: 'rl-claim' });
+  await rl.t.mutation(internal.messaging.worker.prepareDispatch, { eventId: rl.event._id, claimToken: 'rl-claim', text: 'Reply', model: 'test' });
+  await rl.t.mutation(internal.messaging.worker.beginDispatch, { eventId: rl.event._id, claimToken: 'rl-claim' });
+  const rlResult = await adapters.facebook.send({
+    event: rl.event,
+    text: 'Reply',
+    siteUrl: 'https://example.test',
+    transport: async () => new Response(JSON.stringify({ error: { code: 613 } }), { status: 429, headers: { 'retry-after': '45' } }),
+  });
+  expect(rlResult).toMatchObject({ state: 'rejected', retryable: true, retryAfterMs: 45_000 });
+  const nowBeforeRl = Date.now();
+  await rl.t.mutation(internal.messaging.worker.fail, {
+    eventId: rl.event._id,
+    claimToken: 'rl-claim',
+    rejected: true,
+    retryable: rlResult.retryable,
+    retryAfterMs: rlResult.retryAfterMs,
+    reason: rlResult.reason,
+  });
+  const storedRl = await rl.t.run(ctx => ctx.db.get(rl.event._id));
+  expect(storedRl).toMatchObject({ status: 'received', dispatchState: 'prepared', nextAttemptAt: nowBeforeRl + 45_000 });
+
+  // 3. WhatsApp pair rate limit (131056) uses 4^attempt backoff.
+  const pair = await queued('whatsapp');
+  await pair.t.mutation(internal.messaging.worker.claim, { eventId: pair.event._id, token: 'pair-claim' });
+  await pair.t.mutation(internal.messaging.worker.prepareDispatch, { eventId: pair.event._id, claimToken: 'pair-claim', text: 'Reply', model: 'test' });
+  await pair.t.mutation(internal.messaging.worker.beginDispatch, { eventId: pair.event._id, claimToken: 'pair-claim' });
+  const pairResult = await adapters.whatsapp.send({
+    event: pair.event,
+    text: 'Reply',
+    siteUrl: 'https://example.test',
+    transport: async () => Response.json({ error: { code: 131056 } }, { status: 400 }),
+  });
+  expect(pairResult).toMatchObject({ state: 'rejected', retryable: true, pairRateLimited: true });
+  const nowBeforePair = Date.now();
+  await pair.t.mutation(internal.messaging.worker.fail, {
+    eventId: pair.event._id,
+    claimToken: 'pair-claim',
+    rejected: true,
+    retryable: pairResult.retryable,
+    pairRateLimited: pairResult.pairRateLimited,
+    reason: pairResult.reason,
+  });
+  const storedPair = await pair.t.run(ctx => ctx.db.get(pair.event._id));
+  expect(storedPair).toMatchObject({ status: 'received', dispatchState: 'prepared', nextAttemptAt: nowBeforePair + 4_000 });
+
+  // 4. 5xx (even with Graph error body) and network failures remain uncertain (zero-duplicate invariant).
+  const srvNoBody = await adapters.facebook.send({
+    event: term.event,
+    text: 'Reply',
+    siteUrl: 'https://example.test',
+    transport: async () => new Response('Bad Gateway', { status: 502 }),
+  });
+  expect(srvNoBody).toMatchObject({ state: 'uncertain', status: 502 });
+
+  const srvWithBody = await adapters.facebook.send({
+    event: term.event,
+    text: 'Reply',
+    siteUrl: 'https://example.test',
+    transport: async () => Response.json({ error: { code: 2, is_transient: true, fbtrace_id: 'tr-500' } }, { status: 500 }),
+  });
+  expect(srvWithBody).toMatchObject({ state: 'uncertain', status: 500, fbtraceId: 'tr-500' });
+
+  const netErr = await adapters.facebook.send({
+    event: term.event,
+    text: 'Reply',
+    siteUrl: 'https://example.test',
+    transport: async () => { throw new Error('socket hang up'); },
+  });
+  expect(netErr).toMatchObject({ state: 'uncertain' });
+});

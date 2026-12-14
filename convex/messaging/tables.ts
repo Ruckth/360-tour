@@ -84,6 +84,10 @@ export const messagingTables = {
 		channelRecipientId: v.optional(v.string()),
 		channelAccountId: v.optional(v.string()),
 		visitorName: v.optional(v.string()),
+		/** Instagram/social handle metadata only; never used as an outbound delivery recipient. */
+		visitorUsername: v.optional(v.string()),
+		/** Last timestamp a channel profile lookup was attempted (including failures) to avoid repeated per-turn fetches. */
+		profileCheckedAt: v.optional(v.number()),
 		visitorEmail: v.optional(v.string()),
 		/** A guest explicitly allowed email follow-up for this conversation and address. */
 		emailFollowUpConsent: v.optional(v.object({ email: v.string(), grantedAt: v.number() })),

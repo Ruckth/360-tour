@@ -112,6 +112,48 @@ describe('rich message presentation contract', () => {
     expect(value).toBe(`${'x'.repeat(8)}…`);
     expect(value.length).toBeLessThanOrEqual(10);
   });
+
+  it('allows WhatsApp interactive list bodies up to 4096 chars and caps reply buttons at 3', () => {
+    const missingPhotoCard = gallery(2);
+    delete missingPhotoCard.items[0].imageUrl;
+    const mediumText = 'B'.repeat(2500);
+    const listMessages = whatsappReplyMessages(mediumText, missingPhotoCard);
+    expect(listMessages).toHaveLength(1);
+    expect(listMessages[0]).toMatchObject({
+      type: 'interactive',
+      interactive: { type: 'list', body: { text: mediumText } },
+    });
+
+    const overListLimit = 'C'.repeat(4500);
+    const splitListMessages = whatsappReplyMessages(overListLimit, missingPhotoCard);
+    expect(splitListMessages).toHaveLength(2);
+    expect(splitListMessages[0].type).toBe('text');
+    expect(splitListMessages[1]).toMatchObject({ type: 'interactive', interactive: { type: 'list' } });
+
+    const manyButtonsCard: ReplyCard = {
+      kind: 'property',
+      items: [{
+        title: 'Ocean Villa',
+        lines: ['THB 3,500'],
+        actions: Array.from({ length: 5 }, (_, i) => ({
+          type: 'message' as const,
+          label: `Option ${i + 1}`,
+          id: `card:v1:property:opt-${i + 1}`,
+          text: `Option ${i + 1}`,
+        })),
+      }],
+    };
+    const buttonMessages = whatsappReplyMessages('Pick one', manyButtonsCard);
+    expect(buttonMessages).toHaveLength(1);
+    const firstMsg = buttonMessages[0];
+    if (firstMsg.type !== 'interactive' || firstMsg.interactive.type !== 'button') throw new Error('Expected button message');
+    expect(firstMsg.interactive.action.buttons).toHaveLength(3);
+    expect(firstMsg.interactive.action.buttons.map(b => b.reply.id)).toEqual([
+      'card:v1:property:opt-1',
+      'card:v1:property:opt-2',
+      'card:v1:property:opt-3',
+    ]);
+  });
 });
 
 describe('card callback allowlist', () => {

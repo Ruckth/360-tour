@@ -306,6 +306,14 @@ it('rejects Messenger, Instagram and WhatsApp account mismatches before sending 
   expect(send).toHaveBeenCalledTimes(1);
   expect(send.mock.calls[0][0]).toBe('https://graph.instagram.com/v25.0/ig-2/messages');
   expect(send.mock.calls[0][1]?.headers).toMatchObject({ authorization: 'Bearer tok-2' });
+
+  // Non-OK Meta responses surface classified reason while preserving `returned HTTP <status>.` for adminReply.ts.
+  const failingSend = vi.fn<typeof fetch>(async () =>
+    Response.json({ error: { code: 10, error_subcode: 2018278, fbtrace_id: 'fu-trace-1' } }, { status: 400 }),
+  );
+  await expect(
+    deliverFollowUp('instagram', 'ig-user', 'Hi', undefined, multiEnv, 'ig-2', failingSend),
+  ).rejects.toThrow(/Instagram returned HTTP 400\. .*Meta code 10\/2018278.*trace fu-trace-1/);
 });
 
 it('rejects oversized Instagram follow-ups before claiming, uses human-friendly 24h wording, and preserves channel on replay', async () => {

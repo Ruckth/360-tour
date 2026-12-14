@@ -31,6 +31,8 @@ export const channelEventsFields = {
     withheldAt: v.optional(v.number()),
     /** Provider requests authorized in this dispatch; 0 is set at begin, so a refusal at 0 proves nothing was sent. */
     providerRequests: v.optional(v.number()),
+    /** Outbound provider message IDs (`message_id` / `wamid`) returned on accepted delivery. */
+    providerMessageIds: v.optional(v.array(v.string())),
     /** Reserved before a best-effort holding reply so a retry never sends it twice. */
     holdingReplyReservedAt: v.optional(v.number()),
 		channel: v.union(v.literal('web'), v.literal('line'), v.literal('facebook'), v.literal('instagram'), v.literal('whatsapp')),

@@ -80,6 +80,7 @@ function captureSends(send: (text: string) => Promise<Response> = async () => ne
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
     if (String(url).endsWith('/loading/start')) return new Response('{}');
     const body = JSON.parse(String(init?.body));
+    if (body.sender_action || body.status === 'read') return new Response('{}');
     const text: string = body.message?.text ?? body.text?.body ?? body.messages?.[0]?.text;
     messages.push(text);
     return await send(text);
@@ -113,8 +114,12 @@ it.each(['facebook', 'instagram', 'whatsapp'] as const)('orders the localized ho
   const [text] = messages;
   const index = thaiVariants.indexOf(text);
   expect(index).toBeGreaterThan(0);
-  const [request] = vi.mocked(fetch).mock.calls;
-  const body = JSON.parse(String(request[1]?.body));
+  const messageCall = vi.mocked(fetch).mock.calls.find(call => {
+    const payload = JSON.parse(String(call[1]?.body));
+    return !payload.sender_action && payload.status !== 'read';
+  });
+  if (!messageCall) throw new Error('Expected a message request');
+  const body = JSON.parse(String(messageCall[1]?.body));
   if (channel === 'whatsapp') expect(body).toMatchObject({ type: 'text' });
   else expect(body.message).toEqual({ text });
 
@@ -136,9 +141,12 @@ it('sends a completed answer when a holding request runs out of its provider bud
   const { run, stored, advance } = await queued();
   const generation = deferGeneration();
   const holdStarted = deferred<void>();
+  let messageSends = 0;
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_url, init) => {
     const body = JSON.parse(String(init?.body));
-    if (body.message.text === answer.response) return new Response('{}');
+    if (body.sender_action || body.status === 'read') return new Response('{}');
+    messageSends++;
+    if (body.message?.text === answer.response) return new Response('{}');
     holdStarted.resolve();
     return await new Promise<Response>((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(new Error('Holding request timed out')), { once: true });
@@ -153,7 +161,7 @@ it('sends a completed answer when a holding request runs out of its provider bud
   expect(await stored()).toMatchObject({ responseText: answer.response, dispatchState: 'prepared' });
   await advance(1);
   await turn;
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(messageSends).toBe(2);
   expect(await stored()).toMatchObject({ status: 'replied', attempts: 1, providerRequests: 1 });
 });
 
