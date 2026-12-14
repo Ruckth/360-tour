@@ -261,8 +261,10 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     vi.doMock("@/components/admin/AdminShell", () => ({
       AdminShell: () => null,
     }));
-    vi.doMock("@/components/admin/AdminStaffBookingsView", () => ({
+    vi.doMock("@/components/admin/AdminStaffTabs", () => ({
       AdminStaffTabs: () => null,
+    }));
+    vi.doMock("@/components/admin/AdminStaffBookingsView", () => ({
       AdminStaffBookingsView: () => null,
     }));
   });
@@ -272,6 +274,7 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     vi.doUnmock("@tanstack/react-start");
     vi.doUnmock("@tanstack/react-start/server");
     vi.doUnmock("@/components/admin/AdminShell");
+    vi.doUnmock("@/components/admin/AdminStaffTabs");
     vi.doUnmock("@/components/admin/AdminStaffBookingsView");
     vi.unstubAllEnvs();
   });

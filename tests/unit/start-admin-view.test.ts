@@ -157,9 +157,11 @@ describe("Start admin route components wiring", () => {
       MarketingLinksScreen: () => null,
     }));
 
-    vi.doMock("@/components/admin/AdminStaffBookingsView", () => ({
+    vi.doMock("@/components/admin/AdminStaffTabs", () => ({
       AdminStaffTabs: ({ children }: { children: React.ReactNode }) =>
         React.createElement("div", { "data-testid": "staff-tabs" }, children),
+    }));
+    vi.doMock("@/components/admin/AdminStaffBookingsView", () => ({
       AdminStaffBookingsView: ({ tab }: { tab: string }) =>
         React.createElement("div", { "data-staff-tab": tab }),
     }));
@@ -208,6 +210,7 @@ describe("Start admin route components wiring", () => {
     vi.doUnmock("@/components/checkout/commerce-messages");
     vi.doUnmock("@/components/admin/AdminPropertyEditor");
     vi.doUnmock("@/components/admin/marketing/MarketingScreens");
+    vi.doUnmock("@/components/admin/AdminStaffTabs");
     vi.doUnmock("@/components/admin/AdminStaffBookingsView");
     vi.doUnmock("@/platform/navigation");
     vi.doUnmock("@clerk/tanstack-react-start");

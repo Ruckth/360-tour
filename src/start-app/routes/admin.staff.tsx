@@ -1,5 +1,5 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { AdminStaffTabs } from "@/components/admin/AdminStaffBookingsView";
+import { AdminStaffTabs } from "@/components/admin/AdminStaffTabs";
 import { StartAdminNotFound, StartAdminViewError } from "../admin/AdminBoundaries";
 
 // The tab strip lives here, not in each $tab page, so it stays mounted (and focused) across tabs.

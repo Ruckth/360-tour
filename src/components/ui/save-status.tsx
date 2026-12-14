@@ -243,6 +243,8 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
       saveFn: () => void | Promise<void>,
       operationOptions: SaveOperationOptions = {},
     ): Promise<boolean> => {
+      // After unmount nothing can show the outcome; don't start a save that would set state.
+      if (!mountedRef.current) return false;
       const token = ++tokenRef.current;
       if (operationOptions.key !== undefined) {
         latestTokenByKeyRef.current.set(operationOptions.key, token);

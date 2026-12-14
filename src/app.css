@@ -279,6 +279,67 @@
 	}
 }
 
+/* QuantityStepper: the count rolls in from the side it moved, a "no" shake at the most, and the limit note. */
+.stepper-roll-up {
+	animation: stepper-roll-up 0.22s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.stepper-roll-down {
+	animation: stepper-roll-down 0.22s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+/* Two identical shakes: switching between them restarts the animation on a repeat press. */
+.stepper-shake-a {
+	animation: stepper-shake-a 0.3s ease-out;
+}
+
+.stepper-shake-b {
+	animation: stepper-shake-b 0.3s ease-out;
+}
+
+.stepper-note-in {
+	animation: stepper-note-in 0.18s ease-out both;
+}
+
+@keyframes stepper-roll-up {
+	from { opacity: 0; transform: translateY(70%); }
+	to { opacity: 1; transform: none; }
+}
+
+@keyframes stepper-roll-down {
+	from { opacity: 0; transform: translateY(-70%); }
+	to { opacity: 1; transform: none; }
+}
+
+@keyframes stepper-shake-a {
+	0%, 100% { transform: none; }
+	25% { transform: translateX(3px); }
+	50% { transform: translateX(-3px); }
+	75% { transform: translateX(2px); }
+}
+
+@keyframes stepper-shake-b {
+	0%, 100% { transform: none; }
+	25% { transform: translateX(3px); }
+	50% { transform: translateX(-3px); }
+	75% { transform: translateX(2px); }
+}
+
+@keyframes stepper-note-in {
+	from { opacity: 0; transform: translateY(-4px); }
+	to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.stepper-roll-up,
+	.stepper-roll-down,
+	.stepper-shake-a,
+	.stepper-shake-b,
+	.stepper-note-in {
+		animation: none;
+	}
+}
+
 /* Opt-in money typography; keep the baht symbol and digits in the same sans face. */
 @utility money {
   font-family: var(--font-sans);

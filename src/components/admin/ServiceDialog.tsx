@@ -79,17 +79,23 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
   const currency = service?.currency ?? "THB";
 
   // Add-ons that would go with the service as edited: by its category or directly, never with a price range.
-  const draftOptions = options.rows.map((row) => ({ durationMin: Number(row.duration), price: 0, ...(row.rangedPrice ? { rangedPrice: row.rangedPrice } : {}) }));
-  const draft = { _id: service?._id, name, category: category.trim(), bufferMin: Number(bufferMin), durationMin: 0, price: 0, options: draftOptions };
+  // Blank or non-numeric fields are NaN, like the options editor, so they never count as 0.
+  const draftOptions = options.rows.map((row) => ({
+    durationMin: row.duration.trim() ? Number(row.duration) : NaN, price: 0, ...(row.rangedPrice ? { rangedPrice: row.rangedPrice } : {}),
+  }));
+  const draftBufferMin = bufferMin.trim() ? Number(bufferMin) : NaN;
+  const draft = { _id: service?._id, name, category: category.trim(), bufferMin: draftBufferMin, durationMin: 0, price: 0, options: draftOptions };
+  const draftRanged = hasRangedPrice(draft);
   const linkedAddOns = (activeAddOns ?? []).flatMap((addOn) => {
     const via = addOnLink(addOn, draft);
     return via ? [{ addOn, via }] : [];
   });
   const addOnMin = linkedAddOns.reduce((sum, { addOn }) => sum + addOn.durationMin, 0);
   const longestMin = Math.max(...draftOptions.map((option) => option.durationMin).filter(Number.isFinite));
-  // Renaming the category drops the add-ons that reach this service only through the old one.
-  const lostAddOns = service && draft.category && draft.category !== service.category
-    ? (activeAddOns ?? []).filter((addOn) => addOnLink(addOn, service) === "category" && !addOn.categories.includes(draft.category))
+  // Renaming the category drops the add-ons that reach this service only through the old one,
+  // the one in the version these edits are based on (Reload moves it).
+  const lostAddOns = base && draft.category && draft.category !== base.category
+    ? (activeAddOns ?? []).filter((addOn) => addOnLink(addOn, { ...draft, category: base.category }) === "category" && !addOn.categories.includes(draft.category))
     : [];
 
   const baseStaffIds = new Set(activeAssignments(base?.staffIds ?? []));
@@ -215,8 +221,8 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
                 <Input id="sv-category" name="category" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Wellness" required />
               </div>
             </div>
-            {service && lostAddOns.length ? (
-              <CategoryRenameWarning serviceName={name.trim()} from={service.category} to={draft.category} lost={lostAddOns} onKeep={() => setCategory(service.category)} />
+            {base && lostAddOns.length ? (
+              <CategoryRenameWarning serviceName={name.trim()} from={base.category} to={draft.category} lost={lostAddOns} onKeep={() => setCategory(base.category)} />
             ) : null}
             <div className="grid gap-2">
               <Label htmlFor="sv-description">Description</Label>
@@ -252,8 +258,9 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
               <Label htmlFor="sv-buffer">Turnaround (min)</Label>
               <Input id="sv-buffer" name="bufferMin" type="number" min={0} step={5} value={bufferMin} onChange={(event) => setBufferMin(event.target.value)} required />
             </div>
-            {service && !hasRangedPrice(draft) ? (
-              <ServiceAddOnsExcerpt linked={linkedAddOns} category={draft.category} longestMin={longestMin} bufferMin={Number(bufferMin)} />
+            {/* A new service shows it once it would take add-ons, so their minutes in the one-day check make sense. */}
+            {(service || linkedAddOns.length > 0) && !draftRanged ? (
+              <ServiceAddOnsExcerpt linked={linkedAddOns} loading={activeAddOns === undefined} category={draft.category} longestMin={longestMin} bufferMin={draftBufferMin} />
             ) : null}
             <fieldset>
               <legend className="mb-2 text-sm font-medium">Who can perform it</legend>

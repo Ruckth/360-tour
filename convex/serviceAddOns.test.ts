@@ -5,7 +5,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { addOnLink, hasRangedPrice, maxAddOnMinutes } from './shared/serviceAddOns';
+import { addOnLink, hasRangedPrice, maxAddOnMinutes, oneDayProblem } from './shared/serviceAddOns';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -38,7 +38,8 @@ async function setup() {
 	const history = (entityId: string) => t.run(ctx => ctx.db.query('recordChanges')
 		.withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'serviceAddOn').eq('entityId', entityId)).collect());
 	const addOn = { name: 'Hot stones', price: 40000, durationMin: 15, categories: ['Massage'], serviceIds: [] };
-	return { t, owner, manager, cashier, staffId, thai, foot, couples, history, addOn };
+	const get = (id: Id<'serviceAddOns'>) => t.run(ctx => ctx.db.get(id));
+	return { t, owner, manager, cashier, staffId, thai, foot, couples, history, addOn, get };
 }
 
 beforeEach(() => {
@@ -129,6 +130,111 @@ describe('spa add-ons', () => {
 	});
 });
 
+describe('spa add-ons: who, limits and range-priced services', () => {
+	it('refuses signed-out callers on every endpoint, and cashiers on edits and restores', async () => {
+		const { t, owner, cashier, addOn } = await setup();
+		const addOnId = await owner.mutation(api.services.addOns.createAddOn, addOn);
+		await expect(t.query(api.services.addOns.listAddOns, {})).rejects.toThrow('Not authenticated');
+		await expect(t.mutation(api.services.addOns.createAddOn, addOn)).rejects.toThrow('Not authenticated');
+		await expect(t.mutation(api.services.addOns.updateAddOn, { addOnId, price: 1 })).rejects.toThrow('Not authenticated');
+		await expect(t.mutation(api.services.addOns.archiveAddOn, { addOnId })).rejects.toThrow('Not authenticated');
+		await expect(t.mutation(api.services.addOns.restoreAddOn, { addOnId })).rejects.toThrow('Not authenticated');
+		await expect(cashier.mutation(api.services.addOns.updateAddOn, { addOnId, price: 1 })).rejects.toThrow('Not authorized');
+		await expect(cashier.mutation(api.services.addOns.restoreAddOn, { addOnId })).rejects.toThrow('Not authorized');
+	});
+
+	it('takes a service that gets a price range off every add-on, archived ones too, so their next edits still save', async () => {
+		const { owner, thai, foot, history, addOn, get } = await setup();
+		const active = await owner.mutation(api.services.addOns.createAddOn, { ...addOn, categories: [], serviceIds: [foot, thai] });
+		const archived = await owner.mutation(api.services.addOns.createAddOn, { ...addOn, name: 'Scalp', categories: [], serviceIds: [foot] });
+		await owner.mutation(api.services.addOns.archiveAddOn, { addOnId: archived });
+		await owner.mutation(api.services.commands.updateService.updateService, { serviceId: foot, rangedPrice: ranged });
+		expect(await get(active)).toMatchObject({ serviceIds: [thai], revision: 1 });
+		expect(await get(archived)).toMatchObject({ serviceIds: [], status: 'archived', revision: 2 });
+		expect((await history(active)).slice(-1)[0]).toMatchObject({
+			kind: 'updated', actor: 'owner@example.com',
+			before: { services: ['Foot reflexology', 'Thai massage'] }, after: { services: ['Thai massage'] },
+		});
+		expect((await history(archived)).slice(-1)[0]).toMatchObject({ before: { services: ['Foot reflexology'] }, after: { services: [] } });
+		// Not wedged: the next link edit saves.
+		await owner.mutation(api.services.addOns.updateAddOn, { addOnId: active, serviceIds: [] });
+		await owner.mutation(api.services.addOns.restoreAddOn, { addOnId: archived });
+		expect(await get(active)).toMatchObject({ serviceIds: [] });
+	});
+
+	it('checks the one-day rule when a range-priced service goes back to a fixed price', async () => {
+		const { owner, couples, addOn } = await setup();
+		// Thai massage 120 + 15 turnaround leaves Massage add-ons 1,305 min; Couples spa takes none while it has a range.
+		await owner.mutation(api.services.addOns.createAddOn, { ...addOn, durationMin: 1305 });
+		const fixed = (durationMin: number) => owner.mutation(api.services.commands.updateService.updateService, {
+			serviceId: couples, options: [{ durationMin, price: 300000 }], defaultDurationMin: durationMin,
+		});
+		await expect(fixed(135)).rejects.toThrow('Too long for one day. Couples spa 135 min with every add-on, plus 15 min turnaround');
+		await expect(fixed(120)).resolves.toBeNull();
+	});
+
+	it('checks the one-day rule when an archived service is restored', async () => {
+		const { owner, foot, addOn } = await setup();
+		await owner.mutation(api.services.commands.updateService.updateService, { serviceId: foot, status: 'archived' });
+		// No active Feet service, so a long Feet add-on fits until Foot reflexology comes back.
+		await owner.mutation(api.services.addOns.createAddOn, { ...addOn, categories: ['Feet'], durationMin: 1370 });
+		await expect(owner.mutation(api.services.commands.updateService.updateService, { serviceId: foot, status: 'active' }))
+			.rejects.toThrow('Too long for one day. Foot reflexology 60 min with every add-on');
+	});
+
+	it('counts an add-on that names a service and its category once', async () => {
+		const { owner, thai, addOn } = await setup();
+		// 120 + 1,305 + 15 = 1,440: fits only if counted once.
+		const addOnId = await owner.mutation(api.services.addOns.createAddOn, { ...addOn, durationMin: 1305, serviceIds: [thai] });
+		await expect(owner.mutation(api.services.addOns.updateAddOn, { addOnId, durationMin: 1310 })).rejects.toThrow(tooLong);
+	});
+
+	it('refuses out-of-range prices, minutes and categories, missing records and more than 200 add-ons', async () => {
+		const { t, owner, staffId, addOn } = await setup();
+		const create = (patch: Record<string, unknown>) => owner.mutation(api.services.addOns.createAddOn, { ...addOn, ...patch });
+		await expect(create({ price: 100_000_001 })).rejects.toThrow('Price must be 0 or more and at most 1,000,000, in satang');
+		await expect(create({ durationMin: 1445 })).rejects.toThrow('Extra time must be 0 or more, in 5-minute steps');
+		await expect(create({ categories: ['  '] })).rejects.toThrow('Choose up to 50 categories by name');
+		await expect(create({ categories: ['x'.repeat(121)] })).rejects.toThrow('Choose up to 50 categories by name');
+		const gone = await owner.mutation(api.services.commands.createService.createService, {
+			slug: 'gone', name: 'Gone', description: '', category: 'Body', bufferMin: 15, currency: 'THB', staffIds: [staffId], durationMin: 60, price: 1,
+		});
+		await t.run(ctx => ctx.db.delete(gone));
+		await expect(create({ serviceIds: [gone] })).rejects.toThrow('Service not found');
+		const deleted = await create({});
+		await t.run(ctx => ctx.db.delete(deleted));
+		await expect(owner.mutation(api.services.addOns.updateAddOn, { addOnId: deleted, price: 1 })).rejects.toThrow('Add-on not found');
+
+		const fill = (count: number) => t.run(async ctx => {
+			for (let i = 0; i < count; i++) {
+				await ctx.db.insert('serviceAddOns', {
+					name: `Extra ${i}`, price: 0, currency: 'THB', durationMin: 0, categories: [], serviceIds: [], status: 'archived', revision: 0, createdAt: 0, updatedAt: 0,
+				});
+			}
+		});
+		await fill(200);
+		await expect(create({ name: 'One more' })).rejects.toThrow('You can keep up to 200 add-ons, archived ones included.');
+		// Past the bound (only by direct writes), reading every add-on says to contact support.
+		await fill(1);
+		await expect(owner.query(api.services.addOns.listAddOns, { includeArchived: true }))
+			.rejects.toThrow('There are more than 200 add-ons. Contact support.');
+	});
+
+	it('saves nothing for an edit that changes nothing', async () => {
+		const { owner, history, addOn, get } = await setup();
+		const addOnId = await owner.mutation(api.services.addOns.createAddOn, addOn);
+		const before = await get(addOnId);
+		vi.setSystemTime(new Date('2026-12-14T04:00:00.000Z'));
+		await owner.mutation(api.services.addOns.updateAddOn, { addOnId, name: ' Hot stones ', price: 40000, durationMin: 15, categories: ['Massage'], serviceIds: [] });
+		expect(await get(addOnId)).toEqual(before);
+		expect(await history(addOnId)).toHaveLength(1);
+		// Only the changed field is saved and recorded.
+		await owner.mutation(api.services.addOns.updateAddOn, { addOnId, name: 'Hot stones', price: 45000 });
+		expect(await get(addOnId)).toMatchObject({ price: 45000, revision: 1 });
+		expect(await history(addOnId)).toHaveLength(2);
+	});
+});
+
 describe('add-on rules', () => {
 	const service = { _id: 'thai' as Id<'services'>, name: 'Thai massage', category: 'Massage', bufferMin: 15, durationMin: 90, price: 120000,
 		options: [{ durationMin: 60, price: 80000 }, { durationMin: 120, price: 150000 }] };
@@ -150,5 +256,13 @@ describe('add-on rules', () => {
 		expect(maxAddOnMinutes({ _id: hot._id, categories: ['Massage'], serviceIds: [] }, [hot], [service])).toBe(1305);
 		expect(maxAddOnMinutes({ categories: [], serviceIds: [] }, [hot], [service])).toBe(1440);
 		expect(maxAddOnMinutes({ categories: ['Massage'], serviceIds: [] }, [], [{ ...service, bufferMin: 18 }])).toBe(1300);
+	});
+
+	it('counts an add-on linked by both its category and the service once', () => {
+		const both = { ...hot, serviceIds: [service._id] };
+		expect(maxAddOnMinutes({ categories: ['Massage'], serviceIds: [service._id] }, [], [service])).toBe(1305);
+		expect(maxAddOnMinutes({ categories: [], serviceIds: [] }, [{ ...both, durationMin: 1305 }], [service])).toBe(1440);
+		expect(oneDayProblem([{ ...both, durationMin: 1305 }], [service])).toBeNull();
+		expect(oneDayProblem([{ ...both, durationMin: 1310 }], [service])).toContain('Too long for one day');
 	});
 });

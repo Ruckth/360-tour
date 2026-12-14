@@ -1,6 +1,7 @@
 import { satangToBaht } from "convex/shared/money";
 import { MAX_PRICE } from "convex/shared/orderMath";
 import { blockMinutes } from "convex/shared/appointmentWindow";
+import { DAY_MINUTES } from "convex/shared/serviceAddOns";
 import { sameRangedPrice, type RangedPrice } from "convex/shared/rangedPrice";
 import type { Doc } from "convex/_generated/dataModel";
 import { Plus, Trash2 } from "lucide-react";
@@ -17,7 +18,6 @@ import { formatOptionPrice, serviceOptions, suggestedPrice, type ServiceOption }
 
 const PRESETS = [30, 45, 60, 75, 90, 120, 150, 180];
 const MAX_OPTIONS = 6;
-const DAY_MIN = 1440;
 
 type Row = { key: number; duration: string; price: string; rangedPrice?: RangedPrice; savedDuration?: number };
 type Problem = { field: "duration" | "price" | "range"; message: string };
@@ -73,7 +73,7 @@ function optionProblems(rows: readonly Row[], bufferMin: number, addOnMin: numbe
         ? { field: "duration", message: "Duration must be a multiple of 15 minutes" }
         : seen.has(durationMin)
           ? { field: "duration", message: `${durationMin} min is already listed` }
-          : blockMinutes(durationMin + addOnMin, Number.isFinite(bufferMin) ? bufferMin : 0) > DAY_MIN
+          : blockMinutes(durationMin + addOnMin, Number.isFinite(bufferMin) ? bufferMin : 0) > DAY_MINUTES
             ? { field: "duration", message: addOnMin ? "Duration, every add-on and turnaround must fit in one day" : "Duration plus turnaround must fit in one day" }
             : rangedPrice
               ? (rangeError ? { field: "range", message: rangeError } : null)

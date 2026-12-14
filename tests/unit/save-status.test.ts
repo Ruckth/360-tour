@@ -410,6 +410,15 @@ describe('SaveStatus and useSaveStatus', () => {
     expect(await pending).toBe(false);
   });
 
+  it('starts no save after unmount: run() returns false without calling it', async () => {
+    await renderHarness();
+    const handle = latestHandle!;
+    await act(async () => root.unmount());
+    const saveFn = vi.fn();
+    expect(await handle.run(saveFn, { what: 'late' })).toBe(false);
+    expect(saveFn).not.toHaveBeenCalled();
+  });
+
   it('respects prefers-reduced-motion by skipping rAF ring animation while still settling after 5s', async () => {
     vi.useFakeTimers();
     stubMatchMedia(true);

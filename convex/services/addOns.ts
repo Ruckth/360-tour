@@ -66,13 +66,17 @@ export const updateAddOn = adminMutation({
 	returns: v.null(),
 	handler: async (ctx, { addOnId, ...args }) => {
 		const before = await loadAddOn(ctx, addOnId);
-		await saveAddOn(ctx, ctx.admin.email, before, {
+		const patch: AddOnPatch = {
 			...(args.name !== undefined ? { name: addOnName(args.name) } : {}),
 			...(args.price !== undefined ? { price: addOnPrice(args.price) } : {}),
 			...(args.durationMin !== undefined ? { durationMin: addOnMinutes(args.durationMin) } : {}),
 			...(args.categories !== undefined ? { categories: addOnCategories(args.categories) } : {}),
 			...(args.serviceIds !== undefined ? { serviceIds: await addOnServiceIds(ctx, args.serviceIds) } : {}),
-		}, 'updated');
+		};
+		// Only what differs is saved: a save that changes nothing keeps the revision and adds no history.
+		const changed = Object.fromEntries(Object.entries(patch)
+			.filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key as keyof AddOnPatch]))) as AddOnPatch;
+		if (Object.keys(changed).length) await saveAddOn(ctx, ctx.admin.email, before, changed, 'updated');
 		return null;
 	},
 });

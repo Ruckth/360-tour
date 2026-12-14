@@ -2,6 +2,7 @@
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getFunctionName, type FunctionReference } from 'convex/server';
+import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IntlProvider } from 'use-intl';
 import { AdminServiceAddOnsView } from '@/components/admin/AdminServiceAddOnsView';
@@ -27,7 +28,9 @@ const herbal = addOn({ _id: 'herbal', name: 'Herbal compress', price: 25000, dur
 const scalp = addOn({ _id: 'scalp', name: 'Scalp treatment', price: 35000, categories: ['Feet'], status: 'archived' });
 
 const state = vi.hoisted(() => ({
-  addOns: [] as unknown[], services: [] as unknown[],
+  addOns: [] as unknown[], services: [] as unknown[], addOnsLoading: false,
+  // Like Convex, queries re-render their components when the data changes.
+  version: 0, listeners: new Set<() => void>(),
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
 const mutation = (name: string) => {
@@ -40,13 +43,20 @@ vi.mock('@/components/admin/RecordHistoryPanel', () => ({
   ConfigurationHistoryRecords: () => null,
   HistoryDisclosure: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock('convex/react', () => ({
+vi.mock('convex/react', async () => {
+  const { useSyncExternalStore } = await import('react');
+  return {
   useMutation: (ref: FunctionReference<'mutation'>) => mutation(getFunctionName(ref).split(':').pop()!),
   useAction: () => vi.fn(),
   useQuery: (ref: FunctionReference<'query'>, args: unknown) => {
+    useSyncExternalStore((listener) => {
+      state.listeners.add(listener);
+      return () => state.listeners.delete(listener);
+    }, () => state.version);
     const name = getFunctionName(ref).split(':').pop();
     if (args === 'skip') return undefined;
     if (name === 'listAddOns') {
+      if (state.addOnsLoading) return undefined;
       const all = state.addOns as Array<{ status: string }>;
       return (args as { includeArchived?: boolean }).includeArchived ? all : all.filter(row => row.status === 'active');
     }
@@ -59,7 +69,8 @@ vi.mock('convex/react', () => ({
   },
   useConvex: () => ({}),
   usePaginatedQuery: () => ({ results: [], status: 'Exhausted', loadMore: vi.fn() }),
-}));
+  };
+});
 
 let root: Root;
 const text = () => document.body.textContent ?? '';
@@ -80,11 +91,28 @@ const intl = { locale: 'en', messages: commerce, children: null };
 const render = (node: ReactNode) => act(async () => root.render(createElement(IntlProvider, intl,
   createElement(TooltipProvider, null, createElement(ConfirmProvider, null, node)))));
 
+type Row = { _id: string; status: string };
+/** The list as the server would return it after a write, so the editor sees its own saves. */
+const patchAddOn = (addOnId: string, patch: Record<string, unknown>) => {
+  state.addOns = (state.addOns as Row[]).map(row => (row._id === addOnId ? { ...row, ...patch } : row));
+  state.version += 1;
+  for (const listener of state.listeners) listener();
+  return null;
+};
+const saveState = () => document.querySelector('[data-save-state]')?.getAttribute('data-save-state');
+const row = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('ul[aria-label="Add-ons"] button')]
+  .find(b => b.textContent?.startsWith(name))!;
+const heading = () => document.querySelector('h2')?.textContent;
+
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   state.mutations.clear();
   state.services = [thai, foot, couples];
   state.addOns = [hot, aroma, herbal, scalp];
+  state.addOnsLoading = false;
+  mutation('updateAddOn').mockImplementation(async ({ addOnId, ...patch }: { addOnId: string }) => patchAddOn(addOnId, patch));
+  mutation('archiveAddOn').mockImplementation(async ({ addOnId }: { addOnId: string }) => patchAddOn(addOnId, { status: 'archived' }));
+  mutation('restoreAddOn').mockImplementation(async ({ addOnId }: { addOnId: string }) => patchAddOn(addOnId, { status: 'active' }));
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
 afterEach(async () => {
@@ -125,6 +153,7 @@ describe('Staff bookings › Add-ons', () => {
     await blur(price);
     expect(mutation('updateAddOn')).toHaveBeenCalledWith({ addOnId: 'hot', price: 45000 });
     expect(document.querySelector('[data-save-state]')?.getAttribute('data-save-state')).toBe('saved');
+    expect(price.value).toBe('450');
     await act(async () => button('Undo price').click());
     expect(mutation('updateAddOn')).toHaveBeenLastCalledWith({ addOnId: 'hot', price: 40000 });
     expect(price.value).toBe('400');
@@ -143,7 +172,7 @@ describe('Staff bookings › Add-ons', () => {
     expect(mutation('updateAddOn')).toHaveBeenLastCalledWith({ addOnId: 'hot', categories: ['Massage', 'Feet'] });
     const guestsSee = [...document.querySelectorAll('p')].find(p => p.textContent?.startsWith('Guests see:'))!.textContent;
     // Staff copy may say turnaround; what guests see never does.
-    expect(guestsSee).toBe('Guests see: Hot stones · +15 min · +฿400 — with Thai massage.');
+    expect(guestsSee).toBe('Guests see: Hot stones · +15 min · +฿400 — with Foot reflexology and Thai massage.');
     expect(text()).toContain('history serviceAddOn hot');
   });
 
@@ -162,6 +191,9 @@ describe('Staff bookings › Add-ons', () => {
   });
 });
 
+const addOnsExcerpt = () => [...document.querySelectorAll('section')]
+  .find(section => section.querySelector('h3')?.textContent === 'Add-ons for this service');
+
 describe('Service dialog and add-ons', () => {
   const openThai = async () => {
     await render(createElement(AdminStaffServicesManager, { section: 'services' }));
@@ -170,7 +202,7 @@ describe('Service dialog and add-ons', () => {
 
   it('shows the add-ons for this service read-only, with the longest booking', async () => {
     await openThai();
-    const excerpt = document.querySelector('section[aria-labelledby="sv-addons"]')!;
+    const excerpt = addOnsExcerpt()!;
     expect(excerpt.textContent).toContain('Add-ons for this serviceEdit in Add-ons');
     expect(excerpt.querySelector('a')?.getAttribute('href')).toBe('/admin/staff/addons');
     expect([...excerpt.querySelectorAll('li')].map(li => li.textContent)).toEqual([
@@ -200,5 +232,220 @@ describe('Service dialog and add-ons', () => {
     });
     expect(text()).toContain('Duration, every add-on and turnaround must fit in one day');
     expect(mutation('updateService')).not.toHaveBeenCalled();
+  });
+});
+
+describe('Add-on editor: one add-on at a time', () => {
+  const view = () => render(createElement(AdminServiceAddOnsView));
+
+  it('shows a refusal with Retry, then saves on Retry', async () => {
+    mutation('updateAddOn').mockRejectedValueOnce(new ConvexError({ code: 'refused', message: 'Too long for one day. Thai massage 120 min with every add-on.' }));
+    await view();
+    const price = field('Price ฿');
+    await type(price, '450');
+    await blur(price);
+    expect(saveState()).toBe('error');
+    expect(document.querySelector('[data-save-state]')?.textContent).toBe('Not saved · Too long for one day. Thai massage 120 min with every add-on.');
+    // What was typed stays, so Retry sends it again.
+    expect(price.value).toBe('450');
+    await act(async () => button('Retry').click());
+    expect(mutation('updateAddOn')).toHaveBeenLastCalledWith({ addOnId: 'hot', price: 45000 });
+    expect(saveState()).toBe('saved');
+  });
+
+  it('saves waiting extra time at once when another add-on is chosen, and keeps each status to its own add-on', async () => {
+    await view();
+    await act(async () => button('More extra time').click());
+    expect(mutation('updateAddOn')).not.toHaveBeenCalled();
+    await act(async () => row('Aroma oil upgrade').click());
+    expect(mutation('updateAddOn')).toHaveBeenCalledExactlyOnceWith({ addOnId: 'hot', durationMin: 20 });
+    expect(heading()).toBe('Edit Aroma oil upgrade');
+    expect(saveState()).toBe('idle');
+    await act(async () => new Promise(resolve => setTimeout(resolve, 600)));
+    expect(mutation('updateAddOn')).toHaveBeenCalledTimes(1);
+    expect(saveState()).toBe('idle');
+
+    // A Saved · Undo on one add-on isn't shown on the next.
+    const price = field('Price ฿');
+    await type(price, '250');
+    await blur(price);
+    expect(button('Undo price')).toBeDefined();
+    await act(async () => row('Herbal compress').click());
+    expect(saveState()).toBe('idle');
+    expect(button('Undo price')).toBeUndefined();
+
+    // Nor is a failure.
+    mutation('updateAddOn').mockRejectedValueOnce(new ConvexError({ code: 'refused', message: 'No.' }));
+    const name = field('Name');
+    await type(name, 'Herbal ball');
+    await blur(name);
+    expect(saveState()).toBe('error');
+    await act(async () => row('Hot stones').click());
+    expect(saveState()).toBe('idle');
+    expect(button('Retry')).toBeUndefined();
+  });
+
+  it('says so when a waiting change fails after its editor closed', async () => {
+    mutation('updateAddOn').mockRejectedValueOnce(new ConvexError({ code: 'refused', message: 'Too long for one day.' }));
+    await view();
+    await act(async () => button('More extra time').click());
+    await act(async () => row('Aroma oil upgrade').click());
+    expect(text()).toContain('Extra time for Hot stones wasn’t saved: Too long for one day.');
+  });
+
+  it('keeps two quick checkbox clicks: the second builds on the first', async () => {
+    const gates: Array<() => void> = [];
+    mutation('updateAddOn').mockImplementation(({ addOnId, ...patch }: { addOnId: string }) =>
+      new Promise(resolve => gates.push(() => resolve(patchAddOn(addOnId, patch)))));
+    await view();
+    await act(async () => checkbox('Feet').click());
+    await act(async () => checkbox('Massage').click());
+    expect(mutation('updateAddOn').mock.calls.map(([args]) => args)).toEqual([
+      { addOnId: 'hot', categories: ['Massage', 'Feet'] },
+      { addOnId: 'hot', categories: ['Feet'] },
+    ]);
+    expect([checkbox('Feet').checked, checkbox('Massage').checked]).toEqual([true, false]);
+    await act(async () => gates[0]!());
+    // The first save landing doesn't bring back what the second removed.
+    expect([checkbox('Feet').checked, checkbox('Massage').checked]).toEqual([true, false]);
+    await act(async () => gates[1]!());
+    expect((state.addOns[0] as { categories: string[] }).categories).toEqual(['Feet']);
+    expect([checkbox('Feet').checked, checkbox('Massage').checked]).toEqual([true, false]);
+  });
+
+  it('shows saved, undone and outside edits in the fields, but not over what is being typed', async () => {
+    await view();
+    const name = field('Name');
+    await type(name, 'Lava stones');
+    await blur(name);
+    expect(name.value).toBe('Lava stones');
+    await act(async () => button('Undo name').click());
+    expect(mutation('updateAddOn')).toHaveBeenLastCalledWith({ addOnId: 'hot', name: 'Hot stones' });
+    expect(name.value).toBe('Hot stones');
+
+    await type(name, 'Basalt');
+    patchAddOn('hot', { name: 'Volcanic stones', price: 50000 });
+    await view();
+    expect(name.value).toBe('Basalt');
+    expect(field('Price ฿').value).toBe('500');
+  });
+
+  it('keeps the first add-on open with Undo after archiving it, even the last active one', async () => {
+    await view();
+    expect(heading()).toBe('Edit Hot stones');
+    await act(async () => button('Archive').click());
+    expect(mutation('archiveAddOn')).toHaveBeenCalledWith({ addOnId: 'hot' });
+    expect(heading()).toBe('Edit Hot stonesArchived');
+    await act(async () => button('Undo archiving Hot stones').click());
+    expect(mutation('restoreAddOn')).toHaveBeenCalledWith({ addOnId: 'hot' });
+
+    state.addOns = [hot];
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    await view();
+    await act(async () => button('Archive').click());
+    expect(text()).toContain('Every add-on is archived.');
+    expect(heading()).toBe('Edit Hot stonesArchived');
+    expect(button('Undo archiving Hot stones')).toBeDefined();
+  });
+
+  it('searches the list and clears the search', async () => {
+    await view();
+    await type(document.querySelector<HTMLInputElement>('input[aria-label="Search add-ons"]')!, 'zzz');
+    expect(text()).toContain('No add-ons match “zzz”.');
+    await act(async () => button('Clear search').click());
+    expect(document.querySelectorAll('ul[aria-label="Add-ons"] > li')).toHaveLength(3);
+  });
+
+  it('lists an archived linked service to uncheck, and never sends a range-priced one', async () => {
+    const old = { ...foot, _id: 'old', slug: 'old', name: 'Old ritual', category: 'Body', status: 'archived' };
+    state.services = [thai, foot, couples, old];
+    state.addOns = [addOn({ ...herbal, serviceIds: ['thai', 'old', 'couples'] })];
+    await view();
+    expect(row('Herbal compress').textContent).toContain('Thai massage · Old ritual (archived)');
+    expect(row('Herbal compress').textContent).not.toContain('Couples spa');
+    const oldRow = checkbox('Old ritual');
+    expect([oldRow.checked, oldRow.disabled]).toEqual([true, false]);
+    expect(oldRow.closest('label')?.textContent).toContain('Archived, so not offered. Uncheck to remove it.');
+    await act(async () => oldRow.click());
+    expect(mutation('updateAddOn')).toHaveBeenLastCalledWith({ addOnId: 'herbal', serviceIds: ['thai'] });
+    await act(async () => checkbox('Foot reflexology').click());
+    expect(mutation('updateAddOn')).toHaveBeenLastCalledWith({ addOnId: 'herbal', serviceIds: ['thai', 'foot'] });
+  });
+
+  it('fits the extra-time stepper to its buttons, so the limit note sits under +', async () => {
+    await view();
+    const group = document.querySelector<HTMLElement>('[role="group"]')!;
+    expect(group.className).toContain('w-fit');
+    expect((group.firstElementChild as HTMLElement).className).toContain('w-fit');
+  });
+
+  it('selects a new add-on’s name once, not on every later focus', async () => {
+    mutation('createAddOn').mockImplementation(async () => {
+      state.addOns = [...state.addOns, addOn({ _id: 'new', name: 'New add-on', durationMin: 0, price: 0, categories: [] })];
+      return 'new';
+    });
+    await view();
+    await act(async () => button('Add add-on').click());
+    const name = field('Name');
+    expect(document.activeElement).toBe(name);
+    await act(async () => { name.blur(); name.setSelectionRange(2, 2); name.focus(); });
+    expect([name.selectionStart, name.selectionEnd]).toEqual([2, 2]);
+  });
+
+  it('on a phone, moves to the editor heading when a row is chosen', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(width < 48rem)', media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const scrolled = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrolled;
+    await view();
+    await act(async () => row('Aroma oil upgrade').click());
+    expect(scrolled).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
+    expect(document.activeElement?.tagName).toBe('H2');
+    expect(document.activeElement?.textContent).toBe('Edit Aroma oil upgrade');
+  });
+
+  it('records add-on prices in baht and its links by name in history', async () => {
+    const { historyChanges } = await vi.importActual<typeof import('@/components/admin/RecordHistoryPanel')>('@/components/admin/RecordHistoryPanel');
+    const before = { name: 'Hot stones', price: 40000, currency: 'THB', extraMin: 15, categories: ['Massage'], services: [], status: 'active' };
+    expect(historyChanges({ before, after: { ...before, price: 45000, extraMin: 20, categories: ['Massage', 'Feet'], services: ['Foot reflexology'] } }))
+      .toEqual([
+        { field: 'price', label: 'Price', before: '฿400', after: '฿450' },
+        { field: 'extraMin', label: 'Extra time (minutes)', before: '15', after: '20' },
+        { field: 'categories', label: 'Whole categories', before: 'Massage', after: 'Massage; Feet' },
+        { field: 'services', label: 'Single services', before: 'None', after: 'Foot reflexology' },
+      ]);
+    // A service's price is satang too.
+    expect(historyChanges({ before: { price: 120000 }, after: { price: 150000 } })).toEqual([{ field: 'price', label: 'Price', before: '฿1,200', after: '฿1,500' }]);
+  });
+});
+
+describe('Service dialog: when the add-ons note shows', () => {
+  it('hides it for a range-priced service and never warns about its category', async () => {
+    await render(createElement(AdminStaffServicesManager, { section: 'services' }));
+    await act(async () => button('Edit Couples spa').click());
+    expect(addOnsExcerpt()).toBeUndefined();
+    await type(field('Category'), 'Rituals');
+    expect(text()).not.toContain('add-ons go with');
+  });
+
+  it('shows it for a new service once its category has add-ons', async () => {
+    await render(createElement(AdminStaffServicesManager, { section: 'services' }));
+    await act(async () => button('Add service').click());
+    expect(addOnsExcerpt()).toBeUndefined();
+    await type(field('Category'), 'Massage');
+    expect(addOnsExcerpt()?.textContent).toContain('Hot stones');
+  });
+
+  it('says it is loading rather than “none”, and never shows NaN for a blank turnaround', async () => {
+    state.addOnsLoading = true;
+    await render(createElement(AdminStaffServicesManager, { section: 'services' }));
+    await act(async () => button('Edit Thai massage').click());
+    expect(addOnsExcerpt()?.textContent).toContain('Loading add-ons…');
+    expect(addOnsExcerpt()?.textContent).not.toContain('No add-ons go with this service.');
+    state.addOnsLoading = false;
+    await type(field('Turnaround (min)'), '');
+    expect(addOnsExcerpt()?.textContent).toContain('Hot stones');
+    expect(addOnsExcerpt()?.textContent).not.toContain('NaN');
+    expect(addOnsExcerpt()?.textContent).not.toContain('With every add-on');
   });
 });

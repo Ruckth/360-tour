@@ -5,7 +5,8 @@ import { catalogueRevision, recordCatalogueEdit } from '../../commerce/model';
 import { deleteUnreferencedPhoto } from '../private/photos';
 import { attachServiceImage, required, serviceStatus, validateService, validateStaffIds } from '../private/administration';
 import { prepareServiceEdit } from '../private/serviceEdits';
-import { assertServiceFitsAddOns } from '../private/addOns';
+import { assertServiceFitsAddOns, dropRangedService } from '../private/addOns';
+import { hasRangedPrice } from '../../shared/serviceAddOns';
 import { serviceOptionArgs } from '../validators';
 import { refuse } from '../../shared/refuse';
 
@@ -51,7 +52,9 @@ export const updateService = adminMutation({
 			...(changes.description !== undefined ? { description: changes.description.trim() } : {}),
 		};
 		// New lengths, turnaround, category or a restore must still fit in one day with every add-on.
-		await assertServiceFitsAddOns(ctx, { ...service, ...patch });
+		const next = { ...service, ...patch };
+		await assertServiceFitsAddOns(ctx, next);
+		if (hasRangedPrice(next)) await dropRangedService(ctx, serviceId, admin.email);
 		const edit = await prepareServiceEdit(ctx, service, patch, admin.email);
 		await recordCatalogueEdit(ctx, admin.email, target, revision, edit);
 		// Last, and in this transaction: a failed save rolls the delete back and keeps the old photo.
