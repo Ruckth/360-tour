@@ -1152,6 +1152,8 @@
       "withoutHolding": "Conferma senza tenere premuto",
       "pickReason": "Scegli prima un motivo",
       "chooseAnswer": "Scegli prima una risposta",
+      "chooseAmount": "Scegli prima un importo",
+      "voidPlain": "Annulla {amount}",
       "refundPlain": "Tieni premuto per rimborsare"
     }
   }

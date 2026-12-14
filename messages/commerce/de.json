@@ -1152,6 +1152,8 @@
       "withoutHolding": "Ohne Halten bestätigen",
       "pickReason": "Zuerst einen Grund wählen",
       "chooseAnswer": "Zuerst eine Antwort wählen",
+      "chooseAmount": "Zuerst einen Betrag wählen",
+      "voidPlain": "{amount} stornieren",
       "refundPlain": "Halten zum Erstatten"
     }
   }

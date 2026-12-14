@@ -22,7 +22,9 @@ let root: Root;
 const copy: HoldButtonCopy = { hint: "Hold for 1 s.", holding: "Keep holding", seconds: (s) => `${s} s`, busy: "Voiding…", done: "Voided.", fallback: "Confirm without holding" };
 const tick = (ms = 200) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const holdButton = () => document.querySelector<HTMLButtonElement>("[data-hold]")!;
-const hint = () => document.querySelector('[role="status"]')!.textContent;
+const status = () => document.querySelector('[role="status"]')!;
+/** The line under the button: the announced phase and, while held, the visual countdown beside it. */
+const hint = () => status().parentElement!.textContent;
 const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button")];
 const button = (text: string) => buttons().find((b) => b.textContent?.trim() === text);
 const click = (text: string) => act(async () => { expect(button(text), text).toBeTruthy(); button(text)!.click(); });
@@ -53,6 +55,8 @@ it("letting go before 1 s cancels: nothing confirms and the hint comes back", as
   // The label never changes while held; the countdown is under it.
   expect(holdButton().textContent).toBe("Hold to void ฿100Hold to void ฿100");
   expect(hint()).toBe("Keep holding · 0.6 s");
+  // Only the phase is announced, not every tenth of a second.
+  expect(status().textContent).toBe("Keep holding");
   await act(async () => { holdButton().dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 1 })); });
   await tick(2000);
   expect(confirm).not.toHaveBeenCalled();
@@ -95,13 +99,56 @@ it("resets when the action fails, so it can be held again", async () => {
   expect(confirm).toHaveBeenCalledTimes(2);
 });
 
-it("never confirms when it was disabled during the hold", async () => {
+it("becoming disabled during the hold cancels it at once", async () => {
   const confirm = vi.fn(() => true);
   await show({ onConfirm: confirm });
   await act(async () => { holdButton().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1 })); });
   await tick(500);
   await show({ onConfirm: confirm, disabled: true });
+  expect(hint()).toBe("Hold for 1 s.");
+  await show({ onConfirm: confirm });
   await tick(1000);
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+it("a new resetKey cancels a running hold without remounting; while idle it changes nothing", async () => {
+  const first = vi.fn(() => true);
+  const second = vi.fn(() => true);
+  await show({ onConfirm: first, resetKey: "฿100" });
+  const live = status();
+  await show({ onConfirm: first, resetKey: "฿10" });
+  await pointer("pointerdown");
+  await tick(500);
+  await show({ onConfirm: second, resetKey: "฿50" });
+  expect(hint()).toBe("Hold for 1 s.");
+  await tick(1000);
+  expect(first).not.toHaveBeenCalled();
+  expect(second).not.toHaveBeenCalled();
+  // The live region stays the same node, so typing never makes a screen reader re-announce it.
+  expect(status()).toBe(live);
+  await pointer("pointerup");
+  await hold(holdButton());
+  // It confirms what was on screen when the hold completed.
+  expect(second).toHaveBeenCalledTimes(1);
+  expect(first).not.toHaveBeenCalled();
+});
+
+it("a confirm that throws, even synchronously, resets so it can be held again", async () => {
+  const confirm = vi.fn((): boolean => { throw new Error("boom"); });
+  await show({ onConfirm: confirm });
+  await hold(holdButton());
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(holdButton().hasAttribute("aria-disabled")).toBe(false);
+  expect(hint()).toBe("Hold for 1 s.");
+});
+
+it("Space or Enter with a modifier never starts a hold", async () => {
+  const confirm = vi.fn(() => true);
+  await show({ onConfirm: confirm });
+  for (const mod of ["altKey", "ctrlKey", "metaKey"]) {
+    await act(async () => { holdButton().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", [mod]: true, bubbles: true, cancelable: true })); });
+    await tick(1500);
+  }
   expect(confirm).not.toHaveBeenCalled();
   expect(hint()).toBe("Hold for 1 s.");
 });
@@ -317,20 +364,31 @@ it("Void… · the label says what is missing, and a new answer mid-hold starts 
   expect(voidEntry.mock.calls[0][0]).toMatchObject({ orderId, reason: "Duplicate sale" });
 });
 
-it("Void… · Confirm without holding focuses the heading, and a held Enter's repeats never void", async () => {
+it("Void… · Confirm without holding keeps the answer and swaps the hold for a plain Void", async () => {
   const { actions, orderId } = await paidReceipt();
+  const voidSale = vi.spyOn(actions, "voidOrder");
   const voidEntry = vi.spyOn(actions, "voidUnreceivedOrder");
   await pickReceiptAction("Void…");
-  // With a reason set, both answers are enabled: focus must still go to the heading, not "Yes".
+  // With a reason and an answer set, focus must still go to the heading, not Void.
   await click("Duplicate sale");
+  await act(async () => answer("received").click());
   await click("Confirm without holding");
   expect(document.activeElement?.id).toBe("void-title");
-  const repeat = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
-  await act(async () => { answer("received").dispatchEvent(repeat); });
-  expect(repeat.defaultPrevented).toBe(true);
   expect(voidHold()).toBeNull();
-  expect(answer("received").hasAttribute("aria-pressed")).toBe(false);
+  const plain = () => document.querySelector<HTMLButtonElement>("[data-void-confirm]")!;
+  expect(plain().textContent).toBe("Void ฿100");
+  // An answer still only picks; it never voids on its own.
   await act(async () => answer("unreceived").click()); await tick();
+  expect(answer("unreceived").getAttribute("aria-pressed")).toBe("true");
+  expect(answer("received").getAttribute("aria-pressed")).toBe("false");
+  expect(voidSale).not.toHaveBeenCalled();
+  expect(voidEntry).not.toHaveBeenCalled();
+  // A held Enter's repeats never press Void.
+  const repeat = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+  await act(async () => { plain().dispatchEvent(repeat); });
+  expect(repeat.defaultPrevented).toBe(true);
+  await act(async () => plain().click()); await tick();
+  expect(voidSale).not.toHaveBeenCalled();
   expect(voidEntry).toHaveBeenCalledTimes(1);
   expect(voidEntry.mock.calls[0][0]).toMatchObject({ orderId, reason: "Duplicate sale" });
 });

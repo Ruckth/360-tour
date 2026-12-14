@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -7,6 +7,9 @@ const KEYS = new Set([" ", "Enter"]);
 /** How far a held pointer may drift (px) before the hold is cancelled. */
 const SLOP = 10;
 type Phase = "idle" | "holding" | "busy" | "done";
+
+/** The plain one-tap confirm that "Confirm without holding" brings back (an outline Button): money out is never primary. */
+export const PLAIN_CONFIRM = "h-auto min-h-12 w-full whitespace-normal text-[15px] border-destructive/50 text-destructive hover:bg-destructive/5 hover:text-destructive disabled:opacity-100 disabled:border-border disabled:text-muted-foreground";
 
 /** For one-tap confirms next to a hold: a held Enter's repeats never activate them. */
 export function ignoreKeyRepeat(event: KeyboardEvent) {
@@ -37,16 +40,19 @@ export function useCatchFocus(target: RefObject<HTMLElement | null>, when: unkno
 
 /**
  * Confirms only after a 1 s hold (pointer, or Space/Enter held). Letting go early cancels and does nothing
- * (WCAG 2.5.2). The label never changes while held: a white copy of it is clipped to the red fill, so the
- * text is red on white or white on red at every point. Sliding off, scrolling, or the window losing
- * focus cancels too. onConfirm runs exactly once per hold; when it resolves false (the action failed),
- * the button resets. It stays focusable while busy (aria-disabled), so focus never drops.
+ * (WCAG 2.5.2). The label never changes while held: a copy of it in the fill's foreground colour is clipped
+ * to the fill, so every part of the text keeps its contrast. Sliding off, scrolling, the window losing focus,
+ * becoming disabled or a new `resetKey` cancels too. onConfirm runs exactly once per hold; when it
+ * returns false or throws (the action failed), the button resets. It stays focusable while busy
+ * (aria-disabled), so focus never drops.
  */
-export function HoldButton({ label, doneLabel, copy, disabled = false, onConfirm, onFallback, className, ...rest }: {
+export function HoldButton({ label, doneLabel, copy, disabled = false, resetKey, onConfirm, onFallback, className, ...rest }: {
   label: ReactNode;
   doneLabel: ReactNode;
   copy: HoldButtonCopy;
   disabled?: boolean;
+  /** What the hold confirms (say, the amount and reason): a change mid-hold cancels it, so it confirms only what was on screen. */
+  resetKey?: unknown;
   onConfirm: () => Promise<boolean> | boolean | void;
   onFallback?: () => void;
   className?: string;
@@ -62,31 +68,34 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, onConfirm
   const timers = useRef<{ done?: ReturnType<typeof setTimeout>; tick?: ReturnType<typeof setInterval> }>({});
   const [stepped, setStepped] = useState(false);
   const origin = useRef({ x: 0, y: 0 });
-  // The hold confirms with the props of its last render, and not when it became disabled meanwhile.
-  const latest = useRef({ disabled, onConfirm });
-  useLayoutEffect(() => { latest.current = { disabled, onConfirm }; });
+  // The hold confirms with the onConfirm of its last render.
+  const latest = useRef(onConfirm);
+  useLayoutEffect(() => { latest.current = onConfirm; });
   const holding = phase === "holding";
   const full = phase !== "idle";
   // Busy and done keep the red face even when the parent disables the button meanwhile.
   const off = disabled && phase === "idle";
 
   const clear = () => { clearTimeout(timers.current.done); clearInterval(timers.current.tick); timers.current = {}; };
+  // Touches only refs and a state setter, so one function serves every render and the listeners below.
+  const stop = useCallback(() => { if (now.current === "holding") { clear(); go("idle"); } }, []);
   useEffect(() => clear, []);
+  // Becoming disabled or a new resetKey drops a running hold at once (a layout effect, so before its timer can fire).
+  useLayoutEffect(() => stop(), [disabled, resetKey, stop]);
   // Switching apps or windows mid-hold cancels it (Safari sends no pointer event then).
   useEffect(() => {
     if (!holding) return;
-    const cancel = () => { clear(); go("idle"); };
-    const hidden = () => { if (document.visibilityState === "hidden") cancel(); };
-    window.addEventListener("blur", cancel);
+    const hidden = () => { if (document.visibilityState === "hidden") stop(); };
+    window.addEventListener("blur", stop);
     document.addEventListener("visibilitychange", hidden);
-    return () => { window.removeEventListener("blur", cancel); document.removeEventListener("visibilitychange", hidden); };
-  }, [holding]);
+    return () => { window.removeEventListener("blur", stop); document.removeEventListener("visibilitychange", hidden); };
+  }, [holding, stop]);
 
   async function confirm() {
     clear();
-    if (latest.current.disabled) { go("idle"); return; }
     go("busy");
-    const ok = await Promise.resolve(latest.current.onConfirm()).catch(() => false);
+    let ok: boolean | void = false;
+    try { ok = await latest.current(); } catch { ok = false; }
     go(ok === false ? "idle" : "done");
     if (ok !== false) navigator.vibrate?.(20);
   }
@@ -99,11 +108,6 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, onConfirm
     go("holding");
     timers.current.tick = setInterval(() => setLeft(Math.max(0, HOLD_MS - (Date.now() - t0))), 100);
     timers.current.done = setTimeout(() => void confirm(), HOLD_MS);
-  }
-  function stop() {
-    if (now.current !== "holding") return;
-    clear();
-    go("idle");
   }
   const mine = (event: { pointerId: number }) => holder.current === event.pointerId;
   // Filling takes the full second (stepped with reduced motion); letting go slides back.
@@ -141,7 +145,11 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, onConfirm
         onPointerUp={(event) => { if (mine(event)) stop(); }}
         onPointerCancel={(event) => { if (mine(event)) stop(); }}
         onLostPointerCapture={(event) => { if (mine(event)) stop(); }}
-        onKeyDown={(event) => { if (KEYS.has(event.key)) { event.preventDefault(); if (!event.repeat) start("key"); } }}
+        onKeyDown={(event) => {
+          if (!KEYS.has(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+          event.preventDefault();
+          if (!event.repeat) start("key");
+        }}
         onKeyUp={(event) => { if (KEYS.has(event.key)) { event.preventDefault(); if (holder.current === "key") stop(); } }}
         onBlur={stop}
         onContextMenu={(event) => event.preventDefault()}
@@ -154,10 +162,12 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, onConfirm
       >
         <span aria-hidden className="absolute inset-0 origin-left bg-destructive" style={{ ...motion, transform: `scaleX(${full ? 1 : 0})` }} />
         <span className={cn(face, "relative")}>{text}</span>
-        {off ? null : <span aria-hidden className={cn(face, "absolute inset-0 text-white")} style={{ ...motion, clipPath: `inset(0 ${full ? 0 : 100}% 0 0)` }}>{text}</span>}
+        {off ? null : <span aria-hidden className={cn(face, "absolute inset-0 text-destructive-foreground")} style={{ ...motion, clipPath: `inset(0 ${full ? 0 : 100}% 0 0)` }}>{text}</span>}
       </button>
-      <p id={hintId} role="status" className="min-h-[2lh] text-center text-xs text-muted-foreground text-pretty">
-        {holding ? <>{copy.holding}<span aria-hidden> · {copy.seconds((left / 1000).toFixed(1))}</span></> : phase === "busy" ? copy.busy : phase === "done" ? copy.done : copy.hint}
+      <p id={hintId} className="min-h-[2lh] text-center text-xs text-muted-foreground text-pretty">
+        {/* Only the phase is announced; the countdown beside it is visual. */}
+        <span role="status">{holding ? copy.holding : phase === "busy" ? copy.busy : phase === "done" ? copy.done : copy.hint}</span>
+        {holding ? <span aria-hidden> · {copy.seconds((left / 1000).toFixed(1))}</span> : null}
       </p>
       {copy.fallback && onFallback && phase === "idle" ? (
         <button type="button" onClick={onFallback} className="justify-self-center rounded px-3 py-1 pointer-coarse:min-h-11 text-xs font-medium text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">

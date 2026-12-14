@@ -1152,6 +1152,8 @@
       "withoutHolding": "Confirm without holding",
       "pickReason": "Pick a reason first",
       "chooseAnswer": "Choose an answer first",
+      "chooseAmount": "Choose an amount first",
+      "voidPlain": "Void {amount}",
       "refundPlain": "Hold to refund"
     }
   }

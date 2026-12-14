@@ -1152,6 +1152,8 @@
       "withoutHolding": "ยืนยันโดยไม่ต้องกดค้าง",
       "pickReason": "เลือกเหตุผลก่อน",
       "chooseAnswer": "เลือกคำตอบก่อน",
+      "chooseAmount": "เลือกจำนวนเงินก่อน",
+      "voidPlain": "ยกเลิกบิล {amount}",
       "refundPlain": "กดค้างเพื่อคืนเงิน"
     }
   }

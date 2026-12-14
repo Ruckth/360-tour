@@ -1152,6 +1152,8 @@
       "withoutHolding": "दबाए रखे बिना पुष्टि करें",
       "pickReason": "पहले कारण चुनें",
       "chooseAnswer": "पहले जवाब चुनें",
+      "chooseAmount": "पहले राशि चुनें",
+      "voidPlain": "{amount} रद्द करें",
       "refundPlain": "रिफ़ंड के लिए दबाए रखें"
     }
   }

@@ -1152,6 +1152,8 @@
       "withoutHolding": "Confirmar sin mantener",
       "pickReason": "Primero elige un motivo",
       "chooseAnswer": "Primero elige una respuesta",
+      "chooseAmount": "Primero elige un importe",
+      "voidPlain": "Anular {amount}",
       "refundPlain": "Mantén para reembolsar"
     }
   }

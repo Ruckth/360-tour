@@ -1152,6 +1152,8 @@
       "withoutHolding": "无需长按直接确认",
       "pickReason": "请先选择原因",
       "chooseAnswer": "请先选择答案",
+      "chooseAmount": "请先选择金额",
+      "voidPlain": "作废 {amount}",
       "refundPlain": "长按退款"
     }
   }

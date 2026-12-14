@@ -13,10 +13,11 @@ const receipt = (page: Page) => page.getByRole("article", { name: "Receipt" });
 /** What a finished refund or request says, under its line. */
 const note = (page: Page, text: string) => items(page).locator("[data-line-note]").filter({ hasText: text });
 const RECORD = /^Hold to refund/;
-/** Records with the 1 s hold (Space held on the button); letting go early would record nothing. */
+/** Records with the 1 s hold (Space held on the button, with slack for a slow runner); letting go early would record nothing. */
+const HOLD = { delay: 1400 };
 async function hold(button: Locator) {
   await expect(button).toBeEnabled();
-  await button.press("Space", { delay: 1100 });
+  await button.press("Space", HOLD);
 }
 
 async function refund(page: Page, line: string, amount: string | null, reason: string, title = "Refund") {
@@ -96,8 +97,10 @@ test("a refund over what is left shows the server's remaining amount", async ({ 
   const form = await refund(page, "Thai massage 60", null, "Wrong service");
   // Another till returns ฿500 on the same line before this one is sent.
   await page.evaluate(() => window.fixture.refundFromAnotherTill("Thai massage 60", 50_000));
-  const recordAll = form.getByRole("button", { name: "Hold to refund ฿1,200" });
-  if (await recordAll.count()) await hold(recordAll);
+  // Held by its stable hook, not its label: if the live remaining lands first the hold is disabled and this
+  // does nothing; otherwise the server refuses ฿1,200 and says what is left. Either way the form offers ฿700.
+  await form.locator("[data-refund-hold]").press("Space", HOLD);
+  await expect(form.getByRole("button", { name: "Use remaining amount" })).toBeVisible();
   await expect(form.getByRole("textbox", { name: "Amount (฿)" })).toHaveValue("1200");
   await form.getByRole("button", { name: "Use remaining amount" }).click();
   await expect(form.getByRole("textbox", { name: "Amount (฿)" })).toHaveValue("700");

@@ -1152,6 +1152,8 @@
       "withoutHolding": "長押しせずに確定",
       "pickReason": "先に理由を選んでください",
       "chooseAnswer": "先に回答を選んでください",
+      "chooseAmount": "先に金額を選んでください",
+      "voidPlain": "{amount} を取消",
       "refundPlain": "長押しで返金"
     }
   }

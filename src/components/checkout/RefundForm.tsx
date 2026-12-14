@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Spinner } from "@/components/ui/spinner";
-import { HoldButton, ignoreKeyRepeat, useCatchFocus } from "@/components/ui/hold-button";
+import { HoldButton, PLAIN_CONFIRM, ignoreKeyRepeat, useCatchFocus } from "@/components/ui/hold-button";
 import { cn } from "@/lib/utils";
 import { newAttemptKey } from "./pay-desk";
 import type { OrderLine, OrderView } from "./types";
@@ -76,7 +76,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
   const [movedToReturns, setMovedToReturns] = useState<string | null>(null);
   const hold = useHoldCopy("refund");
   const [direct, setDirect] = useState(false);
-  const holding = !ask && !direct;
+  const needsHold = !ask && !direct;
   // The heading, not Record: a held Enter that opened this must not record.
   useEffect(() => { if (direct) titleRef.current?.focus(); }, [direct]);
   const alertRef = useRef<HTMLParagraphElement>(null);
@@ -101,7 +101,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
   const ready = satang !== null && satang <= cap && Boolean(reason.trim()) && (uncertain || !(ask && waiting)) && !movedToReturns;
   const chosen = satang === null ? null : satang === all ? "all" : satang === half ? "half" : null;
   const money = satang !== null && satang <= cap ? satangMoney(satang, line.currency) : null;
-  const pending = !amount ? "Choose an amount" : !reason.trim() ? "Pick a reason" : null;
+  const pending = !amount ? hold.t("chooseAmount") : !reason.trim() ? hold.t("pickReason") : null;
 
   /** True once the refund (or its request) is recorded. */
   async function submit() {
@@ -161,7 +161,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
     <form
       ref={formRef}
       // While a hold confirms, Enter in a field never records the refund.
-      onSubmit={(event) => { event.preventDefault(); if (!holding) void submit(); }}
+      onSubmit={(event) => { event.preventDefault(); if (!needsHold) void submit(); }}
       onKeyDown={(event) => {
         // Not from the method list's popup, which portals out of the form and closes itself first.
         if (event.key === "Escape" && !saving && event.currentTarget.contains(event.target as Node)) {
@@ -239,10 +239,10 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
       {movedToReturns ? <MovedToReturns view={view} line={line} code={movedToReturns} /> : null}
       <div className="grid grid-cols-[auto_1fr] items-start gap-2">
         <Button type="button" variant="ghost" className="h-11" disabled={saving} onClick={onCancel}>Cancel</Button>
-        {holding ? (
+        {needsHold ? (
           <HoldButton
-            // A new amount, method or reason starts a new hold: it confirms only what was on screen when it began.
-            key={`${satang}|${method}|${reason.trim()}`}
+            // A new amount, method or reason drops a running hold: it confirms only what was on screen.
+            resetKey={`${satang}|${method}|${reason.trim()}`}
             data-refund-hold=""
             label={uncertain ? hold.t("retryRefund") : pending ?? (money ? hold.t("refund", { amount: money }) : hold.t("refundPlain"))}
             doneLabel={hold.t("refunded")}
@@ -252,7 +252,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
             onFallback={() => setDirect(true)}
           />
         ) : (
-          <Button type="submit" onKeyDown={ignoreKeyRepeat} variant="outline" className="h-auto min-h-12 w-full whitespace-normal text-[15px] border-destructive/50 text-destructive hover:bg-destructive/5 hover:text-destructive disabled:opacity-100 disabled:border-border disabled:text-muted-foreground" disabled={!ready || saving}>
+          <Button type="submit" onKeyDown={ignoreKeyRepeat} variant="outline" className={PLAIN_CONFIRM} disabled={!ready || saving}>
             {saving ? <Spinner label={ask ? "Sending" : "Recording"} className="text-current" /> : null}
             {uncertain ? "Retry same refund" : pending ?? refundButtonLabel(ask, money)}
           </Button>

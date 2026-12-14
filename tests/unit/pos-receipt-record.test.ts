@@ -274,7 +274,7 @@ it("records a one-line refund with no typing, and a retry after a lost answer re
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refund Tea"]')!.click());
   expect(button("All")?.getAttribute("aria-checked")).toBe("false");
   await click("Wrong charge");
-  expect(button("Choose an amount")?.disabled).toBe(true);
+  expect(button("Choose an amount first")?.disabled).toBe(true);
   expect(refund).not.toHaveBeenCalled();
   await click("All");
   await hold(refundHold()); await tick();
