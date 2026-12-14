@@ -10,6 +10,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CustomerId, OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider, pageOf } from "../support/convex-client";
+import { withCommerceMessages } from "../support/commerce-intl";
+import { hold } from "../support/hold";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { PayPanel } from "@/components/checkout/PayPanel";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
@@ -55,6 +57,7 @@ async function paidSale(link = false) {
   return result;
 }
 const correctPayment = () => pickReceiptAction("Correct payment");
+const voidHold = () => document.querySelector<HTMLButtonElement>("[data-void-hold]")!;
 /** Opens "More" in the correction panel: the received date, amount, tenders, customer and own reason. */
 const openMore = () => act(async () => {
   const details = document.querySelector<HTMLDetailsElement>('[data-testid="correct-payment"] details')!;
@@ -69,7 +72,7 @@ const expandHistory = async (title: string) => act(async () => {
 });
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-01T09:12:34Z"));
-  root = createRoot(document.body.appendChild(document.createElement("div")));
+  root = withCommerceMessages(createRoot(document.body.appendChild(document.createElement("div"))));
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -209,12 +212,12 @@ it("asks whether money was received with no default, and voids a mistaken entry 
   expect(yes.disabled).toBe(true); expect(no().disabled).toBe(true);
   await click("Duplicate sale");
   expect(no().disabled).toBe(false);
-  await act(async () => no().click()); await tick();
+  await act(async () => no().click()); await hold(voidHold()); await tick();
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("Connection lost");
   // The attempt is frozen: the reason can't change and Yes can't run on top of it.
   expect(document.querySelector<HTMLInputElement>("#void-reason")!.disabled).toBe(true);
   expect(document.querySelector<HTMLButtonElement>('[data-void-choice="received"]')!.disabled).toBe(true);
-  await act(async () => no().click()); await tick();
+  await hold(voidHold()); await tick();
   expect(voidEntry).toHaveBeenCalledTimes(2);
   expect(voidEntry.mock.calls[1][0]).toEqual(voidEntry.mock.calls[0][0]);
   expect(voidEntry.mock.calls[0][0]).toMatchObject({ expectedCorrectionRevision: 0, reason: "Duplicate sale" });
@@ -230,7 +233,7 @@ it("Void… · Yes voids the sale through pos.voidOrder, which takes no attempt 
   const voidEntry = vi.spyOn(actions, "voidUnreceivedOrder");
   await receipt(backend, orderId); await pickReceiptAction("Void…");
   await click("Wrong guest");
-  await act(async () => document.querySelector<HTMLButtonElement>('[data-void-choice="received"]')!.click()); await tick();
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-void-choice="received"]')!.click()); await hold(voidHold()); await tick();
   expect(voidSale).toHaveBeenCalledExactlyOnceWith({ orderId, reason: "Wrong guest" });
   expect(voidEntry).not.toHaveBeenCalled();
   await show(backend, orderId);

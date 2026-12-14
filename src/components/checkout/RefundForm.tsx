@@ -1,10 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Spinner } from "@/components/ui/spinner";
+import { HoldButton } from "@/components/ui/hold-button";
 import { cn } from "@/lib/utils";
 import { newAttemptKey } from "./pay-desk";
 import type { OrderLine, OrderView } from "./types";
@@ -25,11 +26,13 @@ import { checkoutErrorText } from "@/shared/format/errors";
 import { needsApproval } from "./staff-approvals";
 import { returnRefusal } from "./returnable-parts";
 import { MovedToReturns } from "./ReturnItemsEntry";
+import { useHoldCopy } from "./commerce-copy";
 
 /**
  * Staff choose the amount and reason. Owners and managers record it; a cashier whose rules keep refunds for
  * managers sends the same refund as a request (staffApprovals.create). One attempt key per opened
- * form, reused by every retry, so a lost response never records the refund twice.
+ * form, reused by every retry, so a lost response never records the refund twice. Recording takes a 1 s
+ * hold; "Confirm without holding" brings back the plain Record button. Requests stay one tap.
  */
 export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChange, onBusyChange }: {
   view: OrderView;
@@ -71,6 +74,11 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
   const titleRef = useRef<HTMLParagraphElement>(null);
   // The receipt became a commerce receipt, or has an open return: its money goes through Return items.
   const [movedToReturns, setMovedToReturns] = useState<string | null>(null);
+  const hold = useHoldCopy("refund");
+  const [direct, setDirect] = useState(false);
+  const holding = !ask && !direct;
+  const recordRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (direct) (recordRef.current?.disabled ? titleRef.current : recordRef.current)?.focus(); }, [direct]);
 
   const [initialMethod] = useState(method);
   const dirty = typed !== null || method !== initialMethod || Boolean(reason.trim());
@@ -90,10 +98,12 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
   const amountProblem = !amount.trim() ? null : satang === null ? "Enter an amount above ฿0." : satang > cap ? `Up to ${satangMoney(cap, line.currency)}.` : null;
   const ready = satang !== null && satang <= cap && Boolean(reason.trim()) && (uncertain || !(ask && waiting)) && !movedToReturns;
   const chosen = satang === null ? null : satang === all ? "all" : satang === half ? "half" : null;
+  const money = satang !== null && satang <= cap ? satangMoney(satang, line.currency) : null;
+  const pending = !amount ? "Choose an amount" : !reason.trim() ? "Pick a reason" : null;
 
-  async function submit(event?: FormEvent) {
-    event?.preventDefault();
-    if (lock.current || !ready || satang === null) return;
+  /** True once the refund (or its request) is recorded. */
+  async function submit() {
+    if (lock.current || !ready || satang === null) return false;
     lock.current = true;
     // An unknown response must replay exactly the same refund, including its method and reason.
     attempt.current ??= { amountSatang: satang, method, reason: reason.trim(), ask };
@@ -114,6 +124,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
         const { refund } = await actions.refundLine({ orderId: view.order._id, lineId: line._id, amount: submitted.amountSatang, currency: line.currency, method: submitted.method, reason: clean, idempotencyKey: key });
         onDone(`Refunded ${satangMoney(refund.amount, refund.currency)} · ${clean}`);
       }
+      return true;
     } catch (err) {
       const refused = answeredRefusal(err);
       if (refused) attempt.current = null;
@@ -122,7 +133,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
         // Nothing was written; the same form becomes a request.
         setRefused(true);
         setError("This needs a manager. Send it as a request.");
-        return;
+        return false;
       }
       const moved = returnRefusal(err);
       if (moved && (moved.code === "USE_RETURN_ITEMS" || moved.code === "RETURN_IN_PROGRESS")) {
@@ -130,13 +141,14 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
         attempt.current = null;
         setUncertain(false);
         setMovedToReturns(moved.code);
-        return;
+        return false;
       }
       const remaining = remainingFromError(err);
       if (remaining !== null) {
         setServerCap(remaining);
       }
       setError(checkoutErrorText(err, ask ? "Couldn’t send the request. Try again." : "Couldn’t record the refund. Try again."));
+      return false;
     } finally {
       lock.current = false;
       setSaving(false);
@@ -146,7 +158,8 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
   return (
     <form
       ref={formRef}
-      onSubmit={(event) => void submit(event)}
+      // While a hold confirms, Enter in a field never records the refund.
+      onSubmit={(event) => { event.preventDefault(); if (!holding) void submit(); }}
       onKeyDown={(event) => {
         // Not from the method list's popup, which portals out of the form and closes itself first.
         if (event.key === "Escape" && !saving && event.currentTarget.contains(event.target as Node)) {
@@ -222,12 +235,24 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
       {uncertain ? <p role="status" className="text-xs text-muted-foreground">Retry sends the same refund, so it is never recorded twice.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : ask && waiting ? <p className="text-sm text-muted-foreground">A request is already waiting.</p> : null}
       {movedToReturns ? <MovedToReturns view={view} line={line} code={movedToReturns} /> : null}
-      <div className="grid grid-cols-[auto_1fr] gap-2">
+      <div className="grid grid-cols-[auto_1fr] items-start gap-2">
         <Button type="button" variant="ghost" className="h-11" disabled={saving} onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="outline" className="h-auto min-h-12 w-full whitespace-normal text-[15px] border-destructive/50 text-destructive hover:bg-destructive/5 hover:text-destructive disabled:opacity-100 disabled:border-border disabled:text-muted-foreground" disabled={!ready || saving}>
-          {saving ? <Spinner label={ask ? "Sending" : "Recording"} className="text-current" /> : null}
-          {uncertain ? "Retry same refund" : !amount ? "Choose an amount" : !reason.trim() ? "Pick a reason" : refundButtonLabel(ask, satang !== null && satang <= cap ? satangMoney(satang, line.currency) : null)}
-        </Button>
+        {holding ? (
+          <HoldButton
+            data-refund-hold=""
+            label={uncertain ? hold.t("retryRefund") : pending ?? (money ? hold.t("refund", { amount: money }) : refundButtonLabel(false, null))}
+            doneLabel={hold.t("refunded")}
+            copy={hold.copy}
+            disabled={!ready || saving}
+            onConfirm={submit}
+            onFallback={() => setDirect(true)}
+          />
+        ) : (
+          <Button ref={recordRef} type="submit" variant="outline" className="h-auto min-h-12 w-full whitespace-normal text-[15px] border-destructive/50 text-destructive hover:bg-destructive/5 hover:text-destructive disabled:opacity-100 disabled:border-border disabled:text-muted-foreground" disabled={!ready || saving}>
+            {saving ? <Spinner label={ask ? "Sending" : "Recording"} className="text-current" /> : null}
+            {uncertain ? "Retry same refund" : pending ?? refundButtonLabel(ask, money)}
+          </Button>
+        )}
       </div>
     </form>
   );

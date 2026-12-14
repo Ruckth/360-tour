@@ -1135,6 +1135,21 @@
       "removeGuest": "Quitar un huésped",
       "stayUnlinked": "Estancia desvinculada. Vuelve a elegir al huésped para vincular su estancia.",
       "severalStays": "Coinciden varias estancias. Usa «Vincular a una estancia» para elegir una."
+    },
+    "hold": {
+      "void": "Mantén para anular {amount}",
+      "refund": "Mantén para reembolsar {amount}",
+      "retryRefund": "Mantén para reintentar el mismo reembolso",
+      "hint": "Mantén 1 s. Suelta para cancelar. Teclado: mantén Espacio o Intro.",
+      "holding": "Sigue manteniendo",
+      "seconds": "{seconds} s",
+      "voiding": "Anulando…",
+      "refunding": "Registrando el reembolso…",
+      "voided": "Pago anulado",
+      "voidedHint": "Este pago ya está anulado.",
+      "refunded": "Reembolso registrado",
+      "refundedHint": "El reembolso está registrado.",
+      "withoutHolding": "Confirmar sin mantener"
     }
   }
 }

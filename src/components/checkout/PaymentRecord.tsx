@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { HoldButton } from "@/components/ui/hold-button";
 import { cn } from "@/lib/utils";
 import { TENDER_METHODS, formatReceiptNumber, roundMoney, type TenderMethod } from "convex/shared/orderMath";
 import { newAttemptKey } from "./pay-desk";
@@ -34,6 +35,7 @@ import { checkoutErrorText } from "@/shared/format/errors";
 import { historyTime } from "./OrderHistory";
 import { paymentDateInput, paymentDateValue } from "./payment-time";
 import { InlineErrorBoundary } from "./ErrorBoundary";
+import { useHoldCopy } from "./commerce-copy";
 
 /*
  * The payment as it stands now (History › Payments) and the two ways to fix a sale from the
@@ -412,7 +414,8 @@ type VoidChoice = "received" | "unreceived";
  * (pos.voidOrder; its stays and appointments stay paid). No voids it as entered by mistake
  * (pos.voidUnreceivedOrder, which reopens their balances), with one attempt key and the reviewed
  * correction revision, reused by a retry. Each choice says what it does. A cashier whose rules keep
- * that choice for managers sends it as a request instead.
+ * that choice for managers sends it as a request instead (one tap, as before). Otherwise the answer
+ * arms a 1 s hold; "Confirm without holding" turns the answers back into one-tap actions.
  */
 export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }: TaskProps & { waiting: boolean }) {
   const actions = useCheckoutActions();
@@ -431,15 +434,23 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
   const unreceived = useRef<Parameters<CheckoutActions["voidUnreceivedOrder"]>[0] | null>(null);
   const [frozen, setFrozen] = useState(false);
   const lock = useRef(false);
+  const hold = useHoldCopy("void");
+  // Without holding, each answer acts on its own tap.
+  const [direct, setDirect] = useState(false);
+  const [picked, setPicked] = useState<VoidChoice | null>(null);
+  const armed = picked && !ask(picked) ? picked : null;
+  const answers = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (direct) (answers.current?.querySelector<HTMLButtonElement>("button:enabled") ?? title.current)?.focus(); }, [direct, title]);
   useEffect(() => onBusyChange(busy !== null), [busy, onBusyChange]);
   const dirty = reason !== "";
   useEffect(() => { onDraftChange(dirty); return () => onDraftChange(false); }, [dirty, onDraftChange]);
   const { attached } = voidReopens(view);
   const receipt = `${formatReceiptNumber(view.order.receiptNumber ?? 0)} · ${formatMoney(view.totals.total)}`;
 
+  /** True once the void (or its request) is recorded. */
   async function choose(choice: VoidChoice) {
     const clean = reason.trim();
-    if (lock.current || !clean) return;
+    if (lock.current || !clean) return false;
     lock.current = true;
     setBusy(choice);
     setError("");
@@ -450,28 +461,30 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
           choice === "received" ? { kind: "voidPaidSale" } : { kind: "paymentFix", action: "voidUnreceivedOrder" },
           clean,
         );
-        if (failed) setError(failed);
-        else onDone(`Sent to a manager · void ${receipt}`);
-        return;
+        if (failed) { setError(failed); return false; }
+        onDone(`Sent to a manager · void ${receipt}`);
+        return true;
       }
       if (choice === "received") {
         await actions.voidOrder({ orderId: view.order._id, reason: clean });
         onDone(attached ? "Sale voided · bookings stay paid" : "Sale voided · no refund sent");
-        return;
+        return true;
       }
       unreceived.current ??= { orderId: view.order._id, idempotencyKey: newAttemptKey(), expectedCorrectionRevision: revision, reason: clean };
       setFrozen(true);
       await actions.voidUnreceivedOrder(unreceived.current);
       onDone(attached ? "Entered by mistake · their balances reopen" : "Entered by mistake · voided, nothing received");
+      return true;
     } catch (err) {
       if (cashier && needsApproval(err)) {
         // Nothing was written; this choice becomes a request.
         if (choice === "unreceived") { unreceived.current = null; setFrozen(false); }
         setRefused((was) => ({ ...was, [choice]: true }));
         setError("This needs a manager. Send it as a request.");
-        return;
+        return false;
       }
       setError(checkoutErrorText(err, "Couldn't void the receipt."));
+      return false;
     } finally {
       lock.current = false;
       setBusy(null);
@@ -479,18 +492,22 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
   }
 
   const blocked = (choice: VoidChoice) => busy !== null || !reason.trim() || (ask(choice) && waiting) || (frozen && choice === "received");
-  const option = (choice: VoidChoice, answer: string, text: string) => (
-    <button
-      type="button"
-      data-void-choice={choice}
-      disabled={blocked(choice)}
-      onClick={() => void choose(choice)}
-      className="grid min-h-14 w-full gap-0.5 rounded-xl border border-border bg-background px-4 py-2.5 text-left text-sm transition-colors hover:border-destructive/60 hover:bg-destructive/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-    >
-      <span className="flex items-center gap-2 font-semibold">{busy === choice ? <Spinner className="text-current" /> : null}{answer}</span>
-      <span className="text-muted-foreground">{text}</span>
-    </button>
-  );
+  const option = (choice: VoidChoice, answer: string, text: string) => {
+    const acts = direct || ask(choice);
+    return (
+      <button
+        type="button"
+        data-void-choice={choice}
+        aria-pressed={acts ? undefined : picked === choice}
+        disabled={blocked(choice)}
+        onClick={() => (acts ? void choose(choice) : setPicked(choice))}
+        className="grid min-h-14 w-full gap-0.5 rounded-xl border border-border bg-background px-4 py-2.5 text-left text-sm transition-colors hover:border-destructive/60 hover:bg-destructive/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-pressed:border-destructive aria-pressed:bg-destructive/5 aria-pressed:ring-1 aria-pressed:ring-destructive"
+      >
+        <span className="flex items-center gap-2 font-semibold">{acts && busy === choice ? <Spinner className="text-current" /> : null}{answer}</span>
+        <span className="text-muted-foreground">{text}</span>
+      </button>
+    );
+  };
 
   return (
     <section
@@ -502,11 +519,22 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
       {/* The receipt number and total are in the header right above. */}
       <h3 id="void-title" ref={title} tabIndex={-1} aria-label={`Void ${receipt}`} className="rounded font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">Void</h3>
       <ReasonField value={reason} onChange={setReason} chips={REASON_CHIPS.void} disabled={busy !== null || frozen} id="void-reason" />
-      <div role="group" aria-labelledby="void-question" className="grid gap-2">
+      <div ref={answers} role="group" aria-labelledby="void-question" className="grid gap-2">
         <p id="void-question" className="text-sm font-semibold">Money received?</p>
         {option("received", ask("received") ? "Yes · ask a manager" : "Yes", attached ? "Bookings stay paid" : "No refund sent")}
         {option("unreceived", ask("unreceived") ? "No · ask a manager" : "No", attached ? "Balances reopen" : "Entered by mistake")}
       </div>
+      {!direct && !(ask("received") && ask("unreceived")) ? (
+        <HoldButton
+          data-void-hold=""
+          label={hold.t("void", { amount: formatMoney(view.totals.total) })}
+          doneLabel={hold.t("voided")}
+          copy={hold.copy}
+          disabled={!armed || blocked(armed)}
+          onConfirm={() => (armed ? choose(armed) : false)}
+          onFallback={() => setDirect(true)}
+        />
+      ) : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : (ask("received") || ask("unreceived")) && waiting ? <p className="text-sm text-muted-foreground">A request is already waiting.</p> : null}
     </section>
   );
