@@ -133,7 +133,7 @@ export function OrderPanel({
   const creditKey = orderId && payerCredit && payerCredit.customerId === view?.order.customerId ? creditChoiceKey(orderId, payerCredit) : null;
   const [creditFor, setCreditFor] = useState<string | null>(null);
   if (creditFor !== null && creditFor !== creditKey) setCreditFor(null);
-  const credit = creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && view && canSpendVoucher(lines, view.order.bookingId ?? view.order.tripBookingId)
+  const credit = creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && view && canSpendVoucher(lines, view.order.bookingId)
     ? creditAmounts(payerCredit, view)
     : null;
   const creditUsed = credit?.applied ?? 0;
@@ -313,15 +313,17 @@ export function OrderPanel({
                 {formatMoney(view.tripStay.balanceOwed, view.tripStay.currency)}{" "}
                 <span className="text-xs font-normal text-muted-foreground">· unchanged</span>
               </p>
-              {view.order.state === "unpaid" && !rowsLocked ? (
-                <button
+              {view.order.state === "unpaid" && !rowsLocked && !view.order.guestSource ? (
+                <Button
                   type="button"
+                  variant="link"
+                  size="sm"
                   disabled={busy}
                   onClick={() => void run((id) => actions.linkTripStay({ orderId: id, tripBookingId: null }))}
-                  className="mt-0.5 text-xs font-medium text-muted-foreground underline hover:text-foreground disabled:opacity-50"
+                  className="mt-0.5 h-auto px-0 py-0.5 text-xs font-medium text-muted-foreground underline hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-2"
                 >
                   Unlink stay
-                </button>
+                </Button>
               ) : null}
             </div>
           </div>
@@ -436,7 +438,7 @@ export function OrderPanel({
                     ))}
                     <Button variant="outline" aria-label="Split payment" className="h-auto min-h-11 min-w-0 px-1 py-2 text-sm lg:text-[13px]" disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
                   </div>
-                  {lines.some((line) => line.kind === "stay_addon") || Boolean(view?.order.tripBookingId) ? (
+                  {lines.some((line) => line.kind === "stay_addon") ? (
                     <p data-testid="voucher-stay-rule" className="mt-2 text-xs text-muted-foreground">Vouchers can&apos;t be used on stay orders.</p>
                   ) : null}
                 </>

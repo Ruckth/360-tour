@@ -1,10 +1,11 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CalendarDays, Search, X } from "lucide-react";
-import { useDeferredValue, useId, useState, type FormEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { MAX_QTY, roundMoney } from "convex/shared/orderMath";
-import { STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty } from "convex/shared/stayAddOns";
+import { STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty, stayAddOnQtyOnOrder } from "convex/shared/stayAddOns";
 import { formatMoney } from "@/shared/format";
+import { errorText } from "@/shared/format/errors";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -35,6 +36,10 @@ function StayReferencePicker({
 }) {
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query.trim());
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    searchRef.current?.focus({ preventScroll: true });
+  }, []);
   const stays = useQuery(api.pos.sourceReads.listStayReferences, {
     ...(orderId ? { orderId } : {}),
     ...(deferred ? { query: deferred } : {}),
@@ -50,6 +55,7 @@ function StayReferencePicker({
       <div className="relative">
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
+          ref={searchRef}
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -88,6 +94,26 @@ function StayReferencePicker({
   );
 }
 
+/** Loads stay add-on units already on other active/paid orders for a stay picked inside the sheet. */
+function PickedStayUsage({
+  bookingId,
+  orderId,
+  onLoaded,
+}: {
+  bookingId: StayReference["bookingId"];
+  orderId: OrderId | null;
+  onLoaded: (bookingId: StayReference["bookingId"], used: readonly { stayAddOnId: string; qty: number }[]) => void;
+}) {
+  const used = useQuery(api.pos.sourceReads.stayAddOnUsage, {
+    tripBookingId: bookingId,
+    ...(orderId ? { excludeOrderId: orderId } : {}),
+  });
+  useEffect(() => {
+    if (used) onLoaded(bookingId, used);
+  }, [bookingId, used, onLoaded]);
+  return null;
+}
+
 /**
  * Quantity sheet for adding a catalogue stay add-on at the desk.
  * Sets quantity locally with the Motion-free QuantityStepper, optionally links a stay reference
@@ -107,7 +133,7 @@ export function StayAddOnSheet({
   lines: readonly OrderLine[];
   tripStay: TripStay | null;
   tripStayAddOnUsed?: readonly { stayAddOnId: string; qty: number }[];
-  onAdd: (item: CatalogItem) => void;
+  onAdd: (item: CatalogItem) => void | Promise<string | null | void>;
   onClose: () => void;
 }) {
   const id = useId();
@@ -115,15 +141,26 @@ export function StayAddOnSheet({
   const [note, setNote] = useState("");
   const [pickingStay, setPickingStay] = useState(false);
   const [pickedStay, setPickedStay] = useState<StayReference | null>(null);
+  const [pickedUsage, setPickedUsage] = useState<{ bookingId: StayReference["bookingId"]; used: readonly { stayAddOnId: string; qty: number }[] } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+
+  const handlePickedUsage = useCallback(
+    (bookingId: StayReference["bookingId"], used: readonly { stayAddOnId: string; qty: number }[]) => {
+      setPickedUsage({ bookingId, used });
+    },
+    [],
+  );
 
   const activeStay = tripStay ?? pickedStay;
-  const onOrderQty = lines
-    .filter((line) => line.kind === "stay_addon" && line.stayAddOnId === addOn._id)
-    .reduce((sum, line) => sum + line.qty, 0);
-  const onOtherOrdersQty =
+  const onOrderQty = stayAddOnQtyOnOrder(lines, addOn._id);
+  const otherUsageSource =
     activeStay && tripStay && activeStay.bookingId === tripStay.bookingId
-      ? (tripStayAddOnUsed?.find((entry) => entry.stayAddOnId === addOn._id)?.qty ?? 0)
-      : 0;
+      ? tripStayAddOnUsed
+      : pickedStay && !tripStay && pickedUsage?.bookingId === pickedStay.bookingId
+        ? pickedUsage.used
+        : undefined;
+  const onOtherOrdersQty = otherUsageSource?.find((entry) => entry.stayAddOnId === addOn._id)?.qty ?? 0;
   const usedQty = onOrderQty + onOtherOrdersQty;
   const maxForStay = stayAddOnMaxForProperty(addOn, activeStay?.propertyId);
   const remaining = maxForStay === null ? MAX_QTY : Math.max(0, Math.min(MAX_QTY, maxForStay - usedQty));
@@ -132,12 +169,16 @@ export function StayAddOnSheet({
 
   const unitLabel = STAY_ADD_ON_CHARGE_UNIT_LABELS[addOn.chargeUnit];
   const nouns = UNIT_NOUNS[addOn.chargeUnit];
-  const limitMessage =
+  const baseLimitMessage =
     maxForStay !== null
       ? activeStay && addOn.limit.kind === "per_property"
         ? `Up to ${maxForStay} in ${activeStay.propertyName}.`
         : `Up to ${maxForStay} for this stay.`
       : `At most ${MAX_QTY} per row.`;
+  const limitMessage =
+    onOtherOrdersQty > 0 && maxForStay !== null
+      ? `${baseLimitMessage} ${onOtherOrdersQty} already on this stay.`
+      : baseLimitMessage;
 
   const subtitleParts = [
     `${formatMoney(addOn.price, addOn.currency)} ${unitLabel}`,
@@ -152,24 +193,39 @@ export function StayAddOnSheet({
         ? `${activeStay ? `${activeStay.propertyName} already has` : "Already reached"} the maximum of ${maxForStay} for this stay.`
         : null;
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    if (remaining <= 0 || clampedQty < 1) return;
+    if (remaining <= 0 || clampedQty < 1 || submitting) return;
     const trimmed = note.trim();
-    onAdd({
-      kind: "stay_addon",
-      stayAddOnId: addOn._id,
-      qty: clampedQty,
-      ...(trimmed ? { note: trimmed } : {}),
-      ...(pickedStay && !tripStay ? { tripBookingId: pickedStay.bookingId } : {}),
-    });
-    onClose();
+    setSubmitError("");
+    setSubmitting(true);
+    try {
+      const errorMessage = await onAdd({
+        kind: "stay_addon",
+        stayAddOnId: addOn._id,
+        qty: clampedQty,
+        ...(trimmed ? { note: trimmed } : {}),
+        ...(pickedStay && !tripStay ? { tripBookingId: pickedStay.bookingId } : {}),
+      });
+      if (typeof errorMessage === "string" && errorMessage) {
+        setSubmitError(errorMessage);
+        return;
+      }
+      onClose();
+    } catch (err) {
+      setSubmitError(errorText(err, "Couldn't add stay add-on. Try again."));
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open onOpenChange={(open) => { if (!open && !submitting) onClose(); }}>
       <CheckoutDialogContent className="max-h-[calc(100dvh-2rem)] max-w-sm overflow-y-auto overscroll-contain p-[min(1.5rem,7.5vw)]">
-        <form onSubmit={submit} className="@container grid min-w-0 gap-4">
+        {pickedStay && !tripStay ? (
+          <PickedStayUsage bookingId={pickedStay.bookingId} orderId={orderId} onLoaded={handlePickedUsage} />
+        ) : null}
+        <form onSubmit={(event) => { void submit(event); }} className="@container grid min-w-0 gap-4">
           <DialogHeader className="@max-[14rem]:pt-8">
             <DialogTitle>{addOn.name}</DialogTitle>
             <DialogDescription>{subtitleParts.join(" · ")}</DialogDescription>
@@ -199,7 +255,7 @@ export function StayAddOnSheet({
                   variant="ghost"
                   className="size-8 shrink-0"
                   aria-label="Remove stay link"
-                  onClick={() => setPickedStay(null)}
+                  onClick={() => { setPickedStay(null); setSubmitError(""); }}
                 >
                   <X aria-hidden className="size-4" />
                 </Button>
@@ -211,6 +267,7 @@ export function StayAddOnSheet({
               onSelect={(stay) => {
                 setPickedStay(stay);
                 setPickingStay(false);
+                setSubmitError("");
               }}
               onCancel={() => setPickingStay(false)}
             />
@@ -272,14 +329,20 @@ export function StayAddOnSheet({
             )}
           </p>
 
+          {submitError ? (
+            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+              {submitError}
+            </p>
+          ) : null}
+
           <DialogFooter>
-            <Button type="button" variant="outline" className="h-auto min-h-10 whitespace-normal" onClick={onClose}>
+            <Button type="button" variant="outline" className="h-auto min-h-10 whitespace-normal" disabled={submitting} onClick={onClose}>
               Cancel
             </Button>
             <Button
               type="submit"
               className="h-auto min-h-10 whitespace-normal font-sans tabular-nums"
-              disabled={remaining <= 0}
+              disabled={remaining <= 0 || submitting}
             >
               {remaining > 0 ? `Add to order · ${formatMoney(lineTotal, addOn.currency)}` : "Add to order"}
             </Button>

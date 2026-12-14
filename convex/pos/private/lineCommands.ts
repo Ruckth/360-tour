@@ -5,9 +5,10 @@ import { assertExistingMoneyFlow } from './returnGuards';
 import type { Infer } from 'convex/values';
 import { MEMBERSHIP_FIXED } from '../../shared/membership';
 import { ConvexError } from 'convex/values';
-import { STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty } from '../../shared/stayAddOns';
+import { STAY_ADD_ON_CHARGE_UNIT_LABELS, sumStayAddOnQuantities } from '../../shared/stayAddOns';
+import { refuse } from '../../shared/refuse';
 import { assertServicePrice, resolveServiceOption } from '../../services/model';
-import type { Doc } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { syncAffiliateCredit } from '../../marketing/model';
 import { appendBookingHistory } from '../../bookings/model';
@@ -21,7 +22,7 @@ import { assertNoPosRefunds } from './orderRefunds';
 import { markOrderValueStale } from './customerValueQueue';
 import { changeSchedule } from '../../shared/serviceSchedule';
 import { type StaffActor } from '../../auth/model';
-import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, assertLineAsSeen, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, linkTripStayArgs, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, stayAddOnUsedByStay, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
+import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, assertLineAsSeen, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, assertStayAddOnQuantityAllowed, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, linkTripStayArgs, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, stayAddOnUsedByStay, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
 import { assertCashierDiscount, canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 import { orderAllows } from './orderStates';
 
@@ -45,33 +46,6 @@ export function stackableOrderLine(lines: Line[], line: LineFields) {
   (line.kind === 'room' ? row.propertyId === line.propertyId : row.name === line.name)
  );
  return same && same.qty < MAX_QTY ? same : undefined;
-}
-
-async function assertStayAddOnQuantityAllowed(
-	ctx: MutationCtx,
-	order: Doc<'orders'>,
-	existingLines: readonly Line[],
-	addOn: Doc<'stayAddOns'>,
-	addQty: number,
-	targetBooking: Doc<'bookings'> | null,
-) {
-	if (targetBooking && addOn.propertyScope === 'selected' && !addOn.propertyIds.includes(targetBooking.propertyId)) {
-		throw new ConvexError(`${addOn.name} is not offered for this villa.`);
-	}
-	const max = stayAddOnMaxForProperty(addOn, targetBooking?.propertyId);
-	if (max === null) return;
-	if (max === 0) {
-		throw new ConvexError(`${addOn.name} is not offered for this villa.`);
-	}
-	const onOrder = existingLines
-		.filter((row) => row.kind === 'stay_addon' && row.stayAddOnId === addOn._id)
-		.reduce((sum, row) => sum + row.qty, 0);
-	const onOtherOrders = targetBooking
-		? ((await stayAddOnUsedByStay(ctx, targetBooking._id, { excludeOrderId: order._id })).get(addOn._id) ?? 0)
-		: 0;
-	if (onOrder + onOtherOrders + addQty > max) {
-		throw new ConvexError(`At most ${max} of ${addOn.name} can be added for this stay.`);
-	}
 }
 
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
@@ -108,6 +82,9 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 			}
 			const note = cleanText(item.note, 'Note', 120);
 			if (item.tripBookingId) {
+				if (order.guestSource && order.tripBookingId !== item.tripBookingId) {
+					refuse('guest_source_stay_locked', 'This guest order is fixed to its stay and cannot be relinked.');
+				}
 				if (order.tripBookingId && order.tripBookingId !== item.tripBookingId) {
 					throw new ConvexError('This order is already linked to another stay. Unlink it or start a new order.');
 				}
@@ -116,18 +93,24 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 				if (booking.status === 'cancelled') throw new ConvexError('This booking was cancelled.');
 				tripBookingToLink = booking;
 			}
-			const targetBooking = tripBookingToLink ?? (order.tripBookingId ? await ctx.db.get(order.tripBookingId) : null);
+			let targetBooking: Doc<'bookings'> | null = tripBookingToLink;
+			if (!targetBooking && order.tripBookingId) {
+				targetBooking = await ctx.db.get(order.tripBookingId);
+				if (!targetBooking) refuse('trip_stay_unavailable', 'The linked stay no longer exists.');
+				if (targetBooking.status === 'cancelled') refuse('trip_stay_cancelled', 'This booking was cancelled.');
+			}
 			const currentLines = await orderLines(ctx, order._id);
 			await assertStayAddOnQuantityAllowed(ctx, order, currentLines, addOn, qty, targetBooking);
 			const unitLabel = STAY_ADD_ON_CHARGE_UNIT_LABELS[addOn.chargeUnit];
-			const detail = note ? `${unitLabel} · ${note}` : unitLabel;
 			// D2: Stay add-on rows NEVER set line.bookingId and NEVER charge the stay.
+			// Keep free-text desk notes in `staffNote` so receipts print only the safe charge-unit `detail`.
 			line = {
 				kind: 'stay_addon',
 				stayAddOnId: addOn._id,
 				vatProfile: addOn.vatProfile,
 				name: addOn.name,
-				detail,
+				detail: unitLabel,
+				...(note ? { staffNote: note } : {}),
 				unitPrice: addOn.price,
 				catalogUnitPrice: addOn.price,
 				currency: CURRENCY,
@@ -169,6 +152,9 @@ export async function executeLinkTripStay(ctx: MutationCtx, args: Infer<typeof l
 	if (args.tripBookingId === null) {
 		if (!args.orderId) return { orderId: null };
 		const order = await editableOrder(ctx, args.orderId, admin, args.swapOwner);
+		if (order.guestSource) {
+			refuse('guest_source_stay_locked', 'This guest order is fixed to its stay and cannot be unlinked.');
+		}
 		if (!order.tripBookingId) return { orderId: order._id };
 		const before = { tripBookingId: order.tripBookingId };
 		await ctx.db.patch(order._id, { tripBookingId: undefined });
@@ -180,19 +166,21 @@ export async function executeLinkTripStay(ctx: MutationCtx, args: Infer<typeof l
 	if (!booking) throw new ConvexError('Booking not found');
 	if (booking.status === 'cancelled') throw new ConvexError('This booking was cancelled.');
 	const order = await orderForWrite(ctx, args, admin);
+	if (order.guestSource) {
+		if (order.tripBookingId === booking._id) return { orderId: order._id };
+		refuse('guest_source_stay_locked', 'This guest order is fixed to its stay and cannot be relinked.');
+	}
 	if (order.tripBookingId === booking._id) return { orderId: order._id };
 	// Re-check any stay add-ons already on this draft order against the newly linked stay's villa and limits.
 	const lines = await orderLines(ctx, order._id);
-	const stayAddOnTotals = new Map<Doc<'stayAddOns'>['_id'], number>();
-	for (const row of lines) {
-		if (row.kind === 'stay_addon' && row.stayAddOnId) {
-			stayAddOnTotals.set(row.stayAddOnId, (stayAddOnTotals.get(row.stayAddOnId) ?? 0) + row.qty);
-		}
-	}
+	const stayAddOnTotals = sumStayAddOnQuantities(lines);
+	const usedByStay = stayAddOnTotals.size
+		? await stayAddOnUsedByStay(ctx, booking._id, { excludeOrderId: order._id })
+		: undefined;
 	for (const [stayAddOnId, qty] of stayAddOnTotals) {
-		const addOn = await ctx.db.get(stayAddOnId);
+		const addOn = await ctx.db.get(stayAddOnId as Id<'stayAddOns'>);
 		if (!addOn) continue;
-		await assertStayAddOnQuantityAllowed(ctx, order, [], addOn, qty, booking);
+		await assertStayAddOnQuantityAllowed(ctx, order, [], addOn, qty, booking, { usedByStay });
 	}
 	const before = order.tripBookingId ? { tripBookingId: order.tripBookingId } : undefined;
 	await ctx.db.patch(order._id, { tripBookingId: booking._id });

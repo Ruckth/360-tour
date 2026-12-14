@@ -550,13 +550,14 @@ export const restoreCheck = staffQuery({
 		const lines = await orderLines(ctx, order._id);
 		const conflicts = await restoreConflicts(ctx, order, lines, ctx.staff);
 		const blocking = conflicts.filter((conflict) => conflict.blocking).length;
+		const orderBlocked = conflicts.some((conflict) => conflict.blocking && conflict.lineId === null);
 		return {
 			discarded: discardedInfo(order),
 			revision: order.revision,
 			conflicts,
 			blocking,
 			/** Rows that would come back if blocking rows were taken off. 0 = it can't be restored. */
-			rowsLeft: lines.length - blocking
+			rowsLeft: orderBlocked ? 0 : Math.max(0, lines.length - blocking)
 		};
 	}
 });
@@ -599,8 +600,8 @@ async function orderListRow(ctx: QueryCtx, order: Doc<"orders">, refunded?: numb
 				...paymentTime,
 				receiptNumber: order.receiptNumber,
 				customerName: await customerName(ctx, order),
-				/** The order's booking, as in its header (see orderSourceRefs), else its stay reference (`tripBookingId`). */
-				bookingReference: sources[0]?.reference ?? (order.tripBookingId ? (await ctx.db.get(order.tripBookingId))?.confirmationCode : undefined),
+				/** The order's booking, as in its header (see orderSourceRefs), else its frozen or live stay reference (`tripBookingId`). */
+				bookingReference: sources[0]?.reference ?? order.tripBookingCode ?? (order.tripBookingId ? (await readOrderProjection(ctx, () => ctx.db.get(order.tripBookingId!)))?.confirmationCode : undefined),
 				/** How many more bookings it is for. */
 				otherBookings: Math.max(sources.length - 1, 0),
 				...discardedField(order)

@@ -1,10 +1,11 @@
-import type { Id } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import { type StaffActor } from '../../auth/model';
+import { stayAddOnMaxForProperty } from '../../shared/stayAddOns';
 import { liveFees } from './orderLifecycle';
 import { isOpenOrder } from './orderLinks';
 import { linkedOpenOrder, openOrderCharging, type OrderSource } from './orderLinks';
 import { orderTitle } from '../../shared/orderMath';
-import { Line, Order, ReadCtx, isSourceRow, sourceIssue } from './orderModel';
+import { Line, Order, ReadCtx, isSourceRow, sourceIssue, stayAddOnUsedByStay } from './orderModel';
 import { canAccessCheckoutOrderBranch } from './checkoutAccess';
 
 /** Who, when and why an order was discarded, as the lists and the order screen show it. */
@@ -31,7 +32,63 @@ export type RestoreConflict = {
  */
 export async function restoreConflicts(ctx: ReadCtx, order: Order, lines: Line[], actor: StaffActor): Promise<RestoreConflict[]> {
 	const out: RestoreConflict[] = [];
+	const tripBooking = order.tripBookingId ? await ctx.db.get(order.tripBookingId) : null;
+	if (order.tripBookingId) {
+		if (!tripBooking) {
+			out.push({
+				kind: 'gone', blocking: true, lineId: null, name: 'Stay',
+				message: 'The linked stay no longer exists.', order: null,
+			});
+		} else if (tripBooking.status === 'cancelled') {
+			out.push({
+				kind: 'settled', blocking: true, lineId: null, name: 'Stay',
+				message: 'The linked stay was cancelled.', order: null,
+			});
+		}
+	}
+	const hasStayAddOns = lines.some((line) => line.kind === 'stay_addon' && line.stayAddOnId);
+	const tripStayLive = !order.tripBookingId || (tripBooking !== null && tripBooking.status !== 'cancelled');
+	const usedByStay = hasStayAddOns && tripBooking && tripStayLive
+		? await stayAddOnUsedByStay(ctx, tripBooking._id, { excludeOrderId: order._id })
+		: null;
+	const stayAddOnCache = new Map<Id<'stayAddOns'>, Doc<'stayAddOns'> | null>();
+	const seenStayAddOnQty = new Map<Id<'stayAddOns'>, number>();
 	for (const line of lines) {
+		if (line.kind === 'stay_addon' && line.stayAddOnId && tripStayLive) {
+			let addOn = stayAddOnCache.get(line.stayAddOnId);
+			if (addOn === undefined) {
+				addOn = await ctx.db.get(line.stayAddOnId);
+				stayAddOnCache.set(line.stayAddOnId, addOn);
+			}
+			if (!addOn || addOn.status !== 'active') {
+				out.push({
+					kind: 'gone', blocking: true, lineId: line._id, name: line.name,
+					message: `${line.name} is no longer offered.`, order: null,
+				});
+				continue;
+			}
+			const max = stayAddOnMaxForProperty(addOn, tripBooking?.propertyId);
+			if (max === 0) {
+				out.push({
+					kind: 'changed', blocking: true, lineId: line._id, name: line.name,
+					message: `${addOn.name} is not offered for this villa.`, order: null,
+				});
+				continue;
+			}
+			if (max !== null) {
+				const usedOther = usedByStay?.get(addOn._id) ?? 0;
+				const usedHere = seenStayAddOnQty.get(addOn._id) ?? 0;
+				if (usedOther + usedHere + line.qty > max) {
+					out.push({
+						kind: 'changed', blocking: true, lineId: line._id, name: line.name,
+						message: `At most ${max} of ${addOn.name} can be added for this stay.`, order: null,
+					});
+					continue;
+				}
+			}
+			seenStayAddOnQty.set(addOn._id, (seenStayAddOnQty.get(addOn._id) ?? 0) + line.qty);
+			continue;
+		}
     if (line.retailRange) {
       out.push({ kind: 'changed', blocking: true, lineId: line._id, name: line.name, order: null,
         message: line.retailRange.sourceLineId ? 'Reopen the paid reservation to review its pickup balance.' : 'The stock hold was released. Review availability and the deposit for a new reservation.' });

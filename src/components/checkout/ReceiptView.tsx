@@ -14,7 +14,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useStoredState } from "@/lib/use-stored-state";
-import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
+import { changeDue, formatReceiptNumber, isLineVatExempt, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
+import { safeStayAddOnReceiptDetail } from "convex/shared/stayAddOns";
 import { cn } from "@/lib/utils";
 import { OrderApprovalStatus } from "./ApprovalRequest";
 import { ReservationActions } from "./RangePickups";
@@ -27,7 +28,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { CorrectPayment, LinkedRefunds, VoidPanel } from "./PaymentRecord";
 import { ReceiptHistory } from "./FinancialHistory";
 import { staffDateTime, formatResort } from "@/shared/format/dates";
-import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, isReceiptLineExempt, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText } from "./checkout-ui";
+import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText, receiptTripStayReference } from "./checkout-ui";
 import { CommerceReceiptRow, CommerceReceiptStatus, GoodwillTotals, NotTaxInvoice, RowHistory, ShareCopyBridge, VoucherTenderRows } from "./ReceiptCommerce";
 import { LineLink, linkTarget, useCanLink } from "./AfterPayment";
 import { useCommerceAccess } from "./pay-desk-backend";
@@ -221,6 +222,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const isVoid = order.status === "void";
   const customerName = receiptName(view);
   const bookings = receiptBookings(view);
+  const tripStayRef = receiptTripStayReference(view);
   const change = changeDue(payments);
   const coupon = couponLabel(view);
   const member = totals.member ?? 0;
@@ -395,7 +397,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
             <p className="text-xs">Issued {order.paidAt ? formatResort(order.paidAt, "d MMM yyyy, HH:mm") : ""}</p>
             {customerName ? <p className="text-xs">Customer: {customerName}</p> : null}
             {bookings ? <p className="text-xs [overflow-wrap:anywhere]">{bookings}</p> : null}
-            {view.tripStay ? <p className="text-xs [overflow-wrap:anywhere]" data-testid="receipt-for-stay">For stay {view.tripStay.reference}</p> : null}
+            {tripStayRef ? <p className="text-xs [overflow-wrap:anywhere]" data-testid="receipt-for-stay">For stay {tripStayRef}</p> : null}
           </header>
           <hr className="my-3 border-dashed border-border" />
           <ul className="space-y-2">
@@ -403,11 +405,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               const extras = commerce?.rows.get(line._id);
               if (extras) return <CommerceReceiptRow key={line._id} line={line} extras={extras} coupon={coupon} truncated={truncated} />;
               const lineRefunded = truncated ? 0 : line.refundedAmountSatang ?? 0;
-              const exempt = isReceiptLineExempt(line);
+              const exempt = isLineVatExempt(line);
+              const safeDetail = line.kind === "stay_addon" ? safeStayAddOnReceiptDetail(line.detail) : "";
               const metaParts = [
                 line.staffName,
                 line.qty > 1 ? `${formatMoney(linePrice(line))} each` : "",
-                line.kind === "stay_addon" ? line.detail : "",
+                safeDetail,
                 exempt ? "VAT exempt" : "",
               ].filter(Boolean);
               return (

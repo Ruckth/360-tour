@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { durationList, formatOptionPrice, hasDurations, priceFrom, serviceOptions, type ServiceOption } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
-import { MAX_PRICE } from "convex/shared/orderMath";
+import { MAX_PRICE, catalogKey } from "convex/shared/orderMath";
 import { STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty } from "convex/shared/stayAddOns";
 import type { Catalog, CatalogItem, OrderId, OrderLine, StayAddOnCatalogItem, TripStay } from "./types";
 import { amountInput } from "./checkout-ui";
@@ -144,7 +144,7 @@ export function CatalogPane({
 }: {
   catalog: Catalog | undefined;
   lines: readonly OrderLine[];
-  onAdd: (item: CatalogItem) => void;
+  onAdd: (item: CatalogItem) => void | Promise<string | null | void>;
   orderId?: OrderId | null;
   tripStay?: TripStay | null;
   tripStayAddOnUsed?: readonly { stayAddOnId: string; qty: number }[];
@@ -194,17 +194,10 @@ export function CatalogPane({
   const onOrder = useMemo(() => {
     const counts = new Map<string, number>();
     for (const line of lines) {
-      const key = line.kind === "service"
-        ? `service:${line.serviceId}`
-        : line.kind === "room"
-          ? `room:${line.propertyId}`
-          : line.kind === "stay_addon" && line.stayAddOnId
-            ? `stay_addon:${line.stayAddOnId}`
-            : line.kind === "extra"
-              ? `extra:${line.name}`
-              : "";
-      const keys = line.kind === "service" && line.durationMin !== undefined ? [key, `${key}:${line.durationMin}`] : [key];
-      for (const each of keys) if (each) counts.set(each, (counts.get(each) ?? 0) + line.qty);
+      const baseKey = catalogKey(line, { includeDuration: false });
+      const exactKey = catalogKey(line);
+      const keys = baseKey && exactKey && baseKey !== exactKey ? [baseKey, exactKey] : exactKey ? [exactKey] : [];
+      for (const each of keys) counts.set(each, (counts.get(each) ?? 0) + line.qty);
     }
     return counts;
   }, [lines]);
@@ -276,7 +269,7 @@ export function CatalogPane({
                 if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                 if (singleMatch.options) setPicking(singleMatch.key);
                 else if (singleMatch.stayAddOn) setSheetAddOn({ saleId, addOn: singleMatch.stayAddOn });
-                else onAdd(singleMatch.item);
+                else void onAdd(singleMatch.item);
               }
             }}
             placeholder="Search all items"
@@ -380,7 +373,7 @@ export function CatalogPane({
 }
 
 function CatalogTile({ tile, count, onAdd, onOpenStayAddOn, picking, onPick }: {
-  tile: Tile; count: number; onAdd: (item: CatalogItem) => void; onOpenStayAddOn: (addOn: StayAddOnCatalogItem) => void; picking: boolean; onPick: (open: boolean) => void;
+  tile: Tile; count: number; onAdd: (item: CatalogItem) => void | Promise<string | null | void>; onOpenStayAddOn: (addOn: StayAddOnCatalogItem) => void; picking: boolean; onPick: (open: boolean) => void;
 }) {
   // Its own id, so ids stay unique per tile (tile keys can hold spaces, so they can't be ids).
   const pickerId = useId();
@@ -411,7 +404,11 @@ function CatalogTile({ tile, count, onAdd, onOpenStayAddOn, picking, onPick }: {
         ref={trigger}
         type="button"
         disabled={directRangedBlocked}
-        onClick={() => (options ? onPick(!picking) : tile.stayAddOn ? onOpenStayAddOn(tile.stayAddOn) : !directRangedBlocked && onAdd(tile.item))}
+        onClick={() => {
+          if (options) onPick(!picking);
+          else if (tile.stayAddOn) onOpenStayAddOn(tile.stayAddOn);
+          else if (!directRangedBlocked) void onAdd(tile.item);
+        }}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !picking) return;
           event.stopPropagation();
@@ -470,7 +467,7 @@ function CatalogTile({ tile, count, onAdd, onOpenStayAddOn, picking, onPick }: {
                 className="h-auto min-h-11 flex-col gap-0 px-4 py-1.5 tabular-nums"
                 onClick={() => {
                   if (option.rangedPrice) return;
-                  if (tile.item.kind === "service") onAdd({ ...tile.item, durationMin: option.durationMin, expectedPrice: option.price });
+                  if (tile.item.kind === "service") void onAdd({ ...tile.item, durationMin: option.durationMin, expectedPrice: option.price });
                   close();
                 }}
               >
@@ -492,7 +489,7 @@ function CatalogTile({ tile, count, onAdd, onOpenStayAddOn, picking, onPick }: {
  * finds nothing it reads "Add as custom item" and starts with the search as the name. The trigger
  * is the dialog's, so closing it puts focus back on it.
  */
-function CustomItemDialog({ onAdd, needsManager, initialName = "", label = "Custom item" }: { onAdd: (item: CatalogItem) => void; needsManager: boolean; initialName?: string; label?: string }) {
+function CustomItemDialog({ onAdd, needsManager, initialName = "", label = "Custom item" }: { onAdd: (item: CatalogItem) => void | Promise<string | null | void>; needsManager: boolean; initialName?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(initialName);
   const [price, setPrice] = useState("");
@@ -501,7 +498,7 @@ function CustomItemDialog({ onAdd, needsManager, initialName = "", label = "Cust
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!valid) return;
-    onAdd({ kind: "extra", name: name.trim(), price: parseMoneyInput(price) });
+    void onAdd({ kind: "extra", name: name.trim(), price: parseMoneyInput(price) });
     setName(initialName);
     setPrice("");
     setOpen(false);

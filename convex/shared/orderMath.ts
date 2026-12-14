@@ -144,27 +144,59 @@ export function lineBalance(line: PricedLine, otherDiscount = 0) {
 	return Math.max(0, assertSatang(lineNet(line) - otherDiscount)) - lineAppliedDeposit(line, otherDiscount);
 }
 
-/** Whether a row is VAT-exempt (either via its own `vatProfile` or an exempt ranged product). */
-export function isLineVatExempt(line: Pick<PricedLine, 'vatProfile' | 'retailRange'>) {
-	return line.vatProfile === 'exempt' || line.retailRange?.exempt === true;
+export type VatExemptContent = {
+	vatProfile?: 'standard' | 'exempt';
+	voucherId?: unknown;
+	contentKey?: string;
+};
+
+/** Whether a frozen sale content entry is a VAT-exempt supply (never a voucher or credit top-up). */
+export function isExemptSaleContent(content: VatExemptContent): boolean {
+	return (
+		content.vatProfile === 'exempt' &&
+		!content.voucherId &&
+		content.contentKey !== 'voucher' &&
+		content.contentKey !== 'credit'
+	);
 }
 
 /**
- * The VAT-inclusive amount this row taxes before payment freezes its base. A ranged-product balance
- * credits only the VAT its deposit receipt collected for the applied deposit; VAT on any surplus is
- * credited once, when that surplus is refunded from the deposit receipt.
+ * Whether a row is a VAT-exempt supply (via its own `vatProfile`, an exempt ranged product, or a
+ * frozen product row whose contents are all VAT-exempt supplies, never a voucher or credit top-up).
  */
-export function lineVatBase(line: PricedLine, otherDiscount = 0) {
-	if (isLineVatExempt(line)) return 0;
+export function isLineVatExempt(
+	line: Pick<PricedLine, 'vatProfile' | 'retailRange'> & {
+		kind?: LineKind;
+		saleSnapshot?: { contents: readonly VatExemptContent[] };
+	},
+) {
+	if (line.vatProfile === 'exempt' || line.retailRange?.exempt === true) return true;
+	if (line.kind === 'product' && line.saleSnapshot?.contents.length) {
+		return line.saleSnapshot.contents.every(isExemptSaleContent);
+	}
+	return false;
+}
+
+/**
+ * The row's supply net before tax treatment. A ranged-product balance credits only the VAT its
+ * deposit receipt collected for the applied deposit; VAT on any surplus is credited once, when
+ * that surplus is refunded from the deposit receipt.
+ */
+export function lineTaxableNet(line: PricedLine, otherDiscount = 0) {
 	const net = Math.max(0, assertSatang(lineNet(line) - otherDiscount));
 	return line.retailRange?.sourceLineId ? net - lineAppliedDeposit(line, otherDiscount) : net;
+}
+
+/**
+ * The VAT-inclusive amount this row taxes before payment freezes its base.
+ */
+export function lineVatBase(line: PricedLine, otherDiscount = 0) {
+	return isLineVatExempt(line) ? 0 : lineTaxableNet(line, otherDiscount);
 }
 
 /** The VAT-exempt supply amount on this row (excluded from the 7% VAT base). */
 export function lineExemptAmount(line: PricedLine, otherDiscount = 0) {
-	if (!isLineVatExempt(line)) return 0;
-	const net = Math.max(0, assertSatang(lineNet(line) - otherDiscount));
-	return line.retailRange?.sourceLineId ? net - lineAppliedDeposit(line, otherDiscount) : net;
+	return isLineVatExempt(line) ? lineTaxableNet(line, otherDiscount) : 0;
 }
 
 /** VAT included at 7% in a VAT-inclusive base, rounded once to whole satang. */
@@ -279,4 +311,35 @@ export function orderTitle(orderNumber: number | undefined) {
  */
 export function stillToCollect(due: number, vouchers: readonly { paid: number; goodwill: number }[], legs: readonly { amount: number; state: string }[]) {
 	return roundMoney(due - sum(vouchers.map((voucher) => voucher.paid + voucher.goodwill)) - sum(legs.filter((leg) => leg.state === 'taken').map((leg) => leg.amount)));
+}
+
+export type CatalogKeyLine = {
+	kind: LineKind;
+	serviceId?: string;
+	durationMin?: number;
+	propertyId?: string;
+	stayAddOnId?: string;
+	name?: string;
+};
+
+/**
+ * Stable catalog tile key for an order row (shared by the server's frequent-item ranking and
+ * Checkout's on-order tile badges). Returns `null` for rows without a catalog tile.
+ */
+export function catalogKey(line: CatalogKeyLine, { includeDuration = true }: { includeDuration?: boolean } = {}): string | null {
+	switch (line.kind) {
+		case 'service':
+			if (!line.serviceId) return null;
+			return includeDuration && line.durationMin !== undefined
+				? `service:${line.serviceId}:${line.durationMin}`
+				: `service:${line.serviceId}`;
+		case 'room':
+			return line.propertyId ? `room:${line.propertyId}` : null;
+		case 'stay_addon':
+			return line.stayAddOnId ? `stay_addon:${line.stayAddOnId}` : null;
+		case 'extra':
+			return line.name ? `extra:${line.name}` : null;
+		default:
+			return null;
+	}
 }

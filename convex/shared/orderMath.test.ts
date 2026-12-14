@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { percentageOf, roundMoney, roundRatio } from './money';
 import {
   LINE_KINDS, MAX_ORDER, MAX_PRICE, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, assertTenders,
-  bookingBalance, bookingChargeTotal, bookingPayable, includedVat, isLineVatExempt, orderTotals, lineBalance, lineDepositSurplus,
-  lineExemptAmount, lineVatBase,
+  bookingBalance, bookingChargeTotal, bookingPayable, catalogKey, includedVat, isExemptSaleContent, isLineVatExempt,
+  orderTotals, lineBalance, lineDepositSurplus, lineExemptAmount, lineTaxableNet, lineVatBase,
 } from './orderMath';
 
 // Edges StrykerJS found unpinned (bun run test:mutation): rounding sign, discount caps, tenders, refunds.
@@ -144,5 +144,78 @@ describe('stay_addon line kind and VAT-exempt math', () => {
     // Discounted exempt line reduces vatExempt to its net after discount.
     const discountedExempt = { unitPrice: 250_000, qty: 1, vatProfile: 'exempt' as const, discount: { type: 'amount' as const, value: 50_000 } };
     expect(orderTotals([discountedExempt])).toMatchObject({ total: 200_000, vat: 0, vatExempt: 200_000, due: 200_000 });
+  });
+
+  it('computes mixed standard + exempt rows with percent staff discount, member discount, coupon share, goodwill, and 1-satang rounding edges', () => {
+    const standard = {
+      unitPrice: 100_001,
+      qty: 1,
+      vatProfile: 'standard' as const,
+      discount: { type: 'percent' as const, value: 1000 }, // 10% of 100_001 = 10_000.1 → 10_000
+      memberDiscount: { percent: 500 }, // 5% of 90_001 = 4_500.05 → 4_500
+      couponDiscount: 1_000, // leaves 84_501
+    };
+    const exempt = {
+      unitPrice: 50_005,
+      qty: 1,
+      vatProfile: 'exempt' as const,
+      discount: { type: 'percent' as const, value: 1000 }, // 10% of 50_005 = 5_000.5 → 5_001 (half away from zero)
+      memberDiscount: { percent: 500 }, // 5% of 45_004 = 2_250.2 → 2_250
+      couponDiscount: 2_000, // leaves 40_754
+    };
+
+    expect(lineTaxableNet(standard)).toBe(84_501);
+    expect(lineVatBase(standard)).toBe(84_501);
+    expect(lineExemptAmount(standard)).toBe(0);
+
+    expect(lineTaxableNet(exempt)).toBe(40_754);
+    expect(lineVatBase(exempt)).toBe(0);
+    expect(lineExemptAmount(exempt)).toBe(40_754);
+
+    // Goodwill discount (`otherDiscount`) reduces exempt supply amount and clamps at 0.
+    expect(lineExemptAmount(exempt, 754)).toBe(40_000);
+    expect(lineExemptAmount(exempt, 50_000)).toBe(0);
+    expect(lineVatBase(standard, 501)).toBe(84_000);
+
+    // 7% included VAT on 84_501 satang: 84501 * 7 / 107 = 5528.1028... → 5528
+    expect(orderTotals([standard, exempt])).toMatchObject({
+      subtotal: 150_006,
+      discount: 10_000 + 4_500 + 1_000 + 5_001 + 2_250 + 2_000,
+      member: 6_750,
+      coupon: 3_000,
+      total: 84_501 + 40_754,
+      vat: 5_528,
+      vatExempt: 40_754,
+      due: 84_501 + 40_754,
+    });
+
+    // 1-satang VAT rounding boundary: 8 * 7 / 107 = 0.5233 → 1; 7 * 7 / 107 = 0.4579 → 0.
+    expect(orderTotals([{ unitPrice: 8, qty: 1 }, { unitPrice: 1, qty: 1, vatProfile: 'exempt' }])).toMatchObject({
+      total: 9,
+      vat: 1,
+      vatExempt: 1,
+    });
+    expect(orderTotals([{ unitPrice: 7, qty: 1 }, { unitPrice: 1, qty: 1, vatProfile: 'exempt' }])).toMatchObject({
+      total: 8,
+      vat: 0,
+      vatExempt: 1,
+    });
+  });
+
+  it('recognizes frozen exempt product rows while excluding voucher and credit contents, and builds stable catalog keys', () => {
+    expect(isExemptSaleContent({ vatProfile: 'exempt', contentKey: 'product' })).toBe(true);
+    expect(isExemptSaleContent({ vatProfile: 'exempt', contentKey: 'voucher' })).toBe(false);
+    expect(isExemptSaleContent({ vatProfile: 'exempt', contentKey: 'credit' })).toBe(false);
+    expect(isExemptSaleContent({ vatProfile: 'exempt', contentKey: 'product', voucherId: 'v1' })).toBe(false);
+    expect(isLineVatExempt({ kind: 'product', saleSnapshot: { contents: [{ vatProfile: 'exempt', contentKey: 'product' }] } })).toBe(true);
+    expect(isLineVatExempt({ kind: 'product', saleSnapshot: { contents: [{ vatProfile: 'exempt', contentKey: 'voucher' }] } })).toBe(false);
+    expect(isLineVatExempt({ kind: 'voucher', saleSnapshot: { contents: [{ vatProfile: 'exempt', contentKey: 'voucher' }] } })).toBe(false);
+
+    expect(catalogKey({ kind: 'service', serviceId: 'svc1', durationMin: 60 })).toBe('service:svc1:60');
+    expect(catalogKey({ kind: 'service', serviceId: 'svc1', durationMin: 60 }, { includeDuration: false })).toBe('service:svc1');
+    expect(catalogKey({ kind: 'room', propertyId: 'p1' })).toBe('room:p1');
+    expect(catalogKey({ kind: 'stay_addon', stayAddOnId: 'a1' })).toBe('stay_addon:a1');
+    expect(catalogKey({ kind: 'extra', name: 'Towel' })).toBe('extra:Towel');
+    expect(catalogKey({ kind: 'booking' })).toBeNull();
   });
 });

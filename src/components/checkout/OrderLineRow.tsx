@@ -47,7 +47,7 @@ function scheduleSummary(line: OrderLine, now: number) {
 }
 
 function lineSubtitle(line: OrderLine, now: number) {
-  const parts = [line.detail];
+  const parts = [line.detail, line.staffNote];
   if (line.kind === "service" || line.kind === "appointment") parts.push(scheduleLabel(line.schedule, now) === "Not scheduled" ? line.staffName ?? "Any therapist" : scheduleSummary(line, now));
   if ((MERGES_QTY[line.kind] || line.kind === "stay_addon") && line.qty > 1) parts.push(`${formatMoney(line.priceOverride?.price ?? line.unitPrice)} each`);
   if (line.vatProfile === "exempt") parts.push("VAT exempt");

@@ -17,7 +17,9 @@ import { feeBlocker, feePriceBlocker, liveFees, otherFeeMessage, readOrderProjec
 import { MAX_LINES, orderLines } from './orderLines';
 import { insertOrder, linkedOpenOrder, openOrderCharging, ordersForSource, type OrderSource } from './orderLinks';
 import { isOpenOrder } from './orderLinks';
-import { assertOrderSize, bookingBalance, bookingChargeTotal, orderTitle, orderTotals } from '../../shared/orderMath';
+import { MAX_ORDER_REFUNDS, assertOrderSize, bookingBalance, bookingChargeTotal, catalogKey, lineNet, orderTitle, orderTotals } from '../../shared/orderMath';
+import { refuse } from '../../shared/refuse';
+import { stayAddOnMaxForProperty, stayAddOnQtyOnOrder, sumStayAddOnQuantities } from '../../shared/stayAddOns';
 import { evaluateOrderCoupon, posCouponMessage, type OrderCouponResult, type PosCouponProblem } from '../../shared/posCoupons';
 import { assertVisitReturnAvailable, serviceOptions } from '../../services/model';
 import { resortLocalParts } from '../../shared/time';
@@ -275,7 +277,7 @@ export function cleanText(value: string | undefined, label: string, max = 200) {
 /** What a row was, for order history: every business field, nothing derived. */
 export function lineSnapshot(line: LineFields | Line) {
 	const fields = {
-		kind: line.kind, name: line.name, detail: line.detail, unitPrice: line.unitPrice, currency: line.currency, qty: line.qty,
+		kind: line.kind, name: line.name, detail: line.detail, staffNote: line.staffNote, unitPrice: line.unitPrice, currency: line.currency, qty: line.qty,
 		discount: line.discount, priceOverride: line.priceOverride ? { price: line.priceOverride.price, note: line.priceOverride.note } : undefined,
 		staffId: line.staffId, startAt: line.startAt, serviceDate: line.schedule?.date, serviceTime: line.schedule?.time,
 		serviceId: line.serviceId, durationMin: line.durationMin, propertyId: line.propertyId,
@@ -606,11 +608,11 @@ export async function linePhoto(ctx: ReadCtx, line: Line, reads: OrderReads = di
 	return propertyId ? villaPhoto(await reads.property(propertyId)) : undefined;
 }
 
-const MAX_TRIP_STAY_ORDERS = 50;
+export const MAX_TRIP_STAY_ORDERS = 50;
 
 /** Summary of a stay referenced by `orders.tripBookingId` (separate sale; never charges the stay). */
-export async function tripStayView(ctx: ReadCtx, bookingId: Id<'bookings'>, reads: OrderReads = directReads(ctx)) {
-	const booking = await reads.booking(bookingId);
+export async function tripStayView(ctx: ReadCtx, bookingOrId: Id<'bookings'> | Doc<'bookings'>, reads: OrderReads = directReads(ctx)) {
+	const booking = typeof bookingOrId === 'string' ? await reads.booking(bookingOrId) : bookingOrId;
 	if (!booking) return null;
 	const property = await reads.property(booking.propertyId);
 	const propertyName = property?.name ?? 'Villa';
@@ -634,6 +636,7 @@ export async function tripStayView(ctx: ReadCtx, bookingId: Id<'bookings'>, read
 /**
  * Units of each stay add-on already on active or paid orders referencing `tripBookingId`
  * (excluding `excludeOrderId` when given, and excluding voided or discarded orders).
+ * Refuses explicitly if the stay exceeds `MAX_TRIP_STAY_ORDERS` active or paid orders instead of silently truncating.
  */
 export async function stayAddOnUsedByStay(
 	ctx: ReadCtx,
@@ -641,19 +644,56 @@ export async function stayAddOnUsedByStay(
 	options: { excludeOrderId?: Id<'orders'>; metered?: boolean } = {},
 ): Promise<Map<Id<'stayAddOns'>, number>> {
 	const read = <T>(fn: () => Promise<T>) => (options.metered ? readOrderProjection(ctx, fn) : fn());
-	const orders = await read(() =>
-		ctx.db.query('orders').withIndex('by_tripBookingId', (q) => q.eq('tripBookingId', tripBookingId)).take(MAX_TRIP_STAY_ORDERS),
-	);
+	const [drafts, paid] = await Promise.all([
+		read(() =>
+			ctx.db
+				.query('orders')
+				.withIndex('by_tripBookingId_and_status', (q) => q.eq('tripBookingId', tripBookingId).eq('status', 'draft'))
+				.take(MAX_TRIP_STAY_ORDERS + 1),
+		),
+		read(() =>
+			ctx.db
+				.query('orders')
+				.withIndex('by_tripBookingId_and_status', (q) => q.eq('tripBookingId', tripBookingId).eq('status', 'paid'))
+				.take(MAX_TRIP_STAY_ORDERS + 1),
+		),
+	]);
+	if (drafts.length > MAX_TRIP_STAY_ORDERS || paid.length > MAX_TRIP_STAY_ORDERS) {
+		refuse('trip_stay_order_limit', 'Too many orders on this stay to verify stay add-on limits. Contact support.');
+	}
+	const orders = [...drafts, ...paid];
 	const counts = new Map<Id<'stayAddOns'>, number>();
 	for (const order of orders) {
 		if (order._id === options.excludeOrderId) continue;
-		if (order.status === 'void' || order.status === 'discarded') continue;
 		const rows = await read(() =>
 			ctx.db.query('orderLines').withIndex('by_orderId_and_kind', (q) => q.eq('orderId', order._id).eq('kind', 'stay_addon')).take(MAX_LINES),
 		);
 		for (const row of rows) {
 			if (!row.stayAddOnId) continue;
-			const returnedUnits = row.saleSnapshot?.returnedUnits ?? 0;
+			const snapshotReturned = row.saleSnapshot?.returnedUnits ?? 0;
+			let directRefundReturned = 0;
+			if (order.status === 'paid' && snapshotReturned < row.qty) {
+				const refunds = await read(() =>
+					ctx.db
+						.query('orderRefunds')
+						.withIndex('by_lineId', (q) => q.eq('lineId', row._id))
+						.take(MAX_ORDER_REFUNDS + 1),
+				);
+				if (refunds.length > MAX_ORDER_REFUNDS) {
+					refuse('REFUND_HISTORY_LIMIT', 'Too many refunds on this order. Contact support.');
+				}
+				const directRefunded = refunds
+					.filter((refund) => refund.returnId === undefined)
+					.reduce((sum, refund) => sum + refund.amount, 0);
+				const net = lineNet(row);
+				if (directRefunded > 0 && net > 0) {
+					directRefundReturned = Math.min(
+						row.qty,
+						Number((BigInt(directRefunded) * BigInt(row.qty)) / BigInt(net)),
+					);
+				}
+			}
+			const returnedUnits = Math.min(row.qty, snapshotReturned + directRefundReturned);
 			const remainingUnits = Math.max(0, row.qty - returnedUnits);
 			if (remainingUnits > 0) {
 				counts.set(row.stayAddOnId, (counts.get(row.stayAddOnId) ?? 0) + remainingUnits);
@@ -661,6 +701,67 @@ export async function stayAddOnUsedByStay(
 		}
 	}
 	return counts;
+}
+
+/**
+ * Verifies a stay add-on is offered for `targetBooking`'s villa and that adding `addQty` stays within
+ * the per-stay or per-property cap (counting both `existingLines` and other open/paid orders on the stay).
+ */
+export async function assertStayAddOnQuantityAllowed(
+	ctx: ReadCtx,
+	order: Pick<Order, '_id'>,
+	existingLines: readonly Line[],
+	addOn: Doc<'stayAddOns'>,
+	addQty: number,
+	targetBooking: Doc<'bookings'> | null,
+	options: { usedByStay?: ReadonlyMap<Id<'stayAddOns'>, number>; metered?: boolean } = {},
+) {
+	const max = stayAddOnMaxForProperty(addOn, targetBooking?.propertyId);
+	if (max === null) return;
+	if (max === 0) {
+		refuse('stay_addon_not_offered', `${addOn.name} is not offered for this villa.`);
+	}
+	const onOrder = stayAddOnQtyOnOrder(existingLines, addOn._id);
+	const onOtherOrders = targetBooking
+		? (options.usedByStay ?? await stayAddOnUsedByStay(ctx, targetBooking._id, { excludeOrderId: order._id, metered: options.metered })).get(addOn._id) ?? 0
+		: 0;
+	if (onOrder + onOtherOrders + addQty > max) {
+		refuse('stay_addon_limit', `At most ${max} of ${addOn.name} can be added for this stay.`);
+	}
+}
+
+/**
+ * Verifies an order's linked `tripBookingId` stay is still live and every `stay_addon` row on the
+ * order respects its villa scope and per-stay/per-property cap (shared by payment review and settlement).
+ */
+export async function assertOrderStayAddOnsAllowed(
+	ctx: ReadCtx,
+	order: Order,
+	lines: readonly Line[],
+	options: {
+		booking?: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null>;
+		stayAddOn?: (id: Id<'stayAddOns'>) => Promise<Doc<'stayAddOns'> | null>;
+		metered?: boolean;
+	} = {},
+) {
+	const readBooking = options.booking ?? ((id: Id<'bookings'>) => ctx.db.get(id));
+	const readAddOn = options.stayAddOn ?? ((id: Id<'stayAddOns'>) => ctx.db.get(id));
+	let tripBooking: Doc<'bookings'> | null = null;
+	if (order.tripBookingId) {
+		tripBooking = await readBooking(order.tripBookingId);
+		if (!tripBooking) refuse('trip_stay_unavailable', 'The linked stay no longer exists.');
+		if (tripBooking.status === 'cancelled') refuse('trip_stay_cancelled', 'This booking was cancelled.');
+	}
+	const totals = sumStayAddOnQuantities(lines);
+	if (!totals.size) return;
+	const usedByStay = tripBooking
+		? await stayAddOnUsedByStay(ctx, tripBooking._id, { excludeOrderId: order._id, metered: options.metered })
+		: undefined;
+	for (const [stayAddOnId, qty] of totals) {
+		const addOn = await readAddOn(stayAddOnId as Id<'stayAddOns'>);
+		if (!addOn) refuse('stay_addon_unavailable', 'This stay add-on is no longer offered.');
+		await assertStayAddOnQuantityAllowed(ctx, order, [], addOn, qty, tripBooking, { usedByStay, metered: options.metered });
+	}
 }
 
 /** Stable catalog dependencies stay separate from frequently edited order lines. */
@@ -705,16 +806,7 @@ async function computeCatalogRanking(ctx: QueryCtx) {
 	const counts = new Map<string, number>();
 	for (const line of recent) {
 		if (line.fee) continue;
-		const durationMin = lineDuration(line);
-		const key = line.kind === 'service'
-			? `service:${line.serviceId}${durationMin === undefined ? '' : `:${durationMin}`}`
-			: line.kind === 'room'
-				? `room:${line.propertyId}`
-				: line.kind === 'stay_addon' && line.stayAddOnId
-					? `stay_addon:${line.stayAddOnId}`
-					: line.kind === 'extra'
-						? `extra:${line.name}`
-						: null;
+		const key = catalogKey({ ...line, durationMin: lineDuration(line) });
 		if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
 	}
 	return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([key]) => key);

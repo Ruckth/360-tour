@@ -8,13 +8,17 @@ export default defineConfig({
   test: {
     environment: "node",
     include: [
+      "convex/shared/guestCouponScope.test.ts",
       "convex/shared/offers.test.ts",
       "convex/shared/orderMath.test.ts",
       "convex/shared/posCoupons.test.ts",
+      "convex/shared/stayAddOns.test.ts",
       "tests/unit/booking-coupon.test.ts",
+      "tests/unit/commerce-money.test.ts",
       "tests/unit/coupon-discount-units.test.ts",
       "tests/unit/marketing-coupon-problems.test.ts",
       "tests/unit/money-input.test.ts",
+      "tests/unit/order-credit.test.ts",
       "tests/unit/pos-checkout.test.ts",
     ],
   },

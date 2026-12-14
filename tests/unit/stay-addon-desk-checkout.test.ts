@@ -306,6 +306,7 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
     );
     const panelText = document.body.textContent ?? "";
     expect(document.querySelector('[data-testid="linked-trip-stay"]')?.textContent).toContain("CONF-2026-4KD7QM");
+    expect(panelText).toContain("Sat 16 Jan");
     expect(panelText).toContain("unchanged");
     expect(panelText).toContain("VAT 7% included");
     expect(panelText).toContain("VAT exempt");
@@ -313,7 +314,7 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
       "Vouchers can't be used on stay orders.",
     );
 
-    // Settle and verify ReceiptView prints For stay, · VAT exempt on exempt line, and both VAT summary lines.
+    // Settle and verify ReceiptView prints For stay, safe unit + · VAT exempt (NEVER free-text desk note), and both VAT summary lines.
     await run(
       actions.settleOrder({
         orderId,
@@ -336,17 +337,164 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
     const articleText = document.querySelector("article.pos-receipt")?.textContent ?? "";
     expect(document.querySelector('[data-testid="receipt-for-stay"]')?.textContent).toBe("For stay CONF-2026-4KD7QM");
     expect(articleText).toContain("Celebration set");
-    expect(articleText).toContain("per stay · Sat 16 Jan · VAT exempt");
+    expect(articleText).toContain("per stay · VAT exempt");
+    expect(articleText).not.toContain("Sat 16 Jan");
+    expect(articleText).not.toContain("Thu 14 Jan");
     expect(articleText).toContain("VAT 7% included");
     expect(articleText).toContain("฿98.13");
     expect(document.querySelector('[data-testid="receipt-vat-exempt"]')?.textContent).toContain("VAT exempt");
     expect(document.querySelector('[data-testid="receipt-vat-exempt"]')?.textContent).toContain("฿2,500");
 
-    // Shared plain-text receipt matches.
+    // Shared plain-text receipt matches and also omits free-text desk notes.
     const plain = receiptText(latestView!, "Auralis Cove Retreat");
     expect(plain).toContain("For stay CONF-2026-4KD7QM");
+    expect(plain).toContain("  per evening");
+    expect(plain).toContain("  per stay · VAT exempt");
+    expect(plain).not.toContain("Sat 16 Jan");
+    expect(plain).not.toContain("Thu 14 Jan");
     expect(plain).toContain("VAT 7% included  ฿98.13");
     expect(plain).toContain("VAT exempt  ฿2,500");
+
+    // Frozen tripBookingCode keeps "For stay" even when live tripStay is null (deleted booking).
+    const plainAfterDelete = receiptText({ ...latestView!, tripStay: null }, "Auralis Cove Retreat");
+    expect(plainAfterDelete).toContain("For stay CONF-2026-4KD7QM");
+
+    // Plain-text commerce receipt prints both safe detail and VAT exempt consistently with ReceiptCommerce.
+    const commerceCopy = {
+      t: (key: string) => key,
+      money: (satang: number) => `฿${satang / 100}`,
+      date: () => "14 Dec 2026",
+    };
+    const commercePlain = receiptText(
+      {
+        ...latestView!,
+        lines: latestView!.lines.map((line) => ({
+          ...line,
+          saleSnapshot: {
+            label: line.name,
+            settingsRevision: 1,
+            terms: {} as never,
+            paidShare: line.net,
+            vatBase: line.vatProfile === "exempt" ? 0 : line.net,
+            chosenVariants: [],
+            contents: [],
+            tenderCells: [],
+            goodwillDiscounts: [],
+            returnedUnits: 0,
+            returnedAmount: 0,
+          },
+        })),
+      },
+      "Auralis Cove Retreat",
+      commerceCopy,
+    );
+    expect(commercePlain).toContain("  per evening");
+    expect(commercePlain).toContain("  per stay · VAT exempt");
+    expect(commercePlain).not.toContain("Sat 16 Jan");
+  });
+
+  it("hides Unlink stay and voucher-stay-rule on a guest villa_menu order without stay_addon rows, and shows inline error in StayAddOnSheet when server refuses", async () => {
+    const backend = await createFixtureBackend();
+    const [property] = await backend.fixtureRows("properties");
+    const propertyId = property._id as Id<"properties">;
+    const bookingId = "fxbkgVillaMenu1" as Id<"bookings">;
+    await backend.insertFixtureRows([
+      {
+        alias: bookingId,
+        table: "bookings",
+        fields: {
+          propertyId,
+          guestName: "Villa Guest",
+          guestPhone: "+66822223333",
+          guestPhoneDigits: "66822223333",
+          checkIn: "2027-01-14",
+          checkOut: "2027-01-17",
+          guests: 2,
+          nights: 3,
+          subtotal: 1_800_000,
+          discountAmount: 0,
+          total: 1_800_000,
+          amountPaid: 1_800_000,
+          amountRefunded: 0,
+          currency: "THB",
+          paymentStatus: "paid",
+          confirmationCode: "CONF-VILLA-MENU",
+          accessToken: "test-villa-menu",
+          status: "confirmed",
+          createdAt: Date.now(),
+        },
+      },
+    ]);
+    const actions = backend.useActions();
+    const { orderId } = await run(
+      actions.addItem({ item: { kind: "extra", name: "Coconut water", price: 15_000 } }),
+    );
+    await show(backend, createElement(Probe, { orderId }));
+    const villaMenuView: OrderView = {
+      ...latestView!,
+      order: {
+        ...latestView!.order,
+        tripBookingId: bookingId,
+        guestSource: { kind: "villa_menu", tripBookingId: bookingId },
+      },
+      tripStay: {
+        bookingId,
+        propertyId,
+        propertyName: "Pool Villa",
+        name: "Stay · Pool Villa",
+        checkIn: "2027-01-14",
+        checkOut: "2027-01-17",
+        nights: 3,
+        guests: 2,
+        confirmationCode: "CONF-VILLA-MENU",
+        reference: "CONF-VILLA-MENU",
+        guestName: "Villa Guest",
+        balanceOwed: 0,
+        currency: "THB",
+      },
+    };
+    await show(
+      backend,
+      createElement(
+        CheckoutDraftProvider,
+        {} as ComponentProps<typeof CheckoutDraftProvider>,
+        createElement(OrderPanel, {
+          view: villaMenuView,
+          title: villaMenuView.order.title,
+          catalog: sampleCatalog(),
+          run: async () => true,
+          onPaid: () => {},
+        }),
+      ),
+    );
+    // Stay card is read-only (no Unlink stay button) and no voucher-stay-rule since no stay_addon row.
+    expect(document.querySelector('[data-testid="linked-trip-stay"]')?.textContent).toContain("CONF-VILLA-MENU");
+    expect(document.body.textContent).not.toContain("Unlink stay");
+    expect(document.querySelector('[data-testid="voucher-stay-rule"]')).toBeNull();
+
+    // StayAddOnSheet keeps open with inline error if onAdd resolves to an error message.
+    const refusingAdd = vi.fn().mockResolvedValue("At most 1 of Celebration set can be added for this stay.");
+    await act(async () =>
+      root.render(
+        createElement(CatalogPane, {
+          catalog: sampleCatalog([celebrationAddOn]),
+          lines: [],
+          onAdd: refusingAdd,
+        }),
+      ),
+    );
+    const extrasTab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      (el) => el.textContent?.trim() === "Extras",
+    )!;
+    await act(async () => extrasTab.click());
+    const celeTile = [...document.querySelectorAll<HTMLButtonElement>("#checkout-catalog button")].find((b) =>
+      b.textContent?.includes("Celebration set"),
+    )!;
+    await act(async () => celeTile.click());
+    const submitBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    await act(async () => submitBtn.click());
+    expect(refusingAdd).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("At most 1 of Celebration set");
   });
 
   it("omits VAT 7% included and prints only VAT exempt on a 100% exempt stay add-on receipt", async () => {

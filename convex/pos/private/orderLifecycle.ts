@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { includedVat, lineAppliedDeposit, lineDepositSurplus, lineExemptAmount, lineNet, lineVatBase, orderTitle, orderTotals } from '../../shared/orderMath';
+import { includedVat, isExemptSaleContent, isLineVatExempt, lineAppliedDeposit, lineDepositSurplus, lineExemptAmount, lineNet, lineVatBase, orderTitle, orderTotals } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { receiptVat } from '../../shared/commerce/vat';
 import { readBudget } from '../../lib/readBudget';
@@ -127,15 +127,12 @@ export async function draftExemptVariants(ctx: ReadCtx, lines: readonly Doc<'ord
 
 function lineExemptTotal(line: Doc<'orderLines'>, exemptVariants?: ReadonlySet<Id<'productVariants'>>) {
 	const goodwill = lineGoodwillDiscount(line);
-	if (line.vatProfile === 'exempt' || line.retailRange?.exempt) {
+	if (isLineVatExempt(line)) {
 		return lineExemptAmount(line, goodwill);
 	}
 	if (line.saleSnapshot?.contents.length) {
 		return line.saleSnapshot.contents.reduce(
-			(sum, content) =>
-				content.vatProfile === 'exempt' && !content.voucherId && content.contentKey !== 'voucher' && content.contentKey !== 'credit'
-					? sum + content.paidShare
-					: sum,
+			(sum, content) => (isExemptSaleContent(content) ? sum + content.paidShare : sum),
 			0,
 		);
 	}

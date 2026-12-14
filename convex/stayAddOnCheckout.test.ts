@@ -5,8 +5,10 @@ import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
-import { resolveCommerceSettings } from './commerce/model';
+import { resolveCommerceSettings, writeStockMovement } from './commerce/model';
 import { termsOf } from './pos/private/paymentCommerce';
+import { MAX_TRIP_STAY_ORDERS } from './pos/private/orderModel';
+import { projectOrderSale } from './shared/tenderProjection';
 
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.parse('2026-12-14T03:00:00Z');
@@ -290,7 +292,8 @@ describe('Stay add-on desk checkout (PR 2)', () => {
       vatProfile: 'exempt',
       unitPrice: 250_000,
       qty: 1,
-      detail: 'per stay · Sat 16 Jan',
+      detail: 'per stay',
+      staffNote: 'Sat 16 Jan',
     });
     expect(view.lines[0].bookingId).toBeUndefined();
 
@@ -350,6 +353,7 @@ describe('Stay add-on desk checkout (PR 2)', () => {
     const paidView = await s.getOrder(orderId);
     expect(paidView.order.status).toBe('paid');
     expect(paidView.order.bookingId).toBeUndefined();
+    expect(paidView.order.tripBookingCode).toBe('CONF-2026-UNPAID');
     expect(paidView.lines.every((line) => line.bookingId === undefined)).toBe(true);
     expect(paidView.totals).toMatchObject({ total: 400_000, vat: 9813, vatExempt: 250_000 });
     expect(paidView.tripStay?.confirmationCode).toBe('CONF-2026-UNPAID');
@@ -366,6 +370,12 @@ describe('Stay add-on desk checkout (PR 2)', () => {
       ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', s.unpaidStayId)).take(10),
     );
     expect(stayPayments).toHaveLength(0);
+
+    // Deleting the booking later still preserves the frozen tripBookingCode on the paid receipt.
+    await s.t.run((ctx) => ctx.db.delete(s.unpaidStayId));
+    const afterDelete = await s.getOrder(orderId);
+    expect(afterDelete.tripStay).toBeNull();
+    expect(afterDelete.order.tripBookingCode).toBe('CONF-2026-UNPAID');
   });
 
   it('enforces per-stay and per-property limits and villa scope across addItem and linkTripStay', async () => {
@@ -638,5 +648,711 @@ describe('Stay add-on desk checkout (PR 2)', () => {
     const shopBill = await s.getOrder(split.shopOrderId);
     expect(roomBill.lines.map((l) => l.kind)).toEqual(['booking']);
     expect(shopBill.lines.map((l) => l.kind)).toEqual(['stay_addon']);
+  });
+
+  it('v2 settles a mixed stay_addon + spa order with an addon-only coupon, leaving spa untouched and freezing vat/vatExempt/vatBase/projectOrderSale', async () => {
+    const s = await setup();
+    const settings = resolveCommerceSettings(null);
+    const serviceId = await s.t.run(async (ctx) => {
+      await ctx.db.insert('commerceSettings', {
+        key: 'default',
+        ...settings,
+        paymentsMode: 'attempts',
+      });
+      return await ctx.db.insert('services', {
+        slug: 'thai-massage',
+        name: 'Thai massage',
+        description: '',
+        category: 'Massage',
+        durationMin: 60,
+        bufferMin: 15,
+        price: 100_000,
+        currency: 'THB',
+        staffIds: [],
+        status: 'active',
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    // Save an active 10% coupon targeting ONLY 'addon' (never spa services).
+    const { couponId } = await s.owner.mutation(api.marketing.commands.saveCoupon.saveCoupon, {
+      code: 'ADDON10',
+      benefit: { kind: 'percent', percent: 1000 },
+      scope: 'services',
+      eligibleKinds: ['addon'],
+    });
+    await s.owner.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, {
+      couponId,
+      status: 'active',
+    });
+
+    const { orderId, lineId: bbqLineId } = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.bbqId, qty: 1, tripBookingId: s.paidStayId },
+    });
+    const { lineId: celeLineId } = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      orderId,
+      item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 1 },
+    });
+    const { lineId: spaLineId } = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      orderId,
+      item: { kind: 'service', serviceId },
+    });
+
+    await s.owner.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'ADDON10' });
+    const draft = await s.getOrder(orderId);
+
+    // BBQ (150_000) gets 15_000 off → 135_000 (taxable); Celebration (250_000) gets 25_000 off → 225_000 (exempt); Spa (100_000) untouched (taxable).
+    expect(draft.lines.find((l) => l._id === bbqLineId)?.couponDiscount).toBe(15_000);
+    expect(draft.lines.find((l) => l._id === celeLineId)?.couponDiscount).toBe(25_000);
+    expect(draft.lines.find((l) => l._id === spaLineId)?.couponDiscount).toBeUndefined();
+    // Taxable base = 135_000 + 100_000 = 235_000; 7% included VAT = round(235_000 * 7 / 107) = 15_374.
+    expect(draft.totals).toMatchObject({
+      subtotal: 500_000,
+      coupon: 40_000,
+      total: 460_000,
+      vat: 15_374,
+      vatExempt: 225_000,
+      due: 460_000,
+    });
+
+    const deviceKey = 'test-mixed-coupon-device';
+    const tabKey = 'test-mixed-coupon-tab-01';
+    const ack = await s.owner.mutation(api.commerce.paymentCutover.acknowledge, {
+      deviceKey,
+      loadedMode: 'attempts',
+      loadedRevision: 0,
+    });
+    const load = { tillId: ack.tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+
+    const started = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
+      orderId,
+      expectedRevision: draft.order.revision,
+      expectedDue: draft.totals.due,
+      businessDate: '2026-12-14',
+      customers: [],
+      legs: [{ key: 'cash-1', method: 'cash', amount: draft.totals.due }],
+      vouchers: [],
+      clientKey: 'mixed-addon-coupon-settle',
+      tillId: ack.tillId,
+      tabKey,
+      load,
+    });
+    if (started.status !== 'ready') throw new Error(JSON.stringify(started));
+    await s.owner.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, {
+      attemptId: started.attempt.attemptId,
+      tillId: ack.tillId,
+      tabKey,
+      load,
+      ownerRevision: started.attempt.ownerRevision,
+      legKey: 'cash-1',
+    });
+    await s.owner.mutation(api.pos.commands.recordPaymentLeg.recordPaymentLeg, {
+      attemptId: started.attempt.attemptId,
+      tillId: ack.tillId,
+      tabKey,
+      ownerRevision: started.attempt.ownerRevision,
+      legKey: 'cash-1',
+      outcome: 'taken',
+      received: draft.totals.due,
+    });
+    const settled = await s.owner.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, {
+      attemptId: started.attempt.attemptId,
+      tillId: ack.tillId,
+      tabKey,
+      ownerRevision: started.attempt.ownerRevision,
+    });
+    expect(settled.status).toBe('settled');
+
+    const paid = await s.getOrder(orderId);
+    expect(paid.totals).toMatchObject({ total: 460_000, vat: 15_374, vatExempt: 225_000 });
+    expect(paid.lines.find((l) => l._id === bbqLineId)?.saleSnapshot?.vatBase).toBe(135_000);
+    expect(paid.lines.find((l) => l._id === celeLineId)?.saleSnapshot?.vatBase).toBe(0);
+    expect(paid.lines.find((l) => l._id === spaLineId)?.saleSnapshot?.vatBase).toBe(100_000);
+
+    const dbLines = await s.t.run((ctx) =>
+      ctx.db.query('orderLines').withIndex('by_orderId', (q) => q.eq('orderId', orderId)).collect(),
+    );
+    expect(projectOrderSale(dbLines)).toMatchObject({
+      saleValue: 460_000,
+      vatBase: 235_000,
+      vat: 15_374,
+    });
+  });
+
+  it('releases per-stay units on both partial v2 returnItems and full refundLine refunds', async () => {
+    const s = await setup();
+    const settings = resolveCommerceSettings(null);
+    const variantId = await s.t.run(async (ctx) => {
+      await ctx.db.insert('commerceSettings', {
+        key: 'default',
+        ...settings,
+        paymentsMode: 'attempts',
+        saleSwitches: { ...settings.saleSwitches, products: 'everyone' },
+      });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 });
+      const productId = await ctx.db.insert('products', {
+        categoryId, name: 'Sunscreen', status: 'active', vatProfile: 'standard', options: [], minPrice: 30_000, maxPrice: 30_000, variantCount: 1, sort: 0, revision: 0,
+      });
+      const vId = await ctx.db.insert('productVariants', {
+        productId, label: 'SPF50', sku: 'SUN50', normalizedSku: 'sun50', productName: 'Sunscreen', productStatus: 'active', searchText: 'Sunscreen SPF50', price: 30_000, status: 'active', optionValueIds: [], revision: 0,
+      });
+      await writeStockMovement(ctx, {
+        branchId: s.branchId,
+        variantId: vId,
+        delta: 10,
+        kind: 'opening',
+        actor: 'seed',
+        sourceKey: 'opening-sunscreen-test',
+      });
+      return vId;
+    });
+
+    const deviceKey = 'test-return-release-dev';
+    const tabKey = 'test-return-release-tab';
+    const ack = await s.owner.mutation(api.commerce.paymentCutover.acknowledge, {
+      deviceKey,
+      loadedMode: 'attempts',
+      loadedRevision: 0,
+    });
+    const load = { tillId: ack.tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+
+    // Celebration set has limit: per_stay max 2. Put it on a commerce receipt (with a retail product) so v2 returnItems runs!
+    const { orderId } = await s.owner.mutation(api.pos.retail.add, {
+      branchId: s.branchId,
+      variantId,
+      quantity: 1,
+      expectedPrice: 30_000,
+      clientKey: 'retail-with-cele-01',
+    });
+    const { lineId } = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      orderId,
+      item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 2, tripBookingId: s.paidStayId },
+    });
+    const draft = await s.getOrder(orderId);
+    const started = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
+      orderId,
+      expectedRevision: draft.order.revision,
+      expectedDue: draft.totals.due,
+      businessDate: '2026-12-14',
+      customers: [],
+      legs: [{ key: 'cash-1', method: 'cash', amount: draft.totals.due }],
+      vouchers: [],
+      clientKey: 'return-release-settle',
+      tillId: ack.tillId,
+      tabKey,
+      load,
+    });
+    if (started.status !== 'ready') throw new Error(JSON.stringify(started));
+    await s.owner.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, {
+      attemptId: started.attempt.attemptId, tillId: ack.tillId, tabKey, load, ownerRevision: started.attempt.ownerRevision, legKey: 'cash-1',
+    });
+    await s.owner.mutation(api.pos.commands.recordPaymentLeg.recordPaymentLeg, {
+      attemptId: started.attempt.attemptId, tillId: ack.tillId, tabKey, ownerRevision: started.attempt.ownerRevision, legKey: 'cash-1', outcome: 'taken', received: draft.totals.due,
+    });
+    await s.owner.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, {
+      attemptId: started.attempt.attemptId, tillId: ack.tillId, tabKey, ownerRevision: started.attempt.ownerRevision,
+    });
+
+    // At max 2: cannot add another unit to paidStayId.
+    await expect(
+      s.cashier.mutation(api.pos.commands.addItem.addItem, {
+        item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 1, tripBookingId: s.paidStayId },
+      }),
+    ).rejects.toThrow('At most 2 of Celebration set');
+
+    // Partially return 1 unit of the exempt Celebration set via v2 returnItems.
+    const paid = await s.getOrder(orderId);
+    const authorized = await s.owner.mutation(api.pos.commands.returnItems.authorize, {
+      orderId,
+      tillId: ack.tillId,
+      reason: 'Only needed one',
+      clientKey: 'partial-return-cele-1',
+      expectedRevision: paid.order.revision,
+      expectedCorrectionRevision: paid.paymentRecord.correctionRevision,
+      parts: [{ kind: 'line', lineId, units: 1 }],
+    });
+    if (authorized.status !== 'authorized') throw new Error(JSON.stringify(authorized));
+    await s.owner.mutation(api.pos.commands.returnItems.recordPayout, {
+      returnId: authorized.returnId,
+      tillId: ack.tillId,
+      operatorRevision: authorized.operatorRevision,
+      destinationKey: authorized.claims[0].key,
+      outcome: 'given',
+    });
+
+    // 1 unit is now released: usage reports 1, adding 1 succeeds, adding 2 refuses.
+    const usage = await s.cashier.query(api.pos.sourceReads.stayAddOnUsage, { tripBookingId: s.paidStayId });
+    expect(usage).toEqual([{ stayAddOnId: s.celebrationId, qty: 1 }]);
+    await expect(
+      s.cashier.mutation(api.pos.commands.addItem.addItem, {
+        item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 2, tripBookingId: s.paidStayId },
+      }),
+    ).rejects.toThrow('At most 2 of Celebration set');
+    const oneMore = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 1, tripBookingId: s.paidStayId },
+    });
+    expect(oneMore.lineId).toBeTruthy();
+
+    // Direct-settle an Extra bed (max 1) on paidStayId, then refund in full via refundLine -> releases unit!
+    await s.t.run(async (ctx) => {
+      const doc = await ctx.db.query('commerceSettings').withIndex('by_key', (q) => q.eq('key', 'default')).unique();
+      if (doc) await ctx.db.patch(doc._id, { paymentsMode: 'direct' });
+    });
+    const bedOrder = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.extraBedId, qty: 1, tripBookingId: s.paidStayId },
+    });
+    const bedDraft = await s.getOrder(bedOrder.orderId);
+    await s.owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+      orderId: bedOrder.orderId,
+      idempotencyKey: 'bed-direct-settle-01',
+      expectedDue: bedDraft.totals.due,
+      expectedRevision: bedDraft.order.revision,
+      tenders: [{ method: 'cash', amount: bedDraft.totals.due }],
+    });
+    await expect(
+      s.cashier.mutation(api.pos.commands.addItem.addItem, {
+        item: { kind: 'stay_addon', stayAddOnId: s.extraBedId, qty: 1, tripBookingId: s.paidStayId },
+      }),
+    ).rejects.toThrow('At most 1 of Extra bed');
+
+    await s.owner.mutation(api.pos.commands.refundLine.refundLine, {
+      orderId: bedOrder.orderId,
+      lineId: bedOrder.lineId,
+      amount: 80_000,
+      currency: 'THB',
+      method: 'cash',
+      reason: 'Guest cancelled bed',
+      idempotencyKey: 'refund-bed-release-01',
+    });
+
+    // Full refund via refundLine released the unit, so a new Extra bed can now be added!
+    const replacement = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.extraBedId, qty: 1, tripBookingId: s.paidStayId },
+    });
+    expect(replacement.lineId).toBeTruthy();
+  });
+
+  it('blocks restoring a discarded order that exceeds per-stay limits or references a cancelled stay', async () => {
+    const s = await setup();
+
+    // Order 1 takes the single Extra bed on paidStayId, then is discarded.
+    const first = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.extraBedId, qty: 1, tripBookingId: s.paidStayId },
+    });
+    const firstView = await s.getOrder(first.orderId);
+    await s.owner.mutation(api.pos.commands.discardOrder.discardOrder, {
+      orderId: first.orderId,
+      expectedRevision: firstView.order.revision,
+      idempotencyKey: 'discard-extra-bed-01',
+      reason: 'Hold',
+    });
+
+    // Order 2 takes the single Extra bed on paidStayId (succeeds because Order 1 is discarded).
+    await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.extraBedId, qty: 1, tripBookingId: s.paidStayId },
+    });
+
+    // restoreCheck flags a blocking conflict, and restoreOrder refuses!
+    const check = await s.owner.query(api.pos.orders.restoreCheck, { orderId: first.orderId });
+    expect(check?.blocking).toBe(1);
+    expect(check?.rowsLeft).toBe(0);
+    expect(check?.conflicts[0]).toMatchObject({ blocking: true, lineId: first.lineId });
+
+    const discardedFirst = await s.getOrder(first.orderId);
+    await expect(
+      s.owner.mutation(api.pos.commands.restoreOrder.restoreOrder, {
+        orderId: first.orderId,
+        expectedRevision: discardedFirst.order.revision,
+        idempotencyKey: 'restore-extra-bed-blocked',
+      }),
+    ).rejects.toThrow('At most 1 of Extra bed');
+
+    // Now test restoring a discarded order whose linked stay was cancelled meanwhile.
+    const bbqOrder = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.bbqId, qty: 1, tripBookingId: s.unpaidStayId },
+    });
+    const bbqView = await s.getOrder(bbqOrder.orderId);
+    await s.owner.mutation(api.pos.commands.discardOrder.discardOrder, {
+      orderId: bbqOrder.orderId,
+      expectedRevision: bbqView.order.revision,
+      idempotencyKey: 'discard-bbq-stay-01',
+      reason: 'Hold',
+    });
+    await s.t.run((ctx) => ctx.db.patch(s.unpaidStayId, { status: 'cancelled' }));
+
+    const cancelledCheck = await s.owner.query(api.pos.orders.restoreCheck, { orderId: bbqOrder.orderId });
+    expect(cancelledCheck?.blocking).toBe(1);
+    expect(cancelledCheck?.rowsLeft).toBe(0);
+    const discardedBbq = await s.getOrder(bbqOrder.orderId);
+    await expect(
+      s.owner.mutation(api.pos.commands.restoreOrder.restoreOrder, {
+        orderId: bbqOrder.orderId,
+        expectedRevision: discardedBbq.order.revision,
+        idempotencyKey: 'restore-cancelled-stay-01',
+        removeConflictingRows: true,
+      }),
+    ).rejects.toThrow('linked stay was cancelled');
+  });
+
+  it('refuses linking/adding against a cancelled stay and re-checks limits & stay status at direct and v2 payment', async () => {
+    const s = await setup();
+
+    // Linking to a cancelled stay is refused.
+    const { orderId } = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.bbqId, qty: 1 },
+    });
+    await expect(
+      s.cashier.mutation(api.pos.commands.linkTripStay.linkTripStay, {
+        orderId,
+        tripBookingId: s.cancelledStayId,
+      }),
+    ).rejects.toThrow('cancelled');
+
+    // Order linked to a live stay; stay is then cancelled -> adding another stay_addon is refused.
+    const linked = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.bbqId, qty: 1, tripBookingId: s.unpaidStayId },
+    });
+    await s.t.run((ctx) => ctx.db.patch(s.unpaidStayId, { status: 'cancelled' }));
+    await expect(
+      s.cashier.mutation(api.pos.commands.addItem.addItem, {
+        orderId: linked.orderId,
+        item: { kind: 'stay_addon', stayAddOnId: s.bbqId, qty: 1 },
+      }),
+    ).rejects.toThrow('cancelled');
+
+    // Direct settlement refuses when the linked stay is cancelled.
+    const linkedDraft = await s.getOrder(linked.orderId);
+    await expect(
+      s.owner.mutation(api.pos.commands.settleOrder.settleOrder, {
+        orderId: linked.orderId,
+        idempotencyKey: 'direct-pay-cancelled-stay',
+        expectedDue: linkedDraft.totals.due,
+        expectedRevision: linkedDraft.order.revision,
+        tenders: [{ method: 'cash', amount: linkedDraft.totals.due }],
+      }),
+    ).rejects.toThrow('cancelled');
+
+    // Reopen unpaidStayId and switch to v2 attempts to test checkPaymentCart re-checking limits & cancelled stays.
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.unpaidStayId, { status: 'confirmed' });
+      const settings = resolveCommerceSettings(null);
+      await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts' });
+    });
+    const deviceKey = 'test-pay-recheck-dev';
+    const tabKey = 'test-pay-recheck-tab';
+    const ack = await s.owner.mutation(api.commerce.paymentCutover.acknowledge, {
+      deviceKey,
+      loadedMode: 'attempts',
+      loadedRevision: 0,
+    });
+    const load = { tillId: ack.tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+
+    // Order A takes Extra bed (max 1) on paidStayId. Simulate a concurrent order bypassing draft limit in DB so limit is exceeded at pay time.
+    const bedA = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.extraBedId, qty: 1, tripBookingId: s.paidStayId },
+    });
+    await s.t.run(async (ctx) => {
+      const competingOrderId = await ctx.db.insert('orders', {
+        status: 'paid',
+        orderNumber: 9100,
+        tripBookingId: s.paidStayId,
+        currency: 'THB',
+        itemCount: 1,
+        total: 80_000,
+        due: 0,
+        hasItems: true,
+        revision: 1,
+        createdBy: 'owner@example.com',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert('orderLines', {
+        orderId: competingOrderId,
+        kind: 'stay_addon',
+        stayAddOnId: s.extraBedId,
+        vatProfile: 'standard',
+        name: 'Extra bed',
+        detail: 'per night',
+        unitPrice: 80_000,
+        catalogUnitPrice: 80_000,
+        currency: 'THB',
+        qty: 1,
+        createdAt: now,
+      });
+    });
+
+    const bedDraft = await s.getOrder(bedA.orderId);
+    const overLimitPay = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
+      orderId: bedA.orderId,
+      expectedRevision: bedDraft.order.revision,
+      expectedDue: bedDraft.totals.due,
+      businessDate: '2026-12-14',
+      customers: [],
+      legs: [{ key: 'cash-1', method: 'cash', amount: bedDraft.totals.due }],
+      vouchers: [],
+      clientKey: 'recheck-limit-exceeded',
+      tillId: ack.tillId,
+      tabKey,
+      load,
+    });
+    expect(overLimitPay).toMatchObject({ status: 'refused', code: 'stay_addon_limit' });
+
+    // v2 checkPaymentCart also refuses when linked stay is cancelled before payment.
+    await s.t.run((ctx) => ctx.db.patch(s.unpaidStayId, { status: 'cancelled' }));
+    const cancelledPay = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
+      orderId: linked.orderId,
+      expectedRevision: linkedDraft.order.revision,
+      expectedDue: linkedDraft.totals.due,
+      businessDate: '2026-12-14',
+      customers: [],
+      legs: [{ key: 'cash-1', method: 'cash', amount: linkedDraft.totals.due }],
+      vouchers: [],
+      clientKey: 'recheck-cancelled-stay',
+      tillId: ack.tillId,
+      tabKey,
+      load,
+    });
+    expect(cancelledPay).toMatchObject({ status: 'refused', code: 'trip_stay_cancelled' });
+  });
+
+  it('refuses switching stay link from stay A to stay B at a different villa when add-on is restricted to selected villas', async () => {
+    const s = await setup();
+    // Extra bed is restricted to Pool Villa (paidStayId). Link to Pool Villa first, then attempt switching to Garden Villa (unpaidStayId).
+    const { orderId } = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.extraBedId, qty: 1, tripBookingId: s.paidStayId },
+    });
+    await expect(
+      s.cashier.mutation(api.pos.commands.linkTripStay.linkTripStay, {
+        orderId,
+        tripBookingId: s.unpaidStayId,
+      }),
+    ).rejects.toThrow('not offered for this villa');
+    // Original stay link remains unchanged.
+    expect((await s.getOrder(orderId)).order.tripBookingId).toBe(s.paidStayId);
+  });
+
+  it('allows two qty-1 rows against max: 2 and refuses a third row, and blocks cashier overrideLinePrice without customPrice', async () => {
+    const s = await setup();
+    // Celebration set has per_stay max: 2. Test both unlinked (propertyId === undefined) and linked.
+    const r1 = await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 1 },
+    });
+    await s.cashier.mutation(api.pos.commands.addItem.addItem, {
+      orderId: r1.orderId,
+      item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 1 },
+    });
+    await expect(
+      s.cashier.mutation(api.pos.commands.addItem.addItem, {
+        orderId: r1.orderId,
+        item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 1 },
+      }),
+    ).rejects.toThrow('At most 2 of Celebration set');
+
+    // Cashier without customPrice permission trying overrideLinePrice on a stay_addon is refused!
+    await expect(
+      s.cashier.mutation(api.pos.commands.overrideLinePrice.overrideLinePrice, {
+        lineId: r1.lineId,
+        price: 100_000,
+        note: 'VIP discount',
+      }),
+    ).rejects.toMatchObject({ data: expect.objectContaining({ code: 'NEEDS_APPROVAL', kind: 'customPrice' }) });
+  });
+
+  it('preserves voucher spend on villa_menu orders without stay_addon and refuses linkTripStay unlink/relink when guestSource is present', async () => {
+    const s = await setup();
+    const settings = resolveCommerceSettings(null);
+    const terms = termsOf(settings);
+    const { voucherId, villaMenuOrderId } = await s.t.run(async (ctx) => {
+      await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts' });
+      const dummyOrderId = await ctx.db.insert('orders', {
+        status: 'paid',
+        orderNumber: 9200,
+        currency: 'THB',
+        itemCount: 1,
+        total: 500_000,
+        due: 0,
+        hasItems: true,
+        revision: 1,
+        createdBy: 'owner@example.com',
+        createdAt: now,
+        updatedAt: now,
+      });
+      const dummyLineId = await ctx.db.insert('orderLines', {
+        orderId: dummyOrderId,
+        kind: 'voucher',
+        name: 'Gift voucher',
+        unitPrice: 500_000,
+        catalogUnitPrice: 500_000,
+        currency: 'THB',
+        qty: 1,
+        createdAt: now,
+      });
+      const vId = await ctx.db.insert('vouchers', {
+        branchId: s.branchId,
+        faceValue: 500_000,
+        paidBalance: 500_000,
+        goodwillBalance: 0,
+        status: 'active',
+        source: { kind: 'sale', orderId: dummyOrderId, lineId: dummyLineId },
+        issuedExpiresAt: now + 86_400_000 * 30,
+        effectiveExpiresAt: now + 86_400_000 * 30,
+        settingsRevision: settings.revision,
+        terms,
+        revision: 1,
+      });
+      const orderId = await ctx.db.insert('orders', {
+        status: 'draft',
+        orderNumber: 9201,
+        saleOrigin: 'guest_villa_menu',
+        guestSource: { kind: 'villa_menu', tripBookingId: s.paidStayId },
+        tripBookingId: s.paidStayId,
+        currency: 'THB',
+        itemCount: 1,
+        total: 50_000,
+        due: 50_000,
+        hasItems: true,
+        revision: 1,
+        createdBy: 'guest@example.com',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert('orderLines', {
+        orderId,
+        kind: 'extra',
+        name: 'Room service pad thai',
+        unitPrice: 50_000,
+        catalogUnitPrice: 50_000,
+        currency: 'THB',
+        qty: 1,
+        createdAt: now,
+      });
+      return { voucherId: vId, villaMenuOrderId: orderId };
+    });
+
+    // Unlink and relink on a guestSource order are both refused!
+    await expect(
+      s.owner.mutation(api.pos.commands.linkTripStay.linkTripStay, {
+        orderId: villaMenuOrderId,
+        tripBookingId: null,
+      }),
+    ).rejects.toThrow('fixed to its stay');
+    await expect(
+      s.owner.mutation(api.pos.commands.linkTripStay.linkTripStay, {
+        orderId: villaMenuOrderId,
+        tripBookingId: s.unpaidStayId,
+      }),
+    ).rejects.toThrow('fixed to its stay');
+
+    // Voucher spend on this villa_menu order (which has tripBookingId but NO stay_addon row) is ALLOWED!
+    const deviceKey = 'test-villa-menu-voucher';
+    const tabKey = 'test-villa-menu-tab-01';
+    const ack = await s.owner.mutation(api.commerce.paymentCutover.acknowledge, {
+      deviceKey,
+      loadedMode: 'attempts',
+      loadedRevision: 0,
+    });
+    const load = { tillId: ack.tillId, deviceKey, loadedMode: 'attempts' as const, loadedRevision: 0 };
+    const view = await s.getOrder(villaMenuOrderId);
+    const started = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
+      orderId: villaMenuOrderId,
+      expectedRevision: view.order.revision,
+      expectedDue: view.totals.due,
+      businessDate: '2026-12-14',
+      customers: [],
+      legs: [],
+      vouchers: [{ voucherId, paid: 50_000, goodwill: 0 }],
+      clientKey: 'villa-menu-voucher-ok',
+      tillId: ack.tillId,
+      tabKey,
+      load,
+    });
+    expect(started.status).toBe('ready');
+  });
+
+  it('refuses explicitly instead of silently truncating when a stay has more than MAX_TRIP_STAY_ORDERS paid orders', async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      for (let i = 0; i <= MAX_TRIP_STAY_ORDERS; i++) {
+        await ctx.db.insert('orders', {
+          status: 'paid',
+          orderNumber: 9500 + i,
+          tripBookingId: s.paidStayId,
+          currency: 'THB',
+          itemCount: 1,
+          total: 10_000,
+          due: 0,
+          hasItems: true,
+          revision: 1,
+          createdBy: 'owner@example.com',
+          createdAt: now + i,
+          updatedAt: now + i,
+        });
+      }
+    });
+
+    await expect(
+      s.cashier.mutation(api.pos.commands.addItem.addItem, {
+        item: { kind: 'stay_addon', stayAddOnId: s.celebrationId, qty: 1, tripBookingId: s.paidStayId },
+      }),
+    ).rejects.toThrow('Too many orders on this stay');
+  });
+
+  it('prioritizes in-house stays before upcoming arriving stays in listStayReferences when search is empty', async () => {
+    const s = await setup();
+    // `now` is 2026-12-14 (Bangkok). paidStayId is 2027-01-14, unpaidStayId is 2027-01-20.
+    // Insert an in-house stay (2026-12-13 -> 2026-12-16) and a past stay (2026-11-01 -> 2026-11-03).
+    await s.t.run(async (ctx) => {
+      await ctx.db.insert('bookings', {
+        propertyId: s.poolVillaId,
+        guestName: 'In House Guest',
+        guestPhone: '+66811112222',
+        guestPhoneDigits: '66811112222',
+        checkIn: '2026-12-13',
+        checkOut: '2026-12-16',
+        stayStatus: 'checked_in',
+        guests: 2,
+        nights: 3,
+        subtotal: 1_800_000,
+        discountAmount: 0,
+        total: 1_800_000,
+        amountPaid: 1_800_000,
+        amountRefunded: 0,
+        currency: 'THB',
+        paymentStatus: 'paid',
+        confirmationCode: 'CONF-IN-HOUSE',
+        accessToken: 'test-in-house',
+        status: 'confirmed',
+        createdAt: now - 1000,
+      });
+      await ctx.db.insert('bookings', {
+        propertyId: s.gardenVillaId,
+        guestName: 'Past Guest',
+        guestPhone: '+66833334444',
+        guestPhoneDigits: '66833334444',
+        checkIn: '2026-11-01',
+        checkOut: '2026-11-03',
+        guests: 2,
+        nights: 2,
+        subtotal: 900_000,
+        discountAmount: 0,
+        total: 900_000,
+        amountPaid: 900_000,
+        amountRefunded: 0,
+        currency: 'THB',
+        paymentStatus: 'paid',
+        confirmationCode: 'CONF-PAST',
+        accessToken: 'test-past',
+        status: 'confirmed',
+        createdAt: now + 9999,
+      });
+    });
+
+    const stays = await s.cashier.query(api.pos.sourceReads.listStayReferences, {});
+    const codes = stays.map((row) => row.confirmationCode);
+    // In-house first, then upcoming in checkIn order, then past last.
+    expect(codes.indexOf('CONF-IN-HOUSE')).toBe(0);
+    expect(codes.indexOf('CONF-2026-4KD7QM')).toBeLessThan(codes.indexOf('CONF-2026-UNPAID'));
+    expect(codes.indexOf('CONF-2026-UNPAID')).toBeLessThan(codes.indexOf('CONF-PAST'));
   });
 });
