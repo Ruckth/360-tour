@@ -165,6 +165,19 @@ it('a finalized ranged stay skips re-pricing on trip.view even if the villa maxi
 	expect(await view(link.token)).toMatchObject({ state: 'trip', money: { total: 3_500_000, paid: 3_000_000, owed: 500_000 } });
 });
 
+it('the success page gets My trip\'s times and calendar id, the net paid after refunds, and nothing without its token', async () => {
+	const { t, book, issue, view, patch } = await setup();
+	const booking = await book();
+	const trip = (await view((await issue(booking.bookingId))!.token)) as Extract<Awaited<ReturnType<typeof view>>, { state: 'trip' }>;
+	const successPage = (accessToken: string) => t.query(api.bookings.bookings.getById, { id: booking.bookingId, accessToken });
+	expect(await successPage(booking.accessToken)).toMatchObject({
+		checkInLocal: trip.checkInLocal, checkOutLocal: trip.checkOutLocal, calendarId: trip.calendarId, calendarSequence: trip.calendarSequence, amountPaid: 0,
+	});
+	await patch(booking.bookingId, { status: 'confirmed', paymentStatus: 'paid', amountPaid: 22000, amountRefunded: 4000 });
+	expect((await successPage(booking.accessToken))!.amountPaid).toBe(18000);
+	await expect(successPage('wrong')).rejects.toThrow();
+});
+
 it('the stage follows the resort clock and the recorded stay, and the calendar fields stay stable', async () => {
 	const { book, issue, view, patch } = await setup();
 	const booking = await book();

@@ -276,7 +276,7 @@
     "passChecks": "正在确认您的付款",
     "passCheckCount": "{count} / {total}",
     "passShare": "分享",
-    "passShareText": "我在{villa}的住宿：{checkIn} – {checkOut}。预订参考号 {reference}。",
+    "passShareText": "我在{villa}的住宿：{checkIn} – {checkOut}。{reference, select, none {} other {预订参考号 {reference}。}}",
     "passCopied": "已复制。粘贴到任意位置即可分享您的住宿信息。"
   },
   "Coupon": {

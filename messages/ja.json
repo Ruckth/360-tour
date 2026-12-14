@@ -276,7 +276,7 @@
     "passChecks": "お支払いを確認しています",
     "passCheckCount": "{count} / {total}",
     "passShare": "共有",
-    "passShareText": "{villa}での滞在：{checkIn} – {checkOut}。予約番号 {reference}。",
+    "passShareText": "{villa}での滞在：{checkIn} – {checkOut}。{reference, select, none {} other {予約番号 {reference}。}}",
     "passCopied": "コピーしました。貼り付けてご滞在を共有できます。"
   },
   "Coupon": {

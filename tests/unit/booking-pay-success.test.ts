@@ -813,10 +813,13 @@ describe("P3 stay pass on booking success", () => {
     expect([...document.querySelectorAll("a")].filter((a) => a.textContent === en.Nav.contact)).toHaveLength(1);
   });
 
-  it("Calendar downloads the same .ics file My trip does", async () => {
+  it("Calendar downloads the stay's .ics file under My trip's calendar id", async () => {
     let file: Blob | undefined;
-    const createObjectURL = vi.fn((blob: Blob) => { file = blob; return "blob:stay"; });
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    // jsdom has no object URLs; spies are restored, unlike properties assigned onto URL.
+    URL.createObjectURL ??= () => "";
+    URL.revokeObjectURL ??= () => {};
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => { file = blob as Blob; return "blob:stay"; });
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     client.query.mockResolvedValue(confirmedStay);
     await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
@@ -833,6 +836,21 @@ describe("P3 stay pass on booking success", () => {
     expect(ics).toContain("SUMMARY:Stay at Pool Villa");
     expect(ics).toContain("Ref BK-7Q2M");
     expect(ics).not.toContain("secret");
+    createObjectURL.mockRestore();
+    revoke.mockRestore();
+  });
+
+  it("a stay without a confirmation code shows, shares and files no reference, never the booking id", async () => {
+    client.query.mockResolvedValue({ ...confirmedStay, confirmationCode: undefined });
+    await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(document.querySelector('[data-testid="stay-pass-reference"]')).toBeNull();
+    expect(document.querySelector('[data-testid="stay-pass"]')!.textContent).not.toContain("b1");
+    const share = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, share });
+    await act(async () => action(en.Booking.passShare)!.click());
+    const shared = (share.mock.calls[0] as unknown as [{ text: string }])[0].text;
+    expect(shared).toMatch(/^My stay at Pool Villa: .+\.$/);
+    expect(shared).not.toMatch(/reference|b1|none/i);
   });
 
   it("Share sends the stay as text, never the page link, and copies it where sharing is missing", async () => {

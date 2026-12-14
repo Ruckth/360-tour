@@ -276,7 +276,7 @@
     "passChecks": "Checking your payment",
     "passCheckCount": "{count} of {total}",
     "passShare": "Share",
-    "passShareText": "My stay at {villa}: {checkIn} – {checkOut}. Booking reference {reference}.",
+    "passShareText": "My stay at {villa}: {checkIn} – {checkOut}.{reference, select, none {} other { Booking reference {reference}.}}",
     "passCopied": "Copied. Paste it anywhere to share your stay."
   },
   "Coupon": {

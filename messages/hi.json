@@ -276,7 +276,7 @@
     "passChecks": "आपके भुगतान की जाँच हो रही है",
     "passCheckCount": "{total} में से {count}",
     "passShare": "शेयर करें",
-    "passShareText": "{villa} में मेरा ठहराव: {checkIn} – {checkOut}। बुकिंग संदर्भ {reference}।",
+    "passShareText": "{villa} में मेरा ठहराव: {checkIn} – {checkOut}।{reference, select, none {} other { बुकिंग संदर्भ {reference}।}}",
     "passCopied": "कॉपी हो गया। अपना ठहराव शेयर करने के लिए इसे कहीं भी पेस्ट करें।"
   },
   "Coupon": {

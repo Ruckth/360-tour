@@ -30,7 +30,8 @@ const placeholder = "block h-4 rounded bg-muted";
 export function StayPass({ booking, reference, checks }: {
   /** Only a booking the page has confirmed; without it the pass is the checking outline. */
   booking?: PublicBooking;
-  reference: string;
+  /** The confirmation code; a stay without one shows no reference, as on My trip. */
+  reference?: string;
   checks: { done: number; total: number };
 }) {
   const t = useTranslations("Booking");
@@ -74,7 +75,7 @@ export function StayPass({ booking, reference, checks }: {
           confirmed ? "border-primary bg-primary text-primary-foreground" : "border-dashed border-border bg-card text-foreground",
         )}
       >
-        <div ref={shine} aria-hidden className="pointer-events-none absolute inset-0 -translate-x-full bg-[linear-gradient(115deg,transparent_35%,rgba(255,255,255,0.18)_50%,transparent_65%)]" />
+        <div ref={shine} aria-hidden style={{ transform: "translateX(-100%)" }} className="pointer-events-none absolute inset-0 bg-[linear-gradient(115deg,transparent_35%,rgba(255,255,255,0.18)_50%,transparent_65%)]" />
         <div className="px-5 pb-3.5 pt-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -88,12 +89,9 @@ export function StayPass({ booking, reference, checks }: {
           </div>
           <div className="mt-4 flex items-center justify-between">
             {end("checkIn")}
-            <div className="relative mx-2.5 min-w-8 flex-1 border-t-[1.5px] border-dashed border-current/40">
-              {booking ? (
-                <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap bg-primary px-1.5 text-[11px] font-semibold">
-                  {tripT("stayNights", { nights: booking.nights })}
-                </span>
-              ) : null}
+            <div className="mx-2.5 flex min-w-8 flex-1 flex-col items-center gap-1">
+              {booking ? <span className="text-center text-[11px] font-semibold leading-tight">{tripT("stayNights", { nights: booking.nights })}</span> : null}
+              <span aria-hidden className="w-full border-t-[1.5px] border-dashed border-current/40" />
             </div>
             {end("checkOut")}
           </div>
@@ -101,8 +99,12 @@ export function StayPass({ booking, reference, checks }: {
         <div aria-hidden className="mx-3.5 border-t-2 border-dashed border-current opacity-20" />
         {booking ? (
           <div className="px-5 pb-4 pt-3">
-            <p className={label}>{t("passReference")}</p>
-            <p data-testid="stay-pass-reference" className="font-mono text-2xl font-semibold tracking-wider [overflow-wrap:anywhere]">{reference}</p>
+            {reference ? (
+              <>
+                <p className={label}>{t("passReference")}</p>
+                <p data-testid="stay-pass-reference" className="font-mono text-2xl font-semibold tracking-wider [overflow-wrap:anywhere]">{reference}</p>
+              </>
+            ) : null}
             {booking.amountPaid > 0 ? (
               <p className="mt-1 text-xs opacity-80">{tripT("paid")} {formatMoney(booking.amountPaid, booking.currency, { locale })}</p>
             ) : null}
@@ -125,14 +127,14 @@ export function StayPass({ booking, reference, checks }: {
   );
 }
 
-const action = "group flex min-w-0 flex-col items-center gap-1.5 rounded-xl px-0.5 py-1 text-xs font-semibold leading-tight text-foreground [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+const action = "group flex min-w-0 flex-col items-center gap-1.5 rounded-xl px-0.5 py-1 text-xs font-semibold leading-tight text-foreground [overflow-wrap:break-word] hyphens-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 function ActionTile({ icon }: { icon: ReactNode }) {
   return <span className="grid size-11 place-items-center rounded-xl border border-border bg-card shadow-sm transition-colors group-hover:bg-muted [&_svg]:size-5">{icon}</span>;
 }
 
 /** Calendar, Directions, Share and Contact for a confirmed stay. */
-function StayPassActions({ booking, reference }: { booking: PublicBooking; reference: string }) {
+function StayPassActions({ booking, reference }: { booking: PublicBooking; reference?: string }) {
   const t = useTranslations("Booking");
   const tripT = useTranslations("Trip");
   const navT = useTranslations("Nav");
@@ -147,7 +149,7 @@ function StayPassActions({ booking, reference }: { booking: PublicBooking; refer
       calendarId: booking.calendarId, sequence: booking.calendarSequence,
       checkIn: booking.checkIn, checkInLocal: booking.checkInLocal, checkOut: booking.checkOut, checkOutLocal: booking.checkOutLocal,
       summary,
-      description: `${times}\n${tripT("reference", { reference })}`,
+      description: reference ? `${times}\n${tripT("reference", { reference })}` : times,
     });
   }
 
@@ -158,7 +160,7 @@ function StayPassActions({ booking, reference }: { booking: PublicBooking; refer
       villa,
       checkIn: formatDate(booking.checkIn, { locale, style: "long" }),
       checkOut: formatDate(booking.checkOut, { locale, style: "long" }),
-      reference,
+      reference: reference ?? "none",
     });
     if (typeof navigator.share === "function") {
       try {
@@ -180,7 +182,7 @@ function StayPassActions({ booking, reference }: { booking: PublicBooking; refer
 
   return (
     <>
-      <div className="mt-4 grid grid-cols-4 gap-1">
+      <div className="mt-4 grid grid-cols-2 gap-x-1 gap-y-3 min-[400px]:grid-cols-4">
         <button type="button" onClick={addToCalendar} className={action}>
           <ActionTile icon={<CalendarPlus aria-hidden />} />{tripT("addToCalendar")}
         </button>

@@ -276,7 +276,7 @@
     "passChecks": "Проверяем вашу оплату",
     "passCheckCount": "{count} из {total}",
     "passShare": "Поделиться",
-    "passShareText": "Моё проживание в {villa}: {checkIn} – {checkOut}. Номер бронирования {reference}.",
+    "passShareText": "Моё проживание в {villa}: {checkIn} – {checkOut}.{reference, select, none {} other { Номер бронирования {reference}.}}",
     "passCopied": "Скопировано. Вставьте текст куда угодно, чтобы поделиться проживанием."
   },
   "Coupon": {

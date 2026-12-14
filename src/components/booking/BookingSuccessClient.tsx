@@ -158,7 +158,8 @@ export function BookingSuccessClient({
   return (
     <div className="mx-auto flex min-h-screen max-w-lg items-center px-5 py-24">
       <div data-testid="booking-success" data-phase={phase} className="w-full rounded-2xl border border-border bg-card p-6 text-center shadow-xl">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gold/10">
+        {/* The confirmed pass carries its own state, so the big icon is left out there. */}
+        {confirmed ? null : <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gold/10">
           {verifying ? (
             <Spinner className="size-7 text-gold motion-reduce:animate-none" aria-hidden />
           ) : confirmed ? (
@@ -168,15 +169,15 @@ export function BookingSuccessClient({
           ) : (
             <CircleAlert className="h-7 w-7 text-gold" aria-hidden="true" />
           )}
-        </div>
+        </div>}
         <div role="status" aria-live="polite">
-          <h1 className="mt-5 font-serif text-3xl font-semibold text-foreground">{title}</h1>
+          <h1 className={`${confirmed ? "" : "mt-5 "}font-serif text-3xl font-semibold text-foreground`}>{title}</h1>
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{copy}</p>
         </div>
         {verifying || confirmed ? (
           <StayPass
             booking={confirmed ? booking ?? undefined : undefined}
-            reference={booking?.confirmationCode ?? bookingId}
+            reference={booking?.confirmationCode}
             checks={{ done: checks, total: SUCCESS_POLL_ATTEMPTS }}
           />
         ) : null}

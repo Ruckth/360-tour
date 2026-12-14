@@ -276,7 +276,7 @@
     "passChecks": "กำลังตรวจสอบการชำระเงิน",
     "passCheckCount": "{count} จาก {total}",
     "passShare": "แชร์",
-    "passShareText": "การเข้าพักของฉันที่ {villa}: {checkIn} – {checkOut} หมายเลขอ้างอิงการจอง {reference}",
+    "passShareText": "การเข้าพักของฉันที่ {villa}: {checkIn} – {checkOut}{reference, select, none {} other { หมายเลขอ้างอิงการจอง {reference}}}",
     "passCopied": "คัดลอกแล้ว วางที่ใดก็ได้เพื่อแชร์การเข้าพักของคุณ"
   },
   "Coupon": {
