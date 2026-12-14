@@ -1,6 +1,6 @@
 // invariant-only: plain Errors here are provider API failures and channel configuration. User-facing refusals use shared/refuse.
 import { array, eventDigest, graphVersion, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
-import { detectReplyLocale } from '../../shared/conciergeCopy';
+import { eventReplyLocale } from '../../shared/conciergeLocale';
 import { cardBrowseMessage } from '../../shared/replyCards';
 import { richReplyFallback, whatsappAddressFields, whatsappReplyMessages, whatsappText } from '../../shared/richMessages';
 import { resolveWhatsAppAccount } from '../../shared/socialAccounts';
@@ -37,10 +37,13 @@ export const whatsapp: ChannelAdapter = {
         const recipientPhone = normalizeWhatsAppPhone(phoneCandidate);
         // Business-scoped user ID (BSUID) is the durable recipient when supplied; phone stays optional.
         const recipient = bsuid ?? phoneCandidate;
+        const interactiveId = message.type === 'interactive'
+          ? string(object(interactive.type === 'button_reply' ? interactive.button_reply : interactive.list_reply).id)
+          : undefined;
         const text = message.type === 'text'
           ? string(object(message.text).body)
           : message.type === 'interactive'
-            ? cardBrowseMessage(string(object(interactive.type === 'button_reply' ? interactive.button_reply : interactive.list_reply).id))
+            ? cardBrowseMessage(interactiveId)
             : undefined;
         const seconds = Number(message.timestamp);
         events.push({
@@ -51,6 +54,7 @@ export const whatsapp: ChannelAdapter = {
           accountId,
           profileName: string(object(contact?.profile).name),
           messageText: text,
+          ...(text && interactiveId ? { postbackData: interactiveId } : {}),
           eventTimestamp: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined,
         });
       }
@@ -58,14 +62,17 @@ export const whatsapp: ChannelAdapter = {
     }
     return events;
   },
-  async send({ event, text, card, locale, transport }) {
+  async send({ event, text, card, plainText, locale, transport }) {
     if (!event.recipient) return { state: 'rejected', reason: 'WhatsApp reply has no recipient', retryable: false };
     const account = resolveWhatsAppAccount(event.accountId, runtimeEnv());
     if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
     const url = `https://graph.facebook.com/${graphVersion(readEnv('WHATSAPP_GRAPH_API_VERSION'))}/${account.pathId}/messages`;
-    const messages = whatsappReplyMessages(text, card, locale ?? detectReplyLocale(event.messageText));
+    const messages = plainText
+      ? [whatsappText(text)]
+      : whatsappReplyMessages(text, card, eventReplyLocale({ ...event, locale: locale ?? event.locale }));
     const address = whatsappAddressFields(event.recipient);
     let accepted = false;
+    const providerMessageIds: string[] = [];
     for (const content of messages) {
       const result = await providerRequest(url, account.token, { messaging_product: 'whatsapp', recipient_type: 'individual', ...address, ...content }, transport);
       if (result.state !== 'sent') {
@@ -73,10 +80,13 @@ export const whatsapp: ChannelAdapter = {
         if (!accepted && result.state === 'rejected' && result.invalidPayload && content.type === 'interactive') {
           return await providerRequest(url, account.token, { messaging_product: 'whatsapp', recipient_type: 'individual', ...address, ...whatsappText(richReplyFallback(text, card)) }, transport);
         }
-        return accepted ? { state: 'uncertain', reason: 'WhatsApp accepted part of the reply; check before resending' } : result;
+        return accepted
+          ? { state: 'uncertain', reason: 'WhatsApp accepted part of the reply; check before resending', ...(providerMessageIds.length ? { providerMessageIds } : {}) }
+          : result;
       }
+      if (result.providerMessageId) providerMessageIds.push(result.providerMessageId);
       accepted = true;
     }
-    return { state: 'sent', status: 200 };
+    return { state: 'sent', status: 200, ...(providerMessageIds.length ? { providerMessageIds } : {}) };
   },
 };

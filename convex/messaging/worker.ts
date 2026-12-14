@@ -10,12 +10,13 @@ import { factEvidenceValidator, staffDraftValidator } from './validators';
 import { currentClaim } from './model';
 import { LEASE_MS, MAX_ATTEMPTS, nextEvent, reconcile, scheduleNext } from './pipeline';
 import { runTurnHandler } from '../concierge/model';
-import { profileName } from './channels/profile';
+import { fetchChannelProfile } from './channels/profile';
 import { buildAdminChatMetadataPatch, patchSessionAfterMessages } from './adminChatMetadata';
 import { withMessagingImages } from './channels/images';
 import { adapters } from './channels';
 import { eventReplyLocale } from '../shared/conciergeLocale';
 import { startLineLoadingIndicator } from './channels/line';
+import { startMetaTypingIndicator } from './channels/metaSignals';
 import type { SendResult } from './channels/adapter';
 import { answerAccepted } from './inboxState';
 import type { ConciergeReply } from '../concierge/model';
@@ -27,6 +28,7 @@ import { readEnv } from '../lib/env';
 export const HOLDING_REPLY_DELAY_MS = 10_000;
 const HOLDING_REPLY_MIN_WINDOW_MS = 60_000;
 export const HOLDING_REPLY_TIMEOUT_MS = 3_000;
+const PROFILE_CACHE_TTL_MS = 24 * 60 * 60_000;
 
 function holdingReplyChannel(event: Doc<'channelEvents'>) {
   if (!event.userMessageId || (event.eventType !== 'message' && event.eventType !== 'postback')) return;
@@ -99,11 +101,27 @@ export const claim = internalMutation({
 });
 
 export const updateProfile = internalMutation({
-  args: { eventId: v.id('channelEvents'), claimToken: v.string(), name: v.string() },
+  args: {
+    eventId: v.id('channelEvents'),
+    claimToken: v.string(),
+    name: v.optional(v.string()),
+    username: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const event = await currentClaim(ctx, args.eventId, args.claimToken);
     const session = event.sessionId ? await ctx.db.get(event.sessionId) : null;
-    if (session && !session.visitorName) await ctx.db.patch(session._id, { visitorName: args.name.slice(0, 200), ...buildAdminChatMetadataPatch({ ...session, visitorName: args.name.slice(0, 200) }) });
+    if (!session) return;
+    const patch: Partial<Doc<'conversations'>> = { profileCheckedAt: Date.now() };
+    const nextName = args.name?.trim().slice(0, 200);
+    const nextUsername = args.username?.trim().slice(0, 200);
+    if (nextName && !session.visitorName) {
+      patch.visitorName = nextName;
+      Object.assign(patch, buildAdminChatMetadataPatch({ ...session, visitorName: nextName }));
+    }
+    if (nextUsername && !session.visitorUsername) {
+      patch.visitorUsername = nextUsername;
+    }
+    await ctx.db.patch(session._id, patch);
   },
 });
 
@@ -215,7 +233,7 @@ export const authorizeDispatch = internalMutation({
 });
 
 export const commitTurn = internalMutation({
-  args: { eventId: v.id('channelEvents'), claimToken: v.string() },
+  args: { eventId: v.id('channelEvents'), claimToken: v.string(), providerMessageIds: v.optional(v.array(v.string())) },
   handler: async (ctx, args) => {
     const event = await currentClaim(ctx, args.eventId, args.claimToken);
     if (!event.sessionId || !event.responseText) throw new Error('Missing prepared reply');
@@ -229,7 +247,17 @@ export const commitTurn = internalMutation({
     const messageId = event.assistantMessageId ?? await ctx.db.insert('messages', { sessionId: event.sessionId, role: 'assistant', content: event.responseText,
       replyToMessageId: event.userMessageId, ...(event.actionHint ? { action: event.actionHint } : {}), timestamp: Date.now() });
     if (!event.assistantMessageId) await patchSessionAfterMessages(ctx, event.sessionId, { addedMessages: 1, latestMessageAt: Date.now(), lastSeenAt: Date.now() });
-    await patchChannelEvent(ctx, event._id, { status: 'replied', dispatchState: 'sent', replyMode: event.responseModel === 'follow' ? 'follow' : event.responseModel === 'unknown_fallback' ? 'unknown_fallback' : 'ai', assistantMessageId: messageId, processedAt: Date.now(), updatedAt: Date.now(), claimToken: undefined, leaseExpiresAt: undefined });
+    await patchChannelEvent(ctx, event._id, {
+      status: 'replied',
+      dispatchState: 'sent',
+      replyMode: event.responseModel === 'follow' ? 'follow' : event.responseModel === 'unknown_fallback' ? 'unknown_fallback' : 'ai',
+      assistantMessageId: messageId,
+      ...(args.providerMessageIds?.length ? { providerMessageIds: args.providerMessageIds } : {}),
+      processedAt: Date.now(),
+      updatedAt: Date.now(),
+      claimToken: undefined,
+      leaseExpiresAt: undefined,
+    });
     await answerAccepted(ctx, { sessionId: event.sessionId, replyToMessageId: event.userMessageId, messageId, source: 'ai', outcome: event.responseOutcome ?? 'answered' });
     await scheduleNext(ctx, event.sessionId);
     return true;
@@ -237,16 +265,38 @@ export const commitTurn = internalMutation({
 });
 
 export const fail = internalMutation({
-  args: { eventId: v.id('channelEvents'), claimToken: v.string(), uncertain: v.optional(v.boolean()), rejected: v.optional(v.boolean()), retryable: v.optional(v.boolean()), reason: v.optional(v.string()) },
+  args: {
+    eventId: v.id('channelEvents'),
+    claimToken: v.string(),
+    uncertain: v.optional(v.boolean()),
+    rejected: v.optional(v.boolean()),
+    retryable: v.optional(v.boolean()),
+    retryAfterMs: v.optional(v.number()),
+    pairRateLimited: v.optional(v.boolean()),
+    providerMessageIds: v.optional(v.array(v.string())),
+    reason: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     if (maintenancePaused()) return;
     const event = await ctx.db.get(args.eventId);
     if (!event || event.status !== 'processing' || event.claimToken !== args.claimToken) return;
     if (args.rejected && args.retryable !== false && (event.attempts ?? 0) < MAX_ATTEMPTS) {
-      const delay = 1000 * 2 ** (event.attempts ?? 1);
+      const attempt = event.attempts ?? 1;
+      const delay = args.pairRateLimited
+        ? 1000 * 4 ** attempt
+        : Math.max(1000 * 2 ** attempt, Math.min(Math.max(0, args.retryAfterMs ?? 0), 300_000));
       // An explicit rejection proves nothing was accepted, so the next attempt starts its request count again.
-      await patchChannelEvent(ctx, event._id, { status: 'received', dispatchState: 'prepared', deliveryStartedAt: undefined, providerRequests: undefined,
-        claimToken: undefined, leaseExpiresAt: undefined, nextAttemptAt: Date.now() + delay, updatedAt: Date.now(), error: 'Provider explicitly rejected delivery; retry scheduled' });
+      await patchChannelEvent(ctx, event._id, {
+        status: 'received',
+        dispatchState: 'prepared',
+        deliveryStartedAt: undefined,
+        providerRequests: undefined,
+        claimToken: undefined,
+        leaseExpiresAt: undefined,
+        nextAttemptAt: Date.now() + delay,
+        updatedAt: Date.now(),
+        error: args.reason?.trim() || 'Provider explicitly rejected delivery; retry scheduled',
+      });
       await ctx.scheduler.runAfter(delay, internal.messaging.worker.run, { eventId: event._id });
       return;
     }
@@ -254,7 +304,10 @@ export const fail = internalMutation({
       const detail = args.reason?.trim()
         || (args.rejected ? 'Provider rejected this reply. Check configuration and reply manually.' : 'Delivery may have succeeded. Check provider history before sending again.');
       await reconcile(ctx, event, detail);
-      if (args.rejected) await patchChannelEvent(ctx, event._id, { dispatchState: 'rejected' });
+      const failurePatch: Partial<Doc<'channelEvents'>> = {};
+      if (args.rejected) failurePatch.dispatchState = 'rejected';
+      if (args.providerMessageIds?.length) failurePatch.providerMessageIds = args.providerMessageIds;
+      if (Object.keys(failurePatch).length > 0) await patchChannelEvent(ctx, event._id, failurePatch);
     } else {
       const delay = 1000 * 2 ** (event.attempts ?? 1);
       await patchChannelEvent(ctx, event._id, { status: 'received', nextAttemptAt: Date.now() + delay, claimToken: undefined, leaseExpiresAt: undefined, error: 'Turn interrupted before delivery; retry scheduled', updatedAt: Date.now() });
@@ -338,12 +391,24 @@ export const run = internalAction({
     const siteUrl = readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com';
     let loading: Promise<boolean> | undefined;
     const loadingController = new AbortController();
+    let profileTask: Promise<void> | undefined;
+    const profileController = new AbortController();
     try {
-      if (event.channel !== 'web' && event.recipient) {
-        const session = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId: event.sessionId! });
-        if (!session?.visitorName && !maintenancePaused()) {
-          const name = await profileName(event.channel, event.recipient, event.accountId);
-          if (name) await ctx.runMutation(internal.messaging.worker.updateProfile, { eventId, claimToken, name });
+      if (event.channel !== 'web' && event.channel !== 'whatsapp' && event.recipient && event.sessionId && !maintenancePaused()) {
+        const session = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId: event.sessionId });
+        if (session && !session.visitorName && (!session.profileCheckedAt || Date.now() - session.profileCheckedAt > PROFILE_CACHE_TTL_MS)) {
+          const profileChannel = event.channel;
+          const profileRecipient = event.recipient;
+          profileTask = (async () => {
+            const profile = await fetchChannelProfile(profileChannel, profileRecipient, event.accountId, undefined, profileController.signal);
+            if (!profile.attempted || profileController.signal.aborted || maintenancePaused()) return;
+            await ctx.runMutation(internal.messaging.worker.updateProfile, {
+              eventId,
+              claimToken,
+              ...(profile.name ? { name: profile.name } : {}),
+              ...(profile.username ? { username: profile.username } : {}),
+            });
+          })().catch(() => undefined);
         }
       }
       if (!event.responseText) {
@@ -360,8 +425,16 @@ export const run = internalAction({
             return;
           }
         }
-        if (newlyAdmitted && event.channel === 'line' && event.recipient && (!event.sourceType || event.sourceType === 'user') && !maintenancePaused()) {
-          loading = startLineLoadingIndicator(event.recipient, { loadingSeconds: 60, accountId: event.accountId, controller: loadingController });
+        if (newlyAdmitted && event.recipient && !maintenancePaused()) {
+          if (event.channel === 'line' && (!event.sourceType || event.sourceType === 'user')) {
+            loading = startLineLoadingIndicator(event.recipient, { loadingSeconds: 60, accountId: event.accountId, controller: loadingController });
+          } else if (event.channel === 'facebook' || event.channel === 'instagram' || event.channel === 'whatsapp') {
+            loading = startMetaTypingIndicator(event.channel, event.recipient, {
+              accountId: event.accountId,
+              eventKey: event.eventKey,
+              controller: loadingController,
+            });
+          }
         }
         const result = await generateAndPrepareReply(ctx, event, claimToken, siteUrl);
         if (!result) return;
@@ -382,20 +455,31 @@ export const run = internalAction({
         return await fetch(url, init);
       };
       const result: SendResult = await adapters[event.channel].send({ event, text: event.responseText!, card, locale: event.locale, siteUrl, transport });
-      if (result.state === 'sent') await ctx.runMutation(internal.messaging.worker.commitTurn, { eventId, claimToken });
-      else await ctx.runMutation(internal.messaging.worker.fail, {
-        eventId,
-        claimToken,
-        uncertain: result.state === 'uncertain',
-        rejected: result.state === 'rejected',
-        ...(result.retryable !== undefined ? { retryable: result.retryable } : {}),
-        ...(result.reason ? { reason: result.reason } : {}),
-      });
+      if (result.state === 'sent') {
+        await ctx.runMutation(internal.messaging.worker.commitTurn, {
+          eventId,
+          claimToken,
+          ...(result.providerMessageIds?.length ? { providerMessageIds: result.providerMessageIds } : {}),
+        });
+      } else {
+        await ctx.runMutation(internal.messaging.worker.fail, {
+          eventId,
+          claimToken,
+          uncertain: result.state === 'uncertain',
+          rejected: result.state === 'rejected',
+          ...(result.retryable !== undefined ? { retryable: result.retryable } : {}),
+          ...(result.retryAfterMs !== undefined ? { retryAfterMs: result.retryAfterMs } : {}),
+          ...(result.pairRateLimited ? { pairRateLimited: true } : {}),
+          ...(result.providerMessageIds?.length ? { providerMessageIds: result.providerMessageIds } : {}),
+          ...(result.reason ? { reason: result.reason } : {}),
+        });
+      }
     } catch {
       await ctx.runMutation(internal.messaging.worker.fail, { eventId, claimToken });
     } finally {
       loadingController.abort();
-      await loading;
+      profileController.abort();
+      await Promise.all([loading, profileTask]);
     }
   },
 });

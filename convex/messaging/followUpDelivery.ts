@@ -1,5 +1,6 @@
 // invariant-only: plain Errors here are provider HTTP failures; adminReply curates what staff see. User-facing refusals use shared/refuse.
 import { graphVersion } from './channels/adapter';
+import { classifyMetaError } from '../shared/metaErrors';
 import { INSTAGRAM_TEXT_BYTE_LIMIT, utf8ByteLength, whatsappAddressFields } from '../shared/richMessages';
 import { MAX_ADMIN_REPLY_LENGTH } from '../shared/adminReply';
 import { channelDisplayName, resolveMetaAccount, resolveWhatsAppAccount } from '../shared/socialAccounts';
@@ -96,6 +97,16 @@ export async function deliverFollowUp(channel: FollowUpChannel, recipient: strin
   }
   const response = await send(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
   if (!response.ok) {
-    throw new Error(`${channelDisplayName(channel)} returned HTTP ${response.status}. Check the channel before trying again.`);
+    let errorBody: unknown;
+    try {
+      errorBody = await response.json();
+    } catch {
+      errorBody = undefined;
+    }
+    const classified = classifyMetaError(response.status, errorBody, {
+      retryAfter: response.headers.get('retry-after'),
+      businessUseCaseUsage: response.headers.get('x-business-use-case-usage'),
+    });
+    throw new Error(`${channelDisplayName(channel)} returned HTTP ${response.status}. ${classified.reason} Check the channel before trying again.`);
   }
 }

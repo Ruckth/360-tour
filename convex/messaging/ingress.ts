@@ -178,16 +178,47 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
     } catch {
       return Response.json({ ok: true, processed: 0, ignored: 'unsupported' });
     }
-    // One mutation per event: a bad event cannot undo the others. Saved events dedupe on a provider retry.
-    let processed = 0, failed = 0;
-    // The 500 KB body limit bounds the work; every event is kept (read receipts and echoes count too).
+    // Drop pure transport noise (delivery/read receipts) before any DB write.
+    const persistable: InboundEvent[] = [];
     for (const event of events) {
-      try {
-        processed += (await ctx.runMutation(internal.messaging.ingress.accept, { channel, events: [event] })).accepted;
-      } catch {
-        failed++;
+      if (event.transportNoise) continue;
+      if ('transportNoise' in event) {
+        const clean = { ...event };
+        delete clean.transportNoise;
+        persistable.push(clean);
+      } else {
+        persistable.push(event);
       }
     }
+    // Group by sender so distinct guests ingest concurrently (bounded) while preserving
+    // strict per-sender _creationTime order for nextEvent. One mutation per event keeps
+    // partial failures isolated; saved events dedupe on provider retry.
+    const senderGroups = new Map<string, InboundEvent[]>();
+    for (const event of persistable) {
+      const groupKey = event.recipient ?? '__unaddressed__';
+      const group = senderGroups.get(groupKey);
+      if (group) group.push(event);
+      else senderGroups.set(groupKey, [event]);
+    }
+    const groups = Array.from(senderGroups.values());
+    const INGRESS_CONCURRENCY = 8;
+    let processed = 0, failed = 0, cursor = 0;
+    const drainGroups = async () => {
+      while (cursor < groups.length) {
+        const group = groups[cursor++];
+        for (const event of group) {
+          try {
+            const result = await ctx.runMutation(internal.messaging.ingress.accept, { channel, events: [event] });
+            processed += result.accepted;
+          } catch {
+            failed++;
+          }
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(INGRESS_CONCURRENCY, groups.length) }, () => drainGroups()),
+    );
     // Retry only when a save itself failed.
     if (failed) return new Response('Could not persist delivery', { status: 503 });
     return Response.json({ ok: true, processed });

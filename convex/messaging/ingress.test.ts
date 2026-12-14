@@ -108,3 +108,117 @@ it('saves each event on its own, so one failed save keeps the others and asks fo
   expect(response.status).toBe(503);
   expect(saved).toHaveLength(2);
 });
+
+it.each(['facebook', 'instagram'] as const)('drops %s delivery and read receipts before any DB write while keeping echoes and attachments', async channel => {
+  const { handleWebhook } = await import('./ingress');
+  vi.stubEnv(`${channel.toUpperCase()}_APP_SECRET`, 'test-only');
+  const object = channel === 'facebook' ? 'page' : 'instagram';
+  const payload = {
+    object,
+    entry: [{
+      messaging: [
+        { sender: { id: 'guest-1' }, recipient: { id: 'acct-1' }, delivery: { mids: ['m-1'], watermark: 1 } },
+        { sender: { id: 'guest-1' }, recipient: { id: 'acct-1' }, read: { watermark: 2 } },
+        { sender: { id: 'guest-1' }, recipient: { id: 'acct-1' }, message: { mid: 'echo-1', is_echo: true, text: 'bot' } },
+        { sender: { id: 'guest-1' }, recipient: { id: 'acct-1' }, message: { mid: 'att-1', attachments: [{ type: 'image' }] } },
+      ],
+    }],
+  };
+  const normalized = await adapters[channel].normalize(payload);
+  expect(normalized.map(e => ({ type: e.eventType, noise: Boolean(e.transportNoise) }))).toEqual([
+    { type: 'unsupported', noise: true },
+    { type: 'unsupported', noise: true },
+    { type: 'unsupported', noise: false },
+    { type: 'unsupported', noise: false },
+  ]);
+
+  const raw = JSON.stringify(payload);
+  const signed = await signature(raw, 'test-only');
+  const seenKeys: string[] = [];
+  const runMutation = vi.fn(async (_ref: unknown, args: { events: Array<{ eventKey: string; transportNoise?: boolean }> }) => {
+    expect('transportNoise' in args.events[0]).toBe(false);
+    seenKeys.push(args.events[0].eventKey);
+    return { accepted: 1 };
+  });
+  const response = await handleWebhook(
+    channel,
+    { runMutation } as unknown as Parameters<typeof handleWebhook>[1],
+    new Request(`https://example.test/${channel}/webhook`, { method: 'POST', headers: { 'x-hub-signature-256': signed }, body: raw }),
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ ok: true, processed: 2 });
+  expect(seenKeys).toEqual(['message:echo-1', 'message:att-1']);
+
+  // Pure noise batch incurs zero DB mutations.
+  const noiseOnly = JSON.stringify({
+    object,
+    entry: [{ messaging: [{ sender: { id: 'guest-1' }, read: { watermark: 99 } }] }],
+  });
+  const noiseSpy = vi.fn();
+  const noiseRes = await handleWebhook(
+    channel,
+    { runMutation: noiseSpy } as unknown as Parameters<typeof handleWebhook>[1],
+    new Request(`https://example.test/${channel}/webhook`, { method: 'POST', headers: { 'x-hub-signature-256': await signature(noiseOnly, 'test-only') }, body: noiseOnly }),
+  );
+  expect(noiseRes.status).toBe(200);
+  expect(await noiseRes.json()).toEqual({ ok: true, processed: 0 });
+  expect(noiseSpy).not.toHaveBeenCalled();
+});
+
+it('processes distinct senders concurrently while preserving strict per-sender order and 503 partial-failure semantics', async () => {
+  const { handleWebhook } = await import('./ingress');
+  vi.stubEnv('FACEBOOK_APP_SECRET', 'test-only');
+  const raw = JSON.stringify({
+    object: 'page',
+    entry: [{
+      messaging: [
+        { sender: { id: 'sender-A' }, recipient: { id: 'page' }, timestamp: 1, message: { mid: 'A1', text: '1' } },
+        { sender: { id: 'sender-B' }, recipient: { id: 'page' }, timestamp: 2, message: { mid: 'B1', text: '1' } },
+        { sender: { id: 'sender-A' }, recipient: { id: 'page' }, timestamp: 3, message: { mid: 'A2', text: '2' } },
+        { sender: { id: 'sender-B' }, recipient: { id: 'page' }, timestamp: 4, message: { mid: 'B2', text: '2' } },
+      ],
+    }],
+  });
+  const signed = await signature(raw, 'test-only');
+
+  let active = 0;
+  let peakConcurrency = 0;
+  const orderBySender: Record<string, string[]> = { 'sender-A': [], 'sender-B': [] };
+  const activeSenders = new Set<string>();
+  let releaseA1!: () => void;
+  const a1Gate = new Promise<void>(resolve => { releaseA1 = resolve; });
+
+  const runMutation = async (_ref: unknown, args: { events: Array<{ eventKey: string; recipient?: string }> }) => {
+    const ev = args.events[0];
+    const sender = ev.recipient!;
+    expect(activeSenders.has(sender)).toBe(false);
+    activeSenders.add(sender);
+    active++;
+    peakConcurrency = Math.max(peakConcurrency, active);
+    try {
+      if (ev.eventKey === 'message:A1') {
+        await a1Gate;
+      } else if (ev.eventKey === 'message:B1') {
+        releaseA1();
+      }
+      if (ev.eventKey === 'message:B2') {
+        throw new Error('simulated failure');
+      }
+      orderBySender[sender].push(ev.eventKey);
+      return { accepted: 1 };
+    } finally {
+      active--;
+      activeSenders.delete(sender);
+    }
+  };
+
+  const response = await handleWebhook(
+    'facebook',
+    { runMutation } as unknown as Parameters<typeof handleWebhook>[1],
+    new Request('https://example.test/facebook/webhook', { method: 'POST', headers: { 'x-hub-signature-256': signed }, body: raw }),
+  );
+  expect(response.status).toBe(503);
+  expect(peakConcurrency).toBe(2);
+  expect(orderBySender['sender-A']).toEqual(['message:A1', 'message:A2']);
+  expect(orderBySender['sender-B']).toEqual(['message:B1']);
+});

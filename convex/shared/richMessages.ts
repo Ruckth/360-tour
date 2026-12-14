@@ -416,6 +416,28 @@ function urlAction(action: Extract<ReplyCardAction, { type: 'uri' }>): UrlAction
   return { name: 'cta_url', parameters: { display_text: cardText(action.label, 20), url: action.url } };
 }
 
+const WHATSAPP_INTERACTIVE_BODY_LIMIT = 1024;
+const WHATSAPP_LIST_BODY_LIMIT = 4096;
+
+function whatsappBodyAndPreceding(
+  text: string,
+  items: ReplyCardItem[],
+  bodyLimit: number,
+): { preceding: WhatsAppContent[]; body: { text: string } } {
+  const first = items[0];
+  const bodyText = items.length > 1 ? text : `${text}\n\n${itemText(first)}`;
+  const preceding = bodyText.length > bodyLimit ? [whatsappText(text)] : [];
+  const body = {
+    text: cardText(
+      bodyText.length > bodyLimit
+        ? (items.length > 1 ? items.map(item => item.title).join(' · ') : itemText(first))
+        : bodyText,
+      bodyLimit,
+    ),
+  };
+  return { preceding, body };
+}
+
 /** Keep the complete AI reply in a preceding text message if it cannot fit the card body. */
 function whatsappCardMessages(text: string, card?: ReplyCard, locale?: string): WhatsAppContent[] {
   if (!card?.items.length) return [whatsappText(text)];
@@ -423,10 +445,8 @@ function whatsappCardMessages(text: string, card?: ReplyCard, locale?: string): 
   const first = items[0];
   const action = first.actions[0];
   const singleBody = `${text}\n\n${itemText(first)}`;
-  const bodyText = items.length > 1 ? text : singleBody;
-  const preceding = bodyText.length > 1024 ? [whatsappText(text)] : [];
-  const body = { text: cardText(bodyText.length > 1024 ? (items.length > 1 ? items.map(item => item.title).join(' · ') : itemText(first)) : bodyText, 1024) };
   if (card.kind === 'services' && items.some(item => item.actions.length > 1)) {
+    const { preceding, body } = whatsappBodyAndPreceding(text, items, WHATSAPP_LIST_BODY_LIMIT);
     const choices = items.flatMap(item => item.actions.flatMap((action, index) => action.type === 'message'
       ? [{ id: action.id, title: cardText(action.label, 24), description: serviceRowDescription(item.title, item.lines[index]) }] : []));
     if (choices.some(row => row.id.length > WHATSAPP_ROW_ID_LIMIT)) return [whatsappText(richReplyFallback(text, card))];
@@ -441,6 +461,7 @@ function whatsappCardMessages(text: string, card?: ReplyCard, locale?: string): 
     return [...preceding, ...lists];
   }
   if (items.length >= 2 && items.every(item => item.imageUrl && item.actions[0]?.type === action?.type) && action) {
+    const { preceding, body } = whatsappBodyAndPreceding(text, items, WHATSAPP_INTERACTIVE_BODY_LIMIT);
     return [...preceding, { type: 'interactive', interactive: { type: 'carousel', body, action: { cards: items.map((item, index) => {
       const primary = item.actions[0];
       return { card_index: index, type: 'cta_url', header: header(item)!,
@@ -450,6 +471,7 @@ function whatsappCardMessages(text: string, card?: ReplyCard, locale?: string): 
     }) } } }];
   }
   if (items.length > 1) {
+    const { preceding, body } = whatsappBodyAndPreceding(text, items, WHATSAPP_LIST_BODY_LIMIT);
     const rows = items.flatMap(item => {
       const primary = item.actions.find(a => a.type === 'message');
       return primary?.type === 'message' ? [{ id: primary.id, title: cardText(item.title, 24), description: cardText(item.lines.join(' · '), 72) }] : [];
@@ -461,13 +483,14 @@ function whatsappCardMessages(text: string, card?: ReplyCard, locale?: string): 
     return [...preceding, { type: 'interactive', interactive: { type: 'list', body,
       action: { button: cardText(action?.label ?? first.title, 20), sections: [{ rows }] } } }];
   }
+  const { preceding, body } = whatsappBodyAndPreceding(text, items, WHATSAPP_INTERACTIVE_BODY_LIMIT);
   const media = header(first);
   if (action?.type === 'uri') return [...preceding, { type: 'interactive', interactive: {
     type: 'cta_url', body, ...(media ? { header: media } : {}), action: urlAction(action),
   } }];
   if (action?.type === 'message') return [...preceding, { type: 'interactive', interactive: {
     type: 'button', body, ...(media ? { header: media } : {}),
-    action: { buttons: first.actions.filter(a => a.type === 'message').map(a => ({ type: 'reply', reply: { id: a.id, title: cardText(a.label, 20) } })) },
+    action: { buttons: first.actions.filter(a => a.type === 'message').slice(0, 3).map(a => ({ type: 'reply', reply: { id: a.id, title: cardText(a.label, 20) } })) },
   } }];
   return [whatsappText(singleBody)];
 }
