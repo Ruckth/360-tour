@@ -1,3 +1,4 @@
+import { serviceMinutes } from "convex/shared/appointmentWindow";
 import { serviceOptionBounds, serviceOptions, type ServiceOption } from "convex/shared/serviceOptions";
 
 export { serviceOptions, type ServiceOption };
@@ -65,7 +66,7 @@ export function suggestedPrice(options: readonly ServiceOption[], durationMin: n
 }
 
 /** "Thai massage · 90′" on the calendar when the service has several lengths, else just its name. */
-export function appointmentServiceLabel(service: (Priced & { name: string }) | undefined, appointment: { start: number; end: number }) {
+export function appointmentServiceLabel(service: (Priced & { name: string }) | undefined, appointment: { start: number; end: number; serviceDurationMin?: number }) {
   if (!service) return "Service";
-  return hasDurations(service) ? `${service.name} · ${Math.round((appointment.end - appointment.start) / 60_000)}′` : service.name;
+  return hasDurations(service) ? `${service.name} · ${Math.round(serviceMinutes(appointment))}′` : service.name;
 }

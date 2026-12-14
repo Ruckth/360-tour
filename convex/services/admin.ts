@@ -6,7 +6,7 @@ import { appointmentHistoryPage } from './private/appointmentChanges';
 import { appointmentFinancials } from './private/appointmentFinance';
 import { findServiceOption } from './private/serviceCatalog';
 import { APPOINTMENT_LOOKBACK, overlappingTimeOff, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, firstStaffBlocker } from './private/serviceSlots';
-import { TURNAROUND_STEP_MIN, canEditTurnaround, turnaroundMinutes, turnaroundProblem, withTurnaround } from '../shared/appointmentWindow';
+import { TURNAROUND_STEP_MIN, blockMinutes, canEditTurnaround, serviceMinutes, turnaroundMinutes, turnaroundProblem, withTurnaround } from '../shared/appointmentWindow';
 import { blocksTime, localDateTimeUtc, localDayRange, planWorking } from '../shared/schedule';
 import { serviceOptions } from '../shared/serviceOptions';
 import { resortLocalParts } from '../shared/time';
@@ -157,7 +157,7 @@ export const upcomingOptionUsage = adminQuery({
 		const counts = new Map<number, number>();
 		for await (const appointment of boundedIntegrityRows(rows)) {
 			if (appointment.status !== 'booked' && appointment.status !== 'arrived') continue;
-			const durationMin = (appointment.end - appointment.start) / MINUTE;
+			const durationMin = serviceMinutes(appointment);
 			counts.set(durationMin, (counts.get(durationMin) ?? 0) + 1);
 		}
 		return [...counts].sort(([a], [b]) => a - b).map(([durationMin, count]) => ({ durationMin, count }));
@@ -256,7 +256,7 @@ export const findOpenSlots = adminQuery({
 		const option = findServiceOption(service, args.durationMin);
 		if (!option) return [];
 		const day = localDayRange(args.date);
-		const occupyMs = (option.durationMin + service.bufferMin) * MINUTE;
+		const occupyMs = blockMinutes(option.durationMin, service.bufferMin) * MINUTE;
 		const staffId = args.staffId;
 		if (staffId && args.date <= resortLocalParts(Date.now()).date) {
 			const person = await ctx.db.get(staffId);
@@ -295,7 +295,7 @@ export const findNextOpenSlot = adminQuery({
 		if (!service || !option || service.status !== 'active') return { slot: null, from: first, through };
 		const staff = await activeServiceStaff(ctx, service, args.staffId);
 		if (!staff.length) return { slot: null, from: first, through };
-		const occupyMs = (option.durationMin + service.bufferMin) * MINUTE;
+		const occupyMs = blockMinutes(option.durationMin, service.bufferMin) * MINUTE;
 		for (let date = first; date <= through; date = addDays(date, 1)) {
 			const { slots } = await serviceDayAvailability(ctx, staff, localDayRange(date), occupyMs);
 			if (slots.length) return { slot: { date, start: slots[0].start }, from: first, through };
@@ -338,7 +338,7 @@ export const previewAppointmentTime = adminQuery({
 		} else {
 			const option = findServiceOption(service, args.durationMin);
 			if (!option) return { warnings: [], needsReason: false, problem: 'This duration is no longer offered. Choose another length.' };
-			occupied = (option.durationMin + service.bufferMin) * MINUTE;
+			occupied = blockMinutes(option.durationMin, service.bufferMin) * MINUTE;
 		}
 		if (args.start + occupied > Date.now()) {
 			let problem: string | null = null;
@@ -360,6 +360,7 @@ export const previewAppointmentTurnaround = adminQuery({
 		const appointment = await loadAppointment(ctx, args.appointmentId);
 		const none = { blocker: null, maxMin: null };
 		if (!canEditTurnaround(appointment)) return { ...none, problem: 'Turnaround can only change while the appointment is booked, arrived or in service' };
+		// The 24-hour check covers the whole start–end span on purpose (later including add-on minutes); don't switch it to serviceMinutes.
 		const problem = turnaroundProblem(args.turnaroundMin, (appointment.end - appointment.start) / MINUTE);
 		if (problem) return { ...none, problem };
 		const window = withTurnaround(appointment, args.turnaroundMin);

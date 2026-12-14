@@ -8,6 +8,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { isDocumentedLiveRefund } from '../../bookings/model';
 import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
+import { serviceMinutes } from '../../shared/appointmentWindow';
 import { attemptKey } from '../../shared/bookingMoney';
 import { couponVersion } from '../../marketing/model';
 import { resortTodayIso } from '../../shared/time';
@@ -353,7 +354,7 @@ export async function bookedServiceName(ctx: ReadCtx, appointment: Doc<'appointm
 
 export async function appointmentLine(ctx: ReadCtx, appointment: Doc<'appointments'>) {
 	const { date, time } = resortLocalParts(appointment.start);
-	const durationMin = (appointment.end - appointment.start) / 60_000;
+	const durationMin = serviceMinutes(appointment);
 	return {
 		kind: 'appointment' as const,
 		appointmentId: appointment._id,
@@ -405,7 +406,7 @@ export async function sourceIssue(ctx: ReadCtx, line: Line, reads: OrderReads = 
 		if (
 			appointment.currency !== line.currency || appointment.price !== (line.coverage?.priceBefore ?? line.unitPrice) || appointment.serviceId !== line.serviceId ||
 			appointment.staffId !== line.staffId || appointment.start !== line.startAt ||
-			appointment.end - appointment.start !== line.durationMin * 60_000
+			serviceMinutes(appointment) !== line.durationMin
 		) {
 			return { kind: 'changed', message: 'The appointment changed since it was added (service, therapist, time, duration or price). Update the row and review the total.' };
 		}

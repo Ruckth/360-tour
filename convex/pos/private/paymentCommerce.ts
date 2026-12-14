@@ -16,6 +16,7 @@ import {
 } from '../../shared/commerce';
 import { recordAppointmentChange, serviceOptions } from '../../services/model';
 import { sha256 } from '../../shared/displayTokens';
+import { serviceMinutes } from '../../shared/appointmentWindow';
 import { MAX_PRICE, lineAppliedDeposit, lineBalance, lineNet, linePrice, type Tender } from '../../shared/orderMath';
 import { checkFundingVouchers, defaultPaymentBranch, paymentError, paymentGet, paymentRange, type FundingVoucher, type PaymentCtx } from './paymentAttempt';
 import { isCommerceLine } from './paymentReview';
@@ -391,7 +392,7 @@ export async function prepareCommercePayment(
     if (!visit || priorUse || !grant || visit.attendeeId !== attendeeId || visit.coverage || grant.ownerId !== attendeeId ||
         grant.branchId !== branch!._id || grant.grantServiceIds.length > COMMERCE_LIMITS.servicesPerGrant || !grantUsable(grant, now) ||
         !grant.issuedTerms.serviceIds.includes(visit.serviceId) ||
-        (grant.issuedTerms.durationMins && !grant.issuedTerms.durationMins.includes((visit.end - visit.start) / 60_000))) {
+        (grant.issuedTerms.durationMins && !grant.issuedTerms.durationMins.includes(serviceMinutes(visit)))) {
       paymentError('coverage_changed', 'The session is no longer available for this attendee and visit.');
     }
     const state = usedGrants.get(grantId) ?? { grant, paid: grant.paidUnits, goodwill: grant.goodwillUnits, uses: [] };

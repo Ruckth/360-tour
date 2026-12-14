@@ -124,7 +124,7 @@ export async function seedAiEvalData(ctx: MutationCtx) {
 		if (await ctx.db.query('appointments').withIndex('by_staff_start', (q) => q.eq('staffId', staffIds[slot.staff]).eq('start', start)).first()) continue;
 		const id = await ctx.db.insert('appointments', {
 			serviceId: serviceIds['thai-massage'], staffId: staffIds[slot.staff], start,
-			end: start + 60 * 60_000, blockedUntil: start + 75 * 60_000,
+			end: start + 60 * 60_000, blockedUntil: start + 75 * 60_000, serviceDurationMin: 60,
 			guestName: `${AI_EVAL_TAG} Occupied slot`, guestPhone: OCCUPIED_PHONE, guestPhoneDigits: appointmentLookupFields({ guestPhone: OCCUPIED_PHONE }).guestPhoneDigits, source: 'admin',
 			serviceNameSnapshot: 'Traditional Thai Massage', staffNameSnapshot: slot.staff, createdBy: AI_EVAL_EMAIL, amountPaid: 0, amountRefunded: 0, status: 'booked', paymentStatus: 'unpaid', price: 150000, currency: 'THB',
 			confirmationCode: '', accessToken: crypto.randomUUID(), createdAt: now

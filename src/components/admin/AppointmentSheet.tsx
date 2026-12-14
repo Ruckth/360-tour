@@ -8,10 +8,12 @@ import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import {
   appointmentRevision,
+  bookingWindow,
   canBookAgain,
   canEditTurnaround,
   canCorrectAppointmentTime,
   canReschedule,
+  serviceMinutes,
   turnaroundMinutes,
 } from "convex/shared/appointmentWindow";
 import { CalendarClock, ChevronRight, Pencil, Repeat, X } from "lucide-react";
@@ -414,7 +416,7 @@ function AppointmentEditForm({
   const revision = appointmentRevision(original);
   const confirm = useConfirm();
   const [serviceId, setServiceId] = useState<Id<"services">>(appointment.serviceId);
-  const originalDuration = (original.end - original.start) / 60_000;
+  const originalDuration = serviceMinutes(original);
   const [durationMin, setDurationMin] = useState(originalDuration);
   const [detailsDirty, setDetailsDirty] = useState(false);
   const serviceChanged = serviceId !== original.serviceId || durationMin !== originalDuration;
@@ -445,8 +447,7 @@ function AppointmentEditForm({
     try {
       if (serviceChanged) {
         if (!chosen || !option) throw new Error("This service is no longer available. Choose another service.");
-        const end = original.start + option.durationMin * 60_000;
-        const blockedUntil = end + chosen.bufferMin * 60_000;
+        const { end, blockedUntil } = bookingWindow(original.start, option.durationMin, chosen.bufferMin);
         if (!(await confirm({
           title: "Confirm service change?",
           description: <>From: {service?.name ?? "Service"}{service && hasDurations(service) ? ` · ${originalDuration} min` : ""} · {timeRange(original.start, original.end)} · {turnaroundMinutes(original)} min turnaround · available again {endTime(original.start, original.blockedUntil)} · {formatMoney(original.price, original.currency)}.<br />To: {chosen.name}{hasDurations(chosen) ? ` · ${option.durationMin} min` : ""} · {timeRange(original.start, end)} · {chosen.bufferMin} min turnaround · available again {endTime(original.start, blockedUntil)} · {formatMoney(option.price, chosen.currency)}. Staff and start time stay the same. Guest is not notified automatically.</>,

@@ -3,6 +3,7 @@ import { bahtToSatang } from '../../shared/money';
 import type { MutationCtx } from '../../_generated/server';
 import type { Id } from '../../_generated/dataModel';
 import { demoCode } from '../../shared/codes';
+import { bookingWindow } from '../../shared/appointmentWindow';
 import { appointmentLookupFields, localDateTimeUtc, staffBusyRanges } from '../../services/model';
 import { resortLocalParts } from '../../shared/time';
 
@@ -72,11 +73,10 @@ export async function seedStaffServicesData(ctx: MutationCtx) {
 		if (existing) continue;
 		const service = serviceSeeds[sample.service];
 		const person = await ctx.db.get(staffId);
-		if (!person || (await staffBusyRanges(ctx, person, start, start + (service.durationMin + service.bufferMin) * 60_000)).length) continue;
+		const { end, blockedUntil } = bookingWindow(start, service.durationMin, service.bufferMin);
+		if (!person || (await staffBusyRanges(ctx, person, start, blockedUntil)).length) continue;
 		const id = await ctx.db.insert('appointments', {
-			serviceId: serviceIds[sample.service], staffId, start,
-			end: start + service.durationMin * 60_000,
-			blockedUntil: start + (service.durationMin + service.bufferMin) * 60_000,
+			serviceId: serviceIds[sample.service], staffId, start, end, blockedUntil, serviceDurationMin: service.durationMin,
 			guestName: sample.guestName, guestPhone: sample.guestPhone, guestPhoneDigits: appointmentLookupFields(sample).guestPhoneDigits, source: 'admin',
 			serviceNameSnapshot: service.name, staffNameSnapshot: person.name, createdBy: 'system:seed', revision: 0, financialRevision: 0, amountPaid: 0, amountRefunded: 0,
 			status: 'booked', paymentStatus: 'unpaid', price: bahtToSatang(service.price), currency: 'THB',

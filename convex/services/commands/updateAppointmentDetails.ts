@@ -5,7 +5,8 @@ import { assertFresh, recordAppointmentChange } from '../private/appointmentChan
 import { guestDetails } from '../private/serviceSlots';
 import { resolveAppointmentIntake } from '../../settings/model';
 import { appointmentIntake } from '../private/intake';
-import { MINUTE, loadAppointment, serviceChange } from '../private/administration';
+import { loadAppointment, serviceChange } from '../private/administration';
+import { serviceMinutes } from '../../shared/appointmentWindow';
 import { refuse } from '../../shared/refuse';
 
 /** Guest details, notes and optionally the service, validated together and saved in one write. */
@@ -22,7 +23,7 @@ export const updateAppointmentDetails = adminMutation({
 		const details = guestDetails(args, { requireContact: appointment.source !== 'admin' || Boolean(appointment.chatSessionId) });
 		const serviceId = args.serviceId ?? appointment.serviceId;
 		const changingService = serviceId !== appointment.serviceId
-			|| (args.durationMin !== undefined && args.durationMin !== (appointment.end - appointment.start) / MINUTE);
+			|| (args.durationMin !== undefined && args.durationMin !== serviceMinutes(appointment));
 		let intakePatch: { intakeRevision?: string } = {};
 		if (serviceId !== appointment.serviceId) {
 			const target = await ctx.db.get(serviceId);

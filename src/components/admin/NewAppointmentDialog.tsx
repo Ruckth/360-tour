@@ -36,6 +36,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { formatOptionPrice, hasDurations, priceFrom, serviceOption, serviceOptions } from "@/lib/service-options";
 import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";
+import { blockMinutes, serviceMinutes } from "convex/shared/appointmentWindow";
 import { useNow } from "@/lib/staff-bookings";
 import { DAY_MS, resortTodayIso, resortMidnight, resortTime24, resortDateTime } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
@@ -123,7 +124,7 @@ export function NewAppointmentDialog({
   const [pickedDuration, setDuration] = useState<number | undefined>();
   // The picked length, else the rebooked one, else the last booked for this service, else the default.
   const option = service
-    ? serviceOption(service, pickedDuration ?? (rebook?.serviceId === service._id ? (rebook.end - rebook.start) / 60_000 : undefined) ?? lastDurations[service._id])
+    ? serviceOption(service, pickedDuration ?? (rebook?.serviceId === service._id ? serviceMinutes(rebook) : undefined) ?? lastDurations[service._id])
     : undefined;
   const multiple = service ? hasDurations(service) : false;
   // Only a service with several lengths names one, so a single-length service books as before.
@@ -145,7 +146,7 @@ export function NewAppointmentDialog({
   const [otherTime, setOtherTime] = useState(false);
   const now = useNow();
   const today = resortTodayIso(now);
-  const historicalDate = isPastEntry(date, start, now, service && option ? option.durationMin + (service.bufferMin ?? 0) : 0);
+  const historicalDate = isPastEntry(date, start, now, service && option ? blockMinutes(option.durationMin, service.bufferMin ?? 0) : 0);
   const qualified = staff.filter(person => historicalDate || (person.status === "active" && service?.staffIds.includes(person._id)));
   const staffId = qualified.some(person => person._id === staffChoice) ? staffChoice as Id<"staff"> : undefined;
   const [historicalReason, setHistoricalReason] = useState("");

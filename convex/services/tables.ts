@@ -233,6 +233,8 @@ export const servicesTables = {
 		start: v.number(),
 		end: v.number(),
 		blockedUntil: v.number(),
+		/** The booked service length in minutes. Rows saved before it use `end − start` (shared/appointmentWindow serviceMinutes). */
+		serviceDurationMin: v.optional(v.number()),
 		guestName: v.string(),
 		guestPhone: v.string(),
 		guestEmail: v.optional(v.string()),

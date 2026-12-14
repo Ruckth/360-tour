@@ -5,6 +5,7 @@ import { recordAppointmentChange, appointmentMoney } from '../../services/model'
 import { assertNoLiveCheckout } from '../../shared/bookingMoney';
 import { writeBooking, MAX_STAY_ROWS, stayPaymentReversalPatch } from '../../bookings/model';
 import { stayMoney } from '../../shared/stayMoney';
+import { serviceMinutes } from '../../shared/appointmentWindow';
 import { activeSourceLink } from './lineLinks';
 import { openOrderCharging } from './orderLinks';
 import { bookingBalance, lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
@@ -26,7 +27,7 @@ export async function appointmentLinkProblem(ctx: ReadCtx, line: Line, appointme
 	if (!appointmentAttachable(appointment)) return 'This appointment is already paid, cancelled or a no-show.';
 	if (appointment.serviceId !== line.serviceId) return 'This is a different service. Only an appointment for the same service can take this payment.';
 	const durationMin = lineDuration(line);
-	if (durationMin !== undefined && appointment.end - appointment.start !== durationMin * 60_000) {
+	if (durationMin !== undefined && serviceMinutes(appointment) !== durationMin) {
 		return 'This appointment has a different duration. Choose an appointment for the purchased duration.';
 	}
 	if (appointment.currency !== CURRENCY) return `This appointment is priced in ${appointment.currency}.`;

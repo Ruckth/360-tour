@@ -14,6 +14,7 @@ export const updateAppointmentTurnaround = adminMutation({
 		const appointment = await loadAppointment(ctx, args.appointmentId);
 		assertFresh(appointment, args.expectedRevision);
 		if (!canEditTurnaround(appointment)) refuse('refused', 'Turnaround can only change while the appointment is booked, arrived or in service');
+		// The 24-hour check covers the whole start–end span on purpose (later including add-on minutes); don't switch it to serviceMinutes.
 		const problem = turnaroundProblem(args.turnaroundMin, (appointment.end - appointment.start) / MINUTE);
 		if (problem) refuse('refused', problem);
 		if (args.turnaroundMin === turnaroundMinutes(appointment)) refuse('refused', 'Nothing to change: choose another turnaround');
