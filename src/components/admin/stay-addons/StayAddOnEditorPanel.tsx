@@ -75,16 +75,29 @@ export function StayAddOnEditorPanel({
   const serverItemIdRef = useRef(item._id);
   const serverRevisionRef = useRef(item.revision);
   const latestRevisionRef = useRef(item.revision);
+  const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  function enqueueMutation<T>(fn: () => Promise<T>): Promise<T> {
+    const run = mutationQueueRef.current.then(fn, fn);
+    mutationQueueRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
 
   useLayoutEffect(() => {
     draftRef.current = draft;
   }, [draft]);
 
   useLayoutEffect(() => {
-    if (serverItemIdRef.current !== item._id || serverRevisionRef.current !== item.revision) {
+    if (serverItemIdRef.current !== item._id) {
       serverItemIdRef.current = item._id;
       serverRevisionRef.current = item.revision;
       latestRevisionRef.current = item.revision;
+    } else if (serverRevisionRef.current !== item.revision) {
+      serverRevisionRef.current = item.revision;
+      latestRevisionRef.current = Math.max(latestRevisionRef.current, item.revision);
     }
   }, [item._id, item.revision]);
 
@@ -166,13 +179,15 @@ export function StayAddOnEditorPanel({
       async () => {
         options?.applyOptimistic?.();
         try {
-          const result = await updateStayAddOn({
-            stayAddOnId: item._id,
-            expectedRevision: latestRevisionRef.current,
-            ...patch,
+          await enqueueMutation(async () => {
+            const result = await updateStayAddOn({
+              stayAddOnId: item._id,
+              expectedRevision: latestRevisionRef.current,
+              ...patch,
+            });
+            savedRevision = result.revision;
+            latestRevisionRef.current = Math.max(latestRevisionRef.current, result.revision);
           });
-          savedRevision = result.revision;
-          latestRevisionRef.current = result.revision;
           options?.onSaved?.();
         } catch (err) {
           options?.onFailed?.();
@@ -183,12 +198,14 @@ export function StayAddOnEditorPanel({
         key,
         what,
         undo: async () => {
-          const result = await updateStayAddOn({
-            stayAddOnId: item._id,
-            expectedRevision: savedRevision,
-            ...revertPatch,
+          await enqueueMutation(async () => {
+            const result = await updateStayAddOn({
+              stayAddOnId: item._id,
+              expectedRevision: savedRevision,
+              ...revertPatch,
+            });
+            latestRevisionRef.current = Math.max(latestRevisionRef.current, result.revision);
           });
-          latestRevisionRef.current = result.revision;
           options?.revertDraft?.();
         },
       },
@@ -709,11 +726,13 @@ export function StayAddOnEditorPanel({
     setArchiveBusy(true);
     setValidationError("");
     try {
-      const result = await archiveStayAddOn({
-        stayAddOnId: item._id,
-        expectedRevision: latestRevisionRef.current,
+      await enqueueMutation(async () => {
+        const result = await archiveStayAddOn({
+          stayAddOnId: item._id,
+          expectedRevision: latestRevisionRef.current,
+        });
+        latestRevisionRef.current = Math.max(latestRevisionRef.current, result.revision);
       });
-      latestRevisionRef.current = result.revision;
       setArchiveConfirmOpen(false);
     } catch (err) {
       setValidationError(errorText(err, "Could not archive this stay add-on."));
@@ -726,11 +745,13 @@ export function StayAddOnEditorPanel({
     setArchiveBusy(true);
     setValidationError("");
     try {
-      const result = await restoreStayAddOn({
-        stayAddOnId: item._id,
-        expectedRevision: latestRevisionRef.current,
+      await enqueueMutation(async () => {
+        const result = await restoreStayAddOn({
+          stayAddOnId: item._id,
+          expectedRevision: latestRevisionRef.current,
+        });
+        latestRevisionRef.current = Math.max(latestRevisionRef.current, result.revision);
       });
-      latestRevisionRef.current = result.revision;
     } catch (err) {
       setValidationError(errorText(err, "Could not restore this stay add-on."));
     } finally {
@@ -786,12 +807,14 @@ export function StayAddOnEditorPanel({
                   await saveStatus.run(
                     async () => {
                       await uploadAndSave(photo, async (storageId) => {
-                        const result = await updateStayAddOn({
-                          stayAddOnId: item._id,
-                          expectedRevision: latestRevisionRef.current,
-                          imageStorageId: storageId,
+                        await enqueueMutation(async () => {
+                          const result = await updateStayAddOn({
+                            stayAddOnId: item._id,
+                            expectedRevision: latestRevisionRef.current,
+                            imageStorageId: storageId,
+                          });
+                          latestRevisionRef.current = Math.max(latestRevisionRef.current, result.revision);
                         });
-                        latestRevisionRef.current = result.revision;
                       });
                     },
                     { key: "photo", what: "photo" },
@@ -800,12 +823,14 @@ export function StayAddOnEditorPanel({
                 onRemove={async () => {
                   await saveStatus.run(
                     async () => {
-                      const result = await updateStayAddOn({
-                        stayAddOnId: item._id,
-                        expectedRevision: latestRevisionRef.current,
-                        imageStorageId: null,
+                      await enqueueMutation(async () => {
+                        const result = await updateStayAddOn({
+                          stayAddOnId: item._id,
+                          expectedRevision: latestRevisionRef.current,
+                          imageStorageId: null,
+                        });
+                        latestRevisionRef.current = Math.max(latestRevisionRef.current, result.revision);
                       });
-                      latestRevisionRef.current = result.revision;
                     },
                     { key: "photo", what: "photo" },
                   );

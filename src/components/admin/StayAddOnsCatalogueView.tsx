@@ -23,7 +23,10 @@ export function StayAddOnsCatalogueView() {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [selectedId, setSelectedId] = useState<Id<"stayAddOns"> | null>(null);
   const [creating, setCreating] = useState(false);
-  const [focusSignal, setFocusSignal] = useState(0);
+  const [focusRequest, setFocusRequest] = useState<{
+    seq: number;
+    target: "new" | Id<"stayAddOns">;
+  } | null>(null);
   const [restoringId, setRestoringId] = useState<Id<"stayAddOns"> | null>(null);
   const [listError, setListError] = useState("");
 
@@ -47,13 +50,13 @@ export function StayAddOnsCatalogueView() {
   function openNewPanel() {
     setCreating(true);
     setSelectedId(null);
-    setFocusSignal((n) => n + 1);
+    setFocusRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: "new" }));
   }
 
   function selectItem(id: Id<"stayAddOns">) {
     setSelectedId(id);
     setCreating(false);
-    setFocusSignal((n) => n + 1);
+    setFocusRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: id }));
   }
 
   async function handleQuickRestore(item: StayAddOnView) {
@@ -67,6 +70,7 @@ export function StayAddOnsCatalogueView() {
       setFilter("active");
       setSelectedId(item._id);
       setCreating(false);
+      setFocusRequest(null);
     } catch (err) {
       setListError(errorText(err, "Could not restore this stay add-on."));
     } finally {
@@ -136,6 +140,7 @@ export function StayAddOnsCatalogueView() {
             onFilterChange={(nextFilter) => {
               setFilter(nextFilter);
               setCreating(false);
+              setFocusRequest(null);
             }}
             onSelect={selectItem}
             onQuickRestore={(item) => void handleQuickRestore(item)}
@@ -145,13 +150,17 @@ export function StayAddOnsCatalogueView() {
             {creating ? (
               <NewStayAddOnPanel
                 properties={properties}
-                focusSignal={focusSignal}
+                focusSignal={focusRequest?.target === "new" ? focusRequest.seq : 0}
                 onCreated={(id) => {
                   setCreating(false);
                   setFilter("active");
                   setSelectedId(id);
+                  setFocusRequest(null);
                 }}
-                onCancel={() => setCreating(false)}
+                onCancel={() => {
+                  setCreating(false);
+                  setFocusRequest(null);
+                }}
               />
             ) : selectedItem ? (
               <StayAddOnEditorPanel
@@ -159,7 +168,7 @@ export function StayAddOnsCatalogueView() {
                 item={selectedItem}
                 properties={properties}
                 propertyNames={propertyNames}
-                focusSignal={focusSignal}
+                focusSignal={focusRequest?.target === selectedItem._id ? focusRequest.seq : 0}
               />
             ) : (
               <Card className="p-6 text-sm text-muted-foreground">

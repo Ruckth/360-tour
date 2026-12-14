@@ -533,5 +533,103 @@ describe("StayAddOnsCatalogueView", () => {
       celebrationRow.click();
     });
     expect(scrollSpy).not.toHaveBeenCalled();
+
+    // Compact viewport: switching filter after a prior select does NOT scroll or steal focus.
+    compactViewport = true;
+    mockState.catalogue = {
+      items: [
+        makeAddOn({ _id: addOnId, name: "Celebration set" }),
+        makeAddOn({
+          _id: archivedAddOnId,
+          name: "Floating breakfast",
+          status: "archived",
+          archivedAt: 1_765_000_000_000,
+        }),
+      ],
+      properties: PROPERTIES,
+    };
+    await renderView();
+    scrollSpy.mockClear();
+
+    const firstRow = [...document.querySelectorAll<HTMLButtonElement>("ul button")].find((b) =>
+      b.textContent?.includes("Celebration set"),
+    )!;
+    await act(async () => {
+      firstRow.click();
+    });
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+    scrollSpy.mockClear();
+    const archivedFilterBtn = findButton("Archived 1");
+    await act(async () => {
+      archivedFilterBtn.focus();
+      archivedFilterBtn.click();
+    });
+    expect(document.querySelector<HTMLHeadingElement>("h3")?.textContent).toBe("Floating breakfast");
+    expect(scrollSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(archivedFilterBtn);
+  });
+
+  it("serializes back-to-back saves so the second save uses the revision returned by the first", async () => {
+    let resolveFirst!: (value: { updated: true; revision: number }) => void;
+    let resolveSecond!: (value: { updated: true; revision: number }) => void;
+
+    const firstPromise = new Promise<{ updated: true; revision: number }>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPromise = new Promise<{ updated: true; revision: number }>((resolve) => {
+      resolveSecond = resolve;
+    });
+
+    const updateMock = mutationSpy(api.bookings.stayAddOns.updateStayAddOn)
+      .mockReturnValueOnce(firstPromise)
+      .mockReturnValueOnce(secondPromise);
+
+    mockState.catalogue = {
+      items: [makeAddOn({ _id: addOnId, name: "Celebration set", revision: 1 })],
+      properties: PROPERTIES,
+    };
+    await renderView();
+
+    const nameInput = document.querySelector<HTMLInputElement>('input[id$="-name"]')!;
+    const exemptRadio = document.querySelector<HTMLInputElement>('input[type="radio"][value="exempt"]')!;
+
+    // Trigger Name blur save (in-flight) and immediately click VAT Exempt before Name resolves.
+    await act(async () => {
+      nameInput.focus();
+      setNativeValue(nameInput, "Celebration set deluxe");
+    });
+    await act(async () => {
+      nameInput.blur();
+      exemptRadio.click();
+    });
+
+    // Only the first save should be sent while it is in flight.
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(updateMock).toHaveBeenNthCalledWith(1, {
+      stayAddOnId: addOnId,
+      expectedRevision: 1,
+      name: "Celebration set deluxe",
+    });
+
+    // Resolving the first save with revision 2 unlocks the second save with expectedRevision: 2.
+    await act(async () => {
+      resolveFirst({ updated: true, revision: 2 });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(updateMock).toHaveBeenCalledTimes(2);
+    expect(updateMock).toHaveBeenNthCalledWith(2, {
+      stayAddOnId: addOnId,
+      expectedRevision: 2,
+      vatProfile: "exempt",
+    });
+
+    await act(async () => {
+      resolveSecond({ updated: true, revision: 3 });
+      await Promise.resolve();
+    });
+    expect(document.body.textContent).not.toContain("Someone else updated");
   });
 });
