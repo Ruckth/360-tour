@@ -360,6 +360,7 @@ export const previewAppointmentTurnaround = adminQuery({
 		const appointment = await loadAppointment(ctx, args.appointmentId);
 		const none = { blocker: null, maxMin: null };
 		if (!canEditTurnaround(appointment)) return { ...none, problem: 'Turnaround can only change while the appointment is booked, arrived or in service' };
+		// The 24-hour check covers the whole start–end span on purpose (later including add-on minutes); don't switch it to serviceMinutes.
 		const problem = turnaroundProblem(args.turnaroundMin, (appointment.end - appointment.start) / MINUTE);
 		if (problem) return { ...none, problem };
 		const window = withTurnaround(appointment, args.turnaroundMin);

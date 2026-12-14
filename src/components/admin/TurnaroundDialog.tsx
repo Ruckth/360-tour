@@ -36,6 +36,7 @@ export function TurnaroundDialog({
   const current = turnaroundMinutes(original);
   const [value, setValue] = useState(String(initialMin ?? current));
   const minutes = Number(value);
+  // The 24-hour check covers the whole start–end span on purpose (later including add-on minutes); don't switch it to serviceMinutes.
   const problem = value.trim() === "" ? "Enter the turnaround in minutes." : turnaroundProblem(minutes, (original.end - original.start) / 60_000);
   const after = withTurnaround(original, problem ? current : minutes);
   // Only a longer turnaround can conflict; preview just the added interval before any write.
