@@ -4,7 +4,9 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { attachPhotoUpload } from './photos';
-import { blockMinutes, bookingWindow, turnaroundProblem } from '../../shared/appointmentWindow';
+import { blockMinutes, bookingWindow, serviceMinutes, turnaroundMinutes, turnaroundProblem } from '../../shared/appointmentWindow';
+import { appointmentAddOnsMinutes, notFreeForExtra } from '../../shared/serviceAddOns';
+import { requireAppointmentAddOns } from './addOns';
 import { type DayPlan, type RosterBreak } from '../../shared/serviceScheduleTypes';
 import { initializeWeeklyPattern } from './rosterHistory';
 import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, openStarts, staffBusyRanges } from './serviceSlots';
@@ -245,13 +247,22 @@ export const transitions: Record<Doc<'appointments'>['status'], Doc<'appointment
 
 export type ServiceTerms = Pick<Doc<'services'>, 'durationMin' | 'bufferMin' | 'price' | 'currency'> & { rangedPrice?: RangedPrice };
 
-/** Same staff and start time; the length, turnaround and price follow the reviewed service. */
-export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointments'>, serviceId: Id<'services'>, expected?: ServiceTerms, durationMin?: number) {
-	if (appointment.status !== 'booked' && appointment.status !== 'arrived') refuse('refused', 'Only booked or arrived appointments can change service');
-	if (appointment.paymentStatus !== 'unpaid') throw new ConvexError('Paid appointments cannot change service');
+/** What a booking is (its service, length or add-ons) changes only while booked or arrived, unpaid, with no deposit or checkout. */
+function assertTermsEditable(appointment: Doc<'appointments'>, what: string) {
+	if (appointment.status !== 'booked' && appointment.status !== 'arrived') refuse('refused', `Only booked or arrived appointments can change ${what}`);
+	if (appointment.paymentStatus !== 'unpaid') throw new ConvexError(`Paid appointments cannot change ${what}`);
 	if (appointment.amountPaid > 0 || appointment.rangeReview || serviceCheckoutExpiresAt(appointment) > Date.now()) {
-		throw new ConvexError('An appointment with a deposit or active checkout cannot change service');
+		throw new ConvexError(`An appointment with a deposit or active checkout cannot change ${what}`);
 	}
+}
+
+/**
+ * Same staff and start time; the length, turnaround and price follow the reviewed service. Add-ons
+ * (`addOnIds`, else the ones booked) must go with the new service; on the same service the booked
+ * ones keep their price as sold.
+ */
+export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointments'>, serviceId: Id<'services'>, expected?: ServiceTerms, durationMin?: number, addOnIds?: Id<'serviceAddOns'>[]) {
+	assertTermsEditable(appointment, 'service');
 	const service = await ctx.db.get(serviceId);
 	if (!service || service.status !== 'active') refuse('refused', 'Service unavailable');
 	const option = resolveServiceOption(service, durationMin);
@@ -265,9 +276,13 @@ export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointm
 	if (!staff || staff.status !== 'active' || !service.staffIds.includes(staff._id)) {
 		refuse('refused', `${staff?.name ?? 'This staff member'} doesn't perform ${service.name}`);
 	}
-	const { end, blockedUntil } = bookingWindow(appointment.start, option.durationMin, service.bufferMin);
+	const sold = appointment.serviceId === service._id ? appointment.addOns : [];
+	const addOns = await requireAppointmentAddOns(ctx, service, addOnIds ?? (appointment.addOns ?? []).map(addOn => addOn.addOnId),
+		{ serviceMin: option.durationMin, turnaroundMin: service.bufferMin }, sold);
+	const bookedMin = option.durationMin + appointmentAddOnsMinutes({ addOns });
+	const { end, blockedUntil } = bookingWindow(appointment.start, bookedMin, service.bufferMin);
 	if ((await staffBusyRanges(ctx, staff, appointment.start, blockedUntil, appointment._id)).length) {
-		refuse('refused', `${staff.name} isn't free for the full ${blockMinutes(option.durationMin, service.bufferMin)} minutes this service needs`);
+		refuse('refused', `${staff.name} isn't free for the full ${blockMinutes(bookedMin, service.bufferMin)} minutes this service needs`);
 	}
 	const rangeOffer = option.rangedPrice
 		? buildServiceRangeOffer({
@@ -286,11 +301,35 @@ export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointm
 		end,
 		blockedUntil,
 		serviceDurationMin: option.durationMin,
+		addOns: addOns.length ? addOns : undefined,
 		price: option.price,
 		currency: service.currency,
 		rangeOffer,
 		holdExpiresAt: rangeOffer ? Date.now() + APPOINTMENT_HOLD_MS : undefined,
 	};
+}
+
+/**
+ * Same service, length, staff, start and turnaround, with these add-ons instead. Booked add-ons that stay
+ * keep their price as sold (even archived); new ones must be active and go with the service. When the
+ * booking grows, the therapist must be free for the extra minutes.
+ */
+export async function addOnsChange(ctx: MutationCtx, appointment: Doc<'appointments'>, addOnIds: Id<'serviceAddOns'>[]) {
+	assertTermsEditable(appointment, 'add-ons');
+	const service = await ctx.db.get(appointment.serviceId);
+	if (!service) refuse('refused', 'Service unavailable');
+	if (addOnIds.length && appointment.rangeOffer) refuse('refused', 'This appointment has a price range, so it can’t take add-ons.');
+	const serviceMin = serviceMinutes(appointment);
+	const turnaroundMin = turnaroundMinutes(appointment);
+	const addOns = await requireAppointmentAddOns(ctx, service, addOnIds, { serviceMin, turnaroundMin }, appointment.addOns);
+	const window = bookingWindow(appointment.start, serviceMin + appointmentAddOnsMinutes({ addOns }), turnaroundMin);
+	if (window.blockedUntil > appointment.blockedUntil) {
+		const staff = await ctx.db.get(appointment.staffId);
+		if (!staff || staff.status !== 'active' || (await staffBusyRanges(ctx, staff, appointment.blockedUntil, window.blockedUntil, appointment._id)).length) {
+			refuse('refused', notFreeForExtra(staff?.name ?? 'This staff member', (window.blockedUntil - appointment.blockedUntil) / MINUTE));
+		}
+	}
+	return { addOns: addOns.length ? addOns : undefined, end: window.end, blockedUntil: window.blockedUntil, serviceDurationMin: serviceMin };
 }
 
 export type RosterConflict = {

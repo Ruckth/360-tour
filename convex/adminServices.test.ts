@@ -816,3 +816,60 @@ it('switches the default duration between Range and Fixed while preserving its s
 	expect(fixed?.rangedPrice).toBeUndefined();
 	expect(fixed?.options).toEqual([{ durationMin: 60, price: 0 }, ...options.slice(1)]);
 });
+
+describe('changing add-ons on an appointment', () => {
+	const addOn = (name: string, durationMin: number, price: number) => ({ name, durationMin, price, categories: ['Wellness'], serviceIds: [] });
+
+	it('re-checks the extra minutes, keeps archived add-ons as sold and records the change', async () => {
+		const { admin, booking, appointment, revision } = await setup();
+		const create = api.services.commands.createAppointment.createAppointment;
+		const [aroma, hot, herbal] = await Promise.all([addOn('Aroma oil upgrade', 0, 20000), addOn('Hot stones', 15, 40000), addOn('Herbal compress', 10, 25000)]
+			.map(args => admin.mutation(api.services.addOns.createAddOn, args)));
+		const { appointmentId } = await admin.mutation(create, { ...booking, start: at('09:00') });
+		await admin.mutation(create, { ...booking, start: at('10:30') });
+		const change = async (addOnIds: typeof aroma[]) => admin.mutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails, {
+			appointmentId, expectedRevision: await revision(appointmentId), guestName: 'Guest', guestPhone: '+66000000000', addOnIds,
+		});
+		await change([aroma]);
+		expect(await appointment(appointmentId)).toMatchObject({ end: at('10:00'), blockedUntil: at('10:15'), serviceDurationMin: 60, price: 200000, addOns: [{ addOnId: aroma, minutes: 0, price: 20000 }] });
+		await change([aroma, hot]);
+		expect(await appointment(appointmentId)).toMatchObject({ end: at('10:15'), blockedUntil: at('10:30') });
+		// The next booking starts at 10:30: ten more minutes don't fit.
+		await expect(change([aroma, hot, herbal])).rejects.toThrow('Mali isn’t free for the extra 10 minutes');
+		const history = (await admin.query(api.services.admin.listAppointmentHistoryPage, { appointmentId, paginationOpts: { numItems: 10, cursor: null } })).page;
+		expect(history[0]).toMatchObject({ kind: 'addons', changes: expect.arrayContaining([
+			{ field: 'end', from: at('10:00'), to: at('10:15') },
+			{ field: 'addOns', from: 'Aroma oil upgrade', to: 'Aroma oil upgrade, Hot stones' },
+			{ field: 'addOnsMinutes', from: 0, to: 15 },
+			{ field: 'addOnsPrice', from: 20000, to: 60000 },
+		]) });
+		// Archived after it was sold: it stays at its sold price, but can't be added again once removed.
+		await admin.mutation(api.services.addOns.updateAddOn, { addOnId: aroma, price: 99000 });
+		await admin.mutation(api.services.addOns.archiveAddOn, { addOnId: aroma });
+		await change([aroma]);
+		expect(await appointment(appointmentId)).toMatchObject({ end: at('10:00'), addOns: [{ addOnId: aroma, price: 20000 }] });
+		await change([]);
+		expect((await appointment(appointmentId)).addOns).toBeUndefined();
+		await expect(change([aroma])).rejects.toThrow('Aroma oil upgrade is archived');
+	});
+
+	it('locks add-ons with the service: paid, completed and range-priced appointments refuse', async () => {
+		const { t, admin, booking, serviceId, revision } = await setup();
+		const create = api.services.commands.createAppointment.createAppointment;
+		const hot = await admin.mutation(api.services.addOns.createAddOn, addOn('Hot stones', 15, 40000));
+		const [paid, completed, ranged] = await Promise.all(['09:00', '13:00', '15:00'].map(time => admin.mutation(create, { ...booking, start: at(time) })));
+		await t.run(async ctx => {
+			await ctx.db.patch(paid.appointmentId, { paymentStatus: 'paid' });
+			await ctx.db.patch(completed.appointmentId, { status: 'completed' });
+		});
+		const change = async (appointmentId: typeof paid.appointmentId) => admin.mutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails, {
+			appointmentId, expectedRevision: await revision(appointmentId), guestName: 'Guest', guestPhone: '+66000000000', addOnIds: [hot],
+		});
+		await expect(change(paid.appointmentId)).rejects.toThrow('Paid appointments cannot change add-ons');
+		await expect(change(completed.appointmentId)).rejects.toThrow('Only booked or arrived appointments can change add-ons');
+		await admin.mutation(api.services.commands.updateService.updateService, {
+			serviceId, options: [{ durationMin: 60, price: 90000, rangedPrice: { minimum: 90000, maximum: 120000, deposit: 30000, conditions: 'Oil selection' } }], defaultDurationMin: 60,
+		});
+		await expect(change(ranged.appointmentId)).rejects.toThrow('Thai massage can’t take add-ons: it has a price range.');
+	});
+});

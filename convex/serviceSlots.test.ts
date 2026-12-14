@@ -234,3 +234,54 @@ describe('service slots', () => {
 		expect(slots[0].start).toBe(localDateTimeUtc('2026-09-26', '00:30'));
 	});
 });
+
+describe('spa add-ons in open times and new appointments', () => {
+	const hotStones = { name: 'Hot stones', price: 40000, durationMin: 15, categories: ['Wellness'], serviceIds: [] };
+
+	it('fits the service, its add-on minutes and the turnaround, and names the extra minutes when only they clash', async () => {
+		const { admin, staffIds: [mali, nok], serviceId, booking } = await setup();
+		const addOnId = await admin.mutation(api.services.addOns.createAddOn, hotStones);
+		const addOnIds = [addOnId];
+		const create = api.services.commands.createAppointment.createAppointment;
+		// Mali is booked 14:30–16:00, so 13:00 fits the 60 min massage and its 30 min turnaround, not 15 more minutes.
+		await admin.mutation(create, { ...booking, staffId: mali, start: at('14:30') });
+		const starts = async (ids?: typeof addOnIds) => (await admin.query(api.services.admin.findOpenSlots, { serviceId, date, staffId: mali, addOnIds: ids })).map(slot => slot.start);
+		expect(await starts()).toEqual(expect.arrayContaining([at('10:30'), at('13:00')]));
+		expect(await starts(addOnIds)).not.toContain(at('10:30'));
+		expect(await starts(addOnIds)).not.toContain(at('13:00'));
+		expect(await starts(addOnIds)).toContain(at('10:15'));
+
+		const rail = await admin.query(api.services.admin.openTimesRail, { serviceId, date, staffId: mali, addOnIds });
+		expect(rail).toMatchObject({ working: true, workStartMin: 540, workEndMin: 1020, serviceDurationMin: 60, addOnsDurationMin: 15, turnaroundMin: 30 });
+		if (!rail.working) throw new Error('Mali works on this date');
+		expect(rail.busyBlocks).toEqual([{ startMin: 720, endMin: 780, label: 'Lunch' }, { startMin: 870, endMin: 960, label: 'Booked' }]);
+		expect(rail.startTimes.find(time => time.startMin === 13 * 60)).toEqual({ startMin: 780, available: false });
+		expect(rail.startTimes.find(time => time.startMin === 10 * 60 + 15)).toEqual({ startMin: 615, available: true });
+		expect(await admin.query(api.services.admin.openTimesRail, { serviceId, date: '2026-09-26', staffId: mali, addOnIds: [] })).toMatchObject({ working: true });
+
+		const preview = await admin.query(api.services.admin.previewAppointmentTime, { serviceId, staffId: mali, start: at('13:00'), addOnIds });
+		expect(preview).toMatchObject({ problem: 'Mali isn’t free for the extra 15 minutes.', fix: { extraMin: 15, nearestStart: at('10:15'), otherStaff: { _id: nok, name: 'Nok' } } });
+		// Without add-ons nothing changes: 13:00 is open and the preview has no problem.
+		expect(await admin.query(api.services.admin.previewAppointmentTime, { serviceId, staffId: mali, start: at('13:00') })).toEqual({ warnings: [], needsReason: false, problem: null });
+		await expect(admin.mutation(create, { ...booking, staffId: mali, start: at('13:00'), addOnIds })).rejects.toThrow('Mali isn’t free for the extra 15 minutes');
+	});
+
+	it('stores the add-ons as sold, with the service length, the longer block and the service price', async () => {
+		const { t, admin, staffIds: [mali], serviceId, booking } = await setup();
+		const addOnId = await admin.mutation(api.services.addOns.createAddOn, hotStones);
+		const create = api.services.commands.createAppointment.createAppointment;
+		await expect(admin.mutation(create, { ...booking, staffId: mali, start: at('09:00'), addOnIds: [addOnId], expectedAddOns: { minutes: 15, price: 30000 } }))
+			.rejects.toThrow('The add-ons changed since you reviewed them');
+		const { appointmentId } = await admin.mutation(create, { ...booking, staffId: mali, start: at('09:00'), addOnIds: [addOnId, addOnId], expectedAddOns: { minutes: 15, price: 40000 } });
+		const row = (await t.run(ctx => ctx.db.get(appointmentId)))!;
+		expect(row).toMatchObject({ start: at('09:00'), end: at('10:15'), blockedUntil: at('10:45'), serviceDurationMin: 60, price: 200000, addOns: [{ addOnId, name: 'Hot stones', minutes: 15, price: 40000 }] });
+		const history = (await admin.query(api.services.admin.listAppointmentHistoryPage, { appointmentId, paginationOpts: { numItems: 10, cursor: null } })).page;
+		expect(history[0].changes).toEqual(expect.arrayContaining([{ field: 'addOns', from: null, to: 'Hot stones' }, { field: 'addOnsPrice', from: 0, to: 40000 }]));
+		// Without add-ons the row has no add-on field at all.
+		const plain = await admin.mutation(create, { ...booking, staffId: mali, start: at('13:00') });
+		expect((await t.run(ctx => ctx.db.get(plain.appointmentId)))!.addOns).toBeUndefined();
+		await admin.mutation(api.services.addOns.archiveAddOn, { addOnId });
+		await expect(admin.mutation(create, { ...booking, staffId: mali, start: at('15:00'), addOnIds: [addOnId] })).rejects.toThrow('Hot stones is archived');
+		expect(await admin.query(api.services.admin.findOpenSlots, { serviceId, date, staffId: mali, addOnIds: [addOnId] })).toEqual([]);
+	});
+});

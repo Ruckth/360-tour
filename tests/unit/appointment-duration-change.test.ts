@@ -11,7 +11,7 @@ import { AppointmentSheet } from '@/components/admin/AppointmentSheet';
 import { hasDirtyUnsavedGuard } from '@/hooks/use-unsaved-guard';
 const intl = { locale: 'en', messages: commerce, timeZone: 'Asia/Bangkok' } as unknown as ComponentProps<typeof IntlProvider>;
 
-const mocks = vi.hoisted(() => ({ update: vi.fn(), intake: null as unknown }));
+const mocks = vi.hoisted(() => ({ update: vi.fn(), intake: null as unknown, addOns: undefined as unknown }));
 vi.mock('@/platform/localized-navigation', () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement('a', props, children) }));
 vi.mock('@/components/admin/AppointmentFinancials', () => ({ AppointmentFinancials: () => null, AppointmentMoneyBlock: () => null }));
 vi.mock('@/components/admin/AppointmentHistory', () => ({ AppointmentHistory: () => null }));
@@ -20,6 +20,7 @@ vi.mock('convex/react', () => ({
     if (args === 'skip') return undefined;
     if (getFunctionName(ref) === 'pos/orders:appointmentFees') return [];
     if (getFunctionName(ref) === 'services/intake:appointmentDetails') return mocks.intake;
+    if (getFunctionName(ref) === 'services/addOns:listAddOns') return mocks.addOns;
     if (getFunctionName(ref) === 'pos/orders:ordersForBooking') return { balance: { total: 0, paid: 0, owed: 0, refunded: 0, credit: 0 }, activeOrder: null, orders: [], discardedOrders: [] };
     return undefined;
   },
@@ -44,6 +45,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   mocks.update.mockReset().mockResolvedValue(null);
   mocks.intake = null;
+  mocks.addOns = undefined;
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
 afterEach(async () => {
@@ -157,4 +159,54 @@ it('asks before Book again drops a typed service details answer', async () => {
   await act(async () => button('Book again').click());
   await act(async () => button('Discard').click());
   expect(onBookAgain).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ _id: appointment._id, status: 'no_show' }));
+});
+
+const hot = { _id: 'addon0hot' as Id<'serviceAddOns'>, name: 'Hot stones', durationMin: 15, price: 40000, currency: 'THB', categories: ['Wellness'], serviceIds: [], status: 'active' };
+const aroma = { ...hot, _id: 'addon0aroma' as Id<'serviceAddOns'>, name: 'Aroma oil upgrade', durationMin: 0, price: 20000 };
+const withHotStones = {
+  ...appointment, serviceDurationMin: 60, end: start + 75 * 60_000, blockedUntil: start + 90 * 60_000,
+  addOns: [{ addOnId: hot._id, name: 'Hot stones', minutes: 15, price: 40000 }],
+} as Doc<'appointments'>;
+const renderSheet = (row: Doc<'appointments'>) => act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(AppointmentSheet, {
+  appointment: row, services: [thai], staffById: new Map(), serviceById: new Map([[thai._id, thai]]), onBookAgain: vi.fn(), onClose: vi.fn(),
+})))));
+
+it('shows the add-ons as sold, the whole time and the total, and changes them in one save', async () => {
+  mocks.addOns = [aroma, hot];
+  await renderSheet(withHotStones);
+  const text = document.body.textContent;
+  expect(text).toContain('Thai massage · 60 min · ฿800');
+  expect(text).toContain('Hot stones · +15 min · ฿400');
+  expect(text).toContain('14:00 – 15:15 (75 min)');
+  expect(text).toMatch(/Total\s*฿1,200/);
+  await act(async () => button('Change add-ons').click());
+  const box = (label: string) => [...document.querySelectorAll('label')].find(l => l.textContent?.startsWith(label))!.querySelector('input')!;
+  expect(box('Hot stones').checked).toBe(true);
+  await act(async () => box('Aroma oil upgrade').click());
+  expect(document.body.textContent).toContain('14:00 – 15:15 (75 min), then 15 min turnaround');
+  expect(document.body.textContent).toContain('Total ฿1,400');
+  await act(async () => button('Save add-ons').click());
+  expect(mocks.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    appointmentId: appointment._id, expectedRevision: 2, guestName: 'Somchai', addOnIds: [hot._id, aroma._id],
+  }));
+});
+
+it('says why paid appointments keep their add-ons, and keeps the add-on minutes through a service change', async () => {
+  mocks.addOns = [hot];
+  await renderSheet({ ...withHotStones, paymentStatus: 'paid' });
+  expect(button('Change add-ons')).toBeUndefined();
+  expect(document.body.textContent).toContain("Already paid, so the add-ons can't change.");
+  await renderSheet(withHotStones);
+  await act(async () => button('Edit appointment').click());
+  await act(async () => document.querySelector<HTMLInputElement>('input[type=radio][value="90"]')!.click());
+  await act(async () => document.querySelector('form')!.requestSubmit());
+  expect(document.querySelector('[role=alertdialog], [role=dialog]:last-of-type')?.textContent).toContain('To: Thai massage · 90 min · 14:00 – 15:45');
+});
+
+it('offers no add-on row for a service without add-ons', async () => {
+  mocks.addOns = [];
+  await renderSheet(appointment);
+  expect(button('Change add-ons')).toBeUndefined();
+  expect(document.body.textContent).not.toContain('Add-ons');
+  expect(document.body.textContent).not.toContain('Total');
 });

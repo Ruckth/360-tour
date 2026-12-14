@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appointmentServiceLabel, durationList, durationSpan, priceFrom, priceSpan, serviceOption, suggestedPrice } from '@/lib/service-options';
+import { appointmentServiceLabel, serviceWithAddOnsLabel, durationList, durationSpan, priceFrom, priceSpan, serviceOption, suggestedPrice } from '@/lib/service-options';
 
 const baht = (amount: number) => `฿${(amount / 100).toLocaleString('en-US')}`;
 const thai = { name: 'Thai massage', durationMin: 60, price: 80000, options: [{ durationMin: 120, price: 140000 }, { durationMin: 60, price: 80000 }, { durationMin: 90, price: 110000 }] };
@@ -31,5 +31,13 @@ describe('service duration labels', () => {
     expect(appointmentServiceLabel(thai, appointment)).toBe('Thai massage · 90′');
     expect(appointmentServiceLabel(legacy, appointment)).toBe('Facial');
     expect(appointmentServiceLabel(undefined, appointment)).toBe('Service');
+  });
+
+  it('names the service length from serviceDurationMin and each add-on, never end − start', () => {
+    const appointment = { start: 0, end: 105 * 60_000, serviceDurationMin: 90, addOns: [{ name: 'Hot stones' }, { name: 'Aroma oil upgrade' }] };
+    expect(appointmentServiceLabel(thai, appointment)).toBe('Thai massage 90 + Hot stones + Aroma oil upgrade');
+    expect(appointmentServiceLabel(legacy, { ...appointment, addOns: [{ name: 'Hot stones' }] })).toBe('Facial 90 + Hot stones');
+    expect(appointmentServiceLabel(thai, { ...appointment, addOns: [] })).toBe('Thai massage · 90′');
+    expect(serviceWithAddOnsLabel('Massage', { start: 0, end: 60 * 60_000 })).toBe('Massage');
   });
 });

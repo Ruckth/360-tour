@@ -7,7 +7,7 @@ import { resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false }));
+const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown }));
 const today = serverTodayIso();
 const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", owed, currency: "THB" });
 function readMock(name: string, args: unknown) {
@@ -16,7 +16,7 @@ function readMock(name: string, args: unknown) {
   if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), stay("c", addDaysIso(today, -2), today)] };
   if (name === "services/admin:listSchedule") {
     const start = resortMidnight(today);
-    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked" }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
+    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
   if (name === "pos/customerFollowUps:chaseDueCount") return { count: 3, more: false };
@@ -49,6 +49,7 @@ beforeEach(() => {
   mocks.complete = true;
   mocks.failHotel = false;
   mocks.failSpa = false;
+  mocks.spaAddOns = undefined;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -72,6 +73,12 @@ describe("Today home (D01)", () => {
     expect(linkCount("/admin/hotel?booking=b")).toContain("due");
     expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage");
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
+  });
+
+  it("labels an upcoming spa appointment with its service length and add-ons", async () => {
+    mocks.spaAddOns = [{ addOnId: "addon1", name: "Hot stones", minutes: 15, price: 40000 }];
+    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
+    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage 45 + Hot stones");
   });
 
   it("settles subscription updates when staff access changes after mount", async () => {

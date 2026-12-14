@@ -1,19 +1,24 @@
 import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { rangedPriceValidator } from '../../shared/rangedPrice';
-import { assertFresh, recordAppointmentChange } from '../private/appointmentChanges';
+import { assertFresh, recordAppointmentChange, type AppointmentPatch } from '../private/appointmentChanges';
 import { guestDetails } from '../private/serviceSlots';
 import { resolveAppointmentIntake } from '../../settings/model';
 import { appointmentIntake } from '../private/intake';
-import { loadAppointment, serviceChange } from '../private/administration';
+import { addOnsChange, loadAppointment, serviceChange } from '../private/administration';
 import { serviceMinutes } from '../../shared/appointmentWindow';
+import { addOnsChanges } from '../../shared/serviceAddOns';
 import { refuse } from '../../shared/refuse';
 
-/** Guest details, notes and optionally the service, validated together and saved in one write. */
+/**
+ * Guest details, notes and optionally the service or its add-ons, validated together and saved in one write.
+ * `addOnIds` is the whole new list; leaving it out keeps the booked add-ons.
+ */
 export const updateAppointmentDetails = adminMutation({
 	args: {
 		appointmentId: v.id('appointments'), expectedRevision: v.number(), guestName: v.string(), guestPhone: v.string(),
 		guestEmail: v.optional(v.string()), notes: v.optional(v.string()), serviceId: v.optional(v.id('services')), durationMin: v.optional(v.number()),
+		addOnIds: v.optional(v.array(v.id('serviceAddOns'))),
 		expectedService: v.optional(v.object({ durationMin: v.number(), bufferMin: v.number(), price: v.number(), currency: v.string(), rangedPrice: v.optional(rangedPriceValidator) }))
 	},
 	handler: async (ctx, args) => {
@@ -34,7 +39,14 @@ export const updateAppointmentDetails = adminMutation({
 			// A contact-only service change has no answers to migrate.
 			intakePatch = { intakeRevision: appointment.intakeRevision ? intake?.revision : undefined };
 		}
-		const service = changingService ? await serviceChange(ctx, appointment, serviceId, args.expectedService, args.durationMin) : {};
-		await recordAppointmentChange(ctx, appointment, { ...details, ...service, ...intakePatch }, { actor: admin.email, kind: changingService ? 'service' : 'details' });
+		const booked = (appointment.addOns ?? []).map(addOn => addOn.addOnId);
+		const addOnIds = args.addOnIds && [...new Set(args.addOnIds)];
+		const changingAddOns = addOnIds !== undefined && [...addOnIds].sort().join() !== [...booked].sort().join();
+		const terms: AppointmentPatch = changingService ? await serviceChange(ctx, appointment, serviceId, args.expectedService, args.durationMin, addOnIds)
+			: changingAddOns ? await addOnsChange(ctx, appointment, addOnIds) : {};
+		const addOnRows = 'addOns' in terms ? addOnsChanges(appointment.addOns ?? [], terms.addOns ?? []) : [];
+		await recordAppointmentChange(ctx, appointment, { ...details, ...terms, ...intakePatch }, {
+			actor: admin.email, kind: changingService ? 'service' : changingAddOns ? 'addons' : 'details', details: addOnRows,
+		});
 	}
 });
