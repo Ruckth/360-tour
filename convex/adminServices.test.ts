@@ -816,3 +816,183 @@ it('switches the default duration between Range and Fixed while preserving its s
 	expect(fixed?.rangedPrice).toBeUndefined();
 	expect(fixed?.options).toEqual([{ durationMin: 60, price: 0 }, ...options.slice(1)]);
 });
+
+describe('changing add-ons on an appointment', () => {
+	const addOn = (name: string, durationMin: number, price: number) => ({ name, durationMin, price, categories: ['Wellness'], serviceIds: [] });
+
+	it('re-checks the extra minutes, keeps archived add-ons as sold and records the change', async () => {
+		const { admin, booking, appointment, revision } = await setup();
+		const create = api.services.commands.createAppointment.createAppointment;
+		const [aroma, hot, herbal] = await Promise.all([addOn('Aroma oil upgrade', 0, 20000), addOn('Hot stones', 15, 40000), addOn('Herbal compress', 10, 25000)]
+			.map(args => admin.mutation(api.services.addOns.createAddOn, args)));
+		const { appointmentId } = await admin.mutation(create, { ...booking, start: at('09:00') });
+		await admin.mutation(create, { ...booking, start: at('10:30') });
+		const change = async (addOnIds: typeof aroma[]) => admin.mutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails, {
+			appointmentId, expectedRevision: await revision(appointmentId), guestName: 'Guest', guestPhone: '+66000000000', addOnIds,
+		});
+		await change([aroma]);
+		expect(await appointment(appointmentId)).toMatchObject({ end: at('10:00'), blockedUntil: at('10:15'), serviceDurationMin: 60, price: 200000, addOns: [{ addOnId: aroma, minutes: 0, price: 20000 }] });
+		await change([aroma, hot]);
+		expect(await appointment(appointmentId)).toMatchObject({ end: at('10:15'), blockedUntil: at('10:30') });
+		// The next booking starts at 10:30: ten more minutes don't fit.
+		await expect(change([aroma, hot, herbal])).rejects.toThrow('Mali isn’t free for the extra 10 minutes');
+		const history = (await admin.query(api.services.admin.listAppointmentHistoryPage, { appointmentId, paginationOpts: { numItems: 10, cursor: null } })).page;
+		expect(history[0]).toMatchObject({ kind: 'addons', changes: expect.arrayContaining([
+			{ field: 'end', from: at('10:00'), to: at('10:15') },
+			{ field: 'addOns', from: 'Aroma oil upgrade', to: 'Aroma oil upgrade, Hot stones' },
+			{ field: 'addOnsMinutes', from: 0, to: 15 },
+			{ field: 'addOnsPrice', from: 20000, to: 60000 },
+		]) });
+		// Archived after it was sold: it stays at its sold price, but can't be added again once removed.
+		await admin.mutation(api.services.addOns.updateAddOn, { addOnId: aroma, price: 99000 });
+		await admin.mutation(api.services.addOns.archiveAddOn, { addOnId: aroma });
+		await change([aroma]);
+		expect(await appointment(appointmentId)).toMatchObject({ end: at('10:00'), addOns: [{ addOnId: aroma, price: 20000 }] });
+		await change([]);
+		expect((await appointment(appointmentId)).addOns).toBeUndefined();
+		await expect(change([aroma])).rejects.toThrow('Aroma oil upgrade is archived');
+	});
+
+	it('locks add-ons with the service: paid, completed and range-priced appointments refuse', async () => {
+		const { t, admin, booking, serviceId, revision } = await setup();
+		const create = api.services.commands.createAppointment.createAppointment;
+		const hot = await admin.mutation(api.services.addOns.createAddOn, addOn('Hot stones', 15, 40000));
+		const [paid, completed, ranged] = await Promise.all(['09:00', '13:00', '15:00'].map(time => admin.mutation(create, { ...booking, start: at(time) })));
+		await t.run(async ctx => {
+			await ctx.db.patch(paid.appointmentId, { paymentStatus: 'paid' });
+			await ctx.db.patch(completed.appointmentId, { status: 'completed' });
+		});
+		const change = async (appointmentId: typeof paid.appointmentId) => admin.mutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails, {
+			appointmentId, expectedRevision: await revision(appointmentId), guestName: 'Guest', guestPhone: '+66000000000', addOnIds: [hot],
+		});
+		await expect(change(paid.appointmentId)).rejects.toThrow('Paid appointments cannot change add-ons');
+		await expect(change(completed.appointmentId)).rejects.toThrow('Only booked or arrived appointments can change add-ons');
+		await admin.mutation(api.services.commands.updateService.updateService, {
+			serviceId, options: [{ durationMin: 60, price: 90000, rangedPrice: { minimum: 90000, maximum: 120000, deposit: 30000, conditions: 'Oil selection' } }], defaultDurationMin: 60,
+		});
+		await expect(change(ranged.appointmentId)).rejects.toThrow('Thai massage can’t take add-ons: it has a price range.');
+	});
+});
+
+describe('appointments that already have add-ons', () => {
+	const hotStones = { name: 'Hot stones', durationMin: 15, price: 40000, categories: ['Wellness'], serviceIds: [] };
+	const details = { guestName: 'Guest', guestPhone: '+66000000000' };
+	const update = api.services.commands.updateAppointmentDetails.updateAppointmentDetails;
+	const create = api.services.commands.createAppointment.createAppointment;
+
+	async function withHotStones() {
+		const s = await setup();
+		const hot = await s.admin.mutation(api.services.addOns.createAddOn, hotStones);
+		const service = (category: string, name: string) => s.admin.mutation(api.services.commands.createService.createService, {
+			slug: name.toLowerCase(), name, description: name, category, durationMin: 45, bufferMin: 10, price: 150000, currency: 'THB', staffIds: [s.staffId],
+		});
+		const stretch = await service('Wellness', 'Stretch');
+		const facial = await service('Face', 'Facial');
+		const { appointmentId } = await s.admin.mutation(create, { ...s.booking, start: at('09:00'), addOnIds: [hot] });
+		const terms = (durationMin: number, price: number, bufferMin = 15) => ({ durationMin, bufferMin, price, currency: 'THB' });
+		return { ...s, hot, stretch, facial, appointmentId, terms };
+	}
+
+	it('keeps the add-ons as sold through a longer length and a service they still go with, and drops only on request', async () => {
+		const { admin, serviceId, hot, stretch, facial, appointmentId, appointment, revision, terms } = await withHotStones();
+		await admin.mutation(api.services.commands.updateService.updateService, {
+			serviceId, options: [{ durationMin: 60, price: 200000 }, { durationMin: 90, price: 260000 }], defaultDurationMin: 60,
+		});
+		await admin.mutation(api.services.addOns.updateAddOn, { addOnId: hot, price: 50000 });
+		const change = async (args: Partial<FunctionArgs<typeof update>>) => admin.mutation(update, { appointmentId, expectedRevision: await revision(appointmentId), ...details, ...args });
+		// Reviewed at the new catalogue price, but the booked add-on keeps the price it was sold at.
+		await expect(change({ serviceId, durationMin: 90, expectedService: terms(90, 260000), expectedAddOns: { minutes: 15, price: 50000 } }))
+			.rejects.toThrow('The add-ons changed since you reviewed them');
+		await change({ serviceId, durationMin: 90, expectedService: terms(90, 260000), expectedAddOns: { minutes: 15, price: 40000 } });
+		expect(await appointment(appointmentId)).toMatchObject({ serviceDurationMin: 90, end: at('10:45'), blockedUntil: at('11:00'), price: 260000, addOns: [{ addOnId: hot, price: 40000 }] });
+		// Stretch is Wellness too: Hot stones stays as sold.
+		await change({ serviceId: stretch, expectedService: terms(45, 150000, 10) });
+		expect(await appointment(appointmentId)).toMatchObject({ serviceId: stretch, end: at('10:00'), blockedUntil: at('10:10'), addOns: [{ addOnId: hot, price: 40000 }] });
+		// Facial doesn't take it: refused unless the add-ons named leave it out.
+		await expect(change({ serviceId: facial, expectedService: terms(45, 150000, 10) })).rejects.toThrow('Hot stones doesn’t go with Facial');
+		await change({ serviceId: facial, expectedService: terms(45, 150000, 10), addOnIds: [], expectedAddOns: { minutes: 0, price: 0 } });
+		const row = await appointment(appointmentId);
+		expect(row).toMatchObject({ serviceId: facial, end: at('09:45'), blockedUntil: at('09:55') });
+		expect(row.addOns).toBeUndefined();
+	});
+
+	it('refuses a length that would pass one day with the add-ons kept as sold', async () => {
+		const { admin, serviceId, hot, appointmentId, revision, terms } = await withHotStones();
+		// Archived, Hot stones no longer limits the service, but this booking keeps it as sold.
+		await admin.mutation(api.services.addOns.archiveAddOn, { addOnId: hot });
+		await admin.mutation(api.services.commands.updateService.updateService, {
+			serviceId, options: [{ durationMin: 60, price: 200000 }, { durationMin: 1425, price: 900000 }], defaultDurationMin: 60,
+		});
+		await expect(admin.mutation(update, {
+			appointmentId, expectedRevision: await revision(appointmentId), ...details, serviceId, durationMin: 1425, expectedService: terms(1425, 900000),
+		})).rejects.toThrow('Too long for one day');
+	});
+
+	it('lets staff trim add-ons once the service is priced as a range, but not add or keep them on a range', async () => {
+		const { admin, serviceId, appointmentId, appointment, revision } = await withHotStones();
+		await admin.mutation(api.services.commands.updateService.updateService, {
+			serviceId, options: [{ durationMin: 60, price: 90000, rangedPrice: { minimum: 90000, maximum: 120000, deposit: 30000, conditions: 'Oil selection' } }], defaultDurationMin: 60,
+		});
+		await admin.mutation(update, { appointmentId, expectedRevision: await revision(appointmentId), ...details, addOnIds: [] });
+		expect((await appointment(appointmentId)).addOns).toBeUndefined();
+	});
+
+	it('locks Change add-ons in every state the service is locked, including an open order', async () => {
+		const { t, admin, serviceId, staffId, hot, booking, appointment, revision } = await withHotStones();
+		// One a day, at 10:30 on each of the next eight days.
+		const day = (index: number, time: string) => localDateTimeUtc(addDays(date, index + 1), time);
+		const ids = [];
+		for (let index = 0; index < 8; index++) ids.push((await admin.mutation(create, { ...booking, start: day(index, '10:30') })).appointmentId);
+		const [inService, cancelled, noShow, refunded, deposit, checkout, onOrder, fresh] = ids;
+		await t.run(async (ctx) => {
+			await ctx.db.patch(inService, { status: 'in_service' });
+			await ctx.db.patch(cancelled, { status: 'cancelled' });
+			await ctx.db.patch(noShow, { status: 'no_show' });
+			await ctx.db.patch(refunded, { paymentStatus: 'refunded' });
+			await ctx.db.patch(deposit, { amountPaid: 30000 });
+			await ctx.db.patch(checkout, { stripeCheckoutExpiresAt: Date.now() + 600_000 });
+			const now = Date.now();
+			const orderId = await ctx.db.insert('orders', {
+				status: 'draft', orderNumber: 77, currency: 'THB', itemCount: 1, total: 200000, due: 200000, hasItems: true, revision: 0, createdBy: 'admin@example.com', createdAt: now, updatedAt: now,
+			});
+			await ctx.db.insert('orderLines', {
+				orderId, kind: 'appointment', appointmentId: onOrder, serviceId, staffId, startAt: day(6, '10:30'), durationMin: 60, name: 'Thai massage',
+				unitPrice: 200000, catalogUnitPrice: 200000, currency: 'THB', qty: 1, createdAt: now,
+			});
+		});
+		const change = async (id: typeof fresh, args: Partial<FunctionArgs<typeof update>> = {}) =>
+			admin.mutation(update, { appointmentId: id, expectedRevision: await revision(id), ...details, addOnIds: [hot], ...args });
+		for (const id of [inService, cancelled, noShow]) await expect(change(id)).rejects.toThrow('Only booked or arrived appointments can change add-ons');
+		await expect(change(refunded)).rejects.toThrow('Paid appointments cannot change add-ons');
+		await expect(change(deposit)).rejects.toThrow('An appointment with a deposit or active checkout cannot change add-ons');
+		await expect(change(checkout)).rejects.toThrow('An appointment with a deposit or active checkout cannot change add-ons');
+		await expect(change(onOrder)).rejects.toThrow('This appointment is on Order #77, which is still open');
+		expect((await admin.query(api.services.admin.getAppointmentFinancials, { appointmentId: onOrder })).openOrderNumber).toBe(77);
+		expect((await admin.query(api.services.admin.getAppointmentFinancials, { appointmentId: fresh })).openOrderNumber).toBeNull();
+		// A stale sheet and stale prices are refused; the reviewed ones save.
+		await expect(change(fresh, { expectedRevision: (await revision(fresh)) - 1 })).rejects.toThrow('This appointment changed since you opened it');
+		await expect(change(fresh, { expectedAddOns: { minutes: 15, price: 30000 } })).rejects.toThrow('The add-ons changed since you reviewed them');
+		await change(fresh, { expectedAddOns: { minutes: 15, price: 40000 } });
+		expect(await appointment(fresh)).toMatchObject({ end: day(7, '11:45'), addOns: [{ addOnId: hot }] });
+	});
+
+	it('moves and re-times an appointment with its add-on minutes', async () => {
+		const { admin, staffId, serviceId, booking, appointmentId, appointment, revision } = await withHotStones();
+		// 09:00 Thai massage 60 + Hot stones 15 holds Mali until 10:30. Another booking starts at 15:00.
+		await admin.mutation(create, { ...booking, start: at('15:00') });
+		const options = await admin.query(api.services.admin.rescheduleOptions, { appointmentId, date });
+		const starts = options.slots.map((slot) => slot.start);
+		expect(starts).toContain(at('13:30'));
+		expect(starts).not.toContain(at('13:45'));
+		const preview = (start: number) => admin.query(api.services.admin.previewAppointmentTime, { serviceId, staffId, start, appointmentId });
+		expect((await preview(at('13:30'))).problem).toBeNull();
+		expect((await preview(at('13:45'))).problem).toContain('not available for the full service and turnaround');
+		await admin.mutation(api.services.commands.rescheduleAppointment.rescheduleAppointment, { appointmentId, expectedRevision: await revision(appointmentId), staffId, start: at('13:30') });
+		expect(await appointment(appointmentId)).toMatchObject({ start: at('13:30'), end: at('14:45'), blockedUntil: at('15:00'), serviceDurationMin: 60, addOns: [{ minutes: 15 }] });
+		expect(await admin.query(api.services.admin.previewAppointmentTurnaround, { appointmentId, turnaroundMin: 30 })).toMatchObject({ problem: null, maxMin: 15 });
+		await expect(admin.mutation(api.services.commands.updateAppointmentTurnaround.updateAppointmentTurnaround, { appointmentId, expectedRevision: await revision(appointmentId), turnaroundMin: 30 }))
+			.rejects.toThrow('isn\'t free for the longer turnaround');
+		await admin.mutation(api.services.commands.updateAppointmentTurnaround.updateAppointmentTurnaround, { appointmentId, expectedRevision: await revision(appointmentId), turnaroundMin: 0 });
+		expect(await appointment(appointmentId)).toMatchObject({ end: at('14:45'), blockedUntil: at('14:45'), serviceDurationMin: 60 });
+	});
+});

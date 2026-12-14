@@ -7,7 +7,7 @@ import { includedServiceVat } from '../../shared/serviceVat';
 import { attemptKey, cleanReason, effectiveTime } from '../../shared/bookingMoney';
 import { demoCode } from '../../shared/codes';
 import { MANUAL_PAYMENT_METHODS } from '../../shared/financeValidators';
-import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, markOrderValueStale } from '../../pos/model';
+import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, markOrderValueStale, openOrderCharging } from '../../pos/model';
 import { lineNet, roundMoney } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { syncAffiliateCredit } from '../../marketing/model';
@@ -99,6 +99,8 @@ export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
     money: { ...money, depositDue: payableDepositOffer?.dueNow ?? 0 },
     depositCheckoutActive,
     ...(payableDepositOffer ? { payableDepositOffer } : {}),
+    // The open POS order charging this appointment: its service and add-ons change there, not on the sheet.
+    openOrderNumber: (await openOrderCharging(ctx, { appointmentId: a._id }))?.orderNumber ?? null,
     revision: a.revision ?? 0,
   };
 }

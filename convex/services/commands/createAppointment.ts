@@ -11,7 +11,8 @@ import { refuse } from '../../shared/refuse';
 
 export const createAppointment = adminMutation({
 	args: {
-		serviceId: v.id('services'), durationMin: v.optional(v.number()), start: v.number(), staffId: v.optional(v.id('staff')), guestName: v.string(), guestPhone: v.string(),
+		serviceId: v.id('services'), durationMin: v.optional(v.number()), start: v.number(),
+		addOnIds: v.optional(v.array(v.id('serviceAddOns'))), expectedAddOns: v.optional(v.object({ minutes: v.number(), price: v.number() })), staffId: v.optional(v.id('staff')), guestName: v.string(), guestPhone: v.string(),
 		expectedPrice: v.optional(v.number()), expectedRange: v.optional(v.union(rangedPriceValidator, v.null())), intakeRevision: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator),
 		guestEmail: v.optional(v.string()), bookingId: v.optional(v.id('bookings')), chatSessionId: v.optional(v.id('conversations')),
 		rebookedFromId: v.optional(v.id('appointments')), historicalReason: v.optional(v.string())

@@ -17,6 +17,7 @@ const KIND_LABELS: Record<Change["kind"], string> = {
   turnaround: "Turnaround changed",
   details: "Details edited",
   service: "Service changed",
+  addons: "Add-ons changed",
   status: "Status changed",
   cancelled: "Cancelled",
   payment: "Payment updated",
@@ -42,6 +43,9 @@ const FIELD_LABELS: Record<string, string> = {
   guestEmail: "Email",
   notes: "Notes",
   rebookedAs: "New appointment",
+  addOns: "Add-ons",
+  addOnsMinutes: "Add-on minutes",
+  addOnsPrice: "Add-ons price",
 };
 
 const TIME_FIELDS = new Set(["start", "end", "blockedUntil", "effectiveAt", "paidAt", "depositPaidAt", "refundedAt", "cancelledAt"]);
@@ -64,7 +68,7 @@ export function AppointmentHistory({
     if (value === null || value === "") return "—";
     if (typeof value === "number") {
       if (TIME_FIELDS.has(field)) return staffDateTime(value);
-      if (["price", "amountPaid", "amountRefunded", "refundAmount", "finalPrice", "discount"].includes(field)) return formatMoney(value, currency);
+      if (["price", "addOnsPrice", "amountPaid", "amountRefunded", "refundAmount", "finalPrice", "discount"].includes(field)) return formatMoney(value, currency);
       return String(value);
     }
     if (field === "staffId") return staffName(value);

@@ -32,13 +32,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { formatOptionPrice, hasDurations, priceFrom, serviceOption, serviceOptions } from "@/lib/service-options";
+import { formatOptionPrice, hasDurations, priceFrom, serviceAndAddOnsName, serviceOption, serviceOptions } from "@/lib/service-options";
 import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";
 import { blockMinutes, serviceMinutes } from "convex/shared/appointmentWindow";
+import { addOnsForService } from "convex/shared/serviceAddOns";
+import { AddOnChecklist } from "@/components/admin/AddOnChecklist";
+import { AppointmentTimeSection } from "@/components/admin/AppointmentTimeSection";
 import { useNow } from "@/lib/staff-bookings";
-import { DAY_MS, resortTodayIso, resortMidnight, resortTime24, resortDateTime } from "convex/shared/time";
+import { DAY_MS, resortTodayIso, resortMidnight, resortTime24 } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
 
 type Staff = Doc<"staff">;
@@ -129,16 +131,35 @@ export function NewAppointmentDialog({
   const multiple = service ? hasDurations(service) : false;
   // Only a service with several lengths names one, so a single-length service books as before.
   const durationArg = multiple && option ? { durationMin: option.durationMin } : {};
+  const catalogue = useQuery(api.services.addOns.listAddOns, {});
+  // Add-ons that go with this service (none for a range-priced one), ticked per service.
+  const offered = service && catalogue ? addOnsForService(catalogue, service) : [];
+  // Booking again starts with the add-ons booked last time, as long as they are still offered.
+  const [picked, setPicked] = useState<{ serviceId?: Id<"services">; ids: Id<"serviceAddOns">[] }>(() => ({
+    serviceId: rebook?.serviceId, ids: rebook?.addOns?.map((addOn) => addOn.addOnId) ?? [],
+  }));
+  const chosenAddOns = picked.serviceId === serviceId ? offered.filter((addOn) => picked.ids.includes(addOn._id)) : [];
+  const addOnIds = chosenAddOns.map((addOn) => addOn._id);
+  const addOnsMin = chosenAddOns.reduce((total, addOn) => total + addOn.durationMin, 0);
+  const addOnsPrice = chosenAddOns.reduce((total, addOn) => total + addOn.price, 0);
+  // Without add-ons the queries and the booking stay exactly as before.
+  const addOnArg = addOnIds.length ? { addOnIds } : {};
   const [staffChoice, setStaffChoice] = useState<string>(draft.staffId ?? "auto");
   const [date, setDate] = useState(draft.date);
   const [start, setStart] = useState<number | null>(draft.start ?? null);
   const [startChange, setStartChange] = useState<"duration" | "staff" | "slot" | null>(null);
+  /** The chosen time was struck on the Day rail when picked, rather than taken by someone else since. */
+  const [struck, setStruck] = useState(false);
   const clearStart = () => {
     setStart(null);
     setStartChange(null);
+    setStruck(false);
   };
   /** Another service keeps the tapped or chosen time when it is open, else shows the next open one. */
-  const keepStart = () => setStartChange(null);
+  const keepStart = () => {
+    setStartChange(null);
+    setStruck(false);
+  };
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const [error, setError] = useState("");
@@ -146,7 +167,7 @@ export function NewAppointmentDialog({
   const [otherTime, setOtherTime] = useState(false);
   const now = useNow();
   const today = resortTodayIso(now);
-  const historicalDate = isPastEntry(date, start, now, service && option ? blockMinutes(option.durationMin, service.bufferMin ?? 0) : 0);
+  const historicalDate = isPastEntry(date, start, now, service && option ? blockMinutes(option.durationMin + addOnsMin, service.bufferMin ?? 0) : 0);
   const qualified = staff.filter(person => historicalDate || (person.status === "active" && service?.staffIds.includes(person._id)));
   const staffId = qualified.some(person => person._id === staffChoice) ? staffChoice as Id<"staff"> : undefined;
   const [historicalReason, setHistoricalReason] = useState("");
@@ -189,7 +210,7 @@ export function NewAppointmentDialog({
 
   const slots = useQuery(
     api.services.admin.findOpenSlots,
-    serviceId ? { serviceId, ...durationArg, date, staffId } : "skip",
+    serviceId ? { serviceId, ...durationArg, ...addOnArg, date, staffId } : "skip",
   );
   // A time that has already started is past work, never a new booking's default.
   const openSlots = slots?.filter((slot) => slot.start >= now);
@@ -198,7 +219,7 @@ export function NewAppointmentDialog({
   const selectedSlot = exact ? openSlots?.find((slot) => slot.start === start) : appointmentEntrySlot(openSlots, start, staffId, now);
   const closedStart = exact && openSlots !== undefined && !selectedSlot ? start : null;
   const assignedId = staffId ?? selectedSlot?.autoStaffId;
-  const review = useQuery(api.services.admin.previewAppointmentTime, serviceId && assignedId && selectedSlot ? { serviceId, ...durationArg, staffId: assignedId, start: selectedSlot.start } : "skip");
+  const review = useQuery(api.services.admin.previewAppointmentTime, serviceId && assignedId && selectedSlot ? { serviceId, ...durationArg, ...addOnArg, staffId: assignedId, start: selectedSlot.start } : "skip");
   const assigned = staff.find((person) => person._id === assignedId);
   let closedStartMessage = "";
   if (closedStart !== null && option) {
@@ -207,10 +228,10 @@ export function NewAppointmentDialog({
       ? `${time} is no longer open. Pick another time.`
       : startChange === "staff"
       ? assigned ? `${assigned.name} isn't available at ${time}. Pick another time.` : `No qualified staff are available at ${time}. Pick another time.`
-      : `${time} isn't open for ${option.durationMin} min. Pick another time.`;
+      : `${time} isn't open for ${option.durationMin + addOnsMin} min. Pick another time.`;
   }
   const entryStart = selectedSlot?.start ?? start;
-  const completed = entryStart !== null && service !== undefined && appointmentEntryStatus(entryStart, option?.durationMin ?? service.durationMin, now) === "completed";
+  const completed = entryStart !== null && service !== undefined && appointmentEntryStatus(entryStart, (option?.durationMin ?? service.durationMin) + addOnsMin, now) === "completed";
   const inProgress = entryStart !== null && !completed && entryStart <= now;
   const intake = useQuery(api.services.intake.bookingFields, serviceId && !completed ? { serviceId } : "skip");
   const intakeKey = `${serviceId}:${intake?.revision}`;
@@ -218,6 +239,19 @@ export function NewAppointmentDialog({
   const intakeAnswers = intakeDraft?.key === intakeKey ? intakeDraft.answers : {};
   // Chips or the typed time, never both: earlier days and "Other time…" type it.
   const typedTime = date < today || otherTime || (start !== null && start < now);
+  const chooseStart = (next: number, isStruck = false) => {
+    setStart(next);
+    setStartChange("slot");
+    setStruck(isStruck);
+    setError("");
+  };
+  /** Ticking an add-on keeps the chosen time when it still fits, and says so when it doesn't. */
+  const pickAddOns = (ids: Id<"serviceAddOns">[]) => {
+    setPicked({ serviceId, ids });
+    setStart(selectedSlot?.start ?? start);
+    setStartChange("duration");
+    setStruck(false);
+  };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -233,6 +267,7 @@ export function NewAppointmentDialog({
         serviceId,
         ...(intake ? { intakeRevision: intake.revision, intakeAnswers: answers } : {}),
         ...durationArg,
+        ...(addOnIds.length ? { addOnIds, expectedAddOns: { minutes: addOnsMin, price: addOnsPrice } } : {}),
         // The server refuses the booking if this price or range changed since staff saw it.
         expectedPrice: option?.price ?? service?.price,
         expectedRange: option ? (option.rangedPrice ?? null) : undefined,
@@ -248,10 +283,7 @@ export function NewAppointmentDialog({
       rememberService(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
       onCreated(result.appointmentId, selectedSlot.start);
     } catch (err) {
-      if (!typedTime) {
-        setStart(selectedSlot.start);
-        setStartChange("slot");
-      }
+      if (!typedTime) chooseStart(selectedSlot.start);
       setError(errorText(err, "Could not create the appointment."));
     } finally {
       submitting.current = false;
@@ -259,23 +291,9 @@ export function NewAppointmentDialog({
     }
   }
 
-  const timeChip = (slot: { start: number }) => {
-    const active = slot.start === selectedSlot?.start;
-    const label = resortTime24(slot.start);
-    return (
-      <Button
-        key={slot.start}
-        type="button"
-        size="sm"
-        variant={active ? "default" : "outline"}
-        aria-pressed={active}
-        className="px-0 tabular-nums"
-        onClick={() => { setStart(slot.start); setStartChange("slot"); setError(""); }}
-      >
-        {label}
-      </Button>
-    );
-  };
+  const summary = service && option && chosenAddOns.length
+    ? `${serviceAndAddOnsName(service.name, option.durationMin, chosenAddOns)} · ${option.durationMin + addOnsMin} min · ${formatMoney(option.price + addOnsPrice, service.currency)}`
+    : "";
   const otherTimeChip = (
     <Button
       type="button"
@@ -291,6 +309,33 @@ export function NewAppointmentDialog({
     </Button>
   );
 
+  const noOpenTimes = (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      No open times
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          setDate(resortTodayIso(resortMidnight(date) + DAY_MS));
+          clearStart();
+        }}
+      >
+        Next day
+      </Button>
+      {otherTimeChip}
+      {serviceId && date >= today ? (
+        <NextOpenTime
+          args={{ serviceId, ...durationArg, ...addOnArg, afterDate: date, staffId }}
+          onChoose={(slot) => {
+            setDate(slot.date);
+            chooseStart(slot.start);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+
   return (
     <Dialog
       open
@@ -299,7 +344,7 @@ export function NewAppointmentDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-lg"
+        className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-lg lg:max-w-4xl"
         showCloseButton={!saving}
       >
         <DialogHeader>
@@ -318,9 +363,9 @@ export function NewAppointmentDialog({
         </DialogHeader>
         <form onSubmit={submit} className="flex min-h-0 flex-col gap-4">
           <div className="min-h-0 overflow-y-auto">
-            <fieldset disabled={saving} className="grid min-w-0 gap-4">
+            <fieldset disabled={saving} className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-x-6">
               {stay ? (
-                <section aria-label="Linked spa appointments" className="grid gap-1 text-sm">
+                <section aria-label="Linked spa appointments" className="grid gap-1 text-sm lg:col-span-2">
                   <h3 className="font-medium">Linked spa appointments</h3>
                   {!linked ? <p role="status">Loading appointments…</p> : linked.appointments.length ? (
                     <ul>{linked.appointments.map((appointment) => (
@@ -330,6 +375,7 @@ export function NewAppointmentDialog({
                   {linked?.complete === false ? <p>Some linked appointments could not be shown.</p> : null}
                 </section>
               ) : null}
+              <div className="grid min-w-0 content-start gap-4">
               <div className="grid gap-2">
                 {pickable.length <= SERVICE_CHIPS ? (
                   <fieldset className="grid gap-2">
@@ -378,6 +424,7 @@ export function NewAppointmentDialog({
                       setDuration(minutes);
                       setStart(selectedSlot?.start ?? start);
                       setStartChange("duration");
+                      setStruck(false);
                     }}
                     formatPrice={(amount) => formatMoney(amount, service.currency)}
                     className="mt-2"
@@ -399,6 +446,14 @@ export function NewAppointmentDialog({
                       </div>
                     ) : null}
                   </div>
+                ) : null}
+                {service && offered.length ? (
+                  <AddOnChecklist
+                    choices={offered.map((addOn) => ({ id: addOn._id, name: addOn.name, minutes: addOn.durationMin, price: addOn.price }))}
+                    value={addOnIds}
+                    currency={service.currency}
+                    onChange={pickAddOns}
+                  />
                 ) : null}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -424,6 +479,7 @@ export function NewAppointmentDialog({
                     onValueChange={(choice) => {
                       setStaffChoice(choice);
                       if (startChange !== null) setStartChange("staff");
+                      setStruck(false);
                     }}
                   >
                     <SelectTrigger id="na-staff" className="rounded-lg">
@@ -444,97 +500,54 @@ export function NewAppointmentDialog({
                   </Select>
                 </div>
               </div>
-              {typedTime ? (
-                <div className="grid gap-2">
-                  <Label htmlFor="na-actual-time">Time</Label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Input
-                      id="na-actual-time"
-                      type="time"
-                      step={60}
-                      className="w-32 tabular-nums"
-                      value={entryStart === null ? "" : resortTime24(entryStart)}
-                      onChange={event => {
-                        // Typing keeps the box, even once the time is later than now.
-                        setOtherTime(true);
-                        setStart(event.target.value ? resortDateTime(date, event.target.value) : null);
-                      }}
-                    />
-                    {date >= today ? (
-                      <Button
-                        type="button"
-                        variant="link"
-                        className="min-h-10 px-1"
-                        onClick={() => {
-                          setOtherTime(false);
-                          clearStart();
-                        }}
-                      >
-                        Open times
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              ) : (
-                <fieldset className="grid gap-2">
-                  <legend className="mb-2 text-sm font-medium">Time</legend>
-                  {slots === undefined ? (
-                    <div role="status" aria-label="Finding open times" className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
-                      {Array.from({ length: 8 }, (_, i) => (
-                        <Skeleton key={i} className="h-9" />
-                      ))}
-                    </div>
-                  ) : openSlots?.length === 0 ? (
-                    <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                      No open times
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setDate(resortTodayIso(resortMidnight(date) + DAY_MS));
-                          clearStart();
-                        }}
-                      >
-                        Next day
-                      </Button>
-                      {otherTimeChip}
-                      {serviceId && date >= today ? (
-                        <NextOpenTime
-                          args={{ serviceId, ...durationArg, afterDate: date, staffId }}
-                          onChoose={(slot) => {
-                            setDate(slot.date);
-                            setStartChange("slot");
-                            setStart(slot.start);
-                          }}
-                        />
-                      ) : null}
-                    </div>
-                  ) : (
-                    <div className="grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto sm:grid-cols-8">
-                      {openSlots?.map(timeChip)}
-                      {otherTimeChip}
-                    </div>
-                  )}
-                </fieldset>
-              )}
-              <p role="status" className={closedStart === null ? "sr-only" : "text-sm text-destructive"}>
-                {closedStartMessage}
-              </p>
-              {start !== null && selectedSlot && selectedSlot.start !== start ? (
-                <p className="text-sm text-destructive">
-                  {selectedSlot.start > start
-                    ? "That time isn't open. Showing the next open time."
-                    : "No open times after that. Showing the first open time."}
-                </p>
-              ) : null}
+              </div>
+              <div className="grid min-w-0 content-start gap-4">
+              <AppointmentTimeSection
+                terms={serviceId ? { serviceId, ...durationArg, ...addOnArg } : null}
+                date={date}
+                staffId={staffId}
+                serviceLabel={service?.name ?? "Service"}
+                typedTime={typedTime}
+                entryStart={entryStart}
+                slots={slots}
+                openSlots={openSlots}
+                selectedSlot={selectedSlot}
+                start={start}
+                closedStart={closedStart}
+                closedStartMessage={closedStartMessage}
+                struck={struck}
+                assignedName={assigned?.name}
+                noOpenTimes={noOpenTimes}
+                otherTimeChip={otherTimeChip}
+                onChooseStart={chooseStart}
+                onTypeTime={(next) => {
+                  // Typing keeps the box, even once the time is later than now.
+                  setOtherTime(true);
+                  setStart(next);
+                }}
+                onOpenTimes={date >= today ? () => {
+                  setOtherTime(false);
+                  clearStart();
+                } : undefined}
+                onOtherStaff={(id, at) => {
+                  setStaffChoice(id);
+                  chooseStart(at);
+                }}
+                onDropAddOnMinutes={(at) => {
+                  // Only the add-ons that add minutes go; an oil upgrade stays.
+                  setPicked({ serviceId, ids: chosenAddOns.filter((addOn) => addOn.durationMin === 0).map((addOn) => addOn._id) });
+                  chooseStart(at);
+                }}
+                keepsSomeAddOns={chosenAddOns.some((addOn) => addOn.durationMin === 0)}
+              />
               {completed || inProgress ? <p className="text-sm">{completed ? "Completed · Unpaid" : "In progress · Unpaid"}</p> : null}
               {completed ? <p className="text-xs text-muted-foreground">Past work · Verify service and staff. No guest notification.</p> : null}
               {review?.problem ? <p role="alert" className="text-sm text-destructive">{review.problem}</p> : null}
               {review?.warnings.map(warning => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
               {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="na-reason">Reason for the historical overlap</Label><Input id="na-reason" required maxLength={500} value={historicalReason} onChange={event => setHistoricalReason(event.target.value)} /></div> : null}
+              </div>
               {stay ? null : (
-                <>
+                <div className="grid min-w-0 gap-4 lg:col-span-2">
                   <StayAttachPicker date={date} value={attachedStay} onChange={pickStay} />
                   <div className="grid gap-2">
                     <Label htmlFor="na-name">Guest name (optional)</Label>
@@ -552,18 +565,19 @@ export function NewAppointmentDialog({
                       <Input id="na-email" name="guestEmail" type="email" defaultValue={rebook?.guestEmail} />
                     </div>
                   </div>
-                </>
+                </div>
               )}
-              {intake ? <AppointmentIntakeFields prefix="na-intake" fields={intake.fields} stage="booking" answers={intakeAnswers}
-                onChange={answers => setIntakeDraft({ key: intakeKey, answers })} /> : null}
+              {intake ? <div className="min-w-0 lg:col-span-2"><AppointmentIntakeFields prefix="na-intake" fields={intake.fields} stage="booking" answers={intakeAnswers}
+                onChange={answers => setIntakeDraft({ key: intakeKey, answers })} /></div> : null}
               {error ? (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-sm text-destructive lg:col-span-2">
                   {error}
                 </p>
               ) : null}
             </fieldset>
           </div>
           <DialogFooter className="shrink-0 border-t border-border bg-card pt-3">
+            <p aria-live="polite" className={summary ? "min-w-0 self-center text-sm text-muted-foreground sm:me-auto" : "sr-only"}>{summary}</p>
             <Button type="submit" disabled={saving || (!completed && intake === undefined) || stayOutsideDate || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
               {saving ? <Spinner className="text-current" /> : null}
               {service && selectedSlot ? `Book ${service.name}${multiple && option ? ` · ${option.durationMin} min` : ""} · ${resortTime24(selectedSlot.start)}` : rebook ? "Book again" : "Book appointment"}

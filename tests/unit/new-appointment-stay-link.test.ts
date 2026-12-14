@@ -16,7 +16,7 @@ import { NewAppointmentDialog } from '@/components/admin/NewAppointmentDialog';
 const mocks = vi.hoisted(() => ({ create: vi.fn(), query: vi.fn() }));
 vi.mock('convex/react', () => ({
   useMutation: () => mocks.create,
-  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => (args === 'skip' ? undefined : mocks.query(getFunctionName(ref), args)),
+  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => (args === 'skip' ? undefined : getFunctionName(ref).endsWith(':listAddOns') ? [] : mocks.query(getFunctionName(ref), args)),
 }));
 const now = Date.parse('2026-11-01T12:00:00+07:00');
 const staff = { _id: 'staff1', name: 'Mali', status: 'active', color: '#abc' } as Doc<'staff'>;

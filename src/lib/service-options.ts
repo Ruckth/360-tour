@@ -65,8 +65,27 @@ export function suggestedPrice(options: readonly ServiceOption[], durationMin: n
   return base ? Math.round((base.price * durationMin) / base.durationMin / 5000) * 5000 : 0;
 }
 
-/** "Thai massage · 90′" on the calendar when the service has several lengths, else just its name. */
-export function appointmentServiceLabel(service: (Priced & { name: string }) | undefined, appointment: { start: number; end: number; serviceDurationMin?: number }) {
+type LabelledAppointment = { start: number; end: number; serviceDurationMin?: number; addOns?: readonly { name: string }[] };
+
+/**
+ * "Thai massage 90 + Hot stones" for a booking with add-ons: the service length (not `end − start`,
+ * which includes the add-on minutes), then each add-on. Without add-ons, just the name.
+ */
+export function serviceWithAddOnsLabel(name: string, appointment: LabelledAppointment) {
+  return serviceAndAddOnsName(name, Math.round(serviceMinutes(appointment)), appointment.addOns ?? []);
+}
+
+/** "Thai massage 90 + Hot stones" for a service length and its add-ons (booked or being chosen); just the name without any. */
+export function serviceAndAddOnsName(name: string, serviceMin: number, addOns: readonly { name: string }[]) {
+  return addOns.length ? [`${name} ${serviceMin}`, ...addOns.map((addOn) => addOn.name)].join(" + ") : name;
+}
+
+/**
+ * "Thai massage · 90′" on the calendar when the service has several lengths, else just its name;
+ * "Thai massage 90 + Hot stones" when the booking has add-ons.
+ */
+export function appointmentServiceLabel(service: (Priced & { name: string }) | undefined, appointment: LabelledAppointment) {
   if (!service) return "Service";
+  if (appointment.addOns?.length) return serviceWithAddOnsLabel(service.name, appointment);
   return hasDurations(service) ? `${service.name} · ${Math.round(serviceMinutes(appointment))}′` : service.name;
 }

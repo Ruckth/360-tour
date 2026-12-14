@@ -3,7 +3,11 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
 import { MAX_PRICE } from '../../shared/orderMath';
 import { refuse } from '../../shared/refuse';
-import { ADD_ON_NAME_MAX, addOnMinutesProblem, hasRangedPrice, oneDayProblem } from '../../shared/serviceAddOns';
+import { blockMinutes } from '../../shared/appointmentWindow';
+import {
+	ADD_ON_NAME_MAX, DAY_MINUTES, addOnLink, addOnMinutesProblem, addOnsAsReviewed, appointmentAddOnsMinutes, hasRangedPrice, oneDayProblem,
+	type AppointmentAddOn, type ExpectedAddOns,
+} from '../../shared/serviceAddOns';
 
 /** The add-on list and the services it checks stay small enough to read whole. */
 export const MAX_ADD_ONS = 200;
@@ -108,4 +112,57 @@ export async function logAddOn(ctx: MutationCtx, before: AddOn | null, after: Ad
 	if (JSON.stringify(previous) !== JSON.stringify(next)) {
 		await appendRecordHistory(ctx, { entityType: 'serviceAddOn', entityId: after._id, actor, kind, before: previous, after: next });
 	}
+}
+
+/** One of each add-on per booking (C4), and few enough to show on one line. */
+const MAX_APPOINTMENT_ADD_ONS = 10;
+
+/**
+ * The add-ons for a booking of `service`, as sold, in the order given (duplicates dropped), or why they
+ * can't be used. `kept` are snapshots already on the appointment: an add-on that stays keeps its price,
+ * minutes and name as sold, even when it has since been archived or edited (or the service since got a price
+ * range). Only new ones must be active and go with the service. The whole booking must still fit in one day.
+ */
+export async function appointmentAddOns(
+	ctx: QueryCtx,
+	service: Doc<'services'>,
+	addOnIds: readonly Id<'serviceAddOns'>[],
+	window: { serviceMin: number; turnaroundMin: number },
+	kept: readonly AppointmentAddOn[] = [],
+): Promise<{ addOns: AppointmentAddOn[]; problem: string | null }> {
+	const ids = [...new Set(addOnIds)];
+	const fail = (problem: string) => ({ addOns: [], problem });
+	if (!ids.length) return { addOns: [], problem: null };
+	if (ids.length > MAX_APPOINTMENT_ADD_ONS) return fail(`Choose at most ${MAX_APPOINTMENT_ADD_ONS} add-ons`);
+	const addOns: AppointmentAddOn[] = [];
+	for (const id of ids) {
+		const sold = kept.find(addOn => addOn.addOnId === id);
+		if (sold) {
+			addOns.push(sold);
+			continue;
+		}
+		// A service priced as a range since these were sold keeps them, so staff can still trim them.
+		if (hasRangedPrice(service)) return fail(`${service.name} can’t take add-ons: it has a price range.`);
+		const row = await ctx.db.get(id);
+		if (!row) return fail('Add-on not found. Choose from the current add-ons.');
+		if (row.status !== 'active') return fail(`${row.name} is archived. Choose another add-on.`);
+		if (!addOnLink(row, service)) return fail(`${row.name} doesn’t go with ${service.name}.`);
+		if (row.currency !== service.currency) return fail(`${row.name} is priced in ${row.currency}, not ${service.currency}.`);
+		addOns.push({ addOnId: row._id, name: row.name, minutes: row.durationMin, price: row.price });
+	}
+	if (blockMinutes(window.serviceMin + appointmentAddOnsMinutes({ addOns }), window.turnaroundMin) > DAY_MINUTES) {
+		return fail(`Too long for one day: ${service.name} with these add-ons and the turnaround would pass ${DAY_MINUTES.toLocaleString('en-US')} minutes.`);
+	}
+	return { addOns, problem: null };
+}
+
+/**
+ * appointmentAddOns for a write: refuses instead of returning the problem, and when the minutes or money
+ * differ from what staff reviewed (`expected`).
+ */
+export async function requireAppointmentAddOns(expected: ExpectedAddOns | undefined, ...args: Parameters<typeof appointmentAddOns>) {
+	const { addOns, problem } = await appointmentAddOns(...args);
+	if (problem) refuse('refused', problem);
+	if (!addOnsAsReviewed(addOns, expected)) refuse('refused', 'The add-ons changed since you reviewed them. Review the latest add-ons and try again.');
+	return addOns;
 }

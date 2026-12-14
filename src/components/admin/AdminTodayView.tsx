@@ -8,6 +8,7 @@ import { resortMidnight } from "convex/shared/time";
 import { Row } from "@/components/ui/layout/row";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { serviceWithAddOnsLabel } from "@/lib/service-options";
 import Link from "@/platform/link";
 import { staffCalendarHref } from "@/lib/staff-links";
 import { canOpenResortDesk } from "./admin-access";
@@ -149,7 +150,7 @@ export function AdminTodayView() {
                     key={appointment._id}
                     href={staffCalendarHref({ date: today, appointmentId: appointment._id })}
                     title={<span className="block wrap-anywhere">{appointmentGuestLabel(appointment)}</span>}
-                    subtitle={appointment.serviceNameSnapshot}
+                    subtitle={serviceWithAddOnsLabel(appointment.serviceNameSnapshot, appointment)}
                     meta={<span className="tabular-nums">{staffTime(appointment.start)}</span>}
                   />
                 ))}

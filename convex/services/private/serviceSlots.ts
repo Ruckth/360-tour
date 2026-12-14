@@ -1,7 +1,7 @@
 import { deliveryCostVersion } from './costSchedule';
 import { MAX_TIME_OFF_DAYS } from '../../shared/timeOff';
 import type { DayPlan } from '../../shared/serviceScheduleTypes';
-import { type Range, localDayRange, mergeRanges, effectivePlan, planBusy, blocksTime } from '../../shared/schedule';
+import { type Range, localDateTimeUtc, localDayRange, mergeRanges, effectivePlan, planBusy, planWorking, blocksTime } from '../../shared/schedule';
 import { addDays as nextLocalDate } from '../../shared/dates';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -20,6 +20,8 @@ import { validateAppointmentIntake } from './intake';
 import { assertServiceOptionMatch, resolveServiceOption } from './serviceCatalog';
 import { refuse } from '../../shared/refuse';
 import { bookingWindow } from '../../shared/appointmentWindow';
+import { addOnsChanges, appointmentAddOnsMinutes, notFreeForExtra, type ExpectedAddOns } from '../../shared/serviceAddOns';
+import { requireAppointmentAddOns } from './addOns';
 import { appendRecordHistory } from '../../audit/model';
 
 const MINUTE = 60_000;
@@ -189,6 +191,36 @@ export async function assertStaffFree(
 	}
 }
 
+export type RailBlock = { start: number; end: number; label: string };
+
+/**
+ * One person's working day for the Day rail: from their first shift's start to their last shift's end,
+ * and what already fills it (gaps between shifts, breaks, time off and bookings with their turnaround),
+ * each labelled. Null when they don't work that date.
+ */
+export async function staffDayRail(ctx: ReadCtx, staff: Doc<'staff'>, date: string): Promise<{ workStart: number; workEnd: number; blocks: RailBlock[] } | null> {
+	const [dayStart, dayEnd] = localDayRange(date);
+	const plan = (await scheduleDays(ctx, staff, dayStart, dayEnd))[0]?.plan;
+	const shifts = plan ? planWorking(date, plan) : [];
+	if (!plan || !shifts.length) return null;
+	const workStart = shifts[0][0];
+	const workEnd = shifts[shifts.length - 1][1];
+	const blocks: RailBlock[] = [];
+	for (let i = 1; i < shifts.length; i++) blocks.push({ start: shifts[i - 1][1], end: shifts[i][0], label: 'Off' });
+	for (const block of plan.breaks) blocks.push({ start: localDateTimeUtc(date, block.start), end: localDateTimeUtc(date, block.end), label: block.label });
+	for await (const row of overlappingTimeOff(ctx, staff._id, workStart, workEnd)) blocks.push({ start: row.start, end: row.end, label: row.label });
+	const now = Date.now();
+	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
+		q.eq('staffId', staff._id).gte('start', workStart - APPOINTMENT_LOOKBACK).lt('start', workEnd)
+	))) {
+		if (row.blockedUntil > workStart && blocksStaffTime(row, workEnd, now)) blocks.push({ start: row.start, end: row.blockedUntil, label: 'Booked' });
+	}
+	// Time off over several days and a late booking's turnaround stop at the working day's edges.
+	const clamped = blocks.filter(block => block.start < workEnd && block.end > workStart)
+		.map(block => ({ ...block, start: Math.max(block.start, workStart), end: Math.min(block.end, workEnd) }));
+	return { workStart, workEnd, blocks: clamped.sort((a, b) => a.start - b.start) };
+}
+
 /** Future 15-minute starts and the same day's roster and assignment counts. */
 export async function serviceDayAvailability(
 		ctx: ReadCtx,
@@ -240,6 +272,10 @@ export async function serviceRostered(ctx: ReadCtx, staff: Doc<'staff'>[], date:
 export type AppointmentInput = {
 	serviceId: Id<'services'>;
 	durationMin?: number;
+	/** Spa add-ons, one of each; none for a range-priced service. */
+	addOnIds?: Id<'serviceAddOns'>[];
+	/** The add-ons' minutes and price staff reviewed; refused when they changed since. */
+	expectedAddOns?: ExpectedAddOns;
 	expectedPrice?: number;
 	expectedRange?: RangedPrice | null;
 	intakeRevision?: string;
@@ -293,7 +329,10 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	if (!service) refuse('refused', 'Service unavailable');
 	const option = resolveServiceOption(service, input.durationMin);
 	assertServiceOptionMatch(option, service.currency, input.expectedPrice, input.expectedRange);
-	const { end, blockedUntil } = bookingWindow(input.start, option.durationMin, service.bufferMin);
+	const addOns = await requireAppointmentAddOns(input.expectedAddOns, ctx, service, input.addOnIds ?? [], { serviceMin: option.durationMin, turnaroundMin: service.bufferMin });
+	const addOnsMin = appointmentAddOnsMinutes({ addOns });
+	// The service and its add-on minutes, then the turnaround.
+	const { end, blockedUntil } = bookingWindow(input.start, option.durationMin + addOnsMin, service.bufferMin);
 	const historical = Boolean(policy && blockedUntil <= Date.now());
 	if (!historical && service.status !== 'active') refuse('refused', 'Service unavailable');
 	if (historical && !input.staffId) refuse('refused', 'Choose the staff member who actually performed the historical service');
@@ -324,7 +363,13 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	}
 	free.sort((a, b) => a.count - b.count || a.staff.name.localeCompare(b.staff.name) || a.staff._id.localeCompare(b.staff._id));
 	const chosen = free[0]?.staff;
-	if (!chosen) refuse('refused', SLOT_CONFLICT);
+	if (!chosen) {
+		// The person asked for is free for the service alone: name the add-on minutes that don't fit.
+		const person = input.staffId && !historical && addOnsMin ? candidates[0] : undefined;
+		const base = bookingWindow(input.start, option.durationMin, service.bufferMin);
+		if (person && !(await staffBusyRanges(ctx, person, input.start, base.blockedUntil)).length) refuse('refused', notFreeForExtra(person.name, addOnsMin));
+		refuse('refused', SLOT_CONFLICT);
+	}
 	const review = historical ? await historicalWarnings(ctx, chosen, service, input.start, blockedUntil) : { warnings: [], needsReason: false };
 	const reason = policy?.reason?.trim();
 	if (reason && reason.length > 500) refuse('refused', 'Reason must be at most 500 characters');
@@ -356,6 +401,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		end,
 		blockedUntil,
 		serviceDurationMin: option.durationMin,
+		...(addOns.length ? { addOns } : {}),
 		guestName,
 		guestPhone,
 		...(guestEmail ? { guestEmail } : {}),
@@ -388,7 +434,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	}
 	const confirmationCode = demoCode('SVC', appointmentId);
 	await ctx.db.patch(appointmentId, { confirmationCode });
-	const snapshot = { staffId: chosen._id, staffName: chosen.name, serviceId: service._id, serviceName: service.name, start: input.start, end, blockedUntil, status, paymentStatus: 'unpaid', price: option.price, currency: service.currency, guestName, guestPhone, guestEmail: guestEmail ?? null, warnings: review.warnings };
+	const snapshot = { staffId: chosen._id, staffName: chosen.name, serviceId: service._id, serviceName: service.name, start: input.start, end, blockedUntil, status, paymentStatus: 'unpaid', price: option.price, currency: service.currency, ...(addOns.length ? { addOns } : {}), guestName, guestPhone, guestEmail: guestEmail ?? null, warnings: review.warnings };
 	const audit = { appointmentId, at: Date.now(), actor, kind: 'details' as const, currencyBefore: service.currency, currencyAfter: service.currency,
 		...(reason ? { reason } : {}), changes: [
 			{ field: 'created', from: null, to: confirmationCode }, { field: 'staffName', from: null, to: chosen.name }, { field: 'serviceName', from: null, to: service.name },
@@ -396,6 +442,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 			{ field: 'end', from: null, to: end }, { field: 'blockedUntil', from: null, to: blockedUntil },
 			{ field: 'status', from: null, to: status }, { field: 'paymentStatus', from: null, to: 'unpaid' },
 			{ field: 'price', from: null, to: option.price }, { field: 'currency', from: null, to: service.currency },
+			...addOnsChanges([], addOns),
 			...(input.attendeeId ? [{ field: 'attendeeId', from: null, to: input.attendeeId }] : []),
 			{ field: 'guestName', from: null, to: guestName }, { field: 'guestPhone', from: null, to: guestPhone }, { field: 'guestEmail', from: null, to: guestEmail ?? null },
 			...review.warnings.map(warning => ({ field: 'warning', from: null, to: warning }))

@@ -24,6 +24,49 @@ type AddOnRule = {
 
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
+/** One add-on on an appointment, as sold: its extra minutes and its price in integer satang. */
+export type AppointmentAddOn = { addOnId: Id<'serviceAddOns'>; name: string; minutes: number; price: number };
+type WithAddOns = { addOns?: readonly Pick<AppointmentAddOn, 'minutes' | 'price'>[] };
+
+/** Extra minutes the appointment's add-ons keep the therapist booked, before the turnaround. */
+export const appointmentAddOnsMinutes = (appointment: WithAddOns) => sum((appointment.addOns ?? []).map(addOn => addOn.minutes));
+
+/** The add-ons' money as sold, in satang. */
+export const appointmentAddOnsTotal = (appointment: WithAddOns) => sum((appointment.addOns ?? []).map(addOn => addOn.price));
+
+/** What the visit is worth: the service price (`appointment.price`) plus its add-ons as sold (D7). */
+export const appointmentTotalPrice = (appointment: WithAddOns & { price: number }) => appointment.price + appointmentAddOnsTotal(appointment);
+
+/** "Hot stones, Aroma oil upgrade", or null for none: how history and receipts name the add-ons. */
+const addOnNames = (addOns: readonly AppointmentAddOn[]) => addOns.length ? addOns.map(addOn => addOn.name).join(', ') : null;
+
+/** History rows for an add-on change: the names, the extra minutes and the money, before and after. */
+export function addOnsChanges(before: readonly AppointmentAddOn[], after: readonly AppointmentAddOn[]) {
+	const rows = [
+		{ field: 'addOns', from: addOnNames(before), to: addOnNames(after) },
+		{ field: 'addOnsMinutes', from: appointmentAddOnsMinutes({ addOns: before }), to: appointmentAddOnsMinutes({ addOns: after }) },
+		{ field: 'addOnsPrice', from: appointmentAddOnsTotal({ addOns: before }), to: appointmentAddOnsTotal({ addOns: after }) },
+	];
+	return rows.filter(row => row.from !== row.to);
+}
+
+/** Whether two add-on lists name the same add-ons, in any order. */
+export function sameAddOnIds(a: readonly string[], b: readonly string[]) {
+	const left = new Set(a);
+	const right = new Set(b);
+	return left.size === right.size && [...left].every(id => right.has(id));
+}
+
+/** The add-ons' minutes and money staff reviewed, refused on save when they changed since. */
+export type ExpectedAddOns = { minutes: number; price: number };
+
+/** Whether the add-ons still match what staff reviewed (nothing reviewed always matches). */
+export const addOnsAsReviewed = (addOns: readonly Pick<AppointmentAddOn, 'minutes' | 'price'>[], expected: ExpectedAddOns | undefined) =>
+	!expected || (expected.minutes === appointmentAddOnsMinutes({ addOns }) && expected.price === appointmentAddOnsTotal({ addOns }));
+
+/** The refusal when the service alone would fit but its add-on minutes don't. */
+export const notFreeForExtra = (staffName: string, extraMin: number) => `${staffName} isn’t free for the extra ${extraMin} minutes`;
+
 /** Whether any length of the service has a price range. */
 export function hasRangedPrice(service: Priced): boolean {
 	return Boolean(service.rangedPrice) || Boolean(service.options?.some(option => option.rangedPrice));

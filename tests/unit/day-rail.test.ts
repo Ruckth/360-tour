@@ -231,4 +231,34 @@ describe('DayRail', () => {
     expect(Number.parseFloat(busy[0]!.style.left)).toBeCloseTo(0, 2);
     expect(Number.parseFloat(busy[0]!.style.width)).toBeCloseTo((60 / 420) * 100, 2);
   });
+  it('is one tab stop: the chosen time, else the first, and arrow keys, Home and End move between times', async () => {
+    const onSelectStart = vi.fn();
+    await renderRail({ selectedStartMin: 615, onSelectStart });
+    const times = () => [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(times().map((time) => time.tabIndex)).toEqual([-1, 0, -1]);
+    const key = (target: HTMLElement, name: string) => act(async () => target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })));
+    times()[1]!.focus();
+    await key(times()[1]!, 'ArrowRight');
+    expect(document.activeElement).toBe(times()[2]);
+    await key(times()[2]!, 'ArrowDown');
+    expect(document.activeElement).toBe(times()[0]);
+    await key(times()[0]!, 'ArrowLeft');
+    expect(document.activeElement).toBe(times()[2]);
+    await key(times()[2]!, 'Home');
+    expect(document.activeElement).toBe(times()[0]);
+    await key(times()[0]!, 'End');
+    expect(document.activeElement).toBe(times()[2]);
+    // Moving focus doesn't choose a time; Enter or a tap does.
+    expect(onSelectStart).not.toHaveBeenCalled();
+    await renderRail({ selectedStartMin: null });
+    expect(times().map((time) => time.tabIndex)).toEqual([0, -1, -1]);
+  });
+
+  it('caps a long list of times with its own scroll and ends a midnight day at 24:00', async () => {
+    await renderRail({ workStartMin: 1080, workEndMin: 1440, selectedStartMin: null, busyBlocks: [] });
+    expect(document.querySelector('[role="radiogroup"]')!.className).toContain('max-h-48');
+    expect(document.querySelector('[role="radiogroup"]')!.className).toContain('overflow-y-auto');
+    const ticks = [...document.querySelectorAll<HTMLElement>('[data-day-rail-ticks="true"] > span')].map((tick) => tick.textContent);
+    expect(ticks.at(-1)).toBe('24:00');
+  });
 });

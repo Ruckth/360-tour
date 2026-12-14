@@ -104,6 +104,22 @@ export function serviceCheckoutExpiresAt(appointment: CheckoutWindow): number {
 	return Math.max(appointment.stripeCheckoutExpiresAt ?? 0, appointment.checkoutRequest?.expiresAt ?? 0);
 }
 
+/** Why an appointment's terms can't change: not booked or arrived, paid, refunded, a deposit (or range review) or a checkout in progress. */
+export type TermsLock = 'status' | 'paid' | 'refunded' | 'deposit' | 'checkout';
+
+/**
+ * Whether what was booked (the service, its length or its add-ons) can still change, or why not. The server
+ * also refuses while an open POS order charges the appointment; the sheet reads that from its financials.
+ */
+export function appointmentTermsLock(appointment: CheckoutWindow & {
+	status: string; paymentStatus: 'unpaid' | 'paid' | 'refunded'; amountPaid?: number; rangeReview?: unknown;
+}, now: number): TermsLock | null {
+	if (appointment.status !== 'booked' && appointment.status !== 'arrived') return 'status';
+	if (appointment.paymentStatus !== 'unpaid') return appointment.paymentStatus;
+	if ((appointment.amountPaid ?? 0) > 0 || appointment.rangeReview) return 'deposit';
+	return serviceCheckoutExpiresAt(appointment) > now ? 'checkout' : null;
+}
+
 /** Effective expiry for an unpaid ranged appointment hold (extended during active Stripe checkout). */
 export function appointmentHoldExpiresAt(appointment: CheckoutWindow & {
 	createdAt: number;

@@ -45,12 +45,15 @@ test("D19/D20 Spa-origin stay picker attaches an eligible villa stay and recover
   const slots = await owner.query(api.services.admin.findOpenSlots, { serviceId: service._id, date, staffId });
   const first = slots[0];
   const last = slots.at(-1)!;
-  const timeButton = (start: number) => dialog.getByRole("button", { name: resortTime24(start), exact: true });
+  // A chosen therapist's open times are the Day rail's radios ("09:00, fits"); plain chips without one.
+  const timeButton = (start: number) => dialog.getByRole("radio", { name: `${resortTime24(start)}, fits`, exact: true })
+    .or(dialog.getByRole("button", { name: resortTime24(start), exact: true }));
   await timeButton(first.start).click();
   await owner.mutation(api.services.commands.createAppointment.createAppointment, {
     serviceId: service._id, staffId, start: first.start, guestName: "Concurrent appointment", guestPhone: "+66812345678",
   });
-  await expect(dialog.getByRole("status").filter({ hasText: "is no longer open" })).toBeVisible();
+  // Taken by someone else after it was chosen: "no longer open", not "doesn't fit" (that is for a struck time).
+  await expect(dialog.getByRole("status").filter({ hasText: `${resortTime24(first.start)} is no longer open` })).toBeVisible();
   await expect(staff).toContainText(therapist.name);
   await expect(dialog.getByLabel("Guest name (optional)")).toHaveValue(guestName);
   await expect(dialog.getByText("Attached hotel stay")).toBeVisible();

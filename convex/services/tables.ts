@@ -254,6 +254,17 @@ export const servicesTables = {
 		blockedUntil: v.number(),
 		/** The booked service length in minutes. Rows saved before it use `end − start` (shared/appointmentWindow serviceMinutes). */
 		serviceDurationMin: v.optional(v.number()),
+		/**
+		 * Spa add-ons as sold (name, extra minutes, integer satang), so later catalogue edits don't change
+		 * the booking. `price` stays the service price; shared/serviceAddOns appointmentTotalPrice adds these.
+		 * `end` covers the service and these minutes; the turnaround follows. Missing means none.
+		 */
+		addOns: v.optional(v.array(v.object({
+			addOnId: v.id('serviceAddOns'),
+			name: v.string(),
+			minutes: v.number(),
+			price: v.number(),
+		}))),
 		guestName: v.string(),
 		guestPhone: v.string(),
 		guestEmail: v.optional(v.string()),

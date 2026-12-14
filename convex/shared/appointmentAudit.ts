@@ -11,6 +11,7 @@ export const appointmentAudit = v.object({
 			v.literal('turnaround'),
 			v.literal('details'),
 			v.literal('service'),
+			v.literal('addons'),
 			v.literal('status'),
 			v.literal('cancelled'),
 			v.literal('payment'),

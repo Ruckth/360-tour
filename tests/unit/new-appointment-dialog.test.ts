@@ -9,10 +9,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import messages from '../../messages/en.json';
 import { appointmentQuestionCatalog } from "convex/shared/intakeCatalog";
 import { NewAppointmentDialog } from '@/components/admin/NewAppointmentDialog';
-const mocks = vi.hoisted(() => ({ create: vi.fn(), query: vi.fn() }));
+const mocks = vi.hoisted(() => ({ create: vi.fn(), query: vi.fn(), addOns: [] as unknown[] }));
 vi.mock('convex/react', () => ({
   useMutation: () => mocks.create,
-  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => (args === 'skip' ? undefined : getFunctionName(ref).endsWith(':bookingFields') ? mockIntake : mocks.query(getFunctionName(ref), args)),
+  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => (args === 'skip' ? undefined : getFunctionName(ref).endsWith(':bookingFields') ? mockIntake
+    : getFunctionName(ref).endsWith(':listAddOns') ? mocks.addOns : mocks.query(getFunctionName(ref), args)),
 }));
 const now = Date.parse('2026-11-01T12:00:00+07:00');
 const staff = { _id: 'staff1', name: 'Mali', status: 'active', color: '#abc' } as Doc<'staff'>;
@@ -22,6 +23,7 @@ let root: Root;
 let mockIntake: { revision: string; fields: ReturnType<typeof appointmentQuestionCatalog> } | null;
 beforeEach(() => {
   mockIntake = null;
+  mocks.addOns = [];
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now);
   mocks.create.mockReset().mockResolvedValue({ appointmentId: 'created1' });
@@ -324,4 +326,146 @@ it('offers a private callback for allergy concerns alongside chef menu preferenc
   expect(document.getElementById('na-intake-menu')).not.toBeNull();
   expect(document.getElementById('na-intake-callback')).not.toBeNull();
   expect(document.body.textContent).toContain('Offer a private callback for allergy or health concerns.');
+});
+
+const hotStones = { _id: 'addon1', name: 'Hot stones', durationMin: 15, price: 40000, currency: 'THB', categories: ['Wellness'], serviceIds: [], status: 'active' };
+const addOnBox = () => [...document.querySelectorAll('label')].find(l => l.textContent === 'Hot stones · +15 min · ฿400')?.querySelector('input');
+
+it('ticks an add-on: open times, the footer and the booking count its minutes and price', async () => {
+  mocks.addOns = [hotStones];
+  withSlots('15:00');
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, { draft: { date: '2026-11-01' }, services: [service], staff: [staff], onClose: vi.fn(), onCreated: vi.fn() }))));
+  expect(mocks.query.mock.calls.find(([name]) => name.endsWith(':findOpenSlots'))?.[1]).not.toHaveProperty('addOnIds');
+  await act(async () => addOnBox()!.click());
+  expect(mocks.query.mock.calls.filter(([name]) => name.endsWith(':findOpenSlots')).at(-1)?.[1]).toMatchObject({ addOnIds: ['addon1'] });
+  expect(document.querySelector('[aria-live=polite]')?.textContent).toBe('Massage 60 + Hot stones · 75 min · ฿1,600');
+  await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ addOnIds: ['addon1'], expectedAddOns: { minutes: 15, price: 40000 }, expectedPrice: 120000 }));
+});
+
+it("shows the chosen therapist's day on the Day rail and offers ways out of an add-on clash", async () => {
+  mocks.addOns = [hotStones];
+  const rail = (addOnsDurationMin: number) => ({
+    working: true, workStartMin: 600, workEndMin: 1020, busyBlocks: [{ startMin: 870, endMin: 960, label: 'Booked' }],
+    startTimes: [{ startMin: 840, available: true }, { startMin: 855, available: addOnsDurationMin === 0 }], serviceDurationMin: 60, addOnsDurationMin, turnaroundMin: 15,
+  });
+  mocks.query.mockImplementation((name: string, args: { addOnIds?: string[]; start?: number }) => {
+    const withAddOns = Boolean(args.addOnIds?.length);
+    if (name.endsWith(':listServices')) return [service];
+    if (name.endsWith(':listStaff')) return [staff];
+    if (name.endsWith(':openTimesRail')) return rail(withAddOns ? 15 : 0);
+    if (name.endsWith(':findOpenSlots')) return (withAddOns ? ['14:00'] : ['14:00', '14:15']).map(slotAt);
+    if (name.endsWith(':previewAppointmentTime') && args.start === slotAt('14:15').start && withAddOns) {
+      return { warnings: [], needsReason: false, problem: 'Mali isn’t free for the extra 15 minutes.', fix: { extraMin: 15, nearestStart: slotAt('14:00').start, otherStaff: { _id: 'staff2', name: 'Nok' } } };
+    }
+    return { warnings: [], needsReason: false, problem: null };
+  });
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, { draft: { date: '2026-11-01', staffId: staff._id }, services: [service], staff: [staff], onClose: vi.fn(), onCreated: vi.fn() }))));
+  expect(document.body.textContent).toContain('Open times · Mali');
+  expect(document.body.textContent).toContain('Works 10:00–17:00');
+  await act(async () => addOnBox()!.click());
+  const railTime = (label: string) => document.querySelector<HTMLButtonElement>(`[role=radio][aria-label^="${label},"]`)!;
+  expect(railTime('14:00').getAttribute('aria-checked')).toBe('true');
+  expect(railTime('14:15').getAttribute('aria-label')).toBe('14:15, doesn’t fit');
+  await act(async () => railTime('14:15').click());
+  expect(document.querySelector('[role=status]:not([aria-label])')?.textContent).toBe('Mali isn’t free for the extra 15 minutes.');
+  expect(timeButton('Nearest time: 14:00')).toBeDefined();
+  expect(timeButton('Nok at 14:15')).toBeDefined();
+  expect(timeButton('Book appointment')?.disabled).toBe(true);
+  await act(async () => timeButton('Keep 14:15 without add-ons')!.click());
+  expect(addOnBox()!.checked).toBe(false);
+  expect(railTime('14:15').getAttribute('aria-checked')).toBe('true');
+  await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ start: slotAt('14:15').start, staffId: staff._id }));
+  expect(mocks.create.mock.calls[0][0]).not.toHaveProperty('addOnIds');
+});
+
+const nok = { ...staff, _id: 'staff2', name: 'Nok' } as Doc<'staff'>;
+const pair = { ...service, staffIds: [staff._id, nok._id] } as Doc<'services'>;
+const aroma = { ...hotStones, _id: 'addon2', name: 'Aroma oil upgrade', durationMin: 0, price: 20000 };
+const box = (label: string) => [...document.querySelectorAll('label')].find(l => l.textContent?.startsWith(label))?.querySelector('input');
+const railTime = (label: string) => document.querySelector<HTMLButtonElement>(`[role=radio][aria-label^="${label},"]`)!;
+/** Mali's day: 14:00 fits; 14:15 fits only without timed add-ons (`times` lists the open ones). */
+function railDay(open: { times?: string[]; rail?: 'loading' } = {}) {
+  mocks.query.mockImplementation((name: string, args: { addOnIds?: string[]; start?: number; staffId?: string }) => {
+    // Nok is free all afternoon.
+    const timed = Boolean(args.addOnIds?.includes('addon1')) && args.staffId !== nok._id;
+    if (name.endsWith(':listServices')) return [pair];
+    if (name.endsWith(':listStaff')) return [staff, nok];
+    if (name.endsWith(':openTimesRail')) {
+      if (open.rail === 'loading') return undefined;
+      const times = open.times ?? ['14:00', '14:15'];
+      return {
+        working: true, workStartMin: 600, workEndMin: 1020, busyBlocks: [{ startMin: 870, endMin: 960, label: 'Booked' }], serviceDurationMin: 60, addOnsDurationMin: timed ? 15 : 0, turnaroundMin: 15,
+        startTimes: times.map((time) => ({ startMin: Number(time.slice(0, 2)) * 60 + Number(time.slice(3)), available: !timed || time === '14:00' })),
+      };
+    }
+    if (name.endsWith(':findOpenSlots')) return (open.times ?? ['14:00', '14:15']).filter((time) => !timed || time === '14:00').map(slotAt);
+    if (name.endsWith(':previewAppointmentTime') && args.start === slotAt('14:15').start && timed) {
+      return { warnings: [], needsReason: false, problem: 'Mali isn’t free for the extra 15 minutes.', fix: { extraMin: 15, nearestStart: slotAt('14:00').start, otherStaff: { _id: nok._id, name: 'Nok' } } };
+    }
+    if (name.endsWith(':previewAppointmentTime') && args.start === slotAt('14:00').start && !(open.times ?? ['14:00']).includes('14:00')) {
+      return { warnings: [], needsReason: false, problem: 'The staff member is not available for the full service and turnaround.', fix: { extraMin: null, nearestStart: slotAt('14:15').start, otherStaff: null } };
+    }
+    return { warnings: [], needsReason: false, problem: null };
+  });
+}
+const renderDialog = (draft: Parameters<typeof NewAppointmentDialog>[0]['draft']) =>
+  act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, { draft, services: [pair], staff: [staff, nok], onClose: vi.fn(), onCreated: vi.fn() }))));
+
+it('recovers from an add-on clash with the nearest time or another therapist at the same time', async () => {
+  mocks.addOns = [hotStones];
+  railDay();
+  await renderDialog({ date: '2026-11-01', staffId: staff._id });
+  await act(async () => box('Hot stones')!.click());
+  await act(async () => railTime('14:15').click());
+  await act(async () => timeButton('Nearest time: 14:00')!.click());
+  expect(railTime('14:00').getAttribute('aria-checked')).toBe('true');
+  expect(document.querySelector('[role=status]:not([aria-label])')?.textContent).toBe('');
+  await act(async () => railTime('14:15').click());
+  await act(async () => timeButton('Nok at 14:15')!.click());
+  expect(document.getElementById('na-staff')?.textContent).toContain('Nok');
+  await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ staffId: nok._id, start: slotAt('14:15').start, addOnIds: ['addon1'] }));
+});
+
+it('says a chosen time is no longer open when someone else takes it, not that it was struck', async () => {
+  railDay();
+  await renderDialog({ date: '2026-11-01', staffId: staff._id });
+  await act(async () => railTime('14:00').click());
+  railDay({ times: ['14:15'] });
+  await renderDialog({ date: '2026-11-01', staffId: staff._id });
+  expect(document.querySelector('[role=status]:not([aria-label])')?.textContent).toBe('14:00 is no longer open. Pick another time.');
+  expect(timeButton('Nearest time: 14:15')).toBeDefined();
+});
+
+it('keeps an add-on with no extra minutes when keeping the time without the extra minutes', async () => {
+  mocks.addOns = [aroma, hotStones];
+  railDay();
+  await renderDialog({ date: '2026-11-01', staffId: staff._id });
+  await act(async () => box('Aroma oil upgrade')!.click());
+  await act(async () => box('Hot stones')!.click());
+  await act(async () => railTime('14:15').click());
+  await act(async () => timeButton('Keep 14:15 without the extra 15 min')!.click());
+  expect(box('Hot stones')!.checked).toBe(false);
+  expect(box('Aroma oil upgrade')!.checked).toBe(true);
+  await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ start: slotAt('14:15').start, addOnIds: ['addon2'], expectedAddOns: { minutes: 0, price: 20000 } }));
+});
+
+it('books again with the add-ons booked last time that are still offered', async () => {
+  mocks.addOns = [aroma];
+  railDay();
+  const rebook = { _id: 'appt1', serviceId: pair._id, serviceDurationMin: 60, start: now - 86400000, end: now - 86400000 + 3600000, guestName: 'Lena', guestPhone: '', confirmationCode: 'SVC-1',
+    addOns: [{ addOnId: 'addon2', name: 'Aroma oil upgrade', minutes: 0, price: 20000 }, { addOnId: 'addon1', name: 'Hot stones', minutes: 15, price: 40000 }] } as unknown as Doc<'appointments'>;
+  await renderDialog({ date: '2026-11-01', rebook });
+  expect(box('Aroma oil upgrade')!.checked).toBe(true);
+  expect(box('Hot stones')).toBeUndefined();
+});
+
+it('waits for the Day rail instead of flashing plain time chips', async () => {
+  railDay({ rail: 'loading' });
+  await renderDialog({ date: '2026-11-01', staffId: staff._id });
+  expect(document.querySelector('[role=status][aria-label="Finding open times"]')).not.toBeNull();
+  expect(timeButton('14:00')).toBeUndefined();
 });
