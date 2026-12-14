@@ -73,6 +73,7 @@ function TripOverview({ view }: { view: TripStay }) {
 
 function TripReceiptsOnly({ view }: { view: Extract<TripView, { state: "receipts" }> }) {
   const t = useTranslations("Trip");
+  const stayT = useTranslations("Stay");
   const locale = useLocale();
   return (
     <>
@@ -83,7 +84,7 @@ function TripReceiptsOnly({ view }: { view: Extract<TripView, { state: "receipts
       <section className="mt-6 rounded-2xl border border-border bg-card p-5 text-sm">
         <h2 className="font-serif text-xl font-semibold text-foreground">{view.propertyName}</h2>
         <p className="mt-1 text-muted-foreground">{t("stayDates", { checkIn: formatDate(view.checkIn, { locale, style: "long" }), checkOut: formatDate(view.checkOut, { locale, style: "long" }) })}</p>
-        {view.reference ? <p className="mt-1 text-xs text-muted-foreground">{t("reference", { reference: view.reference })}</p> : null}
+        {view.reference ? <p className="mt-1 text-xs text-muted-foreground">{stayT("reference", { reference: view.reference })}</p> : null}
       </section>
       <TripReceipts receipts={view.receipts} />
       <TripHelp />

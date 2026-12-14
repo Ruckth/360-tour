@@ -25,38 +25,49 @@ const placeholder = "block h-4 rounded bg-muted";
 /**
  * The booking success page's stay pass. While the page checks the payment it is an outline with the
  * check count and no stay details; once the page has confirmed the payment it fills in with the stay
- * and the reference staff look it up by. It slides in once and shines once when confirmed.
+ * and the reference staff look it up by. It slides in when `slideIn` is set and shines once when confirmed.
  */
-export function StayPass({ booking, reference, checks }: {
+export function StayPass({ booking, checks, slideIn, onSlideIn }: {
   /** Only a booking the page has confirmed; without it the pass is the checking outline. */
   booking?: PublicBooking;
-  /** The confirmation code; a stay without one shows no reference, as on My trip. */
-  reference?: string;
   checks: { done: number; total: number };
+  /** Slide in on mount: the page sets it for the first pass only, so Check again does not replay it. */
+  slideIn: boolean;
+  onSlideIn: () => void;
 }) {
-  const t = useTranslations("Booking");
-  const tripT = useTranslations("Trip");
+  const t = useTranslations("Stay");
+  const bookingT = useTranslations("Booking");
   const locale = useLocale();
   const pass = useRef<HTMLDivElement>(null);
   const shine = useRef<HTMLDivElement>(null);
   const confirmed = Boolean(booking);
+  // The staff lookup code; a stay without one shows, shares and files no reference, as on My trip.
+  const reference = booking?.confirmationCode || undefined;
 
-  useEffect(() => playOnce(pass.current, [{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }],
-    { duration: 450, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }), []);
+  useEffect(() => {
+    if (!slideIn) return;
+    onSlideIn();
+    return playOnce(pass.current, [{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }],
+      { duration: 450, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  // Mount only: the first render's `slideIn` decides, and the page's callback is new on every render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => confirmed ? playOnce(shine.current, [{ transform: "translateX(-100%)" }, { transform: "translateX(100%)" }],
     { duration: 1100, delay: 300, easing: "ease-out" }) : undefined, [confirmed]);
+
+  const count = t("passCheckCount", { count: checks.done, total: checks.total });
 
   const end = (side: "checkIn" | "checkOut") => {
     const date = booking?.[side];
     return (
       <div className={side === "checkOut" ? "text-right" : undefined}>
-        <p className={label}>{tripT(side === "checkIn" ? "checkInLabel" : "checkOutLabel")}</p>
+        <p className={label}>{t(side === "checkIn" ? "checkInLabel" : "checkOutLabel")}</p>
         {booking && date ? (
           <>
             <p className="font-serif text-4xl font-semibold leading-none">{Number(date.slice(8))}</p>
-            <p className="mt-1 text-xs opacity-80">{isoMonthShort(date, locale)}</p>
+            <p className="mt-1 text-xs opacity-80">{isoMonthShort(date, locale, { year: true })}</p>
             <p className="text-xs font-semibold">
-              {tripT(side === "checkIn" ? "fromTime" : "byTime", { time: side === "checkIn" ? booking.checkInLocal : booking.checkOutLocal })}
+              {t(side === "checkIn" ? "fromTime" : "byTime", { time: side === "checkIn" ? booking.checkInLocal : booking.checkOutLocal })}
             </p>
           </>
         ) : <span className={cn(placeholder, "mt-1 h-9 w-12", side === "checkOut" && "ml-auto")} />}
@@ -83,14 +94,14 @@ export function StayPass({ booking, reference, checks }: {
               {booking ? <p className="font-semibold [overflow-wrap:anywhere]">{booking.propertyName}</p> : <span className={cn(placeholder, "mt-1 w-36 max-w-full")} />}
             </div>
             <div className="shrink-0 text-right">
-              <p className={label}>{t("guests")}</p>
+              <p className={label}>{bookingT("guests")}</p>
               {booking ? <p className="font-semibold tabular-nums">{booking.guests}</p> : <span className={cn(placeholder, "ml-auto mt-1 w-6")} />}
             </div>
           </div>
           <div className="mt-4 flex items-center justify-between">
             {end("checkIn")}
             <div className="mx-2.5 flex min-w-8 flex-1 flex-col items-center gap-1">
-              {booking ? <span className="text-center text-[11px] font-semibold leading-tight">{tripT("stayNights", { nights: booking.nights })}</span> : null}
+              {booking ? <span className="text-center text-[11px] font-semibold leading-tight">{t("stayNights", { nights: booking.nights })}</span> : null}
               <span aria-hidden className="w-full border-t-[1.5px] border-dashed border-current/40" />
             </div>
             {end("checkOut")}
@@ -106,17 +117,17 @@ export function StayPass({ booking, reference, checks }: {
               </>
             ) : null}
             {booking.amountPaid > 0 ? (
-              <p className="mt-1 text-xs opacity-80">{tripT("paid")} {formatMoney(booking.amountPaid, booking.currency, { locale })}</p>
+              <p className="mt-1 text-xs opacity-80">{t("paid")} {formatMoney(booking.amountPaid, booking.currency, { locale })}</p>
             ) : null}
-            <p className="mt-1 text-xs opacity-70">{tripT("resortTime")}</p>
+            <p className="mt-1 text-xs opacity-70">{t("resortTime")}</p>
           </div>
         ) : (
           <div className="px-5 pb-4 pt-3">
             <p className="mb-2 flex justify-between gap-2 text-xs font-semibold">
-              <span>{t("passChecks")}</span>
-              <span data-testid="stay-pass-checks" className="font-medium tabular-nums text-muted-foreground">{t("passCheckCount", { count: checks.done, total: checks.total })}</span>
+              <span className="min-w-0">{t("passChecks")}</span>
+              <span data-testid="stay-pass-checks" className="shrink-0 whitespace-nowrap font-medium tabular-nums text-muted-foreground">{count}</span>
             </p>
-            <div role="progressbar" aria-label={t("passChecks")} aria-valuemin={0} aria-valuemax={checks.total} aria-valuenow={checks.done} className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div role="progressbar" aria-label={t("passChecks")} aria-valuemin={0} aria-valuemax={checks.total} aria-valuenow={checks.done} aria-valuetext={count} className="h-1.5 overflow-hidden rounded-full bg-muted">
               <div className="h-full rounded-full bg-gold transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${(checks.done / checks.total) * 100}%` }} />
             </div>
           </div>
@@ -135,23 +146,11 @@ function ActionTile({ icon }: { icon: ReactNode }) {
 
 /** Calendar, Directions, Share and Contact for a confirmed stay. */
 function StayPassActions({ booking, reference }: { booking: PublicBooking; reference?: string }) {
-  const t = useTranslations("Booking");
-  const tripT = useTranslations("Trip");
+  const t = useTranslations("Stay");
   const navT = useTranslations("Nav");
   const locale = useLocale();
   const [notice, setNotice] = useState("");
   const villa = booking.propertyName ?? "";
-  const summary = tripT("calendarSummary", { villa });
-
-  function addToCalendar() {
-    const times = tripT("calendarTimes", { checkIn: booking.checkInLocal, checkOut: booking.checkOutLocal });
-    downloadStayCalendar({
-      calendarId: booking.calendarId, sequence: booking.calendarSequence,
-      checkIn: booking.checkIn, checkInLocal: booking.checkInLocal, checkOut: booking.checkOut, checkOutLocal: booking.checkOutLocal,
-      summary,
-      description: reference ? `${times}\n${tripT("reference", { reference })}` : times,
-    });
-  }
 
   // Shares the stay as text, never this page's link: it holds the booking's access token.
   async function share() {
@@ -164,11 +163,11 @@ function StayPassActions({ booking, reference }: { booking: PublicBooking; refer
     });
     if (typeof navigator.share === "function") {
       try {
-        await navigator.share({ title: summary, text });
+        await navigator.share({ title: t("calendarSummary", { villa }), text });
         return;
       } catch (err) {
         // Closing the share sheet is not a failure, and nothing is copied.
-        if ((err as Error).name === "AbortError") return;
+        if ((err as { name?: unknown } | null)?.name === "AbortError") return;
       }
     }
     try {
@@ -182,12 +181,13 @@ function StayPassActions({ booking, reference }: { booking: PublicBooking; refer
 
   return (
     <>
-      <div className="mt-4 grid grid-cols-2 gap-x-1 gap-y-3 min-[400px]:grid-cols-4">
-        <button type="button" onClick={addToCalendar} className={action}>
-          <ActionTile icon={<CalendarPlus aria-hidden />} />{tripT("addToCalendar")}
+      {/* Four across only from 460 px: narrower, long ru/de/th labels would break mid-word. */}
+      <div className="mt-4 grid grid-cols-2 gap-x-1 gap-y-3 min-[460px]:grid-cols-4">
+        <button type="button" onClick={() => downloadStayCalendar({ ...booking, reference }, t)} className={action}>
+          <ActionTile icon={<CalendarPlus aria-hidden />} />{t("addToCalendar")}
         </button>
         <a href={resortDirectionsHref} target="_blank" rel="noopener noreferrer" className={action}>
-          <ActionTile icon={<MapPin aria-hidden />} />{tripT("directions")}
+          <ActionTile icon={<MapPin aria-hidden />} />{t("directions")}
         </a>
         <button type="button" onClick={() => void share()} className={action}>
           <ActionTile icon={<Share2 aria-hidden />} />{t("passShare")}

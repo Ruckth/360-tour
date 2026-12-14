@@ -2,7 +2,7 @@ import { api } from 'convex/_generated/api';
 import { ConvexError } from 'convex/values';
 
 import Link from "@/platform/link";
-import { CheckCircle2, CircleAlert, Clock, RotateCw } from "lucide-react";
+import { CircleAlert, Clock, RotateCw } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useState } from "react";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
@@ -70,6 +70,8 @@ export function BookingSuccessClient({
   const [run, setRun] = useState(0);
   // Checks done in the current run, shown on the stay pass ("3 of 10"). Display only.
   const [checks, setChecks] = useState(0);
+  // The pass slides in the first time only, not again after Check again.
+  const [passShown, setPassShown] = useState(false);
   // A different confirmation link starts over from its own verification.
   const link = `${bookingId}:${accessToken}`;
   const [shownLink, setShownLink] = useState(link);
@@ -162,8 +164,6 @@ export function BookingSuccessClient({
         {confirmed ? null : <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gold/10">
           {verifying ? (
             <Spinner className="size-7 text-gold motion-reduce:animate-none" aria-hidden />
-          ) : confirmed ? (
-            <CheckCircle2 className="h-7 w-7 text-gold" aria-hidden="true" />
           ) : phase === "pending" ? (
             <Clock className="h-7 w-7 text-gold" aria-hidden="true" />
           ) : (
@@ -177,8 +177,9 @@ export function BookingSuccessClient({
         {verifying || confirmed ? (
           <StayPass
             booking={confirmed ? booking ?? undefined : undefined}
-            reference={booking?.confirmationCode}
             checks={{ done: checks, total: SUCCESS_POLL_ATTEMPTS }}
+            slideIn={!passShown}
+            onSlideIn={() => setPassShown(true)}
           />
         ) : null}
         {confirmed && showCurrentRange ? <StayRangeSummary offer={currentRange} className="mt-4" /> : null}

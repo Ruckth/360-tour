@@ -314,10 +314,14 @@ export function useResortBusinessDate(advanceMs = 0) {
 // ---------------------------------------------------------------------------------------------
 // Guest pages in the page's own locale.
 
-/** The short month of a calendar date in `locale` ("Dec"), as the account's date chips show it. */
-export function isoMonthShort(iso: string, locale: string) {
+/**
+ * The short month of a calendar date in `locale` ("Dec"), as the account's date chips show it; with
+ * `year`, also its year in the guest's calendar ("Dec 2026", Thai "ธ.ค. 2569").
+ */
+export function isoMonthShort(iso: string, locale: string, { year = false } = {}) {
   const [y, m, d] = iso.split("-").map(Number);
-  return new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(Date.UTC(y ?? 2000, (m ?? 1) - 1, d ?? 1));
+  return new Intl.DateTimeFormat(calendarIntlLocale(locale), { month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" })
+    .format(Date.UTC(y ?? 2000, (m ?? 1) - 1, d ?? 1));
 }
 
 /** A month's full name in `locale` (1 = "January"). */

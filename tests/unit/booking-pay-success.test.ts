@@ -9,6 +9,7 @@ import { PayClient } from "@/components/booking/PayClient";
 import { BookingSuccessClient, SUCCESS_POLL_ATTEMPTS, SUCCESS_POLL_INTERVAL_MS } from "@/components/booking/BookingSuccessClient";
 import { hostedPayProblem } from "@/components/pay/HostedPayChoice";
 import { StayPayMethods } from "@/components/pay/StayPayMethods";
+import { getSharedGuestMessages } from "@/lib/i18n/messages-loader";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 
@@ -58,10 +59,18 @@ afterEach(async () => {
   document.body.innerHTML = "";
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  expect(missing.splice(0), "messages missing from the route's payload").toEqual([]);
 });
-const show = (node: ReactElement, locale: "en" | "th" = "en") =>
+// Each page gets only the messages its route ships, as in production, and a missing message fails the
+// test: a namespace the route does not load would show raw keys to guests.
+const missing: string[] = [];
+// One function for every render: a new one would remake the translators and rerun the pages' effects.
+const onError = (error: Error) => void missing.push(error.message);
+const show = (node: ReactElement, locale: "en" | "th" = "en") => {
+  const messages = getSharedGuestMessages(locale, node.type === BookingSuccessClient ? "success" : "pay");
   // eslint-disable-next-line react/no-children-prop -- use-intl requires children in createElement props.
-  act(async () => root.render(createElement(IntlProvider, { locale, messages: locale === "th" ? th : en, timeZone: "Asia/Bangkok", children: node })));
+  return act(async () => root.render(createElement(IntlProvider, { locale, messages, onError, timeZone: "Asia/Bangkok", children: node })));
+};
 const text = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.textContent;
 
 describe("G30 pay screen stay summary", () => {
@@ -780,22 +789,28 @@ describe("P3 stay pass on booking success", () => {
     expect(text("stay-pass-checks")).toBe(`1 of ${SUCCESS_POLL_ATTEMPTS}`);
     await advance(SUCCESS_POLL_INTERVAL_MS * 2);
     expect(text("stay-pass-checks")).toBe(`3 of ${SUCCESS_POLL_ATTEMPTS}`);
-    expect(pass()?.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("3");
+    const progress = pass()?.querySelector('[role="progressbar"]');
+    expect(progress?.getAttribute("aria-valuenow")).toBe("3");
+    expect(progress?.getAttribute("aria-valuetext")).toBe(`3 of ${SUCCESS_POLL_ATTEMPTS}`);
     expect(pass()?.textContent).not.toContain("Pool Villa");
     expect(document.querySelector('[data-testid="stay-pass-reference"]')).toBeNull();
-    expect(action(en.Booking.passShare)).toBeUndefined();
+    expect(action(en.Stay.passShare)).toBeUndefined();
   });
 
-  it("leaves the pending state as it is today", async () => {
+  it("leaves the pending state as it is today, and Check again brings the outline back without sliding in again", async () => {
     vi.useFakeTimers();
+    reducedMotion(false);
     client.query.mockResolvedValue({ ...booking, paymentProcessing: true });
     await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(animate).toHaveBeenCalledTimes(1);
     await advance(SUCCESS_POLL_INTERVAL_MS * SUCCESS_POLL_ATTEMPTS);
     expect(document.querySelector<HTMLElement>('[data-testid="booking-success"]')?.dataset.phase).toBe("pending");
     expect(pass()).toBeNull();
     expect(document.body.textContent).toContain(en.Booking.reference.replace("{reference}", "b1"));
-    expect(action(en.Booking.checkAgain)).toBeDefined();
     expect(action(en.Nav.contact)?.getAttribute("href")).toMatch(/^mailto:/);
+    await act(async () => action(en.Booking.checkAgain)!.click());
+    expect(pass()?.dataset.state).toBe("checking");
+    expect(animate).toHaveBeenCalledTimes(1);
   });
 
   it("fills in once confirmed, with the reference large, the stay's times and the four actions", async () => {
@@ -804,11 +819,11 @@ describe("P3 stay pass on booking success", () => {
     expect(pass()?.dataset.state).toBe("confirmed");
     expect(text("stay-pass-reference")).toBe("BK-7Q2M");
     const card = pass()!.textContent!;
-    for (const part of ["Pool Villa", "From 14:00", "By 12:00", "2 nights", "Paid ฿20,000"]) expect(card).toContain(part);
-    expect(action(en.Trip.directions)?.getAttribute("href")).toMatch(/^https:\/\/www\.google\.com\/maps\/search\//);
+    for (const part of ["Pool Villa", "From 14:00", "By 12:00", "2 nights", "Paid ฿20,000", "Jan 2030"]) expect(card).toContain(part);
+    expect(action(en.Stay.directions)?.getAttribute("href")).toMatch(/^https:\/\/www\.google\.com\/maps\/search\//);
     expect(action(en.Nav.contact)?.getAttribute("href")).toMatch(/^mailto:/);
-    expect(action(en.Trip.addToCalendar)?.tagName).toBe("BUTTON");
-    expect(action(en.Booking.passShare)?.tagName).toBe("BUTTON");
+    expect(action(en.Stay.addToCalendar)?.tagName).toBe("BUTTON");
+    expect(action(en.Stay.passShare)?.tagName).toBe("BUTTON");
     // The pass's Contact replaces the page's own Contact button.
     expect([...document.querySelectorAll("a")].filter((a) => a.textContent === en.Nav.contact)).toHaveLength(1);
   });
@@ -823,7 +838,7 @@ describe("P3 stay pass on booking success", () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     client.query.mockResolvedValue(confirmedStay);
     await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
-    await act(async () => action(en.Trip.addToCalendar)!.click());
+    await act(async () => action(en.Stay.addToCalendar)!.click());
     expect(click).toHaveBeenCalledTimes(1);
     expect(file?.type).toBe("text/calendar;charset=utf-8");
     // Long lines are folded (CRLF and a space); unfold before matching.
@@ -840,14 +855,21 @@ describe("P3 stay pass on booking success", () => {
     revoke.mockRestore();
   });
 
-  it("a stay without a confirmation code shows, shares and files no reference, never the booking id", async () => {
-    client.query.mockResolvedValue({ ...confirmedStay, confirmationCode: undefined });
+  it("shows the year in the guest's calendar (Buddhist Era in Thai)", async () => {
+    client.query.mockResolvedValue(confirmedStay);
+    await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }), "th");
+    expect(pass()!.textContent).toContain("2573");
+    expect(pass()!.textContent).not.toContain("2030");
+  });
+
+  it.each([undefined, ""])("a stay without a confirmation code (%j) shows, shares and files no reference, never the booking id", async (confirmationCode) => {
+    client.query.mockResolvedValue({ ...confirmedStay, confirmationCode });
     await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
     expect(document.querySelector('[data-testid="stay-pass-reference"]')).toBeNull();
     expect(document.querySelector('[data-testid="stay-pass"]')!.textContent).not.toContain("b1");
     const share = vi.fn(async () => {});
     vi.stubGlobal("navigator", { ...navigator, share });
-    await act(async () => action(en.Booking.passShare)!.click());
+    await act(async () => action(en.Stay.passShare)!.click());
     const shared = (share.mock.calls[0] as unknown as [{ text: string }])[0].text;
     expect(shared).toMatch(/^My stay at Pool Villa: .+\.$/);
     expect(shared).not.toMatch(/reference|b1|none/i);
@@ -858,18 +880,24 @@ describe("P3 stay pass on booking success", () => {
     await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
     vi.stubGlobal("navigator", { ...navigator, share: undefined, clipboard: { writeText } });
-    await act(async () => action(en.Booking.passShare)!.click());
+    await act(async () => action(en.Stay.passShare)!.click());
     const copied = writeText.mock.calls[0]![0];
     expect(copied).toContain("BK-7Q2M");
     expect(copied).toContain("Pool Villa");
     expect(copied).not.toMatch(/secret|http/);
-    expect(text("stay-pass-notice")).toBe(en.Booking.passCopied);
+    expect(text("stay-pass-notice")).toBe(en.Stay.passCopied);
+
+    // A share sheet that fails with a non-error still falls back to copying.
+    vi.stubGlobal("navigator", { ...navigator, share: vi.fn(() => Promise.reject(null)), clipboard: { writeText } });
+    await act(async () => action(en.Stay.passShare)!.click());
+    expect(writeText).toHaveBeenCalledTimes(2);
+    writeText.mockClear();
 
     const share = vi.fn(async () => {});
     vi.stubGlobal("navigator", { ...navigator, share, clipboard: { writeText } });
-    await act(async () => action(en.Booking.passShare)!.click());
+    await act(async () => action(en.Stay.passShare)!.click());
     expect(share).toHaveBeenCalledWith({ title: "Stay at Pool Villa", text: copied });
-    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).not.toHaveBeenCalled();
   });
 
   it("slides in and shines once, and with reduced motion shows the end state at once", async () => {
@@ -886,6 +914,9 @@ describe("P3 stay pass on booking success", () => {
     await show(createElement(BookingSuccessClient, { bookingId: "b2", accessToken: "secret" }));
     expect(pass()?.dataset.state).toBe("confirmed");
     expect(animate).not.toHaveBeenCalled();
+    // The end state with nothing played: the pass in place and the shine parked off the card.
+    expect(pass()!.style.opacity).toBe("");
+    expect(pass()!.querySelector<HTMLElement>("[aria-hidden]")!.style.transform).toBe("translateX(-100%)");
     expect(pass()?.className).toContain("motion-reduce:transition-none");
   });
 });
