@@ -51,6 +51,8 @@ export async function guestReceived(
     archivedAt: undefined,
     inboxState: needsStaff ? "needs_staff" : "processing",
     inboxReason: needsStaff ? "staff_reply" : "answering",
+    // Media or a standby message waits for staff even after the AI answers a later text.
+    ...(staffOnly ? { inboxHandoff: true } : {}),
     resolutionSource: undefined,
     resolutionMessageId: undefined,
     inboxSendError: undefined,

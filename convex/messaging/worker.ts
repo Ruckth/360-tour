@@ -36,6 +36,11 @@ function holdingReplyChannel(event: Doc<'channelEvents'>) {
   if (channel === 'facebook' || channel === 'instagram' || channel === 'whatsapp') return channel;
 }
 
+/** Holding-reply and answer message IDs share one list on the event. */
+function withProviderIds(event: Doc<'channelEvents'>, ids: string[]) {
+  return [...new Set([...(event.providerMessageIds ?? []), ...ids])];
+}
+
 function replyWindowOpen(timestamp: number | undefined, window: number, now: number) {
   return !!timestamp && timestamp <= now + 5 * 60_000 && now - timestamp < window;
 }
@@ -163,10 +168,12 @@ export const holdingReplyAllowed = internalQuery({
 
 /** Only a line the provider accepted counts as the guest's last one, so a failed send cannot cause a repeat. */
 export const holdingReplyShown = internalMutation({
-  args: { eventId: v.id('channelEvents'), index: v.number() },
+  args: { eventId: v.id('channelEvents'), index: v.number(), providerMessageIds: v.optional(v.array(v.string())) },
   returns: v.null(),
-  handler: async (ctx, { eventId, index }) => {
+  handler: async (ctx, { eventId, index, providerMessageIds }) => {
     const event = await ctx.db.get(eventId);
+    // Its message IDs let a later echo of the holding reply be recognized as ours.
+    if (event && providerMessageIds?.length) await patchChannelEvent(ctx, eventId, { providerMessageIds: withProviderIds(event, providerMessageIds) });
     if (event?.sessionId) await ctx.db.patch(event.sessionId, { lastHoldingReplyIndex: index });
     return null;
   },
@@ -252,7 +259,7 @@ export const commitTurn = internalMutation({
       dispatchState: 'sent',
       replyMode: event.responseModel === 'follow' ? 'follow' : event.responseModel === 'unknown_fallback' ? 'unknown_fallback' : 'ai',
       assistantMessageId: messageId,
-      ...(args.providerMessageIds?.length ? { providerMessageIds: args.providerMessageIds } : {}),
+      ...(args.providerMessageIds?.length ? { providerMessageIds: withProviderIds(event, args.providerMessageIds) } : {}),
       processedAt: Date.now(),
       updatedAt: Date.now(),
       claimToken: undefined,
@@ -306,7 +313,7 @@ export const fail = internalMutation({
       await reconcile(ctx, event, detail);
       const failurePatch: Partial<Doc<'channelEvents'>> = {};
       if (args.rejected) failurePatch.dispatchState = 'rejected';
-      if (args.providerMessageIds?.length) failurePatch.providerMessageIds = args.providerMessageIds;
+      if (args.providerMessageIds?.length) failurePatch.providerMessageIds = withProviderIds(event, args.providerMessageIds);
       if (Object.keys(failurePatch).length > 0) await patchChannelEvent(ctx, event._id, failurePatch);
     } else {
       const delay = 1000 * 2 ** (event.attempts ?? 1);
@@ -346,7 +353,10 @@ async function sendHoldingReply(
   };
   try {
     const result = await adapters[channel].send({ event, text: reserved.text, plainText: true, siteUrl, transport });
-    if (result.state === 'sent') await ctx.runMutation(internal.messaging.worker.holdingReplyShown, { eventId: event._id, index: reserved.index });
+    if (result.state === 'sent') {
+      await ctx.runMutation(internal.messaging.worker.holdingReplyShown, { eventId: event._id, index: reserved.index,
+        ...(result.providerMessageIds?.length ? { providerMessageIds: result.providerMessageIds } : {}) });
+    }
   } finally {
     clearTimeout(timeout);
   }

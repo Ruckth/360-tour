@@ -74,9 +74,10 @@ export function meta(channel: 'facebook' | 'instagram', graphHost: 'graph.facebo
         const attachments = metaAttachments(message);
         // Receipts and reactions carry no guest turn: dropped before any write.
         const transportNoise = Boolean(event.delivery || event.read || event.reaction);
-        const echo = Boolean(message.is_echo) && !transportNoise ? echoKind(stringId(message.app_id)) : undefined;
+        const unreadable = Boolean(message.is_deleted || message.is_unsupported);
+        const echo = Boolean(message.is_echo) && !transportNoise && !unreadable ? echoKind(stringId(message.app_id)) : undefined;
         const kind = echo?.eventType
-          ?? (transportNoise || message.is_deleted || message.is_unsupported
+          ?? (transportNoise || unreadable
             ? 'unsupported'
             : rawText || quickReplyPayload || attachments.length
               ? 'message'

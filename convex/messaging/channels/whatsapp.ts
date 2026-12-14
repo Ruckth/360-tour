@@ -88,10 +88,13 @@ export const whatsapp: ChannelAdapter = {
         const eventKey = string(message.id) ? `message:${message.id}` : await eventDigest(message);
         const eventTimestamp = whatsappTimestamp(message.timestamp);
         const system = object(message.system);
-        if (message.type === 'system' && system.type === 'user_changed_user_id') {
-          // https://developers.facebook.com/docs/whatsapp/business-scoped-user-ids: the old BSUID is retired for this guest.
+        if (message.type === 'system' && (system.type === 'user_changed_user_id' || system.type === 'user_changed_number')) {
+          // https://developers.facebook.com/docs/whatsapp/business-scoped-user-ids: the guest's old BSUID is retired
+          // (`user_id` replaces `previous_user_id`); a number change may carry the same pair plus the new `wa_id`.
           const next = string(system.user_id), previous = string(system.previous_user_id);
-          events.push({ eventKey, eventType: next && previous ? 'user_id_change' : 'unsupported', recipient: next, previousRecipient: previous, accountId, eventTimestamp });
+          const newPhone = normalizeWhatsAppPhone(string(system.wa_id) ?? string(system.new_wa_id));
+          events.push({ eventKey, eventType: next && previous ? 'user_id_change' : 'unsupported', recipient: next, previousRecipient: previous,
+            ...(newPhone ? { recipientPhone: newPhone } : {}), accountId, eventTimestamp });
           continue;
         }
         if (message.type === 'reaction') continue;
@@ -111,9 +114,11 @@ export const whatsapp: ChannelAdapter = {
         });
       }
       // Coexistence: replies staff send from the WhatsApp Business app (`smb_message_echoes`); none come from our API sends.
-      const echoesEnabled = echoKind(undefined).eventType === 'echo';
+      const echoesEnabled = object(change).field === 'smb_message_echoes' && echoKind(undefined).eventType === 'echo';
       for (const rawEcho of echoesEnabled ? array(value.message_echoes) : []) {
         const message = object(rawEcho);
+        // Reactions, edits and deletions from the app are not replies.
+        if (message.type === 'reaction' || message.type === 'edit' || message.type === 'revoke') continue;
         const to = string(message.to);
         const content = whatsappContent(message);
         events.push({

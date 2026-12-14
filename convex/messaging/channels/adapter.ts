@@ -38,10 +38,12 @@ export function echoKind(appId: string | undefined): Pick<InboundEvent, 'eventTy
 }
 
 const STICKER_LIKE_ID = '369239263222822';
-/** One readable transcript line per attachment; the AI and staff see these in place of the media. */
-function attachmentLine(attachment: MessageAttachment): string {
+/**
+ * One readable transcript line per attachment; the AI and staff see these in place of the media. Instagram and
+ * Messenger CDN links expire, so they stay in the attachment metadata only; a shared link is shown once.
+ */
+function attachmentLine(attachment: MessageAttachment, text = ''): string {
   const { type, url, title } = attachment;
-  const link = url ? `: ${url}` : '';
   switch (type) {
     case 'image': return '📷 Photo';
     case 'audio': return '🎤 Voice message';
@@ -50,20 +52,27 @@ function attachmentLine(attachment: MessageAttachment): string {
     case 'sticker': return attachment.mediaId === STICKER_LIKE_ID ? '👍' : '🙂 Sticker';
     case 'location': return `📍 Location${title ? `: ${title}` : ''}${url ? ` ${url}` : ''}`;
     case 'contact': return `👤 Contact${title ? `: ${title}` : ''}`;
-    case 'link': return `🔗 ${title ?? 'Link'}${link}`;
-    case 'post': return `🖼️ Shared a post${link}`;
-    case 'reel': return `🎞️ Shared a reel${link}`;
-    case 'story': return `📖 Shared a story${link}`;
-    case 'story_mention': return `📣 Mentioned you in their story${link}`;
-    case 'story_reply': return `↩️ Replied to your story${link}`;
+    case 'link': return `🔗 ${title ?? 'Link'}${url && !text.includes(url) ? `: ${url}` : ''}`;
+    case 'post': return '🖼️ Shared a post';
+    case 'reel': return `🎞️ Shared a reel${title ? `: ${title}` : ''}`;
+    case 'story': return '📖 Shared a story';
+    case 'story_mention': return '📣 Mentioned you in their story';
+    case 'story_reply': return '↩️ Replied to your story';
     case 'template': return '🗂️ Card';
   }
 }
 
 /** Text first, then one line per attachment, so a caption reads naturally above its media. */
 export function inboundContent(event: Pick<InboundEvent, 'messageText' | 'attachments'>): string | undefined {
-  return [event.messageText, ...(event.attachments ?? []).map(attachmentLine)].filter(Boolean).join('\n') || undefined;
+  const text = event.messageText ?? '';
+  return [text, ...(event.attachments ?? []).map(attachment => attachmentLine(attachment, text))].filter(Boolean).join('\n') || undefined;
 }
+
+/** A sticker with no text (the 👍 like and similar acknowledgements) asks for nothing. */
+export function stickerOnly(event: Pick<InboundEvent, 'messageText' | 'attachments'>): boolean {
+  return !event.messageText && !!event.attachments?.length && event.attachments.every(attachment => attachment.type === 'sticker');
+}
+
 export type SendResult = {
   state: 'sent' | 'rejected' | 'uncertain';
   status?: number;
