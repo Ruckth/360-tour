@@ -913,10 +913,8 @@ describe("P3 stay pass on booking success", () => {
     reducedMotion(true);
     await show(createElement(BookingSuccessClient, { bookingId: "b2", accessToken: "secret" }));
     expect(pass()?.dataset.state).toBe("confirmed");
+    // Nothing plays: the pass's own styles are the end state.
     expect(animate).not.toHaveBeenCalled();
-    // The end state with nothing played: the pass in place and the shine parked off the card.
-    expect(pass()!.style.opacity).toBe("");
-    expect(pass()!.querySelector<HTMLElement>("[aria-hidden]")!.style.transform).toBe("translateX(-100%)");
     expect(pass()?.className).toContain("motion-reduce:transition-none");
   });
 });

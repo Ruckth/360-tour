@@ -79,6 +79,7 @@ export function BookingSuccessClient({
     setShownLink(link);
     setBooking(null);
     setChecks(0);
+    setPassShown(false);
     setPhase(accessToken ? "verifying" : "invalid");
     setError(accessToken ? "" : t("missingConfirmationToken"));
   }

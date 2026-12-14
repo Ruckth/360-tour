@@ -1,5 +1,5 @@
 import { CalendarPlus, Mail, MapPin, Share2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { type PublicBooking } from "@/lib/booking/backend-types";
 import { resort } from "@/lib/data/resort-config";
@@ -44,7 +44,8 @@ export function StayPass({ booking, checks, slideIn, onSlideIn }: {
   // The staff lookup code; a stay without one shows, shares and files no reference, as on My trip.
   const reference = booking?.confirmationCode || undefined;
 
-  useEffect(() => {
+  // Before paint, so the finished pass never flashes for a frame before it slides in.
+  useLayoutEffect(() => {
     if (!slideIn) return;
     onSlideIn();
     return playOnce(pass.current, [{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }],
