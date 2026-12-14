@@ -113,6 +113,7 @@ Set these in the Convex production deployment:
 | `INSTAGRAM_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<instagram account id>":"<access token>"}` for Instagram AI replies, profile lookups and HUMAN_AGENT follow-ups. |
 | `WHATSAPP_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<phone_number_id>":"<access token>"}` for WhatsApp AI replies and follow-ups. |
 | `META_APP_ID` | Optional (default off) | The Meta app ID that sends our replies. While unset, echoes are ignored. Once set, a reply staff write in Business Suite, Page Inbox, the Instagram app or the WhatsApp Business app is saved in the chat and pauses the AI. Echoes from this app are dropped. See [Native staff replies](#native-staff-replies-meta_app_id) before setting it. |
+| `LATE_REGENERATE` | Optional (default on) | When a guest adds a text line while the AI is still writing a social reply, and that turn ran no booking, hold or cancel tool, the draft is dropped and written once more to answer every line. At most one extra AI call per turn; a later line gets its own turn. `0` or `off` turns it off. Also off while burst coalescing is off (`QUIET_MS=0`). Logged as `late_regenerate`. |
 
 ### Native staff replies (`META_APP_ID`)
 

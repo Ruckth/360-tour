@@ -9,7 +9,7 @@ import type { ActionCtx, MutationCtx, QueryCtx } from '../_generated/server';
 import { factEvidenceValidator, staffDraftValidator } from './validators';
 import { currentClaim } from './model';
 import { LEASE_MS, MAX_ATTEMPTS, reconcile, scheduleNext } from './pipeline';
-import { burstLocale, turnOwnership } from './burst';
+import { burstLocale, handOverToLateLines, turnOwnership } from './burst';
 import { runTurnHandler } from '../concierge/model';
 import { fetchChannelProfile } from './channels/profile';
 import { buildAdminChatMetadataPatch, patchSessionAfterMessages } from './adminChatMetadata';
@@ -193,7 +193,9 @@ export const holdingReplyShown = internalMutation({
 
 export const prepareDispatch = internalMutation({
   args: { eventId: v.id('channelEvents'), claimToken: v.string(), text: v.string(), model: v.string(), cardJson: v.optional(v.string()), outcome: v.optional(v.union(v.literal('answered'), v.literal('awaiting_guest'), v.literal('needs_staff'))),
-    evidence: v.optional(v.array(factEvidenceValidator)), staffDraft: v.optional(staffDraftValidator) },
+    evidence: v.optional(v.array(factEvidenceValidator)), staffDraft: v.optional(staffDraftValidator),
+    /** P2-6: the worker's first draft may be discarded for late guest lines; returns their new owner then. */
+    mayRegenerate: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const event = await currentClaim(ctx, args.eventId, args.claimToken);
     if (event.deliveryStartedAt !== undefined) return false;
@@ -205,6 +207,8 @@ export const prepareDispatch = internalMutation({
       return false;
     }
     if (!session) return false;
+    const owner = args.mayRegenerate ? await handOverToLateLines(ctx, event, session) : null;
+    if (owner) return owner;
     await patchChannelEvent(ctx, event._id, { ...prepared, dispatchState: 'prepared', updatedAt: Date.now() });
     return true;
   },
@@ -373,27 +377,37 @@ async function sendHoldingReply(
   }
 }
 
-async function generateAndPrepareReply(ctx: ActionCtx, event: Doc<'channelEvents'>, claimToken: string, siteUrl: string): Promise<ConciergeReply | null> {
-  const claim = { eventId: event._id, claimToken };
+/** `handedOver` hears at once when late guest lines take the turn over (P2-6), so every later step follows the new owner. */
+async function generateAndPrepareReply(ctx: ActionCtx, event: Doc<'channelEvents'>, claimToken: string, siteUrl: string,
+  handedOver: (turn: Doc<'channelEvents'>) => void): Promise<ConciergeReply | null> {
+  let turn = event;
   const channel = holdingReplyChannel(event);
   const generationFinished = new AbortController();
   let holdingSend: Promise<void> | undefined;
   const timer = channel && !event.toolResults?.length && event.holdingReplyReservedAt === undefined
     ? setTimeout(() => {
-      holdingSend = sendHoldingReply(ctx, event, channel, claim, siteUrl, generationFinished.signal)
+      holdingSend = sendHoldingReply(ctx, turn, channel, { eventId: turn._id, claimToken }, siteUrl, generationFinished.signal)
         .catch(() => { /* A holding reply is best effort. */ });
     }, HOLDING_REPLY_DELAY_MS)
     : undefined;
   try {
-    const result = await runTurnHandler(ctx, claim);
-    generationFinished.abort();
-    const prepared: boolean = await ctx.runMutation(internal.messaging.worker.prepareDispatch, {
-      ...claim, text: result.response, model: result.model, outcome: result.outcome,
-      ...(result.card ? { cardJson: JSON.stringify(result.card) } : {}),
-      ...(result.evidence ? { evidence: result.evidence } : {}),
-      ...(result.staffDraft ? { staffDraft: result.staffDraft } : {}),
-    });
-    return prepared ? result : null;
+    // At most two generations: the second only after late guest lines took the turn over (P2-6).
+    for (let mayRegenerate = true; ; mayRegenerate = false) {
+      const claim = { eventId: turn._id, claimToken };
+      const result = await runTurnHandler(ctx, claim);
+      // The guest keeps waiting while a regeneration may follow, so the holding reply stays possible until then.
+      if (!mayRegenerate) generationFinished.abort();
+      const prepared: boolean | Doc<'channelEvents'> = await ctx.runMutation(internal.messaging.worker.prepareDispatch, {
+        ...claim, text: result.response, model: result.model, outcome: result.outcome, mayRegenerate,
+        ...(result.card ? { cardJson: JSON.stringify(result.card) } : {}),
+        ...(result.evidence ? { evidence: result.evidence } : {}),
+        ...(result.staffDraft ? { staffDraft: result.staffDraft } : {}),
+      });
+      if (typeof prepared === 'boolean') return prepared ? result : null;
+      if (!mayRegenerate) return null;
+      turn = prepared;
+      handedOver(turn);
+    }
   } finally {
     generationFinished.abort();
     clearTimeout(timer);
@@ -407,8 +421,9 @@ export const run = internalAction({
   handler: async (ctx, { eventId }) => {
     if (maintenancePaused()) return;
     const claimToken = crypto.randomUUID();
-    const event: Doc<'channelEvents'> | null = await ctx.runMutation(internal.messaging.worker.claim, { eventId, token: claimToken });
-    if (!event) return;
+    const claimed: Doc<'channelEvents'> | null = await ctx.runMutation(internal.messaging.worker.claim, { eventId, token: claimToken });
+    if (!claimed) return;
+    let event = claimed;
     const siteUrl = readEnv('SITE_URL') ?? 'https://tour.helpgueststay.com';
     let loading: Promise<boolean> | undefined;
     const loadingController = new AbortController();
@@ -457,7 +472,8 @@ export const run = internalAction({
             });
           }
         }
-        const result = await generateAndPrepareReply(ctx, event, claimToken, siteUrl);
+        // Dispatch, commit, failure and the profile write all follow the event that owns the turn.
+        const result = await generateAndPrepareReply(ctx, event, claimToken, siteUrl, turn => { event = turn; eventId = turn._id; });
         if (!result) return;
         event.responseText = result.response;
         event.responseCardJson = result.card ? JSON.stringify(result.card) : undefined;
