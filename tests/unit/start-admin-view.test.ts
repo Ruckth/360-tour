@@ -92,7 +92,7 @@ describe("Start admin boundary components", () => {
     const html = renderToStaticMarkup(React.createElement(StartAdminNotFound));
     boundaryPath.value = "/admin/nowhere";
     expect(html).toContain("This Staff bookings page doesn’t exist");
-    for (const href of ["/admin/staff/calendar", "/admin/staff/roster", "/admin/staff/staff", "/admin/staff/services"]) expect(html).toContain(`href="${href}"`);
+    for (const href of ["/admin/staff/calendar", "/admin/staff/roster", "/admin/staff/staff", "/admin/staff/services", "/admin/staff/addons"]) expect(html).toContain(`href="${href}"`);
     expect(html).not.toContain("Back to Chats");
   });
 });

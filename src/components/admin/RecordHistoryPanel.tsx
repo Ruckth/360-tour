@@ -126,6 +126,10 @@ const LABELS: Record<string, string> = {
   options: "Durations & prices",
   bufferMin: "Turnaround (minutes)",
   price: "Price",
+  // Spa add-ons (entityType serviceAddOn).
+  extraMin: "Extra time (minutes)",
+  categories: "Whole categories",
+  services: "Single services",
   // Marketing campaigns, links and coupons (Release 3a).
   source: "Source",
   medium: "Medium",
@@ -176,11 +180,13 @@ const KINDS: Record<string, string> = {
   status_changed: "Status changed",
   version_added: "New version saved",
   sell_mode_changed: "Stock mode changed",
+  unarchived: "Restored",
 };
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
-const BAHT_FIELDS = new Set(["budget", "minEligibleSubtotal", "maxSaving", "discountBudget"]);
+// Satang amounts; every recorded `price` (services, appointments, add-ons) is satang too.
+const BAHT_FIELDS = new Set(["budget", "minEligibleSubtotal", "maxSaving", "discountBudget", "price"]);
 const COUPON_ITEMS: Record<string, string> = { service: "Services", addon: "Stay add-ons", product: "Products" };
 const SELL_MODES: Record<string, string> = { off: "Off", warn: "Warn", block: "Block" };
 const DESTINATIONS: Record<string, string> = { home: "Home", booking: "Booking", villa: "Villa page", experiences: "Experiences", chat: "Chat" };

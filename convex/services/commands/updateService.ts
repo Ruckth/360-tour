@@ -5,6 +5,7 @@ import { catalogueRevision, recordCatalogueEdit } from '../../commerce/model';
 import { deleteUnreferencedPhoto } from '../private/photos';
 import { attachServiceImage, required, serviceStatus, validateService, validateStaffIds } from '../private/administration';
 import { prepareServiceEdit } from '../private/serviceEdits';
+import { assertServiceFitsAddOns } from '../private/addOns';
 import { serviceOptionArgs } from '../validators';
 import { refuse } from '../../shared/refuse';
 
@@ -42,13 +43,16 @@ export const updateService = adminMutation({
 		let photo: { imageUrl?: string; imageStorageId?: Id<'_storage'> } | null = null;
 		if (imageStorageId === null) photo = { imageUrl: undefined, imageStorageId: undefined };
 		else if (imageStorageId !== undefined && imageStorageId !== service.imageStorageId) photo = await attachServiceImage(ctx, imageStorageId);
-		const edit = await prepareServiceEdit(ctx, service, {
+		const patch = {
 			...changes, ...(termsChanged ? terms : {}), slug, ...photo,
 			...(changes.name !== undefined ? { name: required(changes.name, 'Name') } : {}),
 			...(changes.category !== undefined ? { category: required(changes.category, 'Category') } : {}),
 			...(changes.currency !== undefined ? { currency: required(changes.currency, 'Currency') } : {}),
 			...(changes.description !== undefined ? { description: changes.description.trim() } : {}),
-		}, admin.email);
+		};
+		// New lengths, turnaround, category or a restore must still fit in one day with every add-on.
+		await assertServiceFitsAddOns(ctx, { ...service, ...patch });
+		const edit = await prepareServiceEdit(ctx, service, patch, admin.email);
 		await recordCatalogueEdit(ctx, admin.email, target, revision, edit);
 		// Last, and in this transaction: a failed save rolls the delete back and keeps the old photo.
 		if (photo && service.imageStorageId) await deleteUnreferencedPhoto(ctx, service.imageStorageId, service.imageUrl);

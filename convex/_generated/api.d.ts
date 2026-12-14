@@ -404,6 +404,7 @@ import type * as pos_sourceReads from "../pos/sourceReads.js";
 import type * as pos_staffApprovals from "../pos/staffApprovals.js";
 import type * as pos_tables from "../pos/tables.js";
 import type * as pos_validators from "../pos/validators.js";
+import type * as services_addOns from "../services/addOns.js";
 import type * as services_admin from "../services/admin.js";
 import type * as services_commands_addTimeOff from "../services/commands/addTimeOff.js";
 import type * as services_commands_archiveService from "../services/commands/archiveService.js";
@@ -435,6 +436,7 @@ import type * as services_intake from "../services/intake.js";
 import type * as services_maintenance from "../services/maintenance.js";
 import type * as services_model from "../services/model.js";
 import type * as services_payments_stripe from "../services/payments/stripe.js";
+import type * as services_private_addOns from "../services/private/addOns.js";
 import type * as services_private_administration from "../services/private/administration.js";
 import type * as services_private_appointmentChanges from "../services/private/appointmentChanges.js";
 import type * as services_private_appointmentFinance from "../services/private/appointmentFinance.js";
@@ -552,6 +554,7 @@ import type * as shared_retiredPolicyFacts from "../shared/retiredPolicyFacts.js
 import type * as shared_richMessages from "../shared/richMessages.js";
 import type * as shared_schedule from "../shared/schedule.js";
 import type * as shared_secretLinks from "../shared/secretLinks.js";
+import type * as shared_serviceAddOns from "../shared/serviceAddOns.js";
 import type * as shared_serviceChatContact from "../shared/serviceChatContact.js";
 import type * as shared_serviceOptions from "../shared/serviceOptions.js";
 import type * as shared_serviceRange from "../shared/serviceRange.js";
@@ -976,6 +979,7 @@ declare const fullApi: ApiFromModules<{
   "pos/staffApprovals": typeof pos_staffApprovals;
   "pos/tables": typeof pos_tables;
   "pos/validators": typeof pos_validators;
+  "services/addOns": typeof services_addOns;
   "services/admin": typeof services_admin;
   "services/commands/addTimeOff": typeof services_commands_addTimeOff;
   "services/commands/archiveService": typeof services_commands_archiveService;
@@ -1007,6 +1011,7 @@ declare const fullApi: ApiFromModules<{
   "services/maintenance": typeof services_maintenance;
   "services/model": typeof services_model;
   "services/payments/stripe": typeof services_payments_stripe;
+  "services/private/addOns": typeof services_private_addOns;
   "services/private/administration": typeof services_private_administration;
   "services/private/appointmentChanges": typeof services_private_appointmentChanges;
   "services/private/appointmentFinance": typeof services_private_appointmentFinance;
@@ -1124,6 +1129,7 @@ declare const fullApi: ApiFromModules<{
   "shared/richMessages": typeof shared_richMessages;
   "shared/schedule": typeof shared_schedule;
   "shared/secretLinks": typeof shared_secretLinks;
+  "shared/serviceAddOns": typeof shared_serviceAddOns;
   "shared/serviceChatContact": typeof shared_serviceChatContact;
   "shared/serviceOptions": typeof shared_serviceOptions;
   "shared/serviceRange": typeof shared_serviceRange;

@@ -19,6 +19,7 @@ import type {
   EventCalendarResource,
 } from "@/components/reui/event-calendar/event-calendar-types";
 import { AdminStaffServicesManager, TimeOffDialog } from "@/components/admin/AdminStaffServicesManager";
+import { AdminServiceAddOnsView } from "@/components/admin/AdminServiceAddOnsView";
 import { AppointmentSheet } from "@/components/admin/AppointmentSheet";
 import { ServiceStripeCaptureReviews } from "@/components/admin/ServiceStripeCaptureReviews";
 import { BreakEditDialog } from "@/components/admin/BreakEditDialog";
@@ -175,7 +176,7 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
 
 /** One Staff bookings tab's content; the page for each [tab] route. */
 export function AdminStaffBookingsView({ tab }: { tab: AdminStaffTab }) {
-  return tab === "calendar" ? <StaffCalendar /> : tab === "roster" ? <StaffRosterView /> : <AdminStaffServicesManager section={tab} />;
+  return tab === "calendar" ? <StaffCalendar /> : tab === "roster" ? <StaffRosterView /> : tab === "addons" ? <AdminServiceAddOnsView /> : <AdminStaffServicesManager section={tab} />;
 }
 
 function StaffCalendar() {

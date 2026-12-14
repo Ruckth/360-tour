@@ -37,12 +37,12 @@ it('D44: arrows and End move focus between staff route tabs without activating; 
   expect(document.activeElement?.id).toBe('staff-tab-services');
   await key('Home');
   await key('End');
-  expect(document.activeElement?.id).toBe('staff-tab-services');
+  expect(document.activeElement?.id).toBe('staff-tab-addons');
   expect(nav.push).not.toHaveBeenCalled();
   // A button's Enter/Space activation is its click.
   await act(async () => (document.activeElement as HTMLButtonElement).click());
   expect(nav.push).toHaveBeenCalledTimes(1);
-  expect(nav.push).toHaveBeenCalledWith('/admin/staff/services', { ignoreBlocker: true });
+  expect(nav.push).toHaveBeenCalledWith('/admin/staff/addons', { ignoreBlocker: true });
 }, 30_000);
 
 

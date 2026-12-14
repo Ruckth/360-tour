@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
+import { addOnLink, hasRangedPrice } from "convex/shared/serviceAddOns";
 import { useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
@@ -10,6 +11,7 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { PhotoPickerButton } from "@/components/admin/PhotoPickerButton";
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { ServiceOptionsEditor, useServiceOptions } from "@/components/admin/ServiceOptionsEditor";
+import { CategoryRenameWarning, ServiceAddOnsExcerpt } from "@/components/admin/ServiceAddOnsNotes";
 import { ServiceThumb } from "@/components/admin/ServicePhoto";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";
@@ -46,6 +48,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
   const createService = useMutation(api.services.commands.createService.createService);
   const updateService = useMutation(api.services.commands.updateService.updateService);
   const upcoming = useQuery(api.services.admin.countUpcomingAppointments, service ? { serviceId: service._id } : "skip");
+  const activeAddOns = useQuery(api.services.addOns.listAddOns, {});
   const usage = useQuery(api.services.admin.upcomingOptionUsage, service ? { serviceId: service._id } : "skip");
   const confirm = useConfirm();
   const access = useStaffAccess();
@@ -75,6 +78,20 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
   const busy = saving || photoBusy;
   const currency = service?.currency ?? "THB";
 
+  // Add-ons that would go with the service as edited: by its category or directly, never with a price range.
+  const draftOptions = options.rows.map((row) => ({ durationMin: Number(row.duration), price: 0, ...(row.rangedPrice ? { rangedPrice: row.rangedPrice } : {}) }));
+  const draft = { _id: service?._id, name, category: category.trim(), bufferMin: Number(bufferMin), durationMin: 0, price: 0, options: draftOptions };
+  const linkedAddOns = (activeAddOns ?? []).flatMap((addOn) => {
+    const via = addOnLink(addOn, draft);
+    return via ? [{ addOn, via }] : [];
+  });
+  const addOnMin = linkedAddOns.reduce((sum, { addOn }) => sum + addOn.durationMin, 0);
+  const longestMin = Math.max(...draftOptions.map((option) => option.durationMin).filter(Number.isFinite));
+  // Renaming the category drops the add-ons that reach this service only through the old one.
+  const lostAddOns = service && draft.category && draft.category !== service.category
+    ? (activeAddOns ?? []).filter((addOn) => addOnLink(addOn, service) === "category" && !addOn.categories.includes(draft.category))
+    : [];
+
   const baseStaffIds = new Set(activeAssignments(base?.staffIds ?? []));
   const staffChanged = selectedStaffIds.length !== baseStaffIds.size || selectedStaffIds.some((id) => !baseStaffIds.has(id));
   const needsStaff = selectedStaffIds.length === 0 && (!base || staffChanged);
@@ -94,7 +111,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (needsStaff || intakeDirty) return;
-    const terms = options.payload(Number(bufferMin));
+    const terms = options.payload(Number(bufferMin), addOnMin);
     if (!terms) {
       event.currentTarget.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus();
       return;
@@ -198,6 +215,9 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
                 <Input id="sv-category" name="category" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Wellness" required />
               </div>
             </div>
+            {service && lostAddOns.length ? (
+              <CategoryRenameWarning serviceName={name.trim()} from={service.category} to={draft.category} lost={lostAddOns} onKeep={() => setCategory(service.category)} />
+            ) : null}
             <div className="grid gap-2">
               <Label htmlFor="sv-description">Description</Label>
               <Input id="sv-description" name="description" value={description} onChange={(event) => setDescription(event.target.value)} />
@@ -227,11 +247,14 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
                 </p>
               ) : null}
             </div>
-            <ServiceOptionsEditor state={options} bufferMin={Number(bufferMin)} currency={currency} serviceName={name} usage={usage} />
+            <ServiceOptionsEditor state={options} bufferMin={Number(bufferMin)} addOnMin={addOnMin} currency={currency} serviceName={name} usage={usage} />
             <div className="grid gap-2 max-w-40">
               <Label htmlFor="sv-buffer">Turnaround (min)</Label>
               <Input id="sv-buffer" name="bufferMin" type="number" min={0} step={5} value={bufferMin} onChange={(event) => setBufferMin(event.target.value)} required />
             </div>
+            {service && !hasRangedPrice(draft) ? (
+              <ServiceAddOnsExcerpt linked={linkedAddOns} category={draft.category} longestMin={longestMin} bufferMin={Number(bufferMin)} />
+            ) : null}
             <fieldset>
               <legend className="mb-2 text-sm font-medium">Who can perform it</legend>
               <div className="grid gap-1 sm:grid-cols-2">
