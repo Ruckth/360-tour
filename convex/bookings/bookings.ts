@@ -27,6 +27,7 @@ import { currentClaim, durableToolValidator, durableTurnValidator, startDurableP
 import { queueCancellationEmail } from './private/stays';
 import { guestPayment, guestPayState, holdExpired } from './private/guestPay';
 import { activeCheck } from './private/transferCheck';
+import { stayCalendar } from './private/tripAccess';
 import { refuse } from '../shared/refuse';
 import { canonicalPhone } from '../shared/phone';
 
@@ -193,7 +194,8 @@ export const getById = publicQuery({
 		}));
 		// `terms`: the cancellation terms this stay keeps (W11); never today's Settings presented as the guest's.
 		// `paymentProcessing`: Stripe is still confirming a payment (W1a-2 Thai QR); the success page says so.
-		return { ...toPublicBooking(booking), ...(booking.stripeCheckoutProcessingAt ? { paymentProcessing: true } : {}), pendingTerms, terms: stayTerms(booking), rangeDeposits,
+		// The times, calendar identity and `amountPaid` (net of refunds) fill the success page's stay pass.
+		return { ...toPublicBooking(booking), ...await stayCalendar(ctx, booking), amountPaid: stayMoney(booking).net, ...(booking.stripeCheckoutProcessingAt ? { paymentProcessing: true } : {}), pendingTerms, terms: stayTerms(booking), rangeDeposits,
       rangeDepositsTruncated: deposits ? deposits.length > depositLimit : undefined, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
       amountDue, holdExpiresAt,
       rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,

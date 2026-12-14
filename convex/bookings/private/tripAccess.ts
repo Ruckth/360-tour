@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { randomSecret, sha256 } from '../../shared/displayTokens';
 import { DAY_MS, resortMidnight } from '../../shared/time';
 import { flags } from '../../lib/env';
+import { getGuestPolicy } from '../../settings/model';
 
 /**
  * My trip secret links (shop plan W2a-1, contract C): random secrets stored only as hashes, one stay and
@@ -179,4 +180,18 @@ export async function closeStayLinks(
 		closed += 1;
 	}
 	return { closed, latestVersion: recent[0]?.version ?? 0 };
+}
+
+/**
+ * A stay's check-in and check-out times and its calendar identity. My trip and the booking success page
+ * both use it, so their calendar files carry the same UID and times and a newer download replaces the older.
+ */
+export async function stayCalendar(ctx: QueryCtx, booking: Doc<'bookings'>) {
+	const policy = booking.policySnapshot ?? await getGuestPolicy(ctx);
+	return {
+		checkInLocal: policy.checkInLocal,
+		checkOutLocal: policy.checkOutLocal,
+		calendarId: (await sha256(`my-trip-calendar:v1:${booking._id}`)).slice(0, 32),
+		calendarSequence: booking.revision ?? 0,
+	};
 }

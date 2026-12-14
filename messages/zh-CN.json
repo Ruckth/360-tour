@@ -270,7 +270,14 @@
     "proposalHoldExpired": "这些日期的保留已结束。请在聊天中索取新的摘要。",
     "proposalSettled": "此预订已付款，无需再次付款。",
     "proposalUnavailable": "此付款链接不可用。请打开您收到的最新链接，或重新预订。",
-    "viewInAccount": "在我的账户中查看预订"
+    "viewInAccount": "在我的账户中查看预订",
+    "passLabel": "入住凭证",
+    "passReference": "请在前台出示",
+    "passChecks": "正在确认您的付款",
+    "passCheckCount": "{count} / {total}",
+    "passShare": "分享",
+    "passShareText": "我在{villa}的住宿：{checkIn} – {checkOut}。预订参考号 {reference}。",
+    "passCopied": "已复制。粘贴到任意位置即可分享您的住宿信息。"
   },
   "Coupon": {
     "haveCode": "有优惠码吗？",

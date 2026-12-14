@@ -65,6 +65,11 @@ export const bookingsGetByIdResult = v.union(v.null(), v.object({
 "holdExpiresAt": v.optional(v.number()),
 "paymentProcessing": v.optional(v.boolean()),
 "terms": stayTermsValidator,
+"checkInLocal": v.string(),
+"checkOutLocal": v.string(),
+"calendarId": v.string(),
+"calendarSequence": v.number(),
+"amountPaid": v.number(),
 }));
 
 export const bookingsGetConfirmProposalStatusResult = v.union(v.literal("summary_expired"), v.literal("hold_expired"), v.literal("settled"), v.literal("unavailable"));

@@ -270,7 +270,14 @@
     "proposalHoldExpired": "La retención de estas fechas ha terminado. Pide un nuevo resumen en el chat.",
     "proposalSettled": "Esta reserva ya está pagada. No hace falta ningún otro pago.",
     "proposalUnavailable": "Este enlace de pago no está disponible. Abre el último enlace que recibiste o empieza una nueva reserva.",
-    "viewInAccount": "Ver tus reservas en Mi cuenta"
+    "viewInAccount": "Ver tus reservas en Mi cuenta",
+    "passLabel": "Pase de estancia",
+    "passReference": "Muéstralo en recepción",
+    "passChecks": "Comprobando tu pago",
+    "passCheckCount": "{count} de {total}",
+    "passShare": "Compartir",
+    "passShareText": "Mi estancia en {villa}: {checkIn} – {checkOut}. Referencia de la reserva {reference}.",
+    "passCopied": "Copiado. Pégalo donde quieras para compartir tu estancia."
   },
   "Coupon": {
     "haveCode": "¿Tienes un código?",

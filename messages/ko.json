@@ -270,7 +270,14 @@
     "proposalHoldExpired": "이 날짜의 홀드가 종료되었습니다. 채팅에서 새 요약을 요청해 주세요.",
     "proposalSettled": "이 예약은 이미 결제되었습니다. 추가 결제는 필요하지 않습니다.",
     "proposalUnavailable": "이 결제 링크는 사용할 수 없습니다. 가장 최근에 받은 링크를 열거나 새로 예약해 주세요.",
-    "viewInAccount": "내 계정에서 예약 보기"
+    "viewInAccount": "내 계정에서 예약 보기",
+    "passLabel": "숙박 패스",
+    "passReference": "리셉션에서 보여 주세요",
+    "passChecks": "결제를 확인하고 있습니다",
+    "passCheckCount": "{total}회 중 {count}회",
+    "passShare": "공유",
+    "passShareText": "{villa} 숙박: {checkIn} – {checkOut}. 예약 번호 {reference}.",
+    "passCopied": "복사되었습니다. 원하는 곳에 붙여 넣어 숙박 정보를 공유하세요."
   },
   "Coupon": {
     "haveCode": "코드가 있으신가요?",

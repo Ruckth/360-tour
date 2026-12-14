@@ -751,3 +751,123 @@ describe("W1a-2 Thai QR on Stripe's page", () => {
     expect(hostedPayProblem(new Error("network"))).toBe("error");
   });
 });
+
+describe("P3 stay pass on booking success", () => {
+  const pass = () => document.querySelector<HTMLElement>('[data-testid="stay-pass"]');
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const action = (label: string) => [...document.querySelectorAll<HTMLElement>("button, a")].find((el) => el.textContent === label);
+  const confirmedStay = {
+    ...booking, status: "confirmed", paymentStatus: "paid", confirmationCode: "BK-7Q2M", checkInLocal: "14:00", checkOutLocal: "12:00",
+    calendarId: "c".repeat(32), calendarSequence: 2, amountPaid: 2000000,
+  };
+  const reducedMotion = (matches: boolean) => vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({ matches, media: query } as MediaQueryList));
+  let animate: ReturnType<typeof vi.fn>;
+  const originalAnimate = HTMLElement.prototype.animate;
+  beforeEach(() => {
+    animate = vi.fn(() => ({ cancel: () => {}, finished: Promise.resolve() }));
+    HTMLElement.prototype.animate = animate as never;
+  });
+  afterEach(() => {
+    HTMLElement.prototype.animate = originalAnimate;
+    vi.restoreAllMocks();
+  });
+
+  it("is an outline with the existing check count while the payment is checked, and shows no stay details", async () => {
+    vi.useFakeTimers();
+    client.query.mockResolvedValue(booking);
+    await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(pass()?.dataset.state).toBe("checking");
+    expect(text("stay-pass-checks")).toBe(`1 of ${SUCCESS_POLL_ATTEMPTS}`);
+    await advance(SUCCESS_POLL_INTERVAL_MS * 2);
+    expect(text("stay-pass-checks")).toBe(`3 of ${SUCCESS_POLL_ATTEMPTS}`);
+    expect(pass()?.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("3");
+    expect(pass()?.textContent).not.toContain("Pool Villa");
+    expect(document.querySelector('[data-testid="stay-pass-reference"]')).toBeNull();
+    expect(action(en.Booking.passShare)).toBeUndefined();
+  });
+
+  it("leaves the pending state as it is today", async () => {
+    vi.useFakeTimers();
+    client.query.mockResolvedValue({ ...booking, paymentProcessing: true });
+    await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
+    await advance(SUCCESS_POLL_INTERVAL_MS * SUCCESS_POLL_ATTEMPTS);
+    expect(document.querySelector<HTMLElement>('[data-testid="booking-success"]')?.dataset.phase).toBe("pending");
+    expect(pass()).toBeNull();
+    expect(document.body.textContent).toContain(en.Booking.reference.replace("{reference}", "b1"));
+    expect(action(en.Booking.checkAgain)).toBeDefined();
+    expect(action(en.Nav.contact)?.getAttribute("href")).toMatch(/^mailto:/);
+  });
+
+  it("fills in once confirmed, with the reference large, the stay's times and the four actions", async () => {
+    client.query.mockResolvedValue(confirmedStay);
+    await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(pass()?.dataset.state).toBe("confirmed");
+    expect(text("stay-pass-reference")).toBe("BK-7Q2M");
+    const card = pass()!.textContent!;
+    for (const part of ["Pool Villa", "From 14:00", "By 12:00", "2 nights", "Paid ฿20,000"]) expect(card).toContain(part);
+    expect(action(en.Trip.directions)?.getAttribute("href")).toMatch(/^https:\/\/www\.google\.com\/maps\/search\//);
+    expect(action(en.Nav.contact)?.getAttribute("href")).toMatch(/^mailto:/);
+    expect(action(en.Trip.addToCalendar)?.tagName).toBe("BUTTON");
+    expect(action(en.Booking.passShare)?.tagName).toBe("BUTTON");
+    // The pass's Contact replaces the page's own Contact button.
+    expect([...document.querySelectorAll("a")].filter((a) => a.textContent === en.Nav.contact)).toHaveLength(1);
+  });
+
+  it("Calendar downloads the same .ics file My trip does", async () => {
+    let file: Blob | undefined;
+    const createObjectURL = vi.fn((blob: Blob) => { file = blob; return "blob:stay"; });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    client.query.mockResolvedValue(confirmedStay);
+    await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
+    await act(async () => action(en.Trip.addToCalendar)!.click());
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(file?.type).toBe("text/calendar;charset=utf-8");
+    // Long lines are folded (CRLF and a space); unfold before matching.
+    const ics = (await file!.text()).replace(/\r\n /g, "");
+    expect(ics).toContain(`UID:stay-${"c".repeat(32)}@`);
+    expect(ics).toContain("SEQUENCE:2");
+    // 14:00 and 12:00 resort time (UTC+7).
+    expect(ics).toContain("DTSTART:20300110T070000Z");
+    expect(ics).toContain("DTEND:20300112T050000Z");
+    expect(ics).toContain("SUMMARY:Stay at Pool Villa");
+    expect(ics).toContain("Ref BK-7Q2M");
+    expect(ics).not.toContain("secret");
+  });
+
+  it("Share sends the stay as text, never the page link, and copies it where sharing is missing", async () => {
+    client.query.mockResolvedValue(confirmedStay);
+    await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, share: undefined, clipboard: { writeText } });
+    await act(async () => action(en.Booking.passShare)!.click());
+    const copied = writeText.mock.calls[0]![0];
+    expect(copied).toContain("BK-7Q2M");
+    expect(copied).toContain("Pool Villa");
+    expect(copied).not.toMatch(/secret|http/);
+    expect(text("stay-pass-notice")).toBe(en.Booking.passCopied);
+
+    const share = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, share, clipboard: { writeText } });
+    await act(async () => action(en.Booking.passShare)!.click());
+    expect(share).toHaveBeenCalledWith({ title: "Stay at Pool Villa", text: copied });
+    expect(writeText).toHaveBeenCalledTimes(1);
+  });
+
+  it("slides in and shines once, and with reduced motion shows the end state at once", async () => {
+    reducedMotion(false);
+    client.query.mockResolvedValue(confirmedStay);
+    await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(animate.mock.calls.every(([, options]) => (options as KeyframeAnimationOptions).iterations === undefined)).toBe(true);
+
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    animate.mockClear();
+    reducedMotion(true);
+    await show(createElement(BookingSuccessClient, { bookingId: "b2", accessToken: "secret" }));
+    expect(pass()?.dataset.state).toBe("confirmed");
+    expect(animate).not.toHaveBeenCalled();
+    expect(pass()?.className).toContain("motion-reduce:transition-none");
+  });
+});

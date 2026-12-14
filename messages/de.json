@@ -270,7 +270,14 @@
     "proposalHoldExpired": "Die Reservierung dieser Daten ist abgelaufen. Fragen Sie im Chat nach einer neuen Zusammenfassung.",
     "proposalSettled": "Diese Buchung ist bereits bezahlt. Es ist keine weitere Zahlung nötig.",
     "proposalUnavailable": "Dieser Zahlungslink ist nicht verfügbar. Öffnen Sie den neuesten Link, den Sie erhalten haben, oder starten Sie eine neue Buchung.",
-    "viewInAccount": "Buchungen in Mein Konto ansehen"
+    "viewInAccount": "Buchungen in Mein Konto ansehen",
+    "passLabel": "Aufenthaltspass",
+    "passReference": "Bitte an der Rezeption vorzeigen",
+    "passChecks": "Ihre Zahlung wird geprüft",
+    "passCheckCount": "{count} von {total}",
+    "passShare": "Teilen",
+    "passShareText": "Mein Aufenthalt in {villa}: {checkIn} – {checkOut}. Buchungsnummer {reference}.",
+    "passCopied": "Kopiert. Fügen Sie den Text ein, um Ihren Aufenthalt zu teilen."
   },
   "Coupon": {
     "haveCode": "Haben Sie einen Code?",

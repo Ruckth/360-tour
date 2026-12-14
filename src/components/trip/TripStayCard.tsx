@@ -1,12 +1,9 @@
 import { CalendarPlus, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { stayCalendarFile } from "@/lib/calendar/ics";
-import { resort } from "@/lib/data/resort-config";
+import { downloadStayCalendar, resortDirectionsHref } from "@/lib/stay-actions";
 import { formatDate, formatMoney } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import type { TripStay } from "./TripPage";
-
-const directionsHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${resort.name}, ${resort.address}`)}`;
 
 /**
  * The stay on My trip: villa, dates, times, reference, directions, calendar, and what is paid and owed.
@@ -19,22 +16,12 @@ export function TripStayCard({ view }: { view: TripStay }) {
 
   function addToCalendar() {
     const times = t("calendarTimes", { checkIn: view.checkInLocal, checkOut: view.checkOutLocal });
-    const text = stayCalendarFile({
-      calendarId: view.calendarId, host: window.location.hostname, sequence: view.calendarSequence,
+    downloadStayCalendar({
+      calendarId: view.calendarId, sequence: view.calendarSequence,
       checkIn: view.checkIn, checkInLocal: view.checkInLocal, checkOut: view.checkOut, checkOutLocal: view.checkOutLocal,
       summary: t("calendarSummary", { villa: view.propertyName }),
-      location: `${resort.name}, ${resort.address}`,
       description: view.reference ? `${times}\n${t("reference", { reference: view.reference })}` : times,
     });
-    // A local file: nothing leaves the browser, and the file holds no link.
-    const url = URL.createObjectURL(new Blob([text], { type: "text/calendar;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "my-stay.ics";
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30_000);
   }
 
   return (
@@ -63,7 +50,7 @@ export function TripStayCard({ view }: { view: TripStay }) {
       {upcoming ? (
         <div className="mt-4 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
           <Button asChild variant="outline" className="min-h-11">
-            <a href={directionsHref} target="_blank" rel="noopener noreferrer"><MapPin aria-hidden className="size-4" />{t("directions")}</a>
+            <a href={resortDirectionsHref} target="_blank" rel="noopener noreferrer"><MapPin aria-hidden className="size-4" />{t("directions")}</a>
           </Button>
           <Button type="button" variant="outline" className="min-h-11" onClick={addToCalendar}>
             <CalendarPlus aria-hidden className="size-4" />{t("addToCalendar")}

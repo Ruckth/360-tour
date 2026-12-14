@@ -270,7 +270,14 @@
     "proposalHoldExpired": "The hold on these dates has ended. Ask in the chat for a new summary.",
     "proposalSettled": "This booking is already paid. No further payment is needed.",
     "proposalUnavailable": "This payment link is not available. Open the latest link you received, or start a new booking.",
-    "viewInAccount": "See your bookings in My account"
+    "viewInAccount": "See your bookings in My account",
+    "passLabel": "Stay pass",
+    "passReference": "Show this at reception",
+    "passChecks": "Checking your payment",
+    "passCheckCount": "{count} of {total}",
+    "passShare": "Share",
+    "passShareText": "My stay at {villa}: {checkIn} – {checkOut}. Booking reference {reference}.",
+    "passCopied": "Copied. Paste it anywhere to share your stay."
   },
   "Coupon": {
     "haveCode": "Have a code?",

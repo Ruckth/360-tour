@@ -270,7 +270,14 @@
     "proposalHoldExpired": "Il blocco di queste date è terminato. Chiedi un nuovo riepilogo in chat.",
     "proposalSettled": "Questa prenotazione è già pagata. Non serve nessun altro pagamento.",
     "proposalUnavailable": "Questo link di pagamento non è disponibile. Apri l’ultimo link ricevuto o inizia una nuova prenotazione.",
-    "viewInAccount": "Vedi le tue prenotazioni in Il mio account"
+    "viewInAccount": "Vedi le tue prenotazioni in Il mio account",
+    "passLabel": "Pass del soggiorno",
+    "passReference": "Mostralo alla reception",
+    "passChecks": "Verifica del pagamento in corso",
+    "passCheckCount": "{count} di {total}",
+    "passShare": "Condividi",
+    "passShareText": "Il mio soggiorno a {villa}: {checkIn} – {checkOut}. Riferimento prenotazione {reference}.",
+    "passCopied": "Copiato. Incollalo dove vuoi per condividere il tuo soggiorno."
   },
   "Coupon": {
     "haveCode": "Hai un codice?",
