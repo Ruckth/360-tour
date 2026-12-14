@@ -13,6 +13,7 @@ import { getAdminChatMessageCount, getAdminChatSortAt, normalizeAdminSearchText 
 import { getChannelReplyWindow } from './channelReplyWindow';
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
 import { answerAccepted, assertNoPendingStaffSend, changeStaffOwnership, finishWithoutReply, inboxNeedsStaff, latestGuestId } from './inboxState';
+import { deliverySummary } from './inboxProjection';
 import { refuse } from '../shared/refuse';
 
 const PAGE_SIZE = 10;
@@ -350,10 +351,12 @@ function adminSessionMetadata(session: Doc<'conversations'>) {
   return metadata;
 }
 
-function latestSessionDelivery(ctx: QueryCtx, session: Doc<'conversations'>, channel: Doc<'channelEvents'>['channel']) {
+/** The list sends the slim summary only, also for rows still holding a pre-P2-4 full event. */
+async function latestSessionDelivery(ctx: QueryCtx, session: Doc<'conversations'>, channel: Doc<'channelEvents'>['channel']) {
   if (session.channel !== channel || channel === 'web') return null;
-  if (session.lastDeliveryStatus !== undefined) return session.lastDeliveryStatus;
-  return ctx.db.query('channelEvents').withIndex('by_channel_and_sessionId', q => q.eq('channel', channel).eq('sessionId', session._id)).order('desc').first();
+  const event = session.lastDeliveryStatus !== undefined ? session.lastDeliveryStatus
+    : await ctx.db.query('channelEvents').withIndex('by_channel_and_sessionId', q => q.eq('channel', channel).eq('sessionId', session._id)).order('desc').first();
+  return event && deliverySummary(event);
 }
 
 async function decorateSession(

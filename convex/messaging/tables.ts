@@ -1,7 +1,7 @@
 import { intakeAnswersValidator } from '../shared/intakeRules';
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { serviceRangeOfferValidator } from '../shared/serviceRange';
-import { messagesFields, channelEventsFields, messageDocument, channelEventDocument } from './validators';
+import { messagesFields, channelEventsFields, messageDocument, channelEventDocument, deliverySummaryDocument } from './validators';
 import { chatCouponValidator } from '../shared/chatCouponTypes';
 import { defineTable } from 'convex/server';
 import { inboxReasonValidator } from '../shared/inboxTypes';
@@ -60,7 +60,8 @@ export const messagingTables = {
 	conversations: defineTable({
         lastActivityAt: v.optional(v.number()),
         lastMessagePreview: v.optional(v.union(v.null(), messageDocument)),
-        lastDeliveryStatus: v.optional(v.union(v.null(), channelEventDocument)),
+        // Legacy rows hold the whole event (channelEventDocument) until their next refresh.
+        lastDeliveryStatus: v.optional(v.union(v.null(), deliverySummaryDocument, channelEventDocument)),
 		guestTokenHash: v.optional(v.string()),
 		propertyId: v.optional(v.id('properties')),
 		propertySlug: v.optional(v.string()),
@@ -288,7 +289,10 @@ export const messagingTables = {
 		createdAt: v.number(),
 	})
 		.index('by_channel_and_providerMessageId', ['channel', 'providerMessageId'])
-		.index('by_sessionId', ['sessionId']),
+		.index('by_sessionId', ['sessionId'])
+		// P2-5: retention reads (maintenance.ts).
+		.index('by_channelEventId', ['channelEventId'])
+		.index('by_status_and_createdAt', ['status', 'createdAt']),
 
 	/** Approved static utility templates per WhatsApp Business Account, refreshed from Graph after 15 minutes. */
 	whatsappTemplateCache: defineTable({
