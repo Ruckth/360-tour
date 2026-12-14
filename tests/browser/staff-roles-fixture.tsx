@@ -21,6 +21,7 @@ import { createFixtureBackend } from "./checkout-transport";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import en from "../../messages/en.json";
+import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import "./layout/fixture-mode";
 import "@/app.css";
@@ -424,7 +425,7 @@ async function main() {
   }
   const initial = await seedCheckout();
   root.render(
-    <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
+    <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{ ...en, ...commerceEn }}>
       <ConfirmProvider><UnsavedChangesBlocker /><CheckoutHarness initial={initial} /></ConfirmProvider>
     </IntlProvider>,
   );

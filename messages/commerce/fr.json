@@ -1135,6 +1135,26 @@
       "removeGuest": "Retirer un client",
       "stayUnlinked": "Séjour dissocié. Choisissez à nouveau le client pour lier son séjour.",
       "severalStays": "Plusieurs séjours correspondent. Utilisez « Lier à un séjour » pour en choisir un."
+    },
+    "hold": {
+      "void": "Maintenir pour annuler {amount}",
+      "refund": "Maintenir pour rembourser {amount}",
+      "retryRefund": "Maintenir pour relancer le même remboursement",
+      "hint": "Maintenez 1 s. Relâchez pour annuler. Clavier : maintenez Espace ou Entrée.",
+      "holding": "Continuez de maintenir",
+      "seconds": "{seconds} s",
+      "voiding": "Annulation…",
+      "refunding": "Enregistrement du remboursement…",
+      "voided": "Paiement annulé",
+      "voidedHint": "Ce paiement est maintenant annulé.",
+      "refunded": "Remboursement enregistré",
+      "refundedHint": "Le remboursement est enregistré.",
+      "withoutHolding": "Confirmer sans maintenir",
+      "pickReason": "Choisissez d’abord un motif",
+      "chooseAnswer": "Choisissez d’abord une réponse",
+      "chooseAmount": "Choisissez d’abord un montant",
+      "voidPlain": "Annuler {amount}",
+      "refundPlain": "Maintenir pour rembourser"
     }
   }
 }

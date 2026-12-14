@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /*
  * Partial refunds on POS receipt lines (package 2.1), on the staff-roles fixture: a ฿1,800 receipt
@@ -12,7 +12,13 @@ const items = (page: Page) => page.getByTestId("receipt-items");
 const receipt = (page: Page) => page.getByRole("article", { name: "Receipt" });
 /** What a finished refund or request says, under its line. */
 const note = (page: Page, text: string) => items(page).locator("[data-line-note]").filter({ hasText: text });
-const RECORD = /^Record refund/;
+const RECORD = /^Hold to refund/;
+/** Records with the 1 s hold (Space held on the button, with slack for a slow runner); letting go early would record nothing. */
+const HOLD = { delay: 1400 };
+async function hold(button: Locator) {
+  await expect(button).toBeEnabled();
+  await button.press("Space", HOLD);
+}
 
 async function refund(page: Page, line: string, amount: string | null, reason: string, title = "Refund") {
   await items(page).getByRole("button", { name: `Refund ${line}` }).click();
@@ -44,7 +50,7 @@ test("a manager refunds part of a line, then the rest of the receipt", async ({ 
   await expect(form.getByText("Up to ฿1,200.")).toBeVisible();
   await amount.fill("300");
   await form.getByRole("radio", { name: "Cut short" }).click();
-  await form.getByRole("button", { name: "Record refund ฿300" }).click();
+  await hold(form.getByRole("button", { name: "Hold to refund ฿300" }));
 
   await expect(note(page, "Refunded ฿300 · Short treatment")).toBeFocused();
   await expect(form).toHaveCount(0);
@@ -56,11 +62,11 @@ test("a manager refunds part of a line, then the rest of the receipt", async ({ 
   // The rest of the massage: the form now offers what is left.
   const rest = await refund(page, "Thai massage 60", null, "Guest left early");
   await expect(rest.getByRole("textbox", { name: "Amount (฿)" })).toHaveValue("900");
-  await rest.getByRole("button", { name: "Record refund ฿900" }).click();
+  await hold(rest.getByRole("button", { name: "Hold to refund ฿900" }));
   await expect(note(page, "Refunded ฿900 · Guest left early")).toBeVisible();
   await expect(items(page).getByRole("button", { name: "Refund Thai massage 60" })).toHaveCount(0);
 
-  await (await refund(page, "Foot spa 45", null, "Not given")).getByRole("button", { name: RECORD }).click();
+  await hold((await refund(page, "Foot spa 45", null, "Not given")).getByRole("button", { name: RECORD }));
   await expect(page.getByTestId("receipt-status")).toHaveText("Refunded");
   await expect(r.getByTestId("receipt-refunded")).toHaveText("Refunded-฿1,800");
   await expect(r.getByTestId("receipt-net")).toHaveText("Net฿0");
@@ -91,13 +97,15 @@ test("a refund over what is left shows the server's remaining amount", async ({ 
   const form = await refund(page, "Thai massage 60", null, "Wrong service");
   // Another till returns ฿500 on the same line before this one is sent.
   await page.evaluate(() => window.fixture.refundFromAnotherTill("Thai massage 60", 50_000));
-  const recordAll = form.getByRole("button", { name: "Record refund ฿1,200" });
-  if (await recordAll.count()) await recordAll.click();
+  // Held by its stable hook, not its label: if the live remaining lands first the hold is disabled and this
+  // does nothing; otherwise the server refuses ฿1,200 and says what is left. Either way the form offers ฿700.
+  await form.locator("[data-refund-hold]").press("Space", HOLD);
+  await expect(form.getByRole("button", { name: "Use remaining amount" })).toBeVisible();
   await expect(form.getByRole("textbox", { name: "Amount (฿)" })).toHaveValue("1200");
   await form.getByRole("button", { name: "Use remaining amount" }).click();
   await expect(form.getByRole("textbox", { name: "Amount (฿)" })).toHaveValue("700");
   await expect(form.getByRole("radio", { name: "All", exact: true })).toHaveAttribute("aria-checked", "true");
-  await form.getByRole("button", { name: "Record refund ฿700" }).click();
+  await hold(form.getByRole("button", { name: "Hold to refund ฿700" }));
   await expect(note(page, "Refunded ฿700")).toBeVisible();
   await expect(receipt(page).getByTestId("receipt-line-refunded")).toHaveText("Refunded-฿1,200");
 });
@@ -140,7 +148,7 @@ test("a cashier allowed to refund records it directly", async ({ page }) => {
   await open(page, "?role=cashier&scenario=refund&refund=cashier");
   const form = await refund(page, "Foot spa 45", "150", "Cut short");
   await expect(form.getByRole("button", { name: /to manager$/ })).toHaveCount(0);
-  await form.getByRole("button", { name: "Record refund ฿150" }).click();
+  await hold(form.getByRole("button", { name: "Hold to refund ฿150" }));
   await expect(note(page, "Refunded ฿150 · Cut short")).toBeVisible();
   await expect(receipt(page).getByTestId("receipt-net")).toHaveText("Net฿1,650");
   await expect(page.locator("[data-approval-status]")).toHaveCount(0);
@@ -152,7 +160,7 @@ test("void is turned off once the receipt has a refund", async ({ page }) => {
   await more.click();
   await expect(page.getByRole("menuitem", { name: "Void…", exact: true })).toBeEnabled();
   await page.keyboard.press("Escape");
-  await (await refund(page, "Foot spa 45", "100", "Cut short")).getByRole("button", { name: "Record refund ฿100" }).click();
+  await hold((await refund(page, "Foot spa 45", "100", "Cut short")).getByRole("button", { name: "Hold to refund ฿100" }));
   await expect(note(page, "Refunded ฿100 · Cut short")).toBeVisible();
   await more.click();
   // pos.voidOrder and voidUnreceivedOrder both refuse it (ORDER_HAS_REFUNDS), so the one Void… is off and says why.
@@ -169,7 +177,7 @@ test("attached rows point to their booking instead of offering a refund", async 
 
 test("financial history and the orders list show the refund", async ({ page }) => {
   await open(page, "?role=manager&scenario=refund");
-  await (await refund(page, "Thai massage 60", "300", "Short treatment")).getByRole("button", { name: "Record refund ฿300" }).click();
+  await hold((await refund(page, "Thai massage 60", "300", "Short treatment")).getByRole("button", { name: "Hold to refund ฿300" }));
   await expect(note(page, "Refunded ฿300")).toBeVisible();
 
   const history = page.getByTestId("receipt-history");
@@ -192,12 +200,12 @@ test("a retry after a lost answer reuses the same attempt key", async ({ page })
   await open(page, "?role=manager&scenario=refund");
   await page.evaluate(() => window.fixture.loseNextRefundResponse());
   const form = await refund(page, "Thai massage 60", "300", "Short treatment");
-  await form.getByRole("button", { name: "Record refund ฿300" }).click();
+  await hold(form.getByRole("button", { name: "Hold to refund ฿300" }));
   await expect(form.getByRole("alert")).toHaveText("Connection lost. Try again.");
   await expect(form.getByRole("textbox", { name: "Amount (฿)" })).toBeDisabled();
   await expect(form.getByRole("textbox", { name: "Reason" })).toBeDisabled();
   for (const method of await form.getByRole("radiogroup", { name: "Refund to" }).getByRole("radio").all()) await expect(method).toBeDisabled();
-  await form.getByRole("button", { name: "Retry same refund" }).click();
+  await hold(form.getByRole("button", { name: "Hold to retry the same refund" }));
   await expect(note(page, "Refunded ฿300")).toBeVisible();
   const retryAttempts = await page.evaluate(() => window.fixture.refundAttempts());
   expect(retryAttempts[1]).toEqual(retryAttempts[0]);
@@ -205,7 +213,7 @@ test("a retry after a lost answer reuses the same attempt key", async ({ page })
   await expect(receipt(page).getByTestId("receipt-refunded")).toHaveText("Refunded-฿300");
 
   // A new form is a new return, with a new key.
-  await (await refund(page, "Thai massage 60", "100", "Second return")).getByRole("button", { name: "Record refund ฿100" }).click();
+  await hold((await refund(page, "Thai massage 60", "100", "Second return")).getByRole("button", { name: "Hold to refund ฿100" }));
   await expect(note(page, "Refunded ฿100 · Second return")).toBeVisible();
   const keys = (await page.evaluate(() => window.fixture.refundAttempts())).map((attempt) => attempt.idempotencyKey);
   expect(keys).toHaveLength(3);

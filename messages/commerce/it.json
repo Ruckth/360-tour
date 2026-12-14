@@ -1135,6 +1135,26 @@
       "removeGuest": "Rimuovi un ospite",
       "stayUnlinked": "Soggiorno scollegato. Scegli di nuovo l'ospite per collegare il suo soggiorno.",
       "severalStays": "Corrispondono più soggiorni. Usa «Collega a un soggiorno» per sceglierne uno."
+    },
+    "hold": {
+      "void": "Tieni premuto per annullare {amount}",
+      "refund": "Tieni premuto per rimborsare {amount}",
+      "retryRefund": "Tieni premuto per riprovare lo stesso rimborso",
+      "hint": "Tieni premuto 1 s. Rilascia per annullare. Tastiera: tieni premuto Spazio o Invio.",
+      "holding": "Continua a tenere premuto",
+      "seconds": "{seconds} s",
+      "voiding": "Annullamento…",
+      "refunding": "Registrazione del rimborso…",
+      "voided": "Pagamento annullato",
+      "voidedHint": "Questo pagamento ora è annullato.",
+      "refunded": "Rimborso registrato",
+      "refundedHint": "Il rimborso è registrato.",
+      "withoutHolding": "Conferma senza tenere premuto",
+      "pickReason": "Scegli prima un motivo",
+      "chooseAnswer": "Scegli prima una risposta",
+      "chooseAmount": "Scegli prima un importo",
+      "voidPlain": "Annulla {amount}",
+      "refundPlain": "Tieni premuto per rimborsare"
     }
   }
 }

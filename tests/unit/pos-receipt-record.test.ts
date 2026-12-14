@@ -11,6 +11,8 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FinancialRows, OrderId, OrderView } from "@/components/checkout/types";
 import { FixtureProvider, pageOf } from "../support/convex-client";
+import { withCommerceMessages } from "../support/commerce-intl";
+import { hold } from "../support/hold";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { historyTime } from "@/components/checkout/OrderHistory";
@@ -49,6 +51,7 @@ const probe = (backend: CheckoutFixture, orderId: OrderId) => act(async () => ro
 const receipt = (backend: CheckoutFixture, orderId: OrderId, onNewSale = () => {}) =>
   act(async () => root.render(provide(backend, createElement(ReceiptWithConfirm, { orderId, onNewSale, onOpenOrder: () => {} }))));
 const record = () => document.querySelector<HTMLElement>('[aria-label="Payment record"]')!;
+const refundHold = () => document.querySelector<HTMLButtonElement>("[data-refund-hold]")!;
 const paper = () => document.querySelector<HTMLElement>(".pos-receipt")!;
 /** A fact in the visible record, by its label. */
 const fact = (label: string) => [...record().querySelectorAll("dt")].find(dt => dt.textContent === label)?.nextElementSibling?.textContent;
@@ -76,7 +79,7 @@ async function paidSale(backend?: Awaited<ReturnType<typeof createFixtureBackend
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-01T09:12:34Z"));
-  root = createRoot(document.body.appendChild(document.createElement("div")));
+  root = withCommerceMessages(createRoot(document.body.appendChild(document.createElement("div"))));
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -271,16 +274,16 @@ it("records a one-line refund with no typing, and a retry after a lost answer re
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refund Tea"]')!.click());
   expect(button("All")?.getAttribute("aria-checked")).toBe("false");
   await click("Wrong charge");
-  expect(button("Choose an amount")?.disabled).toBe(true);
+  expect(button("Choose an amount first")?.disabled).toBe(true);
   expect(refund).not.toHaveBeenCalled();
   await click("All");
-  await click("Record refund ฿100"); await tick();
+  await hold(refundHold()); await tick();
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("Connection lost");
   const form = document.querySelector('[data-refund-form]')!;
   expect(form.querySelector<HTMLInputElement>('input[id$="-amount"]')?.disabled).toBe(true);
   expect(form.querySelector<HTMLInputElement>('input[id$="-reason"]')?.disabled).toBe(true);
   for (const method of form.querySelectorAll<HTMLButtonElement>('[aria-labelledby$="-method"] button')) expect(method.disabled).toBe(true);
-  await click("Retry same refund"); await tick();
+  await hold(refundHold()); await tick();
   expect(refund).toHaveBeenCalledTimes(2);
   expect(refund.mock.calls[1][0]).toEqual(refund.mock.calls[0][0]);
   expect(refund.mock.calls[0][0]).toMatchObject({ amount: 10000, method: "card", reason: "Wrong charge" });
@@ -294,12 +297,12 @@ it("Half refunds half of what is left; a new form is a new key", async () => {
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refund Tea"]')!.click());
   await click("Half");
   await click("Complaint");
-  await click("Record refund ฿50"); await tick();
+  await hold(refundHold()); await tick();
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refund Tea"]')!.click());
   expect(button("All")?.getAttribute("aria-checked")).toBe("false");
   await click("All");
   await click("Cut short");
-  await click("Record refund ฿50"); await tick();
+  await hold(refundHold()); await tick();
   expect(refund.mock.calls.map(c => c[0].amount)).toEqual([5_000, 5_000]);
   expect(refund.mock.calls.map(c => c[0].reason)).toEqual(["Guest complaint", "Short treatment"]);
   expect(refund.mock.calls[1][0].idempotencyKey).not.toBe(refund.mock.calls[0][0].idempotencyKey);

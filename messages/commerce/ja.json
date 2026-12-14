@@ -1135,6 +1135,26 @@
       "removeGuest": "ゲストを減らす",
       "stayUnlinked": "滞在のリンクを解除しました。滞在をリンクするにはゲストを選び直してください。",
       "severalStays": "複数の滞在が一致します。「ホテル滞在にリンク」から選んでください。"
+    },
+    "hold": {
+      "void": "長押しで取消 {amount}",
+      "refund": "長押しで返金 {amount}",
+      "retryRefund": "長押しで同じ返金を再試行",
+      "hint": "1秒間長押しします。離すとキャンセルします。キーボード: Space または Enter を長押し。",
+      "holding": "そのまま押し続けてください",
+      "seconds": "{seconds} 秒",
+      "voiding": "取消中…",
+      "refunding": "返金を記録中…",
+      "voided": "支払いを取り消しました",
+      "voidedHint": "この支払いは取り消されました。",
+      "refunded": "返金を記録しました",
+      "refundedHint": "返金は記録されました。",
+      "withoutHolding": "長押しせずに確定",
+      "pickReason": "先に理由を選んでください",
+      "chooseAnswer": "先に回答を選んでください",
+      "chooseAmount": "先に金額を選んでください",
+      "voidPlain": "{amount} を取り消す",
+      "refundPlain": "長押しで返金"
     }
   }
 }

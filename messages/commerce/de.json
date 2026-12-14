@@ -1135,6 +1135,26 @@
       "removeGuest": "Gast entfernen",
       "stayUnlinked": "Aufenthalt getrennt. Wählen Sie den Gast erneut, um seinen Aufenthalt zu verknüpfen.",
       "severalStays": "Mehrere Aufenthalte passen. Wählen Sie einen über „Mit Hotelaufenthalt verknüpfen“."
+    },
+    "hold": {
+      "void": "Halten zum Stornieren {amount}",
+      "refund": "Halten zum Erstatten {amount}",
+      "retryRefund": "Halten, um dieselbe Erstattung erneut zu senden",
+      "hint": "1 s halten. Loslassen bricht ab. Tastatur: Leertaste oder Enter halten.",
+      "holding": "Weiter halten",
+      "seconds": "{seconds} s",
+      "voiding": "Wird storniert…",
+      "refunding": "Erstattung wird erfasst…",
+      "voided": "Zahlung storniert",
+      "voidedHint": "Diese Zahlung ist jetzt storniert.",
+      "refunded": "Erstattung erfasst",
+      "refundedHint": "Die Erstattung ist erfasst.",
+      "withoutHolding": "Ohne Halten bestätigen",
+      "pickReason": "Zuerst einen Grund wählen",
+      "chooseAnswer": "Zuerst eine Antwort wählen",
+      "chooseAmount": "Zuerst einen Betrag wählen",
+      "voidPlain": "{amount} stornieren",
+      "refundPlain": "Halten zum Erstatten"
     }
   }
 }

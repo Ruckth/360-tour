@@ -1135,6 +1135,26 @@
       "removeGuest": "Remove a guest",
       "stayUnlinked": "Stay unlinked. Pick the guest again to link their stay.",
       "severalStays": "Several stays match. Use Attach to a hotel stay to choose one."
+    },
+    "hold": {
+      "void": "Hold to void {amount}",
+      "refund": "Hold to refund {amount}",
+      "retryRefund": "Hold to retry the same refund",
+      "hint": "Hold for 1 s. Let go to cancel. Keyboard: hold Space or Enter.",
+      "holding": "Keep holding",
+      "seconds": "{seconds} s",
+      "voiding": "Voiding…",
+      "refunding": "Recording the refund…",
+      "voided": "Payment voided",
+      "voidedHint": "This payment is now void.",
+      "refunded": "Refund recorded",
+      "refundedHint": "The refund is recorded.",
+      "withoutHolding": "Confirm without holding",
+      "pickReason": "Pick a reason first",
+      "chooseAnswer": "Choose an answer first",
+      "chooseAmount": "Choose an amount first",
+      "voidPlain": "Void {amount}",
+      "refundPlain": "Hold to refund"
     }
   }
 }

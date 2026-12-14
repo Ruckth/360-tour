@@ -1135,6 +1135,26 @@
       "removeGuest": "减少一位客人",
       "stayUnlinked": "已取消关联住宿。请重新选择客人以关联其住宿。",
       "severalStays": "有多个住宿匹配。请通过“关联酒店住宿”选择一个。"
+    },
+    "hold": {
+      "void": "长按作废 {amount}",
+      "refund": "长按退款 {amount}",
+      "retryRefund": "长按重试同一笔退款",
+      "hint": "长按 1 秒。松开即取消。键盘：按住空格键或回车键。",
+      "holding": "请继续按住",
+      "seconds": "{seconds} 秒",
+      "voiding": "正在作废…",
+      "refunding": "正在记录退款…",
+      "voided": "付款已作废",
+      "voidedHint": "这笔付款现已作废。",
+      "refunded": "退款已记录",
+      "refundedHint": "退款已记录。",
+      "withoutHolding": "无需长按直接确认",
+      "pickReason": "请先选择原因",
+      "chooseAnswer": "请先选择答案",
+      "chooseAmount": "请先选择金额",
+      "voidPlain": "作废 {amount}",
+      "refundPlain": "长按退款"
     }
   }
 }

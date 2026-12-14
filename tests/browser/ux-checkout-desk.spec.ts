@@ -73,6 +73,16 @@ class Census {
     await this.shot(label);
   }
 
+  /** A 1 s hold-to-confirm, counted as one tap. */
+  async hold(target: Locator, label: string) {
+    await this.reach(target, label);
+    await expect(target).toBeEnabled();
+    await target.press("Space", { delay: 1400 });
+    this.taps += 1;
+    this.log.push(`hold ${label}`);
+    await this.shot(label);
+  }
+
   async type(target: Locator, text: string, label: string) {
     await this.reach(target, label);
     if (!(await target.evaluate((el) => el === document.activeElement))) {
@@ -210,10 +220,10 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     await expect(form.getByRole("radiogroup", { name: "Refund to" }).getByRole("radio", { name: "Card", exact: true })).toBeChecked();
     await c.tap(form.getByRole("radio", { name: "Cut short" }), "reason Cut short");
     await c.tap(form.getByRole("radio", { name: "All", exact: true }), "All");
-    const record = form.getByRole("button", { name: "Record refund ฿600" });
+    const record = form.getByRole("button", { name: "Hold to refund ฿600" });
     // Money out is never styled as the primary action.
     expect(await record.evaluate((el) => getComputedStyle(el).color)).not.toBe(await record.evaluate((el) => getComputedStyle(el).backgroundColor));
-    await c.tap(record, "Record refund ฿600");
+    await c.hold(record, "Hold to refund ฿600");
     await expect(items.locator("[data-line-note]")).toHaveText("Refunded ฿600 · Short treatment");
     c.expect({ ipad: { screens: 1, taps: 4, typed: 0, scrollPx: 0 }, phone: { screens: 1, taps: 4, typed: 0, scrollPx: 0 } });
     expect(await page.evaluate(() => window.fixture.recordedRefunds())).toMatchObject([{ amount: 60_000, method: "card", reason: "Short treatment" }]);
