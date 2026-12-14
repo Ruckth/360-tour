@@ -129,7 +129,12 @@ it('stops both purges when MESSAGING_RETENTION is off, and ignores an out-of-ran
   expect(info).toHaveBeenCalledWith('channelEvents retention is off (MESSAGING_RETENTION=off)');
   expect(await keys(t)).toEqual(['now', 'orphan']);
   expect(await scheduled(t)).toBe(0);
-  vi.unstubAllEnvs();
+  for (const value of ['OFF', ' off', '0', 'False']) {
+    vi.stubEnv('MESSAGING_RETENTION', value);
+    expect(await t.mutation(internal.messaging.maintenance.purgeChannelEvents, {})).toBe(0);
+  }
+  expect(await keys(t)).toEqual(['now', 'orphan']);
+  vi.stubEnv('MESSAGING_RETENTION', 'on');
   expect(await t.mutation(internal.messaging.maintenance.purgeChannelEvents, { stage: 99 })).toBe(0);
   expect(await t.mutation(internal.messaging.maintenance.purgeChannelEvents, {})).toBe(1);
   expect(info).toHaveBeenCalledWith('channelEvents retention: line/ignored scanned 1, deleted 1');

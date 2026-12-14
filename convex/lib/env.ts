@@ -39,6 +39,6 @@ export const flags = {
   emailChannelInbound: () => process.env.EMAIL_CHANNEL_INBOUND_ENABLED === '1',
   smsChannelReply: () => process.env.SMS_CHANNEL_REPLY_ENABLED === '1',
   smsChannelInbound: () => process.env.SMS_CHANNEL_INBOUND_ENABLED === '1',
-  /** P2-5 messaging retention purges; on unless set to 'off'. */
-  messagingRetention: () => process.env.MESSAGING_RETENTION !== 'off',
+  /** P2-5 messaging retention purges; on unless set to off, 0 or false (any case, surrounding spaces ignored). */
+  messagingRetention: () => !['off', '0', 'false'].includes(process.env.MESSAGING_RETENTION?.trim().toLowerCase() ?? ''),
 };
