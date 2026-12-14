@@ -22,8 +22,12 @@ const render = (props: { start: number; min?: number; max: number }) =>
 const button = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
 const shown = () => document.querySelector('[aria-hidden="true"].tabular-nums')?.textContent;
 const status = () => document.querySelector('[role=status]')!.textContent;
+const read = () => document.querySelector('.sr-only:not([role])')?.textContent;
 const pointer = (target: HTMLElement, type: string) =>
   act(async () => { target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0 })); });
+/** A mouse or touch click reports detail 1; a keyboard press (and element.click()) reports 0. */
+const pointerClick = (target: HTMLElement) =>
+  act(async () => { target.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -43,6 +47,7 @@ it('steps once per tap and stops at the least', async () => {
   await act(async () => button('Add child').click());
   expect(changes).toHaveBeenLastCalledWith(2);
   expect(shown()).toBe('2');
+  expect(read()).toBe('2');
   await act(async () => button('Remove child').click());
   await act(async () => button('Remove child').click());
   expect(changes.mock.calls.map(([next]) => next)).toEqual([2, 1, 0]);
@@ -71,8 +76,21 @@ it('repeats while held, stops at the most, and swallows the click that ends the 
   expect(changes.mock.calls.map(([next]) => next)).toEqual([1, 2, 3]);
   expect(status()).toBe('Pool Villa hosts up to 4 guests.');
   await pointer(add, 'pointerup');
-  await act(async () => add.click());
+  await pointerClick(add);
   expect(changes).toHaveBeenCalledTimes(3);
+});
+
+it('still steps on a keyboard press after a hold that ended without a click', async () => {
+  vi.useFakeTimers();
+  await render({ start: 0, max: 9 });
+  const add = button('Add child');
+  await pointer(add, 'pointerdown');
+  await act(async () => { vi.advanceTimersByTime(400); });
+  await pointer(add, 'pointerup');
+  expect(changes.mock.calls.map(([next]) => next)).toEqual([1]);
+  // No click came (a touch long-press); Enter on the focused button must not be swallowed.
+  await act(async () => add.click());
+  expect(changes.mock.calls.map(([next]) => next)).toEqual([1, 2]);
 });
 
 it('ends a hold when the pointer leaves or the browser takes it for a scroll', async () => {

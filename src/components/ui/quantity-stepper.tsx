@@ -17,7 +17,7 @@ const LIMIT_FOR = 1600;
  * − count + for a small whole number (after Kokonut UI's Cart Button). Holding a button repeats,
  * the count rolls up or down as it changes, and + never moves, so repeated taps land in one place.
  * At the most, + stays pressable and says why it stopped (`limitMessage`) instead of going dead.
- * The count is announced by the caller's own status line, not here.
+ * Screen readers can read the count in place; announcing changes is left to the caller's status line.
  */
 export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, increaseLabel, limitMessage, className }: {
   value: number;
@@ -72,6 +72,8 @@ export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, 
         <HoldButton label={decreaseLabel} disabled={value <= min} onStep={() => step(-1)}>
           <Minus aria-hidden className="size-4" />
         </HoldButton>
+        {/* The rolling copy is visual only (two can overlap mid-roll); this one is what's read. */}
+        <span className="sr-only">{value}</span>
         <span aria-hidden className="relative grid h-7 w-7 place-items-center overflow-hidden text-lg font-semibold tabular-nums">
           <AnimatePresence initial={false} custom={direction}>
             <m.span
@@ -118,7 +120,7 @@ export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, 
 
 /**
  * A step button that repeats while held. A tap (or Enter / Space) steps once on click; a hold starts
- * repeating after a pause, and the click that ends the hold is swallowed. `softDisabled` keeps the
+ * repeating after a pause, and the pointer click that ends the hold is swallowed. `softDisabled` keeps the
  * button pressable but marked disabled, so pressing it can explain why.
  */
 function HoldButton({ label, disabled, softDisabled, onStep, children }: {
@@ -130,6 +132,11 @@ function HoldButton({ label, disabled, softDisabled, onStep, children }: {
 }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const repeated = useRef(false);
+  // A hold keeps stepping with the latest props (limits, onChange), not the ones from when it began.
+  const latestStep = useRef(onStep);
+  useEffect(() => {
+    latestStep.current = onStep;
+  });
   const stop = () => clearTimeout(timer.current);
   useEffect(() => stop, []);
   const start = (event: PointerEvent<HTMLButtonElement>) => {
@@ -138,7 +145,7 @@ function HoldButton({ label, disabled, softDisabled, onStep, children }: {
     stop();
     let delay = REPEAT_FIRST;
     const repeat = () => {
-      if (!onStep()) return;
+      if (!latestStep.current()) return;
       repeated.current = true;
       delay = Math.max(REPEAT_FASTEST, delay * 0.8);
       timer.current = setTimeout(repeat, delay);
@@ -159,11 +166,12 @@ function HoldButton({ label, disabled, softDisabled, onStep, children }: {
       onPointerLeave={stop}
       onPointerCancel={stop}
       onContextMenu={(event) => event.preventDefault()}
-      onClick={() => {
-        if (repeated.current) {
-          repeated.current = false;
-          return;
-        }
+      onClick={(event) => {
+        const endsHold = repeated.current;
+        repeated.current = false;
+        // A hold can end with no click (a touch long-press, or the button disabling at the least),
+        // so a keyboard press (detail 0) always steps; only a pointer click right after a hold is swallowed.
+        if (endsHold && event.detail > 0) return;
         onStep();
       }}
     >
