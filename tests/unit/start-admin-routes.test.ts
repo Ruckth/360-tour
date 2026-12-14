@@ -104,7 +104,9 @@ describe("start admin route helpers and server logic", () => {
     ]);
     // Each page has its own tab title: its sub-page, then its section; a page the sidebar doesn't list, its own name.
     const title = (routeId: string, pathname: string, search: object = {}) => buildAdminHead({ routeId, pathname, search }).meta.at(-1);
-    expect(title("/admin/hotel", "/admin/hotel")).toEqual({ title: "Hotel bookings · Admin" });
+    expect(title("/admin/leads", "/admin/leads")).toEqual({ title: "Leads · Admin" });
+    expect(title("/admin/hotel/", "/admin/hotel")).toEqual({ title: "Bookings · Hotel bookings · Admin" });
+    expect(title("/admin/hotel/stay-addons", "/admin/hotel/stay-addons")).toEqual({ title: "Stay add-ons · Hotel bookings · Admin" });
     expect(title("/admin/marketing/coupons/", "/admin/marketing/coupons")).toEqual({ title: "Coupons · Marketing · Admin" });
     expect(title("/admin/settings", "/admin/settings", { tab: "team" })).toEqual({ title: "Team · Settings · Admin" });
     expect(title("/admin/staff/$tab", "/admin/staff/roster")).toEqual({ title: "Roster · Staff bookings · Admin" });
