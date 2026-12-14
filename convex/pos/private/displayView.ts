@@ -2,7 +2,7 @@ import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { lineAppliedDeposit, lineCouponDiscount, lineDepositSurplus, lineDiscount, lineNet, linePrice } from '../../shared/orderMath';
 import { getEffectiveSettings } from '../../settings/model';
-import type { DisplayCoupon, DisplayOrderState, Shared } from '../../shared/displayTypes';
+import type { DisplayCoupon, DisplayLine, DisplayOrderState, Shared } from '../../shared/displayTypes';
 import { isOpenOrder } from './orderLinks';
 import { orderLines } from './orderLines';
 import { draftExemptVariants, lineGoodwillDiscount, readOrderProjection, receiptTotals, voucherCodeMask } from './orderLifecycle';
@@ -40,6 +40,26 @@ async function customerFirstName(ctx: QueryCtx, order: Doc<'orders'>) {
 	return order.customerId ? firstName((await ctx.db.get(order.customerId))?.name) : null;
 }
 
+/** The order's rows as the guest may see them: the same whitelist for the Order and the Paid screens. */
+function displayLines(lines: readonly Doc<'orderLines'>[]): DisplayLine[] {
+	return lines.map((line) => {
+		const discount = lineGoodwillDiscount(line);
+		const depositSurplus = line.retailRange?.sourceLineId ? lineDepositSurplus(line, discount) : 0;
+		return {
+			name: line.topUp ? 'Credit top-up' : line.kind === 'voucher' ? 'Gift voucher' : line.saleSnapshot?.label ?? line.name,
+			detail: !line.retailRange && (line.kind === 'voucher' || line.kind === 'package' || line.kind === 'product') ? null : line.detail ?? null,
+			qty: line.qty,
+			unitPrice: line.unitPrice,
+			price: linePrice(line),
+			discount: lineDiscount(line) + discount,
+			couponDiscount: lineCouponDiscount(line),
+			total: lineNet(line) - discount,
+			deposit: lineAppliedDeposit(line, discount),
+			...(depositSurplus ? { depositSurplus } : {})
+		};
+	});
+}
+
 /** What the display shows for the till's published order. */
 export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null): Promise<DisplayOrderState & { goodwillDiscount?: number; voucherCodeMasks?: string[] }> {
 	const { businessName } = await getEffectiveSettings(ctx);
@@ -59,29 +79,14 @@ export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null
 		// What the guest paid at the counter: the total less deposits paid before checkout.
 		const voucherCodeMasks = await issuedVoucherMasks(ctx, lines);
 		return { ...shared, ...goodwill, state: 'paid', total: totals.total, vat: totals.vat, amountPaid: totals.due,
-			receiptNumber: order.receiptNumber ?? null, paidAt: order.paidAt ?? order.updatedAt, coupon,
+			receiptNumber: order.receiptNumber ?? null, paidAt: order.paidAt ?? order.updatedAt, coupon, lines: displayLines(lines),
 			...(voucherCodeMasks.length ? { voucherCodeMasks } : {}) };
 	}
 	return {
 		...shared,
 		state: 'order',
 		...goodwill,
-		lines: lines.map((line) => {
-			const discount = lineGoodwillDiscount(line);
-			const depositSurplus = line.retailRange?.sourceLineId ? lineDepositSurplus(line, discount) : 0;
-			return {
-				name: line.topUp ? 'Credit top-up' : line.kind === 'voucher' ? 'Gift voucher' : line.saleSnapshot?.label ?? line.name,
-				detail: !line.retailRange && (line.kind === 'voucher' || line.kind === 'package' || line.kind === 'product') ? null : line.detail ?? null,
-				qty: line.qty,
-				unitPrice: line.unitPrice,
-				price: linePrice(line),
-				discount: lineDiscount(line) + discount,
-				couponDiscount: lineCouponDiscount(line),
-				total: lineNet(line) - discount,
-				deposit: lineAppliedDeposit(line, discount),
-				...(depositSurplus ? { depositSurplus } : {})
-			};
-		}),
+		lines: displayLines(lines),
 		subtotal: totals.subtotal,
 		discount: totals.discount,
 		coupon,

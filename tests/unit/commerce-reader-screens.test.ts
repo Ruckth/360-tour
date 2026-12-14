@@ -449,7 +449,7 @@ describe("customer display", () => {
   const show = (state: ComponentProps<typeof Screen>["state"]) => act(async () => root.render(createElement(IntlProvider, { ...intl, messages: displayEn } as ComponentProps<typeof IntlProvider>, createElement(Screen, { state }))));
 
   it("names issued vouchers by their masks only, even when sent a full code", async () => {
-    await show({ ...shared, state: "paid", total: 948000, vat: 52206, amountPaid: 748000, receiptNumber: 145, paidAt: Date.now(), coupon: null, voucherCodeMasks: ["GV-••••-Q9XD", "GV-7K2M-H3LN"] } as ComponentProps<typeof Screen>["state"]);
+    await show({ ...shared, state: "paid", total: 948000, vat: 52206, amountPaid: 748000, receiptNumber: 145, paidAt: Date.now(), coupon: null, lines: [], voucherCodeMasks: ["GV-••••-Q9XD", "GV-7K2M-H3LN"] } as ComponentProps<typeof Screen>["state"]);
     const codes = [...document.querySelectorAll('[data-testid="display-voucher-codes"] li')].map((li) => li.textContent);
     expect(codes).toEqual(["Gift voucher GV-••••-Q9XD", "Gift voucher GV-••••-H3LN"]);
     expect(text()).not.toMatch(FULL_CODE);

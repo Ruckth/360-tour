@@ -34,6 +34,17 @@
     "receiptNumber": "Receipt {number}",
     "reconnecting": "Reconnecting…",
     "reconnectingBody": "The connection dropped. This screen updates as soon as it is back.",
-    "giftVoucherCode": "Gift voucher {code}"
+    "giftVoucherCode": "Gift voucher {code}",
+    "moreAbove": "↑ More above",
+    "moreBelow": "↓ More below",
+    "progress": "Progress",
+    "stepOrder": "Order",
+    "stepItems": "{count, plural, one {# item} other {# items}}",
+    "stepPaid": "Paid",
+    "stepReceipt": "Receipt",
+    "total": "Total",
+    "paidStamp": "Paid",
+    "done": "Done",
+    "backToWelcomeIn": "Back to Welcome in {time}"
   }
 }

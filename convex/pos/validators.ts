@@ -189,6 +189,19 @@ export const displaysStartPairingResult = v.union(v.object({
 
 export const displaysReleaseDisplayResult = v.null();
 
+const displayLines = v.array(v.object({
+"name": v.string(),
+"detail": v.union(v.null(), v.string()),
+"qty": v.number(),
+"unitPrice": v.number(),
+"price": v.number(),
+"discount": v.number(),
+"couponDiscount": v.number(),
+"total": v.number(),
+"deposit": v.number(),
+"depositSurplus": v.optional(v.number()),
+}));
+
 export const displaysCurrentResult = v.union(v.object({
 "state": v.literal("unpaired"),
 }), v.object({
@@ -203,18 +216,7 @@ export const displaysCurrentResult = v.union(v.object({
 "orderNumber": v.union(v.null(), v.number()),
 "currency": v.string(),
 "state": v.literal("order"),
-"lines": v.array(v.object({
-"name": v.string(),
-"detail": v.union(v.null(), v.string()),
-"qty": v.number(),
-"unitPrice": v.number(),
-"price": v.number(),
-"discount": v.number(),
-"couponDiscount": v.number(),
-"total": v.number(),
-"deposit": v.number(),
-"depositSurplus": v.optional(v.number()),
-})),
+"lines": displayLines,
 "subtotal": v.number(),
 "discount": v.number(),
 "coupon": v.union(v.null(), v.object({
@@ -238,6 +240,7 @@ export const displaysCurrentResult = v.union(v.object({
 "amountPaid": v.number(),
 "receiptNumber": v.union(v.null(), v.number()),
 "paidAt": v.number(),
+"lines": displayLines,
 "goodwillDiscount": v.optional(v.number()),
 "voucherCodeMasks": v.optional(v.array(v.string())),
 "coupon": v.union(v.null(), v.object({

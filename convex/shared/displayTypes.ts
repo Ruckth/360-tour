@@ -47,7 +47,17 @@ export type DisplayOrderState =
 			/** Last activity: the order's last change or its last publish. The display idles a draft left untouched too long. */
 			activeAt: number;
 	  })
-	| (Shared & { state: 'paid'; total: number; vat: number; amountPaid: number; receiptNumber: number | null; paidAt: number; coupon: DisplayCoupon | null });
+	| (Shared & {
+			state: 'paid';
+			total: number;
+			vat: number;
+			amountPaid: number;
+			receiptNumber: number | null;
+			paidAt: number;
+			coupon: DisplayCoupon | null;
+			/** The rows the receipt printed, so the paper survives a reload. The same whitelist as the order's. */
+			lines: DisplayLine[];
+	  });
 
 export type DisplayState = { state: 'unpaired' } | { state: 'pending'; code: string } | DisplayOrderState;
 

@@ -253,9 +253,29 @@
 	to { opacity: 1; transform: none; }
 }
 
+/* Customer display receipt: a torn top edge, a cut bottom edge once paid, and a small lift out of the slot. */
+.receipt-paper {
+	--teeth: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 0 0 / 0.75rem 0.375rem repeat-x;
+	-webkit-mask: var(--teeth), linear-gradient(#000 0 0) 0 0.375rem / 100% calc(100% - 0.375rem) no-repeat;
+	mask: var(--teeth), linear-gradient(#000 0 0) 0 0.375rem / 100% calc(100% - 0.375rem) no-repeat;
+	transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.receipt-paper[data-cut] {
+	--cut: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 0 100% / 0.75rem 0.375rem repeat-x;
+	-webkit-mask: var(--teeth), linear-gradient(#000 0 0) 0 0.375rem / 100% calc(100% - 0.75rem) no-repeat, var(--cut);
+	mask: var(--teeth), linear-gradient(#000 0 0) 0 0.375rem / 100% calc(100% - 0.75rem) no-repeat, var(--cut);
+	/* Set once the last row has fed and the stamp has landed. */
+	transform: translateY(-1rem);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.display-line-in {
 		animation: none;
+	}
+
+	.receipt-paper {
+		transition: none;
 	}
 }
 
