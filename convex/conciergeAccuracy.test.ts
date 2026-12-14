@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { internal } from './_generated/api';
 import schema from './schema';
 import { proposalIdentity } from './shared/chatWriteGuard';
+import { unverifiedCouponReply } from './shared/chatCouponCopy';
 
 const modules = import.meta.glob('./**/*.ts');
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -44,6 +45,64 @@ describe('authoritative facts and capability routing', () => {
 		expect(reply.model).toBe('guardrail'); expect(fetchMock).not.toHaveBeenCalled();
 		const session = await t.run(ctx => ctx.db.get(sessionId));
 		expect(session?.pendingServiceQuotes).toBeUndefined(); expect(session?.pendingBookingQuote).toBeUndefined();
+	});
+
+	describe('a coalesced burst turn (P1-4)', () => {
+		it.each([
+			['a canned policy reply', 'Reschedule my massage booking to tomorrow.'],
+			['the reality disclosure', 'รีสอร์ตจริงไหม'],
+		])('goes to the model instead of %s for its last line only', async (_kind, last) => {
+			const { t, sessionId } = await setup();
+			modelSequence([modelReply('We can help with both. [[ANSWERED]]')]);
+			const reply = await generateTestReply(t, { sessionId, userMessage: last, burstText: `Is Pool Villa free next week?\n${last}` });
+			expect(reply.model).not.toBe('guardrail'); expect(fetch).toHaveBeenCalled();
+		});
+
+		it('routes model complexity on the whole burst', async () => {
+			const { t, sessionId } = await setup();
+			modelSequence([modelReply('Pool Villa fits. [[ANSWERED]]')]);
+			vi.stubEnv('AI_SIMPLE_MODEL', 'fixture-simple'); vi.stubEnv('AI_COMPLEX_MODEL', 'fixture-complex');
+			const burstText = 'Can you recommend the best villa?\nfor 4 adults\nfor 3 nights\nwith a private pool';
+			await generateTestReply(t, { sessionId, userMessage: 'with a private pool', burstText });
+			expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).model).toBe('fixture-complex');
+		});
+
+		it('applies the coupon guard to an earlier line', async () => {
+			const { t, sessionId } = await setup();
+			modelSequence([modelReply('Pool Villa is lovely. [[ANSWERED]]')]);
+			const reply = await generateTestReply(t, { sessionId, userMessage: 'For Pool Villa', burstText: 'Do you have a coupon code?\nFor Pool Villa' });
+			expect(reply.response).toBe(unverifiedCouponReply('en'));
+		});
+
+		it('records the whole burst as the unknown question and in the staff alert', async () => {
+			const { t, sessionId } = await setup();
+			const burstText = 'Do you allow pets?\nA small dog';
+			await generateTestReply(t, { sessionId, userMessage: 'A small dog', burstText });
+			expect((await t.run(ctx => ctx.db.query('chatUnknownQuestions').take(5))).map(row => row.userQuestion)).toEqual([burstText]);
+
+			await t.run(ctx => ctx.db.patch(sessionId, { visitorId: 'line:burst-guest', lastStaffAlertAt: undefined }));
+			modelSequence([modelReply('Let me check that with the team. [[NEEDS_STAFF]]')]);
+			const reply = await generateTestReply(t, { sessionId, userMessage: 'A small dog', burstText });
+			expect(reply.outcome).toBe('needs_staff');
+			const alerts = (await t.run(ctx => ctx.db.system.query('_scheduled_functions').collect())).filter(job => job.name.includes('sendStaffAlert'));
+			expect(alerts.map(job => job.args[0].lastMessage)).toContain(burstText);
+		});
+
+		it('reads a cancellation request from an earlier line', async () => {
+			const { t, sessionId, stay } = await setup(); await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
+			const booked = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
+			if (booked.needsReview) throw new Error('Expected a confirmed booking');
+			const cancelCall = () => modelSequence([modelReply(null, 'cancel_booking', JSON.stringify({ reference: booked.confirmationCode }), 'tool_calls'), modelReply('Please confirm. [[AWAITING_GUEST]]')]);
+			const refused = 'Ask the guest to confirm cancellation first.';
+			cancelCall();
+			const lastOnly: Array<{ name: string; args: Record<string, unknown>; result: string }> = [];
+			await generateTestReply(t, { sessionId, userMessage: booked.confirmationCode, toolTrace: lastOnly });
+			expect(lastOnly[0].result).toContain(refused);
+			cancelCall();
+			const whole: typeof lastOnly = [];
+			await generateTestReply(t, { sessionId, userMessage: booked.confirmationCode, burstText: `I need to cancel my booking\n${booked.confirmationCode}`, toolTrace: whole });
+			expect(whole[0].result).not.toContain(refused);
+		});
 	});
 
 	it('redirects off-topic code requests without invoking the provider', async () => {

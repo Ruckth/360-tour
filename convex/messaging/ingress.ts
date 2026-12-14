@@ -13,6 +13,7 @@ import { queueStaffAlert } from './staffRequests';
 import { buildAdminSearchText, patchSessionAfterMessages } from './adminChatMetadata';
 import { currentClaim } from './model';
 import { recordGuest, scheduleNext } from './pipeline';
+import { quietDelay, signalTypingNow } from './burst';
 import { consumeChatAdmission } from './chatAdmission';
 import { accountPropertyPatch } from './accountProperties';
 import { channelEnv } from '../lib/env';
@@ -216,12 +217,15 @@ export const accept = internalMutation({
           ? await recordGuestAcknowledgement(ctx, sessionId, content, timestamp)
           : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, usable && explicitCallback, usable ? false : event.standby ? 'handoff' : 'attention');
       }
+      // P1-4: a plain text line waits out the quiet window so a quick burst becomes one turn.
+      const quiet = usable ? quietDelay(event) : 0;
       const eventId = await insertChannelEvent(ctx, { ...row, ...(content ? { messageText: content } : {}), ...(sessionId ? { sessionId } : {}), ...(userMessageId ? { userMessageId } : {}),
-        status: usable ? 'received' : 'ignored', ...(recordable && !usable ? { replyMode: 'ignored' as const } : {}),
+        nextAttemptAt: now + quiet, status: usable ? 'received' : 'ignored', ...(recordable && !usable ? { replyMode: 'ignored' as const } : {}),
       });
       if (usable) {
         // Social ingress must remain durable even when admission is exhausted. The worker records that failure for staff.
-        await ctx.scheduler.runAfter(0, internal.messaging.worker.run, { eventId });
+        await ctx.scheduler.runAfter(quiet, internal.messaging.worker.run, { eventId });
+        if (quiet) await signalTypingNow(ctx, eventId);
       }
       accepted++;
     }

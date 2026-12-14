@@ -51,6 +51,8 @@ export const channelEventsFields = {
     providerMessageIds: v.optional(v.array(v.string())),
     /** Reserved before a best-effort holding reply so a retry never sends it twice. */
     holdingReplyReservedAt: v.optional(v.number()),
+    /** P1-4: earlier text lines of a burst this turn answers together (they are `coalesced`). */
+    coalescedCount: v.optional(v.number()),
 		channel: v.union(v.literal('web'), v.literal('line'), v.literal('facebook'), v.literal('instagram'), v.literal('whatsapp')),
 		eventKey: v.string(),
     recipient: v.optional(v.string()), recipientPhone: v.optional(v.string()), accountId: v.optional(v.string()), profileName: v.optional(v.string()),
@@ -86,7 +88,9 @@ export const channelEventsFields = {
 			v.literal('replied'),
 			v.literal('ignored'),
 			v.literal('failed'),
-      v.literal('reconciliation')
+      v.literal('reconciliation'),
+      /** P1-4: a text line folded into a newer line's turn, which answers both. */
+      v.literal('coalesced')
 		),
 		replyMode: v.optional(
 			v.union(

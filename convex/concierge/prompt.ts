@@ -165,7 +165,7 @@ function channelGuidance(channel: Doc<'conversations'>['channel'], siteUrl?: str
 }
 
 
-export type PromptInput = { userMessage: string; locale?: string; siteUrl?: string; propertySlug?: string; channel?: Doc<'conversations'>['channel'] };
+export type PromptInput = { userMessage: string; locale?: string; siteUrl?: string; propertySlug?: string; channel?: Doc<'conversations'>['channel']; burstText?: string };
 export function buildPrompt(input: PromptInput, session: Doc<'conversations'>, properties: Doc<'properties'>[], settings: EffectiveSettings, recentHistory: Array<{role: 'user' | 'assistant'; content: string}>, now: number): ChatMessage[] {
  // The same facts the Terms and booking summary show (shared/guestPolicy).
  const policy = guestPolicyFrom(settings);
@@ -229,7 +229,8 @@ STYLE:
 - Tone: ${settings.ai.tone}
 - Detect the language of the latest visitor message and reply in that same language
 - If the latest visitor message language is unclear, reply in English
-- Keep resort facts, prices, villa names, cancellation rules, discounts, and booking rules exactly consistent with the data above
+${input.burstText ? `- The guest sent several quick messages in a row. Answer every guest message since your last reply together in one coherent reply, not only the latest one.
+` : ''}- Keep resort facts, prices, villa names, cancellation rules, discounts, and booking rules exactly consistent with the data above
 - Do not translate villa names, price amounts, currency symbols, or booking rules into different facts
 ${live
 	? `- Do not claim that ${settings.businessName} is independently verified, rated or certified by anyone. If asked whether it is real, say this is the resort's own booking site and offer to help with villas, pricing, availability, or the 360° tour.`

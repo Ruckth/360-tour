@@ -8,7 +8,8 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../_generated/server';
 import { factEvidenceValidator, staffDraftValidator } from './validators';
 import { currentClaim } from './model';
-import { LEASE_MS, MAX_ATTEMPTS, nextEvent, reconcile, scheduleNext } from './pipeline';
+import { LEASE_MS, MAX_ATTEMPTS, reconcile, scheduleNext } from './pipeline';
+import { burstLocale, turnOwnership } from './burst';
 import { runTurnHandler } from '../concierge/model';
 import { fetchChannelProfile } from './channels/profile';
 import { buildAdminChatMetadataPatch, patchSessionAfterMessages } from './adminChatMetadata';
@@ -70,7 +71,9 @@ export const claim = internalMutation({
       return null;
     }
     if (!event.sessionId) return null;
-    if ((await nextEvent(ctx, event.sessionId))?._id !== event._id) return null;
+    const session = await ctx.db.get(event.sessionId);
+    const folded = await turnOwnership(ctx, event, session);
+    if (!folded) return null;
     if (event.status === 'processing' && (event.leaseExpiresAt ?? 0) > Date.now()) return null;
     if (event.deliveryStartedAt !== undefined) {
       await reconcile(ctx, event, 'Delivery may have succeeded before the worker stopped. Check provider history before sending again.');
@@ -84,7 +87,6 @@ export const claim = internalMutation({
       await scheduleNext(ctx, event.sessionId);
       return null;
     }
-    const session = await ctx.db.get(event.sessionId);
     if (session?.aiPaused && event.responseText && (event.providerRequests ?? 0) > 0) {
       await reconcile(ctx, event, 'An earlier provider request for this reply may have been accepted. Check provider history before replying.');
       return null;
@@ -94,11 +96,16 @@ export const claim = internalMutation({
       return null;
     }
     if (!session || session.aiPaused) {
-      await patchChannelEvent(ctx, event._id, { status: 'ignored', replyMode: 'ignored', processedAt: Date.now(), updatedAt: Date.now() });
+      // The whole burst is dropped together, so a resume can never answer older lines without the newest.
+      for (const line of [...folded, event]) await patchChannelEvent(ctx, line._id, { status: 'ignored', replyMode: 'ignored', processedAt: Date.now(), updatedAt: Date.now() });
       await scheduleNext(ctx, event.sessionId);
       return null;
     }
-    const patch = { status: 'processing' as const, claimToken: token, leaseExpiresAt: Date.now() + LEASE_MS, attempts: (event.attempts ?? 0) + 1, updatedAt: Date.now() };
+    // P1-4: older lines of the burst are answered by this turn, whose history includes them.
+    for (const line of folded) await patchChannelEvent(ctx, line._id, { status: 'coalesced', processedAt: Date.now(), updatedAt: Date.now() });
+    const locale = folded.length && !event.locale ? burstLocale(folded, event) : undefined;
+    const patch = { status: 'processing' as const, claimToken: token, leaseExpiresAt: Date.now() + LEASE_MS, attempts: (event.attempts ?? 0) + 1, updatedAt: Date.now(),
+      ...(folded.length ? { coalescedCount: folded.length } : {}), ...(locale ? { locale } : {}) };
     await patchChannelEvent(ctx, event._id, patch);
     // Independent recovery path if the scheduled action crashes and never executes catch/finally.
     await ctx.scheduler.runAfter(LEASE_MS + 1, internal.messaging.worker.run, { eventId });

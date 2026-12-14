@@ -9,3 +9,8 @@ vi.mock('convex-test', async importOriginal => {
     return t;
   } };
 });
+/**
+ * Existing Convex tests drive each turn as soon as it is accepted, so they run with burst coalescing off
+ * (`QUIET_MS=0`, the old immediate scheduling). convex/messaging/burst.test.ts stubs the production window.
+ */
+process.env.QUIET_MS ??= '0';
