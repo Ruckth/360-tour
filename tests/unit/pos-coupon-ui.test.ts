@@ -422,9 +422,9 @@ describe("customer display", () => {
   });
 
   it("thanks the guest with what the coupon saved", async () => {
-    await display({ ...shared, state: "paid", total: 175000, vat: 11449, amountPaid: 175000, receiptNumber: 318, paidAt: Date.now(), coupon: { code: "DCNT-SPA-500", saving: 50000 } });
+    await display({ ...shared, state: "paid", total: 175000, vat: 11449, amountPaid: 175000, receiptNumber: 318, paidAt: Date.now(), coupon: { code: "DCNT-SPA-500", saving: 50000 }, lines: [] });
     expect(document.querySelector('[data-testid="display-coupon-saved"]')?.textContent).toBe("You saved ฿500 with DCNT-SPA-500");
-    await display({ ...shared, state: "paid", total: 175000, vat: 11449, amountPaid: 175000, receiptNumber: 318, paidAt: Date.now(), coupon: null });
+    await display({ ...shared, state: "paid", total: 175000, vat: 11449, amountPaid: 175000, receiptNumber: 318, paidAt: Date.now(), coupon: null, lines: [] });
     expect(document.querySelector('[data-testid="display-coupon-saved"]')).toBeNull();
   });
 });

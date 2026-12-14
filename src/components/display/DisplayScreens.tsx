@@ -1,13 +1,17 @@
 import { formatOrderNumber, formatReceiptNumber } from "convex/shared/orderMath";
-import type { DisplayOrderState } from 'convex/shared/displayTypes';
-import { TicketPercent } from "lucide-react";
-import { useTranslations } from "use-intl";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { DisplayCoupon, DisplayLine, DisplayOrderState } from 'convex/shared/displayTypes';
+import { Check, TicketPercent } from "lucide-react";
+import { useFormatter, useTranslations } from "use-intl";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { formatMoney } from "@/shared/format";
 import { cn } from "@/lib/utils";
 import { maskVoucherCodes } from "convex/shared/voucherCode";
+import { diffRows, rowKey } from "./receipt-roll";
 
-/** What the customer display shows: pairing code, welcome, the order, and "Thank you" once paid. Large type, landscape or portrait. */
+/**
+ * What the customer display shows: pairing code, welcome, and one receipt per order that prints
+ * as staff add items, then totals, a PAID stamp and a cut once paid. Large type, landscape or portrait.
+ */
 
 type OrderState = Extract<DisplayOrderState, { state: "order" }>;
 /**
@@ -97,10 +101,33 @@ function useBefore(until: number | null) {
   return before;
 }
 
+/** The clock, ticking every second. */
+function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return now;
+}
+
+/** A media query's answer, kept current (false on the server). */
+function useMedia(query: string) {
+  const subscribe = useCallback((onChange: () => void) => {
+    const media = window.matchMedia?.(query);
+    media?.addEventListener("change", onChange);
+    return () => media?.removeEventListener("change", onChange);
+  }, [query]);
+  return useSyncExternalStore(subscribe, () => window.matchMedia?.(query).matches ?? false, () => false);
+}
+
 export function Screen({ state }: { state: DisplayOrderState }) {
   const showing = useBefore(shownUntil(state));
-  if (state.state === "idle" || !showing) return <Idle businessName={state.businessName} />;
-  return state.state === "order" ? <Order order={state} /> : <Paid paid={state} />;
+  // Done hides that order's Paid screen until the next order. paidAt names it: the display gets no ids.
+  const [doneFor, setDoneFor] = useState<number | null>(null);
+  if (state.state === "idle" || !showing || (state.state === "paid" && state.paidAt === doneFor)) return <Idle businessName={state.businessName} />;
+  // One receipt per order: it stays mounted from the first item to Paid, so the paper only adds what is new.
+  return <Receipt key={state.orderNumber ?? "draft"} state={state} onDone={setDoneFor} />;
 }
 
 function Idle({ businessName }: { businessName: string }) {
@@ -116,153 +143,365 @@ function Idle({ businessName }: { businessName: string }) {
   );
 }
 
-function Paid({ paid }: { paid: PaidState }) {
-  const t = useTranslations("Display");
-  return (
-    <Frame className="flex flex-col items-center justify-center gap-[5vh] px-[8vw] text-center">
-      <p className="font-serif text-3xl font-semibold tracking-tight lg:text-4xl">{paid.businessName}</p>
-      <span aria-hidden className="h-px w-20 bg-gold" />
-      <h1 className="text-balance text-6xl font-semibold leading-[1.05] tracking-tight lg:text-8xl">
-        {paid.customerFirstName ? t("thankYouName", { name: maskVoucherCodes(paid.customerFirstName) }) : t("thankYou")}
-      </h1>
-      <div className="space-y-3">
-        <p className="text-4xl font-semibold tabular-nums [overflow-wrap:anywhere] lg:text-5xl">
-          {/* Deposits can cover the whole order; "฿0 paid" would read oddly. */}
-          {paid.amountPaid > 0
-            ? t("amountPaid", { amount: formatMoney(paid.amountPaid, paid.currency) })
-            : t("paidInFull", { amount: formatMoney(paid.total, paid.currency) })}
-        </p>
-        <p className="text-xl text-muted-foreground tabular-nums lg:text-2xl">{t("vatIncludedIn", { vat: formatMoney(paid.vat, paid.currency), total: formatMoney(paid.total, paid.currency) })}</p>
-        {paid.coupon && paid.coupon.saving > 0 ? (
-          <p className="mx-auto inline-flex items-center gap-3 rounded-full border border-gold/50 bg-gold/10 px-6 py-2 text-xl font-medium text-gold-text tabular-nums [overflow-wrap:anywhere] lg:text-2xl" data-testid="display-coupon-saved">
-            <TicketPercent aria-hidden className="size-[1.1em] shrink-0" />
-            {t("savedWithCoupon", { amount: formatMoney(paid.coupon.saving, paid.currency), code: paid.coupon.code })}
-          </p>
-        ) : null}
-        {paid.voucherCodeMasks?.length ? (
-          <ul className="flex flex-wrap justify-center gap-3 text-xl text-muted-foreground lg:text-2xl" data-testid="display-voucher-codes">
-            {paid.voucherCodeMasks.map((mask, index) => {
-              const code = maskVoucherCodes(mask);
-              return <li key={index} className="rounded-full border border-border px-5 py-1.5 font-mono tracking-wide">{t("giftVoucherCode", { code })}</li>;
-            })}
-          </ul>
-        ) : null}
-        {paid.receiptNumber !== null ? (
-          <p className="text-xl text-muted-foreground tabular-nums lg:text-2xl">{t("receiptNumber", { number: formatReceiptNumber(paid.receiptNumber) })}</p>
-        ) : null}
-      </div>
-    </Frame>
-  );
+const canAnimate = (element: Element, reduced: boolean): boolean => !reduced && typeof element.animate === "function";
+
+/** A row that just printed or changed lights up once. */
+function flash(row: Element) {
+  row.animate([{ backgroundColor: "color-mix(in oklch, var(--gold) 30%, transparent)" }, { backgroundColor: "transparent" }], { duration: 1200, easing: "ease-out" });
 }
 
-function Order({ order }: { order: OrderState }) {
-  const t = useTranslations("Display");
-  const money = (amount: number) => formatMoney(amount, order.currency);
-  const newest = useRef<HTMLLIElement>(null);
-  const count = order.lines.length;
+/**
+ * The paper's rows print one at a time: each new row slides the paper up out of the slot by its
+ * own height (transform only), then the next one follows. Changed rows flash in place. Rows that
+ * were there when the screen opened (the first item, a reload) show at once, and so does everything
+ * with reduced motion.
+ */
+function useReceiptRoll(lines: readonly DisplayLine[], rows: number, reduced: boolean) {
+  const paper = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
-  const list = useRef<HTMLOListElement>(null);
+  const [visible, setVisible] = useState(rows);
+  if (visible > rows) setVisible(rows);
+  const shown = reduced ? rows : Math.min(visible, rows);
+
+  const printed = useRef(shown);
+  useLayoutEffect(() => {
+    const view = viewport.current;
+    const element = paper.current;
+    if (!view || !element) return;
+    const from = printed.current;
+    printed.current = shown;
+    view.scrollTop = view.scrollHeight;
+    let frame = 0;
+    const next = () => {
+      if (shown < rows) frame = window.requestAnimationFrame(() => setVisible(shown + 1));
+    };
+    const fresh = shown > from ? [...element.querySelectorAll<HTMLElement>("[data-row]")].filter((row) => Number(row.dataset.row) >= from) : [];
+    const height = fresh.reduce((sum, row) => sum + row.offsetHeight, 0);
+    if (!height || !canAnimate(element, reduced)) {
+      next();
+      return () => window.cancelAnimationFrame(frame);
+    }
+    fresh.forEach(flash);
+    fresh.find((row) => "stamp" in row.dataset)?.firstElementChild?.animate(
+      [{ transform: "scale(1.8)", opacity: 0 }, { transform: "scale(0.94)", opacity: 1, offset: 0.7 }, { transform: "none", opacity: 1 }],
+      { duration: 380, delay: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: "backwards" },
+    );
+    const feed = element.animate([{ transform: `translateY(${height}px)` }, { transform: "none" }], {
+      duration: Math.min(450, Math.max(200, height * 3)),
+      easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    });
+    feed.onfinish = next;
+    return () => {
+      feed.cancel();
+      window.cancelAnimationFrame(frame);
+    };
+  }, [shown, rows, reduced]);
+
+  // A row whose quantity or price changed keeps its place and flashes. Rows carry no ids: position + name.
+  const before = useRef(lines);
+  useLayoutEffect(() => {
+    const { added, changed } = diffRows(before.current, lines);
+    const kept = before.current.length;
+    before.current = lines;
+    const element = paper.current;
+    if (!element || !canAnimate(element, reduced)) return;
+    for (const index of [...changed, ...added.filter((i) => i < kept)]) {
+      const row = element.querySelector(`[data-row="${index}"]`);
+      if (row) flash(row);
+    }
+  }, [lines, reduced]);
+
+  return { paper, viewport, shown };
+}
+
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+const NO_LINES: DisplayLine[] = [];
+/** Touch screens get buttons; a TV or monitor without touch shows a countdown instead. */
+const TOUCH = "(any-pointer: coarse)";
+
+function Receipt({ state, onDone }: { state: OrderState | PaidState; onDone: (paidAt: number) => void }) {
+  const t = useTranslations("Display");
+  const reduced = useMedia(REDUCED_MOTION);
+  const money = (amount: number) => formatMoney(amount, state.currency);
+  const paid = state.state === "paid" ? state : null;
+  const order = state.state === "order" ? state : null;
+  // The coupon has its own row; "Discounts" is what staff took off.
+  const coupon = state.coupon && state.coupon.saving > 0 ? state.coupon : null;
+  // A server from before the Paid screen carried its rows sends none.
+  const lines = state.lines ?? NO_LINES;
+  const footer = paid ? paidRows(paid, coupon, t, money) : [];
+  const rows = lines.length + footer.length;
+  const { paper, viewport, shown } = useReceiptRoll(lines, rows, reduced);
+  const cut = paid !== null && shown >= rows;
+  const items = lines.reduce((sum, line) => sum + line.qty, 0);
+
   const [overflow, setOverflow] = useState({ above: false, below: false });
   useEffect(() => {
     const element = viewport.current;
-    if (!element || !list.current) return;
+    if (!element || !paper.current) return;
     const measure = () => setOverflow({
       above: element.scrollTop > 1,
       below: element.scrollHeight - element.clientHeight - element.scrollTop > 1,
     });
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(element);
-    observer?.observe(list.current);
+    observer?.observe(paper.current);
     element.addEventListener("scroll", measure, { passive: true });
     return () => {
       observer?.disconnect();
       element.removeEventListener("scroll", measure);
     };
-  }, []);
-  // The coupon has its own row; "Discounts" is what staff took off.
-  const coupon = order.coupon && order.coupon.saving > 0 ? order.coupon : null;
-  const staffDiscount = order.discount - (coupon?.saving ?? 0);
-  const hasDepositSurplus = order.lines.some((line) => line.depositSurplus);
+  }, [paper, viewport]);
 
-  // Also on switching orders: another order with the same line count can have taller rows.
-  useEffect(() => {
-    newest.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-  }, [count, order.orderNumber]);
-
+  const steps = <ProgressSteps done={cut ? 3 : paid ? 2 : 0} items={items} paidAt={paid?.paidAt ?? null} receiptNumber={paid?.receiptNumber ?? null} />;
   return (
     <Frame className="flex h-dvh flex-col">
       <header className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-8 gap-y-2 px-[5vw] pb-[3vh] pt-[5vh]">
-        <p className="font-serif text-3xl font-semibold tracking-tight lg:text-4xl">{order.businessName}</p>
+        <p className="font-serif text-3xl font-semibold tracking-tight lg:text-4xl">{state.businessName}</p>
         <p className="text-2xl text-muted-foreground lg:text-3xl">
-          {order.customerFirstName ? t("welcomeName", { name: maskVoucherCodes(order.customerFirstName) }) : t("yourOrder")}
-          {order.orderNumber !== null ? <span className="ml-4 tabular-nums">· {t("orderNumber", { number: formatOrderNumber(order.orderNumber) })}</span> : null}
+          {order ? (order.customerFirstName ? t("welcomeName", { name: maskVoucherCodes(order.customerFirstName) }) : t("yourOrder")) : null}
+          {state.orderNumber !== null ? <span className="ml-4 tabular-nums">{order ? "· " : null}{t("orderNumber", { number: formatOrderNumber(state.orderNumber) })}</span> : null}
         </p>
       </header>
 
       <div className="grid min-h-0 flex-1 gap-[3vw] px-[5vw] pb-[5vh] portrait:grid-rows-[minmax(0,1fr)_auto] landscape:grid-cols-[minmax(0,1fr)_minmax(22rem,36%)] landscape:grid-rows-[minmax(0,1fr)]">
-        <section className="flex min-h-0 flex-col gap-2">
-          <p className="shrink-0 text-sm text-muted-foreground">{count} {count === 1 ? "item" : "items"}{overflow.above ? " · ↑ More above" : ""}{overflow.below ? " · ↓ More below" : ""}</p>
-          <div ref={viewport} className="min-h-0 overflow-y-auto overscroll-contain">
-          <ol ref={list} className="flex flex-col gap-1.5">
-            {order.lines.map((line, index) => {
-              const isNewest = index === count - 1;
-              const notes = [
-                line.detail ? maskVoucherCodes(line.detail) : null,
-                line.qty > 1 ? t("qtyTimes", { qty: line.qty, price: money(line.price) }) : null,
-                line.price !== line.unitPrice ? t("priceWas", { price: money(line.unitPrice) }) : null,
-                line.discount - line.couponDiscount > 0 ? t("lineDiscount", { amount: money(line.discount - line.couponDiscount) }) : null,
-                line.couponDiscount > 0 && order.coupon ? t("lineCoupon", { amount: money(line.couponDiscount), code: order.coupon.code }) : null,
-                line.deposit > 0 ? t(line.depositSurplus ? "lineDepositApplied" : "lineDeposit", { amount: money(line.deposit) }) : null,
-                line.depositSurplus ? t("lineDepositSurplus", { amount: money(line.depositSurplus) }) : null,
-              ].filter(Boolean);
-              return (
-                <li
-                  // Re-keyed when a line is added so the newest row fades in.
-                  key={isNewest ? `newest-${count}` : index}
-                  ref={isNewest ? newest : undefined}
-                  className={cn(
-                    "flex items-baseline gap-6 rounded-2xl border px-6 py-5 transition-colors duration-700",
-                    isNewest ? "display-line-in border-gold/40 bg-gold/10" : "border-transparent",
-                  )}
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words text-2xl font-medium leading-snug xl:text-3xl">{maskVoucherCodes(line.name)}</p>
-                    {notes.length ? (
-                      <p className="mt-1.5 flex flex-wrap gap-x-5 text-lg tabular-nums text-muted-foreground xl:text-xl">
-                        {notes.map((note, i) => <span key={i} className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{note}</span>)}
-                      </p>
-                    ) : null}
-                  </div>
-                  <p className="max-w-[50%] shrink-0 text-right text-2xl font-semibold tabular-nums [overflow-wrap:anywhere] xl:text-3xl">{money(line.total)}</p>
-                </li>
-              );
-            })}
-          </ol>
+        <section className="flex min-h-0 flex-col">
+          <p className="min-h-6 shrink-0 pb-2 text-sm text-muted-foreground">
+            {[overflow.above ? t("moreAbove") : null, overflow.below ? t("moreBelow") : null].filter(Boolean).join(" · ")}
+          </p>
+          {/* The paper sits on the printer slot and grows upward; a long order scrolls. */}
+          <div ref={viewport} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+            <div ref={paper} data-cut={cut || undefined} className="receipt-paper mx-auto mt-auto w-full max-w-[44rem] bg-white px-[clamp(1rem,2.5vw,2rem)] pb-6 pt-8 font-mono text-neutral-800">
+              <ol>
+                {lines.slice(0, shown).map((line, index) => (
+                  <ReceiptLine key={rowKey(line, index)} index={index} line={line} coupon={state.coupon} money={money} />
+                ))}
+              </ol>
+              {footer.slice(0, Math.max(0, shown - lines.length)).map(({ key, node, stamp }, index) => (
+                <div key={key} data-row={lines.length + index} data-stamp={stamp || undefined}>{node}</div>
+              ))}
+            </div>
+          </div>
+          <div aria-hidden className="relative z-10 mx-auto h-10 w-full max-w-[48rem] shrink-0 rounded-t-2xl border border-b-0 border-border bg-card shadow-[0_-8px_16px_-12px_rgb(0_0_0/0.3)]">
+            <span className="absolute inset-x-[5%] -top-0.5 h-1.5 rounded-full bg-navy" />
           </div>
         </section>
 
-        <aside className="flex flex-col justify-end landscape:self-end">
-          <div className={cn(GLASS_CARD, "@container p-[clamp(1.5rem,3vw,2.75rem)]")}>
-            <dl className="space-y-3 text-xl xl:text-2xl">
-              <TotalRow label={t("subtotal")} value={money(order.subtotal)} />
-              {staffDiscount > 0 ? <TotalRow label={t("discounts")} value={`−${money(staffDiscount)}`} /> : null}
-              {coupon ? <TotalRow label={t("couponRow", { code: coupon.code })} value={`−${money(coupon.saving)}`} highlight /> : null}
-              <TotalRow label={t("vatIncluded")} value={money(order.vat)} />
-              {order.deposit > 0 ? <TotalRow label={t(hasDepositSurplus ? "advanceApplied" : "paidInAdvance")} value={`−${money(order.deposit)}`} /> : null}
-            </dl>
-            <div className="my-6 h-px bg-border" />
-            <div className="flex flex-col gap-2">
-              <p className="text-lg font-semibold uppercase tracking-[0.16em] text-muted-foreground">{t("toPay")}</p>
-              {/* As in the checkout's Due: never wider than the card, wrapping if it must (e.g. ฿1,000,000.50 on a 1024px iPad). */}
-              <p className="min-w-0 text-right text-[min(6.5rem,13cqi)] font-semibold leading-none tracking-tight tabular-nums [overflow-wrap:anywhere]" aria-live="polite">
-                {money(order.due)}
+        {paid ? (
+          <aside className="flex flex-col justify-end gap-[4vh] landscape:self-end">
+            <h1 className="text-balance text-5xl font-semibold leading-[1.05] tracking-tight lg:text-7xl">
+              {paid.customerFirstName ? t("thankYouName", { name: maskVoucherCodes(paid.customerFirstName) }) : t("thankYou")}
+            </h1>
+            {steps}
+            <div className="space-y-3">
+              <p className="text-4xl font-semibold tabular-nums [overflow-wrap:anywhere] lg:text-5xl">
+                {/* Deposits can cover the whole order; "฿0 paid" would read oddly. */}
+                {paid.amountPaid > 0 ? t("amountPaid", { amount: money(paid.amountPaid) }) : t("paidInFull", { amount: money(paid.total) })}
               </p>
+              <p className="text-xl text-muted-foreground tabular-nums lg:text-2xl">{t("vatIncludedIn", { vat: money(paid.vat), total: money(paid.total) })}</p>
+              {coupon ? (
+                <p className="inline-flex items-center gap-3 rounded-full border border-gold/50 bg-gold/10 px-6 py-2 text-xl font-medium text-gold-text tabular-nums [overflow-wrap:anywhere] lg:text-2xl" data-testid="display-coupon-saved">
+                  <TicketPercent aria-hidden className="size-[1.1em] shrink-0" />
+                  {t("savedWithCoupon", { amount: money(coupon.saving), code: coupon.code })}
+                </p>
+              ) : null}
+              {paid.voucherCodeMasks?.length ? (
+                <ul className="flex flex-wrap gap-3 text-xl text-muted-foreground lg:text-2xl" data-testid="display-voucher-codes">
+                  {paid.voucherCodeMasks.map((mask, index) => (
+                    <li key={index} className="rounded-full border border-border px-5 py-1.5 font-mono tracking-wide">{t("giftVoucherCode", { code: maskVoucherCodes(mask) })}</li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
-          </div>
-        </aside>
+            <div className="min-h-16">{cut ? <PaidActions paidAt={paid.paidAt} onDone={() => onDone(paid.paidAt)} /> : null}</div>
+          </aside>
+        ) : order ? (
+          <aside className="flex flex-col justify-end gap-[4vh] landscape:self-end">
+            {steps}
+            <OrderTotals order={order} coupon={coupon} money={money} reduced={reduced} />
+          </aside>
+        ) : null}
       </div>
     </Frame>
   );
+}
+
+type Money = (amount: number) => string;
+type Translate = ReturnType<typeof useTranslations<"Display">>;
+
+/** What the paper prints once paid: totals, VAT, the receipt number and the PAID stamp. No tenders. */
+function paidRows(paid: PaidState, coupon: DisplayCoupon | null, t: Translate, money: Money) {
+  const rows: { key: string; node: ReactNode; stamp?: boolean }[] = [
+    { key: "rule", node: <div className="py-3"><div className="border-t-2 border-dashed border-neutral-300" /></div> },
+  ];
+  if (coupon) rows.push({ key: "coupon", node: <PaperRow label={t("couponRow", { code: coupon.code })} value={`−${money(coupon.saving)}`} /> });
+  rows.push({ key: "total", node: <PaperRow label={t("total")} value={money(paid.total)} strong /> });
+  rows.push({ key: "vat", node: <PaperRow label={t("vatIncluded")} value={money(paid.vat)} /> });
+  if (paid.total > paid.amountPaid) rows.push({ key: "advance", node: <PaperRow label={t("paidInAdvance")} value={`−${money(paid.total - paid.amountPaid)}`} /> });
+  if (paid.receiptNumber !== null) rows.push({ key: "receipt", node: <p className="px-3 pt-4 text-center text-xl tabular-nums">{t("receiptNumber", { number: formatReceiptNumber(paid.receiptNumber) })}</p> });
+  rows.push({
+    key: "stamp",
+    stamp: true,
+    node: (
+      <div className="grid place-items-center pb-2 pt-5">
+        <span className="-rotate-9 rounded-xl border-4 border-emerald-600 px-5 py-1.5 font-sans text-3xl font-bold uppercase tracking-[0.2em] text-emerald-600">{t("paidStamp")}</span>
+      </div>
+    ),
+  });
+  return rows;
+}
+
+function PaperRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className={cn("flex items-baseline justify-between gap-6 px-3 py-1.5 text-xl tabular-nums xl:text-2xl", strong && "text-2xl font-semibold xl:text-3xl")}>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+      <span className="shrink-0 text-right">{value}</span>
+    </div>
+  );
+}
+
+function ReceiptLine({ line, index, coupon, money }: { line: DisplayLine; index: number; coupon: DisplayCoupon | null; money: Money }) {
+  const t = useTranslations("Display");
+  const notes = [
+    line.detail ? maskVoucherCodes(line.detail) : null,
+    line.qty > 1 ? t("qtyTimes", { qty: line.qty, price: money(line.price) }) : null,
+    line.price !== line.unitPrice ? t("priceWas", { price: money(line.unitPrice) }) : null,
+    line.discount - line.couponDiscount > 0 ? t("lineDiscount", { amount: money(line.discount - line.couponDiscount) }) : null,
+    line.couponDiscount > 0 && coupon ? t("lineCoupon", { amount: money(line.couponDiscount), code: coupon.code }) : null,
+    line.deposit > 0 ? t(line.depositSurplus ? "lineDepositApplied" : "lineDeposit", { amount: money(line.deposit) }) : null,
+    line.depositSurplus ? t("lineDepositSurplus", { amount: money(line.depositSurplus) }) : null,
+  ].filter(Boolean);
+  return (
+    <li data-row={index} className="flex items-baseline gap-6 rounded-lg px-3 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="break-words text-2xl font-medium leading-snug xl:text-3xl">{maskVoucherCodes(line.name)}</p>
+        {notes.length ? (
+          <p className="mt-1.5 flex flex-wrap gap-x-5 text-lg tabular-nums text-neutral-600 xl:text-xl">
+            {notes.map((note, i) => <span key={i} className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{note}</span>)}
+          </p>
+        ) : null}
+      </div>
+      <p className="max-w-[50%] shrink-0 text-right text-2xl font-semibold tabular-nums [overflow-wrap:anywhere] xl:text-3xl">{money(line.total)}</p>
+    </li>
+  );
+}
+
+/** Order → Paid → Receipt. `done` counts the finished steps: 0 while ordering, 2 once paid, 3 when the receipt is cut. */
+function ProgressSteps({ done, items, paidAt, receiptNumber }: { done: number; items: number; paidAt: number | null; receiptNumber: number | null }) {
+  const t = useTranslations("Display");
+  const format = useFormatter();
+  const steps = [
+    { label: t("stepOrder"), note: t("stepItems", { count: items }) },
+    { label: t("stepPaid"), note: paidAt === null ? null : format.dateTime(paidAt, { hour: "2-digit", minute: "2-digit" }) },
+    { label: t("stepReceipt"), note: receiptNumber === null || done < 3 ? null : formatReceiptNumber(receiptNumber) },
+  ];
+  return (
+    <ol aria-label={t("progress")} className="relative grid grid-cols-3 text-center">
+      <span aria-hidden className="absolute inset-x-[16.66%] top-[1.125rem] h-1 -translate-y-1/2 rounded-full bg-border" />
+      <span
+        aria-hidden
+        className="absolute left-[16.66%] top-[1.125rem] h-1 w-[66.68%] origin-left -translate-y-1/2 rounded-full bg-gold transition-transform duration-700 motion-reduce:transition-none"
+        style={{ transform: `scaleX(${Math.max(0, done - 1) / 2})` }}
+      />
+      {steps.map((step, index) => {
+        const finished = index < done;
+        return (
+          <li key={index} aria-current={index === done ? "step" : undefined} className="relative flex flex-col items-center gap-1.5 text-lg font-semibold">
+            <span
+              aria-hidden
+              className={cn(
+                "grid size-9 place-items-center rounded-full border-2 bg-card text-base tabular-nums transition-colors duration-300 motion-reduce:transition-none",
+                finished ? "border-emerald-600 bg-emerald-600 text-white" : index === done ? "border-gold text-foreground ring-4 ring-gold/25" : "border-border text-muted-foreground",
+              )}
+            >
+              {finished ? <Check className="size-5" strokeWidth={3} /> : index + 1}
+            </span>
+            {step.label}
+            <span className="min-h-[1.5em] text-base font-medium tabular-nums text-muted-foreground">{step.note}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Touch screens get Done, which drains over the time the Paid screen stays up; other screens just say when it goes. */
+function PaidActions({ paidAt, onDone }: { paidAt: number; onDone: () => void }) {
+  const t = useTranslations("Display");
+  const touch = useMedia(TOUCH);
+  const left = Math.max(0, paidAt + PAID_SHOWN_MS - useNow());
+  const seconds = Math.ceil(left / 1000);
+  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  if (!touch) return <p className="display-line-in text-xl text-muted-foreground tabular-nums lg:text-2xl">{t("backToWelcomeIn", { time })}</p>;
+  return (
+    // "Receipt on phone" will sit beside Done.
+    <div className="display-line-in flex gap-4">
+      <button
+        type="button"
+        onClick={onDone}
+        className="relative flex min-h-16 flex-1 items-center justify-center gap-3 overflow-hidden rounded-2xl border-2 border-border bg-card px-6 text-2xl font-semibold outline-none focus-visible:ring-4 focus-visible:ring-ring"
+      >
+        <Check aria-hidden className="size-7" />
+        {t("done")}
+        <span aria-hidden className="text-lg font-medium tabular-nums text-muted-foreground">{time}</span>
+        <span
+          aria-hidden
+          className="absolute inset-x-0 bottom-0 h-1 origin-left bg-gold transition-transform duration-1000 ease-linear motion-reduce:transition-none"
+          style={{ transform: `scaleX(${left / PAID_SHOWN_MS})` }}
+        />
+      </button>
+    </div>
+  );
+}
+
+function OrderTotals({ order, coupon, money, reduced }: { order: OrderState; coupon: DisplayCoupon | null; money: Money; reduced: boolean }) {
+  const t = useTranslations("Display");
+  const staffDiscount = order.discount - (coupon?.saving ?? 0);
+  const hasDepositSurplus = order.lines.some((line) => line.depositSurplus);
+  return (
+    <div className={cn(GLASS_CARD, "@container p-[clamp(1.5rem,3vw,2.75rem)]")}>
+      <dl className="space-y-3 text-xl xl:text-2xl">
+        <TotalRow label={t("subtotal")} value={money(order.subtotal)} />
+        {staffDiscount > 0 ? <TotalRow label={t("discounts")} value={`−${money(staffDiscount)}`} /> : null}
+        {coupon ? <TotalRow label={t("couponRow", { code: coupon.code })} value={`−${money(coupon.saving)}`} highlight /> : null}
+        <TotalRow label={t("vatIncluded")} value={money(order.vat)} />
+        {order.deposit > 0 ? <TotalRow label={t(hasDepositSurplus ? "advanceApplied" : "paidInAdvance")} value={`−${money(order.deposit)}`} /> : null}
+      </dl>
+      <div className="my-6 h-px bg-border" />
+      <div className="flex flex-col gap-2">
+        <p className="text-lg font-semibold uppercase tracking-[0.16em] text-muted-foreground">{t("toPay")}</p>
+        {/* As in the checkout's Due: never wider than the card, wrapping if it must (e.g. ฿1,000,000.50 on a 1024px iPad). */}
+        <p className="min-w-0 text-right text-[min(6.5rem,13cqi)] font-semibold leading-none tracking-tight tabular-nums [overflow-wrap:anywhere]">
+          <span aria-hidden><CountUp value={order.due} format={money} reduced={reduced} /></span>
+          <span className="sr-only" aria-live="polite">{money(order.due)}</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const COUNT_MS = 500;
+
+/** A total that counts to its new value (ease-out), once per change. With reduced motion it just changes. */
+function CountUp({ value, format, reduced }: { value: number; format: Money; reduced: boolean }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = from.current;
+    if (reduced || start === value) {
+      from.current = value;
+      return;
+    }
+    const began = performance.now();
+    let frame = window.requestAnimationFrame(function step(now) {
+      const k = Math.min(1, Math.max(0, now - began) / COUNT_MS);
+      from.current = Math.round(start + (value - start) * (1 - (1 - k) ** 3));
+      setShown(from.current);
+      if (k < 1) frame = window.requestAnimationFrame(step);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [value, reduced]);
+  return format(reduced ? value : shown);
 }
 
 function TotalRow({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {

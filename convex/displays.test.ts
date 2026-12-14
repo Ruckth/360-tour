@@ -453,11 +453,13 @@ describe('display order projection', () => {
 		expect(await current()).toMatchObject({ state: 'order', total: 5000 });
 	});
 
-	it('thanks the guest once paid, with what was paid at the counter and the receipt number', async () => {
+	it('thanks the guest once paid, with what was paid at the counter, the receipt number and the printed rows', async () => {
 		const { admin, current, show, settle } = await showing();
 		const customerId = await admin.mutation(api.pos.customers.createCustomer, { name: 'Somchai Jaidee', phone: '+66 89 000 0000' });
 		const { orderId, lineId } = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'extra', name: 'Spa day', price: 250000 } });
 		await admin.mutation(api.pos.commands.updateLine.updateLine, { lineId, discount: { type: 'amount', value: 50000 } });
+		const juice = await admin.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Juice', price: 12000 } });
+		await admin.mutation(api.pos.commands.overrideLinePrice.overrideLinePrice, { lineId: juice.lineId, price: 9950, note: 'Staff gave happy hour' });
 		await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId });
 		await show(orderId);
 		await settle(orderId);
@@ -465,9 +467,16 @@ describe('display order projection', () => {
 		const state = await current();
 		expect(state).toEqual({
 			state: 'paid', businessName: 'Auralis Cove Retreat', customerFirstName: 'Somchai', orderNumber: 1, currency: 'THB',
-			total: 200000, vat: 13084, amountPaid: 200000, coupon: null, receiptNumber: 1, paidAt: Date.now()
+			total: 209950, vat: 13735, amountPaid: 209950, coupon: null, receiptNumber: 1, paidAt: Date.now(),
+			lines: [
+				{ name: 'Spa day', detail: null, qty: 1, unitPrice: 250000, price: 250000, discount: 50000, couponDiscount: 0, total: 200000, deposit: 0 },
+				{ name: 'Juice', detail: null, qty: 1, unitPrice: 12000, price: 9950, discount: 0, couponDiscount: 0, total: 9950, deposit: 0 }
+			]
 		});
-		expect(JSON.stringify(state)).not.toMatch(/Jaidee|\+66|cash|admin@example\.com/);
+		// The paid rows keep the order's whitelist: no ids, notes, staff, contact details or tenders.
+		const json = JSON.stringify(state);
+		expect(json).not.toMatch(/Jaidee|\+66|cash|tender|method|happy hour|admin@example\.com/i);
+		for (const id of [orderId, lineId, juice.lineId, customerId]) expect(json).not.toContain(id);
 	});
 
 	it('follows the order the driving checkout shows last', async () => {
