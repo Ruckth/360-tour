@@ -139,11 +139,25 @@ export function adminCouponPath(couponId: string): AdminHref {
   return `/admin/marketing/coupons/${couponId}`;
 }
 
+/** Hotel sub-pages, in sidebar order. `/admin/hotel` opens Bookings. */
+export const ADMIN_HOTEL_PAGES = [
+  { id: "bookings", href: "/admin/hotel", label: "Bookings", keywords: ["reservations", "calendar", "tourScenes"] },
+  { id: "stay-addons", href: "/admin/hotel/stay-addons", label: "Stay add-ons", keywords: ["addons", "breakfast", "extra bed", "catalogue", "upsell"] },
+] as const;
+
 /** Sidebar sections, in order. Add a route `src/start-app/routes/admin.<section>.tsx` and list it here. */
 export const ADMIN_NAV: readonly AdminNavItem[] = [
   { href: "/admin/today", label: "Today", icon: House, keywords: ["home", "summary", "arrivals", "departures", "dashboard"] },
   { href: "/admin/chats", label: "Chats", icon: MessageCircle, tabBar: true, keywords: ["inbox", "messages", "conversations"] },
-  { href: "/admin/hotel", label: "Hotel bookings", shortLabel: "Hotel", icon: BedDouble, tabBar: true, keywords: ["reservations", "tourScenes"] },
+  {
+    href: "/admin/hotel",
+    label: "Hotel bookings",
+    shortLabel: "Hotel",
+    icon: BedDouble,
+    tabBar: true,
+    keywords: ["reservations", "tourScenes", "stay add-ons"],
+    children: ADMIN_HOTEL_PAGES.map(({ href, label, keywords }) => ({ href, label, keywords })),
+  },
   {
     href: "/admin/staff/calendar",
     label: "Staff bookings",

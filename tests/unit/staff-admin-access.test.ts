@@ -128,7 +128,7 @@ describe("redirects by staff role", () => {
   const cashier = staffAccessFor("cashier");
   const manager = staffAccessFor("manager");
 
-  it.each(["/admin/chats", "/admin/hotel", "/admin/staff/calendar", "/admin/settings", "/admin/marketing/dashboard", "/admin/properties/abc"])(
+  it.each(["/admin/chats", "/admin/hotel", "/admin/hotel/stay-addons", "/admin/staff/calendar", "/admin/settings", "/admin/marketing/dashboard", "/admin/properties/abc"])(
     "sends a cashier from %s to checkout",
     (path) => expect(adminAccessRedirect(path, null, cashier)).toBe("/admin/checkout"),
   );
@@ -203,6 +203,16 @@ describe("stale admin bookmark recovery (N06)", () => {
     const recovery = adminSectionRecovery("/admin/staff/old-tab", adminNavFor(staffAccessFor("manager")));
     expect(recovery?.label).toBe("Staff bookings");
     expect(recovery?.links.map((link) => link.label)).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons"]);
+  });
+
+  it("offers the Hotel sub-pages a manager may open for an unknown hotel sub-page", () => {
+    const recovery = adminSectionRecovery("/admin/hotel/old-page", adminNavFor(staffAccessFor("manager")));
+    expect(recovery?.label).toBe("Hotel bookings");
+    expect(recovery?.links.map((link) => [link.label, link.href])).toEqual([
+      ["Bookings", "/admin/hotel"],
+      ["Stay add-ons", "/admin/hotel/stay-addons"],
+    ]);
+    expect(adminSectionRecovery("/admin/hotel/old-page", adminNavFor(staffAccessFor("cashier")))).toBeNull();
   });
 
   it("offers Marketing pages only with marketing access", () => {

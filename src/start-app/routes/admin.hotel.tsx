@@ -1,8 +1,17 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { StartAdminHotelRoute } from "../admin/StartAdminHotelRoute";
-import { StartAdminViewError } from "../admin/AdminBoundaries";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { StartAdminNotFound, StartAdminViewError } from "../admin/AdminBoundaries";
+import { StartAdminHotelLayoutRoute } from "../admin/StartAdminHotelRoute";
 
 export const Route = createFileRoute("/admin/hotel")({
-  component: StartAdminHotelRoute,
+  component: AdminHotelLayout,
   errorComponent: StartAdminViewError,
+  notFoundComponent: StartAdminNotFound,
 });
+
+function AdminHotelLayout() {
+  return (
+    <StartAdminHotelLayoutRoute>
+      <Outlet />
+    </StartAdminHotelLayoutRoute>
+  );
+}

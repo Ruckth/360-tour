@@ -75,6 +75,18 @@ export const commonAppointmentQuestions = [
   appointment("preferredDate", "Preferred date", "Record an alternate date if the guest has one.", "date", { fulfillmentAudience: "desk" }),
 ];
 
+/** Approved stay add-on guest questions (D5: picked from the catalogue, no free-form question builder). */
+export const stayAddOnQuestionCatalog: IntakeField[] = [
+  appointment("menu", "Menu preference", "Plan the menu."),
+  appointment("diners", "Diner count", "Plan portions.", "count"),
+  appointment("setting", "Preferred setting", "Help the team prepare the space.", "choice", { choices: ["Indoor", "Outdoor", "No preference"] }),
+  appointment("prepareSupplies", "Prepare supplies?", "Help the team set up in advance.", "boolean"),
+];
+
+export const stayAddOnQuestionBaseline: IntakePreferences = Object.fromEntries(
+  stayAddOnQuestionCatalog.map((field) => [field.key, "off" as const]),
+);
+
 export function appointmentQuestionCatalog(slug: string) {
   return [...commonAppointmentQuestions, ...(presets.get(slug) ?? [])];
 }

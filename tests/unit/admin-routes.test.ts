@@ -5,6 +5,7 @@ import {
   adminMarketingPath,
   adminNavItem,
   adminPagePath,
+  adminPageTitle,
   adminRedirectPath,
   adminStaffTabPath,
   isAdminMarketingPage,
@@ -19,6 +20,7 @@ describe("admin routes", () => {
   it.each([
     ["/admin/chats", "Chats"],
     ["/admin/hotel", "Hotel bookings"],
+    ["/admin/hotel/stay-addons", "Hotel bookings"],
     ["/admin/staff/calendar", "Staff bookings"],
     ["/admin/staff/staff", "Staff bookings"],
     ["/admin/staff/services", "Staff bookings"],
@@ -57,6 +59,7 @@ describe("admin routes", () => {
     ["/admin/staff/unknown", null],
     ["/admin/chats", null],
     ["/admin/hotel", null],
+    ["/admin/hotel/stay-addons", null],
     ["/admin/staff/services", null],
     ["/admin/staff/roster", null],
     ["/admin/properties", null],
@@ -127,6 +130,7 @@ describe("admin routes", () => {
     it("finds sub-pages by label or keyword and keeps their section", () => {
       expect(shown("roster")).toEqual([["Staff bookings", ["Roster"]]]);
       expect(shown("hot stones")).toEqual([["Staff bookings", ["Add-ons"]]]);
+      expect(shown("stay add-ons")).toEqual([["Hotel bookings", ["Stay add-ons"]]]);
       expect(shown("whatsapp")).toEqual([["Settings", ["Channels"]]]);
       expect(shown("coupon")).toEqual([["Marketing", ["Coupons"]]]);
       expect(shown("qr")).toEqual([["Marketing", ["Links & QR"]]]);
@@ -162,9 +166,21 @@ describe("admin routes", () => {
   });
 
   describe("active sub-page", () => {
+    const hotel = ADMIN_NAV.find((item) => item.label === "Hotel bookings")!;
     const staff = ADMIN_NAV.find((item) => item.label === "Staff bookings")!;
     const settings = ADMIN_NAV.find((item) => item.label === "Settings")!;
     const marketing = ADMIN_NAV.find((item) => item.label === "Marketing")!;
+
+    it("matches Hotel bookings sub-pages from the path and keeps /admin/hotel active with query params", () => {
+      expect(hotel.children?.map((child) => [child.label, child.href])).toEqual([
+        ["Bookings", "/admin/hotel"],
+        ["Stay add-ons", "/admin/hotel/stay-addons"],
+      ]);
+      expect(activeAdminSubLink(hotel, "/admin/hotel", null)).toBe("/admin/hotel");
+      expect(activeAdminSubLink(hotel, "/admin/hotel/stay-addons", null)).toBe("/admin/hotel/stay-addons");
+      expect(adminPageTitle("/admin/hotel", null)).toBe("Bookings · Hotel bookings · Admin");
+      expect(adminPageTitle("/admin/hotel/stay-addons", null)).toBe("Stay add-ons · Hotel bookings · Admin");
+    });
 
     it("matches the staff tab from the path", () => {
       expect(activeAdminSubLink(staff, "/admin/staff/roster", null)).toBe("/admin/staff/roster");

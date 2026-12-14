@@ -1,8 +1,16 @@
 import { confirmationDetails, confirmationRecipient } from './validators';
+import { intakePreferencesValidator } from '../shared/intakeCatalog';
 import { intakeAnswersValidator } from '../shared/intakeRules';
 import { availabilityStatus, cancellationExceptionValidator, registrationRevealPurpose, termsAcceptanceValidator } from './validators';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { stayRangeFinalValidator, stayRangeOfferValidator } from '../shared/stayRange';
+import { vatProfile } from '../shared/commerce/validators';
+import {
+  stayAddOnChargeUnitValidator,
+  stayAddOnMaxScopeValidator,
+  stayAddOnPropertyScopeValidator,
+  stayAddOnStatusValidator,
+} from '../shared/stayAddOns';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { bookingPriceOverride, gatewayTender, paymentProvider, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
@@ -458,5 +466,31 @@ export const bookingsTables = {
 		.index('by_icalSourceId', ['icalSourceId'])
 		.index('by_dateBlockId', ['dateBlockId'])
 		.index('by_bookingId', ['bookingId'])
-        .index('by_property_date', ['propertyId', 'date'])
+        .index('by_property_date', ['propertyId', 'date']),
+
+	/** Stay add-ons catalogue (Hotel › Stay add-ons › Catalogue). Archived items stay in DB for sold rows. */
+	stayAddOns: defineTable({
+		name: v.string(),
+		description: v.string(),
+		imageUrl: v.optional(v.string()),
+		imageStorageId: v.optional(v.id('_storage')),
+		/** Price in integer satang (minor units). */
+		price: v.number(),
+		currency: v.string(),
+		chargeUnit: stayAddOnChargeUnitValidator,
+		vatProfile,
+		noticeHours: v.number(),
+		maxScope: stayAddOnMaxScopeValidator,
+		maxPerStay: v.optional(v.number()),
+		maxByPropertyId: v.optional(v.record(v.id('properties'), v.number())),
+		propertyScope: stayAddOnPropertyScopeValidator,
+		propertyIds: v.array(v.id('properties')),
+		requiresConfirmation: v.boolean(),
+		questionPreferences: intakePreferencesValidator,
+		status: stayAddOnStatusValidator,
+		archivedAt: v.optional(v.number()),
+		revision: v.optional(v.number()),
+		createdAt: v.number(),
+		updatedAt: v.number(),
+	}).index('by_status', ['status']),
 };
