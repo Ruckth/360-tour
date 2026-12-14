@@ -198,7 +198,9 @@ export async function deliveryFailed(
     .withIndex("by_sessionId_and_role_and_timestamp", q => q.eq("sessionId", sessionId).eq("role", "assistant"))
     .order("desc").first();
   if (newestReply && newestReply._id !== sent.messageId) return;
-  if (session.resolvedAt !== undefined && session.resolvedAt >= sent.sentAt && session.resolutionMessageId !== sent.messageId) return;
+  // A later resolution wins, unless it is this reply's own AI resolution ("finish without reply" keeps the old message id).
+  if (session.resolvedAt !== undefined && session.resolvedAt >= sent.sentAt
+    && (session.resolutionSource === "manual" || session.resolutionMessageId !== sent.messageId)) return;
   await ctx.db.patch(sessionId, {
     inboxState: "needs_staff",
     inboxReason: "send_failed",

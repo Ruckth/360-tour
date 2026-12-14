@@ -128,5 +128,19 @@ describe("admin reply endpoint configuration", () => {
     });
     expect(mutation).toHaveBeenCalledTimes(2);
     expect(mutation).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ providerMessageIds: ["mid.part1"] }));
+
+    // Delivered, but the transcript completion failed: the failure record still gets the delivered ids.
+    mutation.mockReset()
+      .mockResolvedValueOnce({ state: "new", channel: "facebook", recipient: "psid-1", accountId: "page-42" })
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce(null);
+    deliver.mockResolvedValueOnce({ partsSent: 1, providerMessageIds: ["mid.delivered"] });
+    const unconfirmed = await POST(request());
+    expect(unconfirmed.status).toBe(502);
+    expect(mutation).toHaveBeenCalledTimes(3);
+    expect(mutation).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      error: "Channel accepted the reply; transcript confirmation failed. Check before resending.",
+      providerMessageIds: ["mid.delivered"],
+    }));
   });
 });

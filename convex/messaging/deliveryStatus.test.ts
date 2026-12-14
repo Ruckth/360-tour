@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { internal } from '../_generated/api';
 import { createHarness } from '../testing/harness';
+import { finishWithoutReply } from './inboxState';
 import type { FunctionArgs } from 'convex/server';
 import type { Id } from '../_generated/dataModel';
 import { deliveryUpdates, recordProviderMessages, statusAdvances } from './deliveryStatus';
@@ -155,7 +156,7 @@ it.each([
   }],
   ['staff resolved it by hand', async (t: ReturnType<typeof createHarness>, sessionId: Id<'conversations'>) => {
     vi.setSystemTime(Date.now() + 1_000);
-    await t.run(ctx => ctx.db.patch(sessionId, { inboxState: 'done', adminStatus: 'resolved', resolvedAt: Date.now(), resolutionSource: 'manual', resolutionMessageId: undefined }));
+    await t.run(ctx => finishWithoutReply(ctx, sessionId));
   }],
   ['a staff send is in progress', async (t: ReturnType<typeof createHarness>, sessionId: Id<'conversations'>) => {
     await t.run(ctx => ctx.db.patch(sessionId, { inboxState: 'processing', inboxReason: 'sending' }));
