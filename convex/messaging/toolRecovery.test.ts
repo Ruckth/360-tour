@@ -97,7 +97,7 @@ it('does not reuse a failed service preparation for a corrected invocation in th
   const reply = await t.action(ctx => runTurnHandler(ctx, args));
   expect(reply).toMatchObject({ outcome: 'awaiting_guest' });
   expect(reply.response).toContain('2026-11-14 14:00');
-  expect(reply.response).toContain('THB 2,400');
+  expect(reply.response).toContain('฿2,400');
   expect(transport).toHaveBeenCalledTimes(1);
   const writes = (await t.run(ctx => ctx.db.get(event._id)))!.toolResults!;
   expect(writes).toHaveLength(2);
@@ -228,7 +228,7 @@ it('recovers a service duration question without preparing a new quote', async (
   const choice = await t.action(ctx => runTurnHandler(ctx, args));
   expect(choice).toMatchObject({ outcome: 'awaiting_guest' });
   expect(choice.response).toContain('Which duration would you like?');
-  expect(choice.response).toContain('90 min · THB 3,200');
+  expect(choice.response).toContain('90 min · ฿3,200');
   expect((await t.run(ctx => ctx.db.get(event.sessionId!)))?.pendingServiceQuotes).toBeUndefined();
   expect(await recover(t, args)).toMatchObject({ response: choice.response, outcome: 'awaiting_guest' });
 });
@@ -267,7 +267,7 @@ it('collects a family list in one turn, books it with one yes and recovers both 
   expect(proposal.response).toContain('One yes books all of these');
   expect(proposal.response).toContain('1. Mom Guest · Traditional Thai Massage · 2026-11-14 14:00 · 60 min');
   expect(proposal.response).toContain('2. Kid Guest · Traditional Thai Massage · 2026-11-14 16:00');
-  expect(proposal.response).toContain('Total: THB 4,800');
+  expect(proposal.response).toContain('Total: ฿4,800');
   expect(await recover(t, args)).toMatchObject({ response: proposal.response, outcome: 'awaiting_guest' });
   await complete(t, { eventId: args.eventId, claimToken: 'recovery' });
   const yes = await claim(t, 'family-yes', 'yes');
@@ -307,7 +307,7 @@ it('presents real service confirmations and both cancellation steps identically 
   const yes = await claim(t, 'service-yes', 'yes');
   mockModel([{ name: 'confirm_service_booking' }]);
   const confirmed = await t.action(ctx => runTurnHandler(ctx, yes.args));
-  expect(confirmed.response).toContain('THB 3,200');
+  expect(confirmed.response).toContain('฿3,200');
   expect(confirmed.response).toContain('90 min');
   expect(confirmed.response).toContain('Payment is at the resort');
   expect(await recover(t, yes.args)).toMatchObject({ response: confirmed.response, outcome: 'answered' });

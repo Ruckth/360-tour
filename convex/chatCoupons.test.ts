@@ -97,10 +97,10 @@ it('web responds with an authoritative coupon preview and carries the code into 
   const { t, sessionId } = await setup();
   modelTool('preview_coupon', { couponCode: 'GUEST20', propertySlug: stay.propertySlug, checkIn: stay.checkIn, checkOut: stay.checkOut, guests: 2 });
   const reply = await respondTest(t, { guestToken: fixtureGuestToken, sessionId, userMessage: 'Quote coupon GUEST20 for my dates', locale: 'en' });
-  expect(reply.response).toContain('save THB 4,000');
-  expect(reply.response).toContain('THB 16,000');
+  expect(reply.response).toContain('save ฿4,000');
+  expect(reply.response).toContain('฿16,000');
   expect(reply.response).toContain('coupon=GUEST20');
-  expect(reply.response).not.toContain('THB 13,600');
+  expect(reply.response).not.toContain('฿13,600');
   expect(await t.run(ctx => ctx.db.query('bookings').collect())).toEqual([]);
 });
 it('messaging yes returns a new plain text summary after coupon expiry, with no completion claim', async () => {
@@ -108,12 +108,12 @@ it('messaging yes returns a new plain text summary after coupon expiry, with no 
   modelTool('prepare_booking', { ...stay, couponCode: 'GUEST20' });
   const initial = await generateTestReply(t, { sessionId, userMessage: 'Please book with GUEST20', channel: 'whatsapp', bookingFlow: true, siteUrl: 'https://resort.example' });
   expect(initial.response).toContain('coupon=GUEST20');
-  expect(initial.response).toContain('save THB 4,000');
+  expect(initial.response).toContain('save ฿4,000');
   await t.run(ctx => ctx.db.patch(versionId, { bookTo: '2026-01-01' }));
   modelTool('confirm_booking', {});
   const changed = await generateTestReply(t, { sessionId, userMessage: 'yes', channel: 'whatsapp', bookingFlow: true, siteUrl: 'https://resort.example' });
   expect(changed.response).toContain('Offer expired');
-  expect(changed.response).toContain('THB 17,000');
+  expect(changed.response).toContain('฿17,000');
   expect(changed.response).toContain('nothing is booked yet');
   expect(changed.response).toContain('Reply yes');
   expect(changed.response).not.toMatch(/booking card|buttons below|booking created/i);
@@ -176,12 +176,12 @@ it('messaging confirmation and retries retain the frozen coupon saving in text a
   await generateTestReply(t, { sessionId, userMessage: 'Please book with GUEST20', channel: 'whatsapp', bookingFlow: true });
   modelTool('confirm_booking', {});
   const confirmed = await generateTestReply(t, { sessionId, userMessage: 'yes', channel: 'whatsapp', bookingFlow: true });
-  expect(confirmed.response).toContain('GUEST20: save THB 4,000');
-  expect(confirmed.card?.items[0].lines.join(' ')).toContain('GUEST20: save THB 4,000');
+  expect(confirmed.response).toContain('GUEST20: save ฿4,000');
+  expect(confirmed.card?.items[0].lines.join(' ')).toContain('GUEST20: save ฿4,000');
   // A retry describes the committed booking; subsequent catalog changes cannot erase its saving.
   await t.run(ctx => ctx.db.patch(couponId, { status: 'paused' }));
   const repeated = await generateTestReply(t, { sessionId, userMessage: 'yes', channel: 'whatsapp', bookingFlow: true });
-  expect(repeated.response).toContain('GUEST20: save THB 4,000');
+  expect(repeated.response).toContain('GUEST20: save ฿4,000');
   expect(await t.run(ctx => ctx.db.query('bookings').collect())).toHaveLength(1);
   expect(await t.run(ctx => ctx.db.query('couponRedemptions').collect())).toHaveLength(1);
 });

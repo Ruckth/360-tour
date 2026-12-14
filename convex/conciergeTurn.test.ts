@@ -28,7 +28,7 @@ test('a truncated provider tool response cannot perform a write', async () => {
 test('recovers a committed result when trace handling fails after the write', async () => {
 	const execute = vi.fn(async () => JSON.stringify({ confirmationCode: 'SVC-TEST', service: 'Thai Massage', date: '2099-11-01', time: '15:00', staff: 'Mali', price: 2400, currency: 'THB' }));
 	const result = await runConciergeTurn({ message: 'yes', messages: [], tools: BOOKING_TOOLS, deadlineAt: Date.now() + 20000, request: async () => call('confirm_service_booking'), execute, onTool: () => { throw new Error('trace failed'); } });
-		expect(result.failed).toBe(false); expect(result.content).toContain('SVC-TEST'); expect(result.content).toContain('THB 2,400'); expect(execute).toHaveBeenCalledTimes(1);
+		expect(result.failed).toBe(false); expect(result.content).toContain('SVC-TEST'); expect(result.content).toContain('฿2,400'); expect(execute).toHaveBeenCalledTimes(1);
 });
 
 
@@ -47,7 +47,7 @@ test('read-only catalog data does not authorize a booking completion claim', asy
 test('reports owned status rows canonically rather than accepting invented status', async () => {
 	const request = vi.fn(async () => call('get_my_bookings'));
 	const result = await runConciergeTurn({ message: 'My bookings?', messages: [], tools: BOOKING_TOOLS, deadlineAt: Date.now() + 20000, request, execute: async () => JSON.stringify({ bookings: [{ reference: 'CONF-TEST', property: 'Pool Villa', checkIn: '2099-11-01', checkOut: '2099-11-04', status: 'pending', paymentStatus: 'pending', total: 21675, currency: 'THB' }], services: [] }) });
-	expect(result.failed).toBe(false); expect(result.content).toContain('status: pending'); expect(result.content).toContain('THB 21,675'); expect(request).toHaveBeenCalledTimes(1);
+	expect(result.failed).toBe(false); expect(result.content).toContain('status: pending'); expect(result.content).toContain('฿21,675'); expect(request).toHaveBeenCalledTimes(1);
 });
 
 

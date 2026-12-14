@@ -365,17 +365,17 @@ describe('AI service booking', () => {
 		mockAi([{ name: 'check_service_availability', args: { serviceSlug: request.serviceSlug, date, time: request.time } }], []);
 		const choice = await turn('ขอจองนวดไทย');
 		expect(choice.response).toContain('สะดวกเลือกบริการกี่นาทีครับ');
-		expect(choice.response).toContain('90 นาที · THB 2,600');
+		expect(choice.response).toContain('90 นาที · ฿2,600');
 
 		mockAi([{ name: 'prepare_service_booking', args: { ...request, durationMin: 90 } }], []);
 		const quote = await turn('ขอจองนวดไทย 90 นาที');
 		expect(quote.response).toContain('90 นาที');
-		expect(quote.response).toContain('THB 2,600');
+		expect(quote.response).toContain('฿2,600');
 		vi.advanceTimersByTime(1000);
 		mockAi([{ name: 'confirm_service_booking' }], []);
 		const booked = await turn('ใช่');
 		expect(booked.response).toContain('90 นาที');
-		expect(booked.response).toContain('THB 2,600');
+		expect(booked.response).toContain('฿2,600');
 		expect(await appointments(s.t)).toHaveLength(1);
 	});
 

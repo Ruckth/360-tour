@@ -21,3 +21,41 @@ it('builds the concierge prompt', async () => {
     }
   } finally { clock.mockRestore(); }
 });
+
+it('prints pending stay and service prices in baht with the ฿ symbol', async () => {
+  const now = Date.UTC(2026, 10, 13, 1);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    const t = createHarness(convexTest);
+    await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+    const properties = await t.run(ctx => ctx.db.query('properties').take(10));
+    const settings = await t.query(internal.settings.settings.effective, {});
+    const session = (await t.run(ctx => ctx.db.query('conversations').take(1)))[0];
+    const pendingBookingQuote = { propertySlug: properties[0].slug, checkIn: '2026-11-20', checkOut: '2026-11-23', guests: 2, guestName: 'Guest', guestPhone: '+66800000000', nights: 3, total: 2_550_000, currency: 'THB', createdAt: now };
+    const service = { serviceSlug: 'thai-massage', serviceName: 'Thai massage', durationMin: 90, start: now + 86_400_000, guestName: 'Guest', guestPhone: '+66800000000', price: 145_000, currency: 'THB', createdAt: now };
+    const prompt = buildPrompt({ userMessage: 'yes', channel: 'whatsapp', locale: 'en' }, { ...session, channel: 'whatsapp', pendingBookingQuote, pendingServiceQuotes: { items: [service] } }, properties, settings, [{ role: 'user', content: 'yes' }], now);
+    const system = String(prompt[0].content);
+    expect(system).toContain('total ฿25,500.');
+    expect(system).toContain('Guest, ฿1,450.');
+    expect(system).not.toMatch(/THB \d/);
+  } finally { clock.mockRestore(); }
+});
+
+it('prints a range-priced service with its deposit in baht', async () => {
+  const now = Date.UTC(2026, 10, 13, 1);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    const t = createHarness(convexTest);
+    await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+    const properties = await t.run(ctx => ctx.db.query('properties').take(10));
+    const settings = await t.query(internal.settings.settings.effective, {});
+    const session = (await t.run(ctx => ctx.db.query('conversations').take(1)))[0];
+    const serviceId = (await t.run(ctx => ctx.db.query('services').take(1)))[0]._id;
+    const start = now + 86_400_000;
+    const conditions = 'Final price depends on the therapist';
+    const rangeOffer = { version: 'v1', serviceId, serviceSlug: 'thai-massage', serviceName: 'Thai massage', durationMin: 90, start, currency: 'THB', minimum: 80_000, maximum: 140_000, deposit: 30_000, dueNow: 30_000, conditions, cancellationPolicy: 'Deposit is refundable up to 24 hours before.' };
+    const service = { serviceSlug: 'thai-massage', serviceName: 'Thai massage', durationMin: 90, start, guestName: 'Guest', guestPhone: '+66800000000', price: 80_000, rangeOffer, currency: 'THB', createdAt: now };
+    const prompt = buildPrompt({ userMessage: 'yes', channel: 'whatsapp', locale: 'en' }, { ...session, channel: 'whatsapp', pendingServiceQuotes: { items: [service] } }, properties, settings, [{ role: 'user', content: 'yes' }], now);
+    expect(String(prompt[0].content)).toContain(`Guest, ฿800–฿1,400 (deposit ฿300; ${conditions}).`);
+  } finally { clock.mockRestore(); }
+});

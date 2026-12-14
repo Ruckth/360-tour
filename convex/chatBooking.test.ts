@@ -264,7 +264,7 @@ describe("AI chat booking through generateReply", () => {
       async () => {
         const proposal = await reply(`Book pool villa ${checkIn} to ${checkOut} for 2, Rugby 0812345678`);
         expect(proposal.response).toContain("not booked yet");
-        expect(proposal.response).toContain("THB 25,500");
+        expect(proposal.response).toContain("฿25,500");
         expect(proposal.response).toContain("Reply yes");
       },
     );
@@ -276,7 +276,7 @@ describe("AI chat booking through generateReply", () => {
       async () => {
         const result = await reply("yes");
         expect(result.response).toContain("payment is pending");
-        expect(result.response).toContain("THB 25,500");
+        expect(result.response).toContain("฿25,500");
         expect(result.response).toContain("https://tour.example.com/booking/pay?bookingId=");
         expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
       },
