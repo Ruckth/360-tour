@@ -50,10 +50,10 @@ describe('graphSend', () => {
     ['policy', 400, { code: 368 }, { retryable: false }],
     ['invalid payload', 400, { code: 100 }, { retryable: false, invalidPayload: true }],
     ['unknown', 400, { code: 999 }, { retryable: false }],
-  ])('rejects a classified %s error with its Meta code and trace', async (_kind, status, error, expected) => {
+  ])('rejects a classified %s error with its Meta code and trace', async (kind, status, error, expected) => {
     const result = await graphSend(url, 'tok', {}, { transport: answer(status, { error: { ...error, fbtrace_id: 'tr-1' } }) });
     expect(result).toMatchObject({ state: 'rejected', status, code: error.code, fbtraceId: 'tr-1', ...expected });
-    expect(result.invalidPayload ?? false).toBe(expected.invalidPayload ?? false);
+    expect(result.invalidPayload ?? false).toBe(kind === 'invalid payload');
     expect(result.reason).toContain(`Meta code ${error.code}`);
   });
 
