@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { formatMoney } from "@/shared/format";
 import { cn } from "@/lib/utils";
 import { maskVoucherCodes } from "convex/shared/voucherCode";
-import { diffRows, rowKey } from "./receipt-roll";
+import { diffRows, rowKey, stillPrinted } from "./receipt-roll";
 
 /**
  * What the customer display shows: pairing code, welcome, and one receipt per order that prints
@@ -144,6 +144,7 @@ export function Screen({ state }: { state: DisplayOrderState }) {
   // Done hides that order's Paid screen until the next order.
   const [doneFor, setDoneFor] = useState(rememberedDone);
   const ordering = state.state === "order";
+  if (ordering && doneFor !== null) setDoneFor(null);
   useEffect(() => {
     if (ordering) remember(null);
   }, [ordering]);
@@ -186,43 +187,38 @@ const FLASH = <span data-flash aria-hidden className="pointer-events-none absolu
 /**
  * The paper's rows print one at a time: each new row slides the paper up out of the slot by its
  * own height (transform only), then the next one follows. Changed rows flash in place. `initial`
- * rows show at once (see Receipt), and so does everything with reduced motion.
+ * rows show at once (see Receipt), and so does everything with reduced motion. `settled`: every
+ * row has printed and its feed (and the stamp) has finished.
  */
 function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: number, reduced: boolean) {
   const paper = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  // Positions on the paper: rows, then the paid footer. A printed row that goes takes its place with it.
   const [visible, setVisible] = useState(initial);
-  // `visible` counts positions: a printed row that goes takes its place with it, so the rows waiting below still print.
   const [seen, setSeen] = useState(lines);
+  let shown = visible;
   if (seen !== lines) {
     setSeen(lines);
-    const gone = diffRows(seen, lines).removed.filter((index) => index < visible).length;
-    if (gone) setVisible(visible - gone);
+    shown = stillPrinted(diffRows(seen, lines), seen.length, visible);
   }
-  if (visible > rows || (reduced && visible < rows)) setVisible(rows);
-  const shown = reduced ? rows : Math.min(visible, rows);
+  if (reduced || shown > rows) shown = rows;
+  if (shown !== visible) setVisible(shown);
+  // Positions whose feed has finished.
+  const [landed, setLanded] = useState(initial);
 
   // Read by the feed's callbacks, so a new row (a fast scanner) never cuts the running feed short.
   const total = useRef(rows);
   const printed = useRef(shown);
-  /** A feed is running or the next row is scheduled. */
-  const busy = useRef(false);
+  const feeding = useRef(false);
   const frame = useRef(0);
+  /** Schedules the next row unless a feed runs, a frame waits or nothing waits. */
   const next = () => {
-    if (busy.current || printed.current >= total.current) return;
-    busy.current = true;
+    if (feeding.current || frame.current || printed.current >= total.current) return;
     frame.current = window.requestAnimationFrame(() => {
-      // Rows can go while the frame waits: with nothing left to print, the paper is idle again.
-      if (printed.current >= total.current) busy.current = false;
-      else setVisible(printed.current + 1);
+      frame.current = 0;
+      if (printed.current < total.current) setVisible(printed.current + 1);
     });
   };
-
-  // Before the feed effect, so it starts from the current count; the waiting frame re-checks it anyway.
-  useLayoutEffect(() => {
-    total.current = rows;
-    next();
-  }, [rows]);
 
   useLayoutEffect(() => {
     const view = viewport.current;
@@ -232,34 +228,52 @@ function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: nu
     printed.current = shown;
     // This effect takes over: drop a frame still waiting and start from what is on the paper now.
     window.cancelAnimationFrame(frame.current);
-    busy.current = false;
+    frame.current = 0;
     view.scrollTop = view.scrollHeight;
     const fresh = shown > from ? [...element.querySelectorAll<HTMLElement>("[data-row]")].filter((row) => Number(row.dataset.row) >= from) : [];
     const height = fresh.reduce((sum, row) => sum + row.offsetHeight, 0);
-    if (!height || !canAnimate(element, reduced)) return next();
+    if (!height || !canAnimate(element, reduced)) {
+      // Nothing to animate: these rows have landed.
+      setLanded(shown);
+      return;
+    }
     fresh.forEach(flash);
-    fresh.find((row) => "stamp" in row.dataset)?.querySelector("[data-stamp-mark]")?.animate(
+    const stamp = fresh.find((row) => "stamp" in row.dataset)?.querySelector("[data-stamp-mark]")?.animate(
       [{ transform: "scale(1.8)", opacity: 0 }, { transform: "scale(0.94)", opacity: 1, offset: 0.7 }, { transform: "none", opacity: 1 }],
       { duration: 380, delay: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: "backwards" },
     );
-    busy.current = true;
     const feed = element.animate([{ transform: `translateY(${height}px)` }, { transform: "none" }], {
       duration: Math.min(450, Math.max(200, height * 3)),
       easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
     });
-    feed.onfinish = () => {
-      busy.current = false;
-      next();
-    };
+    // The next row waits for the feed, and the cut for the stamp to land.
+    const running = stamp ? [feed, stamp] : [feed];
+    let left = running.length;
+    feeding.current = true;
+    for (const animation of running) {
+      animation.onfinish = () => {
+        if (--left) return;
+        feeding.current = false;
+        setLanded(shown);
+        next();
+      };
+    }
     return () => {
-      feed.onfinish = null;
-      feed.cancel();
-      busy.current = false;
+      for (const animation of running) {
+        animation.onfinish = null;
+        animation.cancel();
+      }
+      feeding.current = false;
     };
   }, [shown, reduced]);
+  // After every commit, and after the feed above: a row may wait, new or left by a removal in the same render.
+  useLayoutEffect(() => {
+    total.current = rows;
+    next();
+  });
   useEffect(() => () => window.cancelAnimationFrame(frame.current), []);
 
-  // A row whose quantity or price changed keeps its place and flashes. Rows carry no ids: position + name.
+  // A row whose quantity or price changed keeps its place and flashes, and so does a row new above the printed ones.
   const before = useRef(lines);
   useLayoutEffect(() => {
     const { added, changed } = diffRows(before.current, lines);
@@ -273,7 +287,7 @@ function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: nu
     }
   }, [lines, reduced]);
 
-  return { paper, viewport, shown };
+  return { paper, viewport, shown, settled: reduced || Math.min(landed, shown) >= rows };
 }
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
@@ -299,18 +313,19 @@ function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fres
   // and a receipt that remounts after the checkout's lease lapsed (its last row prints again). A fresh Paid
   // receipt prints only its totals. A reload shows everything.
   const [initial] = useState(() => (fresh ? (paid ? lines.length : Math.max(0, lines.length - 1)) : rows));
-  const { paper, viewport, shown } = useReceiptRoll(lines, rows, initial, reduced);
-  const cut = paid !== null && shown >= rows;
+  const { paper, viewport, shown, settled } = useReceiptRoll(lines, rows, initial, reduced);
+  const cut = paid !== null && settled;
   const items = lines.reduce((sum, line) => sum + line.qty, 0);
 
   const [overflow, setOverflow] = useState({ above: false, below: false });
   useEffect(() => {
     const element = viewport.current;
     if (!element || !paper.current) return;
-    const measure = () => setOverflow({
-      above: element.scrollTop > 1,
-      below: element.scrollHeight - element.clientHeight - element.scrollTop > 1,
-    });
+    const measure = () => {
+      const above = element.scrollTop > 1;
+      const below = element.scrollHeight - element.clientHeight - element.scrollTop > 1;
+      setOverflow((was) => (was.above === above && was.below === below ? was : { above, below }));
+    };
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(element);
     observer?.observe(paper.current);
@@ -384,7 +399,7 @@ function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fres
                 </ul>
               ) : null}
             </div>
-            <div className="min-h-16">{cut ? <PaidActions paidAt={paid.paidAt} onDone={() => onDone(paid.paidAt)} /> : null}</div>
+            <div className="min-h-16">{cut ? <PaidActions paidAt={paid.paidAt} reduced={reduced} onDone={() => onDone(paid.paidAt)} /> : null}</div>
           </aside>
         ) : order ? (
           <aside className="flex flex-col justify-end gap-[4vh] landscape:self-end">
@@ -501,11 +516,13 @@ function ProgressSteps({ done, items, paidAt, receiptNumber }: { done: number; i
   );
 }
 
+/** How full Done's bar is with `left` ms to go: never past full, even when this screen's clock runs behind the server's. */
+const barShare = (left: number) => Math.min(1, Math.max(0, left / PAID_SHOWN_MS));
+
 /** Touch screens get Done, which drains over the time the Paid screen stays up; other screens just say when it goes. */
-function PaidActions({ paidAt, onDone }: { paidAt: number; onDone: () => void }) {
+function PaidActions({ paidAt, reduced, onDone }: { paidAt: number; reduced: boolean; onDone: () => void }) {
   const t = useTranslations("Display");
   const touch = useMedia(TOUCH);
-  const reduced = useMedia(REDUCED_MOTION);
   const left = Math.max(0, paidAt + PAID_SHOWN_MS - useNow());
   const seconds = Math.ceil(left / 1000);
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -515,7 +532,7 @@ function PaidActions({ paidAt, onDone }: { paidAt: number; onDone: () => void })
     const element = bar.current;
     if (!element || !canAnimate(element, reduced)) return;
     const remaining = Math.max(0, paidAt + PAID_SHOWN_MS - Date.now());
-    const drain = element.animate([{ transform: `scaleX(${remaining / PAID_SHOWN_MS})` }, { transform: "scaleX(0)" }], { duration: remaining, easing: "linear", fill: "forwards" });
+    const drain = element.animate([{ transform: `scaleX(${barShare(remaining)})` }, { transform: "scaleX(0)" }], { duration: remaining, easing: "linear", fill: "forwards" });
     return () => drain.cancel();
   }, [paidAt, reduced, touch]);
   if (!touch) return <p className="display-line-in text-xl text-muted-foreground tabular-nums lg:text-2xl">{t("backToWelcomeIn", { time })}</p>;
@@ -534,7 +551,7 @@ function PaidActions({ paidAt, onDone }: { paidAt: number; onDone: () => void })
           ref={bar}
           aria-hidden
           className="absolute inset-x-0 bottom-0 h-1 origin-left bg-gold"
-          style={reduced ? { transform: `scaleX(${left / PAID_SHOWN_MS})` } : undefined}
+          style={reduced ? { transform: `scaleX(${barShare(left)})` } : undefined}
         />
       </button>
     </div>

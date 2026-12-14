@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../messages/display/en.json";
 import { Screen } from "@/components/display/DisplayScreens";
-import { diffRows } from "@/components/display/receipt-roll";
+import { diffRows, stillPrinted } from "@/components/display/receipt-roll";
 
 const line = (name: string, total: number, qty = 1): DisplayLine => ({ name, detail: null, qty, unitPrice: total / qty, price: total / qty, discount: 0, couponDiscount: 0, total, deposit: 0 });
 
@@ -14,18 +14,39 @@ describe("receipt row diff", () => {
   it("finds new, changed and removed rows by position and name", () => {
     const tea = line("Tea", 8000);
     const scrub = line("Coconut scrub", 65000);
-    expect(diffRows([], [tea])).toEqual({ added: [0], changed: [], removed: [] });
-    expect(diffRows([tea], [tea, scrub])).toEqual({ added: [1], changed: [], removed: [] });
-    expect(diffRows([tea, scrub], [line("Tea", 16000, 2), scrub])).toEqual({ added: [], changed: [0], removed: [] });
-    expect(diffRows([tea, scrub], [tea])).toEqual({ added: [], changed: [], removed: [1] });
+    expect(diffRows([], [tea])).toMatchObject({ added: [0], changed: [], removed: [] });
+    expect(diffRows([tea], [tea, scrub])).toMatchObject({ added: [1], changed: [], removed: [] });
+    expect(diffRows([tea, scrub], [line("Tea", 16000, 2), scrub])).toMatchObject({ added: [], changed: [0], removed: [] });
+    expect(diffRows([tea, scrub], [tea])).toMatchObject({ added: [], changed: [], removed: [1] });
   });
 
   it("doesn't count a row that only moved up as new", () => {
     const [a, b, c] = [line("Tea", 8000), line("Coconut scrub", 65000), line("Sun cream", 39000)];
-    expect(diffRows([a, b, c], [b, c])).toEqual({ added: [], changed: [], removed: [0] });
-    expect(diffRows([a, b, c], [a, c])).toEqual({ added: [], changed: [], removed: [1] });
-    // Moved and changed at once: nothing to match it to, so it is new where it lands.
-    expect(diffRows([a, b], [line("Coconut scrub", 130000, 2)])).toEqual({ added: [0], changed: [], removed: [0, 1] });
+    expect(diffRows([a, b, c], [b, c])).toMatchObject({ added: [], changed: [], removed: [0] });
+    expect(diffRows([a, b, c], [a, c])).toMatchObject({ added: [], changed: [], removed: [1] });
+    // Moved and changed at once (a coupon share recalculated): the same row by name, changed where it lands.
+    expect(diffRows([a, b], [line("Coconut scrub", 130000, 2)])).toMatchObject({ added: [], changed: [0], removed: [0] });
+  });
+
+  it("matches rows that moved and changed by name, in order, and names where each row came from", () => {
+    const [a, b, c] = [line("Tea", 8000), line("Tea", 8000, 1), line("Juice", 12000)];
+    const share = (row: DisplayLine, couponDiscount: number) => ({ ...row, couponDiscount, discount: couponDiscount, total: row.total - couponDiscount });
+    expect(diffRows([line("Towel", 10000), a, c], [share(a, 500), share(c, 500)])).toMatchObject({ added: [], changed: [0, 1], removed: [0] });
+    // Replaced in place: only that row is new.
+    expect(diffRows([a, c, line("Towel", 10000)], [a, line("Sun cream", 39000), line("Towel", 10000)])).toMatchObject({ added: [1], changed: [], removed: [1] });
+    expect(diffRows([a, b, c], [b, c]).removed).toEqual([1]);
+  });
+
+  it("keeps printed what is still there, up to the last printed row, and the footer while nothing follows it", () => {
+    const [a, b, c, d] = [line("Tea", 8000), line("Juice", 12000), line("Towel", 10000), line("Sun cream", 39000)];
+    const share = (row: DisplayLine) => ({ ...row, couponDiscount: 500, discount: 500, total: row.total - 500 });
+    // Tea and Juice printed; Tea goes and the shares below change: Juice stays printed, the rest prints.
+    expect(stillPrinted(diffRows([a, b, c, d], [share(b), share(c), share(d)]), 4, 2)).toBe(1);
+    // A row replaced in place above the last printed one shows in place.
+    expect(stillPrinted(diffRows([a, b, c], [a, d, c]), 3, 3)).toBe(3);
+    // Two rows and three footer rows printed: the footer stays, unless a new row follows.
+    expect(stillPrinted(diffRows([a, b], [a, b]), 2, 5)).toBe(5);
+    expect(stillPrinted(diffRows([a, b], [a, b, c]), 2, 5)).toBe(2);
   });
 });
 
@@ -58,12 +79,12 @@ const nextFrame = () =>
 const isFeed = (animation: FakeAnimation) => String(animation.keyframes[0]?.transform).startsWith("translateY");
 const feeds = () => animations.filter(isFeed);
 const flashes = () => animations.filter((animation) => animation.element.hasAttribute("data-flash"));
-/** Finishes the running paper feed, as the browser would after its duration: once per feed. */
+/** Finishes the running paper feed (and the stamp landing), as the browser would after their duration: once each. */
 const finishFeed = () =>
   act(async () =>
-    feeds().forEach((feed) => {
-      const done = feed.cancelled ? null : feed.onfinish;
-      feed.onfinish = null;
+    animations.forEach((animation) => {
+      const done = animation.cancelled ? null : animation.onfinish;
+      animation.onfinish = null;
       done?.();
     }),
   );
@@ -327,5 +348,107 @@ describe("customer display receipt", () => {
     const drains = animations.filter((animation) => String(animation.keyframes[1]?.transform) === "scaleX(0)");
     expect(drains).toHaveLength(1);
     expect(Number(/scaleX\((.+)\)/.exec(String(drains[0].keyframes[0].transform))?.[1])).toBeCloseTo(2 / 3, 2);
+  });
+
+  it("keeps printing when a frame's row and a removal land in the same render", async () => {
+    media.add("(any-pointer: coarse)");
+    const [a, b, c, d] = [line("Tea", 8000), line("Juice", 12000), line("Towel", 10000), line("Sun cream", 39000)];
+    await show(order([a]));
+    await show(order([a, b, c, d]));
+    await nextFrame();
+    await finishFeed();
+    // Tea and Juice printed; Towel's frame fires as a Convex update removes Tea, in one render.
+    expect(rows()).toHaveLength(2);
+    await act(async () => {
+      const due = [...frames.values()];
+      frames.clear();
+      due.forEach((frame) => frame(performance.now()));
+      root.render(createElement(IntlProvider, { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>, createElement(Screen, { state: order([b, c, d]) })));
+    });
+    await printAll();
+    expect(rows().map((row) => row.textContent)).toEqual(["Juice฿120", "Towel฿100", "Sun cream฿390"]);
+    await show(paid([b, c, d]));
+    await printAll();
+    expect(paper()?.hasAttribute("data-cut")).toBe(true);
+    expect(doneButton()).toBeDefined();
+  });
+
+  it("keeps the printed paper when a removal recalculates the coupon shares of the rows below", async () => {
+    const share = (row: DisplayLine, couponDiscount: number) => ({ ...row, couponDiscount, discount: couponDiscount, total: row.total - couponDiscount });
+    const [a, b, c, d] = [line("Tea", 8000), line("Juice", 12000), line("Towel", 10000), line("Sun cream", 39000)];
+    await show(order([share(a, 1000)]));
+    await show(order([share(a, 1000), share(b, 1000), share(c, 1000), share(d, 1000)]));
+    await nextFrame();
+    await finishFeed();
+    // Tea and Juice printed, Towel and Sun cream waiting. Staff remove Tea: every share below changes.
+    expect(rows()).toHaveLength(2);
+    const fed = feeds().length;
+    await show(order([share(b, 1500), share(c, 1500), share(d, 1500)]));
+    // Juice stays on the paper and flashes its new price; it doesn't blank and feed again.
+    expect(rows().map((row) => row.querySelector("p")?.textContent)).toEqual(["Juice"]);
+    expect(feeds()).toHaveLength(fed);
+    expect(flashes().at(-1)?.element.closest("li")).toBe(rows()[0]);
+    await printAll();
+    expect(rows().map((row) => row.querySelector("p")?.textContent)).toEqual(["Juice", "Towel", "Sun cream"]);
+    expect(feeds()).toHaveLength(fed + 2);
+  });
+
+  it("replaces a row in place without printing the untouched rows below it again", async () => {
+    const [a, b, c] = [line("Tea", 8000), line("Juice", 12000), line("Towel", 10000)];
+    await show(order([a, b, c]));
+    await show(order([a, line("Sun cream", 39000), c]));
+    expect(rows().map((row) => row.textContent)).toEqual(["Tea฿80", "Sun cream฿390", "Towel฿100"]);
+    expect(feeds()).toHaveLength(0);
+    expect(flashes().map((flash) => flash.element.closest("li"))).toEqual([rows()[1]]);
+  });
+
+  it("cuts the paper and offers Done only once the stamp row has fed and the stamp has landed", async () => {
+    media.add("(any-pointer: coarse)");
+    const lines = [line("Tea", 8000)];
+    await show(order(lines));
+    await show(paid(lines));
+    for (let i = 0; i < 10 && !document.querySelector("[data-stamp]"); i++) {
+      await nextFrame();
+      if (!document.querySelector("[data-stamp]")) await finishFeed();
+    }
+    expect(document.querySelector("[data-stamp]")).not.toBeNull();
+    expect(paper()?.hasAttribute("data-cut")).toBe(false);
+    expect(doneButton()).toBeUndefined();
+    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain("Receipt");
+    await finishFeed();
+    expect(paper()?.hasAttribute("data-cut")).toBe(true);
+    expect(doneButton()).toBeDefined();
+  });
+
+  it("doesn't re-render the receipt on a scroll that changes nothing", async () => {
+    await show(order([line("Tea", 8000), line("Juice", 12000)]));
+    const viewport = paper()!.parentElement!;
+    const renders = vi.mocked(window.matchMedia).mock.calls.length;
+    await act(async () => {
+      for (let i = 0; i < 5; i++) viewport.dispatchEvent(new Event("scroll"));
+    });
+    expect(vi.mocked(window.matchMedia).mock.calls.length).toBe(renders);
+  });
+
+  it("forgets Done when the next order starts, in memory as in storage", async () => {
+    media.add("(prefers-reduced-motion: reduce)");
+    media.add("(any-pointer: coarse)");
+    const thanks = paid([line("Tea", 8000)]);
+    await show(thanks);
+    await act(async () => doneButton()!.click());
+    await show({ ...order([line("Juice", 12000)]), orderNumber: 419 });
+    // The till goes back to the paid order (the new one was dropped): as after a reload, it shows.
+    await show({ ...thanks });
+    expect(paper()).not.toBeNull();
+    remount();
+    await show({ ...thanks });
+    expect(paper()).not.toBeNull();
+  });
+
+  it("never draws Done's bar wider than full when the display's clock runs behind", async () => {
+    media.add("(any-pointer: coarse)");
+    await show(paid([line("Tea", 8000)], { paidAt: Date.now() + 60_000 }));
+    const drains = animations.filter((animation) => String(animation.keyframes[1]?.transform) === "scaleX(0)");
+    expect(drains.map((drain) => drain.keyframes[0].transform)).toEqual(["scaleX(1)"]);
   });
 });

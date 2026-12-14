@@ -265,9 +265,8 @@
 	--cut: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 0 100% / 0.75rem 0.375rem repeat-x;
 	-webkit-mask: var(--teeth), linear-gradient(#000 0 0) 0 0.375rem / 100% calc(100% - 0.75rem) no-repeat, var(--cut);
 	mask: var(--teeth), linear-gradient(#000 0 0) 0 0.375rem / 100% calc(100% - 0.75rem) no-repeat, var(--cut);
+	/* Set once the last row has fed and the stamp has landed. */
 	transform: translateY(-1rem);
-	/* After the last row's feed, as the stamp lands. */
-	transition-delay: 0.5s;
 }
 
 @media (prefers-reduced-motion: reduce) {
