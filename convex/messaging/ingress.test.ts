@@ -129,7 +129,7 @@ it.each(['facebook', 'instagram'] as const)('drops %s delivery and read receipts
     { type: 'unsupported', noise: true },
     { type: 'unsupported', noise: true },
     { type: 'unsupported', noise: false },
-    { type: 'unsupported', noise: false },
+    { type: 'message', noise: false },
   ]);
 
   const raw = JSON.stringify(payload);

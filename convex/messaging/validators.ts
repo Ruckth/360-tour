@@ -1,4 +1,4 @@
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 
 const guestMessageFields = {
 		sessionId: v.id('conversations'),
@@ -9,7 +9,23 @@ const guestMessageFields = {
 		timestamp: v.number()
 	};
 
-export const messagesFields = { ...guestMessageFields, source: v.optional(v.literal('admin')) };
+/** `staff_native`: a staff reply written in a Meta app (Business Suite, Page Inbox, Instagram, WhatsApp Business), seen as an echo. */
+export const messagesFields = { ...guestMessageFields, source: v.optional(v.union(v.literal('admin'), v.literal('staff_native'))),
+  /** A guest sticker with no text (👍): kept in the transcript, never treated as a question. */
+  ack: v.optional(v.literal(true)) };
+
+/** Inbound media described for staff; the media itself is not downloaded here. */
+export const messageAttachmentValidator = v.object({
+  type: v.union(v.literal('image'), v.literal('audio'), v.literal('video'), v.literal('file'), v.literal('sticker'), v.literal('location'),
+    v.literal('contact'), v.literal('link'), v.literal('post'), v.literal('reel'), v.literal('story'), v.literal('story_mention'),
+    v.literal('story_reply'), v.literal('template')),
+  url: v.optional(v.string()), mediaId: v.optional(v.string()), mimeType: v.optional(v.string()), title: v.optional(v.string()),
+});
+export type MessageAttachment = Infer<typeof messageAttachmentValidator>;
+/** Inbound kinds beyond guest turns: `echo` (a reply sent from the business side) and WhatsApp `user_id_change`. */
+export const channelEventTypeValidator = v.union(
+  v.literal('message'), v.literal('follow'), v.literal('postback'), v.literal('unsupported'), v.literal('echo'), v.literal('user_id_change'),
+);
 
 /** Staff-only: an approved business fact exactly as the concierge received it for one turn. */
 export const factEvidenceValidator = v.object({
@@ -54,13 +70,15 @@ export const channelEventsFields = {
   whatsappUserId: v.optional(v.string()), phoneNumberId: v.optional(v.string()),
   facebookReplyStatus: v.optional(v.number()), instagramReplyStatus: v.optional(v.number()), whatsappReplyStatus: v.optional(v.number()),
 		sourceType: v.optional(v.string()),
-		eventType: v.union(
-			v.literal('message'),
-			v.literal('follow'),
-			v.literal('postback'),
-			v.literal('unsupported')
-		),
+		eventType: channelEventTypeValidator,
 		messageText: v.optional(v.string()),
+    attachments: v.optional(v.array(messageAttachmentValidator)),
+    /** Echo only: the Meta app that sent it. */
+    appId: v.optional(v.string()),
+    /** Messenger `standby`: another app owns the thread, so the message is logged without an AI turn. */
+    standby: v.optional(v.boolean()),
+    /** WhatsApp `user_changed_user_id`: the BSUID the guest had before `recipient`. */
+    previousRecipient: v.optional(v.string()),
 		postbackData: v.optional(v.string()),
 		status: v.union(
 			v.literal('received'),

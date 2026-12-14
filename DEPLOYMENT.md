@@ -112,6 +112,20 @@ Set these in the Convex production deployment:
 | `INSTAGRAM_ACCOUNT_ID` | Optional (default off) | Pinned/default Instagram professional account ID. |
 | `INSTAGRAM_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<instagram account id>":"<access token>"}` for Instagram AI replies, profile lookups and HUMAN_AGENT follow-ups. |
 | `WHATSAPP_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<phone_number_id>":"<access token>"}` for WhatsApp AI replies and follow-ups. |
+| `META_APP_ID` | Optional (default off) | The Meta app ID that sends our replies. While unset, echoes are ignored. Once set, a reply staff write in Business Suite, Page Inbox, the Instagram app or the WhatsApp Business app is saved in the chat and pauses the AI. Echoes from this app are dropped. See [Native staff replies](#native-staff-replies-meta_app_id) before setting it. |
+
+### Native staff replies (`META_APP_ID`)
+
+Replies staff write in a Meta app arrive as echoes. Before setting `META_APP_ID` in Convex:
+
+1. Subscribe the webhook fields for each channel:
+   - Messenger: `message_echoes` and `standby`.
+   - Instagram: `messages` (echoes already arrive on it) and `standby`. Setting `META_APP_ID` turns Instagram echo handling on at once.
+   - WhatsApp (Business app coexistence): `smb_message_echoes`.
+2. Turn off Meta's automated messages: Business Suite instant reply, away message and FAQ, Meta Business AI, and Instagram instant replies. They echo like a staff reply. Echoes that arrive within 5 seconds of the guest's message are saved without pausing the AI, but do not rely on that guard alone.
+3. Test on one page: a reply from Page Inbox or the Instagram app should appear as a staff reply and pause the AI. An AI reply must not pause it. If an AI reply is recognized as ours under another app ID, Convex logs `META_APP_ID looks wrong`.
+
+After a reply from a Meta app, the AI stays paused for that chat: staff who work in Meta's apps cannot see the desk, so resuming on its own would bring back double replies. The chat list marks such chats **AI paused**, and staff turn the AI back on from the chat's **More chat actions → Resume AI**.
 
 Convex environment variables can be managed in the Convex dashboard or with:
 

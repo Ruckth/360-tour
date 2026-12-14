@@ -7,8 +7,10 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { adapters } from './channels';
-import { inboundValidator, socialChannel, type InboundEvent, type SocialChannel } from './channels/adapter';
-import { buildAdminSearchText } from './adminChatMetadata';
+import { inboundContent, inboundValidator, likeOnly, socialChannel, stickerOnly, type InboundEvent, type SocialChannel } from './channels/adapter';
+import { recordStaffEcho } from './channelEchoes';
+import { queueStaffAlert } from './staffRequests';
+import { buildAdminSearchText, patchSessionAfterMessages } from './adminChatMetadata';
 import { currentClaim } from './model';
 import { recordGuest, scheduleNext } from './pipeline';
 import { consumeChatAdmission } from './chatAdmission';
@@ -34,18 +36,14 @@ function accountCompatible(row: Doc<'conversations'>, accountId?: string): boole
   return true;
 }
 
-async function resolveOrCreateSocialSession(
-  ctx: MutationCtx,
-  channel: SocialChannel,
-  event: InboundEvent,
-  now: number,
-): Promise<Id<'conversations'>> {
+function whatsappPhoneOf(channel: SocialChannel, event: InboundEvent) {
+  return channel === 'whatsapp' ? (normalizeWhatsAppPhone(event.recipientPhone) ?? normalizeWhatsAppPhone(event.recipient)) : undefined;
+}
+
+async function findSocialSession(ctx: MutationCtx, channel: SocialChannel, event: InboundEvent): Promise<Doc<'conversations'> | null> {
   const recipient = event.recipient!;
   const accountId = event.accountId;
-  const recipientPhone = channel === 'whatsapp'
-    ? (normalizeWhatsAppPhone(event.recipientPhone) ?? normalizeWhatsAppPhone(recipient))
-    : undefined;
-  const profileName = event.profileName?.trim() || undefined;
+  const recipientPhone = whatsappPhoneOf(channel, event);
 
   // 1. Exact account-scoped canonical recipient lookup.
   let session = await ctx.db
@@ -86,7 +84,20 @@ async function resolveOrCreateSocialSession(
         (!row.channelRecipientId || row.channelRecipientId === recipientPhone),
     ) ?? null;
   }
+  return session;
+}
 
+async function resolveOrCreateSocialSession(
+  ctx: MutationCtx,
+  channel: SocialChannel,
+  event: InboundEvent,
+  now: number,
+): Promise<Id<'conversations'>> {
+  const recipient = event.recipient!;
+  const accountId = event.accountId;
+  const recipientPhone = whatsappPhoneOf(channel, event);
+  const profileName = event.profileName?.trim() || undefined;
+  const session = await findSocialSession(ctx, channel, event);
   if (session) {
     const patch: Partial<Doc<'conversations'>> = {};
     if (session.channelRecipientId !== recipient) patch.channelRecipientId = recipient;
@@ -128,6 +139,43 @@ async function resolveOrCreateSocialSession(
   });
 }
 
+/**
+ * WhatsApp retired the guest's old BSUID. The thread follows the guest within the same business number; when the new
+ * ID already has its own thread, both stay as they are and staff decide (never merged automatically).
+ */
+async function rotateWhatsAppUserId(ctx: MutationCtx, event: InboundEvent) {
+  const { previousRecipient: previous, recipient: next, accountId } = event;
+  if (!previous || !next || previous === next) return;
+  const byRecipient = (id: string) => ctx.db.query('conversations')
+    .withIndex('by_channel_and_channelAccountId_and_channelRecipientId', q => q.eq('channel', 'whatsapp').eq('channelAccountId', accountId).eq('channelRecipientId', id))
+    .order('desc').first();
+  const [current, taken] = await Promise.all([byRecipient(previous), byRecipient(next)]);
+  if (!current) return;
+  if (!taken || taken._id === current._id) {
+    // A number change may come with the new phone; keep it unless another thread is keyed to that number.
+    const phone = event.recipientPhone;
+    const phoneTaken = phone ? await byRecipient(phone) : null;
+    const visitorPhone = phone && (!phoneTaken || phoneTaken._id === current._id) ? phone : undefined;
+    await ctx.db.patch(current._id, { channelRecipientId: next,
+      ...(visitorPhone ? { visitorPhone, adminSearchText: buildAdminSearchText({ ...current, visitorPhone }) } : {}) });
+    return;
+  }
+  await ctx.db.patch(current._id, { inboxState: 'needs_staff', adminStatus: undefined, resolvedAt: undefined, archivedAt: undefined });
+  await queueStaffAlert(ctx, current._id,
+    `WhatsApp changed this guest's user ID to one that already has another conversation (${next}). New messages go to that conversation; review and link the two.`);
+}
+
+async function recordGuestAcknowledgement(ctx: MutationCtx, sessionId: Id<'conversations'>, content: string, timestamp: number) {
+  const messageId = await ctx.db.insert('messages', { sessionId, role: 'user', content, timestamp, ack: true });
+  await patchSessionAfterMessages(ctx, sessionId, { addedMessages: 1, latestMessageAt: timestamp, lastSeenAt: Date.now() });
+  // A new chat that holds only a 👍 has nothing to answer: it lands in Done.
+  const session = await ctx.db.get(sessionId);
+  if (session && !session.latestGuestMessageId && session.inboxState === 'processing') {
+    await ctx.db.patch(sessionId, { inboxState: 'done', inboxReason: 'no_reply_needed', adminStatus: 'resolved', resolvedAt: Date.now() });
+  }
+  return messageId;
+}
+
 /** Accepts, deduplicates and schedules signed events BEFORE HTTP 200. The webhook sends one event per call. */
 export const accept = internalMutation({
   args: { channel: socialChannel, events: v.array(inboundValidator) },
@@ -138,16 +186,37 @@ export const accept = internalMutation({
       const existing = await ctx.db.query('channelEvents').withIndex('by_channel_and_eventKey', q => q.eq('channel', channel).eq('eventKey', event.eventKey)).unique();
       if (existing) continue;
       const now = Date.now();
-      const usable = !!event.recipient && event.eventType !== 'unsupported' && (event.eventType === 'follow' || !!event.messageText);
-      const sessionId = usable ? await resolveOrCreateSocialSession(ctx, channel, event, now) : undefined;
+      const row = { channel, ...event, arrivedAt: now, status: 'ignored' as const, processingStartedAt: now, createdAt: now, updatedAt: now, attempts: 0, nextAttemptAt: now };
+      if (event.eventType === 'echo' || event.eventType === 'user_id_change') {
+        if (event.eventType === 'echo') {
+          const session = event.recipient ? await findSocialSession(ctx, channel, event) : null;
+          if (session) await recordStaffEcho(ctx, channel, event, session);
+        } else if (channel === 'whatsapp') await rotateWhatsAppUserId(ctx, event);
+        // Kept off the conversation: neither is a delivery status for the inbox to show.
+        await insertChannelEvent(ctx, { ...row, replyMode: 'ignored' });
+        accepted++;
+        continue;
+      }
+      const content = event.eventType === 'message' || event.eventType === 'postback' ? inboundContent(event) : undefined;
+      const recordable = !!event.recipient && (event.eventType === 'follow' || !!content);
+      // Media without text and standby messages are logged for staff without an AI turn.
+      const usable = recordable && !event.standby && (event.eventType === 'follow' || !!event.messageText);
+      const sessionId = recordable ? await resolveOrCreateSocialSession(ctx, channel, event, now) : undefined;
       let userMessageId;
       const explicitCallback =
         (channel === 'line' || channel === 'facebook' || channel === 'instagram') &&
         (event.eventType === 'postback' || event.eventType === 'message') &&
         parseLineIntentFromPostback(event.postbackData) === 'contact';
-      if (sessionId && event.messageText) userMessageId = await recordGuest(ctx, sessionId, event.messageText.slice(0, 2000), event.eventTimestamp ?? now, explicitCallback);
-      const eventId = await insertChannelEvent(ctx, { channel, ...event, ...(sessionId ? { sessionId } : {}), ...(userMessageId ? { userMessageId } : {}),
-        arrivedAt: now, status: usable ? 'received' : 'ignored', processingStartedAt: now, createdAt: now, updatedAt: now, attempts: 0, nextAttemptAt: now,
+      if (sessionId && content) {
+        const timestamp = event.eventTimestamp ?? now;
+        // A sticker in an ongoing chat (or a 👍 opening one) is kept in the transcript without opening or reopening it.
+        const ack = stickerOnly(event) && (likeOnly(event) || !!(await ctx.db.get(sessionId))?.latestGuestMessageId);
+        userMessageId = ack
+          ? await recordGuestAcknowledgement(ctx, sessionId, content, timestamp)
+          : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, usable && explicitCallback, usable ? false : event.standby ? 'handoff' : 'attention');
+      }
+      const eventId = await insertChannelEvent(ctx, { ...row, ...(content ? { messageText: content } : {}), ...(sessionId ? { sessionId } : {}), ...(userMessageId ? { userMessageId } : {}),
+        status: usable ? 'received' : 'ignored', ...(recordable && !usable ? { replyMode: 'ignored' as const } : {}),
       });
       if (usable) {
         // Social ingress must remain durable even when admission is exhausted. The worker records that failure for staff.
@@ -193,9 +262,20 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
     // Group by sender so distinct guests ingest concurrently (bounded) while preserving
     // strict per-sender _creationTime order for nextEvent. One mutation per event keeps
     // partial failures isolated; saved events dedupe on provider retry.
+    // A WhatsApp user ID change joins its old and new IDs in one group, so it rebinds before either ID's messages run.
+    const groupOf = new Map<string, string>();
+    const find = (key: string): string => {
+      const parent = groupOf.get(key);
+      return parent && parent !== key ? find(parent) : key;
+    };
+    for (const event of persistable) {
+      if (event.eventType === 'user_id_change' && event.recipient && event.previousRecipient) {
+        groupOf.set(find(event.recipient), find(event.previousRecipient));
+      }
+    }
     const senderGroups = new Map<string, InboundEvent[]>();
     for (const event of persistable) {
-      const groupKey = event.recipient ?? '__unaddressed__';
+      const groupKey = event.recipient ? find(event.recipient) : '__unaddressed__';
       const group = senderGroups.get(groupKey);
       if (group) group.push(event);
       else senderGroups.set(groupKey, [event]);

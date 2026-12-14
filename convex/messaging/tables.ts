@@ -127,6 +127,8 @@ export const messagingTables = {
 		inboxState: v.optional(v.union(v.literal('needs_staff'), v.literal('processing'), v.literal('done'))),
 		inboxReason: v.optional(inboxReasonValidator),
 		inboxHandoff: v.optional(v.boolean()),
+		/** A guest message only staff can act on (media without text). AI answers keep the chat with staff until they reply. */
+		staffAttentionMessageId: v.optional(v.id('messages')),
 		// Guest message whose callback request staff accepted; the guest acknowledgement is shown only for this turn.
 		handoffAcceptedMessageId: v.optional(v.id('messages')),
     handoffPromisedHours: v.optional(v.number()),

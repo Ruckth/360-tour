@@ -907,6 +907,10 @@ export function ChatsView() {
                           {preview}
                         </span>
                         {draft ? <span className="shrink-0 text-xs font-medium text-gold-text">Draft</span> : null}
+                        {/* Staff took over (also from Meta's own apps); Resume AI is in the chat's actions. Needs-you rows keep the preview width. */}
+                        {session.aiPaused && queue !== "waiting" && session.channel !== "email" && session.channel !== "sms" ? (
+                          <span className="shrink-0 text-xs text-muted-foreground">AI paused</span>
+                        ) : null}
                         {/* In the Needs-you queue every row needs you; elsewhere (search, other tabs) say so. */}
                         {overdue ? <span className="text-xs text-destructive">Follow-up overdue</span> : null}
                         {waiting && queue !== "waiting" ? (
