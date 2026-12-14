@@ -645,14 +645,18 @@ export function toolFailureReply(message: string) {
 
 /**
  * A guest-facing chat price in major units, the way stay totals read: "฿1,450", or "฿2,594.50" with
- * satang. Another currency keeps its code ("USD 99.50"), so a non-baht villa is never shown as baht.
+ * satang; "-฿50" when negative. Another currency keeps its code ("USD 99.50"), so a non-baht villa is
+ * never shown as baht. A missing currency means baht, the resort's only chat currency. A missing or
+ * non-finite amount prints "—", like the web money format.
  */
 export function chatMoney(amount: unknown, currency: unknown = 'THB'): string {
 	const value = Number(amount);
-	const fraction = Math.round(Math.abs(value) * 100) % 100 !== 0;
-	const digits = value.toLocaleString('en-US', { minimumFractionDigits: fraction ? 2 : 0, maximumFractionDigits: 2 });
+	if (amount === null || amount === undefined || !Number.isFinite(value)) return '—';
+	const satang = Math.round(Math.abs(value) * 100);
+	const digits = (satang / 100).toLocaleString('en-US', { minimumFractionDigits: satang % 100 ? 2 : 0, maximumFractionDigits: 2 });
+	const sign = value < 0 && satang > 0 ? '-' : '';
 	const code = typeof currency === 'string' && currency.trim() ? currency.trim().toUpperCase() : 'THB';
-	return code === 'THB' ? `฿${digits}` : `${code} ${digits}`;
+	return code === 'THB' ? `${sign}฿${digits}` : `${sign}${code} ${digits}`;
 }
 
 function serviceDurationLabel(durationMin: unknown, locale: 'en' | 'th' | 'ko') {

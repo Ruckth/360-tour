@@ -5,7 +5,7 @@ import { lineReplyMessages, richReplyFallback, whatsappReplyMessages } from 'con
 function item(index = 0): ReplyCardItem {
   return {
     title: `Ocean Villa ${index}`,
-    lines: ['THB 3,500 / per night', '4 guests', '2 bedrooms'],
+    lines: ['฿3,500 / per night', '4 guests', '2 bedrooms'],
     imageUrl: `https://images.unsplash.com/villa-${index}.jpg`,
     actions: [{ type: 'message', label: 'Details', id: `card:v1:property:ocean-${index}`, text: `Show details for villa ocean-${index}.` }],
   };

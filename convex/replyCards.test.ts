@@ -12,6 +12,22 @@ describe('chat prices', () => {
     expect(chatMoney(25500)).toBe('฿25,500');
     expect(chatMoney(2594.5, 'THB')).toBe('฿2,594.50');
     expect(chatMoney(0, 'THB')).toBe('฿0');
+    expect(chatMoney(1449.999, 'THB')).toBe('฿1,450');
+    expect(chatMoney(1450, 'thb')).toBe('฿1,450');
+  });
+  it('puts the sign before the symbol and never prints -0 or NaN', () => {
+    expect(chatMoney(-50, 'THB')).toBe('-฿50');
+    expect(chatMoney(-1234.5, 'USD')).toBe('-USD 1,234.50');
+    expect(chatMoney(-0, 'THB')).toBe('฿0');
+    expect(chatMoney(-0.001, 'THB')).toBe('฿0');
+    expect(chatMoney(Number.NaN, 'THB')).toBe('—');
+    expect(chatMoney(Infinity, 'THB')).toBe('—');
+    expect(chatMoney(undefined, 'THB')).toBe('—');
+  });
+  it('reads a missing or empty currency as baht', () => {
+    expect(chatMoney(1450, undefined)).toBe('฿1,450');
+    expect(chatMoney(1450, '')).toBe('฿1,450');
+    expect(chatMoney(1450, null)).toBe('฿1,450');
   });
   it('keeps the code for a villa priced in another currency', () => {
     expect(chatMoney(99.5, 'USD')).toBe('USD 99.50');

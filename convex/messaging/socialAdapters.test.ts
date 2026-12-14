@@ -28,7 +28,7 @@ const sampleCard: ReplyCard = {
   items: [
     {
       title: 'Tideglass Pool Residence',
-      lines: ['THB 18,400 / per night', '4 guests'],
+      lines: ['฿18,400 / per night', '4 guests'],
       imageUrl: 'https://images.unsplash.com/villa-1.jpg',
       actions: [
         { type: 'message', label: 'Details', id: 'card:v1:property:pool-villa', text: 'Show details for villa pool-villa.' },
@@ -153,7 +153,7 @@ describe('Messenger and Instagram cards, postbacks and UTF-8 limits', () => {
       catalog: { label: 'See all services', url: 'https://resort.example/services' },
       items: Array.from({ length: 12 }, (_, i) => ({
         title: `Service ${i + 1}`,
-        lines: ['THB 1,500', '60 min'],
+        lines: ['฿1,500', '60 min'],
         actions: [
           { type: 'message', label: '60 min', id: `card:v2:s:svc-${i}:en:60`, text: '60 min' },
           { type: 'message', label: '90 min', id: `card:v2:s:svc-${i}:en:90`, text: '90 min' },
@@ -279,7 +279,7 @@ describe('LINE altText, loading indicator and push quota', () => {
     expect(messages).toHaveLength(2);
     expect(messages[0]).toEqual({ type: 'text', text: 'Here is your villa.' });
     const flex = messages[1] as { altText: string; quickReply?: { items: unknown[] } };
-    expect(flex.altText).toBe('Tideglass Pool Residence: THB 18,400 / per night, 4 guests.');
+    expect(flex.altText).toBe('Tideglass Pool Residence: ฿18,400 / per night, 4 guests.');
     expect(flex.quickReply?.items).toHaveLength(1);
   });
 
@@ -522,7 +522,7 @@ describe('Meta account routing, mismatch rejection, cross-channel callbacks and 
       kind: 'properties',
       items: Array.from({ length: 12 }, (_, i) => ({
         title: `Villa ${i + 1}`,
-        lines: ['THB 10,000 / per night'],
+        lines: ['฿10,000 / per night'],
         actions: [{ type: 'uri' as const, label: 'View villa', url: `https://resort.example/rooms/villa-${i + 1}` }],
       })),
     };
