@@ -1,9 +1,10 @@
-import { AnimatePresence, LazyMotion, domAnimation, useAnimationControls, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import { Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { EASE_OUT } from "@/components/ui/expandable";
+import { MotionFeatures, useMotionReady } from "@/components/ui/lazy-motion";
 import { cn } from "@/lib/utils";
 
 /** Press and hold − or +: wait, then repeat faster and faster (Kokonut UI's Cart Button). */
@@ -12,6 +13,8 @@ const REPEAT_FIRST = 150;
 const REPEAT_FASTEST = 55;
 /** How long the "at most" message stays up. */
 const LIMIT_FOR = 1600;
+/** A small "no" shake. Two copies, flipped on each press, so a repeat press shakes again. */
+const SHAKE = { rest: { x: 0 }, a: { x: [0, 3, -3, 2, 0], transition: { duration: 0.3 } }, b: { x: [0, 3, -3, 2, 0], transition: { duration: 0.3 } } };
 
 /**
  * − count + for a small whole number (after Kokonut UI's Cart Button). Holding a button repeats,
@@ -32,7 +35,9 @@ export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, 
   className?: string;
 }) {
   const reduce = useReducedMotion();
-  const shake = useAnimationControls();
+  // Before Motion's features load, new numbers and the message appear as they are (no `initial`).
+  const ready = useMotionReady();
+  const [shake, setShake] = useState<keyof typeof SHAKE>("rest");
   // The latest count: ahead of the next render while a hold repeats, synced when the caller's lands.
   const current = useRef(value);
   useEffect(() => {
@@ -48,7 +53,7 @@ export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, 
     setLimitShown(true);
     clearTimeout(limitTimer.current);
     limitTimer.current = setTimeout(() => setLimitShown(false), LIMIT_FOR);
-    if (!reduce) void shake.start({ x: [0, 3, -3, 2, 0], transition: { duration: 0.3 } });
+    if (!reduce) setShake((last) => (last === "a" ? "b" : "a"));
   };
 
   /** One step; false when it can't happen, which ends a hold. */
@@ -67,8 +72,8 @@ export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, 
 
   const atMax = value >= max;
   return (
-    <LazyMotion features={domAnimation}>
-      <m.div animate={shake} className={cn("relative flex items-center gap-2", className)}>
+    <MotionFeatures>
+      <m.div variants={SHAKE} initial={false} animate={shake} className={cn("relative flex items-center gap-2", className)}>
         <HoldButton label={decreaseLabel} disabled={value <= min} onStep={() => step(-1)}>
           <Minus aria-hidden className="size-4" />
         </HoldButton>
@@ -85,7 +90,7 @@ export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, 
                 center: { y: 0, opacity: 1 },
                 leave: (dir: number) => ({ y: reduce ? 0 : `${dir * -70}%`, opacity: 0 }),
               }}
-              initial="enter"
+              initial={ready ? "enter" : false}
               animate="center"
               exit="leave"
               transition={{ duration: reduce ? 0 : 0.22, ease: EASE_OUT }}
@@ -101,7 +106,7 @@ export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, 
           {limitShown && limitMessage ? (
             <m.span
               key="limit"
-              initial={{ opacity: 0, y: -4 }}
+              initial={ready ? { opacity: 0, y: -4 } : false}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: reduce ? 0 : 0.18 }}
@@ -114,7 +119,7 @@ export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, 
         {/* Always in the tree, so the message is announced when it appears. */}
         <span role="status" className="sr-only">{limitShown ? limitMessage : ""}</span>
       </m.div>
-    </LazyMotion>
+    </MotionFeatures>
   );
 }
 
