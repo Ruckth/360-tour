@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export interface DayRailBusyBlock {
@@ -34,7 +34,7 @@ export interface DayRailProps {
   clashReason?: string;
   /** Candidate start times rendered in the picker grid. */
   startTimes: readonly DayRailStartTime[];
-  /** Called when a start-time button is clicked (both available and unavailable). */
+  /** Called when a start-time button is clicked (both available and unavailable). Arrow keys only move focus. */
   onSelectStart: (startMin: number) => void;
   /** Optional header label on the left above the rail (e.g. "Open times · Nok"). */
   headerLabel?: ReactNode;
@@ -90,6 +90,8 @@ function sanitizeMinutes(value: number | undefined): number {
 }
 
 function formatMinutes(totalMinutes: number): string {
+  // A day that ends at midnight ends at 24:00, not 00:00.
+  if (Math.round(totalMinutes) === MINUTES_PER_DAY) return "24:00";
   const normalized = ((Math.round(totalMinutes) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   const hours = Math.floor(normalized / 60);
   const minutes = normalized % 60;
@@ -208,6 +210,17 @@ export function DayRail({
           return `${base}, ${unavailableHint}`;
         })()
       : "";
+
+  // One tab stop for the whole group (the chosen time, else the first): arrow keys move between times.
+  const group = useRef<HTMLDivElement>(null);
+  const focusIndex = Math.max(0, startTimes.findIndex((slot) => slot.startMin === selectedStartMin));
+  const moveFocus = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    const target = event.key === "Home" ? 0 : event.key === "End" ? startTimes.length - 1 : step === undefined ? null : (index + step + startTimes.length) % startTimes.length;
+    if (target === null) return;
+    event.preventDefault();
+    group.current?.querySelectorAll<HTMLButtonElement>("[role=radio]")[target]?.focus();
+  };
 
   const resolvedServiceLabel = serviceLabel ?? `Service ${svcMin} min`;
   const resolvedAddOnsLabel = addOnsLabel ?? `Add-ons +${addMin} min`;
@@ -370,7 +383,7 @@ export function DayRail({
       </span>
 
       {startTimes.length > 0 ? (
-        <div role="radiogroup" aria-label={startTimesLabel} className="flex min-w-0 flex-wrap gap-1.5">
+        <div ref={group} role="radiogroup" aria-label={startTimesLabel} className="flex max-h-48 min-w-0 flex-wrap gap-1.5 overflow-y-auto p-0.5">
           {startTimes.map((slot, index) => {
             const isSelected = selectedStartMin === slot.startMin;
             const label = slot.label ?? formatMinutes(slot.startMin);
@@ -381,8 +394,10 @@ export function DayRail({
                 role="radio"
                 aria-checked={isSelected}
                 aria-label={`${label}, ${slot.available ? availableHint : unavailableHint}`}
+                tabIndex={index === focusIndex ? 0 : -1}
                 data-available={slot.available ? "true" : "false"}
                 onClick={() => onSelectStart(slot.startMin)}
+                onKeyDown={(event) => moveFocus(event, index)}
                 className={cn(
                   "min-h-10 min-w-16 cursor-pointer rounded-lg border px-2.5 text-sm font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background pointer-coarse:min-h-11",
                   slot.available

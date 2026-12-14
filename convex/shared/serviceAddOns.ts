@@ -50,6 +50,20 @@ export function addOnsChanges(before: readonly AppointmentAddOn[], after: readon
 	return rows.filter(row => row.from !== row.to);
 }
 
+/** Whether two add-on lists name the same add-ons, in any order. */
+export function sameAddOnIds(a: readonly string[], b: readonly string[]) {
+	const left = new Set(a);
+	const right = new Set(b);
+	return left.size === right.size && [...left].every(id => right.has(id));
+}
+
+/** The add-ons' minutes and money staff reviewed, refused on save when they changed since. */
+export type ExpectedAddOns = { minutes: number; price: number };
+
+/** Whether the add-ons still match what staff reviewed (nothing reviewed always matches). */
+export const addOnsAsReviewed = (addOns: readonly Pick<AppointmentAddOn, 'minutes' | 'price'>[], expected: ExpectedAddOns | undefined) =>
+	!expected || (expected.minutes === appointmentAddOnsMinutes({ addOns }) && expected.price === appointmentAddOnsTotal({ addOns }));
+
 /** The refusal when the service alone would fit but its add-on minutes don't. */
 export const notFreeForExtra = (staffName: string, extraMin: number) => `${staffName} isn’t free for the extra ${extraMin} minutes`;
 

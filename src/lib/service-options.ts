@@ -72,9 +72,12 @@ type LabelledAppointment = { start: number; end: number; serviceDurationMin?: nu
  * which includes the add-on minutes), then each add-on. Without add-ons, just the name.
  */
 export function serviceWithAddOnsLabel(name: string, appointment: LabelledAppointment) {
-  const addOns = appointment.addOns ?? [];
-  if (!addOns.length) return name;
-  return [`${name} ${Math.round(serviceMinutes(appointment))}`, ...addOns.map((addOn) => addOn.name)].join(" + ");
+  return serviceAndAddOnsName(name, Math.round(serviceMinutes(appointment)), appointment.addOns ?? []);
+}
+
+/** "Thai massage 90 + Hot stones" for a service length and its add-ons (booked or being chosen); just the name without any. */
+export function serviceAndAddOnsName(name: string, serviceMin: number, addOns: readonly { name: string }[]) {
+  return addOns.length ? [`${name} ${serviceMin}`, ...addOns.map((addOn) => addOn.name)].join(" + ") : name;
 }
 
 /**

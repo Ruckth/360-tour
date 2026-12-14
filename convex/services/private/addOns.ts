@@ -5,7 +5,8 @@ import { MAX_PRICE } from '../../shared/orderMath';
 import { refuse } from '../../shared/refuse';
 import { blockMinutes } from '../../shared/appointmentWindow';
 import {
-	ADD_ON_NAME_MAX, DAY_MINUTES, addOnLink, addOnMinutesProblem, appointmentAddOnsMinutes, hasRangedPrice, oneDayProblem, type AppointmentAddOn,
+	ADD_ON_NAME_MAX, DAY_MINUTES, addOnLink, addOnMinutesProblem, addOnsAsReviewed, appointmentAddOnsMinutes, hasRangedPrice, oneDayProblem,
+	type AppointmentAddOn, type ExpectedAddOns,
 } from '../../shared/serviceAddOns';
 
 /** The add-on list and the services it checks stay small enough to read whole. */
@@ -119,8 +120,8 @@ const MAX_APPOINTMENT_ADD_ONS = 10;
 /**
  * The add-ons for a booking of `service`, as sold, in the order given (duplicates dropped), or why they
  * can't be used. `kept` are snapshots already on the appointment: an add-on that stays keeps its price,
- * minutes and name as sold, even when it has since been archived or edited. Only new ones must be active
- * and go with the service. The whole booking must still fit in one day.
+ * minutes and name as sold, even when it has since been archived or edited (or the service since got a price
+ * range). Only new ones must be active and go with the service. The whole booking must still fit in one day.
  */
 export async function appointmentAddOns(
 	ctx: QueryCtx,
@@ -133,7 +134,6 @@ export async function appointmentAddOns(
 	const fail = (problem: string) => ({ addOns: [], problem });
 	if (!ids.length) return { addOns: [], problem: null };
 	if (ids.length > MAX_APPOINTMENT_ADD_ONS) return fail(`Choose at most ${MAX_APPOINTMENT_ADD_ONS} add-ons`);
-	if (hasRangedPrice(service)) return fail(`${service.name} can’t take add-ons: it has a price range.`);
 	const addOns: AppointmentAddOn[] = [];
 	for (const id of ids) {
 		const sold = kept.find(addOn => addOn.addOnId === id);
@@ -141,6 +141,8 @@ export async function appointmentAddOns(
 			addOns.push(sold);
 			continue;
 		}
+		// A service priced as a range since these were sold keeps them, so staff can still trim them.
+		if (hasRangedPrice(service)) return fail(`${service.name} can’t take add-ons: it has a price range.`);
 		const row = await ctx.db.get(id);
 		if (!row) return fail('Add-on not found. Choose from the current add-ons.');
 		if (row.status !== 'active') return fail(`${row.name} is archived. Choose another add-on.`);
@@ -154,9 +156,13 @@ export async function appointmentAddOns(
 	return { addOns, problem: null };
 }
 
-/** appointmentAddOns for a write: refuses instead of returning the problem. */
-export async function requireAppointmentAddOns(...args: Parameters<typeof appointmentAddOns>) {
+/**
+ * appointmentAddOns for a write: refuses instead of returning the problem, and when the minutes or money
+ * differ from what staff reviewed (`expected`).
+ */
+export async function requireAppointmentAddOns(expected: ExpectedAddOns | undefined, ...args: Parameters<typeof appointmentAddOns>) {
 	const { addOns, problem } = await appointmentAddOns(...args);
 	if (problem) refuse('refused', problem);
+	if (!addOnsAsReviewed(addOns, expected)) refuse('refused', 'The add-ons changed since you reviewed them. Review the latest add-ons and try again.');
 	return addOns;
 }

@@ -7,7 +7,7 @@ import { resolveAppointmentIntake } from '../../settings/model';
 import { appointmentIntake } from '../private/intake';
 import { addOnsChange, loadAppointment, serviceChange } from '../private/administration';
 import { serviceMinutes } from '../../shared/appointmentWindow';
-import { addOnsChanges } from '../../shared/serviceAddOns';
+import { addOnsChanges, sameAddOnIds } from '../../shared/serviceAddOns';
 import { refuse } from '../../shared/refuse';
 
 /**
@@ -19,6 +19,8 @@ export const updateAppointmentDetails = adminMutation({
 		appointmentId: v.id('appointments'), expectedRevision: v.number(), guestName: v.string(), guestPhone: v.string(),
 		guestEmail: v.optional(v.string()), notes: v.optional(v.string()), serviceId: v.optional(v.id('services')), durationMin: v.optional(v.number()),
 		addOnIds: v.optional(v.array(v.id('serviceAddOns'))),
+		/** The add-ons' minutes and money staff reviewed; refused when they changed since. */
+		expectedAddOns: v.optional(v.object({ minutes: v.number(), price: v.number() })),
 		expectedService: v.optional(v.object({ durationMin: v.number(), bufferMin: v.number(), price: v.number(), currency: v.string(), rangedPrice: v.optional(rangedPriceValidator) }))
 	},
 	handler: async (ctx, args) => {
@@ -41,9 +43,10 @@ export const updateAppointmentDetails = adminMutation({
 		}
 		const booked = (appointment.addOns ?? []).map(addOn => addOn.addOnId);
 		const addOnIds = args.addOnIds && [...new Set(args.addOnIds)];
-		const changingAddOns = addOnIds !== undefined && [...addOnIds].sort().join() !== [...booked].sort().join();
-		const terms: AppointmentPatch = changingService ? await serviceChange(ctx, appointment, serviceId, args.expectedService, args.durationMin, addOnIds)
-			: changingAddOns ? await addOnsChange(ctx, appointment, addOnIds) : {};
+		const changingAddOns = addOnIds !== undefined && !sameAddOnIds(addOnIds, booked);
+		const terms: AppointmentPatch = changingService
+			? await serviceChange(ctx, appointment, serviceId, { expected: args.expectedService, durationMin: args.durationMin, addOnIds, expectedAddOns: args.expectedAddOns })
+			: changingAddOns ? await addOnsChange(ctx, appointment, addOnIds, args.expectedAddOns) : {};
 		const addOnRows = 'addOns' in terms ? addOnsChanges(appointment.addOns ?? [], terms.addOns ?? []) : [];
 		await recordAppointmentChange(ctx, appointment, { ...details, ...terms, ...intakePatch }, {
 			actor: admin.email, kind: changingService ? 'service' : changingAddOns ? 'addons' : 'details', details: addOnRows,

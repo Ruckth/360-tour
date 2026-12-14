@@ -1,16 +1,18 @@
-import { needsServiceDeposit, serviceCheckoutExpiresAt } from "convex/shared/serviceRange";
-import { addOnsForService, appointmentAddOnsMinutes, appointmentAddOnsTotal, appointmentTotalPrice, hasRangedPrice } from "convex/shared/serviceAddOns";
-import { AddOnChecklist, addOnLine, type AddOnChoice } from "@/components/admin/AddOnChecklist";
+import { needsServiceDeposit } from "convex/shared/serviceRange";
+import { addOnsForService, appointmentAddOnsMinutes, appointmentTotalPrice } from "convex/shared/serviceAddOns";
+import { addOnLine } from "@/components/admin/AddOnChecklist";
+import { AppointmentEditForm } from "@/components/admin/AppointmentEditForm";
+import { ChangeAddOnsDialog } from "@/components/admin/ChangeAddOnsDialog";
+import { addOnsLock, termsLock } from "@/components/admin/appointment-terms";
 import { AppointmentAttendeeDialog } from "@/components/admin/AppointmentAttendeeDialog";
 import { canOpenResortDesk } from "./admin-access";
 import { useStaffAccess } from "./staff-access";
 import { AppointmentIntakeDetails } from "@/components/admin/AppointmentIntakeDetails";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import type { Doc, Id } from "convex/_generated/dataModel";
+import type { Doc } from "convex/_generated/dataModel";
 import {
   appointmentRevision,
-  bookingWindow,
   canBookAgain,
   canEditTurnaround,
   canCorrectAppointmentTime,
@@ -20,30 +22,23 @@ import {
 } from "convex/shared/appointmentWindow";
 import { CalendarClock, ChevronRight, Pencil, Repeat, X } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AppointmentCorrectionDialog } from "@/components/admin/AppointmentCorrectionDialog";
 import { AppointmentFeeAction } from "@/components/admin/AppointmentFeeAction";
 import { AppointmentFinancials, AppointmentMoneyBlock } from "@/components/admin/AppointmentFinancials";
 import { AppointmentHistory } from "@/components/admin/AppointmentHistory";
 import { BookingOrders } from "@/components/admin/BookingOrders";
 import { CancelAppointmentDialog } from "@/components/admin/CancelAppointmentDialog";
-import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { TurnaroundDialog } from "@/components/admin/TurnaroundDialog";
 import { sourceLabel } from "@/components/admin/labels";
 import { formatMoney } from "@/shared/format";
-import { serviceSummary } from "@/components/admin/ServicePhoto";
-import { DurationChoice } from "@/components/services/DurationChoice";
-import { hasDurations, serviceOption, serviceOptions } from "@/lib/service-options";
 import { staffLabel } from "@/components/admin/admin-bookings-shared";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog as Modal, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetClose, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DeskSheetContent as SheetContent } from "./DeskSheetContent";
@@ -51,7 +46,6 @@ import { displayDate } from "./admin-bookings-shared";
 import { BookingSheet } from "./BookingSheet";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
 import { endTime, timeRange } from "@/lib/schedule-changes";
 import {
   appointmentStatus,
@@ -96,15 +90,6 @@ const ACTION_LABELS: Record<StatusAction, string> = {
 const CANCELLABLE: AppointmentStatus[] = ["booked", "arrived"];
 
 type Dialog = "choose" | "reschedule" | "turnaround" | "cancel" | "correct" | "attendee" | "addons" | null;
-
-/** Why the add-ons can't change now (the same rule as changing the service), or null. */
-function addOnsLock(appointment: Appointment, service: Service | undefined, now: number): string | null {
-  if (appointment.status !== "booked" && appointment.status !== "arrived") return "Add-ons can only change while the appointment is booked or arrived.";
-  if (appointment.paymentStatus !== "unpaid" || appointment.amountPaid > 0) return "Already paid, so the add-ons can't change.";
-  if (appointment.rangeOffer || appointment.rangeReview || (service && hasRangedPrice(service))) return "This service has a price range, so it can't take add-ons.";
-  if (serviceCheckoutExpiresAt(appointment) > now) return "Checkout is in progress, so the add-ons can't change.";
-  return null;
-}
 
 export function AppointmentSheet({
   appointment,
@@ -157,8 +142,9 @@ export function AppointmentSheet({
   const staffName = (id: string) => staffById.get(id)?.name ?? "Former staff member";
   const addOns = appointment?.addOns ?? [];
   const catalogue = useQuery(api.services.addOns.listAddOns, appointment ? {} : "skip");
-  const offered = service && catalogue ? addOnsForService(catalogue, service) : [];
-  const lock = appointment ? addOnsLock(appointment, service, now) : null;
+  // Undefined while the add-ons load, so Change add-ons doesn't call a booked one "no longer offered".
+  const offered = catalogue === undefined ? undefined : service ? addOnsForService(catalogue, service).map((addOn) => ({ id: addOn._id, name: addOn.name, minutes: addOn.durationMin, price: addOn.price })) : [];
+  const lock = appointment ? addOnsLock(appointment, service, now, finance?.openOrderNumber) : null;
 
   async function copyReference() {
     if (!appointment) return;
@@ -250,6 +236,7 @@ export function AppointmentSheet({
                 appointment={appointment}
                 service={service}
                 services={services}
+                serviceLock={termsLock(appointment, "service", now, finance?.openOrderNumber)}
                 onDone={() => { setDraftDirty(false); setEditing(false); }}
                 onCancel={async () => { if (await confirmDiscard()) { setDraftDirty(false); setEditing(false); } }}
                 onDirtyChange={setDraftDirty}
@@ -266,7 +253,7 @@ export function AppointmentSheet({
                     {appointment.serviceNameSnapshot ?? service?.name ?? "—"}
                     {addOns.length ? ` · ${serviceMinutes(appointment)} min · ${formatMoney(appointment.price, appointment.currency)}` : ""}
                   </Detail>
-                  {addOns.length || (offered.length && !lock) ? (
+                  {addOns.length || (offered?.length && !lock) ? (
                     <Detail label="Add-ons">
                       <span className="flex items-start justify-between gap-2">
                         <span className="min-w-0">
@@ -367,7 +354,7 @@ export function AppointmentSheet({
           <ChangeAddOnsDialog
             key={appointment._id}
             appointment={appointment}
-            offered={offered.map((addOn) => ({ id: addOn._id, name: addOn.name, minutes: addOn.durationMin, price: addOn.price }))}
+            offered={offered}
             staffName={staffName(appointment.staffId)}
             onClose={() => setDialog(null)}
           />
@@ -426,264 +413,6 @@ function CorrectChoiceDialog({
               {choice.label}
             </Button>
           ))}
-        </div>
-      </DialogContent>
-    </Modal>
-  );
-}
-
-/**
- * Guest details and notes can always be edited; the service only while booked or arrived and unpaid.
- * Everything is checked and saved in one write, so a bad email can't leave a half-saved service change.
- */
-function AppointmentEditForm({
-  appointment,
-  service,
-  services,
-  onDone,
-  onCancel,
-  onDirtyChange,
-  onBusyChange,
-}: {
-  appointment: Appointment;
-  service?: Service;
-  services: Service[];
-  onDone: () => void;
-  onCancel: () => void;
-  onDirtyChange: (dirty: boolean) => void;
-  onBusyChange: (busy: boolean) => void;
-}) {
-  const updateDetails = useMutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails);
-  const intake = useQuery(api.services.intake.appointmentDetails, appointment.intakeRevision ? { appointmentId: appointment._id } : "skip");
-  const [original] = useState(appointment);
-  const contactRequired = original.source !== "admin" || Boolean(original.chatSessionId);
-  const revision = appointmentRevision(original);
-  const confirm = useConfirm();
-  const [serviceId, setServiceId] = useState<Id<"services">>(appointment.serviceId);
-  const originalDuration = serviceMinutes(original);
-  const [durationMin, setDurationMin] = useState(originalDuration);
-  const [detailsDirty, setDetailsDirty] = useState(false);
-  const serviceChanged = serviceId !== original.serviceId || durationMin !== originalDuration;
-  const dirty = detailsDirty || serviceChanged;
-  useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => { onBusyChange(saving); return () => onBusyChange(false); }, [saving, onBusyChange]);
-  const [error, setError] = useState("");
-  const canChangeService =
-    (appointment.status === "booked" || appointment.status === "arrived")
-    && appointment.paymentStatus === "unpaid"
-    && (appointment.amountPaid ?? 0) === 0
-    && !appointment.rangeReview;
-  // Services this staff member performs, plus the current one so the select shows it.
-  const options = intake ? [] : services.filter((s) => s.staffIds.includes(appointment.staffId) && s._id !== appointment.serviceId);
-  if (service) options.unshift(service);
-  const selected = options.find((s) => s._id === serviceId);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const text = (name: string) => String(form.get(name) ?? "").trim();
-    if (saving) return;
-    const chosen = options.find((s) => s._id === serviceId);
-    const option = chosen && serviceOption(chosen, durationMin);
-    setSaving(true);
-    setError("");
-    try {
-      if (serviceChanged) {
-        if (!chosen || !option) throw new Error("This service is no longer available. Choose another service.");
-        const { end, blockedUntil } = bookingWindow(original.start, option.durationMin + appointmentAddOnsMinutes(original), chosen.bufferMin);
-        if (!(await confirm({
-          title: "Confirm service change?",
-          description: <>From: {service?.name ?? "Service"}{service && hasDurations(service) ? ` · ${originalDuration} min` : ""} · {timeRange(original.start, original.end)} · {turnaroundMinutes(original)} min turnaround · available again {endTime(original.start, original.blockedUntil)} · {formatMoney(original.price, original.currency)}.<br />To: {chosen.name}{hasDurations(chosen) ? ` · ${option.durationMin} min` : ""} · {timeRange(original.start, end)} · {chosen.bufferMin} min turnaround · available again {endTime(original.start, blockedUntil)} · {formatMoney(option.price, chosen.currency)}. Staff and start time stay the same. Guest is not notified automatically.</>,
-          confirmLabel: "Change service",
-          cancelLabel: "Keep editing",
-        }))) return;
-      }
-      await updateDetails({
-        appointmentId: appointment._id,
-        expectedRevision: revision,
-        guestName: text("guestName"),
-        guestPhone: text("guestPhone"),
-        guestEmail: text("guestEmail"),
-        notes: text("notes"),
-        ...(serviceChanged && chosen && option ? {
-          serviceId,
-          durationMin: option.durationMin,
-          expectedService: {
-            durationMin: option.durationMin,
-            bufferMin: chosen.bufferMin,
-            price: option.price,
-            currency: chosen.currency,
-            ...(option.rangedPrice ? { rangedPrice: option.rangedPrice } : {}),
-          },
-        } : {}),
-      });
-      onDone();
-    } catch (err) {
-      setError(errorText(err, "Could not save."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} onChange={event => {
-      const form = new FormData(event.currentTarget);
-      setDetailsDirty((["guestName", "guestPhone", "guestEmail", "notes"] as const).some(key => String(form.get(key) ?? "") !== String(original[key] ?? "")));
-    }} className="grid gap-4">
-      <fieldset disabled={saving} className="grid gap-4">
-        <div className="grid gap-2">
-          <Label>Service</Label>
-          <Select
-            value={serviceId}
-            onValueChange={(value) => {
-              const next = options.find((s) => s._id === value);
-              setServiceId(value as Id<"services">);
-              // Back to the booked service keeps the booked length; another starts on its default.
-              setDurationMin(value === original.serviceId ? originalDuration : next?.durationMin ?? originalDuration);
-            }}
-            disabled={!canChangeService || Boolean(intake)}
-          >
-            <SelectTrigger className="rounded-lg" aria-label="Service">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {options.map((s) => (
-                <SelectItem key={s._id} value={s._id}>
-                  {s.name} · {serviceSummary(s)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {selected && hasDurations(selected) ? (
-            <DurationChoice
-              legend="Duration"
-              options={serviceOptions(selected)}
-              value={durationMin}
-              onChange={setDurationMin}
-              formatPrice={(amount) => formatMoney(amount, selected.currency)}
-              disabled={!canChangeService}
-            />
-          ) : null}
-          <p className="text-xs text-muted-foreground">
-            {intake && canChangeService
-              ? "To choose a different service, cancel this appointment and book again with its own service details."
-              : canChangeService
-              ? "Same staff member and start time. The length, turnaround and price follow the new service."
-              : "The service can only change while the appointment is booked or arrived and unpaid."}
-          </p>
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="ap-name">Guest name{contactRequired ? "" : " (optional)"}</Label>
-          <Input id="ap-name" name="guestName" required={contactRequired} aria-describedby={contactRequired ? undefined : "ap-guest-hint"} defaultValue={appointment.guestName} />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="grid gap-2">
-            <Label htmlFor="ap-phone">Phone{contactRequired ? "" : " (optional)"}</Label>
-            <Input id="ap-phone" name="guestPhone" type="tel" required={contactRequired} aria-describedby={contactRequired ? undefined : "ap-guest-hint"} defaultValue={appointment.guestPhone} />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="ap-email">Email (optional)</Label>
-            <Input id="ap-email" name="guestEmail" type="email" aria-describedby={contactRequired ? undefined : "ap-guest-hint"} defaultValue={appointment.guestEmail} />
-          </div>
-        </div>
-        {!contactRequired ? <p id="ap-guest-hint" className="text-sm text-muted-foreground">Guest details can be added later.</p> : null}
-        <div className="grid gap-2">
-          <Label htmlFor="ap-notes">Notes (optional)</Label>
-          <Textarea
-            id="ap-notes"
-            name="notes"
-            maxLength={2000}
-            defaultValue={appointment.notes}
-            placeholder="Allergies, pressure preference, room number…"
-          />
-        </div>
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onCancel}>
-            Discard changes
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? <Spinner className="text-current" /> : null}
-            Save
-          </Button>
-        </div>
-      </fieldset>
-    </form>
-  );
-}
-
-/**
- * Tick the add-ons for a booked appointment. Booked ones keep their price as sold, archived ones too;
- * adding minutes first checks the therapist is free for them (the server re-checks on save).
- */
-function ChangeAddOnsDialog({ appointment, offered, staffName, onClose }: {
-  appointment: Appointment;
-  offered: AddOnChoice[];
-  staffName: string;
-  onClose: () => void;
-}) {
-  const updateDetails = useMutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails);
-  const [original] = useState(appointment);
-  const booked = original.addOns ?? [];
-  // Booked add-ons as sold first, then the others this service offers.
-  const choices: AddOnChoice[] = [
-    ...booked.map((addOn) => ({ id: addOn.addOnId, name: addOn.name, minutes: addOn.minutes, price: addOn.price,
-      note: offered.some((choice) => choice.id === addOn.addOnId) ? undefined : "No longer offered · kept as sold" })),
-    ...offered.filter((choice) => !booked.some((addOn) => addOn.addOnId === choice.id)),
-  ];
-  const [ids, setIds] = useState(booked.map((addOn) => addOn.addOnId));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const picked = choices.filter((choice) => ids.includes(choice.id)).map((choice) => ({ minutes: choice.minutes, price: choice.price }));
-  const serviceMin = serviceMinutes(original);
-  const end = bookingWindow(original.start, serviceMin + appointmentAddOnsMinutes({ addOns: picked }), turnaroundMinutes(original)).end;
-  const changed = [...ids].sort().join() !== booked.map((addOn) => addOn.addOnId).sort().join();
-
-  async function save() {
-    setSaving(true);
-    setError("");
-    try {
-      await updateDetails({
-        appointmentId: original._id,
-        expectedRevision: appointmentRevision(original),
-        guestName: original.guestName,
-        guestPhone: original.guestPhone,
-        guestEmail: original.guestEmail ?? "",
-        notes: original.notes ?? "",
-        addOnIds: ids,
-      });
-      onClose();
-    } catch (err) {
-      setError(errorText(err, "Could not change the add-ons."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal open onOpenChange={(open) => (open || saving ? undefined : onClose())}>
-      <DialogContent className="sm:max-w-md" showCloseButton={!saving}>
-        <DialogHeader>
-          <DialogTitle className="pe-8">Change add-ons</DialogTitle>
-          <DialogDescription>Adding one first checks that {staffName} is free for the extra minutes.</DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-4">
-          {choices.length ? (
-            <AddOnChecklist choices={choices} value={ids} currency={original.currency} onChange={setIds} disabled={saving} />
-          ) : <p className="text-sm text-muted-foreground">This service has no add-ons.</p>}
-          <p aria-live="polite" className="text-sm">
-            {timeRange(original.start, end)} ({serviceMin + appointmentAddOnsMinutes({ addOns: picked })} min), then {turnaroundMinutes(original)} min turnaround
-            <span className="block font-medium">Total {formatMoney(original.price + appointmentAddOnsTotal({ addOns: picked }), original.currency)}</span>
-          </p>
-          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Keep as is</Button>
-            <Button type="button" disabled={saving || !changed} onClick={() => void save()}>
-              {saving ? <Spinner className="text-current" /> : null}
-              Save add-ons
-            </Button>
-          </div>
         </div>
       </DialogContent>
     </Modal>

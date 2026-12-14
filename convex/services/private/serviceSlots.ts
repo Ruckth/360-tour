@@ -20,7 +20,7 @@ import { validateAppointmentIntake } from './intake';
 import { assertServiceOptionMatch, resolveServiceOption } from './serviceCatalog';
 import { refuse } from '../../shared/refuse';
 import { bookingWindow } from '../../shared/appointmentWindow';
-import { addOnsChanges, appointmentAddOnsMinutes, appointmentAddOnsTotal, notFreeForExtra } from '../../shared/serviceAddOns';
+import { addOnsChanges, appointmentAddOnsMinutes, notFreeForExtra, type ExpectedAddOns } from '../../shared/serviceAddOns';
 import { requireAppointmentAddOns } from './addOns';
 import { appendRecordHistory } from '../../audit/model';
 
@@ -215,7 +215,10 @@ export async function staffDayRail(ctx: ReadCtx, staff: Doc<'staff'>, date: stri
 	))) {
 		if (row.blockedUntil > workStart && blocksStaffTime(row, workEnd, now)) blocks.push({ start: row.start, end: row.blockedUntil, label: 'Booked' });
 	}
-	return { workStart, workEnd, blocks: blocks.filter(block => block.start < workEnd && block.end > workStart).sort((a, b) => a.start - b.start) };
+	// Time off over several days and a late booking's turnaround stop at the working day's edges.
+	const clamped = blocks.filter(block => block.start < workEnd && block.end > workStart)
+		.map(block => ({ ...block, start: Math.max(block.start, workStart), end: Math.min(block.end, workEnd) }));
+	return { workStart, workEnd, blocks: clamped.sort((a, b) => a.start - b.start) };
 }
 
 /** Future 15-minute starts and the same day's roster and assignment counts. */
@@ -272,7 +275,7 @@ export type AppointmentInput = {
 	/** Spa add-ons, one of each; none for a range-priced service. */
 	addOnIds?: Id<'serviceAddOns'>[];
 	/** The add-ons' minutes and price staff reviewed; refused when they changed since. */
-	expectedAddOns?: { minutes: number; price: number };
+	expectedAddOns?: ExpectedAddOns;
 	expectedPrice?: number;
 	expectedRange?: RangedPrice | null;
 	intakeRevision?: string;
@@ -326,11 +329,8 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	if (!service) refuse('refused', 'Service unavailable');
 	const option = resolveServiceOption(service, input.durationMin);
 	assertServiceOptionMatch(option, service.currency, input.expectedPrice, input.expectedRange);
-	const addOns = await requireAppointmentAddOns(ctx, service, input.addOnIds ?? [], { serviceMin: option.durationMin, turnaroundMin: service.bufferMin });
+	const addOns = await requireAppointmentAddOns(input.expectedAddOns, ctx, service, input.addOnIds ?? [], { serviceMin: option.durationMin, turnaroundMin: service.bufferMin });
 	const addOnsMin = appointmentAddOnsMinutes({ addOns });
-	if (input.expectedAddOns && (input.expectedAddOns.minutes !== addOnsMin || input.expectedAddOns.price !== appointmentAddOnsTotal({ addOns }))) {
-		refuse('refused', 'The add-ons changed since you reviewed them. Review the latest add-ons and try again.');
-	}
 	// The service and its add-on minutes, then the turnaround.
 	const { end, blockedUntil } = bookingWindow(input.start, option.durationMin + addOnsMin, service.bufferMin);
 	const historical = Boolean(policy && blockedUntil <= Date.now());
