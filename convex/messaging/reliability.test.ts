@@ -173,9 +173,14 @@ it('retries explicit provider rejection using the persisted reply and charges ad
   const admittedAt = (await t.run(ctx => ctx.db.get(event._id)))?.admittedAt;
   await t.mutation(internal.messaging.worker.prepareDispatch, { eventId: event._id, claimToken: 'first', text: 'Saved reply', model: 'test' });
   await t.mutation(internal.messaging.worker.beginDispatch, { eventId: event._id, claimToken: 'first' });
+  const failedAt = Date.now();
   await t.mutation(internal.messaging.worker.fail, { eventId: event._id, claimToken: 'first', rejected: true });
-  expect(await t.run(ctx => ctx.db.get(event._id))).toMatchObject({ status: 'received', dispatchState: 'prepared', responseText: 'Saved reply' });
-  vi.setSystemTime(Date.now() + 2001);
+  const retrying = await t.run(ctx => ctx.db.get(event._id));
+  expect(retrying).toMatchObject({ status: 'received', dispatchState: 'prepared', responseText: 'Saved reply' });
+  // 2^1 s backoff plus under one second of jitter.
+  expect(retrying!.nextAttemptAt! - failedAt).toBeGreaterThanOrEqual(2000);
+  expect(retrying!.nextAttemptAt! - failedAt).toBeLessThan(3000);
+  vi.setSystemTime(retrying!.nextAttemptAt!);
   expect(await t.mutation(internal.messaging.worker.claim, { eventId: event._id, token: 'second' })).toMatchObject({ responseText: 'Saved reply' });
   await t.mutation(internal.messaging.ingress.admit, { eventId: event._id, claimToken: 'second' });
   expect((await t.run(ctx => ctx.db.get(event._id)))?.admittedAt).toBe(admittedAt);

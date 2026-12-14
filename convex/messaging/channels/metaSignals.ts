@@ -1,4 +1,4 @@
-import { graphVersion } from './adapter';
+import { graphUrl, requestJson } from './graphClient';
 import { resolveMetaAccount, resolveWhatsAppAccount, type EnvMap } from '../../shared/socialAccounts';
 import { runtimeEnv } from '../../lib/env';
 
@@ -16,23 +16,10 @@ async function postMetaSignal(
   parentSignal: AbortSignal,
 ): Promise<boolean> {
   if (parentSignal.aborted) return false;
-  const callController = new AbortController();
-  const onParentAbort = () => callController.abort();
-  parentSignal.addEventListener('abort', onParentAbort, { once: true });
-  const timeout = setTimeout(() => callController.abort(), SIGNAL_TIMEOUT_MS);
   try {
-    const response = await transport(url, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: callController.signal,
-    });
-    return response.ok;
+    return (await requestJson(url, token, body, { transport, timeoutMs: SIGNAL_TIMEOUT_MS, signal: parentSignal })).ok;
   } catch {
     return false;
-  } finally {
-    clearTimeout(timeout);
-    parentSignal.removeEventListener('abort', onParentAbort);
   }
 }
 
@@ -82,9 +69,8 @@ export async function startMetaTypingIndicator(
     if (!wamid) return false;
     const account = resolveWhatsAppAccount(options.accountId, env);
     if (!account.ok) return false;
-    const url = `https://graph.facebook.com/${graphVersion(env.WHATSAPP_GRAPH_API_VERSION)}/${account.pathId}/messages`;
     return await postMetaSignal(
-      url,
+      graphUrl('whatsapp', env, `${account.pathId}/messages`),
       account.token,
       {
         messaging_product: 'whatsapp',
@@ -101,9 +87,7 @@ export async function startMetaTypingIndicator(
   if (!trimmedRecipient) return false;
   const account = resolveMetaAccount(channel, options.accountId, env);
   if (!account.ok) return false;
-  const graphHost = channel === 'instagram' ? 'graph.instagram.com' : 'graph.facebook.com';
-  const version = graphVersion(channel === 'instagram' ? env.INSTAGRAM_GRAPH_API_VERSION : env.FACEBOOK_GRAPH_API_VERSION);
-  const url = `https://${graphHost}/${version}/${account.pathId}/messages`;
+  const url = graphUrl(channel, env, `${account.pathId}/messages`);
 
   await postMetaSignal(url, account.token, { recipient: { id: trimmedRecipient }, sender_action: 'mark_seen' }, transport, controller.signal);
   if (controller.signal.aborted) return false;

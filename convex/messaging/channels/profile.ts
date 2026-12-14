@@ -1,6 +1,7 @@
-import { graphVersion, object, string, type SocialChannel } from './adapter';
+import { object, string, type SocialChannel } from './adapter';
+import { graphUrl, requestJson } from './graphClient';
 import { resolveLineAccount, resolveMetaAccount } from '../../shared/socialAccounts';
-import { channelEnv, runtimeEnv } from '../../lib/env';
+import { runtimeEnv } from '../../lib/env';
 
 export type ChannelProfileResult = {
   ok: boolean;
@@ -35,18 +36,11 @@ export async function fetchChannelProfile(
   if (!token || signal?.aborted) return { ok: false, attempted: false };
   const url = channel === 'line'
     ? `https://api.line.me/v2/bot/profile/${encodeURIComponent(recipient)}`
-    : channel === 'instagram'
-      ? `https://graph.instagram.com/${graphVersion(channelEnv(channel, 'GRAPH_API_VERSION'))}/${encodeURIComponent(recipient)}?fields=name,username,profile_pic`
-      : `https://graph.facebook.com/${graphVersion(channelEnv(channel, 'GRAPH_API_VERSION'))}/${encodeURIComponent(recipient)}?fields=first_name,last_name,name`;
-
-  const controller = new AbortController();
-  const onAbort = () => controller.abort();
-  signal?.addEventListener('abort', onAbort, { once: true });
-  const timeout = setTimeout(() => controller.abort(), PROFILE_TIMEOUT_MS);
+    : graphUrl(channel, runtimeEnv(), `${encodeURIComponent(recipient)}?fields=${channel === 'instagram' ? 'name,username,profile_pic' : 'first_name,last_name,name'}`);
   try {
-    const response = await transport(url, { headers: { authorization: `Bearer ${token}` }, signal: controller.signal });
+    const response = await requestJson(url, token, undefined, { transport, timeoutMs: PROFILE_TIMEOUT_MS, signal });
     if (!response.ok) return { ok: false, attempted: !signal?.aborted };
-    const profile = object(await response.json());
+    const profile = object(response.body);
     const name = channel === 'line'
       ? string(profile.displayName)
       : channel === 'instagram'
@@ -61,9 +55,6 @@ export async function fetchChannelProfile(
     };
   } catch {
     return { ok: false, attempted: !signal?.aborted };
-  } finally {
-    clearTimeout(timeout);
-    signal?.removeEventListener('abort', onAbort);
   }
 }
 

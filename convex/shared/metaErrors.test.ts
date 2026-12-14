@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyMetaError } from './metaErrors';
+import { classifyMetaError, rejectedRetryDelayMs, withJitter } from './metaErrors';
 
 describe('classifyMetaError', () => {
   it('classifies 24h messaging window closed errors as terminal and non-invalidPayload', () => {
@@ -191,5 +191,31 @@ describe('classifyMetaError', () => {
     expect(withSecretMessage.reason).not.toContain('+66812345678');
     expect(withSecretMessage.reason).toContain('Meta code 190');
     expect(withSecretMessage.reason).toContain('trace trace-auth');
+  });
+});
+
+describe('retry backoff', () => {
+  it('adds under one second of jitter, clamping a bad random source', () => {
+    expect(withJitter(2000, () => 0)).toBe(2000);
+    expect(withJitter(2000, () => 0.5)).toBe(2500);
+    expect(withJitter(2000, () => 0.9999)).toBe(2999);
+    expect(withJitter(2000, () => 1)).toBe(2999);
+    expect(withJitter(2000, () => -1)).toBe(2000);
+    for (let i = 0; i < 50; i++) {
+      const delay = withJitter(4000);
+      expect(delay).toBeGreaterThanOrEqual(4000);
+      expect(delay).toBeLessThan(5000);
+    }
+  });
+
+  it('waits 4^attempt s for the pair limit, honours a longer hint up to 5 min, else jitters 2^attempt s', () => {
+    const half = () => 0.5;
+    expect(rejectedRetryDelayMs({ attempt: 1, pairRateLimited: true, retryAfterMs: 60_000 }, half)).toBe(4_000);
+    expect(rejectedRetryDelayMs({ attempt: 2, pairRateLimited: true }, half)).toBe(16_000);
+    expect(rejectedRetryDelayMs({ attempt: 1, retryAfterMs: 45_000 }, half)).toBe(45_000);
+    expect(rejectedRetryDelayMs({ attempt: 1, retryAfterMs: 60 * 60_000 }, half)).toBe(300_000);
+    expect(rejectedRetryDelayMs({ attempt: 3, retryAfterMs: 1_000 }, half)).toBe(8_500);
+    expect(rejectedRetryDelayMs({ attempt: 1 }, half)).toBe(2_500);
+    expect(rejectedRetryDelayMs({ attempt: 2, retryAfterMs: -5 }, () => 0)).toBe(4_000);
   });
 });

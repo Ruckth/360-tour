@@ -290,6 +290,13 @@ export const messagingTables = {
 		.index('by_channel_and_providerMessageId', ['channel', 'providerMessageId'])
 		.index('by_sessionId', ['sessionId']),
 
+	/** Approved static utility templates per WhatsApp Business Account, refreshed from Graph after 15 minutes. */
+	whatsappTemplateCache: defineTable({
+		businessAccountId: v.string(),
+		templates: v.array(v.object({ name: v.string(), language: v.string(), text: v.string() })),
+		fetchedAt: v.number(),
+	}).index('by_businessAccountId', ['businessAccountId']),
+
 
 	/** Durable, idempotent ingress for staff-owned channels (email, SMS). One row per provider message. */
 	staffChannelInbound: defineTable({
