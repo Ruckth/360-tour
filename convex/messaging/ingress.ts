@@ -7,7 +7,7 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { adapters } from './channels';
-import { inboundContent, inboundValidator, socialChannel, stickerOnly, type InboundEvent, type SocialChannel } from './channels/adapter';
+import { inboundContent, inboundValidator, likeOnly, socialChannel, stickerOnly, type InboundEvent, type SocialChannel } from './channels/adapter';
 import { recordStaffEcho } from './channelEchoes';
 import { queueStaffAlert } from './staffRequests';
 import { buildAdminSearchText, patchSessionAfterMessages } from './adminChatMetadata';
@@ -168,10 +168,10 @@ async function rotateWhatsAppUserId(ctx: MutationCtx, event: InboundEvent) {
 async function recordGuestAcknowledgement(ctx: MutationCtx, sessionId: Id<'conversations'>, content: string, timestamp: number) {
   const messageId = await ctx.db.insert('messages', { sessionId, role: 'user', content, timestamp, ack: true });
   await patchSessionAfterMessages(ctx, sessionId, { addedMessages: 1, latestMessageAt: timestamp, lastSeenAt: Date.now() });
-  // A new chat that holds only a sticker has nothing to answer.
+  // A new chat that holds only a 👍 has nothing to answer: it lands in Done.
   const session = await ctx.db.get(sessionId);
   if (session && !session.latestGuestMessageId && session.inboxState === 'processing') {
-    await ctx.db.patch(sessionId, { inboxState: 'done', inboxReason: 'no_reply_needed' });
+    await ctx.db.patch(sessionId, { inboxState: 'done', inboxReason: 'no_reply_needed', adminStatus: 'resolved', resolvedAt: Date.now() });
   }
   return messageId;
 }
@@ -209,8 +209,9 @@ export const accept = internalMutation({
         parseLineIntentFromPostback(event.postbackData) === 'contact';
       if (sessionId && content) {
         const timestamp = event.eventTimestamp ?? now;
-        // A sticker-only acknowledgement (👍) is kept in the transcript without opening or reopening the chat.
-        userMessageId = stickerOnly(event)
+        // A sticker in an ongoing chat (or a 👍 opening one) is kept in the transcript without opening or reopening it.
+        const ack = stickerOnly(event) && (likeOnly(event) || !!(await ctx.db.get(sessionId))?.latestGuestMessageId);
+        userMessageId = ack
           ? await recordGuestAcknowledgement(ctx, sessionId, content, timestamp)
           : await recordGuest(ctx, sessionId, content.slice(0, 2000), timestamp, usable && explicitCallback, usable ? false : event.standby ? 'handoff' : 'attention');
       }

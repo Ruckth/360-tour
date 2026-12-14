@@ -74,8 +74,12 @@ export async function recordStaffEcho(ctx: MutationCtx, channel: SocialChannel, 
   const messageId = await ctx.db.insert('messages', { sessionId: session._id, role: 'assistant', source: 'staff_native',
     replyToMessageId: repliedTo?._id, content: content.slice(0, 2000), timestamp });
   await patchSessionAfterMessages(ctx, session._id, { addedMessages: 1, latestMessageAt: timestamp, fromAdmin: true });
+  // The automation window runs from the guest's last message of any kind (a 👍 can trigger an instant reply too).
+  const lastGuestMessage = await ctx.db.query('messages')
+    .withIndex('by_sessionId_and_role_and_timestamp', q => q.eq('sessionId', session._id).eq('role', 'user').lte('timestamp', timestamp))
+    .order('desc').first();
   const staffActive = !!(session.aiPaused || session.assignedAdminEmail || session.inboxReason === 'sending');
-  if (repliedTo && !staffActive && timestamp - repliedTo.timestamp < AUTOMATED_ECHO_MS) return;
+  if (lastGuestMessage && !staffActive && timestamp - lastGuestMessage.timestamp < AUTOMATED_ECHO_MS) return;
   if (repliedTo?._id === latestId) {
     await answerAccepted(ctx, { sessionId: session._id, replyToMessageId: repliedTo?._id, messageId, source: 'staff', outcome: 'answered' });
     await ctx.db.patch(session._id, { aiPaused: true });

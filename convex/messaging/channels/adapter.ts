@@ -37,7 +37,8 @@ export function echoKind(appId: string | undefined): Pick<InboundEvent, 'eventTy
   return appId === ownAppId ? { eventType: 'unsupported', transportNoise: true } : { eventType: 'echo' };
 }
 
-const STICKER_LIKE_ID = '369239263222822';
+/** Messenger's 👍 like sticker in its three sizes. */
+const LIKE_STICKER_IDS = new Set(['369239263222822', '369239343222814', '369239383222810']);
 /**
  * One readable transcript line per attachment; the AI and staff see these in place of the media. Instagram and
  * Messenger CDN links expire, so they stay in the attachment metadata only; a shared link is shown once.
@@ -49,7 +50,7 @@ function attachmentLine(attachment: MessageAttachment, text = ''): string {
     case 'audio': return '🎤 Voice message';
     case 'video': return '🎬 Video';
     case 'file': return `📎 File${title ? `: ${title}` : ''}`;
-    case 'sticker': return attachment.mediaId === STICKER_LIKE_ID ? '👍' : '🙂 Sticker';
+    case 'sticker': return attachment.mediaId && LIKE_STICKER_IDS.has(attachment.mediaId) ? '👍' : '🙂 Sticker';
     case 'location': return `📍 Location${title ? `: ${title}` : ''}${url ? ` ${url}` : ''}`;
     case 'contact': return `👤 Contact${title ? `: ${title}` : ''}`;
     case 'link': return `🔗 ${title ?? 'Link'}${url && !text.includes(url) ? `: ${url}` : ''}`;
@@ -68,9 +69,14 @@ export function inboundContent(event: Pick<InboundEvent, 'messageText' | 'attach
   return [text, ...(event.attachments ?? []).map(attachment => attachmentLine(attachment, text))].filter(Boolean).join('\n') || undefined;
 }
 
-/** A sticker with no text (the 👍 like and similar acknowledgements) asks for nothing. */
+/** A sticker with no text (the 👍 like and similar acknowledgements) asks for nothing in an ongoing chat. */
 export function stickerOnly(event: Pick<InboundEvent, 'messageText' | 'attachments'>): boolean {
   return !event.messageText && !!event.attachments?.length && event.attachments.every(attachment => attachment.type === 'sticker');
+}
+
+/** Only the 👍 like needs nothing even as a first message. */
+export function likeOnly(event: Pick<InboundEvent, 'messageText' | 'attachments'>): boolean {
+  return stickerOnly(event) && event.attachments!.every(attachment => !!attachment.mediaId && LIKE_STICKER_IDS.has(attachment.mediaId));
 }
 
 export type SendResult = {
