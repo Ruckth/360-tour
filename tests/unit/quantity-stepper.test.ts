@@ -8,16 +8,40 @@ let root: Root;
 const changes = vi.fn<(next: number) => void>();
 
 /** Holds the count like a real caller, so steps build on each other. */
-function Harness({ start, min, max }: { start: number; min: number; max: number }) {
+function Harness({
+  start,
+  min,
+  max,
+  step,
+  formatValue,
+  valueClassName,
+  limitMessage = 'Pool Villa hosts up to 4 guests.',
+}: {
+  start: number;
+  min: number;
+  max: number;
+  step?: number;
+  formatValue?: (value: number) => string;
+  valueClassName?: string;
+  limitMessage?: string;
+}) {
   const [value, setValue] = useState(start);
   return createElement(QuantityStepper, {
-    value, min, max,
+    value, min, max, step, formatValue, valueClassName,
     onChange: (next: number) => { changes(next); setValue(next); },
     decreaseLabel: 'Remove child', increaseLabel: 'Add child',
-    limitMessage: 'Pool Villa hosts up to 4 guests.',
+    limitMessage,
   });
 }
-const render = (props: { start: number; min?: number; max: number }) =>
+const render = (props: {
+  start: number;
+  min?: number;
+  max: number;
+  step?: number;
+  formatValue?: (value: number) => string;
+  valueClassName?: string;
+  limitMessage?: string;
+}) =>
   act(async () => root.render(createElement(Harness, { min: 0, ...props })));
 const button = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
 const shown = () => document.querySelector('[aria-hidden="true"].tabular-nums')?.textContent;
@@ -110,4 +134,97 @@ it.each<[string, (add: HTMLButtonElement) => void]>([
   await act(async () => end(add));
   await act(async () => { vi.advanceTimersByTime(2000); });
   expect(changes).toHaveBeenCalledTimes(1);
+});
+
+it('steps by custom increments, formats displayed and announced values, and respects valueClassName', async () => {
+  await render({
+    start: 15,
+    min: 0,
+    max: 1295,
+    step: 5,
+    formatValue: (v) => `${v.toLocaleString('en-US')} min`,
+    valueClassName: 'min-w-20',
+    limitMessage: 'Too long for one day',
+  });
+
+  const display = document.querySelector<HTMLElement>('[aria-hidden="true"].tabular-nums')!;
+  expect(display.className).toContain('min-w-20');
+  expect(shown()).toBe('15 min');
+  expect(read()).toBe('15 min');
+
+  await act(async () => button('Add child').click());
+  expect(changes).toHaveBeenLastCalledWith(20);
+  expect(shown()).toBe('20 min');
+  expect(read()).toBe('20 min');
+
+  await act(async () => button('Remove child').click());
+  expect(changes).toHaveBeenLastCalledWith(15);
+});
+
+it('stops cleanly at max with step=5 for an exact multiple (e.g. 1295)', async () => {
+  await render({
+    start: 1290,
+    min: 0,
+    max: 1295,
+    step: 5,
+    formatValue: (v) => `${v.toLocaleString('en-US')} min`,
+    limitMessage: 'Too long for one day',
+  });
+
+  const add = button('Add child');
+  expect(add.getAttribute('aria-disabled')).toBeNull();
+  await act(async () => add.click());
+  expect(changes).toHaveBeenLastCalledWith(1295);
+  expect(shown()).toBe('1,295 min');
+  expect(add.getAttribute('aria-disabled')).toBe('true');
+
+  await act(async () => add.click());
+  expect(changes).toHaveBeenCalledTimes(1);
+  expect(status()).toBe('Too long for one day');
+});
+
+it('soft-disables + when the next step=5 would exceed a non-multiple max', async () => {
+  await render({
+    start: 5,
+    min: 0,
+    max: 12,
+    step: 5,
+    limitMessage: 'Limit reached',
+  });
+  await act(async () => button('Add child').click());
+  expect(changes).toHaveBeenLastCalledWith(10);
+  expect(button('Add child').getAttribute('aria-disabled')).toBe('true');
+  await act(async () => button('Add child').click());
+  expect(changes).toHaveBeenCalledTimes(1);
+  expect(status()).toBe('Limit reached');
+});
+
+it('repeats while held with step=5 and stops at max with limitMessage', async () => {
+  vi.useFakeTimers();
+  await render({
+    start: 0,
+    min: 0,
+    max: 15,
+    step: 5,
+    formatValue: (v) => `${v} min`,
+    limitMessage: 'Too long for one day',
+  });
+
+  const add = button('Add child');
+  await pointer(add, 'pointerdown');
+  await act(async () => { vi.advanceTimersByTime(1200); });
+  expect(changes.mock.calls.map(([next]) => next)).toEqual([5, 10, 15]);
+  expect(shown()).toBe('15 min');
+  expect(status()).toBe('Too long for one day');
+
+  await pointer(add, 'pointerup');
+  await pointerClick(add);
+  expect(changes).toHaveBeenCalledTimes(3);
+});
+
+it('clamps to min when stepping down from a non-multiple value', async () => {
+  await render({ start: 3, min: 0, max: 20, step: 5 });
+  await act(async () => button('Remove child').click());
+  expect(changes).toHaveBeenLastCalledWith(0);
+  expect(button('Remove child').disabled).toBe(true);
 });

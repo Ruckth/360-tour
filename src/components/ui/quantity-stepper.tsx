@@ -22,10 +22,28 @@ const SHAKE = { rest: { x: 0 }, a: { x: [0, 3, -3, 2, 0], transition: { duration
  * At the most, + stays pressable and says why it stopped (`limitMessage`) instead of going dead.
  * Screen readers can read the count in place; announcing changes is left to the caller's status line.
  */
-export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, increaseLabel, limitMessage, className }: {
+export function QuantityStepper({
+  value,
+  min = 0,
+  max,
+  step = 1,
+  formatValue,
+  valueClassName,
+  onChange,
+  decreaseLabel,
+  increaseLabel,
+  limitMessage,
+  className,
+}: {
   value: number;
   min?: number;
   max: number;
+  /** Positive increment applied per tap or hold repeat. Default: 1. */
+  step?: number;
+  /** Formats the displayed and announced count (e.g. `v => \`\${v} min\``). Default: `String`. */
+  formatValue?: (value: number) => string;
+  /** Extra classes for the value display slot (useful with formatted labels). */
+  valueClassName?: string;
   onChange: (next: number) => void;
   /** Accessible names, e.g. "Remove child" and "Add child". */
   decreaseLabel: string;
@@ -56,35 +74,52 @@ export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, 
     if (!reduce) setShake((last) => (last === "a" ? "b" : "a"));
   };
 
+  const increment = Number.isFinite(step) && step > 0 ? step : 1;
+
   /** One step; false when it can't happen, which ends a hold. */
-  const step = (by: 1 | -1) => {
-    const next = current.current + by;
-    if (by > 0 && next > max) {
-      showLimit();
-      return false;
+  const applyStep = (by: 1 | -1) => {
+    if (by > 0) {
+      const next = current.current + increment;
+      if (next > max) {
+        showLimit();
+        return false;
+      }
+      current.current = next;
+      setDirection(by);
+      onChange(next);
+      return true;
     }
-    if (by < 0 && next < min) return false;
+    if (current.current <= min) return false;
+    const next = Math.max(min, current.current - increment);
     current.current = next;
     setDirection(by);
     onChange(next);
     return true;
   };
 
-  const atMax = value >= max;
+  const atMax = value >= max || value + increment > max;
+  const formattedValue = formatValue ? formatValue(value) : String(value);
   return (
     <MotionFeatures>
       <m.div variants={SHAKE} initial={false} animate={shake} className={cn("relative flex items-center gap-2", className)}>
-        <HoldButton label={decreaseLabel} disabled={value <= min} onStep={() => step(-1)}>
+        <HoldButton label={decreaseLabel} disabled={value <= min} onStep={() => applyStep(-1)}>
           <Minus aria-hidden className="size-4" />
         </HoldButton>
         {/* The rolling copy is visual only (two can overlap mid-roll); this one is what's read. */}
-        <span className="sr-only">{value}</span>
-        <span aria-hidden className="relative grid h-7 w-7 place-items-center overflow-hidden text-lg font-semibold tabular-nums">
+        <span className="sr-only">{formattedValue}</span>
+        <span
+          aria-hidden
+          className={cn(
+            "relative grid h-7 min-w-7 place-items-center overflow-hidden text-lg font-semibold whitespace-nowrap tabular-nums",
+            formatValue ? "px-1" : undefined,
+            valueClassName,
+          )}
+        >
           <AnimatePresence initial={false} custom={direction}>
             <m.span
               key={value}
               custom={direction}
-              className="col-start-1 row-start-1"
+              className="col-start-1 row-start-1 whitespace-nowrap"
               variants={{
                 enter: (dir: number) => ({ y: reduce ? 0 : `${dir * 70}%`, opacity: 0 }),
                 center: { y: 0, opacity: 1 },
@@ -95,11 +130,11 @@ export function QuantityStepper({ value, min = 0, max, onChange, decreaseLabel, 
               exit="leave"
               transition={{ duration: reduce ? 0 : 0.22, ease: EASE_OUT }}
             >
-              {value}
+              {formattedValue}
             </m.span>
           </AnimatePresence>
         </span>
-        <HoldButton label={increaseLabel} softDisabled={atMax} onStep={() => step(1)}>
+        <HoldButton label={increaseLabel} softDisabled={atMax} onStep={() => applyStep(1)}>
           <Plus aria-hidden className="size-4" />
         </HoldButton>
         <AnimatePresence>
