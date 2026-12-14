@@ -50,8 +50,22 @@ const nextFrame = () => act(async () => frames.splice(0).forEach((frame) => fram
 const isFeed = (animation: FakeAnimation) => String(animation.keyframes[0]?.transform).startsWith("translateY");
 const feeds = () => animations.filter(isFeed);
 const flashes = () => animations.filter((animation) => animation.element.hasAttribute("data-flash"));
-/** Finishes the running paper feed, as the browser would after its duration. */
-const finishFeed = () => act(async () => feeds().filter((feed) => !feed.cancelled).forEach((feed) => feed.onfinish?.()));
+/** Finishes the running paper feed, as the browser would after its duration: once per feed. */
+const finishFeed = () =>
+  act(async () =>
+    feeds().forEach((feed) => {
+      const done = feed.cancelled ? null : feed.onfinish;
+      feed.onfinish = null;
+      done?.();
+    }),
+  );
+/** Lets the paper print everything it has waiting. */
+const printAll = async () => {
+  for (let i = 0; i < 12; i++) {
+    await nextFrame();
+    await finishFeed();
+  }
+};
 const show = (state: DisplayOrderState) =>
   act(async () => root.render(createElement(IntlProvider, { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>, createElement(Screen, { state }))));
 const rows = () => [...document.querySelectorAll(".receipt-paper ol li")];
@@ -110,6 +124,15 @@ describe("customer display receipt", () => {
     expect(flashes()).toHaveLength(1);
   });
 
+  it("shows a recalled order at once except its last row, which prints", async () => {
+    await show(IDLE);
+    await show(order([line("Tea", 8000), line("Juice", 12000), line("Towel", 10000)]));
+    expect(rows()).toHaveLength(2);
+    await nextFrame();
+    expect(rows()).toHaveLength(3);
+    expect(feeds()).toHaveLength(1);
+  });
+
   it("feeds one row per finished feed, even when items arrive mid-feed", async () => {
     const lines = [line("Thai massage 90", 180000), line("Sun cream", 39000), line("Coconut scrub", 65000), line("Tea", 8000)];
     await show(order(lines.slice(0, 1)));
@@ -129,6 +152,45 @@ describe("customer display receipt", () => {
     expect(rows()).toHaveLength(4);
     expect(feeds()).toHaveLength(3);
     expect(rows().map((row) => row.textContent)).toEqual(["Thai massage 90฿1,800", "Sun cream฿390", "Coconut scrub฿650", "Tea฿80"]);
+  });
+
+  it("keeps printing after a row is removed: a new item still prints", async () => {
+    const [a, b, c, d] = [line("Tea", 8000), line("Juice", 12000), line("Towel", 10000), line("Sun cream", 39000)];
+    await show(order([a, b, c]));
+    await show(order([a, b]));
+    await nextFrame();
+    expect(rows()).toHaveLength(2);
+    await show(order([a, b, d]));
+    await printAll();
+    expect(rows().map((row) => row.textContent)).toEqual(["Tea฿80", "Juice฿120", "Sun cream฿390"]);
+  });
+
+  it("keeps printing after a row is removed: paying prints the totals, stamps and cuts", async () => {
+    media.add("(any-pointer: coarse)");
+    const [a, b, c] = [line("Tea", 8000), line("Juice", 12000), line("Towel", 10000)];
+    await show(order([a, b, c]));
+    await show(order([a, b]));
+    await nextFrame();
+    await show(paid([a, b]));
+    await printAll();
+    expect(paper()?.hasAttribute("data-cut")).toBe(true);
+    expect(document.querySelector("[data-stamp]")).not.toBeNull();
+    expect(doneButton()).toBeDefined();
+  });
+
+  it("keeps printing when the row waiting for its frame is removed", async () => {
+    const [a, b, c, d] = [line("Tea", 8000), line("Juice", 12000), line("Towel", 10000), line("Sun cream", 39000)];
+    await show(order([a]));
+    await show(order([a, b, c]));
+    await nextFrame();
+    await finishFeed();
+    // Juice printed; Towel waits for its frame and is removed before it comes.
+    expect(rows()).toHaveLength(2);
+    await show(order([a, b]));
+    await nextFrame();
+    await show(order([a, b, d]));
+    await printAll();
+    expect(rows().map((row) => row.textContent)).toEqual(["Tea฿80", "Juice฿120", "Sun cream฿390"]);
   });
 
   it("with reduced motion, shows the finished paper at once", async () => {

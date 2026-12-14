@@ -185,9 +185,8 @@ const FLASH = <span data-flash aria-hidden className="pointer-events-none absolu
 
 /**
  * The paper's rows print one at a time: each new row slides the paper up out of the slot by its
- * own height (transform only), then the next one follows. Changed rows flash in place. Rows that
- * were there when the screen opened (the first item, a reload) show at once, and so does everything
- * with reduced motion.
+ * own height (transform only), then the next one follows. Changed rows flash in place. `initial`
+ * rows show at once (see Receipt), and so does everything with reduced motion.
  */
 function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: number, reduced: boolean) {
   const paper = useRef<HTMLDivElement>(null);
@@ -205,8 +204,18 @@ function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: nu
   const next = () => {
     if (busy.current || printed.current >= total.current) return;
     busy.current = true;
-    frame.current = window.requestAnimationFrame(() => setVisible(printed.current + 1));
+    frame.current = window.requestAnimationFrame(() => {
+      // Rows can go while the frame waits: with nothing left to print, the paper is idle again.
+      if (printed.current >= total.current) busy.current = false;
+      else setVisible(printed.current + 1);
+    });
   };
+
+  // Before the feed effect, so the feed never counts rows that were just removed.
+  useLayoutEffect(() => {
+    total.current = rows;
+    next();
+  }, [rows]);
 
   useLayoutEffect(() => {
     const view = viewport.current;
@@ -214,6 +223,8 @@ function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: nu
     if (!view || !element) return;
     const from = printed.current;
     printed.current = shown;
+    // This effect takes over: drop a frame still waiting and start from what is on the paper now.
+    window.cancelAnimationFrame(frame.current);
     busy.current = false;
     view.scrollTop = view.scrollHeight;
     const fresh = shown > from ? [...element.querySelectorAll<HTMLElement>("[data-row]")].filter((row) => Number(row.dataset.row) >= from) : [];
@@ -236,13 +247,9 @@ function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: nu
     return () => {
       feed.onfinish = null;
       feed.cancel();
+      busy.current = false;
     };
   }, [shown, reduced]);
-
-  useLayoutEffect(() => {
-    total.current = rows;
-    next();
-  }, [rows]);
   useEffect(() => () => window.cancelAnimationFrame(frame.current), []);
 
   // A row whose quantity or price changed keeps its place and flashes. Rows carry no ids: position + name.
@@ -280,7 +287,9 @@ function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fres
   const lines = state.lines ?? NO_LINES;
   const footer = paid ? paidRows(paid, lines, coupon, t, money) : [];
   const rows = lines.length + footer.length;
-  const [initial] = useState(() => (fresh ? (paid ? lines.length : 0) : rows));
+  // Opened on a screen that was already up: a new order's last row (often its first) prints, and the
+  // rest of a recalled order shows at once; a fresh Paid receipt prints only its totals. A reload shows everything.
+  const [initial] = useState(() => (fresh ? (paid ? lines.length : Math.max(0, lines.length - 1)) : rows));
   const { paper, viewport, shown } = useReceiptRoll(lines, rows, initial, reduced);
   const cut = paid !== null && shown >= rows;
   const items = lines.reduce((sum, line) => sum + line.qty, 0);
@@ -330,7 +339,7 @@ function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fres
               {footer.slice(0, Math.max(0, shown - lines.length)).map(({ key, node, stamp }, index) => (
                 <div key={key} data-row={lines.length + index} data-stamp={stamp || undefined} className="relative">
                   {FLASH}
-                  {node}
+                  <div className="relative">{node}</div>
                 </div>
               ))}
             </div>
@@ -460,24 +469,24 @@ function ProgressSteps({ done, items, paidAt, receiptNumber }: { done: number; i
         style={{ transform: `scaleX(${Math.max(0, done - 1) / 2})` }}
       />
       <ol aria-label={t("progress")} className="relative grid grid-cols-3 text-center">
-      {steps.map((step, index) => {
-        const finished = index < done;
-        return (
-          <li key={index} aria-current={index === done ? "step" : undefined} className="relative flex flex-col items-center gap-1.5 text-lg font-semibold">
-            <span
-              aria-hidden
-              className={cn(
-                "grid size-9 place-items-center rounded-full border-2 bg-card text-base tabular-nums transition-colors duration-300 motion-reduce:transition-none",
-                finished ? "border-emerald-600 bg-emerald-600 text-white" : index === done ? "border-gold text-foreground ring-4 ring-gold/25" : "border-border text-muted-foreground",
-              )}
-            >
-              {finished ? <Check className="size-5" strokeWidth={3} /> : index + 1}
-            </span>
-            {step.label}
-            <span className="min-h-[1.5em] text-base font-medium tabular-nums text-muted-foreground">{step.note}</span>
-          </li>
-        );
-      })}
+        {steps.map((step, index) => {
+          const finished = index < done;
+          return (
+            <li key={index} aria-current={index === done ? "step" : undefined} className="relative flex flex-col items-center gap-1.5 text-lg font-semibold">
+              <span
+                aria-hidden
+                className={cn(
+                  "grid size-9 place-items-center rounded-full border-2 bg-card text-base tabular-nums transition-colors duration-300 motion-reduce:transition-none",
+                  finished ? "border-emerald-600 bg-emerald-600 text-white" : index === done ? "border-gold text-foreground ring-4 ring-gold/25" : "border-border text-muted-foreground",
+                )}
+              >
+                {finished ? <Check className="size-5" strokeWidth={3} /> : index + 1}
+              </span>
+              {step.label}
+              <span className="min-h-[1.5em] text-base font-medium tabular-nums text-muted-foreground">{step.note}</span>
+            </li>
+          );
+        })}
       </ol>
     </div>
   );
