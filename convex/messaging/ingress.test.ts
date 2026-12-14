@@ -109,7 +109,7 @@ it('saves each event on its own, so one failed save keeps the others and asks fo
   expect(saved).toHaveLength(2);
 });
 
-it.each(['facebook', 'instagram'] as const)('drops %s delivery and read receipts before any DB write while keeping echoes and attachments', async channel => {
+it.each(['facebook', 'instagram'] as const)('routes %s delivery and read receipts to the status path, never to channelEvents, while keeping echoes and attachments', async channel => {
   const { handleWebhook } = await import('./ingress');
   vi.stubEnv(`${channel.toUpperCase()}_APP_SECRET`, 'test-only');
   const object = channel === 'facebook' ? 'page' : 'instagram';
@@ -135,7 +135,12 @@ it.each(['facebook', 'instagram'] as const)('drops %s delivery and read receipts
   const raw = JSON.stringify(payload);
   const signed = await signature(raw, 'test-only');
   const seenKeys: string[] = [];
-  const runMutation = vi.fn(async (_ref: unknown, args: { events: Array<{ eventKey: string; transportNoise?: boolean }> }) => {
+  const receiptBatches: unknown[] = [];
+  const runMutation = vi.fn(async (_ref: unknown, args: { events?: Array<{ eventKey: string; transportNoise?: boolean }>; updates?: unknown[] }) => {
+    if (!args.events) {
+      receiptBatches.push(args.updates);
+      return null;
+    }
     expect('transportNoise' in args.events[0]).toBe(false);
     seenKeys.push(args.events[0].eventKey);
     return { accepted: 1 };
@@ -148,8 +153,10 @@ it.each(['facebook', 'instagram'] as const)('drops %s delivery and read receipts
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ ok: true, processed: 2 });
   expect(seenKeys).toEqual(['message:echo-1', 'message:att-1']);
+  // Receipts go to the delivery-status path in one batch, never to channelEvents.
+  expect(receiptBatches).toEqual([[{ kind: 'watermark', recipient: 'guest-1', accountId: 'acct-1', deliveredAt: 1, readAt: 2 }]]);
 
-  // Pure noise batch incurs zero DB mutations.
+  // A receipt-only batch makes one receipt mutation and no ingress mutation.
   const noiseOnly = JSON.stringify({
     object,
     entry: [{ messaging: [{ sender: { id: 'guest-1' }, read: { watermark: 99 } }] }],
@@ -162,7 +169,8 @@ it.each(['facebook', 'instagram'] as const)('drops %s delivery and read receipts
   );
   expect(noiseRes.status).toBe(200);
   expect(await noiseRes.json()).toEqual({ ok: true, processed: 0 });
-  expect(noiseSpy).not.toHaveBeenCalled();
+  expect(noiseSpy).toHaveBeenCalledTimes(1);
+  expect(noiseSpy.mock.calls[0][1]).toEqual({ channel, updates: [{ kind: 'watermark', recipient: 'guest-1', readAt: 99 }] });
 });
 
 it('processes distinct senders concurrently while preserving strict per-sender order and 503 partial-failure semantics', async () => {

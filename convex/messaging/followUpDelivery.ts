@@ -1,5 +1,5 @@
 // invariant-only: plain Errors here are provider HTTP failures; adminReply curates what staff see. User-facing refusals use shared/refuse.
-import { graphVersion } from './channels/adapter';
+import { array, graphVersion, object, string } from './channels/adapter';
 import { classifyMetaError } from '../shared/metaErrors';
 import { INSTAGRAM_TEXT_BYTE_LIMIT, utf8ByteLength, whatsappAddressFields } from '../shared/richMessages';
 import { MAX_ADMIN_REPLY_LENGTH } from '../shared/adminReply';
@@ -73,7 +73,8 @@ export async function approvedUtilityTemplates(env: Env, send = fetch): Promise<
   }
 }
 
-export async function deliverFollowUp(channel: FollowUpChannel, recipient: string, text: string, template: UtilityTemplate | undefined, env: Env, accountId?: string | null, send = fetch) {
+/** Returns the provider message id (mid / wamid) when Meta reports one. */
+export async function deliverFollowUp(channel: FollowUpChannel, recipient: string, text: string, template: UtilityTemplate | undefined, env: Env, accountId?: string | null, send = fetch): Promise<string | undefined> {
   let url: string;
   let token: string;
   let body: object;
@@ -108,5 +109,11 @@ export async function deliverFollowUp(channel: FollowUpChannel, recipient: strin
       businessUseCaseUsage: response.headers.get('x-business-use-case-usage'),
     });
     throw new Error(`${channelDisplayName(channel)} returned HTTP ${response.status}. ${classified.reason} Check the channel before trying again.`);
+  }
+  try {
+    const sent = object(await response.json());
+    return string(sent.message_id) ?? string(object(array(sent.messages)[0]).id);
+  } catch {
+    return undefined;
   }
 }

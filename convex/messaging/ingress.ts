@@ -16,6 +16,7 @@ import { recordGuest, scheduleNext } from './pipeline';
 import { consumeChatAdmission } from './chatAdmission';
 import { accountPropertyPatch } from './accountProperties';
 import { channelEnv } from '../lib/env';
+import { DELIVERY_UPDATE_BATCH, deliveryUpdates } from './deliveryStatus';
 
 function normalizeWhatsAppPhone(value?: string): string | undefined {
   if (!value) return undefined;
@@ -241,9 +242,11 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
     const adapter = adapters[channel];
     if (!await adapter.verify(raw, request.headers.get(channel === 'line' ? 'x-line-signature' : 'x-hub-signature-256'))) return new Response('Invalid signature', { status: 401 });
     // A signed delivery is always acknowledged: what we cannot read or use is ignored, never answered with a 4xx.
-    let events;
+    let events, receipts;
     try {
-      events = await adapter.normalize(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)));
+      const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
+      events = await adapter.normalize(body);
+      receipts = deliveryUpdates(channel, body);
     } catch {
       return Response.json({ ok: true, processed: 0, ignored: 'unsupported' });
     }
@@ -296,9 +299,21 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
         }
       }
     };
-    await Promise.all(
-      Array.from({ length: Math.min(INGRESS_CONCURRENCY, groups.length) }, () => drainGroups()),
-    );
+    // Delivery receipts take a separate batched path and never become channelEvents rows.
+    const applyReceipts = async () => {
+      if (channel === 'line') return;
+      for (let i = 0; i < receipts.length; i += DELIVERY_UPDATE_BATCH) {
+        try {
+          await ctx.runMutation(internal.messaging.deliveryStatus.apply, { channel, updates: receipts.slice(i, i + DELIVERY_UPDATE_BATCH) });
+        } catch {
+          failed++;
+        }
+      }
+    };
+    await Promise.all([
+      applyReceipts(),
+      ...Array.from({ length: Math.min(INGRESS_CONCURRENCY, groups.length) }, () => drainGroups()),
+    ]);
     // Retry only when a save itself failed.
     if (failed) return new Response('Could not persist delivery', { status: 503 });
     return Response.json({ ok: true, processed });

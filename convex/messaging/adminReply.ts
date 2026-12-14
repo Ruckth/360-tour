@@ -14,6 +14,7 @@ import { sessionWithLiveSmsConsent } from './channels/smsConsent';
 import { staffChannelReplyBlocked } from './channels/staff';
 import { refuse } from '../shared/refuse';
 import { runtimeEnv } from '../lib/env';
+import { recordProviderMessages } from './deliveryStatus';
 
 export function recipientForSession(session: {
   channel: 'web' | 'line' | 'facebook' | 'whatsapp' | 'instagram' | 'email' | 'sms';
@@ -235,8 +236,9 @@ export const sendFollowUp = adminAction({
     });
     if (attempt.state === 'sent') return;
     if (attempt.state !== 'new' || !attempt.recipient) refuse('refused', 'Already attempted. Check the conversation before sending again.');
+    let providerMessageId: string | undefined;
     try {
-      await deliverFollowUp(attempt.channel as FollowUpChannel, attempt.recipient, content, template, runtimeEnv(), attempt.accountId);
+      providerMessageId = await deliverFollowUp(attempt.channel as FollowUpChannel, attempt.recipient, content, template, runtimeEnv(), attempt.accountId);
     } catch (error) {
       const message =
         error instanceof FollowUpPreSendError
@@ -247,7 +249,7 @@ export const sendFollowUp = adminAction({
       await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, error: message });
       refuse('refused', message);
     }
-    await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId });
+    await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, ...(providerMessageId ? { providerMessageIds: [providerMessageId] } : {}) });
   },
 });
 
@@ -297,8 +299,13 @@ async function finishAttempt(ctx: MutationCtx, requestId: string, mode: 'provide
 }
 
 export const finishProviderSend = internalMutation({
-  args: {requestId: v.string(), error: v.optional(v.string())},
-  handler: (ctx, args) => finishAttempt(ctx, args.requestId, 'provider', args.error),
+  args: {requestId: v.string(), error: v.optional(v.string()), providerMessageIds: v.optional(v.array(v.string()))},
+  handler: async (ctx, args) => {
+    const messageId = await finishAttempt(ctx, args.requestId, 'provider', args.error);
+    const message = messageId ? await ctx.db.get(messageId) : null;
+    if (message) await recordProviderMessages(ctx, message.sessionId, args.providerMessageIds);
+    return messageId;
+  },
 });
 
 export const complete = adminMutation({

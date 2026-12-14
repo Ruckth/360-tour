@@ -19,6 +19,7 @@ import { startLineLoadingIndicator } from './channels/line';
 import { startMetaTypingIndicator } from './channels/metaSignals';
 import type { SendResult } from './channels/adapter';
 import { answerAccepted } from './inboxState';
+import { recordProviderMessages } from './deliveryStatus';
 import type { ConciergeReply } from '../concierge/model';
 import type { ReplyCard } from '../shared/replyCards';
 import { holdingReply, nextHoldingReplyIndex } from '../shared/holdingReplyCopy';
@@ -265,6 +266,7 @@ export const commitTurn = internalMutation({
       claimToken: undefined,
       leaseExpiresAt: undefined,
     });
+    await recordProviderMessages(ctx, event.sessionId, args.providerMessageIds, event._id);
     await answerAccepted(ctx, { sessionId: event.sessionId, replyToMessageId: event.userMessageId, messageId, source: 'ai', outcome: event.responseOutcome ?? 'answered' });
     await scheduleNext(ctx, event.sessionId);
     return true;
@@ -315,6 +317,7 @@ export const fail = internalMutation({
       if (args.rejected) failurePatch.dispatchState = 'rejected';
       if (args.providerMessageIds?.length) failurePatch.providerMessageIds = withProviderIds(event, args.providerMessageIds);
       if (Object.keys(failurePatch).length > 0) await patchChannelEvent(ctx, event._id, failurePatch);
+      if (event.sessionId) await recordProviderMessages(ctx, event.sessionId, args.providerMessageIds, event._id);
     } else {
       const delay = 1000 * 2 ** (event.attempts ?? 1);
       await patchChannelEvent(ctx, event._id, { status: 'received', nextAttemptAt: Date.now() + delay, claimToken: undefined, leaseExpiresAt: undefined, error: 'Turn interrupted before delivery; retry scheduled', updatedAt: Date.now() });
