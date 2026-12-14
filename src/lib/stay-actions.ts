@@ -3,7 +3,7 @@ import { stayCalendarFile } from "@/lib/calendar/ics";
 import { resort } from "@/lib/data/resort-config";
 
 /** The resort in one line: the calendar event's location and the Maps search. */
-export const resortLocation = `${resort.name}, ${resort.address}`;
+const resortLocation = `${resort.name}, ${resort.address}`;
 
 /** Directions to the resort in Google Maps (My trip and the booking success pass). */
 export const resortDirectionsHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(resortLocation)}`;
