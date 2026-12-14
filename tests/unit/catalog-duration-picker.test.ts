@@ -49,7 +49,7 @@ it('opens an inline picker on a multi-length tile and adds the chosen length', a
   expect(document.activeElement).toBe(tile('Thai massage'));
 });
 
-it('focuses the first length without jumping, then scrolls the grown picker into view', async () => {
+it('opens at once, focuses the first length without jumping, then scrolls the picker into view', async () => {
   const scrolled = vi.fn();
   const original = Element.prototype.scrollIntoView;
   Element.prototype.scrollIntoView = function (this: Element, options?: boolean | ScrollIntoViewOptions) { scrolled(this, options); };
@@ -66,7 +66,7 @@ it('focuses the first length without jumping, then scrolls the grown picker into
   }
 });
 
-it('gives each tile its own picker id, so one folding away and the next opening never share one', async () => {
+it('gives each tile its own picker id', async () => {
   const other = { ...thai, _id: 'svc0stone', name: 'Hot stone' };
   await render({ catalog: { services: [thai, other], rooms: [], extras: [], frequent: [] } as unknown as Catalog });
   await act(async () => tile('Thai massage').click());
@@ -78,7 +78,7 @@ it('gives each tile its own picker id, so one folding away and the next opening 
   expect(document.getElementById(second)?.getAttribute('aria-label')).toBe('Hot stone duration');
 });
 
-it('closes an open picker on a new tab or search, so it never comes back unscrolled or pulls focus', async () => {
+it('closes an open picker on a new tab or search, so it never comes back open or pulls focus', async () => {
   await render({ catalog: catalog([`service:${thai._id}`]) });
   await act(async () => tile('Thai massage').click());
   expect(picker()).not.toBeNull();

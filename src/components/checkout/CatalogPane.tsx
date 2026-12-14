@@ -18,7 +18,6 @@ import type { Catalog, CatalogItem, OrderLine } from "./types";
 import { amountInput } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { CheckoutPhoto, KIND_ICONS } from "./CheckoutPhoto";
-import { ExpandableContent } from "@/components/ui/expandable";
 
 type CatalogTab = "frequent" | "services" | "rooms" | "extras";
 type Tab = CatalogTab | "products";
@@ -163,8 +162,8 @@ export function CatalogPane({
     return counts;
   }, [lines]);
 
-  // A new tab or search shows a fresh set of tiles. A picker left open would mount already open, with
-  // no opening animation to scroll it into view, and pull focus out of the search box; close it.
+  // A new tab or search shows a fresh set of tiles. A picker left open would mount already open and
+  // pull focus out of the search box while staff type; close it.
   const changeTab = (next: Tab) => {
     setTab(next);
     setPicking(null);
@@ -322,15 +321,18 @@ export function CatalogPane({
 function CatalogTile({ tile, count, onAdd, picking, onPick }: {
   tile: Tile; count: number; onAdd: (item: CatalogItem) => void; picking: boolean; onPick: (open: boolean) => void;
 }) {
-  // Its own id, so a picker folding away and the next one opening never share one.
+  // Its own id, so ids stay unique per tile (tile keys can hold spaces, so they can't be ids).
   const pickerId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const firstOption = useRef<HTMLButtonElement>(null);
-  // Focus moves in at once, without scrolling to a picker that is still 0 px tall; it scrolls into
-  // view once it has grown (onOpened), so a tile near the bottom doesn't leave it off-screen.
+  // The picker opens at once, with no animation: Motion would push Checkout over its route bundle
+  // budget. Focus moves in without a jump, then the whole picker scrolls into view, so a tile near
+  // the bottom doesn't leave its lengths off-screen.
   useEffect(() => {
-    if (picking) firstOption.current?.focus({ preventScroll: true });
+    if (!picking) return;
+    firstOption.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: "nearest" });
   }, [picking]);
   const options = tile.options;
   const format = (amount: number) => formatMoney(amount, tile.currency);
@@ -378,8 +380,7 @@ function CatalogTile({ tile, count, onAdd, picking, onPick }: {
           <span className="sr-only">{options ? "Choose a duration" : "Add to order"}</span>
         </span>
       </button>
-      <ExpandableContent open={Boolean(options) && picking} className="col-span-full" onOpened={() => panel.current?.scrollIntoView({ block: "nearest" })}>
-        {options ? (
+      {options && picking ? (
         <div
           ref={panel}
           id={pickerId}
@@ -420,8 +421,7 @@ function CatalogTile({ tile, count, onAdd, picking, onPick }: {
             ))}
           </div>
         </div>
-        ) : null}
-      </ExpandableContent>
+      ) : null}
     </>
   );
 }
