@@ -36,15 +36,20 @@ export const store = internalMutation({
       return;
     }
     if (args.fetchedAt < cache.fetchedAt || (cache.invalidatedAt !== undefined && args.fetchedAt <= cache.invalidatedAt)) return;
-    await ctx.db.patch(cache._id, { templates: args.templates, fetchedAt: args.fetchedAt });
+    const unchanged = JSON.stringify(cache.templates) === JSON.stringify(args.templates);
+    await ctx.db.patch(cache._id, unchanged ? { fetchedAt: args.fetchedAt } : { templates: args.templates, fetchedAt: args.fetchedAt });
   },
 });
 
-/** Marks the stored list stale and empties it; the row stays so an older in-flight read cannot restore it. */
+/**
+ * Marks the stored list stale and empties it; the row stays so an older in-flight read cannot restore it.
+ * With `fetchedAt` (an oversized read), a list stored by a newer read is kept.
+ */
 export const invalidate = internalMutation({
-  args: { businessAccountId: v.string() },
+  args: { businessAccountId: v.string(), fetchedAt: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const cache = await row(ctx, args.businessAccountId);
+    if (cache && args.fetchedAt !== undefined && cache.fetchedAt > args.fetchedAt) return;
     const now = Date.now();
     if (cache) await ctx.db.patch(cache._id, { templates: [], invalidatedAt: now });
     else await ctx.db.insert('whatsappTemplateCache', { businessAccountId: args.businessAccountId, templates: [], fetchedAt: 0, invalidatedAt: now });
@@ -66,9 +71,11 @@ export async function utilityTemplates(ctx: ActionCtx, env: Env, options: { fres
   const fetchedAt = Date.now();
   const templates = await fetchTemplates(env);
   // An oversized list is served live and clears the stored one, so a smaller stale list is never served.
+  // The cache write is best effort: it must never block options or a send.
   await (new TextEncoder().encode(JSON.stringify(templates)).length <= MAX_CACHED_BYTES
     ? ctx.runMutation(internal.messaging.templateCache.store, { businessAccountId: key, templates, fetchedAt })
-    : ctx.runMutation(internal.messaging.templateCache.invalidate, { businessAccountId: key }));
+    : ctx.runMutation(internal.messaging.templateCache.invalidate, { businessAccountId: key, fetchedAt })
+  ).catch(() => undefined);
   return templates;
 }
 

@@ -94,10 +94,30 @@ it('never lets an older read overwrite a newer list or restore an invalidated on
   await store([newer], now + 6);
   expect(await served(t)).toEqual({ templates: [newer], fetchedAt: now + 6 });
 
+  // The same list again only moves fetchedAt forward.
+  await store([newer], now + 7);
+  expect(await served(t)).toEqual({ templates: [newer], fetchedAt: now + 7 });
+
+  // An oversized read that started before the stored list leaves it alone; a newer one clears it.
+  await t.mutation(internal.messaging.templateCache.invalidate, { businessAccountId, fetchedAt: now + 6 });
+  expect(await served(t)).toEqual({ templates: [newer], fetchedAt: now + 7 });
+  vi.setSystemTime(now + 9);
+  await t.mutation(internal.messaging.templateCache.invalidate, { businessAccountId, fetchedAt: now + 8 });
+  expect(await served(t)).toBeNull();
+
   // Invalidating an account with no row still blocks an in-flight older read.
   await t.mutation(internal.messaging.templateCache.invalidate, { businessAccountId: '999' });
   await t.mutation(internal.messaging.templateCache.store, { businessAccountId: '999', templates: [callback], fetchedAt: now });
   expect(await t.query(internal.messaging.templateCache.read, { businessAccountId: '999' })).toBeNull();
+});
+
+it('returns the fetched list even when the cache write fails', async () => {
+  const t = createHarness(convexTest);
+  const failingWrite = () => Promise.reject(new Error('database unavailable'));
+  for (const templates of [[callback], Array.from({ length: 300 }, (_, i) => ({ name: `t${i}`, language: 'th', text: 'ก'.repeat(1000) }))]) {
+    expect(await t.action(ctx => utilityTemplates({ ...ctx, runMutation: failingWrite } as typeof ctx, env, { fresh: true, fetchTemplates: async () => templates })))
+      .toEqual(templates);
+  }
 });
 
 it('invalidates on template errors 132000, 132001, 132015 and 132016 only', () => {
