@@ -1149,7 +1149,10 @@
       "voidedHint": "Este pago ya está anulado.",
       "refunded": "Reembolso registrado",
       "refundedHint": "El reembolso está registrado.",
-      "withoutHolding": "Confirmar sin mantener"
+      "withoutHolding": "Confirmar sin mantener",
+      "pickReason": "Primero elige un motivo",
+      "chooseAnswer": "Primero elige una respuesta",
+      "refundPlain": "Mantén para reembolsar"
     }
   }
 }

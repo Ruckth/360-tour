@@ -1149,7 +1149,10 @@
       "voidedHint": "この支払いは取り消されました。",
       "refunded": "返金を記録しました",
       "refundedHint": "返金は記録されました。",
-      "withoutHolding": "長押しせずに確定"
+      "withoutHolding": "長押しせずに確定",
+      "pickReason": "先に理由を選んでください",
+      "chooseAnswer": "先に回答を選んでください",
+      "refundPlain": "長押しで返金"
     }
   }
 }

@@ -1149,7 +1149,10 @@
       "voidedHint": "This payment is now void.",
       "refunded": "Refund recorded",
       "refundedHint": "The refund is recorded.",
-      "withoutHolding": "Confirm without holding"
+      "withoutHolding": "Confirm without holding",
+      "pickReason": "Pick a reason first",
+      "chooseAnswer": "Choose an answer first",
+      "refundPlain": "Hold to refund"
     }
   }
 }

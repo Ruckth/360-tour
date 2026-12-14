@@ -1149,7 +1149,10 @@
       "voidedHint": "Ce paiement est maintenant annulé.",
       "refunded": "Remboursement enregistré",
       "refundedHint": "Le remboursement est enregistré.",
-      "withoutHolding": "Confirmer sans maintenir"
+      "withoutHolding": "Confirmer sans maintenir",
+      "pickReason": "Choisissez d’abord un motif",
+      "chooseAnswer": "Choisissez d’abord une réponse",
+      "refundPlain": "Maintenir pour rembourser"
     }
   }
 }

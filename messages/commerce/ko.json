@@ -1149,7 +1149,10 @@
       "voidedHint": "이 결제는 취소되었습니다.",
       "refunded": "환불 기록됨",
       "refundedHint": "환불이 기록되었습니다.",
-      "withoutHolding": "길게 누르지 않고 확인"
+      "withoutHolding": "길게 누르지 않고 확인",
+      "pickReason": "먼저 사유를 선택하세요",
+      "chooseAnswer": "먼저 답을 선택하세요",
+      "refundPlain": "길게 눌러 환불"
     }
   }
 }

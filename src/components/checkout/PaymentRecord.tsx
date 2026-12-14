@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { HoldButton } from "@/components/ui/hold-button";
+import { HoldButton, ignoreKeyRepeat, useCatchFocus } from "@/components/ui/hold-button";
 import { cn } from "@/lib/utils";
 import { TENDER_METHODS, formatReceiptNumber, roundMoney, type TenderMethod } from "convex/shared/orderMath";
 import { newAttemptKey } from "./pay-desk";
@@ -439,8 +439,10 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
   const [direct, setDirect] = useState(false);
   const [picked, setPicked] = useState<VoidChoice | null>(null);
   const armed = picked && !ask(picked) ? picked : null;
-  const answers = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (direct) (answers.current?.querySelector<HTMLButtonElement>("button:enabled") ?? title.current)?.focus(); }, [direct, title]);
+  // The heading, not an answer: a held Enter that opened this must not run one.
+  useEffect(() => { if (direct) title.current?.focus(); }, [direct, title]);
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  useCatchFocus(alertRef, error);
   useEffect(() => onBusyChange(busy !== null), [busy, onBusyChange]);
   const dirty = reason !== "";
   useEffect(() => { onDraftChange(dirty); return () => onDraftChange(false); }, [dirty, onDraftChange]);
@@ -501,6 +503,7 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
         aria-pressed={acts ? undefined : picked === choice}
         disabled={blocked(choice)}
         onClick={() => (acts ? void choose(choice) : setPicked(choice))}
+        onKeyDown={ignoreKeyRepeat}
         className="grid min-h-14 w-full gap-0.5 rounded-xl border border-border bg-background px-4 py-2.5 text-left text-sm transition-colors hover:border-destructive/60 hover:bg-destructive/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-pressed:border-destructive aria-pressed:bg-destructive/5 aria-pressed:ring-1 aria-pressed:ring-destructive"
       >
         <span className="flex items-center gap-2 font-semibold">{acts && busy === choice ? <Spinner className="text-current" /> : null}{answer}</span>
@@ -519,15 +522,17 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
       {/* The receipt number and total are in the header right above. */}
       <h3 id="void-title" ref={title} tabIndex={-1} aria-label={`Void ${receipt}`} className="rounded font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">Void</h3>
       <ReasonField value={reason} onChange={setReason} chips={REASON_CHIPS.void} disabled={busy !== null || frozen} id="void-reason" />
-      <div ref={answers} role="group" aria-labelledby="void-question" className="grid gap-2">
+      <div role="group" aria-labelledby="void-question" className="grid gap-2">
         <p id="void-question" className="text-sm font-semibold">Money received?</p>
         {option("received", ask("received") ? "Yes · ask a manager" : "Yes", attached ? "Bookings stay paid" : "No refund sent")}
         {option("unreceived", ask("unreceived") ? "No · ask a manager" : "No", attached ? "Balances reopen" : "Entered by mistake")}
       </div>
       {!direct && !(ask("received") && ask("unreceived")) ? (
         <HoldButton
+          // A new answer or reason starts a new hold: it confirms only what was on screen when it began.
+          key={`${armed}|${reason}`}
           data-void-hold=""
-          label={hold.t("void", { amount: formatMoney(view.totals.total) })}
+          label={!reason.trim() ? hold.t("pickReason") : !armed ? hold.t("chooseAnswer") : hold.t("void", { amount: formatMoney(view.totals.total) })}
           doneLabel={hold.t("voided")}
           copy={hold.copy}
           disabled={!armed || blocked(armed)}
@@ -535,7 +540,7 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
           onFallback={() => setDirect(true)}
         />
       ) : null}
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : (ask("received") || ask("unreceived")) && waiting ? <p className="text-sm text-muted-foreground">A request is already waiting.</p> : null}
+      {error ? <p ref={alertRef} role="alert" tabIndex={-1} className="text-sm text-destructive outline-none">{error}</p> : (ask("received") || ask("unreceived")) && waiting ? <p className="text-sm text-muted-foreground">A request is already waiting.</p> : null}
     </section>
   );
 }

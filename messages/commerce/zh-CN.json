@@ -1149,7 +1149,10 @@
       "voidedHint": "这笔付款现已作废。",
       "refunded": "退款已记录",
       "refundedHint": "退款已记录。",
-      "withoutHolding": "无需长按直接确认"
+      "withoutHolding": "无需长按直接确认",
+      "pickReason": "请先选择原因",
+      "chooseAnswer": "请先选择答案",
+      "refundPlain": "长按退款"
     }
   }
 }

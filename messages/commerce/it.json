@@ -1149,7 +1149,10 @@
       "voidedHint": "Questo pagamento ora è annullato.",
       "refunded": "Rimborso registrato",
       "refundedHint": "Il rimborso è registrato.",
-      "withoutHolding": "Conferma senza tenere premuto"
+      "withoutHolding": "Conferma senza tenere premuto",
+      "pickReason": "Scegli prima un motivo",
+      "chooseAnswer": "Scegli prima una risposta",
+      "refundPlain": "Tieni premuto per rimborsare"
     }
   }
 }

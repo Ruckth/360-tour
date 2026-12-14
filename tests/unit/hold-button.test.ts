@@ -65,7 +65,9 @@ it("a full pointer hold confirms exactly once and shows the result", async () =>
   await hold(holdButton(), 3000);
   await hold(holdButton());
   expect(confirm).toHaveBeenCalledTimes(1);
-  expect(holdButton().disabled).toBe(true);
+  // Still focusable, so focus never drops to the page.
+  expect(holdButton().disabled).toBe(false);
+  expect(holdButton().getAttribute("aria-disabled")).toBe("true");
   expect(holdButton().textContent).toContain("Payment voided");
   expect(hint()).toBe("Voided.");
 });
@@ -99,6 +101,99 @@ it("never confirms when it was disabled during the hold", async () => {
   await tick(1000);
   expect(confirm).not.toHaveBeenCalled();
   expect(hint()).toBe("Hold for 1 s.");
+});
+
+const pointer = (type: string, init: PointerEventInit = {}) => act(async () => { holdButton().dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...init })); });
+const press = (type: "keydown" | "keyup", key = " ") => act(async () => { holdButton().dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); });
+
+it.each(["pointercancel", "lostpointercapture"])("%s cancels the hold", async (type) => {
+  const confirm = vi.fn(() => true);
+  await show({ onConfirm: confirm });
+  await pointer("pointerdown");
+  await tick(500);
+  await pointer(type);
+  await tick(2000);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(hint()).toBe("Hold for 1 s.");
+});
+
+it("sliding off the button cancels; a small wobble doesn't", async () => {
+  const confirm = vi.fn(() => true);
+  await show({ onConfirm: confirm });
+  vi.spyOn(holdButton(), "getBoundingClientRect").mockReturnValue(new DOMRect(-100, -6, 300, 48));
+  await pointer("pointerdown", { clientX: 0, clientY: 0 });
+  await tick(300);
+  await pointer("pointermove", { clientX: 20, clientY: 0 });
+  await tick(2000);
+  expect(confirm).not.toHaveBeenCalled();
+  await pointer("pointerup");
+  // Leaving the box cancels even within the drift allowance.
+  await pointer("pointerdown", { clientX: 0, clientY: 36 });
+  await pointer("pointermove", { clientX: 0, clientY: 44 });
+  await tick(2000);
+  expect(confirm).not.toHaveBeenCalled();
+  await pointer("pointerup");
+  await pointer("pointerdown", { clientX: 0, clientY: 0 });
+  await pointer("pointermove", { clientX: 4, clientY: 3 });
+  await tick(1000);
+  expect(confirm).toHaveBeenCalledTimes(1);
+});
+
+it("the window losing focus or the page hiding cancels the hold", async () => {
+  const confirm = vi.fn(() => true);
+  await show({ onConfirm: confirm });
+  await pointer("pointerdown");
+  await tick(500);
+  await act(async () => { window.dispatchEvent(new Event("blur")); });
+  await tick(2000);
+  expect(confirm).not.toHaveBeenCalled();
+  await pointer("pointerup");
+  await press("keydown");
+  await tick(500);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await tick(2000);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(hint()).toBe("Hold for 1 s.");
+});
+
+it("unmounting during a hold confirms nothing", async () => {
+  const confirm = vi.fn(() => true);
+  await show({ onConfirm: confirm });
+  await pointer("pointerdown");
+  await tick(500);
+  await act(async () => root.render(null));
+  await tick(2000);
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+it("keyboard and pointer together still confirm once", async () => {
+  const confirm = vi.fn(() => true);
+  await show({ onConfirm: confirm });
+  await press("keydown");
+  await tick(300);
+  await pointer("pointerdown");
+  await tick(700);
+  await pointer("pointerup");
+  await press("keyup");
+  await tick(2000);
+  expect(confirm).toHaveBeenCalledTimes(1);
+});
+
+it("with reduced motion the fill steps, and the hold still takes 1 s", async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({ matches: query.includes("reduce"), media: query } as MediaQueryList));
+  const confirm = vi.fn(() => true);
+  await show({ onConfirm: confirm });
+  const fill = () => holdButton().firstElementChild as HTMLElement;
+  await pointer("pointerdown");
+  expect(fill().style.transitionTimingFunction).toBe("steps(5, end)");
+  await tick(900);
+  expect(confirm).not.toHaveBeenCalled();
+  await pointer("pointerup");
+  // Letting go jumps back too.
+  expect(fill().style.transitionDuration).toBe("0ms");
+  await holdKey(holdButton(), 1000);
+  expect(confirm).toHaveBeenCalledTimes(1);
 });
 
 it("a plain click does nothing", async () => {
@@ -146,11 +241,37 @@ it("Void… holds only after a reason and an answer; letting go early voids noth
   expect(voidSale).toHaveBeenCalledExactlyOnceWith({ orderId, reason: "Wrong guest" });
 });
 
-it("Void… · Confirm without holding turns the answers back into one-tap voids", async () => {
+it("Void… · the label says what is missing, and a new answer mid-hold starts over", async () => {
+  const { actions, orderId } = await paidReceipt();
+  const voidSale = vi.spyOn(actions, "voidOrder");
+  const voidEntry = vi.spyOn(actions, "voidUnreceivedOrder");
+  await pickReceiptAction("Void…");
+  expect(voidHold().textContent).toBe("Pick a reason first");
+  await click("Duplicate sale");
+  expect(voidHold().textContent).toBe("Choose an answer first");
+  await act(async () => answer("received").click());
+  expect(voidHold().textContent).toContain("Hold to void ฿100");
+  await act(async () => { voidHold().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1 })); });
+  await tick(600);
+  // Another finger changes the answer: the running hold is dropped.
+  await act(async () => answer("unreceived").click());
+  await tick(1000);
+  expect(voidSale).not.toHaveBeenCalled();
+  expect(voidEntry).not.toHaveBeenCalled();
+  await hold(voidHold()); await tick();
+  expect(voidSale).not.toHaveBeenCalled();
+  expect(voidEntry.mock.calls[0][0]).toMatchObject({ orderId, reason: "Duplicate sale" });
+});
+
+it("Void… · Confirm without holding focuses the heading, and a held Enter's repeats never void", async () => {
   const { actions, orderId } = await paidReceipt();
   const voidEntry = vi.spyOn(actions, "voidUnreceivedOrder");
   await pickReceiptAction("Void…");
   await click("Confirm without holding");
+  expect(document.activeElement?.id).toBe("void-title");
+  const repeat = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+  await act(async () => { answer("received").dispatchEvent(repeat); });
+  expect(repeat.defaultPrevented).toBe(true);
   expect(voidHold()).toBeNull();
   expect(answer("received").hasAttribute("aria-pressed")).toBe(false);
   await click("Duplicate sale");
@@ -182,6 +303,7 @@ it("Refund · Confirm without holding opens the plain Record step", async () => 
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refund Tea"]')!.click());
   await click("Confirm without holding");
   expect(refundHold()).toBeNull();
+  expect(document.activeElement?.textContent).toBe("Refund");
   expect(button("Choose an amount")?.disabled).toBe(true);
   await click("All");
   await click("Wrong charge");

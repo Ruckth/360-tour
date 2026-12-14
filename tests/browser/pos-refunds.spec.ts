@@ -14,7 +14,10 @@ const receipt = (page: Page) => page.getByRole("article", { name: "Receipt" });
 const note = (page: Page, text: string) => items(page).locator("[data-line-note]").filter({ hasText: text });
 const RECORD = /^Hold to refund/;
 /** Records with the 1 s hold (Space held on the button); letting go early would record nothing. */
-const hold = (button: Locator) => button.press("Space", { delay: 1100 });
+async function hold(button: Locator) {
+  await expect(button).toBeEnabled();
+  await button.press("Space", { delay: 1100 });
+}
 
 async function refund(page: Page, line: string, amount: string | null, reason: string, title = "Refund") {
   await items(page).getByRole("button", { name: `Refund ${line}` }).click();

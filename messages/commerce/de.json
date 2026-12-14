@@ -1149,7 +1149,10 @@
       "voidedHint": "Diese Zahlung ist jetzt storniert.",
       "refunded": "Erstattung erfasst",
       "refundedHint": "Die Erstattung ist erfasst.",
-      "withoutHolding": "Ohne Halten bestätigen"
+      "withoutHolding": "Ohne Halten bestätigen",
+      "pickReason": "Zuerst einen Grund wählen",
+      "chooseAnswer": "Zuerst eine Antwort wählen",
+      "refundPlain": "Halten zum Erstatten"
     }
   }
 }

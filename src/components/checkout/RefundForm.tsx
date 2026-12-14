@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Spinner } from "@/components/ui/spinner";
-import { HoldButton } from "@/components/ui/hold-button";
+import { HoldButton, ignoreKeyRepeat, useCatchFocus } from "@/components/ui/hold-button";
 import { cn } from "@/lib/utils";
 import { newAttemptKey } from "./pay-desk";
 import type { OrderLine, OrderView } from "./types";
@@ -77,8 +77,10 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
   const hold = useHoldCopy("refund");
   const [direct, setDirect] = useState(false);
   const holding = !ask && !direct;
-  const recordRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (direct) (recordRef.current?.disabled ? titleRef.current : recordRef.current)?.focus(); }, [direct]);
+  // The heading, not Record: a held Enter that opened this must not record.
+  useEffect(() => { if (direct) titleRef.current?.focus(); }, [direct]);
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  useCatchFocus(alertRef, error);
 
   const [initialMethod] = useState(method);
   const dirty = typed !== null || method !== initialMethod || Boolean(reason.trim());
@@ -233,14 +235,16 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
         <Input id={`${id}-reason`} placeholder="Or type a reason" value={reason} onChange={(event) => setReason(event.target.value)} required aria-required="true" disabled={saving || uncertain} autoComplete="off" />
       </div>
       {uncertain ? <p role="status" className="text-xs text-muted-foreground">Retry sends the same refund, so it is never recorded twice.</p> : null}
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : ask && waiting ? <p className="text-sm text-muted-foreground">A request is already waiting.</p> : null}
+      {error ? <p ref={alertRef} role="alert" tabIndex={-1} className="text-sm text-destructive outline-none">{error}</p> : ask && waiting ? <p className="text-sm text-muted-foreground">A request is already waiting.</p> : null}
       {movedToReturns ? <MovedToReturns view={view} line={line} code={movedToReturns} /> : null}
       <div className="grid grid-cols-[auto_1fr] items-start gap-2">
         <Button type="button" variant="ghost" className="h-11" disabled={saving} onClick={onCancel}>Cancel</Button>
         {holding ? (
           <HoldButton
+            // A new amount, method or reason starts a new hold: it confirms only what was on screen when it began.
+            key={`${satang}|${method}|${reason}`}
             data-refund-hold=""
-            label={uncertain ? hold.t("retryRefund") : pending ?? (money ? hold.t("refund", { amount: money }) : refundButtonLabel(false, null))}
+            label={uncertain ? hold.t("retryRefund") : pending ?? (money ? hold.t("refund", { amount: money }) : hold.t("refundPlain"))}
             doneLabel={hold.t("refunded")}
             copy={hold.copy}
             disabled={!ready || saving}
@@ -248,7 +252,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
             onFallback={() => setDirect(true)}
           />
         ) : (
-          <Button ref={recordRef} type="submit" variant="outline" className="h-auto min-h-12 w-full whitespace-normal text-[15px] border-destructive/50 text-destructive hover:bg-destructive/5 hover:text-destructive disabled:opacity-100 disabled:border-border disabled:text-muted-foreground" disabled={!ready || saving}>
+          <Button type="submit" onKeyDown={ignoreKeyRepeat} variant="outline" className="h-auto min-h-12 w-full whitespace-normal text-[15px] border-destructive/50 text-destructive hover:bg-destructive/5 hover:text-destructive disabled:opacity-100 disabled:border-border disabled:text-muted-foreground" disabled={!ready || saving}>
             {saving ? <Spinner label={ask ? "Sending" : "Recording"} className="text-current" /> : null}
             {uncertain ? "Retry same refund" : pending ?? refundButtonLabel(ask, money)}
           </Button>

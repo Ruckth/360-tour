@@ -76,6 +76,7 @@ class Census {
   /** A 1 s hold-to-confirm, counted as one tap. */
   async hold(target: Locator, label: string) {
     await this.reach(target, label);
+    await expect(target).toBeEnabled();
     await target.press("Space", { delay: 1100 });
     this.taps += 1;
     this.log.push(`hold ${label}`);
