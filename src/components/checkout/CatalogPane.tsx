@@ -162,8 +162,19 @@ export function CatalogPane({
     return counts;
   }, [lines]);
 
+  // A new tab or search shows a fresh set of tiles. A picker left open would mount already open and
+  // pull focus out of the search box while staff type; close it.
+  const changeTab = (next: Tab) => {
+    setTab(next);
+    setPicking(null);
+  };
+  const changeSearch = (next: string) => {
+    setSearch(next);
+    setPicking(null);
+  };
+
   function clearSearch() {
-    setSearch("");
+    changeSearch("");
     searchField.current?.focus({ preventScroll: true });
   }
 
@@ -181,7 +192,6 @@ export function CatalogPane({
       onAdd={onAdd}
       picking={picking === tile.key}
       onPick={(open) => setPicking(open ? tile.key : null)}
-      pickerId={`${ids}-picker`}
     />
   );
 
@@ -193,7 +203,7 @@ export function CatalogPane({
         <SegmentedTabs
           tabs={searching ? tabs.map((item) => item.value === "frequent" ? { ...item, label: "All results" } : item) : tabs}
           value={tab}
-          onValueChange={setTab}
+          onValueChange={changeTab}
           label="Item type"
           controls="checkout-catalog"
           className="shrink-0 gap-7 border-border/70 [&_[aria-selected=true]]:border-gold-text [&_[role=tab]]:pt-2"
@@ -204,7 +214,7 @@ export function CatalogPane({
             ref={searchField}
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => changeSearch(e.target.value)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === "Escape" && search) {
@@ -308,13 +318,21 @@ export function CatalogPane({
   );
 }
 
-function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
-  tile: Tile; count: number; onAdd: (item: CatalogItem) => void; picking: boolean; onPick: (open: boolean) => void; pickerId: string;
+function CatalogTile({ tile, count, onAdd, picking, onPick }: {
+  tile: Tile; count: number; onAdd: (item: CatalogItem) => void; picking: boolean; onPick: (open: boolean) => void;
 }) {
+  // Its own id, so ids stay unique per tile (tile keys can hold spaces, so they can't be ids).
+  const pickerId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const firstOption = useRef<HTMLButtonElement>(null);
+  // The picker opens at once, with no animation: Motion would push Checkout over its route bundle
+  // budget. Focus moves in without a jump, then the whole picker scrolls into view, so a tile near
+  // the bottom doesn't leave its lengths off-screen.
   useEffect(() => {
-    if (picking) firstOption.current?.focus();
+    if (!picking) return;
+    firstOption.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: "nearest" });
   }, [picking]);
   const options = tile.options;
   const format = (amount: number) => formatMoney(amount, tile.currency);
@@ -364,6 +382,7 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
       </button>
       {options && picking ? (
         <div
+          ref={panel}
           id={pickerId}
           role="group"
           aria-label={`${tile.name} duration`}

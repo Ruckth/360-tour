@@ -687,6 +687,7 @@
     "minutes": "мин",
     "fromPrice": "от {price}",
     "defaultDuration": "По умолчанию: {duration}",
+    "chosenDuration": "Выбрано: {duration} · {price}",
     "chooseDuration": "Выберите длительность",
     "next": "Следующие услуги",
     "first": "На первую страницу",

@@ -15,6 +15,7 @@ export function DurationChoice({
   unit = "min",
   disabled,
   className,
+  legendClassName,
 }: {
   legend: string;
   options: readonly ServiceOption[];
@@ -24,11 +25,13 @@ export function DurationChoice({
   unit?: string;
   disabled?: boolean;
   className?: string;
+  /** e.g. "sr-only" when a visible button already says what the group is for. */
+  legendClassName?: string;
 }) {
   const name = useId();
   return (
     <fieldset disabled={disabled} className={cn("grid min-w-0 gap-2", className)}>
-      <legend className="mb-2 text-sm font-medium">{legend}</legend>
+      <legend className={cn("mb-2 text-sm font-medium", legendClassName)}>{legend}</legend>
       <div className="flex flex-wrap gap-2">
         {options.map((option) => (
           <label key={option.durationMin} className="relative">

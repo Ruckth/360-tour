@@ -687,6 +687,7 @@
     "minutes": "분",
     "fromPrice": "{price}부터",
     "defaultDuration": "기본: {duration}",
+    "chosenDuration": "선택: {duration} · {price}",
     "chooseDuration": "시간 선택",
     "next": "다음 서비스",
     "first": "첫 페이지로",

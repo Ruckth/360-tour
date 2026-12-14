@@ -687,6 +687,7 @@
     "minutes": "分钟",
     "fromPrice": "{price}起",
     "defaultDuration": "默认：{duration}",
+    "chosenDuration": "已选：{duration} · {price}",
     "chooseDuration": "选择时长",
     "next": "下一页服务",
     "first": "返回首页",

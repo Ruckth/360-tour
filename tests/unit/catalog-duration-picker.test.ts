@@ -49,6 +49,56 @@ it('opens an inline picker on a multi-length tile and adds the chosen length', a
   expect(document.activeElement).toBe(tile('Thai massage'));
 });
 
+it('opens at once, focuses the first length without jumping, then scrolls the picker into view', async () => {
+  const scrolled = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element, options?: boolean | ScrollIntoViewOptions) { scrolled(this, options); };
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+  try {
+    await render();
+    await act(async () => tile('Thai massage').click());
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement?.textContent).toBe('60 min฿800');
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith(picker(), { block: 'nearest' });
+  } finally {
+    Element.prototype.scrollIntoView = original;
+    focus.mockRestore();
+  }
+});
+
+it('gives each tile its own picker id', async () => {
+  const other = { ...thai, _id: 'svc0stone', name: 'Hot stone' };
+  await render({ catalog: { services: [thai, other], rooms: [], extras: [], frequent: [] } as unknown as Catalog });
+  await act(async () => tile('Thai massage').click());
+  const first = tile('Thai massage').getAttribute('aria-controls')!;
+  await act(async () => tile('Hot stone').click());
+  const second = tile('Hot stone').getAttribute('aria-controls')!;
+  expect(second).not.toBe(first);
+  expect(document.querySelectorAll(`[id="${second}"]`)).toHaveLength(1);
+  expect(document.getElementById(second)?.getAttribute('aria-label')).toBe('Hot stone duration');
+});
+
+it('closes an open picker on a new tab or search, so it never comes back open or pulls focus', async () => {
+  await render({ catalog: catalog([`service:${thai._id}`]) });
+  await act(async () => tile('Thai massage').click());
+  expect(picker()).not.toBeNull();
+  const spa = [...document.querySelectorAll<HTMLElement>('[role=tab]')].find((el) => el.textContent === 'Spa')!;
+  await act(async () => spa.click());
+  expect(picker()).toBeNull();
+  expect(tile('Thai massage').getAttribute('aria-expanded')).toBe('false');
+
+  await act(async () => tile('Thai massage').click());
+  expect(picker()).not.toBeNull();
+  const search = document.querySelector<HTMLInputElement>('input[type=search]')!;
+  search.focus();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Th');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(picker()).toBeNull();
+  expect(document.activeElement).toBe(search);
+});
+
 it('closes the picker with Escape or Cancel, returning focus to the tile', async () => {
   await render();
   await act(async () => tile('Thai massage').click());
