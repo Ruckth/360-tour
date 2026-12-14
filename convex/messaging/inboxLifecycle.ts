@@ -4,8 +4,13 @@ import type { Id } from '../_generated/dataModel';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import { sendFailed } from './inboxState';
 
-/** Past this the watchdog escalates even while a social turn still claims to run (a stuck worker, a paused deployment). */
-const MAX_SOCIAL_ANSWER_MS = 10 * 60_000;
+/**
+ * Past this the watchdog escalates even while a social turn still claims to run (a stuck worker, a paused deployment).
+ * Two generations plus a few retries fit well inside it.
+ */
+const MAX_SOCIAL_ANSWER_MS = 5 * 60_000;
+/** A retry further off than this (a provider asking to wait minutes) leaves the guest waiting too long: staff take it, as before. */
+const MAX_RETRY_WAIT_MS = 2 * 60_000;
 /** The recovery cron's interval: a lapsed lease is reclaimed within it. */
 const RECOVERY_SLACK_MS = 60_000;
 
@@ -22,7 +27,8 @@ async function liveTurnWait(ctx: MutationCtx, sessionId: Id<'conversations'>, me
   const message = await ctx.db.get(messageId);
   if (!message || Date.now() - message._creationTime > MAX_SOCIAL_ANSWER_MS) return null;
   if (turn.status === 'processing') return Math.max(0, (turn.leaseExpiresAt ?? 0) - Date.now()) + RECOVERY_SLACK_MS;
-  if (turn.status === 'received') return Math.max(0, (turn.nextAttemptAt ?? 0) - Date.now()) + RECOVERY_SLACK_MS;
+  const retryIn = (turn.nextAttemptAt ?? 0) - Date.now();
+  if (turn.status === 'received' && retryIn <= MAX_RETRY_WAIT_MS) return Math.max(0, retryIn) + RECOVERY_SLACK_MS;
   return null;
 }
 

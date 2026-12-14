@@ -298,7 +298,7 @@ it('answers after a slow regeneration and one retry, past the 60 s answer watchd
   expect((await session('m2'))?.aiPaused).not.toBe(true);
 });
 
-it('still hands a stuck social turn to staff once its retries end or ten minutes pass', async () => {
+it('still hands a stuck social turn to staff once its retries end or five minutes pass', async () => {
   vi.mocked(runTurnHandler).mockRejectedValue(new Error('model down'));
   await say('m1', 'Hi');
   await drain(120_000);
@@ -314,9 +314,53 @@ it('still hands a stuck social turn to staff once its retries end or ten minutes
   const expire = () => t.mutation(internal.messaging.inboxLifecycle.expireAnswer, { sessionId: s1.sessionId!, messageId: s1.userMessageId! });
   await expire();
   expect((await session('s1'))?.inboxReason).toBe('answering');
-  vi.setSystemTime(Date.now() + 10 * 60_000 + 1);
+  vi.setSystemTime(s1.arrivedAt! + 4 * 60_000);
+  await expire();
+  expect((await session('s1'))?.inboxReason).toBe('answering');
+  vi.setSystemTime(s1.arrivedAt! + 5 * 60_000 + 1);
   await expire();
   expect(await session('s1')).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'send_failed' });
+});
+
+it('waits for a retry due soon, but hands the chat to staff at once when the next retry is minutes away', async () => {
+  await say('s1', 'Hello?');
+  const s1 = await byKey('s1');
+  vi.setSystemTime(s1.nextAttemptAt!);
+  await t.mutation(internal.messaging.worker.claim, { eventId: s1._id, token: 'turn' });
+  const retryIn = (ms: number) => t.run(ctx => ctx.db.patch(s1._id, { status: 'received', claimToken: undefined, leaseExpiresAt: undefined, nextAttemptAt: Date.now() + ms }));
+  const expire = () => t.mutation(internal.messaging.inboxLifecycle.expireAnswer, { sessionId: s1.sessionId!, messageId: s1.userMessageId! });
+  await retryIn(30_000);
+  await expire();
+  expect((await session('s1'))?.inboxReason).toBe('answering');
+  // A provider asked to wait about five minutes (retryAfterMs): the guest should not wait that long silently.
+  await retryIn(300_000);
+  await expire();
+  expect(await session('s1')).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'send_failed' });
+});
+
+it("keeps the previous turn's unknown-question row when the discarded draft only repeated its question", async () => {
+  const actual = await vi.importActual<typeof import('../concierge/model')>('../concierge/model');
+  vi.mocked(runTurnHandler).mockImplementation(actual.runTurnHandler);
+  // P runs without hand-overs; A arrives while it runs, asking the same question P records.
+  vi.stubEnv('LATE_REGENERATE', 'off');
+  vi.mocked(runTurnHandler).mockImplementationOnce(async (ctx, claim) => {
+    await lands(ctx, 'a', 'Do you allow pets?');
+    const reply = await actual.runTurnHandler(ctx, claim);
+    vi.stubEnv('LATE_REGENERATE', 'on');
+    return reply;
+  });
+  // B lands while A's draft repeats the question (its record is P's row); B then takes A's turn over.
+  vi.mocked(runTurnHandler).mockImplementationOnce(async (ctx, claim) => {
+    await lands(ctx, 'b', 'A small dog');
+    return await actual.runTurnHandler(ctx, claim);
+  });
+  await say('p', 'Do you allow pets?');
+  await drain();
+  const [p, a, b] = await keys('p', 'a', 'b');
+  expect(turnEvents()).toEqual([p._id, a._id, b._id]);
+  expect(b).toMatchObject({ status: 'replied', coalescedCount: 1 });
+  const questions = (await t.run(ctx => ctx.db.query('chatUnknownQuestions').collect())).map(row => row.userQuestion);
+  expect(questions.sort()).toEqual(['Do you allow pets?', 'Do you allow pets?\nA small dog']);
 });
 
 it('keeps the draft on LINE when the late line is too old for its reply token to outlast a regeneration', async () => {

@@ -115,6 +115,8 @@ Set these in the Convex production deployment:
 | `META_APP_ID` | Optional (default off) | The Meta app ID that sends our replies. While unset, echoes are ignored. Once set, a reply staff write in Business Suite, Page Inbox, the Instagram app or the WhatsApp Business app is saved in the chat and pauses the AI. Echoes from this app are dropped. See [Native staff replies](#native-staff-replies-meta_app_id) before setting it. |
 | `LATE_REGENERATE` | Optional (default on) | When a guest adds a text line while the AI is still writing a social reply, and that turn ran no booking, hold or cancel tool, the draft is dropped and written once more to answer every line. Cost: up to 2 AI generations per admitted reply (never more; a later line gets its own turn), and no extra admission. Worst-case wait for that reply is about 43 s (two 20 s generations plus dispatch). Late lines fold in at once, before their own quiet window ends. On LINE it applies only while the late line's reply token is under 15 s old. `0`, `off` or `false` turns it off. Also off while burst coalescing is off (`QUIET_MS=0`). Logged as `late_regenerate`. |
 
+A social chat is no longer flagged for staff 60 s after the guest's line while a live AI attempt is still running for it, or a retry is due within about 2 minutes. Staff are alerted when the retries run out and the turn is reconciled, when the next retry is more than about 2 minutes away (a provider asking to wait), or 5 minutes after the guest's line at the latest. Web chats keep the 60 s flag.
+
 ### Native staff replies (`META_APP_ID`)
 
 Replies staff write in a Meta app arrive as echoes. Before setting `META_APP_ID` in Convex:

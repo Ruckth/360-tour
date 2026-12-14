@@ -129,7 +129,6 @@ export function lateRegenerateOn() {
  */
 const LINE_HANDOVER_MAX_AGE_MS = 15_000;
 
-
 /**
  * P2-6: guest lines that came in while this turn was generating, before anything was prepared or sent, take the
  * turn over so one regenerated reply answers them all. Called by `prepareDispatch` in the same transaction that
@@ -168,9 +167,10 @@ export async function handOverToLateLines(ctx: MutationCtx, event: Doc<'channelE
     admittedAt: event.admittedAt, coalescedCount: (event.coalescedCount ?? 0) + late.length, lateRegeneratedAt: now, updatedAt: now,
     ...(locale ? { locale } : {}), ...(event.holdingReplyReservedAt !== undefined ? { holdingReplyReservedAt: event.holdingReplyReservedAt } : {}) };
   await patchChannelEvent(ctx, owner._id, patch);
-  // The discarded draft may have recorded its question for staff; only the regenerated turn's record stays.
+  // The discarded draft may have recorded its question for staff; only the regenerated turn's record stays. Rows
+  // from before this attempt started (its claim set the lease) belong to earlier turns and stay.
   const draftQuestion = await burstText(ctx, event) ?? event.messageText;
-  if (draftQuestion && event.arrivedAt !== undefined) await dropDraftUnknownQuestion(ctx, session._id, draftQuestion, event.arrivedAt);
+  if (draftQuestion && event.leaseExpiresAt !== undefined) await dropDraftUnknownQuestion(ctx, session._id, draftQuestion, event.leaseExpiresAt - LEASE_MS);
   // The owner's own recovery path, as a claim schedules; the old event's pending runs find it coalesced.
   await ctx.scheduler.runAfter(LEASE_MS + 1, internal.messaging.worker.run, { eventId: owner._id });
   console.info(JSON.stringify({ event: 'late_regenerate', channel: event.channel, sessionId: session._id, from: event._id, to: owner._id, lines: late.length }));
