@@ -15,13 +15,13 @@ vi.mock('../concierge/model', async importOriginal => ({
   runTurnHandler: vi.fn(),
 }));
 
-type Channel = 'facebook' | 'line';
+type Channel = 'facebook' | 'line' | 'whatsapp';
 type Claim = { eventId: Id<'channelEvents'>; claimToken: string };
 const QUIET = 2_500;
-const RECIPIENT: Record<Channel, string> = { facebook: 'PSID-guest', line: 'U-guest' };
+const RECIPIENT: Record<Channel, string> = { facebook: 'PSID-guest', line: 'U-guest', whatsapp: '66912345678' };
 let t: ReturnType<typeof createHarness>;
 let channel: Channel;
-let sends: Array<{ text?: string; typing: boolean }>;
+let sends: Array<{ text?: string; typing: boolean; messageId?: string }>;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -29,12 +29,15 @@ beforeEach(() => {
   vi.stubEnv('QUIET_MS', String(QUIET));
   vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'fixture-token');
   vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'fixture-token');
+  vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'fixture-token');
+  vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'fixture-phone');
   vi.mocked(runTurnHandler).mockResolvedValue({ response: 'One answer for everything', model: 'fixture' });
   channel = 'facebook';
   sends = [];
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
     const body = init?.body ? JSON.parse(String(init.body)) : {};
-    sends.push({ text: body.message?.text ?? body.messages?.[0]?.text, typing: body.sender_action === 'typing_on' || String(url).endsWith('/loading/start') });
+    sends.push({ text: body.message?.text ?? body.text?.body ?? body.messages?.[0]?.text, messageId: body.message_id,
+      typing: body.sender_action === 'typing_on' || String(url).endsWith('/loading/start') || !!body.typing_indicator });
     return new Response(body.message ? JSON.stringify({ message_id: `mid.${sends.length}` }) : '{}');
   }));
   t = createHarness(convexTest);
@@ -65,6 +68,9 @@ const byKey = async (key: string) => (await events()).find(row => row.eventKey =
 const keys = (...names: string[]) => Promise.all(names.map(byKey));
 const turnEvents = () => vi.mocked(runTurnHandler).mock.calls.map(([, claim]) => claim.eventId);
 const answers = () => sends.filter(send => send.text).map(send => send.text);
+const session = async (key: string) => t.run(async ctx => ctx.db.get((await ctx.db.query('channelEvents').collect()).find(row => row.eventKey === key)!.sessionId!));
+/** Moves the fake clock from inside a running function (a generation still in progress). */
+const elapse = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 /** The next generation: `during` runs while the model is still writing (the guest adds lines, staff take over…). */
 function generating(response: string, during: (ctx: ActionCtx, claim: Claim) => Promise<unknown>) {
@@ -125,9 +131,9 @@ it('answers the regenerated turn through the real turn: guards read every line, 
   expect(m2).toMatchObject({ status: 'replied', coalescedCount: 1, locale: 'th' });
   expect(answers()).toHaveLength(1);
   expect(answers()[0]).toMatch(/[฀-๿]/u);
-  // With no AI key the turn records its question: the regenerated one holds both lines.
+  // With no AI key each draft records its question; only the regenerated turn's record, holding both lines, stays.
   const questions = (await t.run(ctx => ctx.db.query('chatUnknownQuestions').collect())).map(row => row.userQuestion);
-  expect(questions).toContain('สวัสดีค่ะ มีสระว่ายน้ำไหม\n20-22/12');
+  expect(questions).toEqual(['สวัสดีค่ะ มีสระว่ายน้ำไหม\n20-22/12']);
 });
 
 it('sends the draft when a booking tool ran, and the late line gets its own turn', async () => {
@@ -159,7 +165,7 @@ it('regenerates at most once: a line that lands during the regeneration gets the
   expect(m3.coalescedCount).toBeUndefined();
 });
 
-it.each(['0', 'off', 'OFF'])('keeps the old behaviour with LATE_REGENERATE=%s', async value => {
+it.each(['0', 'off', 'OFF', 'false'])('keeps the old behaviour with LATE_REGENERATE=%s', async value => {
   vi.stubEnv('LATE_REGENERATE', value);
   generating('First draft', ctx => lands(ctx, 'm2', 'Is Villa A free?'));
   await say('m1', 'Hi');
@@ -255,4 +261,113 @@ it('keeps one holding reply across the regeneration', async () => {
   expect(m2).toMatchObject({ status: 'replied', holdingReplyReservedAt: after1.holdingReplyReservedAt });
   expect(answers()).toHaveLength(2);
   expect(answers()[1]).toBe('One answer for everything');
+});
+
+it('recovers a turn whose worker died after the hand-over: the watchdog waits, the lease run answers', async () => {
+  generating('First draft', ctx => lands(ctx, 'm2', 'Is Villa A free?'));
+  // The regenerating worker dies: its claim is gone and nothing records a failure.
+  generating('Lost', (_ctx, claim) => t.run(db => db.db.patch(claim.eventId, { claimToken: 'dead-worker' })));
+  await say('m1', 'Hi');
+  await drain(75_000);
+  const [m1, m2] = await keys('m1', 'm2');
+  expect(turnEvents()).toEqual([m1._id, m2._id, m2._id]);
+  expect(m2).toMatchObject({ status: 'replied', attempts: 2, coalescedCount: 1 });
+  expect(answers()).toEqual(['One answer for everything']);
+  const chat = await session('m2');
+  expect(chat?.aiPaused).not.toBe(true);
+  expect(chat?.inboxState).not.toBe('needs_staff');
+});
+
+it('answers after a slow regeneration and one retry, past the 60 s answer watchdog', async () => {
+  generating('First draft', async ctx => {
+    await lands(ctx, 'm2', 'Is Villa A free?');
+    await elapse(5_000);
+  });
+  // Slow: the watchdog of m2 (60 s after it arrived) fires while this still runs, then it fails once.
+  vi.mocked(runTurnHandler).mockImplementationOnce(async () => {
+    await elapse(56_000);
+    throw new Error('model timeout');
+  });
+  await say('m1', 'Hi');
+  await drain(20_000);
+  const m2 = await byKey('m2');
+  expect(m2).toMatchObject({ status: 'replied', attempts: 2 });
+  // One holding reply covered the long wait; the answer follows it.
+  expect(answers()).toHaveLength(2);
+  expect(answers()[1]).toBe('One answer for everything');
+  expect((await session('m2'))?.aiPaused).not.toBe(true);
+});
+
+it('still hands a stuck social turn to staff once its retries end or ten minutes pass', async () => {
+  vi.mocked(runTurnHandler).mockRejectedValue(new Error('model down'));
+  await say('m1', 'Hi');
+  await drain(120_000);
+  // Every retry failed: reconciliation, not the watchdog, hands the chat to staff.
+  expect(await byKey('m1')).toMatchObject({ status: 'reconciliation', attempts: 4 });
+  expect(await session('m1')).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'send_failed', aiPaused: true });
+
+  t = createHarness(convexTest);
+  await say('s1', 'Hello?');
+  const s1 = await byKey('s1');
+  vi.setSystemTime(s1.nextAttemptAt!);
+  expect(await t.mutation(internal.messaging.worker.claim, { eventId: s1._id, token: 'stuck' })).toMatchObject({ status: 'processing' });
+  const expire = () => t.mutation(internal.messaging.inboxLifecycle.expireAnswer, { sessionId: s1.sessionId!, messageId: s1.userMessageId! });
+  await expire();
+  expect((await session('s1'))?.inboxReason).toBe('answering');
+  vi.setSystemTime(Date.now() + 10 * 60_000 + 1);
+  await expire();
+  expect(await session('s1')).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'send_failed' });
+});
+
+it('keeps the draft on LINE when the late line is too old for its reply token to outlast a regeneration', async () => {
+  channel = 'line';
+  generating('First draft', async ctx => {
+    await lands(ctx, 'm2', 'Is Villa A free?');
+    await elapse(15_001);
+  });
+  await say('m1', 'Hi');
+  await drain(30_000);
+  const [m1, m2] = await keys('m1', 'm2');
+  expect(turnEvents()).toEqual([m1._id, m2._id]);
+  expect(answers()).toEqual(['First draft', 'One answer for everything']);
+  expect(m2.lateRegeneratedAt).toBeUndefined();
+});
+
+it("ignores the late line's own run when it fires during the first generation", async () => {
+  generating('First draft', async ctx => {
+    await lands(ctx, 'm2', 'Is Villa A free?');
+    await elapse(QUIET + 500); // m2's own run comes due and defers to the running turn
+  });
+  await say('m1', 'Hi');
+  await drain();
+  const [m1, m2] = await keys('m1', 'm2');
+  expect(turnEvents()).toEqual([m1._id, m2._id]);
+  expect(m2).toMatchObject({ status: 'replied', attempts: 1, coalescedCount: 1 });
+  expect(answers()).toEqual(['One answer for everything']);
+});
+
+it('re-arms the holding reply for the regeneration when the guest was sent none', async () => {
+  generating('First draft', async (_ctx, claim) => {
+    await lands(_ctx, 'm2', 'Is Villa A free?');
+    // Reserved for the first draft but never sent (the hand-over stopped it before the request).
+    await t.run(db => db.db.patch(claim.eventId, { holdingReplyReservedAt: Date.now() }));
+  });
+  vi.mocked(runTurnHandler).mockImplementationOnce(async () => {
+    await elapse(HOLDING_REPLY_DELAY_MS + 100);
+    return { response: 'One answer for everything', model: 'fixture' };
+  });
+  await say('m1', 'Hi');
+  await drain();
+  expect(answers()).toHaveLength(2);
+  expect(answers()[1]).toBe('One answer for everything');
+  expect(await byKey('m2')).toMatchObject({ status: 'replied' });
+});
+
+it('shows typing again for the regeneration, on the line that now owns the turn', async () => {
+  channel = 'whatsapp';
+  generating('First draft', ctx => lands(ctx, 'message:wamid.m2', 'Is Villa A free?'));
+  await say('message:wamid.m1', 'Hi');
+  await drain();
+  expect(sends.filter(send => send.typing).map(send => send.messageId)).toContain('wamid.m2');
+  expect(answers()).toEqual(['One answer for everything']);
 });
