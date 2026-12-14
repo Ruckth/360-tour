@@ -36,8 +36,9 @@ export const ROUTE_SCOPED_NAMESPACES = {
   room: ["GoodToKnow", "Rooms", "Tour", "TourConclusions"],
   pay: ["HostedPay", "Pay", "PayTrust", "ServiceCatalog", "ServicePayment"],
   guestPay: ["GuestPay", "Pay", "PayTrust"],
-  success: ["HostedPay"],
-  trip: ["GoodToKnow", "Trip"],
+  // `Stay`: the stay text the success page's stay pass and My trip's stay card share.
+  success: ["HostedPay", "Stay"],
+  trip: ["GoodToKnow", "Stay", "Trip"],
   findTrip: ["FindTrip"],
   account: ["Account", "AccountBookingActions", "AccountContacts", "AccountSelfService"],
   experiences: ["Experiences", "ServiceCatalog"],

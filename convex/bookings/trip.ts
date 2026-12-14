@@ -3,15 +3,13 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { internalMutation, publicQuery } from '../auth/model';
-import { getGuestPolicy } from '../settings/model';
-import { sha256 } from '../shared/displayTokens';
 import { stayTerms } from '../shared/guestPolicy';
 import { stayTermsValidator } from '../shared/guestPolicyValidators';
 import { paidReceiptNumber } from '../pos/model';
 import { checkoutBalance, stayMoney } from '../shared/stayMoney';
 import { resortDateTime } from '../shared/time';
 import { guestPayment, holdExpired } from './private/guestPay';
-import { closeStayLinks, readTripLink } from './private/tripAccess';
+import { closeStayLinks, readTripLink, stayCalendar } from './private/tripAccess';
 
 /**
  * My trip (shop plan W2a-1): what one secret link shows. View only: nothing here starts a payment, a
@@ -174,17 +172,16 @@ export const view = publicQuery({
 			return { state: 'receipts', ...header, reason: link.viewClosed ? 'ended' : 'receiptLink', receipts, receiptsUntil: link.receiptsUntil };
 		}
 
-		const snapshot = booking.policySnapshot;
-		const policy = snapshot ?? await getGuestPolicy(ctx);
-		const startsAt = resortDateTime(booking.checkIn, policy.checkInLocal);
-		const endsAt = resortDateTime(booking.checkOut, policy.checkOutLocal);
+		const calendar = await stayCalendar(ctx, booking);
+		const startsAt = resortDateTime(booking.checkIn, calendar.checkInLocal);
+		const endsAt = resortDateTime(booking.checkOut, calendar.checkOutLocal);
 		const stage = stayStage(booking, startsAt, endsAt, now);
 		const money = stayMoney(booking);
 		const cancelled = stage === 'cancelled';
 		const owed = cancelled ? 0 : booking.rangeFinal ? checkoutBalance(booking) : (await guestPayment(ctx, booking, property, now)).amountDue;
 		return {
 			state: 'trip', ...header, stage, nights: booking.nights, guests: booking.guests,
-			checkInLocal: policy.checkInLocal, checkOutLocal: policy.checkOutLocal,
+			checkInLocal: calendar.checkInLocal, checkOutLocal: calendar.checkOutLocal,
 			awaitingPayment: booking.status === 'pending' && !cancelled && owed > 0,
 			money: {
 				currency: booking.currency,
@@ -194,8 +191,8 @@ export const view = publicQuery({
 			},
 			terms: stayTerms(booking),
 			receipts,
-			calendarId: (await sha256(`my-trip-calendar:v1:${booking._id}`)).slice(0, 32),
-			calendarSequence: booking.revision ?? 0,
+			calendarId: calendar.calendarId,
+			calendarSequence: calendar.calendarSequence,
 			viewUntil: link.viewUntil,
 			receiptsUntil: link.receiptsUntil,
 		};

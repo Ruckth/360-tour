@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntlProvider } from "use-intl";
+import { getSharedGuestMessages } from "@/lib/i18n/messages-loader";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 
@@ -163,10 +164,13 @@ describe("Find my trip page", () => {
 describe("My trip, when the link no longer works (R6)", () => {
   it("offers Find my trip first while it can email a link, with mail second; until then, mail", async () => {
     state.view = { state: "unavailable" };
+    const missing: string[] = [];
     const shown = async (status: { available: boolean } | undefined) => {
       state.status = status;
+      // Only the messages the trip route ships, as in production: a missing one fails the test.
       // eslint-disable-next-line react/no-children-prop -- use-intl requires children in createElement props.
-      await act(async () => root.render(createElement(IntlProvider, { locale: "th", messages: th, children: createElement(TripPage, { token: "x" }) })));
+      await act(async () => root.render(createElement(IntlProvider, { locale: "th", messages: getSharedGuestMessages("th", "trip"), onError: (error: Error) => void missing.push(error.message), children: createElement(TripPage, { token: "x" }) })));
+      expect(missing, "messages missing from the trip route's payload").toEqual([]);
       return [...document.querySelectorAll<HTMLAnchorElement>("[data-testid=trip-unavailable] a")]
         .map((link) => [link.getAttribute("href")!.replace(/^mailto:.*$/, "mailto"), link.textContent]);
     };

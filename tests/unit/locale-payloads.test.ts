@@ -413,6 +413,7 @@ describe("route-scoped loader message payloads", () => {
     "Rooms",
     "ServiceCatalog",
     "ServicePayment",
+    "Stay",
     "Tour",
     "TourConclusions",
     "Trip",
@@ -486,6 +487,8 @@ describe("route-scoped loader message payloads", () => {
 
     const success = loadShellData(shellRequestForPath("/booking/success"), shellDeps);
     expect(success.messages).toHaveProperty("HostedPay");
+    // The stay pass needs only the shared stay text, never all of My trip.
+    expect(success.messages).toHaveProperty("Stay");
     expect(success.messages).not.toHaveProperty("Pay");
     expect(success.messages).not.toHaveProperty("PayTrust");
     expect(success.messages).not.toHaveProperty("Trip");
@@ -493,6 +496,7 @@ describe("route-scoped loader message payloads", () => {
     const trip = loadShellData(shellRequestForPath("/ja/trip/secret-token-123"), shellDeps);
     expect(trip.locale).toBe("ja");
     expect(trip.messages).toHaveProperty("Trip");
+    expect(trip.messages).toHaveProperty("Stay");
     expect(trip.messages).not.toHaveProperty("Pay");
     expect(trip.messages).not.toHaveProperty("GuestPay");
     expect(trip.messages).not.toHaveProperty("FindTrip");

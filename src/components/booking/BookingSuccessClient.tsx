@@ -2,11 +2,12 @@ import { api } from 'convex/_generated/api';
 import { ConvexError } from 'convex/values';
 
 import Link from "@/platform/link";
-import { CheckCircle2, CircleAlert, Clock, RotateCw } from "lucide-react";
+import { CircleAlert, Clock, RotateCw } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useState } from "react";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
+import { StayPass } from "@/components/booking/StayPass";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
@@ -67,12 +68,18 @@ export function BookingSuccessClient({
   const [error, setError] = useState(accessToken ? "" : t("missingConfirmationToken"));
   // Each Check again starts one new polling run; the previous run is cancelled by its cleanup.
   const [run, setRun] = useState(0);
+  // Checks done in the current run, shown on the stay pass ("3 of 10"). Display only.
+  const [checks, setChecks] = useState(0);
+  // The pass slides in the first time only, not again after Check again.
+  const [passShown, setPassShown] = useState(false);
   // A different confirmation link starts over from its own verification.
   const link = `${bookingId}:${accessToken}`;
   const [shownLink, setShownLink] = useState(link);
   if (shownLink !== link) {
     setShownLink(link);
     setBooking(null);
+    setChecks(0);
+    setPassShown(false);
     setPhase(accessToken ? "verifying" : "invalid");
     setError(accessToken ? "" : t("missingConfirmationToken"));
   }
@@ -88,6 +95,7 @@ export function BookingSuccessClient({
         for (let attempt = 0; attempt < SUCCESS_POLL_ATTEMPTS; attempt++) {
           const result = await convex.query(api.bookings.bookings.getById, { id: bookingId, accessToken });
           if (!active) return;
+          setChecks(attempt + 1);
           if (!result) {
             setError(t("bookingNotFound"));
             setPhase("invalid");
@@ -121,6 +129,7 @@ export function BookingSuccessClient({
     if (phase !== "pending") return;
     // The previous run's transient failure does not stay on screen while verifying again.
     setError("");
+    setChecks(0);
     setPhase("verifying");
     setRun((current) => current + 1);
   }
@@ -152,22 +161,30 @@ export function BookingSuccessClient({
   return (
     <div className="mx-auto flex min-h-screen max-w-lg items-center px-5 py-24">
       <div data-testid="booking-success" data-phase={phase} className="w-full rounded-2xl border border-border bg-card p-6 text-center shadow-xl">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gold/10">
+        {/* The confirmed pass carries its own state, so the big icon is left out there. */}
+        {confirmed ? null : <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gold/10">
           {verifying ? (
             <Spinner className="size-7 text-gold motion-reduce:animate-none" aria-hidden />
-          ) : confirmed ? (
-            <CheckCircle2 className="h-7 w-7 text-gold" aria-hidden="true" />
           ) : phase === "pending" ? (
             <Clock className="h-7 w-7 text-gold" aria-hidden="true" />
           ) : (
             <CircleAlert className="h-7 w-7 text-gold" aria-hidden="true" />
           )}
-        </div>
+        </div>}
         <div role="status" aria-live="polite">
-          <h1 className="mt-5 font-serif text-3xl font-semibold text-foreground">{title}</h1>
+          <h1 className={`${confirmed ? "" : "mt-5 "}font-serif text-3xl font-semibold text-foreground`}>{title}</h1>
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{copy}</p>
         </div>
-        {booking && !verifying ? (
+        {verifying || confirmed ? (
+          <StayPass
+            booking={confirmed ? booking ?? undefined : undefined}
+            checks={{ done: checks, total: SUCCESS_POLL_ATTEMPTS }}
+            slideIn={!passShown}
+            onSlideIn={() => setPassShown(true)}
+          />
+        ) : null}
+        {confirmed && showCurrentRange ? <StayRangeSummary offer={currentRange} className="mt-4" /> : null}
+        {booking && !verifying && !confirmed ? (
           <div className="mt-4 space-y-1 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
             <p>{t("reference", { reference: booking.confirmationCode ?? bookingId })}</p>
             {booking.propertyName ? <p className="font-semibold text-foreground">{booking.propertyName}</p> : null}
@@ -220,7 +237,7 @@ export function BookingSuccessClient({
               {t("viewInAccount")}
             </Link>
           ) : null}
-          {booking && !verifying ? (
+          {booking && !verifying && !confirmed ? (
             <Button asChild variant="ghost" className="min-h-11">
               <a href={`mailto:${resort.contactEmail}`}>{navT("contact")}</a>
             </Button>
