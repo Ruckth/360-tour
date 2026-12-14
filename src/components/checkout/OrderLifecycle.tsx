@@ -100,6 +100,7 @@ export function OrderLifecycle({ orderId, onDone, onPending, onOpen }: {
     <Button variant="outline" onClick={onDone}>Back to orders</Button>
   </div>;
   const removing = new Set(review.conflicts.filter(conflict => conflict.blocking).map(conflict => conflict.lineId));
+  const hasOrderBlock = review.conflicts.some(conflict => conflict.blocking && conflict.lineId === null);
   return <section aria-label="Restore order" className="grid gap-3">
     <h3 className="font-semibold">Restore {view.order.title}</h3>
     <p className="text-sm">Contents, customer and booking links are retained. Bookings and appointments are not cancelled.</p>
@@ -113,7 +114,13 @@ export function OrderLifecycle({ orderId, onDone, onPending, onOpen }: {
         <p className={conflict.blocking ? "text-destructive" : "text-muted-foreground"}>{conflict.message}</p>
         {conflict.order ? <Button variant="link" disabled={pending} onClick={() => onOpen(conflict.order!._id)}>Open {conflict.order.title}</Button> : null}
       </li>)}</ul>
-      {review.blocking && review.rowsLeft === 0 ? <p role="alert" className="text-sm">Every row conflicts. Leave this order discarded or resolve the competing order first.</p> : null}
+      {review.blocking && review.rowsLeft === 0 ? (
+        <p role="alert" className="text-sm">
+          {hasOrderBlock
+            ? "This order can’t be restored while the blocking issue above remains."
+            : "Every row conflicts. Leave this order discarded or resolve the competing order first."}
+        </p>
+      ) : null}
       {!attempt ? <Button disabled={pending || view.order.revision !== review.revision || !review.discarded || review.rowsLeft === 0} onClick={() => void submit(review.blocking > 0)}>{review.blocking ? `Restore without ${review.blocking} conflicting ${review.blocking === 1 ? "row" : "rows"}` : "Restore order"}</Button> : null}
     </>
     {pending ? <Spinner label="Restoring order" /> : null}

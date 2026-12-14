@@ -608,7 +608,7 @@ export async function linePhoto(ctx: ReadCtx, line: Line, reads: OrderReads = di
 	return propertyId ? villaPhoto(await reads.property(propertyId)) : undefined;
 }
 
-export const MAX_TRIP_STAY_ORDERS = 50;
+export const MAX_TRIP_STAY_ORDERS = 200;
 
 /** Summary of a stay referenced by `orders.tripBookingId` (separate sale; never charges the stay). */
 export async function tripStayView(ctx: ReadCtx, bookingOrId: Id<'bookings'> | Doc<'bookings'>, reads: OrderReads = directReads(ctx)) {
@@ -665,6 +665,7 @@ export async function stayAddOnUsedByStay(
 	const counts = new Map<Id<'stayAddOns'>, number>();
 	for (const order of orders) {
 		if (order._id === options.excludeOrderId) continue;
+		if (order.guestSource?.kind === 'villa_menu') continue;
 		const rows = await read(() =>
 			ctx.db.query('orderLines').withIndex('by_orderId_and_kind', (q) => q.eq('orderId', order._id).eq('kind', 'stay_addon')).take(MAX_LINES),
 		);
@@ -744,6 +745,8 @@ export async function assertOrderStayAddOnsAllowed(
 		metered?: boolean;
 	} = {},
 ) {
+	const totals = sumStayAddOnQuantities(lines);
+	if (!totals.size) return;
 	const readBooking = options.booking ?? ((id: Id<'bookings'>) => ctx.db.get(id));
 	const readAddOn = options.stayAddOn ?? ((id: Id<'stayAddOns'>) => ctx.db.get(id));
 	let tripBooking: Doc<'bookings'> | null = null;
@@ -752,8 +755,6 @@ export async function assertOrderStayAddOnsAllowed(
 		if (!tripBooking) refuse('trip_stay_unavailable', 'The linked stay no longer exists.');
 		if (tripBooking.status === 'cancelled') refuse('trip_stay_cancelled', 'This booking was cancelled.');
 	}
-	const totals = sumStayAddOnQuantities(lines);
-	if (!totals.size) return;
 	const usedByStay = tripBooking
 		? await stayAddOnUsedByStay(ctx, tripBooking._id, { excludeOrderId: order._id, metered: options.metered })
 		: undefined;

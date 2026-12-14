@@ -32,8 +32,9 @@ export type RestoreConflict = {
  */
 export async function restoreConflicts(ctx: ReadCtx, order: Order, lines: Line[], actor: StaffActor): Promise<RestoreConflict[]> {
 	const out: RestoreConflict[] = [];
-	const tripBooking = order.tripBookingId ? await ctx.db.get(order.tripBookingId) : null;
-	if (order.tripBookingId) {
+	const hasStayAddOns = lines.some((line) => line.kind === 'stay_addon' && line.stayAddOnId);
+	const tripBooking = hasStayAddOns && order.tripBookingId ? await ctx.db.get(order.tripBookingId) : null;
+	if (hasStayAddOns && order.tripBookingId) {
 		if (!tripBooking) {
 			out.push({
 				kind: 'gone', blocking: true, lineId: null, name: 'Stay',
@@ -46,7 +47,6 @@ export async function restoreConflicts(ctx: ReadCtx, order: Order, lines: Line[]
 			});
 		}
 	}
-	const hasStayAddOns = lines.some((line) => line.kind === 'stay_addon' && line.stayAddOnId);
 	const tripStayLive = !order.tripBookingId || (tripBooking !== null && tripBooking.status !== 'cancelled');
 	const usedByStay = hasStayAddOns && tripBooking && tripStayLive
 		? await stayAddOnUsedByStay(ctx, tripBooking._id, { excludeOrderId: order._id })

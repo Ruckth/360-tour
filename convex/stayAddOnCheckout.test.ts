@@ -1268,6 +1268,65 @@ describe('Stay add-on desk checkout (PR 2)', () => {
       load,
     });
     expect(started.status).toBe('ready');
+
+    // Even if the guest's stay is cancelled, a villa-menu order with no stay_addon rows can still be
+    // paid via startPaymentAttempt and restored if discarded.
+    const cancelledStayOrderId = await s.t.run(async (ctx) => {
+      const orderId = await ctx.db.insert('orders', {
+        status: 'draft',
+        orderNumber: 9012,
+        tripBookingId: s.cancelledStayId,
+        guestSource: { kind: 'villa_menu', tripBookingId: s.cancelledStayId },
+        currency: 'THB',
+        itemCount: 1,
+        total: 50_000,
+        due: 50_000,
+        hasItems: true,
+        revision: 1,
+        createdBy: 'owner@example.com',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert('orderLines', {
+        orderId,
+        kind: 'extra',
+        name: 'Pad Thai',
+        unitPrice: 50_000,
+        catalogUnitPrice: 50_000,
+        qty: 1,
+        currency: 'THB',
+        createdAt: now,
+      });
+      return orderId;
+    });
+    await s.owner.mutation(api.pos.commands.discardOrder.discardOrder, {
+      orderId: cancelledStayOrderId,
+      expectedRevision: 1,
+      idempotencyKey: 'discard-villa-menu-cancelled-stay',
+      reason: 'Guest asked to hold',
+    });
+    const restorePreview = await s.owner.query(api.pos.orders.restoreCheck, { orderId: cancelledStayOrderId });
+    expect(restorePreview?.blocking).toBe(0);
+    await s.owner.mutation(api.pos.commands.restoreOrder.restoreOrder, {
+      orderId: cancelledStayOrderId,
+      expectedRevision: restorePreview!.revision,
+      idempotencyKey: 'restore-villa-menu-cancelled-stay',
+    });
+    const restoredView = await s.getOrder(cancelledStayOrderId);
+    const paidAttempt = await s.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
+      orderId: cancelledStayOrderId,
+      expectedRevision: restoredView.order.revision,
+      expectedDue: restoredView.totals.due,
+      businessDate: '2026-12-14',
+      customers: [],
+      legs: [{ key: 'cash-1', method: 'cash', amount: restoredView.totals.due }],
+      vouchers: [],
+      clientKey: 'villa-menu-cancelled-stay-pay',
+      tillId: ack.tillId,
+      tabKey,
+      load,
+    });
+    expect(paidAttempt.status).toBe('ready');
   });
 
   it('refuses explicitly instead of silently truncating when a stay has more than MAX_TRIP_STAY_ORDERS paid orders', async () => {
