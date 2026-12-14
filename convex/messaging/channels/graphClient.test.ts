@@ -72,7 +72,7 @@ describe('graphSend', () => {
 
   it('keeps 5xx, network failures and timeouts uncertain', async () => {
     expect(await graphSend(url, 'tok', {}, { transport: answer(502) }))
-      .toEqual({ state: 'uncertain', status: 502, reason: 'Provider did not confirm delivery' });
+      .toEqual({ state: 'uncertain', status: 502, reason: 'Provider did not confirm delivery.' });
     const withBody = await graphSend(url, 'tok', {}, { transport: answer(500, { error: { code: 2, is_transient: true, fbtrace_id: 'tr-5' } }) });
     expect(withBody).toMatchObject({ state: 'uncertain', status: 500, fbtraceId: 'tr-5' });
     expect(withBody.reason).toContain('Meta code 2');

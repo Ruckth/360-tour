@@ -24,8 +24,8 @@ export class FollowUpProviderError extends Error {
   }
 }
 
-/** WhatsApp template errors that mean the cached template list is out of date: missing, paused or disabled. */
-const TEMPLATE_UNAVAILABLE_CODES = new Set([132001, 132015, 132016]);
+/** WhatsApp template errors that mean the cached template list is out of date: parameters changed, missing, paused or disabled. */
+const TEMPLATE_UNAVAILABLE_CODES = new Set([132000, 132001, 132015, 132016]);
 export const templateUnavailable = (error: unknown) => error instanceof FollowUpProviderError && error.code !== undefined && TEMPLATE_UNAVAILABLE_CODES.has(error.code);
 
 export function permittedFollowUp(channel: string, lastGuestAt: number | undefined, now: number, env: Env, accountId?: string | null) {
@@ -111,7 +111,5 @@ export async function deliverFollowUp(channel: FollowUpChannel, recipient: strin
   if (result.state === 'sent') return result.providerMessageId;
   // No HTTP answer (network failure or timeout): adminReply reports it as unconfirmed.
   if (result.status === undefined) throw new Error(result.reason);
-  // Classified reasons end in '.' or ')'; only the bare 5xx wording needs its full stop.
-  const reason = /[.)]$/.test(result.reason ?? '') ? result.reason : `${result.reason}.`;
-  throw new FollowUpProviderError(`${channelDisplayName(channel)} returned HTTP ${result.status}. ${reason} Check the channel before trying again.`, result.code);
+  throw new FollowUpProviderError(`${channelDisplayName(channel)} returned HTTP ${result.status}. ${result.reason} Check the channel before trying again.`, result.code);
 }

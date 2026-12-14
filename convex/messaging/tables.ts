@@ -295,6 +295,8 @@ export const messagingTables = {
 		businessAccountId: v.string(),
 		templates: v.array(v.object({ name: v.string(), language: v.string(), text: v.string() })),
 		fetchedAt: v.number(),
+		// Set when a send proved the list stale; only a list fetched after it is served or stored.
+		invalidatedAt: v.optional(v.number()),
 	}).index('by_businessAccountId', ['businessAccountId']),
 
 

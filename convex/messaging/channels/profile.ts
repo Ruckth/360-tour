@@ -39,7 +39,8 @@ export async function fetchChannelProfile(
     : graphUrl(channel, runtimeEnv(), `${encodeURIComponent(recipient)}?fields=${channel === 'instagram' ? 'name,username,profile_pic' : 'first_name,last_name,name'}`);
   try {
     const response = await requestJson(url, token, undefined, { transport, timeoutMs: PROFILE_TIMEOUT_MS, signal });
-    if (!response.ok) return { ok: false, attempted: !signal?.aborted };
+    // A 200 without a readable JSON body is a failed read, as before.
+    if (!response.ok || response.body === undefined) return { ok: false, attempted: !signal?.aborted };
     const profile = object(response.body);
     const name = channel === 'line'
       ? string(profile.displayName)

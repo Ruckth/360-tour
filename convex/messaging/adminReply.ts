@@ -225,11 +225,11 @@ export const sendFollowUp = adminAction({
   handler: async (ctx, args): Promise<void> => {
     const mode = await ctx.runQuery(internal.messaging.adminReply.followUpContext, {sessionId: args.sessionId});
     if (!mode) refuse('refused', 'This conversation has no eligible follow-up.');
-    const matching = (templates: UtilityTemplate[]) => templates.find(item =>
-      item.name === args.template?.name && item.language === args.template.language && item.text === args.content);
-    // A stored list that lacks the chosen template may be stale: check Graph once before refusing.
-    const template = mode === 'utility'
-      ? matching(await utilityTemplates(ctx, runtimeEnv())) ?? matching(await utilityTemplates(ctx, runtimeEnv(), { fresh: true }))
+    // A send always checks the live approved list (one Graph read, which also refreshes the stored one).
+    const chosen = args.template;
+    const template = mode === 'utility' && chosen
+      ? (await utilityTemplates(ctx, runtimeEnv(), { fresh: true })).find(item =>
+        item.name === chosen.name && item.language === chosen.language && item.text === args.content)
       : undefined;
     if (mode === 'utility' && !template) refuse('refused', 'The approved template changed. Refresh the options.');
     if (mode === 'manual' && args.template) refuse('refused', 'Write a manual response to this guest.');
@@ -245,7 +245,6 @@ export const sendFollowUp = adminAction({
     try {
       providerMessageId = await deliverFollowUp(attempt.channel as FollowUpChannel, attempt.recipient, content, template, runtimeEnv(), attempt.accountId);
     } catch (error) {
-      if (templateUnavailable(error)) await invalidateUtilityTemplates(ctx, runtimeEnv());
       const message =
         error instanceof FollowUpPreSendError
           ? error.message
@@ -253,6 +252,8 @@ export const sendFollowUp = adminAction({
             ? error.message
             : 'Follow-up delivery could not be confirmed. Check the channel before resending.';
       await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, error: message });
+      // Best effort, after the attempt is closed: a failure here must never leave the chat sending.
+      if (templateUnavailable(error)) await invalidateUtilityTemplates(ctx, runtimeEnv()).catch(() => undefined);
       refuse('refused', message);
     }
     await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, ...(providerMessageId ? { providerMessageIds: [providerMessageId] } : {}) });

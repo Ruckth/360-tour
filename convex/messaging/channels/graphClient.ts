@@ -80,7 +80,7 @@ export async function graphSend(url: string, token: string, body: object, option
   const trace = classified.fbtraceId ? { fbtraceId: classified.fbtraceId } : {};
   if (response.status >= 500) {
     const hasGraphError = classified.code !== undefined || classified.subcode !== undefined || classified.fbtraceId !== undefined;
-    return { state: 'uncertain', status: response.status, reason: hasGraphError ? classified.reason : 'Provider did not confirm delivery', ...trace };
+    return { state: 'uncertain', status: response.status, reason: hasGraphError ? classified.reason : 'Provider did not confirm delivery.', ...trace };
   }
   return {
     state: 'rejected',
