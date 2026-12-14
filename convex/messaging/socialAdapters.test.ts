@@ -849,7 +849,7 @@ describe('Meta P0 quick wins: profile fields/caching, typing signals, providerMe
       return Response.json({ name: 'Nadia', username: 'nadia.travels', profile_pic: 'https://cdn.example/p.jpg' });
     });
     const igProfile = await fetchChannelProfile('instagram', 'ig-u-1', 'ig-acct-1', igTransport);
-    expect(igProfile).toEqual({ ok: true, name: 'Nadia', username: 'nadia.travels' });
+    expect(igProfile).toEqual({ ok: true, attempted: true, name: 'Nadia', username: 'nadia.travels' });
     expect(seenUrls[0]).toContain('graph.instagram.com/v25.0/ig-u-1?fields=name,username,profile_pic');
     expect(seenUrls[0]).not.toContain('first_name');
     expect(seenUrls[0]).not.toContain('last_name');
@@ -859,7 +859,7 @@ describe('Meta P0 quick wins: profile fields/caching, typing signals, providerMe
       return Response.json({ first_name: 'Ada', last_name: 'Lovelace' });
     });
     const fbProfile = await fetchChannelProfile('facebook', 'fb-u-1', 'fb-page-1', fbTransport);
-    expect(fbProfile).toEqual({ ok: true, name: 'Ada Lovelace' });
+    expect(fbProfile).toEqual({ ok: true, attempted: true, name: 'Ada Lovelace' });
     expect(seenUrls[1]).toContain('graph.facebook.com/v25.0/fb-u-1?fields=first_name,last_name,name');
   });
 
@@ -1188,5 +1188,33 @@ describe('Meta P0 quick wins: profile fields/caching, typing signals, providerMe
       type: 'interactive',
       interactive: { type: 'list', action: { button: 'เลือก' } },
     });
+  });
+
+  it('keeps non-Meta LINE push errors neutral and skips profile caching when token is unconfigured', async () => {
+    const { providerRequest } = await import('./channels/adapter');
+    const { fetchChannelProfile } = await import('./channels/profile');
+
+    const line429 = await providerRequest(
+      'https://api.line.me/v2/bot/message/push',
+      'line-token',
+      { to: 'U-1', messages: [{ type: 'text', text: 'hi' }] },
+      async () => new Response(JSON.stringify({ message: 'Too many requests' }), { status: 429, headers: { 'retry-after': '12' } }),
+    );
+    expect(line429).toMatchObject({ state: 'rejected', status: 429, retryable: true, retryAfterMs: 12_000 });
+    expect(line429.reason).not.toMatch(/meta/i);
+
+    const lineOk = await providerRequest(
+      'https://api.line.me/v2/bot/message/push',
+      'line-token',
+      { to: 'U-1', messages: [{ type: 'text', text: 'hi' }] },
+      async () => Response.json({ sentMessages: [{ id: 'line-msg-1' }] }),
+    );
+    expect(lineOk).toMatchObject({ state: 'sent', providerMessageId: 'line-msg-1', providerMessageIds: ['line-msg-1'] });
+
+    // Unconfigured Instagram token must return attempted: false so worker does not stamp profileCheckedAt.
+    vi.stubEnv('INSTAGRAM_ACCESS_TOKEN', '');
+    vi.stubEnv('INSTAGRAM_ACCESS_TOKENS', '');
+    const unconfigured = await fetchChannelProfile('instagram', 'ig-user-99');
+    expect(unconfigured).toEqual({ ok: false, attempted: false });
   });
 });

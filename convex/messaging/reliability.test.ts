@@ -299,4 +299,19 @@ it('reconciles terminal Meta 4xx immediately with classified reason and schedule
     transport: async () => { throw new Error('socket hang up'); },
   });
   expect(netErr).toMatchObject({ state: 'uncertain' });
+
+  // 5. Partial delivery uncertainty preserves accepted providerMessageIds on reconciliation.
+  const partial = await queued('facebook');
+  await partial.t.mutation(internal.messaging.worker.claim, { eventId: partial.event._id, token: 'partial-claim' });
+  await partial.t.mutation(internal.messaging.worker.prepareDispatch, { eventId: partial.event._id, claimToken: 'partial-claim', text: 'Reply', model: 'test' });
+  await partial.t.mutation(internal.messaging.worker.beginDispatch, { eventId: partial.event._id, claimToken: 'partial-claim' });
+  await partial.t.mutation(internal.messaging.worker.fail, {
+    eventId: partial.event._id,
+    claimToken: 'partial-claim',
+    uncertain: true,
+    providerMessageIds: ['mid.part1'],
+    reason: 'Facebook Messenger accepted part of the reply; check before resending',
+  });
+  const storedPartial = await partial.t.run(ctx => ctx.db.get(partial.event._id));
+  expect(storedPartial).toMatchObject({ status: 'reconciliation', dispatchState: 'uncertain', providerMessageIds: ['mid.part1'] });
 });

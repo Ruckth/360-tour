@@ -180,8 +180,8 @@ export function classifyMetaError(
       ...meta,
       reason: formatReason(
         pairRateLimited
-          ? 'Meta pair rate limit reached for this guest; retry scheduled.'
-          : 'Meta API rate limit reached; retry scheduled.',
+          ? 'Meta pair rate limit reached for this guest.'
+          : 'Meta API rate limit reached.',
         meta,
       ),
     };

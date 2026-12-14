@@ -61,15 +61,28 @@ export async function verifyHmac(raw: string | ArrayBuffer, signature: string | 
   } catch { return false; }
 }
 export const graphVersion = (value?: string) => value && /^v\d+\.\d+$/.test(value) ? value : 'v25.0';
+const META_GRAPH_URL = /^https:\/\/graph\.(?:facebook|instagram)\.com\//i;
+
+function parseRetryAfterSecondsMs(raw: string | null): number | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  const seconds = Number(trimmed);
+  if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
+  return Math.min(Math.ceil(seconds * 1000), 60 * 60_000);
+}
+
 /** A network failure or server error cannot prove that delivery did not occur. */
 export async function providerRequest(url: string, token: string, body: object, transport: typeof fetch = fetch): Promise<SendResult> {
+  const isMetaGraph = META_GRAPH_URL.test(url);
   try {
     const response = await transport(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
     if (response.ok) {
       let providerMessageId: string | undefined;
       try {
         const parsed = object(await response.json());
-        providerMessageId = string(parsed.message_id) ?? string(object(array(parsed.messages)[0]).id);
+        providerMessageId = string(parsed.message_id)
+          ?? string(object(array(parsed.messages)[0]).id)
+          ?? string(object(array(parsed.sentMessages)[0]).id);
       } catch {
         // Empty or non-JSON success responses are valid (e.g., LINE or mock transports).
       }
@@ -77,6 +90,19 @@ export async function providerRequest(url: string, token: string, body: object, 
         state: 'sent',
         status: response.status,
         ...(providerMessageId ? { providerMessageId, providerMessageIds: [providerMessageId] } : {}),
+      };
+    }
+    if (!isMetaGraph) {
+      if (response.status >= 500) {
+        return { state: 'uncertain', status: response.status, reason: 'Provider did not confirm delivery' };
+      }
+      const retryAfterMs = response.status === 429 ? parseRetryAfterSecondsMs(response.headers.get('retry-after')) : undefined;
+      return {
+        state: 'rejected',
+        status: response.status,
+        reason: response.status === 429 ? 'Provider rate limit reached.' : 'Provider did not confirm delivery',
+        retryable: response.status === 429,
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
       };
     }
     let errorBody: unknown;

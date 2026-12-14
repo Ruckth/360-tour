@@ -273,6 +273,7 @@ export const fail = internalMutation({
     retryable: v.optional(v.boolean()),
     retryAfterMs: v.optional(v.number()),
     pairRateLimited: v.optional(v.boolean()),
+    providerMessageIds: v.optional(v.array(v.string())),
     reason: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -303,7 +304,10 @@ export const fail = internalMutation({
       const detail = args.reason?.trim()
         || (args.rejected ? 'Provider rejected this reply. Check configuration and reply manually.' : 'Delivery may have succeeded. Check provider history before sending again.');
       await reconcile(ctx, event, detail);
-      if (args.rejected) await patchChannelEvent(ctx, event._id, { dispatchState: 'rejected' });
+      const failurePatch: Partial<Doc<'channelEvents'>> = {};
+      if (args.rejected) failurePatch.dispatchState = 'rejected';
+      if (args.providerMessageIds?.length) failurePatch.providerMessageIds = args.providerMessageIds;
+      if (Object.keys(failurePatch).length > 0) await patchChannelEvent(ctx, event._id, failurePatch);
     } else {
       const delay = 1000 * 2 ** (event.attempts ?? 1);
       await patchChannelEvent(ctx, event._id, { status: 'received', nextAttemptAt: Date.now() + delay, claimToken: undefined, leaseExpiresAt: undefined, error: 'Turn interrupted before delivery; retry scheduled', updatedAt: Date.now() });
@@ -397,7 +401,7 @@ export const run = internalAction({
           const profileRecipient = event.recipient;
           profileTask = (async () => {
             const profile = await fetchChannelProfile(profileChannel, profileRecipient, event.accountId, undefined, profileController.signal);
-            if (profileController.signal.aborted || maintenancePaused()) return;
+            if (!profile.attempted || profileController.signal.aborted || maintenancePaused()) return;
             await ctx.runMutation(internal.messaging.worker.updateProfile, {
               eventId,
               claimToken,
@@ -466,6 +470,7 @@ export const run = internalAction({
           ...(result.retryable !== undefined ? { retryable: result.retryable } : {}),
           ...(result.retryAfterMs !== undefined ? { retryAfterMs: result.retryAfterMs } : {}),
           ...(result.pairRateLimited ? { pairRateLimited: true } : {}),
+          ...(result.providerMessageIds?.length ? { providerMessageIds: result.providerMessageIds } : {}),
           ...(result.reason ? { reason: result.reason } : {}),
         });
       }
