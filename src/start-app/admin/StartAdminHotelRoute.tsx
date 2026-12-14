@@ -1,6 +1,6 @@
 import { canOpenResortDesk } from "@/components/admin/admin-access";
-import { useStaffAccess } from "@/components/admin/staff-access";
 import { AdminBookingsView } from "@/components/admin/AdminBookingsView";
+import { useStaffAccess } from "@/components/admin/staff-access";
 
 export function StartAdminHotelRoute() {
   const access = useStaffAccess();

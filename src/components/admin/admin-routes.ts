@@ -139,11 +139,25 @@ export function adminCouponPath(couponId: string): AdminHref {
   return `/admin/marketing/coupons/${couponId}`;
 }
 
+/** Hotel sub-pages, in sidebar order. `/admin/hotel` opens Bookings. */
+export const ADMIN_HOTEL_PAGES = [
+  { id: "bookings", href: "/admin/hotel", label: "Bookings", keywords: ["reservations", "calendar", "tourScenes"] },
+  { id: "stay-addons", href: "/admin/hotel/stay-addons", label: "Stay add-ons", keywords: ["addons", "breakfast", "extra bed", "catalogue", "upsell"] },
+] as const;
+
 /** Sidebar sections, in order. Add a route `src/start-app/routes/admin.<section>.tsx` and list it here. */
 export const ADMIN_NAV: readonly AdminNavItem[] = [
   { href: "/admin/today", label: "Today", icon: House, keywords: ["home", "summary", "arrivals", "departures", "dashboard"] },
   { href: "/admin/chats", label: "Chats", icon: MessageCircle, tabBar: true, keywords: ["inbox", "messages", "conversations"] },
-  { href: "/admin/hotel", label: "Hotel bookings", shortLabel: "Hotel", icon: BedDouble, tabBar: true, keywords: ["reservations", "tourScenes"] },
+  {
+    href: "/admin/hotel",
+    label: "Hotel bookings",
+    shortLabel: "Hotel",
+    icon: BedDouble,
+    tabBar: true,
+    keywords: ["reservations", "tourScenes", "stay add-ons"],
+    children: ADMIN_HOTEL_PAGES.map(({ href, label, keywords }) => ({ href, label, keywords })),
+  },
   {
     href: "/admin/staff/calendar",
     label: "Staff bookings",
@@ -309,7 +323,13 @@ export function activeAdminSubLink(item: AdminNavItem, pathname: string, tabPara
   return (
     links.find((link) => parts(link.href).path === pathname && parts(link.href).tab === tab) ??
     links.find((link) => parts(link.href).path === pathname && parts(link.href).tab === null) ??
-    // A detail page such as /admin/marketing/coupons/<id> keeps its list page highlighted.
-    links.find((link) => pathname.startsWith(`${parts(link.href).path}/`))
+    // A detail or nested page such as /admin/hotel/stay-addons/to-prepare or /admin/marketing/coupons/<id>
+    // keeps its most specific (longest-prefix) list page highlighted.
+    links
+      .filter((link) => {
+        const { path } = parts(link.href);
+        return pathname.startsWith(path.endsWith("/") ? path : `${path}/`);
+      })
+      .sort((a, b) => parts(b.href).path.length - parts(a.href).path.length)[0]
   )?.href;
 }

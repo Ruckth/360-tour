@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
   "/admin/today": "Today",
   "/admin/chats": "Chats",
   "/admin/hotel": "Hotel bookings",
+  "/admin/hotel/stay-addons": "Hotel bookings",
   "/admin/slow": "Slow page",
   "/admin/filter": "Filtered list",
   "/admin/staff/calendar": "Staff bookings",
@@ -58,6 +59,12 @@ function FrameProbe() {
 function FilterPage() {
   const search: Record<string, unknown> = useSearch({ strict: false });
   return createElement("div", null, createElement("p", null, "Filtered list"), search.q === "all" ? null : createElement(Link, { href: unsafeHref("/admin/filter?q=all") }, "Show all"));
+}
+
+/** Hotel bookings index route: supports `?panel=ota-calendars` directly under `/admin/hotel`. */
+function HotelIndexPage() {
+  const search: Record<string, unknown> = useSearch({ strict: false });
+  return createElement("p", null, search.panel === "ota-calendars" ? "Hotel page · OTA calendars" : "Hotel page");
 }
 
 /** Like Approvals in the header: a real dialog whose links open other pages. */
@@ -90,6 +97,7 @@ function Shell({ heading }: { heading: boolean }) {
     createElement("nav", { "aria-label": "Sidebar" },
       createElement("input", { "aria-label": "Search pages" }),
       createElement(Link, { href: unsafeHref("/admin/hotel") }, "Hotel bookings"),
+      createElement(Link, { href: unsafeHref("/admin/hotel/stay-addons") }, "Stay add-ons"),
       createElement(Link, { href: unsafeHref("/admin/slow") }, "Slow page"),
       createElement(Link, { href: unsafeHref("/admin/autofocus") }, "Search"),
     ),
@@ -115,6 +123,16 @@ function adminRouter(initial: string, { heading = true } = {}) {
       createElement("button", { type: "button", id: "roster-tab", onClick: () => void router.navigate({ href: unsafeHref("/admin/staff/roster") }) }, "Roster"),
       createElement(Outlet)),
   });
+  const hotel = createRoute({
+    getParentRoute: () => root,
+    path: "/admin/hotel",
+    component: () => createElement("div", null,
+      createElement("nav", { "aria-label": "Hotel pages" },
+        createElement(Link, { href: unsafeHref("/admin/hotel"), id: "hotel-bookings-tab" }, "Bookings"),
+        createElement(Link, { href: unsafeHref("/admin/hotel/stay-addons"), id: "hotel-addons-tab" }, "Stay add-ons"),
+      ),
+      createElement(Outlet)),
+  });
   const router = createRouter({
     routeTree: root.addChildren([
       // Like /admin: an alias that opens Today, after a moment.
@@ -128,7 +146,18 @@ function adminRouter(initial: string, { heading = true } = {}) {
       }),
       page("/admin/today", "Today page"),
       page("/admin/chats", "Chats page"),
-      page("/admin/hotel", "Hotel page"),
+      hotel.addChildren([
+        createRoute({
+          getParentRoute: () => hotel,
+          path: "/",
+          component: HotelIndexPage,
+        }),
+        createRoute({
+          getParentRoute: () => hotel,
+          path: "/stay-addons",
+          component: () => createElement("p", null, "Stay add-ons catalogue"),
+        }),
+      ]),
       // Slow enough for the bar to be seen mid-load, and longer than its minimum time.
       page("/admin/slow", "Slow page body", { loader: () => new Promise((resolve) => setTimeout(resolve, SLOW_MS)) }),
       // A loader keyed on the search params makes a search-only update pending too.
@@ -456,5 +485,23 @@ describe("focus after a page change", () => {
     expect(hasText("Hotel page")).toBe(true);
     expect(document.activeElement).toBe(main());
     expect(main().tabIndex).toBe(-1);
+  });
+
+  it("navigates between Hotel Bookings (including ?panel=ota-calendars) and Stay add-ons", async () => {
+    const router = await open("/admin/hotel?panel=ota-calendars");
+    expect(hasText("Hotel page · OTA calendars")).toBe(true);
+
+    const addonsLink = document.querySelector<HTMLAnchorElement>("#hotel-addons-tab")!;
+    await act(async () => addonsLink.focus());
+    await click(addonsLink);
+    await wait(0);
+    expect(router.state.location.pathname).toBe("/admin/hotel/stay-addons");
+    expect(hasText("Stay add-ons catalogue")).toBe(true);
+    expect(document.activeElement).toBe(addonsLink);
+
+    await click(sidebarLink("Hotel bookings"));
+    await wait(0);
+    expect(router.state.location.pathname).toBe("/admin/hotel");
+    expect(hasText("Hotel page")).toBe(true);
   });
 });

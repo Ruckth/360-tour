@@ -40,6 +40,8 @@ import { Route as Char123LocaleChar125TermsRouteImport } from './routes/{-$local
 import { Route as AdminCheckoutIndexRouteImport } from './routes/admin.checkout.index'
 import { Route as AdminCustomersIndexRouteImport } from './routes/admin.customers.index'
 import { Route as AdminCustomersIdRouteImport } from './routes/admin.customers.$id'
+import { Route as AdminHotelIndexRouteImport } from './routes/admin.hotel.index'
+import { Route as AdminHotelStayAddonsRouteImport } from './routes/admin.hotel.stay-addons'
 import { Route as AdminMarketingIndexRouteImport } from './routes/admin.marketing.index'
 import { Route as AdminMarketingAccessRouteImport } from './routes/admin.marketing.access'
 import { Route as AdminMarketingAffiliatesRouteImport } from './routes/admin.marketing.affiliates'
@@ -245,6 +247,16 @@ const AdminCustomersIdRoute = AdminCustomersIdRouteImport.update({
   id: '/customers/$id',
   path: '/customers/$id',
   getParentRoute: () => AdminRoute,
+} as any)
+const AdminHotelIndexRoute = AdminHotelIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminHotelRoute,
+} as any)
+const AdminHotelStayAddonsRoute = AdminHotelStayAddonsRouteImport.update({
+  id: '/stay-addons',
+  path: '/stay-addons',
+  getParentRoute: () => AdminHotelRoute,
 } as any)
 const AdminMarketingIndexRoute = AdminMarketingIndexRouteImport.update({
   id: '/',
@@ -487,7 +499,7 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
   '/admin/chats': typeof AdminChatsRoute
-  '/admin/hotel': typeof AdminHotelRoute
+  '/admin/hotel': typeof AdminHotelRouteWithChildren
   '/admin/leads': typeof AdminLeadsRoute
   '/admin/marketing': typeof AdminMarketingRouteWithChildren
   '/admin/questions': typeof AdminQuestionsRoute
@@ -508,6 +520,7 @@ export interface FileRoutesByFullPath {
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
   '/admin/marketing/campaigns': typeof AdminMarketingCampaignsRoute
@@ -533,6 +546,7 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/trip/$token': typeof Char123LocaleChar125TripTokenRoute
   '/admin/checkout/': typeof AdminCheckoutIndexRoute
   '/admin/customers/': typeof AdminCustomersIndexRoute
+  '/admin/hotel/': typeof AdminHotelIndexRoute
   '/admin/marketing/': typeof AdminMarketingIndexRoute
   '/admin/properties/': typeof AdminPropertiesIndexRoute
   '/admin/receipt/': typeof AdminReceiptIndexRoute
@@ -561,7 +575,6 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
   '/admin/chats': typeof AdminChatsRoute
-  '/admin/hotel': typeof AdminHotelRoute
   '/admin/leads': typeof AdminLeadsRoute
   '/admin/questions': typeof AdminQuestionsRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -578,6 +591,7 @@ export interface FileRoutesByTo {
   '/service-fulfillment': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
   '/admin/marketing/campaigns': typeof AdminMarketingCampaignsRoute
@@ -603,6 +617,7 @@ export interface FileRoutesByTo {
   '/{-$locale}/trip/$token': typeof Char123LocaleChar125TripTokenRoute
   '/admin/checkout': typeof AdminCheckoutIndexRoute
   '/admin/customers': typeof AdminCustomersIndexRoute
+  '/admin/hotel': typeof AdminHotelIndexRoute
   '/admin/marketing': typeof AdminMarketingIndexRoute
   '/admin/properties': typeof AdminPropertiesIndexRoute
   '/admin/receipt': typeof AdminReceiptIndexRoute
@@ -633,7 +648,7 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
   '/admin/chats': typeof AdminChatsRoute
-  '/admin/hotel': typeof AdminHotelRoute
+  '/admin/hotel': typeof AdminHotelRouteWithChildren
   '/admin/leads': typeof AdminLeadsRoute
   '/admin/marketing': typeof AdminMarketingRouteWithChildren
   '/admin/questions': typeof AdminQuestionsRoute
@@ -654,6 +669,7 @@ export interface FileRoutesById {
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
+  '/admin/hotel/stay-addons': typeof AdminHotelStayAddonsRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
   '/admin/marketing/campaigns': typeof AdminMarketingCampaignsRoute
@@ -679,6 +695,7 @@ export interface FileRoutesById {
   '/{-$locale}/trip/$token': typeof Char123LocaleChar125TripTokenRoute
   '/admin/checkout/': typeof AdminCheckoutIndexRoute
   '/admin/customers/': typeof AdminCustomersIndexRoute
+  '/admin/hotel/': typeof AdminHotelIndexRoute
   '/admin/marketing/': typeof AdminMarketingIndexRoute
   '/admin/properties/': typeof AdminPropertiesIndexRoute
   '/admin/receipt/': typeof AdminReceiptIndexRoute
@@ -731,6 +748,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/customers/$id'
+    | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
     | '/admin/marketing/campaigns'
@@ -756,6 +774,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/trip/$token'
     | '/admin/checkout/'
     | '/admin/customers/'
+    | '/admin/hotel/'
     | '/admin/marketing/'
     | '/admin/properties/'
     | '/admin/receipt/'
@@ -784,7 +803,6 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/admin/$'
     | '/admin/chats'
-    | '/admin/hotel'
     | '/admin/leads'
     | '/admin/questions'
     | '/admin/settings'
@@ -801,6 +819,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment'
     | '/{-$locale}'
     | '/admin/customers/$id'
+    | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
     | '/admin/marketing/campaigns'
@@ -826,6 +845,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/trip/$token'
     | '/admin/checkout'
     | '/admin/customers'
+    | '/admin/hotel'
     | '/admin/marketing'
     | '/admin/properties'
     | '/admin/receipt'
@@ -876,6 +896,7 @@ export interface FileRouteTypes {
     | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/customers/$id'
+    | '/admin/hotel/stay-addons'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
     | '/admin/marketing/campaigns'
@@ -901,6 +922,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/trip/$token'
     | '/admin/checkout/'
     | '/admin/customers/'
+    | '/admin/hotel/'
     | '/admin/marketing/'
     | '/admin/properties/'
     | '/admin/receipt/'
@@ -1170,6 +1192,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/customers/$id'
       preLoaderRoute: typeof AdminCustomersIdRouteImport
       parentRoute: typeof AdminRoute
+    }
+    '/admin/hotel/': {
+      id: '/admin/hotel/'
+      path: '/'
+      fullPath: '/admin/hotel/'
+      preLoaderRoute: typeof AdminHotelIndexRouteImport
+      parentRoute: typeof AdminHotelRoute
+    }
+    '/admin/hotel/stay-addons': {
+      id: '/admin/hotel/stay-addons'
+      path: '/stay-addons'
+      fullPath: '/admin/hotel/stay-addons'
+      preLoaderRoute: typeof AdminHotelStayAddonsRouteImport
+      parentRoute: typeof AdminHotelRoute
     }
     '/admin/marketing/': {
       id: '/admin/marketing/'
@@ -1468,6 +1504,20 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AdminHotelRouteChildren {
+  AdminHotelStayAddonsRoute: typeof AdminHotelStayAddonsRoute
+  AdminHotelIndexRoute: typeof AdminHotelIndexRoute
+}
+
+const AdminHotelRouteChildren: AdminHotelRouteChildren = {
+  AdminHotelStayAddonsRoute: AdminHotelStayAddonsRoute,
+  AdminHotelIndexRoute: AdminHotelIndexRoute,
+}
+
+const AdminHotelRouteWithChildren = AdminHotelRoute._addFileChildren(
+  AdminHotelRouteChildren,
+)
+
 interface AdminMarketingRouteChildren {
   AdminMarketingAccessRoute: typeof AdminMarketingAccessRoute
   AdminMarketingAffiliatesRoute: typeof AdminMarketingAffiliatesRoute
@@ -1544,7 +1594,7 @@ const AdminStockRouteWithChildren = AdminStockRoute._addFileChildren(
 interface AdminRouteChildren {
   AdminSplatRoute: typeof AdminSplatRoute
   AdminChatsRoute: typeof AdminChatsRoute
-  AdminHotelRoute: typeof AdminHotelRoute
+  AdminHotelRoute: typeof AdminHotelRouteWithChildren
   AdminLeadsRoute: typeof AdminLeadsRoute
   AdminMarketingRoute: typeof AdminMarketingRouteWithChildren
   AdminQuestionsRoute: typeof AdminQuestionsRoute
@@ -1566,7 +1616,7 @@ interface AdminRouteChildren {
 const AdminRouteChildren: AdminRouteChildren = {
   AdminSplatRoute: AdminSplatRoute,
   AdminChatsRoute: AdminChatsRoute,
-  AdminHotelRoute: AdminHotelRoute,
+  AdminHotelRoute: AdminHotelRouteWithChildren,
   AdminLeadsRoute: AdminLeadsRoute,
   AdminMarketingRoute: AdminMarketingRouteWithChildren,
   AdminQuestionsRoute: AdminQuestionsRoute,

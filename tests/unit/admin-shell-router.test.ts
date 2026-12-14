@@ -606,3 +606,22 @@ it('drops only a used prefill flag, keeping the rest of the committed URL as it 
   expect(hasText('That item could not be prefilled')).toBe(true);
   expect(router.history.length).toBe(1);
 });
+
+it('sets data-hotel-pages only when the desktop sidebar is expanded and omits it in icon-collapsed mode', async () => {
+  await open(['/admin/hotel'], 'Hotel page');
+  // Expanded desktop sidebar shows Hotel sub-pages and sets data-hotel-pages.
+  expect(document.querySelector('[data-hotel-pages]')).not.toBeNull();
+
+  // Collapsing the sidebar to icon mode omits data-hotel-pages so the in-page Hotel tab strip stays visible.
+  const toggle = document.querySelector<HTMLButtonElement>('[data-sidebar-toggle]')!;
+  expect(toggle).not.toBeNull();
+  await act(async () => toggle.click());
+  await wait(0);
+  expect(document.querySelector('[data-hotel-pages]')).toBeNull();
+
+  // Expanding again restores data-hotel-pages.
+  const expand = document.querySelector<HTMLButtonElement>('[data-sidebar-toggle]') ?? button('Expand sidebar');
+  await act(async () => expand.click());
+  await wait(0);
+  expect(document.querySelector('[data-hotel-pages]')).not.toBeNull();
+});

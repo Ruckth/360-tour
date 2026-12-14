@@ -75,6 +75,25 @@ export const commonAppointmentQuestions = [
   appointment("preferredDate", "Preferred date", "Record an alternate date if the guest has one.", "date", { fulfillmentAudience: "desk" }),
 ];
 
+const STAY_ADD_ON_QUESTION_KEYS = ["menu", "diners", "setting", "prepareSupplies"] as const;
+const stayAddOnQuestionSource = new Map(
+  [...chef, ...commonAppointmentQuestions].map((field) => [field.key, field]),
+);
+
+/** Approved stay add-on guest questions (D5: picked from the catalogue, no free-form question builder). */
+export const stayAddOnQuestionCatalog: IntakeField[] = STAY_ADD_ON_QUESTION_KEYS.map((key) => {
+  const field = stayAddOnQuestionSource.get(key);
+  if (!field) {
+    // invariant-only — static key lookup in module-scoped intake catalog
+    throw new Error(`Missing intake question definition: ${key}`);
+  }
+  return { ...field, required: false };
+});
+
+export const stayAddOnQuestionBaseline: IntakePreferences = Object.fromEntries(
+  stayAddOnQuestionCatalog.map((field) => [field.key, "off" as const]),
+);
+
 export function appointmentQuestionCatalog(slug: string) {
   return [...commonAppointmentQuestions, ...(presets.get(slug) ?? [])];
 }
