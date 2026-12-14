@@ -6,6 +6,7 @@ const HOLD_MS = 1000;
 const KEYS = new Set([" ", "Enter"]);
 /** How far a held pointer may drift (px) before the hold is cancelled. */
 const SLOP = 10;
+type Phase = "idle" | "holding" | "busy" | "done";
 
 /** For one-tap confirms next to a hold: a held Enter's repeats never activate them. */
 export function ignoreKeyRepeat(event: KeyboardEvent) {
@@ -51,7 +52,12 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, onConfirm
   className?: string;
 } & { [data: `data-${string}`]: string }) {
   const hintId = useId();
-  const [phase, setPhase] = useState<"idle" | "holding" | "busy" | "done">("idle");
+  const [phase, setPhase] = useState<Phase>("idle");
+  // Handlers read the phase from here: a release right after the 1 s mark must see "busy", not a stale render.
+  const now = useRef<Phase>("idle");
+  const go = (next: Phase) => { now.current = next; setPhase(next); };
+  // What holds it: a pointer's id, or the keyboard. Other pointers and the mouse during a key hold are ignored.
+  const holder = useRef<number | "key" | null>(null);
   const [left, setLeft] = useState(HOLD_MS);
   const timers = useRef<{ done?: ReturnType<typeof setTimeout>; tick?: ReturnType<typeof setInterval> }>({});
   const [stepped, setStepped] = useState(false);
@@ -69,7 +75,7 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, onConfirm
   // Switching apps or windows mid-hold cancels it (Safari sends no pointer event then).
   useEffect(() => {
     if (!holding) return;
-    const cancel = () => { clear(); setPhase("idle"); };
+    const cancel = () => { clear(); go("idle"); };
     const hidden = () => { if (document.visibilityState === "hidden") cancel(); };
     window.addEventListener("blur", cancel);
     document.addEventListener("visibilitychange", hidden);
@@ -78,26 +84,28 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, onConfirm
 
   async function confirm() {
     clear();
-    if (latest.current.disabled) { setPhase("idle"); return; }
-    setPhase("busy");
+    if (latest.current.disabled) { go("idle"); return; }
+    go("busy");
     const ok = await Promise.resolve(latest.current.onConfirm()).catch(() => false);
-    setPhase(ok === false ? "idle" : "done");
+    go(ok === false ? "idle" : "done");
     if (ok !== false) navigator.vibrate?.(20);
   }
-  function start() {
-    if (disabled || phase !== "idle") return;
+  function start(by: number | "key") {
+    if (disabled || now.current !== "idle") return;
+    holder.current = by;
     setStepped(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
     const t0 = Date.now();
     setLeft(HOLD_MS);
-    setPhase("holding");
+    go("holding");
     timers.current.tick = setInterval(() => setLeft(Math.max(0, HOLD_MS - (Date.now() - t0))), 100);
     timers.current.done = setTimeout(() => void confirm(), HOLD_MS);
   }
   function stop() {
-    if (phase !== "holding") return;
+    if (now.current !== "holding") return;
     clear();
-    setPhase("idle");
+    go("idle");
   }
+  const mine = (event: { pointerId: number }) => holder.current === event.pointerId;
   // Filling takes the full second (stepped with reduced motion); letting go slides back.
   const motion = {
     transitionProperty: "transform, clip-path",
@@ -117,24 +125,24 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, onConfirm
         aria-describedby={hintId}
         aria-busy={phase === "busy" || undefined}
         onPointerDown={(event) => {
-          if (event.button !== 0) return;
+          if (event.button !== 0 || disabled || now.current !== "idle") return;
           try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* not an active pointer */ }
           origin.current = { x: event.clientX, y: event.clientY };
-          start();
+          start(event.pointerId);
         }}
         onPointerMove={(event) => {
-          if (!holding) return;
+          if (now.current !== "holding" || !mine(event)) return;
           // With pointer capture there is no pointerleave: check the drift and the button's box instead.
           const { x, y } = origin.current;
           const box = event.currentTarget.getBoundingClientRect();
           const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
           if (outside || Math.hypot(event.clientX - x, event.clientY - y) > SLOP) stop();
         }}
-        onPointerUp={stop}
-        onPointerCancel={stop}
-        onLostPointerCapture={stop}
-        onKeyDown={(event) => { if (KEYS.has(event.key)) { event.preventDefault(); if (!event.repeat) start(); } }}
-        onKeyUp={(event) => { if (KEYS.has(event.key)) { event.preventDefault(); stop(); } }}
+        onPointerUp={(event) => { if (mine(event)) stop(); }}
+        onPointerCancel={(event) => { if (mine(event)) stop(); }}
+        onLostPointerCapture={(event) => { if (mine(event)) stop(); }}
+        onKeyDown={(event) => { if (KEYS.has(event.key)) { event.preventDefault(); if (!event.repeat) start("key"); } }}
+        onKeyUp={(event) => { if (KEYS.has(event.key)) { event.preventDefault(); if (holder.current === "key") stop(); } }}
         onBlur={stop}
         onContextMenu={(event) => event.preventDefault()}
         className={cn(

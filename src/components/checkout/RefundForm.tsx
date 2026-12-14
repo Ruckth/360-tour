@@ -242,7 +242,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
         {holding ? (
           <HoldButton
             // A new amount, method or reason starts a new hold: it confirms only what was on screen when it began.
-            key={`${satang}|${method}|${reason}`}
+            key={`${satang}|${method}|${reason.trim()}`}
             data-refund-hold=""
             label={uncertain ? hold.t("retryRefund") : pending ?? (money ? hold.t("refund", { amount: money }) : hold.t("refundPlain"))}
             doneLabel={hold.t("refunded")}

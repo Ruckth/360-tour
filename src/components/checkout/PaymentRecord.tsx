@@ -530,7 +530,8 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
       {!direct && !(ask("received") && ask("unreceived")) ? (
         <HoldButton
           // A new answer or reason starts a new hold: it confirms only what was on screen when it began.
-          key={`${armed}|${reason}`}
+          // Both are locked while busy, so a rules change mid-request can't remount it.
+          key={`${picked}|${reason.trim()}`}
           data-void-hold=""
           label={!reason.trim() ? hold.t("pickReason") : !armed ? hold.t("chooseAnswer") : hold.t("void", { amount: formatMoney(view.totals.total) })}
           doneLabel={hold.t("voided")}
