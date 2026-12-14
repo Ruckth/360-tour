@@ -16,6 +16,7 @@ import { staffChannelReplyBlocked } from './channels/staff';
 import { refuse } from '../shared/refuse';
 import { runtimeEnv } from '../lib/env';
 import { recordProviderMessages } from './deliveryStatus';
+import { sendStaffReply, type StaffReplyResult } from './channels/staffReply';
 
 export function recipientForSession(session: {
   channel: 'web' | 'line' | 'facebook' | 'whatsapp' | 'instagram' | 'email' | 'sms';
@@ -260,12 +261,67 @@ export const sendFollowUp = adminAction({
   },
 });
 
+/** Starts the one transport for a claimed in-window reply; from here only `finishProviderSend` may close it. */
+export const beginChannelDelivery = internalMutation({
+  args: { requestId: v.string() },
+  handler: async (ctx, { requestId }) => {
+    if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
+    const attempt = await ctx.db.query('adminReplyAttempts').withIndex('by_requestId', q => q.eq('requestId', requestId)).unique();
+    if (!attempt) refuse('not_found', 'Reply request not found');
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity?.email || identity.email.toLowerCase() !== attempt.adminEmail.toLowerCase()) refuse('refused', 'This reply belongs to another sender.');
+    const session = await ctx.db.get(attempt.sessionId);
+    if (!session || session.channel === 'email' || session.channel === 'sms' || attempt.followUpMode) refuse('refused', 'This reply is not an in-window channel reply');
+    if (attempt.status === 'sent') return { state: 'sent' as const };
+    if (attempt.status !== 'pending' || attempt.transportStartedAt !== undefined || session.inboxSendRequestId !== requestId) {
+      refuse('refused', 'This reply was already attempted. Check the transcript before sending again.');
+    }
+    await ctx.db.patch(attempt._id, { transportStartedAt: Date.now() });
+    return { state: 'pending' as const, channel: session.channel, recipient: recipientForSession(session) ?? null,
+      accountId: await resolveSessionAccountId(ctx, session), content: attempt.content };
+  },
+});
+
+const TRANSCRIPT_FAILED = 'Channel accepted the reply; transcript confirmation failed. Check before resending.';
+type ChannelDelivery = { ok: true; parts?: number } | { ok: false; error: string };
+
+/**
+ * Sends a claimed in-window reply (Web, LINE, Messenger, Instagram, WhatsApp) once, from Convex, and records the
+ * outcome with any accepted provider ids. A failure is returned, not thrown, so staff read its exact wording.
+ */
+export const deliverChannel = adminAction({
+  args: { requestId: v.string() },
+  handler: async (ctx, { requestId }): Promise<ChannelDelivery> => {
+    const reply = await ctx.runMutation(internal.messaging.adminReply.beginChannelDelivery, { requestId });
+    if (reply.state === 'sent') return { ok: true };
+    const { channel, recipient } = reply;
+    const result: StaffReplyResult = channel === 'web' ? { partsSent: 0, providerMessageIds: [] }
+      : !recipient ? { partsSent: 0, providerMessageIds: [], failed: 'This chat has no channel recipient' }
+        : await sendStaffReply({ channel, recipient, accountId: reply.accountId, content: reply.content, requestId }, runtimeEnv());
+    const ids = result.providerMessageIds.length ? { providerMessageIds: result.providerMessageIds } : {};
+    const finish = internal.messaging.adminReply.finishProviderSend;
+    if (result.failed) {
+      // If this record fails too, the 90 s expiry still closes the attempt as unconfirmed.
+      await ctx.runMutation(finish, { requestId, error: result.failed, ...ids }).catch(() => null);
+      return { ok: false, error: result.failed };
+    }
+    try {
+      await ctx.runMutation(finish, { requestId, ...ids });
+    } catch {
+      await ctx.runMutation(finish, { requestId, error: TRANSCRIPT_FAILED, ...ids }).catch(() => null);
+      return { ok: false, error: 'The channel accepted the reply, but the transcript did not update. Check before resending.' };
+    }
+    return { ok: true, ...(result.partsSent > 1 ? { parts: result.partsSent } : {}) };
+  },
+});
+
 async function finishAttempt(ctx: MutationCtx, requestId: string, mode: 'provider' | 'desk', error?: string, actor?: string, providerMessageIds?: string[]) {
   const attempt = await ctx.db.query('adminReplyAttempts').withIndex('by_requestId', q => q.eq('requestId', requestId)).unique();
   if (!attempt) refuse('not_found', 'Reply request not found');
   const session = await ctx.db.get(attempt.sessionId);
   if (!session) refuse('not_found', 'Chat session not found');
-  const protectedSend = !!attempt.followUpMode || session.channel === 'email' || session.channel === 'sms';
+  // Once Convex has started the transport, only that transport may close the attempt.
+  const protectedSend = !!attempt.followUpMode || session.channel === 'email' || session.channel === 'sms' || attempt.transportStartedAt !== undefined;
   if (mode === 'desk') {
     if (protectedSend || !actor || actor.toLowerCase() !== attempt.adminEmail.toLowerCase()) refuse('refused', 'This reply belongs to another sender.');
   } else if (!protectedSend || attempt.transportStartedAt === undefined) {
@@ -313,6 +369,8 @@ export const finishProviderSend = internalMutation({
   handler: (ctx, args) => finishAttempt(ctx, args.requestId, 'provider', args.error, undefined, args.providerMessageIds),
 });
 
+// `complete` closes an attempt the desk sent itself, which only a frontend built before deliverChannel does; it stays
+// one release because Convex deploys before Vercel. `fail` also lets the route close an attempt whose send never began.
 // Provider ids are bounded inside recordProviderMessages.
 export const complete = adminMutation({
   args: {requestId: v.string(), providerMessageIds: v.optional(v.array(v.string()))},

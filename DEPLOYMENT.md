@@ -59,25 +59,25 @@ Set these in Vercel Production and Preview. Social ingress signatures and verifi
 | `NEXT_PUBLIC_CONVEX_SITE_URL` | Optional | Convex HTTP origin for the OTA export URL shown in admin. If omitted, the app derives it from `NEXT_PUBLIC_CONVEX_URL`. |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Yes | Required Clerk UI/provider configuration for the application. |
 | `LINE_CHANNEL_SECRET` | Website config-status mirror only | LINE Developers Console -> Messaging API channel -> Basic settings -> Channel secret (single-channel config). |
-| `LINE_CHANNEL_ACCESS_TOKEN` | For website staff replies | LINE Developers Console -> Messaging API channel -> Messaging API -> Channel access token (single-channel config). |
-| `LINE_CHANNEL_DESTINATION` | Optional (default off) | Pinned/default LINE bot user ID (`destination`). Enforces single-bot matching or selects the default bot for legacy unscoped threads in multi-account mode. |
-| `LINE_CHANNEL_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<destination>":"<access token>"}` for website staff LINE push replies. Unknown or ambiguous accounts are rejected before sending. |
-| `FACEBOOK_ACCESS_TOKEN` | For website staff replies | Meta Developers -> Messenger API settings -> Generate access tokens -> Page access token (single-Page config). |
-| `FACEBOOK_PAGE_ID` | Optional (default off) | Connected Messenger Page ID; pins outbound replies to that Page and fills in legacy conversations without a stored account ID. |
-| `FACEBOOK_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<page id>":"<page access token>"}` for website staff Messenger replies. |
+| `LINE_CHANNEL_ACCESS_TOKEN` | Website config-status mirror only | LINE Developers Console -> Messaging API channel -> Messaging API -> Channel access token (single-channel config). |
+| `LINE_CHANNEL_DESTINATION` | No longer read by Vercel | Staff replies send from Convex; keep it in Convex only. Delete it from Vercel once the Convex staff-reply release is live. |
+| `LINE_CHANNEL_ACCESS_TOKENS` | No longer read by Vercel | Staff replies send from Convex; keep it in Convex only. Delete it from Vercel once the Convex staff-reply release is live. |
+| `FACEBOOK_ACCESS_TOKEN` | Website config-status mirror only | Meta Developers -> Messenger API settings -> Generate access tokens -> Page access token (single-Page config). |
+| `FACEBOOK_PAGE_ID` | No longer read by Vercel | Staff replies send from Convex; keep it in Convex only. Delete it from Vercel once the Convex staff-reply release is live. |
+| `FACEBOOK_ACCESS_TOKENS` | No longer read by Vercel | Staff replies send from Convex; keep it in Convex only. Delete it from Vercel once the Convex staff-reply release is live. |
 | `FACEBOOK_VERIFY_TOKEN` | Website config-status mirror only | Custom secret you create; must exactly match the Meta webhook Verify token field. |
 | `FACEBOOK_APP_SECRET` or `META_APP_SECRET` | Website config-status mirror only | Meta app secret used to verify the `X-Hub-Signature-256` header. |
-| `FACEBOOK_GRAPH_API_VERSION` | No | Defaults to `v25.0`; set only when intentionally pinning another supported Graph API version. |
-| `WHATSAPP_ACCESS_TOKEN` | For website staff replies | Meta WhatsApp Cloud API token (single-number or shared System User config). |
-| `WHATSAPP_PHONE_NUMBER_ID` | For website staff replies | Default WhatsApp Business phone number ID (and pinned phone ID for WABA utility templates). |
-| `WHATSAPP_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<phone_number_id>":"<access token>"}` for website staff WhatsApp replies. |
+| `FACEBOOK_GRAPH_API_VERSION` | No longer read by Vercel | Staff replies send from Convex; keep it in Convex only. Delete it from Vercel once the Convex staff-reply release is live. |
+| `WHATSAPP_ACCESS_TOKEN` | Website config-status mirror only | Meta WhatsApp Cloud API token (single-number or shared System User config). |
+| `WHATSAPP_PHONE_NUMBER_ID` | No longer read by Vercel | Staff replies send from Convex; keep it in Convex only. Delete it from Vercel once the Convex staff-reply release is live. |
+| `WHATSAPP_ACCESS_TOKENS` | No longer read by Vercel | Staff replies send from Convex; keep it in Convex only. Delete it from Vercel once the Convex staff-reply release is live. |
 | `WHATSAPP_VERIFY_TOKEN` | Website config-status mirror only | Custom token matching the Meta webhook subscription. |
-| `INSTAGRAM_ACCESS_TOKEN` | For website staff replies | Instagram Messaging API access token with permission to send messages (single-account config). |
-| `INSTAGRAM_ACCOUNT_ID` | Optional (default off) | Pinned/default Instagram professional account ID; rejects mismatched accounts and fills in legacy unscoped threads. |
-| `INSTAGRAM_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<instagram account id>":"<access token>"}` for website staff Instagram replies. |
+| `INSTAGRAM_ACCESS_TOKEN` | Website config-status mirror only | Instagram Messaging API access token with permission to send messages (single-account config). |
+| `INSTAGRAM_ACCOUNT_ID` | No longer read by Vercel | Staff replies send from Convex; keep it in Convex only. Delete it from Vercel once the Convex staff-reply release is live. |
+| `INSTAGRAM_ACCESS_TOKENS` | No longer read by Vercel | Staff replies send from Convex; keep it in Convex only. Delete it from Vercel once the Convex staff-reply release is live. |
 | `INSTAGRAM_VERIFY_TOKEN` | Website config-status mirror only | Custom secret you create; must exactly match the Meta webhook Verify token field. |
 | `INSTAGRAM_APP_SECRET` or `META_APP_SECRET` | Website config-status mirror only | Meta app secret used to verify the `X-Hub-Signature-256` header. |
-| `INSTAGRAM_GRAPH_API_VERSION` | No | Defaults to `v25.0`; set only when intentionally pinning another supported Graph API version. |
+| `INSTAGRAM_GRAPH_API_VERSION` | No longer read by Vercel | Staff replies send from Convex; keep it in Convex only. Delete it from Vercel once the Convex staff-reply release is live. |
 | `INSTAGRAM_APP_ID` | No for v1 webhook handling | Configured for Meta app reference; not used by the webhook route yet. |
 
 | `WHATSAPP_APP_SECRET` or `META_APP_SECRET` | Website config-status mirror only | Meta app secret used to verify the `X-Hub-Signature-256` header. |
@@ -215,14 +215,14 @@ Configure callbacks on the **Convex HTTP site**, not the website. Root owns prov
 
 Shared development uses the corresponding `optimistic-turtle-573.convex.site` host. Do not change either deployment from an implementation checkout. Isolated local HTTP actions use the local site's port, separate from the website port.
 
-Put `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, each provider's `*_APP_SECRET` (or `META_APP_SECRET`), `*_VERIFY_TOKEN`, `*_ACCESS_TOKEN`, and graph versions in **Convex**. Set Convex `SITE_URL` to the public website origin so confirmation/payment/catalogue links work. WhatsApp stores the signed payload's phone-number ID, with `WHATSAPP_PHONE_NUMBER_ID` as a fallback. Replies send native cards on every channel and fall back to text if a provider refuses one; `MESSAGING_IMAGE_SECRET` in Convex and Vercel enables JPEG conversion. Staff replies use the authenticated Start admin route (`/api/admin/chat/reply`), so also keep its provider access tokens/graph versions (and any optional multi-account `*_ACCESS_TOKENS` / pinned account IDs) in Vercel.
+Put `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, each provider's `*_APP_SECRET` (or `META_APP_SECRET`), `*_VERIFY_TOKEN`, `*_ACCESS_TOKEN`, and graph versions in **Convex**. Set Convex `SITE_URL` to the public website origin so confirmation/payment/catalogue links work. WhatsApp stores the signed payload's phone-number ID, with `WHATSAPP_PHONE_NUMBER_ID` as a fallback. Replies send native cards on every channel and fall back to text if a provider refuses one; `MESSAGING_IMAGE_SECRET` in Convex and Vercel enables JPEG conversion. Staff replies use the authenticated Start admin route (`/api/admin/chat/reply`), which claims the reply and hands the send to the Convex action `messaging/adminReply:deliverChannel`, so the provider tokens, graph versions and pinned account IDs live in Convex only.
 
 ### Multi-resort social account credentials (default off)
 
 Single-channel deployments keep using `LINE_CHANNEL_SECRET` / `LINE_CHANNEL_ACCESS_TOKEN` and each Meta channel's `*_ACCESS_TOKEN` with no extra setup. To serve multiple resorts on separate bots, Pages, Instagram accounts or WhatsApp numbers, set the optional JSON maps (all default off):
 
-- **LINE:** set `LINE_CHANNEL_SECRETS` (`{"<destination>":"<channel secret>"}`) in **Convex** and `LINE_CHANNEL_ACCESS_TOKENS` (`{"<destination>":"<channel access token>"}`) in **Convex** and **Vercel**. Optional `LINE_CHANNEL_DESTINATION` pins one bot ID (or names the default bot for legacy unscoped threads and `STAFF_LINE_USER_ID` alerts). Inbound `/line/webhook` verifies raw request bytes using only the secret for the payload's claimed `destination` before normalizing; unknown, mismatched or missing destinations fail with HTTP 401. Outbound AI reply/push fallback, loading indicator, profile lookup, staff push and the desk's per-thread LINE push quota select the token for that thread's `destination`, and fail closed without using another bot's token if a legacy thread has no destination in multi-account mode.
-- **Messenger, Instagram and WhatsApp:** set `FACEBOOK_ACCESS_TOKENS` (`{"<page id>":"<token>"}`), `INSTAGRAM_ACCESS_TOKENS` (`{"<instagram account id>":"<token>"}`) and `WHATSAPP_ACCESS_TOKENS` (`{"<phone_number_id>":"<token>"}`) in **Convex** and **Vercel**. Optional `FACEBOOK_PAGE_ID`, `INSTAGRAM_ACCOUNT_ID` and `WHATSAPP_PHONE_NUMBER_ID` pin single-account deployments or select the default account for legacy unscoped threads. Unknown or ambiguous accounts are rejected before any provider call.
+- **LINE:** set `LINE_CHANNEL_SECRETS` (`{"<destination>":"<channel secret>"}`) in **Convex** and `LINE_CHANNEL_ACCESS_TOKENS` (`{"<destination>":"<channel access token>"}`) in **Convex**. Optional `LINE_CHANNEL_DESTINATION` pins one bot ID (or names the default bot for legacy unscoped threads and `STAFF_LINE_USER_ID` alerts). Inbound `/line/webhook` verifies raw request bytes using only the secret for the payload's claimed `destination` before normalizing; unknown, mismatched or missing destinations fail with HTTP 401. Outbound AI reply/push fallback, loading indicator, profile lookup, staff push and the desk's per-thread LINE push quota select the token for that thread's `destination`, and fail closed without using another bot's token if a legacy thread has no destination in multi-account mode.
+- **Messenger, Instagram and WhatsApp:** set `FACEBOOK_ACCESS_TOKENS` (`{"<page id>":"<token>"}`), `INSTAGRAM_ACCESS_TOKENS` (`{"<instagram account id>":"<token>"}`) and `WHATSAPP_ACCESS_TOKENS` (`{"<phone_number_id>":"<token>"}`) in **Convex**. Optional `FACEBOOK_PAGE_ID`, `INSTAGRAM_ACCOUNT_ID` and `WHATSAPP_PHONE_NUMBER_ID` pin single-account deployments or select the default account for legacy unscoped threads. Unknown or ambiguous accounts are rejected before any provider call.
 
 ### Resort per channel account (`MESSAGING_ACCOUNT_PROPERTIES`)
 
