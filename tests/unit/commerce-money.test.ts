@@ -38,6 +38,7 @@ test('discounts and voucher spend preserve existing rules and exclude issuing ca
     [{ kind: 'product' }, false, true, true],
     [{ kind: 'package' }, false, true, true],
     [{ kind: 'package', issuesVoucher: true }, false, true, false],
+    [{ kind: 'stay_addon' }, false, true, false],
     [{ kind: 'voucher' }, false, false, false],
   ];
   for (const [line, coupon, staffDiscount, voucherSpend] of cases) {
@@ -47,6 +48,8 @@ test('discounts and voucher spend preserve existing rules and exclude issuing ca
   expect(canSpendVoucher([{ kind: 'product' }], 'booking')).toBe(false);
   expect(canSpendVoucher([{ kind: 'product' }, { kind: 'voucher' }])).toBe(false);
   expect(canSpendVoucher([{ kind: 'product' }, { kind: 'room' }])).toBe(false);
+  expect(canSpendVoucher([{ kind: 'stay_addon' }])).toBe(false);
+  expect(canSpendVoucher([{ kind: 'product' }, { kind: 'stay_addon' }])).toBe(false);
   expect(canSpendVoucher([{ kind: 'appointment', covered: true }])).toBe(false);
 });
 

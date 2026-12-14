@@ -4,6 +4,7 @@ import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { correctedTender, guestSaleSource, receiptCustomer, saleOrigin, tenderMethod, tenderProvider } from '../shared/financeValidators';
+import { vatProfile } from '../shared/commerce/validators';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { posCouponProblemValidator } from '../shared/posCoupons';
 import { tierValidator } from '../shared/customerValue';
@@ -217,6 +218,7 @@ export const posTables = {
 		.index('by_orderNumber', ['orderNumber'])
 		.index('by_receiptNumber', ['receiptNumber'])
 		.index('by_bookingId_and_status', ['bookingId', 'status'])
+		.index('by_tripBookingId', ['tripBookingId'])
 		.index('by_appointmentId_and_status', ['appointmentId', 'status'])
 		.index('by_customerId_and_updatedAt', ['customerId', 'updatedAt'])
 		// A customer's receipts and bills by status, with empty orders kept apart.
@@ -568,6 +570,10 @@ export const posTables = {
 		serviceId: v.optional(v.id('services')),
 		durationMin: v.optional(v.number()),
 		propertyId: v.optional(v.id('properties')),
+		/** Catalogue stay add-on (Hotel › Stay add-ons). Separate sale, never sets bookingId. */
+		stayAddOnId: v.optional(v.id('stayAddOns')),
+		/** VAT treatment frozen on the row when the catalogue item can be exempt (e.g. stay_addon). */
+		vatProfile: v.optional(vatProfile),
 		bookingId: v.optional(v.id('bookings')),
 		appointmentId: v.optional(v.id('appointments')),
 		name: v.string(),

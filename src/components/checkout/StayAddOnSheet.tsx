@@ -1,0 +1,291 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import { CalendarDays, Search, X } from "lucide-react";
+import { useDeferredValue, useId, useState, type FormEvent } from "react";
+import { MAX_QTY, roundMoney } from "convex/shared/orderMath";
+import { STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty } from "convex/shared/stayAddOns";
+import { formatMoney } from "@/shared/format";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { QuantityStepper } from "@/components/ui/quantity-stepper";
+import { Spinner } from "@/components/ui/spinner";
+import { CheckoutDialogContent } from "./CheckoutLayers";
+import type { CatalogItem, OrderId, OrderLine, StayAddOnCatalogItem, StayReference, TripStay } from "./types";
+
+const NOTE_MAX = 120;
+
+const UNIT_NOUNS: Record<StayAddOnCatalogItem["chargeUnit"], { label: string; one: string; many: string }> = {
+  per_stay: { label: "Quantity", one: "item", many: "items" },
+  per_night: { label: "Nights", one: "night", many: "nights" },
+  per_evening: { label: "Evenings", one: "evening", many: "evenings" },
+  per_guest_per_morning: { label: "Guest mornings", one: "guest morning", many: "guest mornings" },
+  per_item: { label: "Quantity", one: "item", many: "items" },
+};
+
+function StayReferencePicker({
+  orderId,
+  onSelect,
+  onCancel,
+}: {
+  orderId: OrderId | null;
+  onSelect: (stay: StayReference) => void;
+  onCancel: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const deferred = useDeferredValue(query.trim());
+  const stays = useQuery(api.pos.sourceReads.listStayReferences, {
+    ...(orderId ? { orderId } : {}),
+    ...(deferred ? { query: deferred } : {}),
+  });
+  return (
+    <div className="grid gap-2 rounded-xl border border-border bg-muted/30 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-foreground">Link to a stay (optional)</span>
+        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onCancel}>
+          Close
+        </Button>
+      </div>
+      <div className="relative">
+        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Confirmation code, guest name or phone"
+          aria-label="Search stays"
+          className="h-9 bg-background pl-8 text-sm"
+        />
+      </div>
+      {stays === undefined ? (
+        <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+          <Spinner label="Searching stays" className="size-3.5" />
+          <span>Searching stays…</span>
+        </div>
+      ) : stays.length === 0 ? (
+        <p className="py-1 text-xs text-muted-foreground">No matching stays found.</p>
+      ) : (
+        <ul className="grid max-h-40 gap-1 overflow-y-auto">
+          {stays.map((stay) => (
+            <li key={stay.bookingId}>
+              <button
+                type="button"
+                onClick={() => onSelect(stay)}
+                className="grid w-full gap-0.5 rounded-lg border border-border/70 bg-background px-2.5 py-2 text-left text-xs transition hover:border-gold/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="font-semibold text-foreground">{stay.name} · {stay.guestName}</span>
+                <span className="text-muted-foreground [overflow-wrap:anywhere]">
+                  {stay.checkIn} → {stay.checkOut} · {stay.nights} {stay.nights === 1 ? "night" : "nights"}
+                  {stay.confirmationCode ? ` · ${stay.confirmationCode}` : ""}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Quantity sheet for adding a catalogue stay add-on at the desk.
+ * Sets quantity locally with the Motion-free QuantityStepper, optionally links a stay reference
+ * (`orders.tripBookingId`, separate sale that never charges the stay), and saves once on submit.
+ */
+export function StayAddOnSheet({
+  addOn,
+  orderId,
+  lines,
+  tripStay,
+  tripStayAddOnUsed,
+  onAdd,
+  onClose,
+}: {
+  addOn: StayAddOnCatalogItem;
+  orderId: OrderId | null;
+  lines: readonly OrderLine[];
+  tripStay: TripStay | null;
+  tripStayAddOnUsed?: readonly { stayAddOnId: string; qty: number }[];
+  onAdd: (item: CatalogItem) => void;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const [qty, setQty] = useState(1);
+  const [note, setNote] = useState("");
+  const [pickingStay, setPickingStay] = useState(false);
+  const [pickedStay, setPickedStay] = useState<StayReference | null>(null);
+
+  const activeStay = tripStay ?? pickedStay;
+  const onOrderQty = lines
+    .filter((line) => line.kind === "stay_addon" && line.stayAddOnId === addOn._id)
+    .reduce((sum, line) => sum + line.qty, 0);
+  const onOtherOrdersQty =
+    activeStay && tripStay && activeStay.bookingId === tripStay.bookingId
+      ? (tripStayAddOnUsed?.find((entry) => entry.stayAddOnId === addOn._id)?.qty ?? 0)
+      : 0;
+  const usedQty = onOrderQty + onOtherOrdersQty;
+  const maxForStay = stayAddOnMaxForProperty(addOn, activeStay?.propertyId);
+  const remaining = maxForStay === null ? MAX_QTY : Math.max(0, Math.min(MAX_QTY, maxForStay - usedQty));
+  const clampedQty = remaining > 0 ? Math.min(Math.max(qty, 1), remaining) : 0;
+  const lineTotal = roundMoney(addOn.price * clampedQty);
+
+  const unitLabel = STAY_ADD_ON_CHARGE_UNIT_LABELS[addOn.chargeUnit];
+  const nouns = UNIT_NOUNS[addOn.chargeUnit];
+  const limitMessage =
+    maxForStay !== null
+      ? activeStay && addOn.limit.kind === "per_property"
+        ? `Up to ${maxForStay} in ${activeStay.propertyName}.`
+        : `Up to ${maxForStay} for this stay.`
+      : `At most ${MAX_QTY} per row.`;
+
+  const subtitleParts = [
+    `${formatMoney(addOn.price, addOn.currency)} ${unitLabel}`,
+    addOn.vatProfile === "exempt" ? "VAT exempt" : "",
+    addOn.requiresConfirmation ? "Desk sale confirms at once" : "",
+  ].filter(Boolean);
+
+  const unavailableMessage =
+    maxForStay === 0 && activeStay
+      ? `${addOn.name} is not offered for ${activeStay.propertyName}.`
+      : remaining === 0 && maxForStay !== null
+        ? `${activeStay ? `${activeStay.propertyName} already has` : "Already reached"} the maximum of ${maxForStay} for this stay.`
+        : null;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (remaining <= 0 || clampedQty < 1) return;
+    const trimmed = note.trim();
+    onAdd({
+      kind: "stay_addon",
+      stayAddOnId: addOn._id,
+      qty: clampedQty,
+      ...(trimmed ? { note: trimmed } : {}),
+      ...(pickedStay && !tripStay ? { tripBookingId: pickedStay.bookingId } : {}),
+    });
+    onClose();
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <CheckoutDialogContent className="max-h-[calc(100dvh-2rem)] max-w-sm overflow-y-auto overscroll-contain p-[min(1.5rem,7.5vw)]">
+        <form onSubmit={submit} className="@container grid min-w-0 gap-4">
+          <DialogHeader className="@max-[14rem]:pt-8">
+            <DialogTitle>{addOn.name}</DialogTitle>
+            <DialogDescription>{subtitleParts.join(" · ")}</DialogDescription>
+          </DialogHeader>
+
+          {addOn.description ? (
+            <p className="text-xs text-muted-foreground">{addOn.description}</p>
+          ) : null}
+
+          {activeStay ? (
+            <div className="flex items-start justify-between gap-2 rounded-xl border border-border/80 bg-muted/30 p-3 text-xs">
+              <div className="min-w-0">
+                <p className="font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">For stay</p>
+                <p className="font-semibold text-foreground">{activeStay.name}</p>
+                <p className="text-muted-foreground [overflow-wrap:anywhere]">
+                  {activeStay.checkIn} → {activeStay.checkOut} · {activeStay.nights} {activeStay.nights === 1 ? "night" : "nights"}
+                  {activeStay.confirmationCode ? ` · ${activeStay.confirmationCode}` : ""}
+                </p>
+                <p className="mt-0.5 text-muted-foreground">
+                  Stay balance {formatMoney(activeStay.balanceOwed, activeStay.currency)} · unchanged
+                </p>
+              </div>
+              {!tripStay ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-8 shrink-0"
+                  aria-label="Remove stay link"
+                  onClick={() => setPickedStay(null)}
+                >
+                  <X aria-hidden className="size-4" />
+                </Button>
+              ) : null}
+            </div>
+          ) : pickingStay ? (
+            <StayReferencePicker
+              orderId={orderId}
+              onSelect={(stay) => {
+                setPickedStay(stay);
+                setPickingStay(false);
+              }}
+              onCancel={() => setPickingStay(false)}
+            />
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="justify-start gap-2"
+              onClick={() => setPickingStay(true)}
+            >
+              <CalendarDays aria-hidden className="size-4 text-muted-foreground" />
+              <span>Link to a stay (optional)</span>
+            </Button>
+          )}
+
+          {unavailableMessage ? (
+            <p role="alert" className="rounded-lg border border-amber-300/70 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200">
+              {unavailableMessage}
+            </p>
+          ) : (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-medium">{nouns.label}</span>
+              <QuantityStepper
+                value={clampedQty}
+                min={1}
+                max={remaining}
+                onChange={setQty}
+                decreaseLabel={`One fewer ${nouns.one}`}
+                increaseLabel={`One more ${nouns.one}`}
+                limitMessage={limitMessage}
+              />
+            </div>
+          )}
+
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-note`} className="text-xs font-medium text-muted-foreground">
+              Note (optional)
+            </Label>
+            <Input
+              id={`${id}-note`}
+              value={note}
+              maxLength={NOTE_MAX}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="e.g. Sat 16 Jan"
+            />
+          </div>
+
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            {remaining > 0 ? (
+              <>
+                <span className="font-medium text-foreground font-sans tabular-nums">
+                  {clampedQty} × {formatMoney(addOn.price, addOn.currency)} = {formatMoney(lineTotal, addOn.currency)}
+                </span>
+                {addOn.vatProfile === "exempt" ? " · VAT exempt" : " · VAT 7% included"}
+              </>
+            ) : (
+              "Cannot be added to this stay."
+            )}
+          </p>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" className="h-auto min-h-10 whitespace-normal" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              className="h-auto min-h-10 whitespace-normal font-sans tabular-nums"
+              disabled={remaining <= 0}
+            >
+              {remaining > 0 ? `Add to order · ${formatMoney(lineTotal, addOn.currency)}` : "Add to order"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </CheckoutDialogContent>
+    </Dialog>
+  );
+}

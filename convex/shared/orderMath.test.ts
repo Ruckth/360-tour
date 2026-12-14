@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { percentageOf, roundMoney, roundRatio } from './money';
 import {
-  MAX_ORDER, MAX_PRICE, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, assertTenders,
-  bookingBalance, bookingChargeTotal, bookingPayable, orderTotals, lineBalance, lineDepositSurplus,
+  LINE_KINDS, MAX_ORDER, MAX_PRICE, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, assertTenders,
+  bookingBalance, bookingChargeTotal, bookingPayable, includedVat, isLineVatExempt, orderTotals, lineBalance, lineDepositSurplus,
+  lineExemptAmount, lineVatBase,
 } from './orderMath';
 
 // Edges StrykerJS found unpinned (bun run test:mutation): rounding sign, discount caps, tenders, refunds.
@@ -104,5 +105,44 @@ describe('line-specific deposits', () => {
 
   it('rejects a negative or fractional deposit', () => {
     for (const deposit of [-1, 0.1]) expect(() => orderTotals([{ ...pickup, deposit }])).toThrow('whole satang');
+  });
+});
+
+describe('stay_addon line kind and VAT-exempt math', () => {
+  it('registers stay_addon without automatic quantity merging', () => {
+    expect(LINE_KINDS).toContain('stay_addon');
+    expect(MERGES_QTY.stay_addon).toBe(false);
+  });
+
+  it('excludes exempt rows from the 7% VAT base and reports vatExempt only when present', () => {
+    const bbq = { unitPrice: 150_000, qty: 1, vatProfile: 'standard' as const };
+    const celebration = { unitPrice: 250_000, qty: 1, vatProfile: 'exempt' as const };
+
+    expect(isLineVatExempt(bbq)).toBe(false);
+    expect(isLineVatExempt(celebration)).toBe(true);
+    expect(lineVatBase(bbq)).toBe(150_000);
+    expect(lineVatBase(celebration)).toBe(0);
+    expect(lineExemptAmount(bbq)).toBe(0);
+    expect(lineExemptAmount(celebration)).toBe(250_000);
+
+    // Pure standard sale omits vatExempt to keep existing totals shape.
+    expect(orderTotals([bbq])).not.toHaveProperty('vatExempt');
+    expect(orderTotals([bbq]).vat).toBe(includedVat(150_000));
+
+    // Pure exempt sale carries ฿0 VAT and reports the exempt total.
+    expect(orderTotals([celebration])).toMatchObject({ total: 250_000, vat: 0, vatExempt: 250_000, due: 250_000 });
+
+    // Mixed taxable + exempt sale computes 7% VAT only on the taxable base (฿1,500 → ฿98.13).
+    expect(orderTotals([bbq, celebration])).toMatchObject({
+      subtotal: 400_000,
+      total: 400_000,
+      vat: 9813,
+      vatExempt: 250_000,
+      due: 400_000,
+    });
+
+    // Discounted exempt line reduces vatExempt to its net after discount.
+    const discountedExempt = { unitPrice: 250_000, qty: 1, vatProfile: 'exempt' as const, discount: { type: 'amount' as const, value: 50_000 } };
+    expect(orderTotals([discountedExempt])).toMatchObject({ total: 200_000, vat: 0, vatExempt: 200_000, due: 200_000 });
   });
 });

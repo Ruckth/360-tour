@@ -100,7 +100,7 @@ export async function checkPaymentCart(
   for (const line of lines) {
     if (!isSourceRow(line)) continue;
     const issue = await sourceIssue(ctx, line, {
-      booking, appointment, property: id => paymentGet(ctx, id), service: id => paymentGet(ctx, id),
+      booking, appointment, property: id => paymentGet(ctx, id), service: id => paymentGet(ctx, id), stayAddOn: id => paymentGet(ctx, id),
     }, true);
     assertCurrentPaymentSource(issue, line);
     if (line.bookingId) stays.push((await booking(line.bookingId))!);

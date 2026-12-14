@@ -289,6 +289,7 @@ import type * as pos_commands_discardOrder from "../pos/commands/discardOrder.js
 import type * as pos_commands_handoverPaymentAttempt from "../pos/commands/handoverPaymentAttempt.js";
 import type * as pos_commands_linkCustomer from "../pos/commands/linkCustomer.js";
 import type * as pos_commands_linkPaidLine from "../pos/commands/linkPaidLine.js";
+import type * as pos_commands_linkTripStay from "../pos/commands/linkTripStay.js";
 import type * as pos_commands_openOrderForLink from "../pos/commands/openOrderForLink.js";
 import type * as pos_commands_openStayCheckout from "../pos/commands/openStayCheckout.js";
 import type * as pos_commands_overrideLinePrice from "../pos/commands/overrideLinePrice.js";
@@ -875,6 +876,7 @@ declare const fullApi: ApiFromModules<{
   "pos/commands/handoverPaymentAttempt": typeof pos_commands_handoverPaymentAttempt;
   "pos/commands/linkCustomer": typeof pos_commands_linkCustomer;
   "pos/commands/linkPaidLine": typeof pos_commands_linkPaidLine;
+  "pos/commands/linkTripStay": typeof pos_commands_linkTripStay;
   "pos/commands/openOrderForLink": typeof pos_commands_openOrderForLink;
   "pos/commands/openStayCheckout": typeof pos_commands_openStayCheckout;
   "pos/commands/overrideLinePrice": typeof pos_commands_overrideLinePrice;

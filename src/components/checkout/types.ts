@@ -14,7 +14,10 @@ type LineRefund = FunctionReturnType<typeof api.pos.orderHistoryPages.orderRefun
 export type FinancialRows = { corrections: FunctionReturnType<typeof api.pos.orderHistoryPages.corrections>["page"][number]; audit: import("convex/_generated/dataModel").Doc<"orderAudit">; bookingRefunds: Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "_id" | "orderId" | "bookingId" | "amount" | "currency" | "method" | "reason" | "effectiveAt" | "recordedAt" | "recordedBy"> & Partial<Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "netBefore" | "netAfter" | "providerRefundId">>; appointmentRefunds: import("convex/_generated/dataModel").Doc<"appointmentRefunds">; orderRefunds: LineRefund };
 type Customers = typeof api.pos.customers;
 export type Catalog = FunctionReturnType<typeof api.pos.catalog.stableCatalog> & { frequent: FunctionReturnType<typeof api.pos.catalog.recentCatalogRanking> };
+export type StayAddOnCatalogItem = Catalog["stayAddOns"][number];
 export type OrderView = NonNullable<FunctionReturnType<Pos["getOrder"]>>;
+export type TripStay = NonNullable<OrderView["tripStay"]>;
+export type StayReference = FunctionReturnType<Pos["listStayReferences"]>[number];
 export type OrderHistoryRow = FunctionReturnType<Pos["orderHistory"]>["page"][number];
 export type OrderLine = OrderView["lines"][number];
 export type OrderRow = FunctionReturnType<Pos["listOrders"]>["page"][number];
@@ -52,7 +55,7 @@ export type OrdersPage = {
 type PosAction =
   | "openOrderFor" | "addItem" | "attach" | "updateLine" | "overrideLinePrice" | "removeLine" | "updateSourceLine"
   | "discardOrder" | "restoreOrder" | "addAppointmentFee"
-  | "linkCustomer" | "unlinkCustomer" | "clearOrder" | "settleOrder" | "voidOrder" | "amendOrderPayment" | "voidUnreceivedOrder"
+  | "linkCustomer" | "unlinkCustomer" | "linkTripStay" | "clearOrder" | "settleOrder" | "voidOrder" | "amendOrderPayment" | "voidUnreceivedOrder"
   | "linkPaidLine" | "unlinkPaidLine" | "refundLine"
   | "applyOrderCoupon" | "removeOrderCoupon" | "recheckOrderCoupon";
 type ApprovalAction = "create" | "approve" | "reject" | "cancel";

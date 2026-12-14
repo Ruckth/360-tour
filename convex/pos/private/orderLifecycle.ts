@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { includedVat, lineAppliedDeposit, lineDepositSurplus, lineVatBase, orderTitle, orderTotals } from '../../shared/orderMath';
+import { includedVat, lineAppliedDeposit, lineDepositSurplus, lineExemptAmount, lineNet, lineVatBase, orderTitle, orderTotals } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { receiptVat } from '../../shared/commerce/vat';
 import { readBudget } from '../../lib/readBudget';
@@ -125,6 +125,26 @@ export async function draftExemptVariants(ctx: ReadCtx, lines: readonly Doc<'ord
 	return new Set(variants.flatMap(variant => variant && exempt.has(variant.productId) ? [variant._id] : []));
 }
 
+function lineExemptTotal(line: Doc<'orderLines'>, exemptVariants?: ReadonlySet<Id<'productVariants'>>) {
+	const goodwill = lineGoodwillDiscount(line);
+	if (line.vatProfile === 'exempt' || line.retailRange?.exempt) {
+		return lineExemptAmount(line, goodwill);
+	}
+	if (line.saleSnapshot?.contents.length) {
+		return line.saleSnapshot.contents.reduce(
+			(sum, content) =>
+				content.vatProfile === 'exempt' && !content.voucherId && content.contentKey !== 'voucher' && content.contentKey !== 'credit'
+					? sum + content.paidShare
+					: sum,
+			0,
+		);
+	}
+	if (line.kind === 'product' && !line.retailRange && !line.saleSnapshot && line.variantId && exemptVariants?.has(line.variantId)) {
+		return Math.max(0, lineNet(line) - goodwill);
+	}
+	return 0;
+}
+
 export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[], exemptVariants?: ReadonlySet<Id<'productVariants'>>) {
 	const totals = orderTotals(lines);
 	const goodwillDiscount = lines.reduce((sum, line) => sum + lineGoodwillDiscount(line), 0);
@@ -132,6 +152,7 @@ export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLi
 	// Goodwill only discounts what a row still owed, so each deposit stays on its own row.
 	const deposit = lines.reduce((sum, line) => sum + lineAppliedDeposit(line, lineGoodwillDiscount(line)), 0);
 	const surplus = lines.reduce((sum, line) => sum + lineDepositSurplus(line, lineGoodwillDiscount(line)), 0);
+	const vatExempt = lines.reduce((sum, line) => sum + lineExemptTotal(line, exemptVariants), 0);
 	const vat = order.vatVersion === 2
 		? receiptVat({ vatVersion: 2, lines: lines.map(line => ({ vatBase: line.saleSnapshot?.vatBase ?? lineVatBase(line, lineGoodwillDiscount(line)) })) })
 		: exemptVariants?.size
@@ -141,6 +162,7 @@ export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLi
 	return {
 		...totals,
 		...(goodwillDiscount ? { goodwillDiscount, discount: totals.discount + goodwillDiscount, total, deposit, due: total - deposit, ...(surplus ? { surplus } : {}) } : {}),
+		...(vatExempt ? { vatExempt } : {}),
 		...vat,
 	};
 }

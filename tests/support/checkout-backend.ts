@@ -121,6 +121,7 @@ export async function createFixtureBackend(options: Options = {}) {
     updateSourceLine: api.pos.commands.updateSourceLine.updateSourceLine,
     linkCustomer: api.pos.commands.linkCustomer.linkCustomer,
     unlinkCustomer: api.pos.commands.unlinkCustomer.unlinkCustomer,
+    linkTripStay: api.pos.commands.linkTripStay.linkTripStay,
     clearOrder: api.pos.commands.clearOrder.clearOrder,
     settleOrder: api.pos.commands.settleOrder.settleOrder,
     amendOrderPayment: api.pos.commands.amendOrderPayment.amendOrderPayment,

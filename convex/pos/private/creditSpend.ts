@@ -99,7 +99,7 @@ export async function creditFunding(
   },
 ): Promise<{ split: ReviewedCredit; funding: CreditFunding[] }> {
   const { order, lines, branch, amount, issuesVoucher, goodwillDue, actor, expected } = input;
-  if (issuesVoucher || !canSpendVoucher(lines, order.bookingId)) {
+  if (issuesVoucher || !canSpendVoucher(lines, order.bookingId ?? order.tripBookingId)) {
     paymentError('voucher_not_allowed', 'Credit cannot pay a stay or a sale that adds credit or issues voucher value.');
   }
   if (!branch) paymentError('branch_unavailable', 'Checkout is still being set up.');

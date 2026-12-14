@@ -436,7 +436,7 @@ export async function prepareCommercePayment(
     const { net, deposit } = paymentRows[index];
     return {
       label: line.name, settingsRevision, terms, paidShare: net - deposit,
-      vatBase: line.retailRange?.exempt ? 0 : contents.length ? contents.reduce((sum, part) => sum + part.vatBase, 0) : freezeRowVatBase({ kind: 'taxable', net }).vatBase,
+      vatBase: line.retailRange?.exempt || line.vatProfile === 'exempt' ? 0 : contents.length ? contents.reduce((sum, part) => sum + part.vatBase, 0) : freezeRowVatBase({ kind: 'taxable', net }).vatBase,
       chosenVariants: parts.flatMap(part => part.variant ? [{ contentKey: part.contentKey, variantId: part.variant.id }] : []),
       contents, tenderCells: storedCells(allocated.cells, voucherTenders), goodwillDiscounts: goodwill[index], ...blankReturn,
     };

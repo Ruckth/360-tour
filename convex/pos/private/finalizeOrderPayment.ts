@@ -7,7 +7,7 @@ import { captureAffiliateSnapshot, consumeOrderCoupon, syncAffiliateCredit } fro
 import { recordAppointmentChange } from '../../services/model';
 import { effectiveTime } from '../../shared/bookingMoney';
 import type { guestSaleSource, tenderProvider } from '../../shared/financeValidators';
-import { lineNet, type Tender } from '../../shared/orderMath';
+import { lineNet, lineVatBase, type Tender } from '../../shared/orderMath';
 import { serviceReceiptShares } from '../../shared/serviceVat';
 import { markCustomerValueStale } from './customerValueQueue';
 import { issueMemberships } from './membershipModel';
@@ -55,7 +55,7 @@ export async function writeOrderPayment(
 ) {
     const { key, now, effectiveAt, notifyGuest, paidShares, settledRevision } = options;
     const { lines, totals, customer } = cart;
-    const receiptTax = serviceReceiptShares(options.vatBases ?? lines.map(lineNet));
+    const receiptTax = serviceReceiptShares(options.vatBases ?? lines.map((line) => lineVatBase(line)));
 		if (order.promotion) await consumeOrderCoupon(ctx, order._id, order.promotion);
 		for (const [index, line] of lines.entries()) {
 			if (!paidShares && isSourceRow(line)) assertCurrentPaymentSource(await sourceIssue(ctx, line), line);

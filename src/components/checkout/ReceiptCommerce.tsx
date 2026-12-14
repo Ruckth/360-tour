@@ -8,7 +8,7 @@ import { lastUsableAt } from "convex/shared/commerce/validity";
 import { lineCouponDiscount, lineGross, lineMemberDiscount, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
 import { refusalText } from "./commerce-refusals";
 import type { AdjustTarget, CommerceCopy, ExternalMethod, LegState, OrderId, OrderLine, PaymentAttemptView, ReturnView } from "./types";
-import { contentLabel, depositSurplusLabel, voucherTenderLabel, type ReceiptCommerce, type ReceiptRowExtras, type VoucherTender } from "./checkout-ui";
+import { contentLabel, depositSurplusLabel, isReceiptLineExempt, voucherTenderLabel, type ReceiptCommerce, type ReceiptRowExtras, type VoucherTender } from "./checkout-ui";
 import { formatResort } from "@/shared/format/dates";
 import { useCommerceCopy } from "./commerce-copy";
 import { useReceiptAttempt, useReturnable } from "./commerce";
@@ -36,6 +36,7 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
   // The latest end date of what the row issued; a benefit that never expires outlasts any date (D20).
   const ends = extras.benefits.map((benefit) => benefit.issuedExpiresAt);
   const validity = !ends.length ? null : ends.includes(null) ? copy.t("vouchers.noExpiry") : copy.t("vouchers.validUntil", { date: copy.date(lastUsableAt(Math.max(...ends as number[]))) });
+  const exempt = isReceiptLineExempt(line);
   return (
     <li data-receipt-kind={extras.kind}>
       <div className={row}>
@@ -43,6 +44,7 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
         <span className="shrink-0 font-sans tabular-nums">{formatMoney(lineGross(line))}</span>
       </div>
       {line.retailRange && line.detail ? <p className="whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">{line.detail}</p> : null}
+      {exempt ? <p className="text-xs opacity-70" data-testid="receipt-line-exempt">{line.kind === "stay_addon" && line.detail ? `${line.detail} · VAT exempt` : "VAT exempt"}</p> : line.kind === "stay_addon" && line.detail ? <p className="text-xs opacity-70">{line.detail}</p> : null}
       {line.depositSurplus ? (
         <div className={small} data-testid="receipt-line-deposit-surplus">
           <span>{depositSurplusLabel(line.depositReceiptNumber, copy)}</span>

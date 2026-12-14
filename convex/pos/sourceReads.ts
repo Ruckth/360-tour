@@ -7,7 +7,7 @@ import { bookingRevision } from '../shared/bookingMoney';
 import { openOrderCharging, type OrderSource } from './private/orderLinks';
 import { bookingBalance, bookingChargeTotal, lineNet, orderTitle } from '../shared/orderMath';
 import { resortLocalParts } from '../shared/time';
-import { ATTACH_SCAN, LINK_TARGET, appointmentAttachable, bookedServiceName, bookingCheckoutBlock, bookingClosed, bookingPayable } from './private/orderModel';
+import { ATTACH_SCAN, LINK_TARGET, appointmentAttachable, bookedServiceName, bookingCheckoutBlock, bookingClosed, bookingPayable, tripStayView } from './private/orderModel';
 import { appointmentLinkProblem, bookingLinkProblem } from './private/paidLinkModel';
 import { attachContacts, contactBookings, findSources } from './private/sourceModel';
 import { assertReceiptCorrectionSupported } from './private/orderLifecycle';
@@ -132,5 +132,58 @@ export const linkCandidates = staffQuery({
 		}
 		// Linkable ones first; the rest show why not.
 		return rows.sort((a, b) => Number(a.problem !== null) - Number(b.problem !== null)).slice(0, ATTACH_SCAN);
+	}
+});
+
+/**
+ * Live (non-cancelled) stays that a desk stay add-on order can reference (`orders.tripBookingId`, D2).
+ * Includes already-paid stays as well as stays with a balance, because stay add-ons are a separate sale
+ * that never charges the stay.
+ */
+export const listStayReferences = staffQuery({
+	capability: 'checkout',
+	args: { orderId: v.optional(v.id('orders')), query: v.optional(v.string()) },
+	handler: async (ctx, args) => {
+		const order = await attachmentOrder(ctx, ctx.staff, args.orderId);
+		const contacts = await attachContacts(ctx, order, args.query);
+		const found = new Map<Id<'bookings'>, NonNullable<Awaited<ReturnType<typeof tripStayView>>>>();
+		const bookingIds = new Set<Id<'bookings'>>();
+		if (order?.tripBookingId) bookingIds.add(order.tripBookingId);
+		if (order?.bookingId) bookingIds.add(order.bookingId);
+
+		const searches: Array<Promise<Array<{ _id: Id<'bookings'>; status: string }>>> = [];
+		const { phones, emails, text } = contacts;
+		for (const digits of phones) {
+			searches.push(ctx.db.query('bookings').withIndex('by_guestPhoneDigits', (q) => q.eq('guestPhoneDigits', digits)).order('desc').take(ATTACH_SCAN));
+		}
+		for (const email of emails) {
+			searches.push(ctx.db.query('bookings').withIndex('by_guestEmailNormalized', (q) => q.eq('guestEmailNormalized', email)).order('desc').take(ATTACH_SCAN));
+		}
+		if (text.length >= 2) {
+			const code = text.toUpperCase();
+			searches.push(
+				ctx.db.query('bookings').withIndex('by_confirmationCode', (q) => q.eq('confirmationCode', code)).take(5),
+				ctx.db.query('bookings').withSearchIndex('search_guestName', (q) => q.search('guestName', text)).take(ATTACH_SCAN),
+			);
+		} else if (!bookingIds.size && !phones.size && !emails.size) {
+			searches.push(
+				ctx.db.query('bookings').withIndex('by_status_createdAt', (q) => q.eq('status', 'confirmed')).order('desc').take(ATTACH_SCAN),
+			);
+		}
+
+		for (const batch of await Promise.all(searches)) {
+			for (const booking of batch) {
+				if (booking.status === 'cancelled') continue;
+				bookingIds.add(booking._id);
+			}
+		}
+
+		for (const bookingId of [...bookingIds].slice(0, ATTACH_SCAN)) {
+			const booking = await ctx.db.get(bookingId);
+			if (!booking || booking.status === 'cancelled') continue;
+			const view = await tripStayView(ctx, booking._id);
+			if (view) found.set(booking._id, view);
+		}
+		return [...found.values()];
 	}
 });

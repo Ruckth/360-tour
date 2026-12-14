@@ -65,7 +65,7 @@ export function countedReads(ctx: QueryCtx): OrderReads {
 		if (doc) budget.document(doc);
 		return doc;
 	};
-	return { booking: count(reads.booking), property: count(reads.property), appointment: count(reads.appointment), service: count(reads.service) };
+	return { booking: count(reads.booking), property: count(reads.property), appointment: count(reads.appointment), service: count(reads.service), stayAddOn: count(reads.stayAddOn) };
 }
 
 /**

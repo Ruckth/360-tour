@@ -165,7 +165,7 @@ export function assertPaymentPlan(legs: Infer<typeof paymentPlanArgs.legs>, vouc
 export async function checkFundingVouchers(
   ctx: PaymentCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], vouchers: FundingVoucher[], issuesVoucher: boolean, now: number, selectedBranch?: Doc<'branches'> | null,
 ) {
-  if (vouchers.length && (issuesVoucher || !canSpendVoucher(lines, order.bookingId))) {
+  if (vouchers.length && (issuesVoucher || !canSpendVoucher(lines, order.bookingId ?? order.tripBookingId))) {
     paymentError('voucher_not_allowed', 'Vouchers cannot pay a stay or a sale that issues voucher value.');
   }
   if (!vouchers.length) return [];

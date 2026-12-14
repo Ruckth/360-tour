@@ -66,3 +66,25 @@ export function isValidStayAddOnNoticeHours(hours: number): hours is StayAddOnNo
 export function activeStayAddOnQuestionCount(preferences: IntakePreferences): number {
   return Object.values(preferences).filter((value) => value === 'optional' || value === 'required').length;
 }
+
+/**
+ * Maximum quantity of a stay add-on allowed on one stay (or for a specific villa).
+ * Returns `null` when unlimited, or `0` when the add-on is not offered for that villa.
+ */
+export function stayAddOnMaxForProperty(
+  addOn: {
+    limit: StayAddOnLimit;
+    propertyScope: StayAddOnPropertyScope;
+    propertyIds: readonly string[];
+  },
+  propertyId?: string,
+): number | null {
+  if (propertyId && addOn.propertyScope === 'selected' && !addOn.propertyIds.includes(propertyId)) {
+    return 0;
+  }
+  if (addOn.limit.kind === 'none') return null;
+  if (addOn.limit.kind === 'per_stay') return addOn.limit.max;
+  if (!propertyId) return null;
+  const max = (addOn.limit.byPropertyId as Record<string, number | undefined>)[propertyId];
+  return max ?? 0;
+}

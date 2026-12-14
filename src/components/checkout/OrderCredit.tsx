@@ -42,8 +42,8 @@ export function UseCredit({ view, credit, use, onUseChange, disabled }: {
 }) {
   if (credit.merging) return <p role="status" className="mb-2 text-xs text-muted-foreground">Credit can be used once this guest&apos;s profile merge finishes.</p>;
   if (credit.available <= 0 || view.totals.due <= 0) return null;
-  if (!canSpendVoucher(view.lines, view.order.bookingId)) {
-    const reason = view.order.bookingId ? "This bill is linked to a stay."
+  if (!canSpendVoucher(view.lines, view.order.bookingId ?? view.order.tripBookingId)) {
+    const reason = view.order.bookingId || view.order.tripBookingId ? "This bill is linked to a stay."
       : view.lines.every(line => line.coverage) ? "Sessions cover every item on this bill."
       : "Credit can't pay for stays, rooms, gift vouchers or credit top-ups.";
     return <p className="mb-2 text-xs text-muted-foreground">{formatMoney(credit.available)} credit available. {reason}</p>;

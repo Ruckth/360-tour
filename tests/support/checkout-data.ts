@@ -178,6 +178,7 @@ export const CATALOG: Catalog = {
     maxGuests,
     imageUrl,
   })),
+  stayAddOns: [],
   extras: [
     { name: "Airport transfer", price: 120000, category: "Transport" },
     { name: "Breakfast basket", price: 45000, category: "Food & drink" },

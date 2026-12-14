@@ -23,6 +23,7 @@ export function useCheckoutActions(): CheckoutActions {
   const updateSourceLine = useMutation(api.pos.commands.updateSourceLine.updateSourceLine);
   const linkCustomer = useMutation(api.pos.commands.linkCustomer.linkCustomer);
   const unlinkCustomer = useMutation(api.pos.commands.unlinkCustomer.unlinkCustomer);
+  const linkTripStay = useMutation(api.pos.commands.linkTripStay.linkTripStay);
   const clearOrder = useMutation(api.pos.commands.clearOrder.clearOrder);
   const settleOrder = useMutation(api.pos.commands.settleOrder.settleOrder);
   const amendOrderPayment = useMutation(api.pos.commands.amendOrderPayment.amendOrderPayment);
@@ -51,10 +52,10 @@ export function useCheckoutActions(): CheckoutActions {
       createApproval, approveApproval, rejectApproval, cancelApproval,
       addAppointmentFee: withSwapOwner(addAppointmentFee), addItem: withSwapOwner(addItem), attach: withSwapOwner(attach),
       updateLine: withSwapOwner(updateLine), overrideLinePrice: withSwapOwner(overrideLinePrice), removeLine: withSwapOwner(removeLine),
-      updateSourceLine: withSwapOwner(updateSourceLine), linkCustomer: withSwapOwner(linkCustomer), unlinkCustomer: withSwapOwner(unlinkCustomer),
+      updateSourceLine: withSwapOwner(updateSourceLine), linkCustomer: withSwapOwner(linkCustomer), unlinkCustomer: withSwapOwner(unlinkCustomer), linkTripStay: withSwapOwner(linkTripStay),
       applyOrderCoupon: withSwapOwner(applyOrderCoupon), removeOrderCoupon: withSwapOwner(removeOrderCoupon), recheckOrderCoupon: withSwapOwner(recheckOrderCoupon),
     }),
-    [discardOrder, restoreOrder, addAppointmentFee, openOrderFor, addItem, attach, updateLine, overrideLinePrice, removeLine, updateSourceLine, linkCustomer, unlinkCustomer,
+    [discardOrder, restoreOrder, addAppointmentFee, openOrderFor, addItem, attach, updateLine, overrideLinePrice, removeLine, updateSourceLine, linkCustomer, unlinkCustomer, linkTripStay,
       clearOrder, settleOrder, amendOrderPayment, voidUnreceivedOrder, linkPaidLine, unlinkPaidLine, refundLine, voidOrder, applyOrderCoupon, removeOrderCoupon, recheckOrderCoupon,
       createOrder, createCustomer, updateCustomer, setCustomerArchived, mergeCustomers, resumeCustomerMerge, createApproval, approveApproval, rejectApproval, cancelApproval],
   );

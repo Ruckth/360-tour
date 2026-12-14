@@ -56,6 +56,8 @@ export function couponLineTarget(line: CouponTargetLine): CouponItemKind | null 
 			return 'service';
 		case 'product':
 			return line.priceOverride ? null : 'product';
+		case 'stay_addon':
+			return line.priceOverride ? null : 'addon';
 		case 'extra':
 			return line.addOn && !line.priceOverride ? 'addon' : null;
 		case 'room':

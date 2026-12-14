@@ -62,7 +62,14 @@ export const tenderValidator = v.object({
 export const itemValidator = v.union(
 	v.object({ kind: v.literal('service'), serviceId: v.id('services'), durationMin: v.optional(v.number()), expectedPrice: v.optional(v.number()) }),
 	v.object({ kind: v.literal('room'), propertyId: v.id('properties') }),
-	v.object({ kind: v.literal('extra'), name: v.string(), price: v.number() })
+	v.object({ kind: v.literal('extra'), name: v.string(), price: v.number() }),
+	v.object({
+		kind: v.literal('stay_addon'),
+		stayAddOnId: v.id('stayAddOns'),
+		qty: v.optional(v.number()),
+		note: v.optional(v.string()),
+		tripBookingId: v.optional(v.id('bookings')),
+	})
 );
 
 export const sourceArgs = { bookingId: v.optional(v.id('bookings')), appointmentId: v.optional(v.id('appointments')) };
@@ -75,12 +82,12 @@ export type Line = Doc<'orderLines'>;
 
 export type LineFields = Omit<Line, '_id' | '_creationTime' | 'orderId' | 'createdAt' | 'catalogUnitPrice'> & { catalogUnitPrice?: number };
 
-export type JoinTable = 'bookings' | 'properties' | 'appointments' | 'services';
+export type JoinTable = 'bookings' | 'properties' | 'appointments' | 'services' | 'stayAddOns';
 
 /** Source joins as plain reads: what every mutation uses, so nothing read before a write is reused after it. */
 export function directReads(ctx: ReadCtx) {
 	const get = <T extends JoinTable>(table: T) => (id: Id<T>) => ctx.db.get(table, id);
-	return { booking: get('bookings'), property: get('properties'), appointment: get('appointments'), service: get('services') };
+	return { booking: get('bookings'), property: get('properties'), appointment: get('appointments'), service: get('services'), stayAddOn: get('stayAddOns') };
 }
 
 export type OrderReads = ReturnType<typeof directReads>;
@@ -96,7 +103,7 @@ export function orderReads(ctx: QueryCtx): OrderReads {
 			return result;
 		};
 	}
-	return { booking: reuse(direct.booking), property: reuse(direct.property), appointment: reuse(direct.appointment), service: reuse(direct.service) };
+	return { booking: reuse(direct.booking), property: reuse(direct.property), appointment: reuse(direct.appointment), service: reuse(direct.service), stayAddOn: reuse(direct.stayAddOn) };
 }
 
 /** Why a booking or appointment row can't be paid as it stands. `changed` can be updated in place; `settled` and `gone` rows must go. */
@@ -272,6 +279,7 @@ export function lineSnapshot(line: LineFields | Line) {
 		discount: line.discount, priceOverride: line.priceOverride ? { price: line.priceOverride.price, note: line.priceOverride.note } : undefined,
 		staffId: line.staffId, startAt: line.startAt, serviceDate: line.schedule?.date, serviceTime: line.schedule?.time,
 		serviceId: line.serviceId, durationMin: line.durationMin, propertyId: line.propertyId,
+		stayAddOnId: line.stayAddOnId, vatProfile: line.vatProfile,
 		bookingId: line.bookingId, appointmentId: line.appointmentId, deposit: line.deposit,
 		feeAppointmentId: line.feeAppointmentId, feeKind: line.fee?.kind,
 		...('_id' in line ? { lineId: line._id } : {})
@@ -588,27 +596,103 @@ export function villaPhoto(property: Doc<'properties'> | null): string | undefin
 }
 
 /**
- * The photo shown beside an order row: its service's, its room's, or the booked villa's first image.
+ * The photo shown beside an order row: its service's, its stay add-on's, its room's, or the booked villa's first image.
  * Display only, read as the catalog is now; it is never copied onto the row or its receipt.
  */
 export async function linePhoto(ctx: ReadCtx, line: Line, reads: OrderReads = directReads(ctx)) {
 	if (line.serviceId) return (await reads.service(line.serviceId))?.imageUrl;
+	if (line.stayAddOnId) return (await reads.stayAddOn(line.stayAddOnId))?.imageUrl;
 	const propertyId = line.propertyId ?? (line.bookingId ? (await reads.booking(line.bookingId))?.propertyId : undefined);
 	return propertyId ? villaPhoto(await reads.property(propertyId)) : undefined;
 }
 
+const MAX_TRIP_STAY_ORDERS = 50;
+
+/** Summary of a stay referenced by `orders.tripBookingId` (separate sale; never charges the stay). */
+export async function tripStayView(ctx: ReadCtx, bookingId: Id<'bookings'>, reads: OrderReads = directReads(ctx)) {
+	const booking = await reads.booking(bookingId);
+	if (!booking) return null;
+	const property = await reads.property(booking.propertyId);
+	const propertyName = property?.name ?? 'Villa';
+	return {
+		bookingId: booking._id,
+		propertyId: booking.propertyId,
+		propertyName,
+		name: `Stay · ${propertyName}`,
+		checkIn: booking.checkIn,
+		checkOut: booking.checkOut,
+		nights: booking.nights,
+		guests: booking.guests,
+		confirmationCode: booking.confirmationCode ?? null,
+		reference: booking.confirmationCode ?? `${booking.checkIn} → ${booking.checkOut}`,
+		guestName: booking.guestName,
+		balanceOwed: Math.max(0, bookingBalance(booking).owed),
+		currency: booking.currency,
+	};
+}
+
+/**
+ * Units of each stay add-on already on active or paid orders referencing `tripBookingId`
+ * (excluding `excludeOrderId` when given, and excluding voided or discarded orders).
+ */
+export async function stayAddOnUsedByStay(
+	ctx: ReadCtx,
+	tripBookingId: Id<'bookings'>,
+	options: { excludeOrderId?: Id<'orders'>; metered?: boolean } = {},
+): Promise<Map<Id<'stayAddOns'>, number>> {
+	const read = <T>(fn: () => Promise<T>) => (options.metered ? readOrderProjection(ctx, fn) : fn());
+	const orders = await read(() =>
+		ctx.db.query('orders').withIndex('by_tripBookingId', (q) => q.eq('tripBookingId', tripBookingId)).take(MAX_TRIP_STAY_ORDERS),
+	);
+	const counts = new Map<Id<'stayAddOns'>, number>();
+	for (const order of orders) {
+		if (order._id === options.excludeOrderId) continue;
+		if (order.status === 'void' || order.status === 'discarded') continue;
+		const rows = await read(() =>
+			ctx.db.query('orderLines').withIndex('by_orderId_and_kind', (q) => q.eq('orderId', order._id).eq('kind', 'stay_addon')).take(MAX_LINES),
+		);
+		for (const row of rows) {
+			if (!row.stayAddOnId) continue;
+			const returnedUnits = row.saleSnapshot?.returnedUnits ?? 0;
+			const remainingUnits = Math.max(0, row.qty - returnedUnits);
+			if (remainingUnits > 0) {
+				counts.set(row.stayAddOnId, (counts.get(row.stayAddOnId) ?? 0) + remainingUnits);
+			}
+		}
+	}
+	return counts;
+}
+
 /** Stable catalog dependencies stay separate from frequently edited order lines. */
 export async function catalogItems(ctx: QueryCtx) {
-	const [services, properties, staff] = await Promise.all([
+	const [services, properties, stayAddOns, staff] = await Promise.all([
 		ctx.db.query('services').withIndex('by_status', (q) => q.eq('status', 'active')).take(200),
 		ctx.db.query('properties').withIndex('by_status', (q) => q.eq('status', 'active')).take(100),
+		ctx.db.query('stayAddOns').withIndex('by_status', (q) => q.eq('status', 'active')).take(100),
 		ctx.db.query('staff').withIndex('by_status', (q) => q.eq('status', 'active')).take(200)
 	]);
 	// Only baht prices can go on an order (see assertBaht).
 	return {
 		services: services.filter((s) => s.currency === CURRENCY).map((s) => ({ _id: s._id, name: s.name, category: s.category, description: s.description, durationMin: s.durationMin, price: s.price, ...(s.rangedPrice ? { rangedPrice: s.rangedPrice } : {}), options: serviceOptions(s), currency: s.currency, staffIds: s.staffIds, imageUrl: s.imageUrl })),
 		rooms: properties.filter((p) => p.currency === CURRENCY).map((p) => ({ _id: p._id, name: p.name, tagline: p.tagline, price: p.pricePerNight, ...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}), currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) })),
-		/** No extras catalog exists yet; the Extras tab offers custom items. */
+		stayAddOns: stayAddOns
+			.filter((a) => a.currency === CURRENCY)
+			.sort((a, b) => a.createdAt - b.createdAt)
+			.map((a) => ({
+				_id: a._id,
+				name: a.name,
+				description: a.description,
+				price: a.price,
+				currency: a.currency,
+				chargeUnit: a.chargeUnit,
+				vatProfile: a.vatProfile,
+				limit: a.limit,
+				propertyScope: a.propertyScope,
+				propertyIds: a.propertyIds,
+				requiresConfirmation: a.requiresConfirmation,
+				imageUrl: a.imageUrl,
+			})),
+		/** No non-stay extras catalog exists yet; the Extras tab lists Stay add-ons and Custom item. */
 		extras: [] as Array<{ name: string; price: number; category: string }>,
 		staff: staff.map((s) => ({ _id: s._id, name: s.name, color: s.color }))
 	};
@@ -622,7 +706,15 @@ async function computeCatalogRanking(ctx: QueryCtx) {
 	for (const line of recent) {
 		if (line.fee) continue;
 		const durationMin = lineDuration(line);
-		const key = line.kind === 'service' ? `service:${line.serviceId}${durationMin === undefined ? '' : `:${durationMin}`}` : line.kind === 'room' ? `room:${line.propertyId}` : line.kind === 'extra' ? `extra:${line.name}` : null;
+		const key = line.kind === 'service'
+			? `service:${line.serviceId}${durationMin === undefined ? '' : `:${durationMin}`}`
+			: line.kind === 'room'
+				? `room:${line.propertyId}`
+				: line.kind === 'stay_addon' && line.stayAddOnId
+					? `stay_addon:${line.stayAddOnId}`
+					: line.kind === 'extra'
+						? `extra:${line.name}`
+						: null;
 		if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
 	}
 	return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([key]) => key);
@@ -659,6 +751,14 @@ export function discardedField(order: Order): { discarded?: DiscardedInfo | null
 
 /** `customerId`: the payer to link when this write starts a new order (see orderForWrite). */
 export const addItemArgs = v.object({ ...swapOwnerArgs, orderId: v.optional(v.id('orders')), customerId: v.optional(v.id('customers')), item: itemValidator });
+
+/** Links or clears the order's stay reference (`orders.tripBookingId`, separate sale — never charges the stay). */
+export const linkTripStayArgs = v.object({
+	...swapOwnerArgs,
+	orderId: v.optional(v.id('orders')),
+	customerId: v.optional(v.id('customers')),
+	tripBookingId: v.union(v.id('bookings'), v.null()),
+});
 
 /** Adds a stay or appointment to the order (a new order if none is given). */
 export const attachArgs = v.object({ ...swapOwnerArgs, orderId: v.optional(v.id('orders')), customerId: v.optional(v.id('customers')), ...sourceArgs });

@@ -117,7 +117,26 @@ export function receiptName(view: Pick<OrderView, "receiptCustomer">) {
   return view.receiptCustomer?.name;
 }
 
-type BookingRefs = Pick<OrderView, "source"> & Partial<Pick<OrderView, "sources">>;
+type BookingRefs = Pick<OrderView, "source"> & Partial<Pick<OrderView, "sources" | "tripStay">>;
+
+/**
+ * Whether a receipt row is a VAT-exempt supply (an exempt stay add-on or an exempt product, never a voucher).
+ */
+export function isReceiptLineExempt(
+  line: Pick<OrderView["lines"][number], "kind" | "vatProfile" | "retailRange" | "saleSnapshot">,
+) {
+  if (line.vatProfile === "exempt" || line.retailRange?.exempt) return true;
+  if (line.kind === "product" && line.saleSnapshot?.contents.length) {
+    return line.saleSnapshot.contents.every(
+      (content) =>
+        content.vatProfile === "exempt" &&
+        !content.voucherId &&
+        content.contentKey !== "voucher" &&
+        content.contentKey !== "credit",
+    );
+  }
+  return false;
+}
 
 /**
  * The receipt's booking line: every booking the order is for, its own first (see
@@ -198,6 +217,7 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
     order.paidAt ? formatResort(order.paidAt, "d MMM yyyy, HH:mm") : "",
     ...(name ? [`Customer: ${name}`] : []),
     ...(bookings ? [bookings] : []),
+    ...(view.tripStay ? [`For stay ${view.tripStay.reference}`] : []),
     "",
     // With a coupon, each row shows its price before the coupon and its share under it; the
     // subtotal less the coupon is the total, as on the printed receipt.
@@ -207,9 +227,11 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
       const extras = commerce?.rows.get(line._id);
       if (extras && copy) return commerceTextRows(line, extras, share, coupon, copy, row, refunds);
       const member = lineMemberDiscount(line);
+      const exempt = isReceiptLineExempt(line);
       return [
         row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(roundMoney(line.net + share + member))),
         ...(line.retailRange && line.detail ? [line.detail] : []),
+        ...(line.kind === "stay_addon" && line.detail ? [`  ${line.detail}${exempt ? " · VAT exempt" : ""}`] : exempt ? ["  VAT exempt"] : []),
         ...(line.depositSurplus ? [row(`  ${depositSurplusLabel(line.depositReceiptNumber, copy)}`, formatMoney(line.depositSurplus))] : []),
         ...(member ? [row("  Member discount", formatMoney(-member))] : []),
         ...(share ? [row(`  ${coupon}`, formatMoney(-share))] : []),
@@ -225,7 +247,12 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
       ...(commerce?.goodwill && copy ? [row(copy.t("receipt.goodwill"), formatMoney(-commerce.goodwill))] : []),
     ] : []),
     row("Total", formatMoney(totals.total)),
-    commerce?.voucherSaleOnly && copy ? copy.t("receipt.notTaxInvoice") : row("VAT 7% included", formatMoney(totals.vat)),
+    ...(commerce?.voucherSaleOnly && copy
+      ? [copy.t("receipt.notTaxInvoice")]
+      : [
+          ...(!totals.vatExempt || totals.vat > 0 ? [row("VAT 7% included", formatMoney(totals.vat))] : []),
+          ...(totals.vatExempt ? [row("VAT exempt", formatMoney(totals.vatExempt))] : []),
+        ]),
     ...(totals.deposit ? [row("Paid in advance", formatMoney(-totals.deposit))] : []),
     ...payments.map((p) => row(TENDER_LABELS[p.method].long, formatMoney(p.received ?? p.amount))),
     ...(commerce && copy ? commerce.voucherTenders.map((tender) => row(voucherTenderLabel(tender, copy), formatMoney(tender.amount))) : []),
@@ -380,9 +407,11 @@ function commerceTextRows(line: OrderView["lines"][number], extras: ReceiptRowEx
   const refunded = refunds ? line.refundedAmountSatang || extras.returned : 0;
   const member = lineMemberDiscount(line);
   const gross = roundMoney(line.net + share + extras.goodwill + member);
+  const exempt = isReceiptLineExempt(line);
   return [
     row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(gross)),
     ...(line.retailRange && line.detail ? [line.detail] : []),
+    ...(exempt ? ["  VAT exempt"] : []),
     ...(line.depositSurplus ? [row(`  ${depositSurplusLabel(line.depositReceiptNumber, copy)}`, formatMoney(line.depositSurplus))] : []),
     ...(line.pickupRefundDue ? [copy.t("range.refundDue", { amount: copy.money(line.pickupRefundDue) })] : []),
     ...extras.contents.flatMap((content) => [
