@@ -182,7 +182,6 @@ export function CatalogPane({
       onAdd={onAdd}
       picking={picking === tile.key}
       onPick={(open) => setPicking(open ? tile.key : null)}
-      pickerId={`${ids}-picker`}
     />
   );
 
@@ -309,13 +308,18 @@ export function CatalogPane({
   );
 }
 
-function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
-  tile: Tile; count: number; onAdd: (item: CatalogItem) => void; picking: boolean; onPick: (open: boolean) => void; pickerId: string;
+function CatalogTile({ tile, count, onAdd, picking, onPick }: {
+  tile: Tile; count: number; onAdd: (item: CatalogItem) => void; picking: boolean; onPick: (open: boolean) => void;
 }) {
+  // Its own id, so a picker folding away and the next one opening never share one.
+  const pickerId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const firstOption = useRef<HTMLButtonElement>(null);
+  // Focus moves in at once, without scrolling to a picker that is still 0 px tall; it scrolls into
+  // view once it has grown (onOpened), so a tile near the bottom doesn't leave it off-screen.
   useEffect(() => {
-    if (picking) firstOption.current?.focus();
+    if (picking) firstOption.current?.focus({ preventScroll: true });
   }, [picking]);
   const options = tile.options;
   const format = (amount: number) => formatMoney(amount, tile.currency);
@@ -363,9 +367,10 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
           <span className="sr-only">{options ? "Choose a duration" : "Add to order"}</span>
         </span>
       </button>
-      <ExpandableContent open={Boolean(options) && picking} className="col-span-full">
+      <ExpandableContent open={Boolean(options) && picking} className="col-span-full" onOpened={() => panel.current?.scrollIntoView({ block: "nearest" })}>
         {options ? (
         <div
+          ref={panel}
           id={pickerId}
           role="group"
           aria-label={`${tile.name} duration`}

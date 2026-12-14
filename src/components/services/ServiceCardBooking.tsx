@@ -17,8 +17,9 @@ type CardService = { slug: string; name: string; durationMin: number; price: num
 /**
  * A service card's length, price (fixed or ranged) and "Ask" link. With several lengths the card
  * stays short: it lists the lengths and the price span, and "Choose a duration" opens the length
- * chips in place (each chip shows its own price once). "Ask" works either way and carries the chosen
- * length to chat (`&duration=90`), the default one until the guest picks another.
+ * chips in place, right after it in reading order (each chip shows its own price once). "Ask" works
+ * either way and carries the chosen length to chat (`&duration=90`), the default one until the
+ * guest picks another; once they have, the folded card names that length and its price instead.
  */
 export function ServiceCardBooking({ service, locale, t, returnTo }: { service: CardService; locale: Locale; t: PublicMessages["ServiceCatalog"]; returnTo?: string }) {
   const paymentT = useTranslations("ServicePayment");
@@ -30,18 +31,7 @@ export function ServiceCardBooking({ service, locale, t, returnTo }: { service: 
   const chosen = serviceOption(service, durationMin);
   const money = (amount: number) => formatMoney(amount, service.currency, { locale });
   const multiple = options.length > 1;
-  const ask = (
-    <ButtonLink
-      href={localizeHref(
-        `/chat?service=${encodeURIComponent(service.slug)}${multiple ? `&duration=${chosen.durationMin}` : ""}${returnTo ? `&${CHAT_RETURN_TO_PARAM}=${encodeURIComponent(returnTo)}` : ""}`,
-        locale,
-      )}
-      variant="outline"
-      className={cn(multiple && "flex-1")}
-    >
-      {t.ask}
-    </ButtonLink>
-  );
+  const picked = chosen.durationMin !== defaultDuration;
   return (
     <>
       <p className="flex items-baseline justify-between gap-3 text-sm">
@@ -50,8 +40,19 @@ export function ServiceCardBooking({ service, locale, t, returnTo }: { service: 
         {multiple && choosing ? null : <span className="text-lg font-semibold tabular-nums">{multiple ? priceSpan(service, money) : formatOptionPrice(chosen, money)}</span>}
       </p>
       {multiple ? (
-        <>
-          <p className="text-sm">{t.defaultDuration.replace("{duration}", `${defaultDuration} ${t.minutes}`)}</p>
+        // One flex child, so the card's gap doesn't jump as the chips open and close.
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p className="text-sm">
+              {picked && !choosing
+                ? <span className="font-medium tabular-nums">{`${chosen.durationMin} ${t.minutes} · ${formatOptionPrice(chosen, money)}`}</span>
+                : t.defaultDuration.replace("{duration}", `${defaultDuration} ${t.minutes}`)}
+            </p>
+            <Button type="button" variant="ghost" aria-expanded={choosing} aria-controls={choosing ? panelId : undefined} onClick={() => setChoosing((open) => !open)}>
+              {t.chooseDuration}
+              <ChevronDown aria-hidden className={cn("size-4 transition-transform motion-reduce:transition-none", choosing && "rotate-180")} />
+            </Button>
+          </div>
           <ExpandableContent open={choosing} id={panelId}>
             <DurationChoice
               legend={t.chooseDuration}
@@ -61,9 +62,10 @@ export function ServiceCardBooking({ service, locale, t, returnTo }: { service: 
               formatPrice={money}
               unit={t.minutes}
               legendClassName="sr-only"
+              className="pt-2"
             />
           </ExpandableContent>
-        </>
+        </div>
       ) : null}
       {chosen.rangedPrice ? (
         <div className="grid gap-1 rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-muted-foreground">
@@ -74,15 +76,15 @@ export function ServiceCardBooking({ service, locale, t, returnTo }: { service: 
           <p>{chosen.rangedPrice.cancellationPolicy?.trim() || paymentT("defaultCancellation")}</p>
         </div>
       ) : null}
-      {multiple ? (
-        <div className="flex flex-wrap gap-2">
-          {ask}
-          <Button type="button" variant="ghost" aria-expanded={choosing} aria-controls={choosing ? panelId : undefined} onClick={() => setChoosing((open) => !open)}>
-            {t.chooseDuration}
-            <ChevronDown aria-hidden className={cn("size-4 transition-transform motion-reduce:transition-none", choosing && "rotate-180")} />
-          </Button>
-        </div>
-      ) : ask}
+      <ButtonLink
+        href={localizeHref(
+          `/chat?service=${encodeURIComponent(service.slug)}${multiple ? `&duration=${chosen.durationMin}` : ""}${returnTo ? `&${CHAT_RETURN_TO_PARAM}=${encodeURIComponent(returnTo)}` : ""}`,
+          locale,
+        )}
+        variant="outline"
+      >
+        {t.ask}
+      </ButtonLink>
     </>
   );
 }

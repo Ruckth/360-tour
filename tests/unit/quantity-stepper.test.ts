@@ -93,12 +93,21 @@ it('still steps on a keyboard press after a hold that ended without a click', as
   expect(changes.mock.calls.map(([next]) => next)).toEqual([1, 2]);
 });
 
-it('ends a hold when the pointer leaves or the browser takes it for a scroll', async () => {
+// React builds pointerleave from pointerout, and onBlur from focusout.
+it.each<[string, (add: HTMLButtonElement) => void]>([
+  ['the pointer leaves', (add) => add.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }))],
+  ['the browser takes it for a scroll', (add) => add.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))],
+  ['the button loses pointer capture', (add) => add.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true }))],
+  ['the button loses focus (alt-tab)', (add) => add.blur()],
+])('ends a hold when %s', async (_, end) => {
   vi.useFakeTimers();
   await render({ start: 0, max: 9 });
   const add = button('Add child');
+  add.focus();
   await pointer(add, 'pointerdown');
-  await pointer(add, 'pointercancel');
+  await act(async () => { vi.advanceTimersByTime(400); });
+  expect(changes).toHaveBeenCalledTimes(1);
+  await act(async () => end(add));
   await act(async () => { vi.advanceTimersByTime(2000); });
-  expect(changes).not.toHaveBeenCalled();
+  expect(changes).toHaveBeenCalledTimes(1);
 });

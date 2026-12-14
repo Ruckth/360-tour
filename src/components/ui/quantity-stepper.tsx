@@ -165,6 +165,9 @@ function HoldButton({ label, disabled, softDisabled, onStep, children }: {
       onPointerUp={stop}
       onPointerLeave={stop}
       onPointerCancel={stop}
+      // Focus or the pointer going elsewhere (alt-tab, a system gesture) ends a hold too.
+      onLostPointerCapture={stop}
+      onBlur={stop}
       onContextMenu={(event) => event.preventDefault()}
       onClick={(event) => {
         const endsHold = repeated.current;

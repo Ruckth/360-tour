@@ -47,12 +47,19 @@ it('keeps several lengths folded, asks with the default, and opens the chips in 
   expect(panel.contains(radio(120))).toBe(true);
   expect(radio(90)!.checked).toBe(true);
 
+  // The chips come right after their button, so Tab and screen readers reach them next.
+  expect(button.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(document.body.textContent).toContain('Default: 90 min');
+
   await act(async () => radio(120)!.click());
   expect(ask().getAttribute('href')).toContain('duration=120');
 
   await act(async () => button.click());
   expect(radio(120)).toBeNull();
   expect(ask().getAttribute('href')).toContain('duration=120');
+  // Folded again, the card names the length Ask will send, not the default.
+  expect(document.body.textContent).not.toContain('Default: 90 min');
+  expect(document.body.textContent).toContain('120 min · ฿1,500');
 });
 
 it('shows one length and its price with no chips to open', async () => {
