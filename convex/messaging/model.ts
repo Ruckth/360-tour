@@ -1,5 +1,6 @@
 // Backend messaging interface: plain implementations only. Never import registrations here.
 export { LEASE_MS, MAX_ATTEMPTS, recordGuest, nextEvent, scheduleNext, reconcile } from './pipeline';
+export { burstText } from './burstText';
 export { startDurablePreparation, currentClaim, withDurableTool, durableToolValidator, durableTurnValidator, type DurableTool } from './claims';
 export { asksForStaff, queueStaffAlert } from './staffRequests';
 export { recordLead } from './leadWriter';

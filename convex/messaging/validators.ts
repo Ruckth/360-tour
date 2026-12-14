@@ -53,6 +53,10 @@ export const channelEventsFields = {
     holdingReplyReservedAt: v.optional(v.number()),
     /** P1-4: earlier text lines of a burst this turn answers together (they are `coalesced`). */
     coalescedCount: v.optional(v.number()),
+    /** P2-6: set on the line that took a turn over mid-generation; a turn hands over at most once. */
+    lateRegeneratedAt: v.optional(v.number()),
+    /** P2-6: the guest owed a yes when this attempt was claimed, so it never hands over to late lines. */
+    awaitingYesAtClaim: v.optional(v.literal(true)),
 		channel: v.union(v.literal('web'), v.literal('line'), v.literal('facebook'), v.literal('instagram'), v.literal('whatsapp')),
 		eventKey: v.string(),
     recipient: v.optional(v.string()), recipientPhone: v.optional(v.string()), accountId: v.optional(v.string()), profileName: v.optional(v.string()),

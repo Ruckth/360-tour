@@ -8,5 +8,6 @@ export { TOOLS, BOOKING_TOOLS } from './tools/metadata';
 export { validateToolArgs, toolError } from './tools/validation';
 export { humanToolResult } from './tools/presentation';
 export { unknownQuestionQuality } from './unknownQuestionQuality';
+export { dropDraftUnknownQuestion } from './draftQuestions';
 export { searchApprovedFacts } from './businessFacts';
 export { groundedFactDraft, type FactEvidence, type StaffDraft } from './staffDraft';

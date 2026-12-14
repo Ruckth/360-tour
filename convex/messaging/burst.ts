@@ -12,7 +12,10 @@ import type { InboundEvent, SocialChannel } from './channels/adapter';
 import { startLineLoadingIndicator } from './channels/line';
 import { startMetaTypingIndicator } from './channels/metaSignals';
 import { chatAdmissionOpen } from './chatAdmission';
-import { nextEvent } from './pipeline';
+import { LEASE_MS, nextEvent } from './pipeline';
+import { patchChannelEvent } from './inboxProjection';
+import { burstText } from './burstText';
+import { dropDraftUnknownQuestion } from '../concierge/model';
 
 const DEFAULT_QUIET_MS = 2_500;
 /** LINE reply tokens are short-lived, so the window stays well inside them. */
@@ -41,22 +44,26 @@ export function quietDelay(event: Pick<InboundEvent, 'eventType' | 'messageText'
 }
 
 /** A proposal or cancellation waits for the guest's yes: every line must then be its own turn. */
-function awaitingGuestYes(session: Doc<'conversations'>) {
+export function awaitingGuestYes(session: Doc<'conversations'>) {
   return !!((session.pendingBookingQuote && !session.pendingBookingQuote.bookingId) || session.pendingServiceQuotes?.items.length
     || session.pendingServiceQuote || session.pendingCancellation || session.pendingServiceCancellation);
 }
 
+/** A guest's plain text line (a caption with media counts), not a yes and not the line whose callback staff accepted. */
+function plainLine(event: Doc<'channelEvents'>, session: Doc<'conversations'>) {
+  return event.channel !== 'web' && event.eventType === 'message' && !event.postbackData && !!event.userMessageId && event.arrivedAt !== undefined
+    && event.userMessageId !== session.handoffAcceptedMessageId && !isGuestConfirmation(event.messageText ?? '');
+}
+
 /**
- * A plain text line no turn has started on (a caption with media counts: the guest wrote it). Postbacks,
- * follows, web messages, claimed turns, a guest's yes and the line whose callback request staff accepted
- * never fold; nor do media-only, sticker and standby lines, which are stored `ignored`. Any of them ends a burst.
+ * A plain text line no turn has started on. Postbacks, follows, web messages, claimed turns, a guest's yes and
+ * the line whose callback request staff accepted never fold; nor do media-only, sticker and standby lines,
+ * which are stored `ignored`. Any of them ends a burst.
  */
 function coalescable(event: Doc<'channelEvents'>, session: Doc<'conversations'>) {
-  return event.status === 'received' && event.channel !== 'web' && event.eventType === 'message' && !event.postbackData
-    && !!event.userMessageId && event.arrivedAt !== undefined && !event.attempts && event.claimToken === undefined
+  return event.status === 'received' && plainLine(event, session) && !event.attempts && event.claimToken === undefined
     && event.admittedAt === undefined && !event.toolResults?.length && event.responseText === undefined
-    && event.dispatchState === undefined && event.deliveryStartedAt === undefined
-    && event.userMessageId !== session.handoffAcceptedMessageId && !isGuestConfirmation(event.messageText ?? '');
+    && event.dispatchState === undefined && event.deliveryStartedAt === undefined;
 }
 
 /**
@@ -107,6 +114,67 @@ export async function turnOwnership(ctx: MutationCtx, event: Doc<'channelEvents'
 export function burstLocale(folded: Doc<'channelEvents'>[], event: Doc<'channelEvents'>) {
   const newest = event.messageText ?? '';
   return detectReplyLocale(/\p{L}/u.test(newest) ? newest : [...folded, event].map(line => line.messageText ?? '').join('\n'));
+}
+
+/** The Convex env var `LATE_REGENERATE`: on unless it is `0`, `off` or `false`. Coalescing off (`QUIET_MS=0`) turns it off too. */
+export function lateRegenerateOn() {
+  const raw = readEnv('LATE_REGENERATE')?.trim().toLowerCase();
+  return raw !== '0' && raw !== 'off' && raw !== 'false' && quietMs() > 0;
+}
+
+/**
+ * LINE reply tokens are single-use and valid for one minute after the webhook arrives
+ * (https://developers.line.biz/en/reference/messaging-api/#send-reply-message). A hand-over answers with the new
+ * owner's token after a second generation (up to 20 s) and dispatch, so an older line keeps the draft instead.
+ */
+const LINE_HANDOVER_MAX_AGE_MS = 15_000;
+
+/**
+ * P2-6: guest lines that came in while this turn was generating, before anything was prepared or sent, take the
+ * turn over so one regenerated reply answers them all. Called by `prepareDispatch` in the same transaction that
+ * would save the draft, so a line is either folded here or left for its own turn, never both.
+ *
+ * Only a plain text turn whose generation wrote nothing hands over: every booking, hold, cancellation or
+ * preparation tool records itself in `toolResults` first. A turn hands over at most once (`lateRegeneratedAt`
+ * marks the new owner), and only within the P1-4 limit of six lines a turn. As in a burst, the newest line owns
+ * the turn: the claim, lease, attempt count, admission and holding-reply reservation move to it, so the
+ * regeneration spends no admission and the folded lines never get turns of their own.
+ * Returns the new owner, or null to send the draft as generated.
+ */
+export async function handOverToLateLines(ctx: MutationCtx, event: Doc<'channelEvents'>, session: Doc<'conversations'>) {
+  // A yes owed at claim counts too: a read tool (a service needing its duration) may have cleared the proposal since.
+  if (!lateRegenerateOn() || event.status !== 'processing' || event.sessionId !== session._id || session.aiPaused || !plainLine(event, session)
+    || event.lateRegeneratedAt !== undefined || event.toolResults?.length || event.responseText !== undefined
+    || event.dispatchState !== undefined || event.deliveryStartedAt !== undefined || event.awaitingYesAtClaim || awaitingGuestYes(session)) return null;
+  const room = MAX_BURST - 1 - (event.coalescedCount ?? 0);
+  if (room <= 0) return null;
+  // Every event after this one, whatever its status: a photo, sticker, standby line or postback ends the run of lines.
+  // (Echoes are stored without a session, so they never appear here; a staff echo pauses the AI instead.)
+  const after = await ctx.db.query('channelEvents')
+    .withIndex('by_channel_and_sessionId', q => q.eq('channel', event.channel).eq('sessionId', session._id).gt('_creationTime', event._creationTime))
+    .take(room);
+  const end = after.findIndex(row => !coalescable(row, session));
+  const late = end < 0 ? after : after.slice(0, end);
+  const owner = late[late.length - 1];
+  const now = Date.now();
+  if (!owner || (owner.channel === 'line' && (!owner.replyToken || now - (owner.arrivedAt ?? 0) > LINE_HANDOVER_MAX_AGE_MS))) return null;
+  const folded = [event, ...late.slice(0, -1)];
+  for (const line of folded) {
+    await patchChannelEvent(ctx, line._id, { status: 'coalesced', processedAt: now, updatedAt: now, claimToken: undefined, leaseExpiresAt: undefined });
+  }
+  const locale = /\p{L}/u.test(owner.messageText ?? '') || !event.locale ? burstLocale(folded, owner) : event.locale;
+  const patch = { status: 'processing' as const, claimToken: event.claimToken, leaseExpiresAt: now + LEASE_MS, attempts: event.attempts,
+    admittedAt: event.admittedAt, coalescedCount: (event.coalescedCount ?? 0) + late.length, lateRegeneratedAt: now, updatedAt: now,
+    ...(locale ? { locale } : {}), ...(event.holdingReplyReservedAt !== undefined ? { holdingReplyReservedAt: event.holdingReplyReservedAt } : {}) };
+  await patchChannelEvent(ctx, owner._id, patch);
+  // The discarded draft may have recorded its question for staff; only the regenerated turn's record stays. Rows
+  // from before this attempt started (its claim set the lease) belong to earlier turns and stay.
+  const draftQuestion = await burstText(ctx, event) ?? event.messageText;
+  if (draftQuestion && event.leaseExpiresAt !== undefined) await dropDraftUnknownQuestion(ctx, session._id, draftQuestion, event.leaseExpiresAt - LEASE_MS);
+  // The owner's own recovery path, as a claim schedules; the old event's pending runs find it coalesced.
+  await ctx.scheduler.runAfter(LEASE_MS + 1, internal.messaging.worker.run, { eventId: owner._id });
+  console.info(JSON.stringify({ event: 'late_regenerate', channel: event.channel, sessionId: session._id, from: event._id, to: owner._id, lines: late.length }));
+  return { ...owner, ...patch };
 }
 
 /** The guest sees typing at once, not after the quiet window: once per waiting burst, for its first line. */

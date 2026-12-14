@@ -4,8 +4,7 @@ import { handoffAcceptedReply } from '../shared/handoffCopy';
 import { internalQuery, type ActionCtx } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { internal } from '../_generated/api';
-import type { Doc, Id } from '../_generated/dataModel';
-import type { QueryCtx } from '../_generated/server';
+import type { Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { generateConciergeReply, withReplyOutcome, type ConciergeReply } from './generation';
 import { checkingDraft } from './staffDraft';
@@ -14,6 +13,7 @@ import { presentStoredToolResult, storedProposalIsCurrent } from './tools/presen
 import { localizedGreetingReply } from '../shared/conciergeCopy';
 import { eventReplyLocale } from '../shared/conciergeLocale';
 import { readEnv } from '../lib/env';
+import { burstText } from '../messaging/model';
 
 export const load = internalQuery({
   args: { eventId: v.id('channelEvents'), claimToken: v.string() },
@@ -27,16 +27,6 @@ export const load = internalQuery({
     return { event, session, callbackHours, burstText: await burstText(ctx, event) };
   },
 });
-/** P1-4: the guest lines a coalesced turn answers, oldest first, for the guards that read the guest's words. */
-async function burstText(ctx: QueryCtx, event: Doc<'channelEvents'>) {
-  const through = event.coalescedCount && event.sessionId && event.userMessageId ? await ctx.db.get(event.userMessageId) : null;
-  if (!through) return undefined;
-  // A burst never spans a sticker or media line; the acknowledgement filter only guards that assumption.
-  const lines = (await ctx.db.query('messages')
-    .withIndex('by_sessionId_and_role', q => q.eq('sessionId', through.sessionId).eq('role', 'user').lte('_creationTime', through._creationTime))
-    .order('desc').take(event.coalescedCount! + 5)).filter(line => !line.ack).slice(0, event.coalescedCount! + 1);
-  return lines.reverse().map(line => line.content).join('\n');
-}
 type TurnClaim = { eventId: Id<'channelEvents'>; claimToken: string };
 
 /** The one internal generation entry point for both web and every social channel. */
