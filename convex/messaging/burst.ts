@@ -47,8 +47,9 @@ function awaitingGuestYes(session: Doc<'conversations'>) {
 }
 
 /**
- * A plain text line no turn has started on. Postbacks, follows, web messages, claimed turns, a guest's
- * yes and the line whose callback request staff accepted never fold; any of them ends a burst.
+ * A plain text line no turn has started on (a caption with media counts: the guest wrote it). Postbacks,
+ * follows, web messages, claimed turns, a guest's yes and the line whose callback request staff accepted
+ * never fold; nor do media-only, sticker and standby lines, which are stored `ignored`. Any of them ends a burst.
  */
 function coalescable(event: Doc<'channelEvents'>, session: Doc<'conversations'>) {
   return event.status === 'received' && event.channel !== 'web' && event.eventType === 'message' && !event.postbackData
@@ -67,8 +68,11 @@ function coalescable(event: Doc<'channelEvents'>, session: Doc<'conversations'>)
 export async function turnOwnership(ctx: MutationCtx, event: Doc<'channelEvents'>, session: Doc<'conversations'> | null): Promise<Doc<'channelEvents'>[] | null> {
   const head = event.sessionId ? await nextEvent(ctx, event.sessionId) : null;
   if (session && quietMs() > 0 && head?.status === 'received' && !awaitingGuestYes(session) && coalescable(event, session)) {
+    // Every event of the chat from the head on, whatever its status: a photo, sticker or standby line is
+    // stored `ignored` and must still end the burst, so the texts on either side stay in order.
     const queued = await ctx.db.query('channelEvents')
-      .withIndex('by_sessionId_and_status_and_createdAt', q => q.eq('sessionId', session._id).eq('status', 'received')).take(MAX_BURST);
+      .withIndex('by_channel_and_sessionId', q => q.eq('channel', head.channel).eq('sessionId', session._id).gte('_creationTime', head._creationTime))
+      .take(MAX_BURST);
     const end = queued.findIndex(row => !coalescable(row, session));
     const burst = end < 0 ? queued : queued.slice(0, end);
     const newest = burst[burst.length - 1];

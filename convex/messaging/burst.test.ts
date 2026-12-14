@@ -5,6 +5,7 @@ import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { runTurnHandler } from '../concierge/model';
 import { createHarness } from '../testing/harness';
+import type { InboundEvent } from './channels/adapter';
 import { consumeChatAdmission } from './chatAdmission';
 
 vi.mock('../concierge/model', async importOriginal => ({
@@ -37,7 +38,8 @@ beforeEach(() => {
       typing: body.sender_action === 'typing_on' || String(url).endsWith('/loading/start') || !!body.typing_indicator,
       at: Date.now(),
     });
-    return new Response('{}');
+    // Messenger answers each send with its message id (B records them in providerMessages).
+    return new Response(body.message ? JSON.stringify({ message_id: `mid.${sends.length}` }) : '{}');
   }));
   t = createHarness(convexTest);
 });
@@ -51,9 +53,9 @@ afterEach(() => {
 
 /** WhatsApp typing needs a wamid key, as its webhook gives one. */
 const keyFor = (key: string) => channel === 'whatsapp' ? `message:${key}` : key;
-async function say(key: string, messageText: string, extra: { eventType?: 'message' | 'postback'; postbackData?: string } = {}) {
+async function say(key: string, messageText: string | undefined, extra: Partial<Omit<InboundEvent, 'eventKey'>> = {}) {
   return await t.mutation(internal.messaging.ingress.accept, { channel, events: [{
-    eventKey: keyFor(key), recipient: RECIPIENT[channel], eventType: 'message', messageText, eventTimestamp: Date.now(),
+    eventKey: keyFor(key), recipient: RECIPIENT[channel], eventType: 'message', ...(messageText ? { messageText } : {}), eventTimestamp: Date.now(),
     replyToken: `reply-${key}`, ...extra,
   }] });
 }
@@ -342,4 +344,89 @@ it('does not strand a burst when QUIET_MS is switched off part-way', async () =>
   const [m1, m2, m3] = await keys('m1', 'm2', 'm3');
   expect(turnEvents()).toEqual([m1._id, m2._id, m3._id]);
   expect([m1.status, m2.status, m3.status]).toEqual(['replied', 'replied', 'replied']);
+});
+
+const photo = { attachments: [{ type: 'image' as const, mediaId: 'photo-1' }] };
+const sticker = { attachments: [{ type: 'sticker' as const, mediaId: 'sticker-1' }] };
+
+it.each([
+  ['a media-only line', photo],
+  ['a sticker', sticker],
+  ['a standby line', { standby: true }],
+] as const)('ends a burst at %s, answering the texts on either side in order', async (_kind, extra) => {
+  await say('t1', 'Hi');
+  await say('x2', 'standby' in extra ? 'Handled by another app' : undefined, extra);
+  await say('t3', 'Is Villa A free?');
+  await drain();
+  const [t1, x2, t3] = await keys('t1', 'x2', 't3');
+  expect(turnEvents()).toEqual([t1._id, t3._id]);
+  expect(x2.status).toBe('ignored');
+  expect([t1.coalescedCount, t3.coalescedCount]).toEqual([undefined, undefined]);
+  expect(answers()).toHaveLength(2);
+});
+
+it('keeps the chat with staff for a photo while the AI answers the texts around it', async () => {
+  await say('t1', 'Hi');
+  await say('x2', undefined, photo);
+  await say('t3', 'Here is my slip');
+  await drain();
+  const [t1, t3] = await keys('t1', 't3');
+  expect(turnEvents()).toEqual([t1._id, t3._id]);
+  const session = await t.run(ctx => ctx.db.get(t1.sessionId!));
+  expect(session?.staffAttentionMessageId).toBeDefined();
+  expect(session?.inboxState).toBe('needs_staff');
+});
+
+it('folds a captioned photo as a text line', async () => {
+  await say('t1', 'Hi');
+  await say('t2', 'Is this villa free?', photo);
+  await drain();
+  const [t1, t2] = await keys('t1', 't2');
+  expect(turnEvents()).toEqual([t2._id]);
+  expect(t1.status).toBe('coalesced');
+  expect(t2).toMatchObject({ status: 'replied', coalescedCount: 1 });
+});
+
+it('shows no typing for a line that gets no AI turn', async () => {
+  await say('x1', undefined, photo);
+  await say('x2', undefined, sticker);
+  await wait(0);
+  expect(sends).toEqual([]);
+});
+
+it('does not count a sticker acknowledgement as a burst line', async () => {
+  await say('t1', 'Hi');
+  await drain();
+  // The burst turn runs for real; its unknown-question record shows which lines it answered.
+  const actual = await vi.importActual<typeof import('../concierge/model')>('../concierge/model');
+  vi.mocked(runTurnHandler).mockImplementation(actual.runTurnHandler);
+  await say('s2', undefined, sticker); // an ongoing chat: kept as an acknowledgement
+  await say('t3', 'Do you allow pets?');
+  await say('t4', 'A small dog');
+  await drain();
+  const [s2, t4] = await keys('s2', 't4');
+  expect((await t.run(ctx => ctx.db.get(s2.userMessageId!)))?.ack).toBe(true);
+  expect(t4.coalescedCount).toBe(1);
+  // The unknown-question record (no AI key) holds exactly the two burst lines, not the sticker.
+  expect((await t.run(ctx => ctx.db.query('chatUnknownQuestions').collect())).map(row => row.userQuestion)).toContain('Do you allow pets?\nA small dog');
+});
+
+it('drops a burst when staff reply from a Meta app part-way through', async () => {
+  await say('t1', 'Hi');
+  await say('t2', 'Is Villa A free?');
+  // Typed by a person (not an instant reply), so the echo pauses the AI.
+  await patchSession('t1', { assignedAdminEmail: 'staff@example.test' });
+  await say('e3', 'Hello, this is reception', { eventType: 'echo' });
+  await drain();
+  expect(runTurnHandler).not.toHaveBeenCalled();
+  expect((await keys('t1', 't2')).map(row => row.status)).toEqual(['ignored', 'ignored']);
+});
+
+it("records the merged turn's reply in providerMessages", async () => {
+  await say('t1', 'Hi');
+  await say('t2', 'Is Villa A free?');
+  await drain();
+  const t2 = await byKey('t2');
+  const rows = await t.run(ctx => ctx.db.query('providerMessages').collect());
+  expect(rows).toEqual([expect.objectContaining({ channelEventId: t2._id, providerMessageId: t2.providerMessageIds![0], replyToMessageId: t2.userMessageId, status: 'sent' })]);
 });
