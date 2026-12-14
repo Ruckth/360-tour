@@ -266,7 +266,7 @@ describe("retired question-bank routing", () => {
 
       expect(result.response).toContain("Traditional Thai Massage");
       expect(result.response).toContain("฿1,500");
-      expect("card" in result ? result.card : undefined).toMatchObject({ kind: "services", items: [{ title: "Traditional Thai Massage", lines: ["THB 1,500", "60 นาที", "Wellness"] }] });
+      expect("card" in result ? result.card : undefined).toMatchObject({ kind: "services", items: [{ title: "Traditional Thai Massage", lines: ["฿1,500", "60 นาที", "Wellness"] }] });
       expect(fetchMock.mock.calls.some(([, init]) => String((init as RequestInit)?.body).includes("list_services"))).toBe(true);
     } finally {
       vi.unstubAllGlobals();

@@ -1,4 +1,5 @@
 import { chatCouponSummary } from './chatCouponCopy';
+import { chatMoney } from './conciergeCopy';
 import { allowedImageUrl, PRODUCTION_MEDIA_HOST } from './imageUrls';
 
 /** Presentation data comes only from successful tool results, never model prose. */
@@ -35,7 +36,7 @@ function record(value: unknown): Record<string, unknown> {
 function rows(value: unknown): Record<string, unknown>[] { return Array.isArray(value) ? value.slice(0, 10).map(record) : []; }
 function money(value: unknown, currency: unknown): string {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && /^[A-Z]{3}$/.test(str(currency))
-    ? `${str(currency)} ${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '';
+    ? chatMoney(value, str(currency)) : '';
 }
 function roomRangeLines(value: unknown, currency: unknown, depositLabel: string) {
   const range = record(value);

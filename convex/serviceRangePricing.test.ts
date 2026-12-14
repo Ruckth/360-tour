@@ -1232,8 +1232,8 @@ it('puts deposit services in a family list: fixed-price total, deposit due now a
 	expect(presentedPrep.next).toContain('deposit');
 	// The total covers only the fixed prices, so the reply says so next to the deposit due now.
 	const reply = proposalReply('prepare_service_booking', presentedPrep, 'Book these please');
-	expect(reply).toContain('Fixed-price total: THB 800');
-	expect(reply).toContain('Deposit due now: THB 300');
+	expect(reply).toContain('Fixed-price total: ฿800');
+	expect(reply).toContain('Deposit due now: ฿300');
 	const confirmed = await t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId });
 	expect(confirmed).toMatchObject({ total: 80000, dueNow: 30000 });
 	const presented = JSON.parse(presentMutationToolResult({ name: 'confirm_service_booking', result: confirmed }, 'https://example.com')) as { items: Array<Record<string, unknown>> };

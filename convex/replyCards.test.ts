@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import { chatMoney } from './shared/conciergeCopy';
 import { cardBrowseMessage, replyCardFromTool } from './shared/replyCards';
 import { lineReplyMessages, richReplyFallback, whatsappReplyMessages } from './shared/richMessages';
 
 const options = { siteUrl: 'https://resort.example', locale: 'en' };
 const make = (name: string, result: unknown) => replyCardFromTool({ name, args: {}, result: JSON.stringify(result) }, options);
+
+describe('chat prices', () => {
+  it('prints baht with the ฿ symbol, thousands separators and no decimals for whole baht', () => {
+    expect(chatMoney(1450, 'THB')).toBe('฿1,450');
+    expect(chatMoney(25500)).toBe('฿25,500');
+    expect(chatMoney(2594.5, 'THB')).toBe('฿2,594.50');
+    expect(chatMoney(0, 'THB')).toBe('฿0');
+  });
+  it('keeps the code for a villa priced in another currency', () => {
+    expect(chatMoney(99.5, 'USD')).toBe('USD 99.50');
+  });
+});
 
 describe('tool-grounded reply cards', () => {
   it.each([['en', 'min'], ['th', 'นาที']])('shows all six duration choices in %s', (locale, unit) => {
@@ -11,7 +24,7 @@ describe('tool-grounded reply cards', () => {
     const services = [{ name: 'Thai massage', slug: 'thai-massage', options: optionsList, currency: 'THB' }];
     const card = replyCardFromTool({ name: 'list_services', args: {}, result: JSON.stringify({ services, catalogUrl: '/services' }) }, { ...options, locale });
     expect(card?.items[0].lines).toHaveLength(6);
-    expect(card?.items[0].lines[0]).toBe(`30 ${unit} · THB 800`);
+    expect(card?.items[0].lines[0]).toBe(`30 ${unit} · ฿800`);
     const actions = card?.items[0].actions ?? [];
     expect(actions.map(action => action.label)).toEqual(optionsList.map(option => `${option.durationMin} ${unit}`));
     const flex = lineReplyMessages('Choose', card)[1] as { type: string; contents: { footer: { contents: Array<{ type: string; action: unknown }> } } };
@@ -50,7 +63,7 @@ describe('tool-grounded reply cards', () => {
       const row = rows[index];
       expect(row.id.length).toBeLessThanOrEqual(200);
       expect(cardBrowseMessage(row.id)).toBe(`สนใจบริการ ${slug} · ${durationMin} นาที.`);
-      const terms = index === 0 ? '60 นาที · THB 800' : '90 นาที · THB 1,100';
+      const terms = index === 0 ? '60 นาที · ฿800' : '90 นาที · ฿1,100';
       expect(row.description).toMatch(`… · ${terms}`);
       expect(row.description.length).toBeLessThanOrEqual(72);
       expect(fallback).toContain(terms);
@@ -63,7 +76,7 @@ describe('tool-grounded reply cards', () => {
       { name: 'Facial', slug: 'facial', price: 900, durationMin: 45, currency: 'THB', options: [{ durationMin: 45, price: 900 }] },
     ] });
     expect(richReplyFallback('Enjoy a 45-minute Facial.', card))
-      .toBe('Massage\n60 min · THB 800\n90 min · THB 1,100\n\nEnjoy a 45-minute Facial.');
+      .toBe('Massage\n60 min · ฿800\n90 min · ฿1,100\n\nEnjoy a 45-minute Facial.');
   });
 
   it('uses the full WhatsApp body on the first list and a short body on later chunks', () => {
@@ -101,7 +114,7 @@ describe('tool-grounded reply cards', () => {
 
   it('uses live property prices, capacity, and photos', () => {
     expect(make('list_properties', { currency: 'THB', properties: [{ name: 'Pool villa', slug: 'pool-villa', directPrice: 4500, maxGuests: 4, bedrooms: 2, imageUrl: '/photos/pool.jpg' }] }))
-      .toMatchObject({ kind: 'properties', items: [{ title: 'Pool villa', lines: ['THB 4,500 / per night', '4 guests', '2 bedrooms'], imageUrl: 'https://resort.example/photos/pool.jpg',
+      .toMatchObject({ kind: 'properties', items: [{ title: 'Pool villa', lines: ['฿4,500 / per night', '4 guests', '2 bedrooms'], imageUrl: 'https://resort.example/photos/pool.jpg',
         actions: [{ type: 'message', id: 'card:v1:property:pool-villa' }, { type: 'uri', url: 'https://resort.example/rooms/pool-villa' }] }] });
   });
 
@@ -109,10 +122,10 @@ describe('tool-grounded reply cards', () => {
     const range = { minimumTotal: 2700, maximumTotal: 3600, dueNow: 500, conditions: 'Depends on room setup' };
     const property = { name: 'Villa', slug: 'villa', currency: 'THB', range };
     for (const card of [make('list_properties', { properties: [property] }), make('get_property_details', property)]) {
-      expect(card?.items[0].lines).toEqual(['THB 2,700–THB 3,600 / per night', 'Deposit: THB 500', range.conditions]);
+      expect(card?.items[0].lines).toEqual(['฿2,700–฿3,600 / per night', 'Deposit: ฿500', range.conditions]);
     }
     const quote = make('calculate_price', { property: 'Villa', currency: 'THB', range: { ...range, minimumTotal: 5400, maximumTotal: 7200, dueNow: 1000 } });
-    expect(quote?.items[0].lines).toEqual(['Total: THB 5,400–THB 7,200', 'Deposit: THB 1,000', range.conditions, 'Not booked yet']);
+    expect(quote?.items[0].lines).toEqual(['Total: ฿5,400–฿7,200', 'Deposit: ฿1,000', range.conditions, 'Not booked yet']);
   });
 
   it.each(['http://images.unsplash.com/photo', 'https://private.internal/photo', '//other.example/photo', '/\\127.0.0.1/photo', '/\\private.internal/photo', 'https://user:pass@images.unsplash.com/photo', 'javascript:alert(1)'])('omits unsafe images: %s', imageUrl => {

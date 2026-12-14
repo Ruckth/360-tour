@@ -137,7 +137,7 @@ describe('tool inputs and honest outcomes', () => {
 		const result = await generateTestReply(t, { sessionId, userMessage: 'yes' });
 		const rows = await t.run(ctx => ctx.db.query('bookings').take(10));
 		expect(rows).toHaveLength(1); expect(rows[0].total).toBe(2167500);
-		expect(result.response).toContain('THB 21,675'); expect(result.response).toContain(rows[0].confirmationCode);
+		expect(result.response).toContain('฿21,675'); expect(result.response).toContain(rows[0].confirmationCode);
 		expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
 	});
 

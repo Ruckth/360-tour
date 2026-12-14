@@ -5,6 +5,8 @@ import type { EffectiveSettings } from '../shared/siteSettings';
 import type { ChatMessage } from './llm';
 import { RESORT_TIME_ZONE, resortLocalParts } from '../shared/time';
 import { handoffAcceptedReply, staffReplyHoursFor } from '../shared/handoffCopy';
+import { chatMoney } from '../shared/conciergeCopy';
+import { satangToBaht } from '../shared/money';
 import { directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS, guestPolicyFrom } from '../shared/guestPolicy';
 function normalizeSiteUrl(siteUrl?: string) {
 	const trimmed = siteUrl?.trim().replace(/\/+$/, '');
@@ -110,7 +112,7 @@ function bookingStateGuidance(session: Doc<'conversations'>, properties: Doc<'pr
 	if (isMessaging && quote && !quote.bookingId && now < (quote.expiresAt ?? quote.createdAt + quoteValidityMinutes * 60_000)) {
 		const villa = properties.find((p) => p.slug === quote.propertySlug)?.name ?? quote.propertySlug;
 		lines.push(
-			`- PROPOSAL (no booking or hold yet) waiting for the guest's yes: ${villa}, ${quote.checkIn} to ${quote.checkOut}, ${quote.guests} guests, ${quote.guestName}, total ฿${(quote.total / 100).toLocaleString('en-US')}. If the latest message agrees, call confirm_booking now.`
+			`- PROPOSAL (no booking or hold yet) waiting for the guest's yes: ${villa}, ${quote.checkIn} to ${quote.checkOut}, ${quote.guests} guests, ${quote.guestName}, total ${chatMoney(satangToBaht(quote.total), quote.currency)}. If the latest message agrees, call confirm_booking now.`
 		);
 	}
 	if (isMessaging && session.pendingCancellation && fresh(session.pendingCancellation.createdAt)) {
@@ -126,9 +128,10 @@ function bookingStateGuidance(session: Doc<'conversations'>, properties: Doc<'pr
 	if (serviceItems.length && serviceItems.every(item => fresh(item.createdAt))) {
 		const describe = (serviceQuote: ServiceQuote) => {
 			const local = resortLocalParts(serviceQuote.start);
+			const money = (satang: number) => chatMoney(satangToBaht(satang), serviceQuote.currency);
 			const priceSummary = serviceQuote.rangeOffer
-				? `${serviceQuote.currency} ${serviceQuote.rangeOffer.minimum / 100}–${serviceQuote.rangeOffer.maximum / 100} (deposit ${serviceQuote.currency} ${serviceQuote.rangeOffer.dueNow / 100}; ${serviceQuote.rangeOffer.conditions})`
-				: `${serviceQuote.currency} ${serviceQuote.price / 100}`;
+				? `${money(serviceQuote.rangeOffer.minimum)}–${money(serviceQuote.rangeOffer.maximum)} (deposit ${money(serviceQuote.rangeOffer.dueNow)}; ${serviceQuote.rangeOffer.conditions})`
+				: money(serviceQuote.price);
 			return `${serviceQuote.serviceName}${serviceQuote.durationMin === undefined ? '' : ` (${serviceQuote.durationMin} min)`}, ${local.date} ${local.time}, ${serviceQuote.guestName}, ${priceSummary}`;
 		};
 		const numbered = serviceItems.map((item, index) => `${index + 1}. ${describe(item)}`).join('; ');

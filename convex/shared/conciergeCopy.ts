@@ -643,6 +643,18 @@ export function toolFailureReply(message: string) {
 	}[replyLocale(message)];
 }
 
+/**
+ * A guest-facing chat price in major units, the way stay totals read: "฿1,450", or "฿2,594.50" with
+ * satang. Another currency keeps its code ("USD 99.50"), so a non-baht villa is never shown as baht.
+ */
+export function chatMoney(amount: unknown, currency: unknown = 'THB'): string {
+	const value = Number(amount);
+	const fraction = Math.round(Math.abs(value) * 100) % 100 !== 0;
+	const digits = value.toLocaleString('en-US', { minimumFractionDigits: fraction ? 2 : 0, maximumFractionDigits: 2 });
+	const code = typeof currency === 'string' && currency.trim() ? currency.trim().toUpperCase() : 'THB';
+	return code === 'THB' ? `฿${digits}` : `${code} ${digits}`;
+}
+
 function serviceDurationLabel(durationMin: unknown, locale: 'en' | 'th' | 'ko') {
 	return typeof durationMin === 'number' ? `${durationMin} ${{ en: 'min', th: 'นาที', ko: '분' }[locale]}` : '';
 }
@@ -650,10 +662,9 @@ function serviceDurationLabel(durationMin: unknown, locale: 'en' | 'th' | 'ko') 
 type ServiceListItem = Record<string, unknown>;
 
 function serviceListAmount(item: ServiceListItem) {
-	const amount = typeof item.minimum === 'number' && typeof item.maximum === 'number'
-		? `${item.minimum.toLocaleString('en-US')}–${item.maximum.toLocaleString('en-US')}`
-		: Number(item.price).toLocaleString('en-US');
-	return `${item.currency} ${amount}`;
+	return typeof item.minimum === 'number' && typeof item.maximum === 'number'
+		? `${chatMoney(item.minimum, item.currency)}–${chatMoney(item.maximum, item.currency)}`
+		: chatMoney(item.price, item.currency);
 }
 
 /** One line per family member's service, then the combined total and any deposit due now. */
@@ -673,8 +684,8 @@ function serviceListLines(result: Record<string, unknown>, locale: 'en' | 'th' |
 	// With range-priced items the total covers only the fixed prices; say so rather than imply a grand total.
 	const ranged = items.some(item => typeof item.minimum === 'number');
 	const totalLabel = ranged ? { en: 'Fixed-price total', th: 'รวมบริการราคาคงที่', ko: '고정 요금 합계' } : { en: 'Total', th: 'รวม', ko: '합계' };
-	if (typeof result.total === 'number') lines.push(`${totalLabel[locale]}: ${result.currency} ${result.total.toLocaleString('en-US')}`);
-	if (typeof result.dueNow === 'number') lines.push(`${{ en: 'Deposit due now', th: 'มัดจำที่ต้องชำระตอนนี้', ko: '지금 결제할 보증금' }[locale]}: ${result.currency} ${result.dueNow.toLocaleString('en-US')}`);
+	if (typeof result.total === 'number') lines.push(`${totalLabel[locale]}: ${chatMoney(result.total, result.currency)}`);
+	if (typeof result.dueNow === 'number') lines.push(`${{ en: 'Deposit due now', th: 'มัดจำที่ต้องชำระตอนนี้', ko: '지금 결제할 보증금' }[locale]}: ${chatMoney(result.dueNow, result.currency)}`);
 	return lines;
 }
 
@@ -684,7 +695,7 @@ export function committedReply(name: string, result: Record<string, unknown>, me
 	const locale = replyLocale(message);
 	if (name === 'confirm_booking' && typeof result.confirmationCode === 'string' && typeof result.total === 'number') {
 		const title = { en: result.status === 'paid' ? 'Villa booking confirmed; payment received.' : 'Villa booking created; payment is pending.', th: result.status === 'paid' ? 'ยืนยันการจองวิลล่าแล้วครับ ชำระเงินแล้ว' : 'สร้างการจองวิลล่าแล้วครับ ยังรอชำระเงิน', ko: result.status === 'paid' ? '빌라 예약이 확정되었습니다. 결제가 완료되었습니다.' : '빌라 예약이 생성되었습니다. 결제 대기 중입니다.' }[locale];
-		return `${title}\n${result.confirmationCode}\n${result.property} · ${result.checkIn} → ${result.checkOut}\n${result.guests} guests · ${result.nights} nights\n${result.currency} ${result.total.toLocaleString('en-US')}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${typeof result.paymentUrl === 'string' ? result.paymentUrl : ''}`.trim();
+		return `${title}\n${result.confirmationCode}\n${result.property} · ${result.checkIn} → ${result.checkOut}\n${result.guests} guests · ${result.nights} nights\n${chatMoney(result.total, result.currency)}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${typeof result.paymentUrl === 'string' ? result.paymentUrl : ''}`.trim();
 	}
 	if (name === 'confirm_service_booking' && Array.isArray(result.items) && result.items.length) {
 		const title = { en: 'Service bookings confirmed. Fixed-price services are paid at the resort.', th: 'ยืนยันการจองบริการทั้งหมดแล้วครับ บริการราคาคงที่ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 모두 확정되었습니다. 고정 요금 서비스는 리조트에서 결제해 주세요.' }[locale];
@@ -693,7 +704,7 @@ export function committedReply(name: string, result: Record<string, unknown>, me
 	if (name === 'confirm_service_booking' && typeof result.confirmationCode === 'string') {
 		const title = { en: 'Service booking confirmed. Payment is at the resort.', th: 'ยืนยันการจองบริการแล้วครับ ชำระเงินที่รีสอร์ต', ko: '서비스 예약이 확정되었습니다. 리조트에서 결제해 주세요.' }[locale];
 		const duration = serviceDurationLabel(result.durationMin, locale);
-		return `${title}\n${result.confirmationCode}\n${result.service} · ${result.date} ${result.time}\n${duration ? `${duration} · ` : ''}${result.staff}\n${result.currency} ${Number(result.price).toLocaleString('en-US')}`;
+		return `${title}\n${result.confirmationCode}\n${result.service} · ${result.date} ${result.time}\n${duration ? `${duration} · ` : ''}${result.staff}\n${chatMoney(result.price, result.currency)}`;
 	}
 	if (name === 'cancel_booking' && ['cancelled', 'already_cancelled'].includes(String(result.state))) {
 		return `${{ en: 'Booking cancelled.', th: 'ยกเลิกการจองแล้วครับ', ko: '예약이 취소되었습니다.' }[locale]}\n${result.reference}`;
@@ -734,15 +745,15 @@ export function proposalReply(name: string, result: Record<string, unknown>, mes
 				? { en: 'Our booking terms changed. Review this new proposal; nothing is booked yet.', th: 'เงื่อนไขการจองเปลี่ยนแปลง กรุณาตรวจรายละเอียดใหม่ ยังไม่ได้สร้างการจองครับ', ko: '예약 조건이 변경되었습니다. 새 제안을 확인해 주세요. 아직 예약되지 않았습니다.' }[locale]
 				: { en: 'The price or coupon changed. Review this new proposal; nothing is booked yet.', th: 'ราคาหรือคูปองเปลี่ยน กรุณาตรวจรายละเอียดใหม่ ยังไม่ได้สร้างการจองครับ', ko: '요금 또는 쿠폰이 변경되었습니다. 새 제안을 확인해 주세요. 아직 예약되지 않았습니다.' }[locale]
 			: { en: 'Villa booking proposal — not booked yet.', th: 'รายละเอียดที่เตรียมไว้ ยังไม่ได้สร้างการจองวิลล่าครับ', ko: '빌라 예약 제안입니다. 아직 예약되지 않았습니다.' }[locale];
-		return `${title}\n${result.property} · ${result.checkIn} → ${result.checkOut}\n${result.guests} guests · ${result.nights} nights\n${result.currency} ${result.total.toLocaleString('en-US')}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${proposalPolicyLines(result, locale)}${typeof result.confirmUrl === 'string' ? `${{ en: 'Confirm & pay', th: 'ยืนยันและชำระเงิน', ko: '확인 및 결제' }[locale]}: ${result.confirmUrl}\n` : ''}${confirm}`;
+		return `${title}\n${result.property} · ${result.checkIn} → ${result.checkOut}\n${result.guests} guests · ${result.nights} nights\n${chatMoney(result.total, result.currency)}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${proposalPolicyLines(result, locale)}${typeof result.confirmUrl === 'string' ? `${{ en: 'Confirm & pay', th: 'ยืนยันและชำระเงิน', ko: '확인 및 결제' }[locale]}: ${result.confirmUrl}\n` : ''}${confirm}`;
 	}
   if (name === 'preview_coupon' && typeof result.total === 'number') {
-    return `${result.property} · ${result.checkIn} → ${result.checkOut}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${result.currency} ${result.total.toLocaleString('en-US')}\n${typeof result.bookingUrl === 'string' ? result.bookingUrl : ''}\n${{ en: 'No booking or hold yet. Review the final price in checkout.', th: 'ยังไม่ได้จองหรือกันวัน กรุณาตรวจราคาสุดท้ายก่อนยืนยันครับ', ko: '아직 예약되지 않았습니다. 결제 단계에서 최종 요금을 확인해 주세요.' }[locale]}`;
+    return `${result.property} · ${result.checkIn} → ${result.checkOut}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${chatMoney(result.total, result.currency)}\n${typeof result.bookingUrl === 'string' ? result.bookingUrl : ''}\n${{ en: 'No booking or hold yet. Review the final price in checkout.', th: 'ยังไม่ได้จองหรือกันวัน กรุณาตรวจราคาสุดท้ายก่อนยืนยันครับ', ko: '아직 예약되지 않았습니다. 결제 단계에서 최종 요금을 확인해 주세요.' }[locale]}`;
   }
 	if ((name === 'check_service_availability' || name === 'prepare_service_booking') && result.needsDuration === true && Array.isArray(result.options)) {
 		const question = { en: 'Which duration would you like?', th: 'สะดวกเลือกบริการกี่นาทีครับ', ko: '어느 이용 시간을 원하시나요?' }[locale];
 		const options = (result.options as Array<{ durationMin: number; price: number }>).map(({ durationMin, price }) =>
-			`${serviceDurationLabel(durationMin, locale)} · ${result.currency} ${price.toLocaleString('en-US')}`);
+			`${serviceDurationLabel(durationMin, locale)} · ${chatMoney(price, result.currency)}`);
 		return [result.service, ...options, question].join('\n');
 	}
 	if (name === 'prepare_service_booking' && Array.isArray(result.items)) {
@@ -755,7 +766,7 @@ export function proposalReply(name: string, result: Record<string, unknown>, mes
 		const answers = Array.isArray(result.bookedQuestions) ? result.bookedQuestions as Array<{ label: string; value: string | number | boolean }> : [];
 		const options = [result.staffPreferenceIgnored, ...answers.map(({ label, value }) => `${label}: ${value}`), result.privateFollowUp].filter(item => typeof item === 'string');
 		return [title, `${result.service} · ${result.date} ${result.time}`, `${serviceDurationLabel(result.durationMin, locale)} · ${result.staff}`,
-			`${result.currency} ${result.price.toLocaleString('en-US')}`, ...options, confirm].join('\n');
+			chatMoney(result.price, result.currency), ...options, confirm].join('\n');
 	}
 	if (name === 'cancel_booking' && result.state === 'needs_confirmation') {
 		const title = { en: 'Cancel this booking? It has not been cancelled yet.', th: 'ต้องการยกเลิกการจองนี้ใช่ไหมครับ ตอนนี้ยังไม่ได้ยกเลิก', ko: '이 예약을 취소할까요? 아직 취소되지 않았습니다.' }[locale];
@@ -773,7 +784,7 @@ export function bookingStatusReply(result: Record<string, unknown>, message: str
 		: { en: 'No booking records were found for this guest.', th: 'ไม่พบรายการจองของผู้เข้าพักนี้ครับ', ko: '이 고객의 예약 내역이 없습니다.' }[replyLocale(message)];
 	const locale = replyLocale(message);
 	return [title, ...rows.map(row => [
-		[row.reference, row.property ?? row.service, row.date ?? row.checkIn, row.time ?? row.checkOut, `status: ${row.status}`, ...(row.paymentStatus ? [`payment: ${row.paymentStatus}`] : []), ...(typeof row.total === 'number' ? [`${row.currency} ${row.total.toLocaleString('en-US')}`] : []), ...(typeof row.paymentUrl === 'string' ? [row.paymentUrl] : [])].join(' · '),
+		[row.reference, row.property ?? row.service, row.date ?? row.checkIn, row.time ?? row.checkOut, `status: ${row.status}`, ...(row.paymentStatus ? [`payment: ${row.paymentStatus}`] : []), ...(typeof row.total === 'number' ? [chatMoney(row.total, row.currency)] : []), ...(typeof row.paymentUrl === 'string' ? [row.paymentUrl] : [])].join(' · '),
 		savedTermsLine(row.cancellationTerms, locale),
 	].filter(Boolean).join('\n'))].join('\n');
 }
@@ -820,7 +831,7 @@ export function chatCouponSummary(value: unknown, currency: unknown, locale = 'e
   if (!value || typeof value !== 'object') return '';
   const coupon = value as { code?: string; status?: string; discount?: number; problem?: { code?: string } };
   if (!coupon.code) return '';
-  const amount = `${currency} ${Number(coupon.discount ?? 0).toLocaleString('en-US')}`;
+  const amount = chatMoney(coupon.discount ?? 0, currency);
   const lang = locale === 'th' || locale === 'ko' ? locale : 'en';
   if (coupon.status === 'applied') return {
     en: `${coupon.code}: save ${amount}. This replaces the direct discount.`,
