@@ -181,6 +181,36 @@ export async function sendFailed(
   });
 }
 
+/**
+ * A reply the provider accepted and later reported as undelivered. Escalates only while that reply still closes
+ * the current turn: no newer guest message, no newer transcript reply, no later resolution and no staff send in flight.
+ */
+export async function deliveryFailed(
+  ctx: MutationCtx,
+  sessionId: Id<"conversations">,
+  sent: { messageId: Id<"messages">; replyToMessageId?: Id<"messages">; sentAt: number },
+  error: string,
+) {
+  const session = await ctx.db.get(sessionId);
+  if (!session || !sent.replyToMessageId || session.adminStatus === "archived" || session.inboxReason === "sending") return;
+  if ((await latestGuestId(ctx, session)) !== sent.replyToMessageId) return;
+  const newestReply = await ctx.db.query("messages")
+    .withIndex("by_sessionId_and_role_and_timestamp", q => q.eq("sessionId", sessionId).eq("role", "assistant"))
+    .order("desc").first();
+  if (newestReply && newestReply._id !== sent.messageId) return;
+  if (session.resolvedAt !== undefined && session.resolvedAt >= sent.sentAt && session.resolutionMessageId !== sent.messageId) return;
+  await ctx.db.patch(sessionId, {
+    inboxState: "needs_staff",
+    inboxReason: "send_failed",
+    inboxSendError: error.slice(0, 300),
+    adminStatus: undefined,
+    resolvedAt: undefined,
+    resolutionSource: undefined,
+    resolutionMessageId: undefined,
+    aiPaused: true,
+  });
+}
+
 export async function finishWithoutReply(
   ctx: MutationCtx,
   sessionId: Id<"conversations">,

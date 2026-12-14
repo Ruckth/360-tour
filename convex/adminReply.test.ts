@@ -80,6 +80,24 @@ describe("admin replies", () => {
     ).toMatchObject({ state: "new", channel: "facebook", recipient: "fb-user-123" });
   });
 
+  it("records Meta message ids from staff replies, linking only a completed reply to the transcript", async () => {
+    const t = convexTest(schema, modules);
+    const admin = await asTestOwner(t, { emailVerified: true, email: adminEmail, tokenIdentifier: "admin-token" });
+    const sent = await insertSession(t, "facebook");
+    const partial = await insertSession(t, "facebook");
+    for (const sessionId of [sent, partial]) {
+      await t.run((ctx) => ctx.db.insert("messages", { sessionId, role: "user", content: "Hi", timestamp: Date.now() - 60_000 }));
+    }
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId: sent, requestId: "reply-mid", content: "Hello" });
+    const messageId = await admin.mutation(api.messaging.adminReply.complete, { requestId: "reply-mid", providerMessageIds: ["mid.staff"] });
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId: partial, requestId: "reply-part", content: "Long" });
+    await admin.mutation(api.messaging.adminReply.fail, { requestId: "reply-part", error: "Instagram accepted 1 of 2 parts", providerMessageIds: ["mid.part"] });
+    const rows = await t.run((ctx) => ctx.db.query("providerMessages").collect());
+    expect(rows.find((row) => row.providerMessageId === "mid.staff")).toMatchObject({ sessionId: sent, messageId, status: "sent" });
+    expect(rows.find((row) => row.providerMessageId === "mid.part")).toMatchObject({ sessionId: partial, status: "sent" });
+    expect(rows.find((row) => row.providerMessageId === "mid.part")?.messageId).toBeUndefined();
+  });
+
   it("uses the saved LINE recipient and refuses duplicate claims", async () => {
     const t = convexTest(schema, modules);
     const admin = await asTestOwner(t, { emailVerified: true, email: adminEmail, tokenIdentifier: "admin-token" });

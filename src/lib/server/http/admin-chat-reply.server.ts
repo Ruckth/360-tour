@@ -1,7 +1,7 @@
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { deliverAdminReply } from "@/lib/admin/reply-delivery";
+import { deliverAdminReply, PartialReplyDeliveryError } from "@/lib/admin/reply-delivery";
 
 const MAX_REPLY_LENGTH = 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -79,7 +79,10 @@ export async function sendAdminReply(request: Request) {
       requestId,
     });
     delivered = true;
-    await client.mutation(api.messaging.adminReply.complete, { requestId });
+    await client.mutation(api.messaging.adminReply.complete, {
+      requestId,
+      ...(delivery.providerMessageIds.length ? { providerMessageIds: delivery.providerMessageIds } : {}),
+    });
     return Response.json({
       ok: true,
       channel: reply.channel,
@@ -88,7 +91,12 @@ export async function sendAdminReply(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to send reply";
     if (claimed && !staffChannel) {
-      await client.mutation(api.messaging.adminReply.fail, { requestId, error: delivered ? 'Channel accepted the reply; transcript confirmation failed. Check before resending.' : message }).catch(() => null);
+      const accepted = error instanceof PartialReplyDeliveryError ? error.providerMessageIds : [];
+      await client.mutation(api.messaging.adminReply.fail, {
+        requestId,
+        error: delivered ? 'Channel accepted the reply; transcript confirmation failed. Check before resending.' : message,
+        ...(accepted.length ? { providerMessageIds: accepted } : {}),
+      }).catch(() => null);
     }
     return Response.json(
       {

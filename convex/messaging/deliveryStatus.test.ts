@@ -3,7 +3,9 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { internal } from '../_generated/api';
 import { createHarness } from '../testing/harness';
-import { deliveryUpdates, statusAdvances } from './deliveryStatus';
+import type { FunctionArgs } from 'convex/server';
+import type { Id } from '../_generated/dataModel';
+import { deliveryUpdates, recordProviderMessages, statusAdvances } from './deliveryStatus';
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-14T06:00:00Z')); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllEnvs(); });
@@ -20,29 +22,30 @@ async function post(t: ReturnType<typeof createHarness>, channel: 'facebook' | '
   expect(response.status).toBe(200);
 }
 const waStatuses = (...statuses: object[]) => ({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: 'phone' }, statuses } }] }] });
+const failed131026 = (id: string) => waStatuses({ id, status: 'failed', errors: [{ code: 131026, title: 'Message undeliverable' }] });
 const seconds = (ms: number) => String(Math.floor(ms / 1000));
 
 /** One WhatsApp AI reply, accepted by the provider as two messages. */
-async function sentWhatsAppReply() {
-  const t = createHarness(convexTest);
+async function sentWhatsAppReply(t = createHarness(convexTest), providerMessageIds = ['wamid.A', 'wamid.B']) {
   await t.mutation(internal.messaging.ingress.accept, { channel: 'whatsapp', events: [{ eventKey: 'message:in-1', recipient: 'guest', accountId: 'phone', eventType: 'message', messageText: 'Hello', eventTimestamp: Date.now() }] });
   const event = (await t.run(ctx => ctx.db.query('channelEvents').take(1)))[0];
   await t.mutation(internal.messaging.worker.claim, { eventId: event._id, token: 'claim' });
   await t.mutation(internal.messaging.worker.prepareDispatch, { eventId: event._id, claimToken: 'claim', text: 'Hi there', model: 'test' });
   await t.mutation(internal.messaging.worker.beginDispatch, { eventId: event._id, claimToken: 'claim' });
-  await t.mutation(internal.messaging.worker.commitTurn, { eventId: event._id, claimToken: 'claim', providerMessageIds: ['wamid.A', 'wamid.B'] });
+  await t.mutation(internal.messaging.worker.commitTurn, { eventId: event._id, claimToken: 'claim', providerMessageIds });
   return { t, event, sessionId: event.sessionId! };
 }
-const rows = (t: ReturnType<typeof createHarness>) => t.run(async ctx => Object.fromEntries((await ctx.db.query('providerMessages').take(10)).map(row => [row.providerMessageId, row])));
+const rows = (t: ReturnType<typeof createHarness>) => t.run(async ctx => Object.fromEntries((await ctx.db.query('providerMessages').take(50)).map(row => [row.providerMessageId, row])));
 
-it('orders statuses forward only, and failed replaces only sent', () => {
+it('orders statuses forward only, and failed replaces sent or delivered but never read', () => {
   expect(statusAdvances('sent', 'delivered')).toBe(true);
   expect(statusAdvances('sent', 'read')).toBe(true);
   expect(statusAdvances('delivered', 'read')).toBe(true);
   expect(statusAdvances('read', 'delivered')).toBe(false);
   expect(statusAdvances('delivered', 'delivered')).toBe(false);
   expect(statusAdvances('sent', 'failed')).toBe(true);
-  expect(statusAdvances('delivered', 'failed')).toBe(false);
+  expect(statusAdvances('delivered', 'failed')).toBe(true);
+  expect(statusAdvances('read', 'failed')).toBe(false);
   expect(statusAdvances('failed', 'read')).toBe(false);
 });
 
@@ -53,11 +56,18 @@ it('parses WhatsApp statuses and one newest watermark per Messenger guest', () =
     { id: 'wamid.C', status: 'played' },
     { id: 'wamid.D', status: 'deleted' },
     { status: 'sent' },
+    { id: 'wamid.E', status: 'failed', timestamp: { bad: true }, errors: [{ code: 131026, message: 'Message undeliverable' }] },
+    { id: 'wamid.F', status: 'sent', timestamp: 'soon' },
   ))).toEqual([
     { kind: 'status', providerMessageId: 'wamid.A', status: 'read', at: 1_700_000_000_000 },
     { kind: 'status', providerMessageId: 'wamid.B', status: 'failed', at: 1_700_000_001_000, errorCode: 131047, errorTitle: 'Re-engagement message' },
     { kind: 'status', providerMessageId: 'wamid.C', status: 'read' },
+    // Missing title falls back to the error message; non-numeric timestamps are ignored.
+    { kind: 'status', providerMessageId: 'wamid.E', status: 'failed', errorCode: 131026, errorTitle: 'Message undeliverable' },
+    { kind: 'status', providerMessageId: 'wamid.F', status: 'sent' },
   ]);
+  // Only the `messages` field carries statuses.
+  expect(deliveryUpdates('whatsapp', { entry: [{ changes: [{ field: 'account_update', value: { statuses: [{ id: 'x', status: 'read' }] } }] }] })).toEqual([]);
   expect(deliveryUpdates('facebook', { object: 'page', entry: [{ id: 'page', messaging: [
     { sender: { id: 'guest' }, recipient: { id: 'page' }, timestamp: 9, delivery: { mids: ['m'], watermark: 5 } },
     { sender: { id: 'guest' }, recipient: { id: 'page' }, timestamp: 9, delivery: { watermark: 3 } },
@@ -96,8 +106,9 @@ it('surfaces an async WhatsApp failure to staff with its code and title', async 
   const session = await t.run(ctx => ctx.db.get(sessionId));
   expect(session).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'send_failed', aiPaused: true });
   expect(session?.adminStatus).toBeUndefined();
-  expect(session?.inboxSendError).toContain('WhatsApp could not deliver this reply (Re-engagement message)');
-  expect(session?.inboxSendError).toContain('Meta code 131047');
+  expect(session?.resolutionMessageId).toBeUndefined();
+  // The code comes before the provider's title, so truncation never drops it.
+  expect(session?.inboxSendError).toMatch(/^WhatsApp could not deliver this reply\. .*\(Meta code 131047\) Re-engagement message\.$/);
   expect(await t.run(ctx => ctx.db.get(event._id))).toMatchObject({ status: 'replied', dispatchState: 'rejected', error: session?.inboxSendError });
   // A retried or late status never revives a failed message.
   await post(t, 'whatsapp', waStatuses({ id: 'wamid.B', status: 'delivered' }));
@@ -132,4 +143,94 @@ it('removes provider message rows with the conversation', async () => {
     while (!await deleteSessionChildrenBatch(ctx, sessionId)) { /* next batch */ }
   });
   expect(await rows(t)).toEqual({});
+});
+
+it.each([
+  ['a newer guest message arrived', async (t: ReturnType<typeof createHarness>) => {
+    await t.mutation(internal.messaging.ingress.accept, { channel: 'whatsapp', events: [{ eventKey: 'message:in-2', recipient: 'guest', accountId: 'phone', eventType: 'message', messageText: 'Another question', eventTimestamp: Date.now() }] });
+  }],
+  ['staff replied after it', async (t: ReturnType<typeof createHarness>, sessionId: Id<'conversations'>) => {
+    vi.setSystemTime(Date.now() + 1_000);
+    await t.run(ctx => ctx.db.insert('messages', { sessionId, role: 'assistant', source: 'admin', content: 'Staff here', timestamp: Date.now() }));
+  }],
+  ['staff resolved it by hand', async (t: ReturnType<typeof createHarness>, sessionId: Id<'conversations'>) => {
+    vi.setSystemTime(Date.now() + 1_000);
+    await t.run(ctx => ctx.db.patch(sessionId, { inboxState: 'done', adminStatus: 'resolved', resolvedAt: Date.now(), resolutionSource: 'manual', resolutionMessageId: undefined }));
+  }],
+  ['a staff send is in progress', async (t: ReturnType<typeof createHarness>, sessionId: Id<'conversations'>) => {
+    await t.run(ctx => ctx.db.patch(sessionId, { inboxState: 'processing', inboxReason: 'sending' }));
+  }],
+] as const)('records a late failure but leaves the conversation alone when %s', async (_name, change) => {
+  const { t, event, sessionId } = await sentWhatsAppReply();
+  await change(t, sessionId);
+  const before = await t.run(ctx => ctx.db.get(sessionId));
+  await post(t, 'whatsapp', failed131026('wamid.A'));
+  expect((await rows(t))['wamid.A']).toMatchObject({ status: 'failed', errorCode: 131026, errorTitle: 'Message undeliverable' });
+  const after = await t.run(ctx => ctx.db.get(sessionId));
+  // The turn's own event records the failure; the staff-facing conversation state does not move.
+  const inbox = (row: typeof after) => ({ ...row, lastDeliveryStatus: undefined });
+  expect(inbox(after)).toEqual(inbox(before));
+  expect(await t.run(ctx => ctx.db.get(event._id))).toMatchObject({ dispatchState: 'rejected' });
+});
+
+it('keeps an uncertain turn uncertain and survives a deleted channel event', async () => {
+  const { t, event } = await sentWhatsAppReply();
+  await t.run(ctx => ctx.db.patch(event._id, { dispatchState: 'uncertain' }));
+  await post(t, 'whatsapp', failed131026('wamid.A'));
+  expect(await t.run(ctx => ctx.db.get(event._id))).toMatchObject({ dispatchState: 'uncertain' });
+  await t.run(ctx => ctx.db.delete(event._id));
+  await post(t, 'whatsapp', failed131026('wamid.B'));
+  expect((await rows(t))['wamid.B'].status).toBe('failed');
+});
+
+it('lets failed replace delivered (Meta can send both) but not read', async () => {
+  const { t, sessionId } = await sentWhatsAppReply();
+  await post(t, 'whatsapp', waStatuses({ id: 'wamid.A', status: 'delivered' }, { id: 'wamid.B', status: 'read' }));
+  await post(t, 'whatsapp', waStatuses(...['wamid.A', 'wamid.B'].map(id => ({ id, status: 'failed', errors: [{ code: 131026 }] }))));
+  const after = await rows(t);
+  expect(after['wamid.A'].status).toBe('failed');
+  expect(after['wamid.B'].status).toBe('read');
+  expect(await t.run(ctx => ctx.db.get(sessionId))).toMatchObject({ inboxReason: 'send_failed' });
+});
+
+it('retries a failure that beat its row once, then drops ids that never appear', async () => {
+  const t = createHarness(convexTest);
+  const retries = async () => (await t.run(ctx => ctx.db.system.query('_scheduled_functions').collect())).filter(row => row.name === 'messaging/deliveryStatus:apply');
+  await post(t, 'whatsapp', failed131026('wamid.late'));
+  const [scheduled] = await retries();
+  const args = scheduled.args[0] as FunctionArgs<typeof internal.messaging.deliveryStatus.apply>;
+  expect(args).toMatchObject({ channel: 'whatsapp', retried: true, updates: [{ providerMessageId: 'wamid.late', status: 'failed' }] });
+  // The send's row lands in the meantime (for example after the last part of a multipart reply).
+  const { sessionId } = await sentWhatsAppReply(t, ['wamid.late']);
+  await t.mutation(internal.messaging.deliveryStatus.apply, args);
+  expect((await rows(t))['wamid.late'].status).toBe('failed');
+  expect(await t.run(ctx => ctx.db.get(sessionId))).toMatchObject({ inboxReason: 'send_failed' });
+  // An id that is still unknown on the retry is dropped: nothing further is scheduled.
+  await t.mutation(internal.messaging.deliveryStatus.apply, { ...args, updates: [{ kind: 'status', providerMessageId: 'wamid.other-app', status: 'failed' }] });
+  expect(await retries()).toHaveLength(1);
+});
+
+it('records holding-reply ids without linking the turn, so their failure never rejects the answer', async () => {
+  const { t, event, sessionId } = await sentWhatsAppReply();
+  await t.mutation(internal.messaging.worker.holdingReplyShown, { eventId: event._id, index: 1, providerMessageIds: ['wamid.hold'] });
+  expect((await rows(t))['wamid.hold']).toMatchObject({ sessionId, status: 'sent' });
+  expect((await rows(t))['wamid.hold'].channelEventId).toBeUndefined();
+  await post(t, 'whatsapp', failed131026('wamid.hold'));
+  expect((await rows(t))['wamid.hold'].status).toBe('failed');
+  expect(await t.run(ctx => ctx.db.get(event._id))).toMatchObject({ dispatchState: 'sent' });
+  expect((await t.run(ctx => ctx.db.get(sessionId)))?.inboxReason).not.toBe('send_failed');
+});
+
+it('bounds recorded ids per send', async () => {
+  const { t, sessionId } = await sentWhatsAppReply();
+  await t.run(ctx => recordProviderMessages(ctx, sessionId, [...Array.from({ length: 30 }, (_, i) => `wamid.n${i}`), 'x'.repeat(300), '']));
+  expect(Object.keys(await rows(t)).filter(id => id.startsWith('wamid.n'))).toHaveLength(20);
+});
+
+it('finds legacy Messenger conversations without an account for watermarks', async () => {
+  const t = createHarness(convexTest);
+  const sessionId = await t.run(ctx => ctx.db.insert('conversations', { channel: 'facebook', visitorId: 'facebook:guest', channelRecipientId: 'guest', createdAt: Date.now() }));
+  const at = Date.now();
+  await post(t, 'facebook', { object: 'page', entry: [{ id: 'page', messaging: [{ sender: { id: 'guest' }, recipient: { id: 'page' }, timestamp: at, read: { watermark: at } }] }] });
+  expect(await t.run(ctx => ctx.db.get(sessionId))).toMatchObject({ guestDeliveredAt: at, guestReadAt: at });
 });

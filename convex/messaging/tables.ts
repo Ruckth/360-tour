@@ -278,6 +278,9 @@ export const messagingTables = {
 		providerMessageId: v.string(),
 		sessionId: v.id('conversations'),
 		channelEventId: v.optional(v.id('channelEvents')),
+		// Set only for the transcript reply (AI or staff), and the guest message it answered.
+		messageId: v.optional(v.id('messages')),
+		replyToMessageId: v.optional(v.id('messages')),
 		status: v.union(v.literal('sent'), v.literal('delivered'), v.literal('read'), v.literal('failed')),
 		statusAt: v.number(),
 		errorCode: v.optional(v.number()),

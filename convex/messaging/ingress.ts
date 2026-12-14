@@ -299,21 +299,18 @@ export async function handleWebhook(channel: SocialChannel, ctx: Pick<ActionCtx,
         }
       }
     };
-    // Delivery receipts take a separate batched path and never become channelEvents rows.
-    const applyReceipts = async () => {
-      if (channel === 'line') return;
-      for (let i = 0; i < receipts.length; i += DELIVERY_UPDATE_BATCH) {
-        try {
-          await ctx.runMutation(internal.messaging.deliveryStatus.apply, { channel, updates: receipts.slice(i, i + DELIVERY_UPDATE_BATCH) });
-        } catch {
-          failed++;
-        }
+    await Promise.all(
+      Array.from({ length: Math.min(INGRESS_CONCURRENCY, groups.length) }, () => drainGroups()),
+    );
+    // Delivery receipts run after the guest events (fewer write conflicts on the same conversation),
+    // in small batches, and never become channelEvents rows.
+    for (let i = 0; channel !== 'line' && i < receipts.length; i += DELIVERY_UPDATE_BATCH) {
+      try {
+        await ctx.runMutation(internal.messaging.deliveryStatus.apply, { channel, updates: receipts.slice(i, i + DELIVERY_UPDATE_BATCH) });
+      } catch {
+        failed++;
       }
-    };
-    await Promise.all([
-      applyReceipts(),
-      ...Array.from({ length: Math.min(INGRESS_CONCURRENCY, groups.length) }, () => drainGroups()),
-    ]);
+    }
     // Retry only when a save itself failed.
     if (failed) return new Response('Could not persist delivery', { status: 503 });
     return Response.json({ ok: true, processed });
