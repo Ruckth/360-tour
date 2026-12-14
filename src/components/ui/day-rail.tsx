@@ -30,6 +30,8 @@ export interface DayRailProps {
   turnaroundMin?: number;
   /** Highlights the selected block in a clash/warning style when the chosen time does not fit. */
   hasClash?: boolean;
+  /** Optional explanation announced to screen readers when the selected time clashes. */
+  clashReason?: string;
   /** Candidate start times rendered in the picker grid. */
   startTimes: readonly DayRailStartTime[];
   /** Called when a start-time button is clicked (both available and unavailable). */
@@ -46,7 +48,7 @@ export interface DayRailProps {
   turnaroundLabel?: string;
   /** Optional label for booked intervals and the booked legend swatch. Default: "Booked". */
   bookedLabel?: string;
-  /** Accessible name for the start-time button group. Default: "Start time". */
+  /** Accessible name for the start-time radiogroup. Default: "Start time". */
   startTimesLabel?: string;
   /** Accessible suffix for available start-time buttons. Default: "fits". */
   availableHint?: string;
@@ -55,12 +57,22 @@ export interface DayRailProps {
   className?: string;
 }
 
+const MINUTES_PER_DAY = 1440;
+
 const BUSY_HATCH_STYLE: CSSProperties = {
   backgroundImage: "repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 6px)",
 };
 
 const BUSY_LEGEND_STYLE: CSSProperties = {
   backgroundImage: "repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 4px)",
+};
+
+const ADDONS_OK_STYLE: CSSProperties = {
+  backgroundColor: "color-mix(in oklch, var(--calendar-teal) 68%, var(--background))",
+};
+
+const ADDONS_CLASH_STYLE: CSSProperties = {
+  backgroundColor: "color-mix(in oklch, var(--destructive) 68%, var(--background))",
 };
 
 const TURNAROUND_OK_STYLE: CSSProperties = {
@@ -78,9 +90,9 @@ function sanitizeMinutes(value: number | undefined): number {
 }
 
 function formatMinutes(totalMinutes: number): string {
-  const clamped = Math.max(0, Math.round(totalMinutes));
-  const hours = Math.floor(clamped / 60);
-  const minutes = clamped % 60;
+  const normalized = ((Math.round(totalMinutes) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  const hours = Math.floor(normalized / 60);
+  const minutes = normalized % 60;
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
@@ -114,6 +126,7 @@ export function DayRail({
   addOnsDurationMin = 0,
   turnaroundMin = 0,
   hasClash = false,
+  clashReason,
   startTimes,
   onSelectStart,
   headerLabel,
@@ -138,6 +151,7 @@ export function DayRail({
 
   const toPct = (minute: number) => ((minute - workStartMin) / span) * 100;
   const ticks = hasValidRange ? buildHourTicks(workStartMin, workEndMin) : [];
+  const thinTicksOnPhone = ticks.length > 8;
 
   const visibleBusyBlocks = hasValidRange
     ? busyBlocks
@@ -148,6 +162,8 @@ export function DayRail({
           if (end <= start) return null;
           return {
             key: `${block.startMin}-${block.endMin}-${index}`,
+            startMin: start,
+            endMin: end,
             leftPct: toPct(start),
             widthPct: ((end - start) / span) * 100,
             label: block.label ?? bookedLabel,
@@ -165,6 +181,32 @@ export function DayRail({
   const selectedRangeLabel =
     hasSelectedBlock && selectedStartMin !== null
       ? `${formatMinutes(selectedStartMin)}–${formatMinutes(selectedStartMin + svcMin + addMin)}`
+      : "";
+
+  const selectedEndWithTurnaround =
+    hasSelectedBlock && selectedStartMin !== null ? selectedStartMin + totalBlockMin : null;
+
+  const overlappingBlock =
+    hasSelectedBlock && selectedStartMin !== null && selectedEndWithTurnaround !== null
+      ? visibleBusyBlocks.find(
+          (block) => selectedStartMin < block.endMin && selectedEndWithTurnaround > block.startMin,
+        )
+      : undefined;
+
+  const accessibleSummary =
+    hasSelectedBlock && selectedStartMin !== null && selectedEndWithTurnaround !== null
+      ? (() => {
+          const base = `Selected ${selectedRangeLabel}`;
+          if (!hasClash) return `${base}, ${availableHint}`;
+          if (clashReason?.trim()) return `${base}, ${clashReason.trim()}`;
+          if (overlappingBlock) {
+            return `${base}, overlaps ${overlappingBlock.label} ${formatMinutes(overlappingBlock.startMin)}–${formatMinutes(overlappingBlock.endMin)}`;
+          }
+          if (selectedStartMin < workStartMin || selectedEndWithTurnaround > workEndMin) {
+            return `${base}, runs past working hours (${formatMinutes(workStartMin)}–${formatMinutes(workEndMin)})`;
+          }
+          return `${base}, ${unavailableHint}`;
+        })()
       : "";
 
   const resolvedServiceLabel = serviceLabel ?? `Service ${svcMin} min`;
@@ -219,7 +261,7 @@ export function DayRail({
                       "flex min-w-0 items-center overflow-hidden px-1.5 text-xs font-semibold whitespace-nowrap tabular-nums",
                       hasClash
                         ? "bg-destructive text-destructive-foreground"
-                        : "bg-teal-700 text-white dark:bg-teal-600",
+                        : "bg-[var(--calendar-teal)] text-white",
                     )}
                   >
                     {selectedRangeLabel}
@@ -229,11 +271,11 @@ export function DayRail({
                 {addMin > 0 ? (
                   <span
                     data-segment="addons"
-                    style={{ flex: `${addMin} 1 0px` }}
-                    className={cn(
-                      "block min-w-0",
-                      hasClash ? "bg-red-400 dark:bg-red-500/80" : "bg-teal-500/80 dark:bg-teal-400/80",
-                    )}
+                    style={{
+                      ...(hasClash ? ADDONS_CLASH_STYLE : ADDONS_OK_STYLE),
+                      flex: `${addMin} 1 0px`,
+                    }}
+                    className="block min-w-0"
                   />
                 ) : null}
 
@@ -253,18 +295,24 @@ export function DayRail({
 
           {ticks.length > 0 ? (
             <div data-day-rail-ticks="true" className="relative h-4 min-w-0 text-xs text-muted-foreground">
-              {ticks.map((tick) => {
+              {ticks.map((tick, index) => {
+                const isEdge = index === 0 || index === ticks.length - 1;
                 const alignClass =
                   tick.pct <= 4
                     ? "translate-x-0"
                     : tick.pct >= 96
                       ? "-translate-x-full"
                       : "-translate-x-1/2";
+                const hideOnPhone = thinTicksOnPhone && !isEdge && index % 2 === 1;
                 return (
                   <span
                     key={tick.minute}
                     style={{ left: `${tick.pct}%` }}
-                    className={cn("absolute whitespace-nowrap tabular-nums", alignClass)}
+                    className={cn(
+                      "absolute whitespace-nowrap tabular-nums",
+                      alignClass,
+                      hideOnPhone ? "max-sm:hidden" : undefined,
+                    )}
                   >
                     {formatMinutes(tick.minute)}
                   </span>
@@ -274,31 +322,29 @@ export function DayRail({
           ) : null}
 
           <div data-day-rail-legend="true" className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {svcMin > 0 ? (
+            {hasSelectedBlock && svcMin > 0 ? (
               <span className="inline-flex items-center gap-1.5" data-legend="service">
                 <span
                   className={cn(
                     "h-2.5 w-3.5 shrink-0 rounded-[3px]",
-                    hasClash ? "bg-destructive" : "bg-teal-700 dark:bg-teal-600",
+                    hasClash ? "bg-destructive" : "bg-[var(--calendar-teal)]",
                   )}
                 />
                 <span>{resolvedServiceLabel}</span>
               </span>
             ) : null}
 
-            {addMin > 0 ? (
+            {hasSelectedBlock && addMin > 0 ? (
               <span className="inline-flex items-center gap-1.5" data-legend="addons">
                 <span
-                  className={cn(
-                    "h-2.5 w-3.5 shrink-0 rounded-[3px]",
-                    hasClash ? "bg-red-400 dark:bg-red-500/80" : "bg-teal-500/80 dark:bg-teal-400/80",
-                  )}
+                  style={hasClash ? ADDONS_CLASH_STYLE : ADDONS_OK_STYLE}
+                  className="h-2.5 w-3.5 shrink-0 rounded-[3px]"
                 />
                 <span>{resolvedAddOnsLabel}</span>
               </span>
             ) : null}
 
-            {turnMin > 0 ? (
+            {hasSelectedBlock && turnMin > 0 ? (
               <span className="inline-flex items-center gap-1.5" data-legend="turnaround">
                 <span
                   style={hasClash ? TURNAROUND_CLASH_STYLE : TURNAROUND_OK_STYLE}
@@ -319,16 +365,21 @@ export function DayRail({
         </div>
       ) : null}
 
+      <span className="sr-only" data-day-rail-summary="true">
+        {accessibleSummary}
+      </span>
+
       {startTimes.length > 0 ? (
-        <div role="group" aria-label={startTimesLabel} className="flex min-w-0 flex-wrap gap-1.5">
-          {startTimes.map((slot) => {
+        <div role="radiogroup" aria-label={startTimesLabel} className="flex min-w-0 flex-wrap gap-1.5">
+          {startTimes.map((slot, index) => {
             const isSelected = selectedStartMin === slot.startMin;
             const label = slot.label ?? formatMinutes(slot.startMin);
             return (
               <button
-                key={slot.startMin}
+                key={`${slot.startMin}-${index}`}
                 type="button"
-                aria-pressed={isSelected}
+                role="radio"
+                aria-checked={isSelected}
                 aria-label={`${label}, ${slot.available ? availableHint : unavailableHint}`}
                 data-available={slot.available ? "true" : "false"}
                 onClick={() => onSelectStart(slot.startMin)}

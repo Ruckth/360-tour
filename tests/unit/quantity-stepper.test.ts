@@ -14,7 +14,6 @@ function Harness({
   max,
   step,
   formatValue,
-  valueClassName,
   limitMessage = 'Pool Villa hosts up to 4 guests.',
 }: {
   start: number;
@@ -22,12 +21,11 @@ function Harness({
   max: number;
   step?: number;
   formatValue?: (value: number) => string;
-  valueClassName?: string;
   limitMessage?: string;
 }) {
   const [value, setValue] = useState(start);
   return createElement(QuantityStepper, {
-    value, min, max, step, formatValue, valueClassName,
+    value, min, max, step, formatValue,
     onChange: (next: number) => { changes(next); setValue(next); },
     decreaseLabel: 'Remove child', increaseLabel: 'Add child',
     limitMessage,
@@ -39,12 +37,11 @@ const render = (props: {
   max: number;
   step?: number;
   formatValue?: (value: number) => string;
-  valueClassName?: string;
   limitMessage?: string;
 }) =>
   act(async () => root.render(createElement(Harness, { min: 0, ...props })));
 const button = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
-const shown = () => document.querySelector('[aria-hidden="true"].tabular-nums')?.textContent;
+const shown = () => document.querySelector('[data-stepper-value="true"]')?.textContent;
 const status = () => document.querySelector('[role=status]')!.textContent;
 const read = () => document.querySelector('.sr-only:not([role])')?.textContent;
 const pointer = (target: HTMLElement, type: string) =>
@@ -136,19 +133,20 @@ it.each<[string, (add: HTMLButtonElement) => void]>([
   expect(changes).toHaveBeenCalledTimes(1);
 });
 
-it('steps by custom increments, formats displayed and announced values, and respects valueClassName', async () => {
+it('steps by custom increments, formats displayed and announced values, and reserves max width', async () => {
   await render({
     start: 15,
     min: 0,
     max: 1295,
     step: 5,
     formatValue: (v) => `${v.toLocaleString('en-US')} min`,
-    valueClassName: 'min-w-20',
     limitMessage: 'Too long for one day',
   });
 
-  const display = document.querySelector<HTMLElement>('[aria-hidden="true"].tabular-nums')!;
-  expect(display.className).toContain('min-w-20');
+  const sizer = document.querySelector<HTMLElement>('[data-stepper-sizer="max"]')!;
+  expect(sizer).not.toBeNull();
+  expect(sizer.textContent).toBe('1,295 min');
+  expect(sizer.className).toContain('invisible');
   expect(shown()).toBe('15 min');
   expect(read()).toBe('15 min');
 
@@ -181,6 +179,24 @@ it('stops cleanly at max with step=5 for an exact multiple (e.g. 1295)', async (
   await act(async () => add.click());
   expect(changes).toHaveBeenCalledTimes(1);
   expect(status()).toBe('Too long for one day');
+});
+
+it('snaps off-grid values upward to the step grid', async () => {
+  await render({ start: 3, min: 0, max: 20, step: 5 });
+  await act(async () => button('Add child').click());
+  expect(changes).toHaveBeenLastCalledWith(5);
+});
+
+it('snaps off-grid values downward to the step grid', async () => {
+  await render({ start: 13, min: 0, max: 20, step: 5 });
+  await act(async () => button('Remove child').click());
+  expect(changes).toHaveBeenLastCalledWith(10);
+});
+
+it('falls back to whole-number step 1 for fractional steps', async () => {
+  await render({ start: 0, min: 0, max: 5, step: 0.1 });
+  await act(async () => button('Add child').click());
+  expect(changes).toHaveBeenLastCalledWith(1);
 });
 
 it('soft-disables + when the next step=5 would exceed a non-multiple max', async () => {
@@ -220,11 +236,4 @@ it('repeats while held with step=5 and stops at max with limitMessage', async ()
   await pointer(add, 'pointerup');
   await pointerClick(add);
   expect(changes).toHaveBeenCalledTimes(3);
-});
-
-it('clamps to min when stepping down from a non-multiple value', async () => {
-  await render({ start: 3, min: 0, max: 20, step: 5 });
-  await act(async () => button('Remove child').click());
-  expect(changes).toHaveBeenLastCalledWith(0);
-  expect(button('Remove child').disabled).toBe(true);
 });

@@ -1,18 +1,25 @@
 import { AlertCircle, Check, Loader2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { errorText } from "@/shared/format/errors";
 
 /** Circumference for the r=8 countdown circle in a 20×20 viewBox (2 * π * 8 ≈ 50.27). */
 const RING_RADIUS = 8;
 const RING_CIRCUMFERENCE = Number((2 * Math.PI * RING_RADIUS).toFixed(2));
 const DEFAULT_UNDO_WINDOW_MS = 5000;
+const FALLBACK_SAVE_ERROR = "Couldn't save. Try again.";
 
-export type SaveStatusState = "idle" | "saving" | "saved" | "settled" | "undone" | "error";
+export type SaveStatusState = "idle" | "saving" | "undoing" | "saved" | "settled" | "undone" | "error";
 
 export interface SaveOperationOptions {
   /** Short description of the changed field for the Undo button's accessible name (e.g. "price" -> "Undo price"). */
   what?: string;
+  /**
+   * Logical field key (e.g. "price", "name"). An older failure is only suppressed when a newer save
+   * starts for the same key; a failure for a different key still surfaces with Retry.
+   */
+  key?: string;
   /** Callback to revert the saved change if the user clicks Undo within the undo window. */
   undo?: () => void | Promise<void>;
 }
@@ -28,6 +35,8 @@ export interface SaveStatusProps {
   idleLabel?: string;
   /** Label shown when `state === "saving"`. Default: "Saving…". */
   savingLabel?: string;
+  /** Label shown when `state === "undoing"`. Default: "Undoing…". */
+  undoingLabel?: string;
   /** Label shown when `state === "saved"`. Default: "Saved". */
   savedLabel?: string;
   /** Label shown when `state === "settled"`. Default: "Saved · in History". */
@@ -38,6 +47,8 @@ export interface SaveStatusProps {
   errorLabel?: string;
   /** Visible text for the Undo button. Default: "Undo". */
   undoLabel?: string;
+  /** Screen-reader hint appended to the live status while Undo is available. Default: "Undo available". */
+  undoAvailableHint?: string;
   /** Visible text for the Retry button. Default: "Retry". */
   retryLabel?: string;
   /** Optional error detail shown alongside the error label when `state === "error"`. */
@@ -50,6 +61,8 @@ export interface SaveStatusProps {
   saveId?: number;
   /** Called when the user clicks Undo while `state === "saved"`. */
   onUndo?: () => void;
+  /** Called when pointer hover or keyboard focus pauses or resumes the Undo countdown. */
+  onUndoPauseChange?: (paused: boolean) => void;
   /** Called when the user clicks Retry while `state === "error"`. */
   onRetry?: () => void;
   className?: string;
@@ -61,7 +74,6 @@ interface InternalSaveSnapshot {
   undoWhat?: string;
   errorMessage?: string;
   canUndo: boolean;
-  canRetry: boolean;
 }
 
 type PendingRetry =
@@ -72,7 +84,6 @@ const INITIAL_SNAPSHOT: InternalSaveSnapshot = {
   state: "idle",
   saveId: 0,
   canUndo: false,
-  canRetry: false,
 };
 
 function prefersReducedMotion(): boolean {
@@ -92,23 +103,11 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-function extractErrorMessage(error: unknown): string | undefined {
-  if (error instanceof Error && error.message.trim()) return error.message.trim();
-  if (typeof error === "string" && error.trim()) return error.trim();
-  if (typeof error === "object" && error !== null && "data" in error) {
-    const data = (error as { data?: unknown }).data;
-    if (typeof data === "object" && data !== null && "message" in data) {
-      const msg = (data as { message?: unknown }).message;
-      if (typeof msg === "string" && msg.trim()) return msg.trim();
-    }
-  }
-  return undefined;
-}
-
 /**
  * State machine for "saves as you go, with 5-second Undo" editors.
- * Each new save invalidates any earlier in-flight save or active countdown timer so
- * late completions can never clobber a newer change.
+ * - Drops stale successes when a newer save supersedes them.
+ * - Surfaces failures from earlier saves of other fields (`key`) so multi-field edits never silently lose an error.
+ * - Supports pausing the Undo countdown while the Undo button is hovered or focused (WCAG 2.2.1).
  */
 export function useSaveStatus(options: UseSaveStatusOptions = {}) {
   const undoWindowMs =
@@ -118,7 +117,12 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
 
   const [snapshot, setSnapshot] = useState<InternalSaveSnapshot>(INITIAL_SNAPSHOT);
   const tokenRef = useRef(0);
+  const latestTokenByKeyRef = useRef<Map<string, number>>(new Map());
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const timerTokenRef = useRef<number | null>(null);
+  const timerStartedAtRef = useRef(0);
+  const remainingMsRef = useRef(undoWindowMs);
+  const pausedRef = useRef(false);
   const mountedRef = useRef(true);
   const activeUndoRef = useRef<{ fn: () => void | Promise<void>; what?: string } | null>(null);
   const lastFailedRef = useRef<PendingRetry | null>(null);
@@ -128,7 +132,58 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
       clearTimeout(timerRef.current);
       timerRef.current = undefined;
     }
+    timerTokenRef.current = null;
   }, []);
+
+  const scheduleSettle = useCallback(
+    (token: number, delayMs: number) => {
+      clearTimer();
+      timerTokenRef.current = token;
+      remainingMsRef.current = Math.max(0, delayMs);
+      if (pausedRef.current) return;
+
+      timerStartedAtRef.current = performance.now();
+      timerRef.current = setTimeout(() => {
+        timerRef.current = undefined;
+        timerTokenRef.current = null;
+        remainingMsRef.current = 0;
+        if (!mountedRef.current || token !== tokenRef.current) return;
+        activeUndoRef.current = null;
+        setSnapshot((prev) =>
+          prev.saveId === token && prev.state === "saved"
+            ? {
+                state: "settled",
+                saveId: token,
+                undoWhat: prev.undoWhat,
+                canUndo: false,
+              }
+            : prev,
+        );
+      }, remainingMsRef.current);
+    },
+    [clearTimer],
+  );
+
+  const setUndoPaused = useCallback(
+    (paused: boolean) => {
+      if (pausedRef.current === paused) return;
+      pausedRef.current = paused;
+      const activeToken = timerTokenRef.current;
+      if (activeToken === null || activeToken !== tokenRef.current) return;
+
+      if (paused) {
+        if (timerRef.current !== undefined) {
+          const elapsed = Math.max(0, performance.now() - timerStartedAtRef.current);
+          remainingMsRef.current = Math.max(0, remainingMsRef.current - elapsed);
+          clearTimeout(timerRef.current);
+          timerRef.current = undefined;
+        }
+      } else if (timerRef.current === undefined) {
+        scheduleSettle(activeToken, remainingMsRef.current);
+      }
+    },
+    [scheduleSettle],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -141,6 +196,7 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
   const executeUndo = useCallback(
     async (undoFn: () => void | Promise<void>, what?: string): Promise<boolean> => {
       const token = ++tokenRef.current;
+      pausedRef.current = false;
       clearTimer();
       activeUndoRef.current = null;
       lastFailedRef.current = { kind: "undo", fn: undoFn, what };
@@ -150,11 +206,10 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
         if (isPromiseLike(result)) {
           if (mountedRef.current && token === tokenRef.current) {
             setSnapshot({
-              state: "saving",
+              state: "undoing",
               saveId: token,
               undoWhat: what,
               canUndo: false,
-              canRetry: false,
             });
           }
           await result;
@@ -166,7 +221,6 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
           saveId: token,
           undoWhat: what,
           canUndo: false,
-          canRetry: false,
         });
         return true;
       } catch (error) {
@@ -175,9 +229,8 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
           state: "error",
           saveId: token,
           undoWhat: what,
-          errorMessage: extractErrorMessage(error),
+          errorMessage: errorText(error, FALLBACK_SAVE_ERROR),
           canUndo: false,
-          canRetry: true,
         });
         return false;
       }
@@ -191,6 +244,10 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
       operationOptions: SaveOperationOptions = {},
     ): Promise<boolean> => {
       const token = ++tokenRef.current;
+      if (operationOptions.key !== undefined) {
+        latestTokenByKeyRef.current.set(operationOptions.key, token);
+      }
+      pausedRef.current = false;
       clearTimer();
       activeUndoRef.current = null;
       lastFailedRef.current = { kind: "save", fn: saveFn, options: operationOptions };
@@ -200,7 +257,6 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
         saveId: token,
         undoWhat: operationOptions.what,
         canUndo: false,
-        canRetry: false,
       });
 
       try {
@@ -218,41 +274,36 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
           saveId: token,
           undoWhat: operationOptions.what,
           canUndo: hasUndo,
-          canRetry: false,
         });
 
-        timerRef.current = setTimeout(() => {
-          timerRef.current = undefined;
-          if (!mountedRef.current || token !== tokenRef.current) return;
-          activeUndoRef.current = null;
-          setSnapshot((prev) =>
-            prev.saveId === token && prev.state === "saved"
-              ? {
-                  state: "settled",
-                  saveId: token,
-                  undoWhat: prev.undoWhat,
-                  canUndo: false,
-                  canRetry: false,
-                }
-              : prev,
-          );
-        }, undoWindowMs);
-
+        scheduleSettle(token, undoWindowMs);
         return true;
       } catch (error) {
-        if (!mountedRef.current || token !== tokenRef.current) return false;
+        if (!mountedRef.current) return false;
+        const superseded =
+          operationOptions.key !== undefined
+            ? latestTokenByKeyRef.current.get(operationOptions.key) !== token
+            : token !== tokenRef.current;
+        if (superseded) return false;
+
+        // Invalidate any newer save's pending settle timer so it cannot overwrite this error.
+        const errorToken = token === tokenRef.current ? token : ++tokenRef.current;
+        pausedRef.current = false;
+        clearTimer();
+        activeUndoRef.current = null;
+        lastFailedRef.current = { kind: "save", fn: saveFn, options: operationOptions };
+
         setSnapshot({
           state: "error",
-          saveId: token,
+          saveId: errorToken,
           undoWhat: operationOptions.what,
-          errorMessage: extractErrorMessage(error),
+          errorMessage: errorText(error, FALLBACK_SAVE_ERROR),
           canUndo: false,
-          canRetry: true,
         });
         return false;
       }
     },
-    [clearTimer, undoWindowMs],
+    [clearTimer, scheduleSettle, undoWindowMs],
   );
 
   const undo = useCallback(async (): Promise<boolean> => {
@@ -271,6 +322,8 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
 
   const reset = useCallback(() => {
     tokenRef.current += 1;
+    latestTokenByKeyRef.current.clear();
+    pausedRef.current = false;
     clearTimer();
     activeUndoRef.current = null;
     lastFailedRef.current = null;
@@ -285,15 +338,12 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
     void retry();
   }, [retry]);
 
-  const onUndo = snapshot.state === "saved" && snapshot.canUndo ? triggerUndo : undefined;
-  const onRetry = snapshot.state === "error" && snapshot.canRetry ? triggerRetry : undefined;
+  const showUndoAction = snapshot.state === "saved" && snapshot.canUndo;
+  const onUndo = showUndoAction ? triggerUndo : undefined;
+  const onUndoPauseChange = showUndoAction ? setUndoPaused : undefined;
+  const onRetry = snapshot.state === "error" ? triggerRetry : undefined;
 
   return {
-    state: snapshot.state,
-    errorMessage: snapshot.errorMessage,
-    undoWhat: snapshot.undoWhat,
-    saveId: snapshot.saveId,
-    undoWindowMs,
     run,
     undo,
     retry,
@@ -305,6 +355,7 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
       saveId: snapshot.saveId,
       undoWindowMs,
       onUndo,
+      onUndoPauseChange,
       onRetry,
     } satisfies SaveStatusProps,
   };
@@ -312,49 +363,119 @@ export function useSaveStatus(options: UseSaveStatusOptions = {}) {
 
 /**
  * Inline status indicator for auto-saving editors with a 5-second Undo countdown ring.
- * Keeps a persistent `role="status"` live region so assistive tech reliably announces transitions.
+ * Keeps a persistent `role="status"` live region so assistive tech reliably announces transitions,
+ * pauses the Undo countdown on hover/focus, and preserves focus when the Undo button unmounts.
  */
 export function SaveStatus({
   state,
   idleLabel = "All changes saved",
   savingLabel = "Saving…",
+  undoingLabel = "Undoing…",
   savedLabel = "Saved",
   settledLabel = "Saved · in History",
   undoneLabel = "Change undone",
   errorLabel = "Not saved",
   undoLabel = "Undo",
+  undoAvailableHint = "Undo available",
   retryLabel = "Retry",
   errorMessage,
   undoWhat,
   undoWindowMs = DEFAULT_UNDO_WINDOW_MS,
   saveId = 0,
   onUndo,
+  onUndoPauseChange,
   onRetry,
   className,
 }: SaveStatusProps) {
+  const statusRef = useRef<HTMLSpanElement>(null);
   const ringRef = useRef<SVGCircleElement>(null);
+  const hoveredRef = useRef(false);
+  const focusedRef = useRef(false);
+  const prevShowUndoRef = useRef(false);
+  const pauseChangeRef = useRef(onUndoPauseChange);
+  useEffect(() => {
+    pauseChangeRef.current = onUndoPauseChange;
+  });
+
+  const ringControlRef = useRef<((paused: boolean) => void) | null>(null);
+  const hasUndo = Boolean(onUndo);
+  const showUndo = state === "saved" && hasUndo;
+
+  const syncPaused = useCallback(() => {
+    const next = hoveredRef.current || focusedRef.current;
+    ringControlRef.current?.(next);
+    pauseChangeRef.current?.(next);
+  }, []);
+
+  // Move focus to the status pill if the Undo button unmounted while focused (settled or clicked).
+  useLayoutEffect(() => {
+    if (prevShowUndoRef.current && !showUndo && focusedRef.current) {
+      focusedRef.current = false;
+      if (document.activeElement === document.body || document.activeElement === null) {
+        statusRef.current?.focus({ preventScroll: true });
+      }
+    }
+    prevShowUndoRef.current = showUndo;
+  }, [showUndo]);
 
   useEffect(() => {
-    if (state !== "saved" || !onUndo) return;
+    if (!showUndo) {
+      hoveredRef.current = false;
+      ringControlRef.current = null;
+      return;
+    }
     const circle = ringRef.current;
     if (!circle) return;
 
     circle.style.strokeDashoffset = "0";
-    if (undoWindowMs <= 0 || prefersReducedMotion()) return;
+    if (undoWindowMs <= 0 || prefersReducedMotion()) {
+      ringControlRef.current = null;
+      return;
+    }
 
     let rafId = 0;
-    const start = performance.now();
+    let elapsed = 0;
+    let lastNow = performance.now();
+    let paused = hoveredRef.current || focusedRef.current;
+
     const tick = (now: number) => {
-      const progress = Math.min(1, Math.max(0, (now - start) / undoWindowMs));
+      if (paused) return;
+      elapsed += Math.max(0, now - lastNow);
+      lastNow = now;
+      const progress = Math.min(1, Math.max(0, elapsed / undoWindowMs));
       circle.style.strokeDashoffset = String(RING_CIRCUMFERENCE * progress);
       if (progress < 1) {
         rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
       }
     };
-    rafId = requestAnimationFrame(tick);
 
-    return () => cancelAnimationFrame(rafId);
-  }, [state, onUndo, saveId, undoWindowMs]);
+    const setPaused = (nextPaused: boolean) => {
+      if (paused === nextPaused) return;
+      paused = nextPaused;
+      if (paused) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        elapsed += Math.max(0, performance.now() - lastNow);
+      } else if (elapsed < undoWindowMs) {
+        lastNow = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    ringControlRef.current = setPaused;
+    if (!paused) {
+      rafId = requestAnimationFrame(tick);
+    }
+
+    return () => {
+      ringControlRef.current = null;
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [showUndo, saveId, undoWindowMs]);
 
   const statusToneClass =
     state === "saved"
@@ -368,17 +489,19 @@ export function SaveStatus({
   return (
     <div className={cn("inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5", className)}>
       <span
+        ref={statusRef}
+        tabIndex={-1}
         role="status"
         aria-live="polite"
         aria-atomic="true"
         data-save-state={state}
         className={cn(
-          "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
+          "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           showErrorDetail ? "rounded-xl" : "whitespace-nowrap",
           statusToneClass,
         )}
       >
-        {state === "saving" ? (
+        {state === "saving" || state === "undoing" ? (
           <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
         ) : state === "saved" || state === "settled" ? (
           <Check aria-hidden="true" className="size-3.5 shrink-0" />
@@ -388,7 +511,13 @@ export function SaveStatus({
 
         {state === "idle" ? idleLabel : null}
         {state === "saving" ? savingLabel : null}
-        {state === "saved" ? savedLabel : null}
+        {state === "undoing" ? undoingLabel : null}
+        {state === "saved" ? (
+          <>
+            {savedLabel}
+            {hasUndo ? <span className="sr-only">{` · ${undoAvailableHint}`}</span> : null}
+          </>
+        ) : null}
         {state === "settled" ? settledLabel : null}
         {state === "undone" ? undoneLabel : null}
         {state === "error" ? (
@@ -399,10 +528,27 @@ export function SaveStatus({
         ) : null}
       </span>
 
-      {state === "saved" && onUndo ? (
+      {showUndo ? (
         <button
           type="button"
           onClick={onUndo}
+          onMouseEnter={() => {
+            hoveredRef.current = true;
+            syncPaused();
+          }}
+          onMouseLeave={() => {
+            hoveredRef.current = false;
+            syncPaused();
+          }}
+          onFocus={() => {
+            focusedRef.current = true;
+            syncPaused();
+          }}
+          onBlur={(event) => {
+            if (!event.currentTarget.isConnected) return;
+            focusedRef.current = false;
+            syncPaused();
+          }}
           aria-label={undoWhat ? `${undoLabel} ${undoWhat}` : undoLabel}
           className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-emerald-300 bg-card pr-2.5 pl-1.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background pointer-coarse:min-h-11 dark:border-emerald-800"
         >

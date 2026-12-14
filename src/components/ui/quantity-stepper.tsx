@@ -16,8 +16,17 @@ const LIMIT_FOR = 1600;
 /** A small "no" shake. Two copies, flipped on each press, so a repeat press shakes again. */
 const SHAKE = { rest: { x: 0 }, a: { x: [0, 3, -3, 2, 0], transition: { duration: 0.3 } }, b: { x: [0, 3, -3, 2, 0], transition: { duration: 0.3 } } };
 
+function nextStepUp(value: number, min: number, step: number): number {
+  if (value < min) return min;
+  return min + (Math.floor((value - min) / step) + 1) * step;
+}
+
+function nextStepDown(value: number, min: number, step: number): number {
+  return Math.max(min, min + (Math.ceil((value - min) / step) - 1) * step);
+}
+
 /**
- * − count + for a small whole number (after Kokonut UI's Cart Button). Holding a button repeats,
+ * − count + for a whole number (after Kokonut UI's Cart Button). Holding a button repeats,
  * the count rolls up or down as it changes, and + never moves, so repeated taps land in one place.
  * At the most, + stays pressable and says why it stopped (`limitMessage`) instead of going dead.
  * Screen readers can read the count in place; announcing changes is left to the caller's status line.
@@ -28,7 +37,6 @@ export function QuantityStepper({
   max,
   step = 1,
   formatValue,
-  valueClassName,
   onChange,
   decreaseLabel,
   increaseLabel,
@@ -38,12 +46,10 @@ export function QuantityStepper({
   value: number;
   min?: number;
   max: number;
-  /** Positive increment applied per tap or hold repeat. Default: 1. */
+  /** Positive whole-number increment applied per tap or hold repeat. Default: 1. */
   step?: number;
   /** Formats the displayed and announced count (e.g. `v => \`\${v} min\``). Default: `String`. */
   formatValue?: (value: number) => string;
-  /** Extra classes for the value display slot (useful with formatted labels). */
-  valueClassName?: string;
   onChange: (next: number) => void;
   /** Accessible names, e.g. "Remove child" and "Add child". */
   decreaseLabel: string;
@@ -74,12 +80,12 @@ export function QuantityStepper({
     if (!reduce) setShake((last) => (last === "a" ? "b" : "a"));
   };
 
-  const increment = Number.isFinite(step) && step > 0 ? step : 1;
+  const increment = Number.isInteger(step) && step > 0 ? step : 1;
 
-  /** One step; false when it can't happen, which ends a hold. */
+  /** One step snapped to the `min + k * increment` grid; false when it can't happen, which ends a hold. */
   const applyStep = (by: 1 | -1) => {
     if (by > 0) {
-      const next = current.current + increment;
+      const next = nextStepUp(current.current, min, increment);
       if (next > max) {
         showLimit();
         return false;
@@ -90,15 +96,19 @@ export function QuantityStepper({
       return true;
     }
     if (current.current <= min) return false;
-    const next = Math.max(min, current.current - increment);
+    const next = nextStepDown(current.current, min, increment);
     current.current = next;
     setDirection(by);
     onChange(next);
     return true;
   };
 
-  const atMax = value >= max || value + increment > max;
-  const formattedValue = formatValue ? formatValue(value) : String(value);
+  const atMax = nextStepUp(value, min, increment) > max;
+  const format = formatValue ?? String;
+  const formattedValue = format(value);
+  const maxFormatted = format(max);
+  const minFormatted = format(min);
+
   return (
     <MotionFeatures>
       <m.div variants={SHAKE} initial={false} animate={shake} className={cn("relative flex items-center gap-2", className)}>
@@ -112,13 +122,13 @@ export function QuantityStepper({
           className={cn(
             "relative grid h-7 min-w-7 place-items-center overflow-hidden text-lg font-semibold whitespace-nowrap tabular-nums",
             formatValue ? "px-1" : undefined,
-            valueClassName,
           )}
         >
           <AnimatePresence initial={false} custom={direction}>
             <m.span
               key={value}
               custom={direction}
+              data-stepper-value="true"
               className="col-start-1 row-start-1 whitespace-nowrap"
               variants={{
                 enter: (dir: number) => ({ y: reduce ? 0 : `${dir * 70}%`, opacity: 0 }),
@@ -133,6 +143,19 @@ export function QuantityStepper({
               {formattedValue}
             </m.span>
           </AnimatePresence>
+          {/* Invisible sizers reserve the widest bound so the + button never shifts mid-hold. */}
+          {formatValue || Math.max(maxFormatted.length, minFormatted.length) > 2 ? (
+            <>
+              <span className="invisible col-start-1 row-start-1 whitespace-nowrap" data-stepper-sizer="max">
+                {maxFormatted}
+              </span>
+              {minFormatted.length > maxFormatted.length ? (
+                <span className="invisible col-start-1 row-start-1 whitespace-nowrap" data-stepper-sizer="min">
+                  {minFormatted}
+                </span>
+              ) : null}
+            </>
+          ) : null}
         </span>
         <HoldButton label={increaseLabel} softDisabled={atMax} onStep={() => applyStep(1)}>
           <Plus aria-hidden className="size-4" />

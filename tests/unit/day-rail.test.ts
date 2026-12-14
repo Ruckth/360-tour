@@ -68,7 +68,18 @@ describe('DayRail', () => {
     expect(Number.parseFloat(busy[0]!.style.width)).toBeCloseTo((120 / 420) * 100, 2);
   });
 
-  it('splits the selected block proportionally into service, add-ons, and turnaround segments', async () => {
+  it('thins interior hour ticks on narrow phones for long shifts (e.g. 10:00–22:00)', async () => {
+    await renderRail({ workStartMin: 600, workEndMin: 1320 });
+    const ticks = [...document.querySelectorAll<HTMLElement>('[data-day-rail-ticks="true"] > span')];
+    expect(ticks).toHaveLength(13);
+    // First and last ticks always remain visible on phones; odd interior ticks hide on max-sm.
+    expect(ticks[0]!.className).not.toContain('max-sm:hidden');
+    expect(ticks[1]!.className).toContain('max-sm:hidden');
+    expect(ticks[2]!.className).not.toContain('max-sm:hidden');
+    expect(ticks[ticks.length - 1]!.className).not.toContain('max-sm:hidden');
+  });
+
+  it('splits the selected block proportionally using the shared calendar token and renders legend', async () => {
     await renderRail({
       selectedStartMin: 600,
       serviceDurationMin: 90,
@@ -83,7 +94,6 @@ describe('DayRail', () => {
     const selected = document.querySelector<HTMLElement>('[data-day-rail-selected="true"]')!;
     expect(selected).not.toBeNull();
     expect(selected.getAttribute('data-clash')).toBe('false');
-    // 120 total minutes out of 420 min.
     expect(Number.parseFloat(selected.style.left)).toBeCloseTo(0, 2);
     expect(Number.parseFloat(selected.style.width)).toBeCloseTo((120 / 420) * 100, 2);
 
@@ -91,15 +101,30 @@ describe('DayRail', () => {
     const add = selected.querySelector<HTMLElement>('[data-segment="addons"]')!;
     const turn = selected.querySelector<HTMLElement>('[data-segment="turnaround"]')!;
     expect(svc.textContent).toBe('10:00–11:45');
+    expect(svc.className).toContain('bg-[var(--calendar-teal)]');
     expect(svc.style.flexGrow).toBe('90');
     expect(add.style.flexGrow).toBe('15');
     expect(turn.style.flexGrow).toBe('15');
 
-    // Legend shows all four segments.
     expect(document.querySelector('[data-legend="service"]')?.textContent).toBe('Thai massage 90');
     expect(document.querySelector('[data-legend="addons"]')?.textContent).toBe('Add-ons +15');
     expect(document.querySelector('[data-legend="turnaround"]')?.textContent).toBe('Turnaround 15');
     expect(document.querySelector('[data-legend="booked"]')?.textContent).toBe('Booked');
+  });
+
+  it('wraps times past midnight cleanly without rendering 24:xx', async () => {
+    await renderRail({
+      workStartMin: 1320, // 22:00
+      workEndMin: 1440, // 24:00 -> 00:00
+      selectedStartMin: 1395, // 23:15
+      serviceDurationMin: 60, // ends 00:15
+      addOnsDurationMin: 0,
+      turnaroundMin: 0,
+      busyBlocks: [],
+      startTimes: [{ startMin: 1395, available: true }],
+    });
+    const svc = document.querySelector<HTMLElement>('[data-segment="service"]')!;
+    expect(svc.textContent).toBe('23:15–00:15');
   });
 
   it('hides add-ons and turnaround segments and legend entries when their durations are 0', async () => {
@@ -121,49 +146,60 @@ describe('DayRail', () => {
     expect(document.querySelector('[data-legend="booked"]')).not.toBeNull();
   });
 
-  it('applies clash styling when hasClash is true', async () => {
-    await renderRail({ hasClash: true });
+  it('applies clash styling and announces an accessible clash summary', async () => {
+    await renderRail({
+      selectedStartMin: 855, // 14:15 + 120 min = 16:15 -> overlaps VIP booking 16:00–17:00
+      hasClash: true,
+    });
 
     const selected = document.querySelector<HTMLElement>('[data-day-rail-selected="true"]')!;
     expect(selected.getAttribute('data-clash')).toBe('true');
     const svc = selected.querySelector<HTMLElement>('[data-segment="service"]')!;
     expect(svc.className).toContain('bg-destructive');
+
+    const summary = document.querySelector<HTMLElement>('[data-day-rail-summary="true"]')!;
+    expect(summary.textContent).toBe('Selected 14:15–16:00, overlaps VIP booking 16:00–17:00');
+
+    // Explicit clashReason overrides the derived overlap sentence.
+    await renderRail({
+      selectedStartMin: 855,
+      hasClash: true,
+      clashReason: 'Nok isn’t free for the extra 15 minutes',
+    });
+    expect(summary.textContent).toBe('Selected 14:15–16:00, Nok isn’t free for the extra 15 minutes');
   });
 
-  it('handles selecting both available and unavailable start times with accurate aria-pressed', async () => {
+  it('uses radiogroup semantics and handles selecting both available and unavailable start times', async () => {
     const onSelectStart = vi.fn();
     await renderRail({ selectedStartMin: 855, onSelectStart });
 
-    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[role="group"] button')];
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[role="radiogroup"] [role="radio"]')];
     expect(buttons).toHaveLength(3);
 
     expect(buttons[0]!.textContent).toBe('10:00');
-    expect(buttons[0]!.getAttribute('aria-pressed')).toBe('false');
+    expect(buttons[0]!.getAttribute('aria-checked')).toBe('false');
     expect(buttons[0]!.getAttribute('data-available')).toBe('true');
     expect(buttons[0]!.getAttribute('aria-label')).toBe('10:00, fits');
     expect(buttons[0]!.className).not.toContain('line-through');
 
     expect(buttons[1]!.textContent).toBe('10:15');
-    expect(buttons[1]!.getAttribute('aria-pressed')).toBe('false');
+    expect(buttons[1]!.getAttribute('aria-checked')).toBe('false');
     expect(buttons[1]!.getAttribute('data-available')).toBe('false');
     expect(buttons[1]!.className).toContain('line-through');
 
     expect(buttons[2]!.textContent).toBe('14:15');
-    expect(buttons[2]!.getAttribute('aria-pressed')).toBe('true');
+    expect(buttons[2]!.getAttribute('aria-checked')).toBe('true');
     expect(buttons[2]!.getAttribute('data-available')).toBe('false');
     expect(buttons[2]!.className).toContain('text-destructive');
 
-    // Clicking an available slot selects it.
     await act(async () => buttons[0]!.click());
     expect(onSelectStart).toHaveBeenLastCalledWith(600);
 
-    // Clicking an unavailable slot still selects it so staff can inspect the clash reason.
     await act(async () => buttons[1]!.click());
     expect(onSelectStart).toHaveBeenLastCalledWith(615);
   });
 
-  it('handles degenerate bounds, null selection, and out-of-range busy blocks safely', async () => {
-    // Inverted work bounds must not crash or render NaN track geometry.
+  it('hides selection legend swatches when nothing is selected and handles degenerate bounds safely', async () => {
     await renderRail({
       workStartMin: 1020,
       workEndMin: 600,
@@ -171,20 +207,25 @@ describe('DayRail', () => {
       busyBlocks: [{ startMin: 700, endMin: 800 }],
     });
     expect(document.querySelector('[data-day-rail-track="true"]')).toBeNull();
-    expect(document.querySelector('[role="group"]')).toBeNull();
+    expect(document.querySelector('[role="radiogroup"]')).toBeNull();
 
-    // Valid bounds with null selection and out-of-range / degenerate busy blocks.
     await renderRail({
       workStartMin: 600,
       workEndMin: 1020,
       selectedStartMin: null,
       busyBlocks: [
-        { startMin: 500, endMin: 580 }, // completely before workday
-        { startMin: 700, endMin: 700 }, // zero duration
-        { startMin: 540, endMin: 660 }, // partially before workday -> clamped to 600..660
+        { startMin: 500, endMin: 580 },
+        { startMin: 700, endMin: 700 },
+        { startMin: 540, endMin: 660 },
       ],
     });
     expect(document.querySelector('[data-day-rail-selected="true"]')).toBeNull();
+    // Only Booked legend entry appears when no block is selected.
+    expect(document.querySelector('[data-legend="service"]')).toBeNull();
+    expect(document.querySelector('[data-legend="addons"]')).toBeNull();
+    expect(document.querySelector('[data-legend="turnaround"]')).toBeNull();
+    expect(document.querySelector('[data-legend="booked"]')).not.toBeNull();
+
     const busy = [...document.querySelectorAll<HTMLElement>('[data-day-rail-busy="true"]')];
     expect(busy).toHaveLength(1);
     expect(Number.parseFloat(busy[0]!.style.left)).toBeCloseTo(0, 2);

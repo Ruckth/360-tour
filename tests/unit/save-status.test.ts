@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { ConvexError } from 'convex/values';
 import { act, createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -101,12 +102,13 @@ afterEach(async () => {
 });
 
 describe('SaveStatus and useSaveStatus', () => {
-  it('renders idle, saving, saved with Undo countdown, and settles after 5 seconds', async () => {
+  it('renders idle, saving, saved with Undo countdown and sr-only hint, and settles after 5 seconds', async () => {
     vi.useFakeTimers();
     await renderHarness();
 
     const region = statusRegion();
     expect(region.getAttribute('aria-live')).toBe('polite');
+    expect(region.getAttribute('tabindex')).toBe('-1');
     expect(region.getAttribute('data-save-state')).toBe('idle');
     expect(region.textContent).toBe('All changes saved');
     expect(undoButton()).toBeNull();
@@ -132,7 +134,7 @@ describe('SaveStatus and useSaveStatus', () => {
 
     expect(statusRegion()).toBe(region);
     expect(region.getAttribute('data-save-state')).toBe('saved');
-    expect(region.textContent).toBe('Saved');
+    expect(region.textContent).toBe('Saved · Undo available');
     const undo = undoButton();
     expect(undo).not.toBeNull();
     expect(undo!.getAttribute('aria-label')).toBe('Undo price');
@@ -174,38 +176,175 @@ describe('SaveStatus and useSaveStatus', () => {
     expect(statusRegion().textContent).toBe('Recorded in audit log');
   });
 
-  it('cancels the countdown timer on Undo and transitions to undone', async () => {
+  it('shows ConvexError refusal message cleanly instead of raw JSON, and redacts raw Convex server errors', async () => {
+    await renderHarness();
+    await act(async () => {
+      await latestHandle!.run(
+        async () => {
+          throw new ConvexError({ code: 'PRICE_TOO_HIGH', message: 'Price too high' });
+        },
+        { what: 'price', key: 'price' },
+      );
+    });
+
+    expect(statusRegion().getAttribute('data-save-state')).toBe('error');
+    expect(statusRegion().textContent).toBe('Not saved · Price too high');
+
+    await act(async () => {
+      await latestHandle!.run(
+        async () => {
+          throw new Error('[CONVEX M(services:update)] [Request ID: abc] Server Error');
+        },
+        { what: 'price', key: 'price' },
+      );
+    });
+    expect(statusRegion().textContent).toBe("Not saved · Couldn't save. Try again.");
+  });
+
+  it('surfaces an older save failure for a different field key after a newer save succeeds', async () => {
+    vi.useFakeTimers();
+    const priceSave = deferred();
+    const nameSave = deferred();
+    const retryPrice = vi.fn();
+
+    await renderHarness();
+
+    let priceAttempts = 0;
+    let pricePromise!: Promise<boolean>;
+    let namePromise!: Promise<boolean>;
+
+    await act(async () => {
+      pricePromise = latestHandle!.run(
+        async () => {
+          priceAttempts += 1;
+          if (priceAttempts === 1) return priceSave.promise;
+          retryPrice();
+        },
+        { what: 'price', key: 'price', undo: vi.fn() },
+      );
+    });
+    await act(async () => {
+      namePromise = latestHandle!.run(() => nameSave.promise, {
+        what: 'name',
+        key: 'name',
+        undo: vi.fn(),
+      });
+    });
+
+    // Name finishes first -> saved.
+    await act(async () => {
+      nameSave.resolve();
+      expect(await namePromise).toBe(true);
+    });
+    expect(statusRegion().getAttribute('data-save-state')).toBe('saved');
+
+    // Earlier price save fails -> must surface as error with Retry, not be silently dropped.
+    await act(async () => {
+      priceSave.reject(new ConvexError({ code: 'INVALID_PRICE', message: 'Price must be positive' }));
+      expect(await pricePromise).toBe(false);
+    });
+    expect(statusRegion().getAttribute('data-save-state')).toBe('error');
+    expect(statusRegion().textContent).toContain('Price must be positive');
+    expect(retryButton()).not.toBeNull();
+
+    // Name's old 5s timer must NOT clobber the error.
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(statusRegion().getAttribute('data-save-state')).toBe('error');
+
+    // Retry re-runs the failed price save.
+    await act(async () => {
+      retryButton()!.click();
+      await Promise.resolve();
+    });
+    expect(retryPrice).toHaveBeenCalledOnce();
+    expect(statusRegion().getAttribute('data-save-state')).toBe('saved');
+  });
+
+  it('suppresses an older failure when a newer save replaces the same key', async () => {
+    const first = deferred();
+    const second = deferred();
+
+    await renderHarness();
+
+    let firstPromise!: Promise<boolean>;
+    let secondPromise!: Promise<boolean>;
+    await act(async () => {
+      firstPromise = latestHandle!.run(() => first.promise, { what: 'price', key: 'price', undo: vi.fn() });
+    });
+    await act(async () => {
+      secondPromise = latestHandle!.run(() => second.promise, { what: 'price', key: 'price', undo: vi.fn() });
+    });
+
+    await act(async () => {
+      second.resolve();
+      expect(await secondPromise).toBe(true);
+    });
+    await act(async () => {
+      first.reject(new Error('Superseded price error'));
+      expect(await firstPromise).toBe(false);
+    });
+
+    expect(statusRegion().getAttribute('data-save-state')).toBe('saved');
+    expect(undoButton()!.getAttribute('aria-label')).toBe('Undo price');
+  });
+
+  it('pauses the Undo countdown on hover/focus and moves focus to status when Undo unmounts while focused', async () => {
     vi.useFakeTimers();
     const undoSpy = vi.fn();
     await renderHarness();
 
     await act(async () => {
-      await latestHandle!.run(async () => {}, { what: 'extra time', undo: undoSpy });
+      await latestHandle!.run(async () => {}, { what: 'price', undo: undoSpy });
+    });
+
+    // Elapse 2s, then focus Undo -> timer pauses.
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+    const btn = undoButton()!;
+    await act(async () => {
+      btn.focus();
+    });
+    expect(document.activeElement).toBe(btn);
+
+    // Even after 10s while focused, Undo stays available.
+    await act(async () => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(statusRegion().getAttribute('data-save-state')).toBe('saved');
+    expect(undoButton()).not.toBeNull();
+
+    // Blur resumes the remaining ~3s.
+    await act(async () => {
+      btn.blur();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(2999);
     });
     expect(statusRegion().getAttribute('data-save-state')).toBe('saved');
 
+    // Focus again and activate Undo -> focus moves cleanly to the status region instead of dropping to body.
     await act(async () => {
+      undoButton()!.focus();
       undoButton()!.click();
     });
-
     expect(undoSpy).toHaveBeenCalledOnce();
     expect(statusRegion().getAttribute('data-save-state')).toBe('undone');
-    expect(statusRegion().textContent).toBe('Change undone');
-    expect(undoButton()).toBeNull();
-
-    // Advancing past the original 5s window must not overwrite `undone` with `settled`.
-    await act(async () => {
-      vi.advanceTimersByTime(6000);
-    });
-    expect(statusRegion().getAttribute('data-save-state')).toBe('undone');
+    expect(document.activeElement).toBe(statusRegion());
   });
 
-  it('handles async undo failure by transitioning to error and allowing retry', async () => {
+  it('shows Undoing… during async undo, ignores double-clicks, and handles failure with retry', async () => {
     vi.useFakeTimers();
+    const undoDeferred = deferred();
     let attempts = 0;
     const asyncUndo = vi.fn(async () => {
       attempts += 1;
-      if (attempts === 1) throw new Error('Network unavailable');
+      if (attempts === 1) {
+        await undoDeferred.promise;
+        throw new Error('Network unavailable');
+      }
     });
 
     await renderHarness();
@@ -213,111 +352,62 @@ describe('SaveStatus and useSaveStatus', () => {
       await latestHandle!.run(async () => {}, { what: 'name', undo: asyncUndo });
     });
 
+    // Click Undo, then call undo() again while in-flight: must only run once and show Undoing….
     await act(async () => {
       undoButton()!.click();
+    });
+    expect(statusRegion().getAttribute('data-save-state')).toBe('undoing');
+    expect(statusRegion().textContent).toBe('Undoing…');
+
+    await act(async () => {
+      expect(await latestHandle!.undo()).toBe(false);
+    });
+    expect(asyncUndo).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      undoDeferred.resolve();
       await Promise.resolve();
     });
-
-    expect(asyncUndo).toHaveBeenCalledTimes(1);
     expect(statusRegion().getAttribute('data-save-state')).toBe('error');
-    expect(statusRegion().textContent).toContain('Not saved');
     expect(statusRegion().textContent).toContain('Network unavailable');
-    expect(retryButton()).not.toBeNull();
 
     // Clicking Retry retries the failed undo operation.
     await act(async () => {
       retryButton()!.click();
       await Promise.resolve();
     });
-
     expect(asyncUndo).toHaveBeenCalledTimes(2);
     expect(statusRegion().getAttribute('data-save-state')).toBe('undone');
-    expect(statusRegion().textContent).toBe('Change undone');
   });
 
-  it('shows error state on save failure and retries the failed save', async () => {
-    let attempts = 0;
-    const saveFn = vi.fn(async () => {
-      attempts += 1;
-      if (attempts === 1) throw new Error('Server rejected price');
-    });
-
-    await renderHarness();
-    await act(async () => {
-      const ok = await latestHandle!.run(saveFn, { what: 'price', undo: vi.fn() });
-      expect(ok).toBe(false);
-    });
-
-    expect(statusRegion().getAttribute('data-save-state')).toBe('error');
-    expect(statusRegion().textContent).toContain('Not saved');
-    expect(statusRegion().textContent).toContain('Server rejected price');
-    expect(retryButton()).not.toBeNull();
-
-    await act(async () => {
-      retryButton()!.click();
-      await Promise.resolve();
-    });
-
-    expect(saveFn).toHaveBeenCalledTimes(2);
-    expect(statusRegion().getAttribute('data-save-state')).toBe('saved');
-    expect(undoButton()!.getAttribute('aria-label')).toBe('Undo price');
-  });
-
-  it('invalidates stale saves and earlier timers on rapid successive saves', async () => {
+  it('treats undo() after the timer expires as a no-op and ignores completions after unmount', async () => {
     vi.useFakeTimers();
-    const first = deferred();
-    const second = deferred();
-    const undoFirst = vi.fn();
-    const undoSecond = vi.fn();
-
+    const undoSpy = vi.fn();
     await renderHarness();
 
-    let firstPromise!: Promise<boolean>;
-    let secondPromise!: Promise<boolean>;
     await act(async () => {
-      firstPromise = latestHandle!.run(() => first.promise, { what: 'first change', undo: undoFirst });
+      await latestHandle!.run(async () => {}, { what: 'category', undo: undoSpy });
     });
     await act(async () => {
-      secondPromise = latestHandle!.run(() => second.promise, { what: 'second change', undo: undoSecond });
+      vi.advanceTimersByTime(5000);
     });
-
-    // Second save finishes first.
-    await act(async () => {
-      second.resolve();
-      expect(await secondPromise).toBe(true);
-    });
-    expect(statusRegion().getAttribute('data-save-state')).toBe('saved');
-    expect(undoButton()!.getAttribute('aria-label')).toBe('Undo second change');
-
-    // First save rejects late — must NOT clobber the newer saved state.
-    await act(async () => {
-      first.reject(new Error('Stale error'));
-      expect(await firstPromise).toBe(false);
-    });
-    expect(statusRegion().getAttribute('data-save-state')).toBe('saved');
-    expect(undoButton()!.getAttribute('aria-label')).toBe('Undo second change');
-
-    // Advance 3 seconds, then start a third save — timer must reset to a fresh 5 seconds.
-    await act(async () => {
-      vi.advanceTimersByTime(3000);
-    });
-    const undoThird = vi.fn();
-    await act(async () => {
-      await latestHandle!.run(async () => {}, { what: 'third change', undo: undoThird });
-    });
+    expect(statusRegion().getAttribute('data-save-state')).toBe('settled');
 
     await act(async () => {
-      vi.advanceTimersByTime(3000);
+      expect(await latestHandle!.undo()).toBe(false);
     });
-    expect(statusRegion().getAttribute('data-save-state')).toBe('saved');
-    expect(undoButton()!.getAttribute('aria-label')).toBe('Undo third change');
+    expect(undoSpy).not.toHaveBeenCalled();
 
+    // Unmount while a save is in flight: resolving afterwards must not throw or warn.
+    const inFlight = deferred();
+    const handle = latestHandle!;
+    let pending!: Promise<boolean>;
     await act(async () => {
-      undoButton()!.click();
+      pending = handle.run(() => inFlight.promise, { what: 'late' });
     });
-    expect(undoThird).toHaveBeenCalledOnce();
-    expect(undoSecond).not.toHaveBeenCalled();
-    expect(undoFirst).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+    inFlight.resolve();
+    expect(await pending).toBe(false);
   });
 
   it('respects prefers-reduced-motion by skipping rAF ring animation while still settling after 5s', async () => {
@@ -335,14 +425,13 @@ describe('SaveStatus and useSaveStatus', () => {
     expect(ring).not.toBeNull();
     expect(ring.style.strokeDashoffset).toBe('0');
 
-    // Undo window still settles after 5s.
     await act(async () => {
       vi.advanceTimersByTime(5000);
     });
     expect(statusRegion().getAttribute('data-save-state')).toBe('settled');
   });
 
-  it('animates the SVG countdown ring when reduced motion is off and cleans up on unmount', async () => {
+  it('does not restart the SVG countdown ring when an inline onUndo callback changes across renders', async () => {
     vi.useFakeTimers();
     stubMatchMedia(false);
     const callbacks: FrameRequestCallback[] = [];
@@ -350,23 +439,22 @@ describe('SaveStatus and useSaveStatus', () => {
       callbacks.push(cb);
       return callbacks.length;
     });
-    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame');
 
-    await renderHarness();
     await act(async () => {
-      await latestHandle!.run(async () => {}, { what: 'price', undo: vi.fn() });
+      root.render(createElement(SaveStatus, { state: 'saved', saveId: 1, onUndo: () => {} }));
     });
+    const initialCalls = rafSpy.mock.calls.length;
+    expect(initialCalls).toBe(1);
 
-    expect(rafSpy).toHaveBeenCalled();
+    // Re-render with a fresh inline onUndo function reference (same saveId): ring must not restart.
+    await act(async () => {
+      root.render(createElement(SaveStatus, { state: 'saved', saveId: 1, onUndo: () => {} }));
+    });
+    expect(rafSpy.mock.calls.length).toBe(initialCalls);
+
     const ring = document.querySelector<SVGCircleElement>('[data-countdown-ring="true"]')!;
-    expect(ring.getAttribute('stroke-dasharray')).toBe('50.27');
-
-    // Simulate halfway through 5000ms.
     const startNow = performance.now();
     callbacks[0]?.(startNow + 2500);
     expect(Number(ring.style.strokeDashoffset)).toBeCloseTo(50.27 * 0.5, 1);
-
-    await act(async () => root.unmount());
-    expect(cancelSpy).toHaveBeenCalled();
   });
 });
