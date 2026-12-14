@@ -178,17 +178,18 @@ const thai = {
 };
 
 describe("service durations on the catalog", () => {
-  it("G20: shows each length's price once, in the site currency format, and links the default length to chat", async () => {
+  it("folds several lengths into a span, in the site currency format, and links the default length to chat", async () => {
     vi.mocked(getServiceCatalog).mockResolvedValue([{ categories: [], nextCategory: null }, { page: [thai], continueCursor: "", isDone: true }]);
     await render();
     const card = document.querySelector("article")!;
     expect(card.textContent).not.toContain("from");
     expect(card.textContent).not.toContain("THB");
-    for (const price of ["฿800", "฿1,100", "฿1,400"]) expect(card.textContent!.split(price)).toHaveLength(2);
-    expect([...card.querySelectorAll("fieldset label")].map((label) => label.textContent)).toEqual(["60 min฿800", "90 min฿1,100", "120 min฿1,400"]);
+    expect(card.textContent).toContain("60 / 90 / 120 min");
+    expect(card.textContent!.split("฿800–1,400")).toHaveLength(2);
+    expect(card.querySelectorAll("input[type=radio]")).toHaveLength(0);
     expect(card.textContent).toContain("Default: 60 min");
-    expect(card.querySelector("fieldset legend")?.textContent).toBe("Choose a duration");
-    expect([...card.querySelectorAll<HTMLInputElement>("input[type=radio]")].map((radio) => [radio.value, radio.checked])).toEqual([["60", true], ["90", false], ["120", false]]);
+    const choose = [...card.querySelectorAll("button")].find((button) => button.textContent === "Choose a duration");
+    expect(choose?.getAttribute("aria-expanded")).toBe("false");
     const ask = new URL(link("Ask about this service").href);
     expect(ask.pathname).toBe("/chat");
     expect(ask.searchParams.get("service")).toBe(thai.slug);
@@ -201,7 +202,6 @@ describe("service durations on the catalog", () => {
     await render();
     const card = document.querySelector("article")!;
     expect(card.textContent).toContain("Default: 120 min");
-    expect(card.querySelector<HTMLInputElement>('input[type="radio"][value="120"]')?.checked).toBe(true);
     expect(new URL(link("Ask about this service").href).searchParams.get("duration")).toBe("120");
   });
 
@@ -215,13 +215,21 @@ describe("service durations on the catalog", () => {
     expect(ask.searchParams.has("duration")).toBe(false);
   });
 
-  it("a duration chip updates the price and the chat link", async () => {
+  it("G20: opened chips show each length's price once, and a chip updates the chat link", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.mocked(getServiceCatalog).mockResolvedValue([{ categories: [], nextCategory: null }, { page: [thai], continueCursor: "", isDone: true }]);
     const view = await ServicesPage({ searchParams: Promise.resolve({}) });
     document.body.innerHTML = "";
     const root = createRoot(document.body.appendChild(document.createElement("div")));
     await act(async () => root.render(view));
+    const card = document.querySelector("article")!;
+    const choose = [...card.querySelectorAll("button")].find((button) => button.textContent === "Choose a duration")!;
+    await act(async () => choose.click());
+    expect(choose.getAttribute("aria-expanded")).toBe("true");
+    for (const price of ["฿800", "฿1,100", "฿1,400"]) expect(card.textContent!.split(price)).toHaveLength(2);
+    expect([...card.querySelectorAll("fieldset label")].map((label) => label.textContent)).toEqual(["60 min฿800", "90 min฿1,100", "120 min฿1,400"]);
+    expect(card.querySelector("fieldset legend")?.textContent).toBe("Choose a duration");
+    expect([...card.querySelectorAll<HTMLInputElement>("input[type=radio]")].map((radio) => [radio.value, radio.checked])).toEqual([["60", true], ["90", false], ["120", false]]);
     const ninety = [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((radio) => radio.value === "90")!;
     await act(async () => ninety.click());
     expect(ninety.checked).toBe(true);

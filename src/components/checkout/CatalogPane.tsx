@@ -18,6 +18,7 @@ import type { Catalog, CatalogItem, OrderLine } from "./types";
 import { amountInput } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { CheckoutPhoto, KIND_ICONS } from "./CheckoutPhoto";
+import { ExpandableContent } from "@/components/ui/expandable";
 
 type CatalogTab = "frequent" | "services" | "rooms" | "extras";
 type Tab = CatalogTab | "products";
@@ -362,7 +363,8 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
           <span className="sr-only">{options ? "Choose a duration" : "Add to order"}</span>
         </span>
       </button>
-      {options && picking ? (
+      <ExpandableContent open={Boolean(options) && picking} className="col-span-full">
+        {options ? (
         <div
           id={pickerId}
           role="group"
@@ -402,7 +404,8 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
             ))}
           </div>
         </div>
-      ) : null}
+        ) : null}
+      </ExpandableContent>
     </>
   );
 }

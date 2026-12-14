@@ -3,10 +3,8 @@ import {
   CheckCircle2,
   Home,
   Mail,
-  Minus,
   Pencil,
   Phone,
-  Plus,
   Shield,
   User,
   Users,
@@ -14,6 +12,7 @@ import {
 import { useTranslations } from "use-intl";
 import { useState, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -65,10 +64,12 @@ export function GuestCountsPanel({
     onChangeChildren(clampGuestCount(nextChildren, 0, Math.max(0, property.maxGuests - adults)));
   }
 
+  // Each count can grow by what the villa still has room for.
   const rows = [
-    { key: "adults", label: t("adults"), age: t("adultsAge"), value: adults, remove: t("removeAdult"), add: t("addAdult"), onRemove: () => updateAdults(adults - 1), onAdd: () => updateAdults(adults + 1), canRemove: adults > 1 },
-    { key: "children", label: t("children"), age: t("childrenAge"), value: childCount, remove: t("removeChild"), add: t("addChild"), onRemove: () => updateChildren(childCount - 1), onAdd: () => updateChildren(childCount + 1), canRemove: childCount > 0 },
+    { key: "adults", label: t("adults"), age: t("adultsAge"), value: adults, min: 1, max: adults + remainingCapacity, remove: t("removeAdult"), add: t("addAdult"), onChange: updateAdults },
+    { key: "children", label: t("children"), age: t("childrenAge"), value: childCount, min: 0, max: childCount + remainingCapacity, remove: t("removeChild"), add: t("addChild"), onChange: updateChildren },
   ];
+  const capacity = t("guestCapacity", { propertyName: property.name, count: property.maxGuests });
 
   // Sits under the dates on the first step, so it stays as compact as the date fields.
   return (
@@ -76,7 +77,7 @@ export function GuestCountsPanel({
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <h2 id="booking-guests-title" className="text-sm font-medium text-foreground">{t("guests")}</h2>
         <p className="text-xs text-muted-foreground">
-          {t("guestCapacity", { propertyName: property.name, count: property.maxGuests })}
+          {capacity}
         </p>
       </div>
       <div className="mt-2 divide-y divide-border rounded-lg border border-input bg-background">
@@ -86,15 +87,15 @@ export function GuestCountsPanel({
               <p className="text-sm font-semibold text-foreground">{row.label}</p>
               <p className="text-xs text-muted-foreground">{row.age}</p>
             </div>
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="icon" className="size-11" aria-label={row.remove} onClick={row.onRemove} disabled={!row.canRemove}>
-                <Minus className="h-4 w-4" />
-              </Button>
-              <span className="w-7 text-center text-lg font-semibold tabular-nums">{row.value}</span>
-              <Button type="button" variant="outline" size="icon" className="size-11" aria-label={row.add} onClick={row.onAdd} disabled={remainingCapacity <= 0}>
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
+            <QuantityStepper
+              value={row.value}
+              min={row.min}
+              max={row.max}
+              onChange={row.onChange}
+              decreaseLabel={row.remove}
+              increaseLabel={row.add}
+              limitMessage={capacity}
+            />
           </div>
         ))}
       </div>
