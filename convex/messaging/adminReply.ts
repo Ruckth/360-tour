@@ -1,5 +1,6 @@
 import type { Doc, Id } from '../_generated/dataModel';
-import { approvedUtilityTemplates, deliverFollowUp, FollowUpPreSendError, permittedFollowUp, type FollowUpChannel, type UtilityTemplate } from './followUpDelivery';
+import { deliverFollowUp, FollowUpPreSendError, permittedFollowUp, templateUnavailable, type FollowUpChannel, type UtilityTemplate } from './followUpDelivery';
+import { invalidateUtilityTemplates, utilityTemplates } from './templateCache';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import { adminAction, adminMutation, canAccessResortDesk, internalMutation, internalQuery, requireStaff, type MutationCtx, type QueryCtx } from '../auth/model';
@@ -214,7 +215,7 @@ export const followUpOptions = adminAction({
   args: { sessionId: v.id('conversations') },
   handler: async (ctx, args): Promise<FollowUpOptions> => {
     const mode = await ctx.runQuery(internal.messaging.adminReply.followUpContext, args);
-    return { mode, templates: mode === 'utility' ? await approvedUtilityTemplates(runtimeEnv()) : [] };
+    return { mode, templates: mode === 'utility' ? await utilityTemplates(ctx, runtimeEnv()) : [] };
   },
 });
 
@@ -224,9 +225,13 @@ export const sendFollowUp = adminAction({
   handler: async (ctx, args): Promise<void> => {
     const mode = await ctx.runQuery(internal.messaging.adminReply.followUpContext, {sessionId: args.sessionId});
     if (!mode) refuse('refused', 'This conversation has no eligible follow-up.');
-    const template = mode === 'utility' ? (await approvedUtilityTemplates(runtimeEnv())).find(item =>
-      item.name === args.template?.name && item.language === args.template.language) : undefined;
-    if (mode === 'utility' && (!template || template.text !== args.content)) refuse('refused', 'The approved template changed. Refresh the options.');
+    // A send always checks the live approved list (one Graph read, which also refreshes the stored one).
+    const chosen = args.template;
+    const template = mode === 'utility' && chosen
+      ? (await utilityTemplates(ctx, runtimeEnv(), { fresh: true })).find(item =>
+        item.name === chosen.name && item.language === chosen.language && item.text === args.content)
+      : undefined;
+    if (mode === 'utility' && !template) refuse('refused', 'The approved template changed. Refresh the options.');
     if (mode === 'manual' && args.template) refuse('refused', 'Write a manual response to this guest.');
     const { sessionId, requestId, replyToMessageId } = args;
     const content = template?.text ?? args.content.trim();
@@ -247,6 +252,8 @@ export const sendFollowUp = adminAction({
             ? error.message
             : 'Follow-up delivery could not be confirmed. Check the channel before resending.';
       await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, error: message });
+      // Best effort, after the attempt is closed: a failure here must never leave the chat sending.
+      if (templateUnavailable(error)) await invalidateUtilityTemplates(ctx, runtimeEnv()).catch(() => undefined);
       refuse('refused', message);
     }
     await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, ...(providerMessageId ? { providerMessageIds: [providerMessageId] } : {}) });

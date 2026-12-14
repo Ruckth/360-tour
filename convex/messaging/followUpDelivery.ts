@@ -1,6 +1,5 @@
 // invariant-only: plain Errors here are provider HTTP failures; adminReply curates what staff see. User-facing refusals use shared/refuse.
-import { array, graphVersion, object, string } from './channels/adapter';
-import { classifyMetaError } from '../shared/metaErrors';
+import { graphSend, graphUrl, requestJson } from './channels/graphClient';
 import { INSTAGRAM_TEXT_BYTE_LIMIT, utf8ByteLength, whatsappAddressFields } from '../shared/richMessages';
 import { MAX_ADMIN_REPLY_LENGTH } from '../shared/adminReply';
 import { channelDisplayName, resolveMetaAccount, resolveWhatsAppAccount } from '../shared/socialAccounts';
@@ -16,6 +15,18 @@ export class FollowUpPreSendError extends Error {
     this.name = 'FollowUpPreSendError';
   }
 }
+
+/** Meta answered and refused the follow-up; `code` is Meta's error code when it gave one. */
+export class FollowUpProviderError extends Error {
+  constructor(message: string, readonly code?: number) {
+    super(message);
+    this.name = 'FollowUpProviderError';
+  }
+}
+
+/** WhatsApp template errors that mean the cached template list is out of date: parameters changed, missing, paused or disabled. */
+const TEMPLATE_UNAVAILABLE_CODES = new Set([132000, 132001, 132015, 132016]);
+export const templateUnavailable = (error: unknown) => error instanceof FollowUpProviderError && error.code !== undefined && TEMPLATE_UNAVAILABLE_CODES.has(error.code);
 
 export function permittedFollowUp(channel: string, lastGuestAt: number | undefined, now: number, env: Env, accountId?: string | null) {
   if (lastGuestAt === undefined || lastGuestAt > now) return null;
@@ -54,14 +65,14 @@ export async function approvedUtilityTemplates(env: Env, send = fetch): Promise<
   const resolved = resolveWhatsAppAccount(env.WHATSAPP_PHONE_NUMBER_ID, env, { requireConfiguredPhoneId: true });
   const token = resolved.ok ? resolved.token : env.WHATSAPP_ACCESS_TOKEN?.trim();
   if (!account || !/^\d+$/.test(account) || !token) return [];
-  const url = new URL(`https://graph.facebook.com/${graphVersion(env.WHATSAPP_GRAPH_API_VERSION)}/${account}/message_templates`);
+  const url = new URL(graphUrl('whatsapp', env, `${account}/message_templates`));
   url.search = new URLSearchParams({ fields: 'name,language,status,category,components', category: '["UTILITY"]', status: '["APPROVED"]', limit: '100' }).toString();
   const templates: UtilityTemplate[] = [];
   const cursors = new Set<string>();
   for (;;) {
-    const response = await send(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw new Error('WhatsApp could not verify approved templates. Try again later.');
-    const page: { data: ProviderTemplate[]; paging?: { next?: string; cursors?: { after?: string } } } = await response.json();
+    const response = await requestJson(url, token, undefined, { transport: send, timeoutMs: 10_000 });
+    const page = response.body as { data?: ProviderTemplate[]; paging?: { next?: string; cursors?: { after?: string } } } | undefined;
+    if (!response.ok || !Array.isArray(page?.data)) throw new Error('WhatsApp could not verify approved templates. Try again later.');
     for (const item of page.data) {
       const template = staticUtilityTemplate(item);
       if (template) templates.push(template);
@@ -82,7 +93,7 @@ export async function deliverFollowUp(channel: FollowUpChannel, recipient: strin
     if (!template) throw new FollowUpPreSendError('Select an approved utility template.');
     const account = resolveWhatsAppAccount(accountId, env, { requireConfiguredPhoneId: true });
     if (!account.ok) throw new FollowUpPreSendError(account.reason);
-    url = `https://graph.facebook.com/${graphVersion(env.WHATSAPP_GRAPH_API_VERSION)}/${account.pathId}/messages`;
+    url = graphUrl('whatsapp', env, `${account.pathId}/messages`);
     token = account.token;
     body = { messaging_product: 'whatsapp', ...whatsappAddressFields(recipient), type: 'template', template: { name: template.name, language: { code: template.language } } };
   } else {
@@ -92,28 +103,13 @@ export async function deliverFollowUp(channel: FollowUpChannel, recipient: strin
     }
     const account = resolveMetaAccount(channel, accountId, env);
     if (!account.ok) throw new FollowUpPreSendError(account.reason);
-    url = `https://graph.${facebook ? 'facebook' : 'instagram'}.com/${graphVersion(facebook ? env.FACEBOOK_GRAPH_API_VERSION : env.INSTAGRAM_GRAPH_API_VERSION)}/${account.pathId}/messages`;
+    url = graphUrl(channel, env, `${account.pathId}/messages`);
     token = account.token;
     body = { ...(facebook ? { messaging_type: 'MESSAGE_TAG' } : {}), tag: 'HUMAN_AGENT', recipient: { id: recipient }, message: { text } };
   }
-  const response = await send(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
-  if (!response.ok) {
-    let errorBody: unknown;
-    try {
-      errorBody = await response.json();
-    } catch {
-      errorBody = undefined;
-    }
-    const classified = classifyMetaError(response.status, errorBody, {
-      retryAfter: response.headers.get('retry-after'),
-      businessUseCaseUsage: response.headers.get('x-business-use-case-usage'),
-    });
-    throw new Error(`${channelDisplayName(channel)} returned HTTP ${response.status}. ${classified.reason} Check the channel before trying again.`);
-  }
-  try {
-    const sent = object(await response.json());
-    return string(sent.message_id) ?? string(object(array(sent.messages)[0]).id);
-  } catch {
-    return undefined;
-  }
+  const result = await graphSend(url, token, body, { transport: send });
+  if (result.state === 'sent') return result.providerMessageId;
+  // No HTTP answer (network failure or timeout): adminReply reports it as unconfirmed.
+  if (result.status === undefined) throw new Error(result.reason);
+  throw new FollowUpProviderError(`${channelDisplayName(channel)} returned HTTP ${result.status}. ${result.reason} Check the channel before trying again.`, result.code);
 }

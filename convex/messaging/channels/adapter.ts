@@ -1,5 +1,4 @@
 import type { Doc } from '../../_generated/dataModel';
-import { classifyMetaError } from '../../shared/metaErrors';
 import type { ReplyCard } from '../../shared/replyCards';
 import { v } from 'convex/values';
 import { channelEventTypeValidator, messageAttachmentValidator, type MessageAttachment } from '../validators';
@@ -85,6 +84,8 @@ export type SendResult = {
   reason?: string;
   invalidPayload?: boolean;
   retryable?: boolean;
+  /** Meta's error code on a classified rejection. */
+  code?: number;
   retryAfterMs?: number;
   pairRateLimited?: boolean;
   fbtraceId?: string;
@@ -122,8 +123,6 @@ export async function verifyHmac(raw: string | ArrayBuffer, signature: string | 
     return await crypto.subtle.verify('HMAC', key, bytes, typeof raw === 'string' ? new TextEncoder().encode(raw) : raw);
   } catch { return false; }
 }
-export const graphVersion = (value?: string) => value && /^v\d+\.\d+$/.test(value) ? value : 'v25.0';
-const META_GRAPH_URL = /^https:\/\/graph\.(?:facebook|instagram)\.com\//i;
 
 function parseRetryAfterSecondsMs(raw: string | null): number | undefined {
   const trimmed = raw?.trim();
@@ -133,9 +132,8 @@ function parseRetryAfterSecondsMs(raw: string | null): number | undefined {
   return Math.min(Math.ceil(seconds * 1000), 60 * 60_000);
 }
 
-/** A network failure or server error cannot prove that delivery did not occur. */
+/** LINE's push and reply API; Meta Graph sends go through `graphSend`. A network failure or server error cannot prove that delivery did not occur. */
 export async function providerRequest(url: string, token: string, body: object, transport: typeof fetch = fetch): Promise<SendResult> {
-  const isMetaGraph = META_GRAPH_URL.test(url);
   try {
     const response = await transport(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
     if (response.ok) {
@@ -154,47 +152,16 @@ export async function providerRequest(url: string, token: string, body: object, 
         ...(providerMessageId ? { providerMessageId, providerMessageIds: [providerMessageId] } : {}),
       };
     }
-    if (!isMetaGraph) {
-      if (response.status >= 500) {
-        return { state: 'uncertain', status: response.status, reason: 'Provider did not confirm delivery' };
-      }
-      const retryAfterMs = response.status === 429 ? parseRetryAfterSecondsMs(response.headers.get('retry-after')) : undefined;
-      return {
-        state: 'rejected',
-        status: response.status,
-        reason: response.status === 429 ? 'Provider rate limit reached.' : 'Provider did not confirm delivery',
-        retryable: response.status === 429,
-        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
-      };
-    }
-    let errorBody: unknown;
-    try {
-      errorBody = await response.json();
-    } catch {
-      errorBody = undefined;
-    }
-    const classified = classifyMetaError(response.status, errorBody, {
-      retryAfter: response.headers.get('retry-after'),
-      businessUseCaseUsage: response.headers.get('x-business-use-case-usage'),
-    });
     if (response.status >= 500) {
-      const hasGraphError = classified.code !== undefined || classified.subcode !== undefined || classified.fbtraceId !== undefined;
-      return {
-        state: 'uncertain',
-        status: response.status,
-        reason: hasGraphError ? classified.reason : 'Provider did not confirm delivery',
-        ...(classified.fbtraceId ? { fbtraceId: classified.fbtraceId } : {}),
-      };
+      return { state: 'uncertain', status: response.status, reason: 'Provider did not confirm delivery' };
     }
+    const retryAfterMs = response.status === 429 ? parseRetryAfterSecondsMs(response.headers.get('retry-after')) : undefined;
     return {
       state: 'rejected',
       status: response.status,
-      reason: classified.reason,
-      retryable: classified.retryable,
-      ...(classified.invalidPayload ? { invalidPayload: true } : {}),
-      ...(classified.retryAfterMs !== undefined ? { retryAfterMs: classified.retryAfterMs } : {}),
-      ...(classified.pairRateLimited ? { pairRateLimited: true } : {}),
-      ...(classified.fbtraceId ? { fbtraceId: classified.fbtraceId } : {}),
+      reason: response.status === 429 ? 'Provider rate limit reached.' : 'Provider did not confirm delivery',
+      retryable: response.status === 429,
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
     };
   } catch { return { state: 'uncertain', reason: 'Provider delivery may have succeeded' }; }
 }

@@ -1,5 +1,6 @@
 // invariant-only: plain Errors here are provider API failures and channel configuration. User-facing refusals use shared/refuse.
-import { array, echoKind, eventDigest, graphVersion, number, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
+import { array, echoKind, eventDigest, number, object, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
+import { graphSend, graphUrl } from './graphClient';
 import type { MessageAttachment } from '../validators';
 import { eventReplyLocale } from '../../shared/conciergeLocale';
 import { cardBrowseMessage } from '../../shared/replyCards';
@@ -7,7 +8,8 @@ import { richReplyFallback, whatsappAddressFields, whatsappReplyMessages, whatsa
 import { resolveWhatsAppAccount } from '../../shared/socialAccounts';
 import { readEnv, runtimeEnv } from '../../lib/env';
 
-function normalizeWhatsAppPhone(value?: string): string | undefined {
+/** Digits only (6–15, an optional leading + dropped), or undefined: the one phone form stored for WhatsApp guests. */
+export function normalizeWhatsAppPhone(value?: string): string | undefined {
   if (!value) return undefined;
   const cleaned = value.trim();
   if (!/^\+?\d{6,15}$/.test(cleaned)) return undefined;
@@ -140,7 +142,7 @@ export const whatsapp: ChannelAdapter = {
     if (!event.recipient) return { state: 'rejected', reason: 'WhatsApp reply has no recipient', retryable: false };
     const account = resolveWhatsAppAccount(event.accountId, runtimeEnv());
     if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
-    const url = `https://graph.facebook.com/${graphVersion(readEnv('WHATSAPP_GRAPH_API_VERSION'))}/${account.pathId}/messages`;
+    const url = graphUrl('whatsapp', runtimeEnv(), `${account.pathId}/messages`);
     const messages = plainText
       ? [whatsappText(text)]
       : whatsappReplyMessages(text, card, eventReplyLocale({ ...event, locale: locale ?? event.locale }));
@@ -148,11 +150,11 @@ export const whatsapp: ChannelAdapter = {
     let accepted = false;
     const providerMessageIds: string[] = [];
     for (const content of messages) {
-      const result = await providerRequest(url, account.token, { messaging_product: 'whatsapp', recipient_type: 'individual', ...address, ...content }, transport);
+      const result = await graphSend(url, account.token, { messaging_product: 'whatsapp', recipient_type: 'individual', ...address, ...content }, { transport });
       if (result.state !== 'sent') {
         // A known invalid card can fall back only when no earlier message was accepted.
         if (!accepted && result.state === 'rejected' && result.invalidPayload && content.type === 'interactive') {
-          return await providerRequest(url, account.token, { messaging_product: 'whatsapp', recipient_type: 'individual', ...address, ...whatsappText(richReplyFallback(text, card)) }, transport);
+          return await graphSend(url, account.token, { messaging_product: 'whatsapp', recipient_type: 'individual', ...address, ...whatsappText(richReplyFallback(text, card)) }, { transport });
         }
         return accepted
           ? { state: 'uncertain', reason: 'WhatsApp accepted part of the reply; check before resending', ...(providerMessageIds.length ? { providerMessageIds } : {}) }

@@ -265,3 +265,26 @@ export function classifyMetaError(
     ),
   };
 }
+
+const MAX_JITTER_MS = 1_000;
+const MAX_HINTED_RETRY_MS = 5 * 60_000;
+
+/** Adds up to one second of random wait so conversations that failed together do not retry in lockstep. */
+export function withJitter(delayMs: number, random: () => number = Math.random): number {
+  return delayMs + Math.floor(Math.min(Math.max(random(), 0), 0.999) * MAX_JITTER_MS);
+}
+
+/**
+ * Wait before retrying a send Meta rejected as retryable. WhatsApp's pair rate limit (131056) waits 4^attempt
+ * seconds; a Retry-After or Business Use Case hint longer than the backoff is honoured as given, up to five minutes;
+ * otherwise 2^attempt seconds plus jitter.
+ */
+export function rejectedRetryDelayMs(
+  { attempt, retryAfterMs, pairRateLimited }: { attempt: number; retryAfterMs?: number; pairRateLimited?: boolean },
+  random: () => number = Math.random,
+): number {
+  if (pairRateLimited) return 1000 * 4 ** attempt;
+  const backoff = 1000 * 2 ** attempt;
+  const hinted = Math.min(Math.max(0, retryAfterMs ?? 0), MAX_HINTED_RETRY_MS);
+  return hinted > backoff ? hinted : withJitter(backoff, random);
+}

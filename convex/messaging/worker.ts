@@ -24,6 +24,7 @@ import { recordProviderMessages } from './deliveryStatus';
 import type { ConciergeReply } from '../concierge/model';
 import type { ReplyCard } from '../shared/replyCards';
 import { holdingReply, nextHoldingReplyIndex } from '../shared/holdingReplyCopy';
+import { rejectedRetryDelayMs, withJitter } from '../shared/metaErrors';
 import { isRateLimitError } from '@convex-dev/rate-limiter';
 import { readEnv } from '../lib/env';
 
@@ -300,10 +301,7 @@ export const fail = internalMutation({
     const event = await ctx.db.get(args.eventId);
     if (!event || event.status !== 'processing' || event.claimToken !== args.claimToken) return;
     if (args.rejected && args.retryable !== false && (event.attempts ?? 0) < MAX_ATTEMPTS) {
-      const attempt = event.attempts ?? 1;
-      const delay = args.pairRateLimited
-        ? 1000 * 4 ** attempt
-        : Math.max(1000 * 2 ** attempt, Math.min(Math.max(0, args.retryAfterMs ?? 0), 300_000));
+      const delay = rejectedRetryDelayMs({ attempt: event.attempts ?? 1, retryAfterMs: args.retryAfterMs, pairRateLimited: args.pairRateLimited });
       // An explicit rejection proves nothing was accepted, so the next attempt starts its request count again.
       await patchChannelEvent(ctx, event._id, {
         status: 'received',
@@ -329,7 +327,7 @@ export const fail = internalMutation({
       if (Object.keys(failurePatch).length > 0) await patchChannelEvent(ctx, event._id, failurePatch);
       if (event.sessionId) await recordProviderMessages(ctx, event.sessionId, args.providerMessageIds, { channelEventId: event._id });
     } else {
-      const delay = 1000 * 2 ** (event.attempts ?? 1);
+      const delay = withJitter(1000 * 2 ** (event.attempts ?? 1));
       await patchChannelEvent(ctx, event._id, { status: 'received', nextAttemptAt: Date.now() + delay, claimToken: undefined, leaseExpiresAt: undefined, error: 'Turn interrupted before delivery; retry scheduled', updatedAt: Date.now() });
       await ctx.scheduler.runAfter(delay, internal.messaging.worker.run, { eventId: event._id });
     }

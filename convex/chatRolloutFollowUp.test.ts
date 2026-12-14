@@ -315,6 +315,13 @@ it('rejects Messenger, Instagram and WhatsApp account mismatches before sending 
   await expect(
     deliverFollowUp('instagram', 'ig-user', 'Hi', undefined, multiEnv, 'ig-2', failingSend),
   ).rejects.toThrow(/Instagram returned HTTP 400\. .*Meta code 10\/2018278.*trace fu-trace-1/);
+  await expect(
+    deliverFollowUp('instagram', 'ig-user', 'Hi', undefined, multiEnv, 'ig-2', vi.fn<typeof fetch>(async () => new Response('Bad Gateway', { status: 502 }))),
+  ).rejects.toThrow('Instagram returned HTTP 502. Provider did not confirm delivery. Check the channel before trying again.');
+  // No HTTP answer at all: adminReply shows its generic "could not be confirmed" text.
+  const offline = deliverFollowUp('instagram', 'ig-user', 'Hi', undefined, multiEnv, 'ig-2', vi.fn<typeof fetch>(async () => { throw new TypeError('fetch failed'); }));
+  await expect(offline).rejects.toThrow();
+  await expect(offline).rejects.not.toThrow(/returned HTTP/);
 });
 
 it('rejects oversized Instagram follow-ups before claiming, uses human-friendly 24h wording, and preserves channel on replay', async () => {

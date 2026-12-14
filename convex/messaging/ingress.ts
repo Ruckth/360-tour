@@ -7,6 +7,7 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { adapters } from './channels';
+import { normalizeWhatsAppPhone } from './channels/whatsapp';
 import { inboundContent, inboundValidator, likeOnly, socialChannel, stickerOnly, type InboundEvent, type SocialChannel } from './channels/adapter';
 import { recordStaffEcho } from './channelEchoes';
 import { queueStaffAlert } from './staffRequests';
@@ -18,13 +19,6 @@ import { consumeChatAdmission } from './chatAdmission';
 import { accountPropertyPatch } from './accountProperties';
 import { channelEnv } from '../lib/env';
 import { DELIVERY_UPDATE_BATCH, deliveryUpdates } from './deliveryStatus';
-
-function normalizeWhatsAppPhone(value?: string): string | undefined {
-  if (!value) return undefined;
-  const cleaned = value.trim();
-  if (!/^\+?\d{6,15}$/.test(cleaned)) return undefined;
-  return cleaned.startsWith('+') ? cleaned.slice(1) : cleaned;
-}
 
 function accountCompatible(row: Doc<'conversations'>, accountId?: string): boolean {
   if (!accountId) return true;
