@@ -217,6 +217,21 @@ Shared development uses the corresponding `optimistic-turtle-573.convex.site` ho
 
 Put `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, each provider's `*_APP_SECRET` (or `META_APP_SECRET`), `*_VERIFY_TOKEN`, `*_ACCESS_TOKEN`, and graph versions in **Convex**. Set Convex `SITE_URL` to the public website origin so confirmation/payment/catalogue links work. WhatsApp stores the signed payload's phone-number ID, with `WHATSAPP_PHONE_NUMBER_ID` as a fallback. Replies send native cards on every channel and fall back to text if a provider refuses one; `MESSAGING_IMAGE_SECRET` in Convex and Vercel enables JPEG conversion. Staff replies use the authenticated Start admin route (`/api/admin/chat/reply`), which claims the reply and hands the send to the Convex action `messaging/adminReply:deliverChannel`, so the provider tokens, graph versions and pinned account IDs live in Convex only.
 
+### Staff replies send from Convex
+
+Staff replies to LINE, Messenger, Instagram and WhatsApp read only the **Convex** keys, the same ones the AI replies use. Each reply goes out from the account its claim checked. If a key is missing in Convex:
+
+- **No token for the channel:** the reply is refused with "<channel> replies are not configured" and nothing is sent.
+- **Messenger** with `FACEBOOK_ACCESS_TOKEN` and `FACEBOOK_PAGE_ID`: every reply goes out from that Page. A conversation recorded under another Page is refused before sending.
+- **Instagram** with only `INSTAGRAM_ACCESS_TOKEN`: the reply goes to the conversation's recorded account, or to `/me` when none was recorded. No account is refused. Setting `INSTAGRAM_ACCOUNT_ID` pins one account: conversations under another account are refused, and unscoped threads use it.
+- **LINE** with only `LINE_CHANNEL_ACCESS_TOKEN`: that token is used for every conversation and the destination is not checked. `LINE_CHANNEL_DESTINATION`, or a `LINE_CHANNEL_SECRETS` map with a single entry, adds the check.
+- **WhatsApp** with `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`: the reply goes out from the conversation's phone number ID, or from `WHATSAPP_PHONE_NUMBER_ID` when none was recorded. No number is refused.
+- **No `*_ACCESS_TOKENS` map:** the single token is used for every account. Per-account routing needs the map in Convex.
+
+Before merging the release that moved staff replies to Convex (#278), compare these key names (names only) between Vercel Production and Convex Production and copy any that are missing in Convex. A pinned ID or map that exists only in Vercel changes which account a reply uses, or whether it is refused.
+
+The release after #278 removes `adminReply.complete`, the mutation builds before #278 use to record a staff reply they sent. After that, an instant Vercel rollback to a build from before #278 breaks staff social replies: the channel gets the reply, but the transcript never records it and the attempt times out.
+
 ### Multi-resort social account credentials (default off)
 
 Single-channel deployments keep using `LINE_CHANNEL_SECRET` / `LINE_CHANNEL_ACCESS_TOKEN` and each Meta channel's `*_ACCESS_TOKEN` with no extra setup. To serve multiple resorts on separate bots, Pages, Instagram accounts or WhatsApp numbers, set the optional JSON maps (all default off):

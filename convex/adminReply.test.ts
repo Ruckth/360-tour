@@ -5,6 +5,23 @@ import { convexTest, type TestConvex } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
+import * as staffReply from "./messaging/channels/staffReply";
+
+// Passes through to the real sender unless a test makes it throw.
+const { sendSpy } = vi.hoisted(() => ({ sendSpy: { throwNext: false } }));
+vi.mock("./messaging/channels/staffReply", async (importOriginal) => {
+  const original = await importOriginal<typeof staffReply>();
+  return {
+    ...original,
+    sendStaffReply: (...args: Parameters<typeof original.sendStaffReply>) => {
+      if (sendSpy.throwNext) {
+        sendSpy.throwNext = false;
+        throw new Error("unexpected sender bug");
+      }
+      return original.sendStaffReply(...args);
+    },
+  };
+});
 
 const modules = import.meta.glob("./**/*.ts");
 const adminEmail = "admin@example.com";
@@ -134,19 +151,24 @@ describe("staff channel replies delivered from Convex", () => {
     vi.unstubAllGlobals();
   });
 
-  async function claimed(channel: "web" | "line" | "facebook" | "instagram" | "whatsapp", requestId: string, content = "Hello") {
+  const rid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  type Channel = "web" | "line" | "facebook" | "instagram" | "whatsapp";
+  async function claimed(channel: Channel, requestId: string, options: { content?: string; accountId?: string } = {}) {
     const t = convexTest(schema, modules);
     const admin = await asTestOwner(t, { emailVerified: true, email: adminEmail, tokenIdentifier: "admin-token" });
     const sessionId = await t.run(async (ctx) => {
       const id = await ctx.db.insert("conversations", {
         channel, createdAt: Date.now(), ...(channel === "web" ? {} : { channelRecipientId: `${channel}-guest` }),
+        ...(options.accountId ? { channelAccountId: options.accountId } : {}),
       });
       await ctx.db.insert("messages", { sessionId: id, role: "user", content: "Hi", timestamp: Date.now() - 60_000 });
       return id;
     });
-    expect(await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId, content })).toMatchObject({ state: "new" });
+    expect(await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId, content: options.content ?? "Hello" })).toMatchObject({ state: "new" });
     return { t, admin, sessionId };
   }
+  const deliver = (caller: { action: TestConvex<typeof schema>["action"] }, requestId: string) =>
+    caller.action(api.messaging.adminReply.deliverChannel, { requestId });
   const attempt = (t: TestConvex<typeof schema>, requestId: string) =>
     t.run((ctx) => ctx.db.query("adminReplyAttempts").withIndex("by_requestId", (q) => q.eq("requestId", requestId)).unique());
   const providerRows = (t: TestConvex<typeof schema>) => t.run((ctx) => ctx.db.query("providerMessages").collect());
@@ -154,8 +176,8 @@ describe("staff channel replies delivered from Convex", () => {
   it("completes a Web reply without calling any provider", async () => {
     const send = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", send);
-    const { t, admin, sessionId } = await claimed("web", "web-1");
-    expect(await admin.action(api.messaging.adminReply.deliverChannel, { requestId: "web-1" })).toEqual({ ok: true });
+    const { t, admin, sessionId } = await claimed("web", rid(1));
+    expect(await deliver(admin, rid(1))).toEqual({ ok: true });
     expect(send).not.toHaveBeenCalled();
     expect(await t.run((ctx) => ctx.db.get(sessionId))).toMatchObject({ inboxState: "done", messageCount: 1 });
   });
@@ -169,24 +191,22 @@ describe("staff channel replies delivered from Convex", () => {
     for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
     const send = vi.fn<typeof fetch>(async () => Response.json(answer));
     vi.stubGlobal("fetch", send);
-    const { t, admin } = await claimed(channel, `${channel}-ok`);
-    expect(await admin.action(api.messaging.adminReply.deliverChannel, { requestId: `${channel}-ok` })).toEqual({ ok: true });
-    const row = await attempt(t, `${channel}-ok`);
-    expect(row).toMatchObject({ status: "sent" });
+    const { t, admin } = await claimed(channel, rid(2));
+    expect(await deliver(admin, rid(2))).toEqual({ ok: true });
+    expect(await attempt(t, rid(2))).toMatchObject({ status: "sent" });
     const message = await t.run((ctx) => ctx.db.query("messages").filter((q) => q.eq(q.field("source"), "admin")).unique());
     expect((await providerRows(t)).map((r) => ({ id: r.providerMessageId, messageId: r.messageId }))).toEqual(ids.map((id) => ({ id, messageId: message?._id })));
     // Replaying the request reports success without a second send.
-    expect(await admin.action(api.messaging.adminReply.deliverChannel, { requestId: `${channel}-ok` })).toEqual({ ok: true });
+    expect(await deliver(admin, rid(2))).toEqual({ ok: true });
     expect(send).toHaveBeenCalledOnce();
   });
 
   it("returns Meta's classified rejection and fails the attempt", async () => {
     vi.stubEnv("FACEBOOK_ACCESS_TOKEN", "fb");
     vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => Response.json({ error: { code: 10, error_subcode: 2018278, message: "window" } }, { status: 400 })));
-    const { t, admin, sessionId } = await claimed("facebook", "fb-rejected");
-    const result = await admin.action(api.messaging.adminReply.deliverChannel, { requestId: "fb-rejected" });
-    expect(result).toEqual({ ok: false, error: expect.stringMatching(/^Facebook Messenger rejected the reply \(400\): The 24-hour messaging window has closed/) });
-    expect(await attempt(t, "fb-rejected")).toMatchObject({ status: "failed" });
+    const { t, admin, sessionId } = await claimed("facebook", rid(3));
+    expect(await deliver(admin, rid(3))).toEqual({ ok: false, error: expect.stringMatching(/^Facebook Messenger rejected the reply \(400\): The 24-hour messaging window has closed/) });
+    expect(await attempt(t, rid(3))).toMatchObject({ status: "failed" });
     expect(await t.run((ctx) => ctx.db.get(sessionId))).toMatchObject({ inboxReason: "send_failed" });
   });
 
@@ -195,12 +215,23 @@ describe("staff channel replies delivered from Convex", () => {
     vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "phone-1");
     const send = vi.fn<typeof fetch>(async () => { throw new TypeError("network"); });
     vi.stubGlobal("fetch", send);
-    const { t, admin } = await claimed("whatsapp", "wa-lost");
-    expect(await admin.action(api.messaging.adminReply.deliverChannel, { requestId: "wa-lost" }))
-      .toEqual({ ok: false, error: "WhatsApp delivery could not be confirmed. Check WhatsApp before resending." });
-    await expect(admin.action(api.messaging.adminReply.deliverChannel, { requestId: "wa-lost" })).rejects.toThrow(/already attempted/);
+    const { t, admin } = await claimed("whatsapp", rid(4));
+    expect(await deliver(admin, rid(4))).toEqual({ ok: false, error: "WhatsApp delivery could not be confirmed. Check WhatsApp before resending." });
+    await expect(deliver(admin, rid(4))).rejects.toThrow(/already attempted/);
     expect(send).toHaveBeenCalledOnce();
-    expect(await attempt(t, "wa-lost")).toMatchObject({ status: "failed" });
+    expect(await attempt(t, rid(4))).toMatchObject({ status: "failed" });
+  });
+
+  it("closes the attempt as unconfirmed at once when the sender throws", async () => {
+    vi.stubEnv("LINE_CHANNEL_ACCESS_TOKEN", "line");
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>());
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { t, admin } = await claimed("line", rid(5));
+    sendSpy.throwNext = true;
+    expect(await deliver(admin, rid(5))).toEqual({ ok: false, error: "LINE delivery could not be confirmed. Check LINE before resending." });
+    expect(await attempt(t, rid(5))).toMatchObject({ status: "failed", error: "LINE delivery could not be confirmed. Check LINE before resending." });
+    expect(logged).toHaveBeenCalledWith("Staff channel reply threw", { channel: "line", message: "unexpected sender bug" });
+    logged.mockRestore();
   });
 
   it("records the accepted parts of a partial Instagram send", async () => {
@@ -208,38 +239,96 @@ describe("staff channel replies delivered from Convex", () => {
     vi.stubGlobal("fetch", vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ message_id: "mid.part1" }))
       .mockResolvedValueOnce(new Response("upstream", { status: 503 })));
-    const { t, admin } = await claimed("instagram", "ig-partial", "ก".repeat(400));
-    const result = await admin.action(api.messaging.adminReply.deliverChannel, { requestId: "ig-partial" });
-    expect(result).toEqual({ ok: false, error: expect.stringMatching(/^Instagram accepted 1 of 2 message parts before failing\. Check Instagram before resending\./) });
-    expect(await attempt(t, "ig-partial")).toMatchObject({ status: "failed" });
+    const { t, admin } = await claimed("instagram", rid(6), { content: "ก".repeat(400) });
+    expect(await deliver(admin, rid(6))).toEqual({ ok: false, error: expect.stringMatching(/^Instagram accepted 1 of 2 message parts before failing\. Check Instagram before resending\./) });
+    expect(await attempt(t, rid(6))).toMatchObject({ status: "failed" });
     expect((await providerRows(t)).map((r) => [r.providerMessageId, r.messageId])).toEqual([["mid.part1", undefined]]);
   });
 
-  it("only lets the claiming admin start the send, once, and keeps the desk from closing a Convex send", async () => {
+  it("records the ids of a send the 90 s expiry closed first, and says it was sent", async () => {
+    vi.stubEnv("FACEBOOK_ACCESS_TOKEN", "fb");
+    const holder: { t?: TestConvex<typeof schema> } = {};
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => {
+      await holder.t!.mutation(internal.messaging.inboxLifecycle.expireStaffSend, { requestId: rid(7) });
+      return Response.json({ message_id: "mid.late" });
+    }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { t, admin, sessionId } = await claimed("facebook", rid(7));
+    holder.t = t;
+    expect(await deliver(admin, rid(7))).toEqual({ ok: false, error: "Sent, but it was marked timed out first. Check the transcript before resending." });
+    expect(await attempt(t, rid(7))).toMatchObject({ status: "failed", error: "Reply confirmation timed out. Check the channel before resending." });
+    expect(await providerRows(t)).toEqual([expect.objectContaining({ providerMessageId: "mid.late", sessionId, status: "sent" })]);
+  });
+
+  it("reports an accepted reply whose transcript could not be confirmed", async () => {
+    vi.stubEnv("FACEBOOK_ACCESS_TOKEN", "fb");
+    const holder: { t?: TestConvex<typeof schema>; sessionId?: string } = {};
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => {
+      // The chat disappears mid-send, so neither the completion nor the failure can be recorded.
+      await holder.t!.run((ctx) => ctx.db.delete(holder.sessionId as never));
+      return Response.json({ message_id: "mid.orphan" });
+    }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { t, admin, sessionId } = await claimed("facebook", rid(8));
+    Object.assign(holder, { t, sessionId });
+    expect(await deliver(admin, rid(8))).toEqual({ ok: false, error: "The channel accepted the reply, but the transcript did not update. Check before resending." });
+  });
+
+  it("sends from the account the claim validated, and re-checks an attempt that has none", async () => {
+    vi.stubEnv("FACEBOOK_ACCESS_TOKENS", JSON.stringify({ "page-1": "tok-1", "page-2": "tok-2" }));
+    const send = vi.fn<typeof fetch>(async () => Response.json({ message_id: "mid.1" }));
+    vi.stubGlobal("fetch", send);
+    const { t, admin, sessionId } = await claimed("facebook", rid(9), { accountId: "page-1" });
+    await t.run((ctx) => ctx.db.patch(sessionId, { channelAccountId: "page-2" }));
+    expect(await deliver(admin, rid(9))).toEqual({ ok: true });
+    expect(send.mock.calls[0][0]).toBe("https://graph.facebook.com/v25.0/page-1/messages");
+
+    vi.unstubAllEnvs();
+    vi.stubEnv("FACEBOOK_ACCESS_TOKEN", "fb");
+    const legacy = await claimed("facebook", rid(10));
+    expect((await attempt(legacy.t, rid(10)))?.accountId).toBeUndefined();
+    vi.stubEnv("FACEBOOK_PAGE_ID", "page-1");
+    await legacy.t.run((ctx) => ctx.db.patch(legacy.sessionId, { channelAccountId: "page-2" }));
+    await expect(deliver(legacy.admin, rid(10))).rejects.toThrow(/account mismatch/);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("only lets the claiming desk admin start the send, once, and keeps the desk from closing a Convex send", async () => {
     vi.stubEnv("LINE_CHANNEL_ACCESS_TOKEN", "line");
     const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", send);
-    const { t, admin } = await claimed("line", "line-owned");
+    const { t, admin } = await claimed("line", rid(11));
     const other = await asTestOwner(t, { emailVerified: true, email: "other@example.com", tokenIdentifier: "other-token" });
-    await expect(other.action(api.messaging.adminReply.deliverChannel, { requestId: "line-owned" })).rejects.toThrow(/another sender/);
-    await expect(admin.action(api.messaging.adminReply.deliverChannel, { requestId: "missing" })).rejects.toThrow(/not found/);
+    await expect(deliver(other, rid(11))).rejects.toThrow(/another sender/);
+    const guest = t.withIdentity({ emailVerified: true, email: "guest@example.com", tokenIdentifier: "guest-token" });
+    await expect(deliver(guest, rid(11))).rejects.toThrow();
+    await expect(deliver(t, rid(11))).rejects.toThrow(/Not authenticated/);
+    await expect(deliver(admin, rid(99))).rejects.toThrow(/not found/);
+    await expect(deliver(admin, "not-a-uuid")).rejects.toThrow(/Invalid reply request/);
     expect(send).not.toHaveBeenCalled();
 
     // A started Convex send can only be closed by Convex: the old desk path is refused.
-    await admin.mutation(internal.messaging.adminReply.beginChannelDelivery, { requestId: "line-owned" });
-    await expect(admin.mutation(api.messaging.adminReply.complete, { requestId: "line-owned" })).rejects.toThrow(/another sender/);
-    await expect(admin.action(api.messaging.adminReply.deliverChannel, { requestId: "line-owned" })).rejects.toThrow(/already attempted/);
+    await admin.mutation(internal.messaging.adminReply.beginChannelDelivery, { requestId: rid(11) });
+    await expect(admin.mutation(api.messaging.adminReply.complete, { requestId: rid(11) })).rejects.toThrow(/another sender/);
+    await expect(admin.mutation(api.messaging.adminReply.fail, { requestId: rid(11), error: "x" })).rejects.toThrow(/another sender/);
+    await expect(deliver(admin, rid(11))).rejects.toThrow(/already attempted/);
     expect(send).not.toHaveBeenCalled();
+    expect(await attempt(t, rid(11))).toMatchObject({ status: "pending" });
   });
 
-  it("refuses a stale claim that the 90 s expiry already closed", async () => {
+  it("refuses a stale claim: one the expiry closed, or one the conversation moved on from", async () => {
     vi.stubEnv("LINE_CHANNEL_ACCESS_TOKEN", "line");
     const send = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", send);
-    const { t, admin } = await claimed("line", "line-stale");
-    await t.mutation(internal.messaging.inboxLifecycle.expireStaffSend, { requestId: "line-stale" });
-    await expect(admin.action(api.messaging.adminReply.deliverChannel, { requestId: "line-stale" })).rejects.toThrow(/already attempted/);
+    const { t, admin, sessionId } = await claimed("line", rid(12));
+    await t.mutation(internal.messaging.inboxLifecycle.expireStaffSend, { requestId: rid(12) });
+    await expect(deliver(admin, rid(12))).rejects.toThrow(/already attempted/);
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("adminReplyAttempts", { requestId: rid(13), sessionId, adminEmail, content: "Hi", status: "pending", createdAt: Date.now() });
+      await ctx.db.patch(sessionId, { inboxSendRequestId: rid(14) });
+    });
+    await expect(deliver(admin, rid(13))).rejects.toThrow("This conversation changed before sending. Nothing was sent.");
     expect(send).not.toHaveBeenCalled();
   });
 });
-

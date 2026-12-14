@@ -1,6 +1,8 @@
 import { INSTAGRAM_TEXT_BYTE_LIMIT, splitUtf8Text, utf8ByteLength } from './richMessages';
 
 export const MAX_ADMIN_REPLY_LENGTH = 1000;
+/** Desk replies use a UUID request id; for LINE it is also the push retry key. */
+export const REPLY_REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export { INSTAGRAM_TEXT_BYTE_LIMIT };
 
 export function splitInstagramStaffReply(content: string): string[] {

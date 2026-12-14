@@ -8,7 +8,7 @@ import { patchSessionAfterMessages } from './adminChatMetadata';
 import { getChannelReplyWindow } from './channelReplyWindow';
 import { answerAccepted, assertNoPendingStaffSend, latestGuestId, sendFailed } from './inboxState';
 
-import { MAX_ADMIN_REPLY_LENGTH } from '../shared/adminReply';
+import { MAX_ADMIN_REPLY_LENGTH, REPLY_REQUEST_ID_PATTERN } from '../shared/adminReply';
 import { INSTAGRAM_TEXT_BYTE_LIMIT, utf8ByteLength } from '../shared/richMessages';
 import { channelDisplayName, lineAccountConfigConflict, metaAccountConfigConflict, parseScopedVisitorAccountId } from '../shared/socialAccounts';
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
@@ -96,6 +96,12 @@ async function resolveSessionAccountId(ctx: QueryCtx | MutationCtx, session: Doc
   );
 }
 
+/** A conversation account the deployment's account configuration does not allow, or null. */
+function accountConflict(channel: Doc<'conversations'>['channel'], accountId: string | null) {
+  if (channel === 'facebook' || channel === 'instagram') return metaAccountConfigConflict(channel, accountId, runtimeEnv());
+  return channel === 'line' ? lineAccountConfigConflict(accountId, runtimeEnv()) : null;
+}
+
 const claimArgs = { sessionId: v.id('conversations'), requestId: v.string(), content: v.string(), replyToMessageId: v.optional(v.id('messages')) };
 type ClaimArgs = { sessionId: Id<'conversations'>; requestId: string; content: string; replyToMessageId?: Id<'messages'>; followUpMode?: 'manual' | 'utility'; templateKey?: string };
 
@@ -143,13 +149,8 @@ async function claimReply(ctx: MutationCtx, email: string, args: ClaimArgs) {
     if (staffChannelBlocked) refuse('refused', staffChannelBlocked);
 
     const accountId = await resolveSessionAccountId(ctx, session);
-    if (session.channel === 'facebook' || session.channel === 'instagram') {
-      const accountConflict = metaAccountConfigConflict(session.channel, accountId, runtimeEnv());
-      if (accountConflict) refuse('refused', accountConflict);
-    } else if (session.channel === 'line') {
-      const accountConflict = lineAccountConfigConflict(accountId, runtimeEnv());
-      if (accountConflict) refuse('refused', accountConflict);
-    }
+    const conflict = accountConflict(session.channel, accountId);
+    if (conflict) refuse('refused', conflict);
 
     const replyWindow = await getChannelReplyWindow(ctx, session);
     if (args.followUpMode) {
@@ -168,7 +169,7 @@ async function claimReply(ctx: MutationCtx, email: string, args: ClaimArgs) {
       requestId,
       sessionId: args.sessionId,
       adminEmail: email,
-      followUpMode: args.followUpMode, templateKey: args.templateKey,
+      followUpMode: args.followUpMode, templateKey: args.templateKey, ...(accountId ? { accountId } : {}),
       ...(args.followUpMode ? {transportStartedAt: Date.now()} : {}),
       content,
       status: 'pending',
@@ -266,6 +267,7 @@ export const beginChannelDelivery = internalMutation({
   args: { requestId: v.string() },
   handler: async (ctx, { requestId }) => {
     if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
+    if (!REPLY_REQUEST_ID_PATTERN.test(requestId)) refuse('refused', 'Invalid reply request');
     const attempt = await ctx.db.query('adminReplyAttempts').withIndex('by_requestId', q => q.eq('requestId', requestId)).unique();
     if (!attempt) refuse('not_found', 'Reply request not found');
     const identity = await ctx.auth.getUserIdentity();
@@ -273,16 +275,28 @@ export const beginChannelDelivery = internalMutation({
     const session = await ctx.db.get(attempt.sessionId);
     if (!session || session.channel === 'email' || session.channel === 'sms' || attempt.followUpMode) refuse('refused', 'This reply is not an in-window channel reply');
     if (attempt.status === 'sent') return { state: 'sent' as const };
-    if (attempt.status !== 'pending' || attempt.transportStartedAt !== undefined || session.inboxSendRequestId !== requestId) {
+    if (attempt.status !== 'pending' || attempt.transportStartedAt !== undefined) {
       refuse('refused', 'This reply was already attempted. Check the transcript before sending again.');
     }
+    if (session.inboxSendRequestId !== requestId) refuse('refused', 'This conversation changed before sending. Nothing was sent.');
+    // Send from the account the claim validated. An attempt claimed without one re-checks the account here.
+    let accountId = attempt.accountId ?? null;
+    if (!accountId) {
+      accountId = await resolveSessionAccountId(ctx, session);
+      const conflict = accountConflict(session.channel, accountId);
+      if (conflict) refuse('refused', conflict);
+    }
     await ctx.db.patch(attempt._id, { transportStartedAt: Date.now() });
-    return { state: 'pending' as const, channel: session.channel, recipient: recipientForSession(session) ?? null,
-      accountId: await resolveSessionAccountId(ctx, session), content: attempt.content };
+    return { state: 'pending' as const, channel: session.channel, recipient: recipientForSession(session) ?? null, accountId, content: attempt.content };
   },
 });
 
 const TRANSCRIPT_FAILED = 'Channel accepted the reply; transcript confirmation failed. Check before resending.';
+/** Logs a swallowed failure: channel and error text only, never tokens or provider bodies. */
+const logFailure = (what: string, channel: string, error: unknown) => console.error(what, {
+  channel, message: error instanceof Error ? error.message : String(error),
+  ...(error && typeof error === 'object' && 'data' in error && error.data && typeof error.data === 'object' && 'code' in error.data ? { code: error.data.code } : {}),
+});
 type ChannelDelivery = { ok: true; parts?: number } | { ok: false; error: string };
 
 /**
@@ -295,21 +309,34 @@ export const deliverChannel = adminAction({
     const reply = await ctx.runMutation(internal.messaging.adminReply.beginChannelDelivery, { requestId });
     if (reply.state === 'sent') return { ok: true };
     const { channel, recipient } = reply;
-    const result: StaffReplyResult = channel === 'web' ? { partsSent: 0, providerMessageIds: [] }
-      : !recipient ? { partsSent: 0, providerMessageIds: [], failed: 'This chat has no channel recipient' }
-        : await sendStaffReply({ channel, recipient, accountId: reply.accountId, content: reply.content, requestId }, runtimeEnv());
+    let result: StaffReplyResult;
+    try {
+      result = channel === 'web' ? { partsSent: 0, providerMessageIds: [] }
+        : !recipient ? { partsSent: 0, providerMessageIds: [], failed: 'This chat has no channel recipient' }
+          : await sendStaffReply({ channel, recipient, accountId: reply.accountId, content: reply.content, requestId }, runtimeEnv());
+    } catch (error) {
+      // Unexpected: the send may have gone out, so close the attempt now as unconfirmed rather than at the expiry.
+      logFailure('Staff channel reply threw', channel, error);
+      const label = channelDisplayName(channel);
+      result = { partsSent: 0, providerMessageIds: [], failed: `${label} delivery could not be confirmed. Check ${label} before resending.` };
+    }
     const ids = result.providerMessageIds.length ? { providerMessageIds: result.providerMessageIds } : {};
     const finish = internal.messaging.adminReply.finishProviderSend;
     if (result.failed) {
       // If this record fails too, the 90 s expiry still closes the attempt as unconfirmed.
-      await ctx.runMutation(finish, { requestId, error: result.failed, ...ids }).catch(() => null);
+      await ctx.runMutation(finish, { requestId, error: result.failed, ...ids }).catch(error => logFailure('Staff reply failure record failed', channel, error));
       return { ok: false, error: result.failed };
     }
     try {
       await ctx.runMutation(finish, { requestId, ...ids });
-    } catch {
-      await ctx.runMutation(finish, { requestId, error: TRANSCRIPT_FAILED, ...ids }).catch(() => null);
-      return { ok: false, error: 'The channel accepted the reply, but the transcript did not update. Check before resending.' };
+    } catch (error) {
+      logFailure('Staff reply completion failed', channel, error);
+      // This also records the accepted ids when the 90 s expiry closed the attempt first.
+      const closed = await ctx.runMutation(finish, { requestId, error: TRANSCRIPT_FAILED, ...ids })
+        .catch(recordError => logFailure('Staff reply failure record failed', channel, recordError));
+      return { ok: false, error: closed === 'already_closed'
+        ? 'Sent, but it was marked timed out first. Check the transcript before resending.'
+        : 'The channel accepted the reply, but the transcript did not update. Check before resending.' };
     }
     return { ok: true, ...(result.partsSent > 1 ? { parts: result.partsSent } : {}) };
   },
@@ -329,8 +356,10 @@ async function finishAttempt(ctx: MutationCtx, requestId: string, mode: 'provide
   }
   if (attempt.status === 'sent') return null;
   if (attempt.status !== 'pending') {
-    if (error !== undefined) return null;
-    refuse('refused', 'Reply request is not pending');
+    if (error === undefined) refuse('refused', 'Reply request is not pending');
+    // The expiry closed it first; ids the channel accepted afterwards still reach delivery statuses.
+    await recordProviderMessages(ctx, attempt.sessionId, providerMessageIds);
+    return 'already_closed' as const;
   }
   if (error !== undefined) {
     await sendFailed(ctx, attempt.sessionId, attempt.replyToMessageId, error, requestId, !!attempt.followUpMode);

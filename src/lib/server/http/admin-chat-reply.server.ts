@@ -2,9 +2,9 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { errorText } from "@/shared/format/errors";
+import { REPLY_REQUEST_ID_PATTERN } from "convex/shared/adminReply";
 
 const MAX_REPLY_LENGTH = 1000;
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function sendAdminReply(request: Request) {
   const authorization = request.headers.get("authorization");
@@ -28,7 +28,7 @@ export async function sendAdminReply(request: Request) {
   if (
     typeof sessionId !== "string" ||
     typeof requestId !== "string" ||
-    !UUID_PATTERN.test(requestId) ||
+    !REPLY_REQUEST_ID_PATTERN.test(requestId) ||
     typeof content !== "string" ||
     (replyToMessageId !== undefined && typeof replyToMessageId !== "string") ||
     content.trim().length < 1 ||

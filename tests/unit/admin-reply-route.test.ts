@@ -121,7 +121,7 @@ describe("admin reply endpoint configuration", () => {
     // The action call itself failed: the route asks to close the attempt, which Convex refuses once its own send began.
     mutation.mockReset()
       .mockResolvedValueOnce({ state: "new", channel: "line", recipient: "U1", accountId: null })
-      .mockRejectedValueOnce(new Error("No authorized channel delivery is in progress."));
+      .mockRejectedValueOnce(new Error("This reply belongs to another sender."));
     action.mockReset().mockRejectedValueOnce(new Error("[CONVEX A(messaging/adminReply:deliverChannel)] Server Error"));
     const lost = await POST(request());
     expect(lost.status).toBe(502);

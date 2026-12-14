@@ -236,6 +236,8 @@ export const messagingTables = {
     transportStartedAt: v.optional(v.number()),
     followUpMode: v.optional(v.union(v.literal('manual'), v.literal('utility'))),
     templateKey: v.optional(v.string()),
+    /** The channel account the claim validated; the send goes out from this one. */
+    accountId: v.optional(v.string()),
 		requestId: v.string(),
 		sessionId: v.id('conversations'),
 		adminEmail: v.string(),
