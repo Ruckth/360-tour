@@ -4,7 +4,7 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { attachPhotoUpload } from './photos';
-import { turnaroundProblem } from '../../shared/appointmentWindow';
+import { blockMinutes, bookingWindow, turnaroundProblem } from '../../shared/appointmentWindow';
 import { type DayPlan, type RosterBreak } from '../../shared/serviceScheduleTypes';
 import { initializeWeeklyPattern } from './rosterHistory';
 import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, openStarts, staffBusyRanges } from './serviceSlots';
@@ -265,10 +265,9 @@ export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointm
 	if (!staff || staff.status !== 'active' || !service.staffIds.includes(staff._id)) {
 		refuse('refused', `${staff?.name ?? 'This staff member'} doesn't perform ${service.name}`);
 	}
-	const end = appointment.start + option.durationMin * MINUTE;
-	const blockedUntil = end + service.bufferMin * MINUTE;
+	const { end, blockedUntil } = bookingWindow(appointment.start, option.durationMin, service.bufferMin);
 	if ((await staffBusyRanges(ctx, staff, appointment.start, blockedUntil, appointment._id)).length) {
-		refuse('refused', `${staff.name} isn't free for the full ${option.durationMin + service.bufferMin} minutes this service needs`);
+		refuse('refused', `${staff.name} isn't free for the full ${blockMinutes(option.durationMin, service.bufferMin)} minutes this service needs`);
 	}
 	const rangeOffer = option.rangedPrice
 		? buildServiceRangeOffer({
@@ -286,6 +285,7 @@ export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointm
 		serviceNameSnapshot: service.name,
 		end,
 		blockedUntil,
+		serviceDurationMin: option.durationMin,
 		price: option.price,
 		currency: service.currency,
 		rangeOffer,

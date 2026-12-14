@@ -5,7 +5,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { internalMutation, internalQuery } from '../_generated/server';
 import { cancelAppointmentRecord } from './private/appointmentChanges';
-import { appointmentRevision } from '../shared/appointmentWindow';
+import { appointmentRevision, blockMinutes, serviceMinutes } from '../shared/appointmentWindow';
 import { bookingsByPhone } from '../bookings/model';
 import { assertChatWriteAllowed } from '../messaging/model';
 import { assertSameProposalIdentity } from '../shared/chatWriteGuard';
@@ -83,7 +83,7 @@ export const checkServiceAvailability = internalQuery({
 			: {};
 		assertValidIsoDate(args.date, 'Date');
 		const staff = await activeServiceStaff(ctx, service);
-		const { slots, rostered } = await serviceDayAvailability(ctx, staff, localDayRange(args.date), (option.durationMin + service.bufferMin) * MINUTE);
+		const { slots, rostered } = await serviceDayAvailability(ctx, staff, localDayRange(args.date), blockMinutes(option.durationMin, service.bufferMin) * MINUTE);
 		const openTimes = slots.map((slot) => resortLocalParts(slot.start).time);
 		// Nobody rostered yet is not the same as fully booked.
 		if (!slots.length && !rostered) {
@@ -252,7 +252,7 @@ async function prepareQuote(
 	const staff = await activeServiceStaff(ctx, service);
 	const requestedName = args.staffPreference?.trim();
 	const preferred = requestedName ? staff.find((person) => firstName(person.name).toLowerCase() === requestedName.toLowerCase()) : undefined;
-	const { slots, rostered } = await serviceDayAvailability(ctx, preferred ? [preferred] : staff, localDayRange(args.date), (option.durationMin + service.bufferMin) * MINUTE);
+	const { slots, rostered } = await serviceDayAvailability(ctx, preferred ? [preferred] : staff, localDayRange(args.date), blockMinutes(option.durationMin, service.bufferMin) * MINUTE);
 	if (!slots.some((slot) => slot.start === start)) {
 		if (!slots.length && !rostered) {
 			// A preferred therapist can be off even when another therapist is rostered.
@@ -321,7 +321,7 @@ async function appointmentResult(ctx: ReadCtx, quote: ServiceQuote, appointment:
 		paymentRequired: Boolean(appointment.rangeOffer),
 		depositPaid: appointment.amountPaid > 0,
 		...rangeOfferFields(appointment.rangeOffer),
-		service: quote.serviceName, durationMin: quote.durationMin ?? (appointment.end - appointment.start) / MINUTE, price: appointment.price, currency: appointment.currency, ...resortLocalParts(appointment.start),
+		service: quote.serviceName, durationMin: quote.durationMin ?? serviceMinutes(appointment), price: appointment.price, currency: appointment.currency, ...resortLocalParts(appointment.start),
 		staff: firstName((await ctx.db.get(appointment.staffId))?.name ?? 'Staff'), alreadyConfirmed
 	};
 }
@@ -382,7 +382,7 @@ export const createChatServiceAppointments = internalMutation({
 			} catch (error) {
 				if (!(error instanceof Error) || error.message !== SLOT_CONFLICT) throw error;
 				// Alternatives account for the items booked before this one, which roll back with this refusal.
-				const slots = service ? await openStarts(ctx, staff, resortLocalParts(input.start).date, (input.durationMin + service.bufferMin) * MINUTE) : [];
+				const slots = service ? await openStarts(ctx, staff, resortLocalParts(input.start).date, blockMinutes(input.durationMin, service.bufferMin) * MINUTE) : [];
 				refuse('service_item_conflict', SLOT_CONFLICT, { item: index, alternatives: nearestTimes(slots, input.start) });
 			}
 			// Each appointment spends one booking. Outside the try/catch: a refusal rolls back the whole list.

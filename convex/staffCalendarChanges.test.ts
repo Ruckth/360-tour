@@ -233,8 +233,12 @@ describe('appointment changes', () => {
 		await admin.mutation(api.services.commands.updateService.updateService, { serviceId, price: 7000 });
 		await expect(admin.mutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails, edit)).rejects.toThrow('service changed');
 		expect(await get(id)).toMatchObject({ price: 200000, currency: 'THB' });
+		expect(await get(id)).toMatchObject({ serviceDurationMin: 60 });
 		await admin.mutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails, { ...edit, expectedService: { ...expectedService, price: 7000 } });
 		expect((await history(id))[0]).toMatchObject({ currencyBefore: 'THB', currencyAfter: 'USD', changes: expect.arrayContaining([{ field: 'price', from: 200000, to: 7000 }]) });
+		// The new length is saved with the service; history keeps showing only the fields it showed before.
+		expect(await get(id)).toMatchObject({ serviceDurationMin: 45, end: at('09:45'), blockedUntil: at('09:50') });
+		expect((await history(id))[0].changes.map(change => change.field)).not.toContain('serviceDurationMin');
 		await admin.mutation(api.services.commands.markAppointmentPaid.markAppointmentPaid, { appointmentId: id });
 		expect((await history(id))[0]).toMatchObject({ currencyBefore: 'USD', currencyAfter: 'USD' });
 	});

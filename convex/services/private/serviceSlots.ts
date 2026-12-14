@@ -19,6 +19,7 @@ import { patternForDate, patternsForRange } from './rosterHistory';
 import { validateAppointmentIntake } from './intake';
 import { assertServiceOptionMatch, resolveServiceOption } from './serviceCatalog';
 import { refuse } from '../../shared/refuse';
+import { bookingWindow } from '../../shared/appointmentWindow';
 import { appendRecordHistory } from '../../audit/model';
 
 const MINUTE = 60_000;
@@ -292,8 +293,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	if (!service) refuse('refused', 'Service unavailable');
 	const option = resolveServiceOption(service, input.durationMin);
 	assertServiceOptionMatch(option, service.currency, input.expectedPrice, input.expectedRange);
-	const end = input.start + option.durationMin * MINUTE;
-	const blockedUntil = end + service.bufferMin * MINUTE;
+	const { end, blockedUntil } = bookingWindow(input.start, option.durationMin, service.bufferMin);
 	const historical = Boolean(policy && blockedUntil <= Date.now());
 	if (!historical && service.status !== 'active') refuse('refused', 'Service unavailable');
 	if (historical && !input.staffId) refuse('refused', 'Choose the staff member who actually performed the historical service');
@@ -355,6 +355,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		start: input.start,
 		end,
 		blockedUntil,
+		serviceDurationMin: option.durationMin,
 		guestName,
 		guestPhone,
 		...(guestEmail ? { guestEmail } : {}),

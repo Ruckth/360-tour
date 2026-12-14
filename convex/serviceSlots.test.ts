@@ -92,6 +92,20 @@ describe('service slots', () => {
 		expect(fourth.staffId).toBe(staffIds[1]); // fewer non-cancelled appointments
 	});
 
+	it('saves the service length on new appointments and reads older rows by their times', async () => {
+		const { t, admin, serviceId, staffIds, booking } = await setup();
+		const created = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, staffId: staffIds[0], start: at('09:00') });
+		expect(await t.run(ctx => ctx.db.get(created.appointmentId))).toMatchObject({ serviceDurationMin: 60, end: at('10:00'), blockedUntil: at('10:30') });
+		await t.run(async ctx => {
+			const fixture = { staffId: staffIds[1], serviceId, guestName: 'Guest', guestPhone: '', source: 'admin' as const, status: 'booked' as const, paymentStatus: 'unpaid' as const, price: 200000, currency: 'THB', accessToken: 'fixture', createdAt: Date.now() };
+			// Saved before serviceDurationMin: the length comes from end − start.
+			await insertFixture(ctx, 'appointments', { ...fixture, start: at('09:00'), end: at('09:45'), blockedUntil: at('10:15'), confirmationCode: 'SVC-OLD' });
+			// The saved length wins over the times.
+			await insertFixture(ctx, 'appointments', { ...fixture, start: at('13:00'), end: at('14:15'), blockedUntil: at('14:45'), serviceDurationMin: 60, confirmationCode: 'SVC-NEW' });
+		});
+		expect(await admin.query(api.services.admin.upcomingOptionUsage, { serviceId })).toEqual([{ durationMin: 45, count: 1 }, { durationMin: 60, count: 2 }]);
+	});
+
 	it('ranks staff from the same appointment scan and skips unrelated next-day work', async () => {
 		const { t, admin, staffIds, serviceId } = await setup();
 		await t.run(async ctx => {

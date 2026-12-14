@@ -4,7 +4,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { internal } from '../../_generated/api';
 import { adminMutation, adminQuery, internalMutation, internalQuery, type MutationCtx, publicAction, publicQuery } from '../../auth/model';
 import { assertNotOnOpenOrder } from '../../pos/model';
-import { appointmentRevision } from '../../shared/appointmentWindow';
+import { appointmentRevision, serviceMinutes } from '../../shared/appointmentWindow';
 import { demoCode } from '../../shared/codes';
 import { locales } from '../../shared/conciergeCopy';
 import { roundMoney } from '../../shared/orderMath';
@@ -16,7 +16,6 @@ import {
 	serviceRangeReviewValidator,
 } from '../../shared/serviceRange';
 import { includedServiceVat } from '../../shared/serviceVat';
-import { MINUTE } from '../private/administration';
 import { assertFresh, recordAppointmentChange } from '../private/appointmentChanges';
 import { appointmentMoney, fullyRefundedAppointment } from '../private/appointmentFinance';
 import { currentServiceDepositOffer } from '../private/serviceCatalog';
@@ -110,7 +109,7 @@ export const getForGuestPay = publicQuery({
 			_id: appointment._id,
 			confirmationCode: appointment.confirmationCode,
 			serviceName: offer?.serviceName ?? appointment.serviceNameSnapshot,
-			durationMin: Math.round((appointment.end - appointment.start) / MINUTE),
+			durationMin: Math.round(serviceMinutes(appointment)),
 			start: appointment.start,
 			end: appointment.end,
 			currency: appointment.currency,
@@ -236,7 +235,7 @@ export const beginCheckout = internalMutation({
 			}
 			return { checkoutUrl: appointment.stripeCheckoutUrl, request: null };
 		}
-		const durationMin = Math.round((appointment.end - appointment.start) / MINUTE);
+		const durationMin = Math.round(serviceMinutes(appointment));
 		if (
 			appointment.checkoutRequest
 			&& appointment.checkoutRequest.expiresAt > now + 30 * 60 * 1000
@@ -361,7 +360,7 @@ export const saveCheckoutSession = internalMutation({
 				currency: args.currency,
 				serviceId: appointment.serviceId,
 				start: appointment.start,
-				durationMin: Math.round((appointment.end - appointment.start) / MINUTE),
+				durationMin: Math.round(serviceMinutes(appointment)),
 				offerVersion: args.offerVersion,
 				...(args.expectedRevision !== undefined ? { expectedRevision: args.expectedRevision } : {}),
 				expiresAt: args.expiresAt,
@@ -539,7 +538,7 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
 	}
 	const saved = await ctx.db.query('serviceStripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
 	const currentSession = appointment.stripeCheckoutSessionId === args.sessionId;
-	const durationMin = Math.round((appointment.end - appointment.start) / MINUTE);
+	const durationMin = Math.round(serviceMinutes(appointment));
 	if (!saved) {
 		needsCaptureReview('Checkout session mismatch');
 	}

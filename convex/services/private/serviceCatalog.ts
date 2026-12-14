@@ -2,6 +2,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { satangToBaht } from '../../shared/money';
+import { serviceMinutes } from '../../shared/appointmentWindow';
 import { sameRangedPrice, type RangedPrice } from '../../shared/rangedPrice';
 import { buildServiceRangeOffer, type ServiceRangeOffer } from '../../shared/serviceRange';
 import { serviceOptions, type ServiceOption } from '../../shared/serviceOptions';
@@ -119,7 +120,7 @@ export async function currentServiceDepositOffer(ctx: QueryCtx, appointment: Doc
 	if (!service || service.status !== 'active' || service.currency !== appointment.currency) {
 		return undefined;
 	}
-	const durationMin = Math.round((appointment.end - appointment.start) / 60_000);
+	const durationMin = Math.round(serviceMinutes(appointment));
 	const option = findServiceOption(service, durationMin);
 	if (!option?.rangedPrice) {
 		return undefined;
