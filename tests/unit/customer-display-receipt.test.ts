@@ -48,6 +48,19 @@ describe("receipt row diff", () => {
     expect(stillPrinted(diffRows([a, b], [a, b]), 2, 5)).toBe(5);
     expect(stillPrinted(diffRows([a, b], [a, b, c]), 2, 5)).toBe(2);
   });
+
+  it("never gives a waiting row a printed row's place", () => {
+    const share = (row: DisplayLine, couponDiscount: number) => ({ ...row, couponDiscount, discount: couponDiscount, total: row.total - couponDiscount });
+    const [one, two] = [line("Tea", 8000), line("Tea", 16000, 2)];
+    // Tea ×1 printed, Tea ×2 waiting. Staff remove Tea ×1 and the coupon shares change: Tea ×2 still waits.
+    expect(diffRows([one, two], [share(two, 500)], 1)).toMatchObject({ from: [1], removed: [0] });
+    expect(stillPrinted(diffRows([one, two], [share(two, 500)], 1), 2, 1)).toBe(0);
+    // Changed by name alone, a waiting row of that name wins over a printed one.
+    expect(diffRows([one, two], [line("Tea", 24000, 3)], 1)).toMatchObject({ from: [1], removed: [0] });
+    // A new share on both, or on both and a new row, keeps them where they were.
+    expect(diffRows([one, two], [share(one, 100), share(two, 200)], 1).from).toEqual([0, 1]);
+    expect(diffRows([one, one], [share(one, 100), share(one, 100), line("Juice", 12000)], 1).from).toEqual([0, 1, null]);
+  });
 });
 
 const shared = { businessName: "Auralis Cove Retreat", customerFirstName: "Kai", orderNumber: 418, currency: "THB" };
@@ -83,6 +96,15 @@ const flashes = () => animations.filter((animation) => animation.element.hasAttr
 const finishFeed = () =>
   act(async () =>
     animations.forEach((animation) => {
+      const done = animation.cancelled ? null : animation.onfinish;
+      animation.onfinish = null;
+      done?.();
+    }),
+  );
+/** Finishes only the running animations that `which` picks. */
+const finish = (which: (animation: FakeAnimation) => boolean) =>
+  act(async () =>
+    animations.filter(which).forEach((animation) => {
       const done = animation.cancelled ? null : animation.onfinish;
       animation.onfinish = null;
       done?.();
@@ -359,14 +381,18 @@ describe("customer display receipt", () => {
     await finishFeed();
     // Tea and Juice printed; Towel's frame fires as a Convex update removes Tea, in one render.
     expect(rows()).toHaveLength(2);
+    const fed = feeds().length;
     await act(async () => {
       const due = [...frames.values()];
       frames.clear();
       due.forEach((frame) => frame(performance.now()));
       root.render(createElement(IntlProvider, { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>, createElement(Screen, { state: order([b, c, d]) })));
     });
+    // Towel never fed before the removal: it prints now, then Sun cream.
+    expect(rows().map((row) => row.textContent)).toEqual(["Juice฿120"]);
     await printAll();
     expect(rows().map((row) => row.textContent)).toEqual(["Juice฿120", "Towel฿100", "Sun cream฿390"]);
+    expect(feeds()).toHaveLength(fed + 2);
     await show(paid([b, c, d]));
     await printAll();
     expect(paper()?.hasAttribute("data-cut")).toBe(true);
@@ -393,6 +419,21 @@ describe("customer display receipt", () => {
     expect(feeds()).toHaveLength(fed + 2);
   });
 
+  it("prints a waiting row whose coupon share changed when a printed row of the same name goes", async () => {
+    const share = (row: DisplayLine, couponDiscount: number) => ({ ...row, couponDiscount, discount: couponDiscount, total: row.total - couponDiscount });
+    const [one, two] = [line("Tea", 8000), line("Tea", 16000, 2)];
+    await show(order([share(one, 500)]));
+    await show(order([share(one, 500), share(two, 1000)]));
+    // Tea ×1 printed, Tea ×2 waiting. Staff remove Tea ×1 and the shares change.
+    expect(rows()).toHaveLength(1);
+    const fed = feeds().length;
+    await show(order([share(two, 1500)]));
+    expect(rows()).toHaveLength(0);
+    await nextFrame();
+    expect(rows().map((row) => row.querySelector("p")?.textContent)).toEqual(["Tea"]);
+    expect(feeds()).toHaveLength(fed + 1);
+  });
+
   it("replaces a row in place without printing the untouched rows below it again", async () => {
     const [a, b, c] = [line("Tea", 8000), line("Juice", 12000), line("Towel", 10000)];
     await show(order([a, b, c]));
@@ -415,7 +456,11 @@ describe("customer display receipt", () => {
     expect(paper()?.hasAttribute("data-cut")).toBe(false);
     expect(doneButton()).toBeUndefined();
     expect(document.querySelector('[aria-current="step"]')?.textContent).toContain("Receipt");
-    await finishFeed();
+    // The feed lands first; the stamp is still coming down.
+    await finish(isFeed);
+    expect(paper()?.hasAttribute("data-cut")).toBe(false);
+    expect(doneButton()).toBeUndefined();
+    await finish((animation) => animation.element.hasAttribute("data-stamp-mark"));
     expect(paper()?.hasAttribute("data-cut")).toBe(true);
     expect(doneButton()).toBeDefined();
   });

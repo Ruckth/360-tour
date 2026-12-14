@@ -196,10 +196,15 @@ function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: nu
   // Positions on the paper: rows, then the paid footer. A printed row that goes takes its place with it.
   const [visible, setVisible] = useState(initial);
   const [seen, setSeen] = useState(lines);
+  // Positions on the paper as last committed. `visible` can be one ahead: a row its frame asked for in this render.
+  const printed = useRef(visible);
   let shown = visible;
   if (seen !== lines) {
     setSeen(lines);
-    shown = stillPrinted(diffRows(seen, lines), seen.length, visible);
+    // Count from what is on the paper, so a row asked for but never fed is asked for again and feeds.
+    // eslint-disable-next-line react-hooks/refs -- reads the last commit; only the feed effect writes it
+    const on = printed.current;
+    shown = stillPrinted(diffRows(seen, lines, on), seen.length, on);
   }
   if (reduced || shown > rows) shown = rows;
   if (shown !== visible) setVisible(shown);
@@ -208,7 +213,6 @@ function useReceiptRoll(lines: readonly DisplayLine[], rows: number, initial: nu
 
   // Read by the feed's callbacks, so a new row (a fast scanner) never cuts the running feed short.
   const total = useRef(rows);
-  const printed = useRef(shown);
   const feeding = useRef(false);
   const frame = useRef(0);
   /** Schedules the next row unless a feed runs, a frame waits or nothing waits. */

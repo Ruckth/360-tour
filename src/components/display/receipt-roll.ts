@@ -20,23 +20,30 @@ export type RowDiff = {
 };
 
 const sameRow = (a: DisplayLine, b: DisplayLine) => JSON.stringify(a) === JSON.stringify(b);
+/** The same item, its coupon share aside (`discount`, `couponDiscount` and `total` move with the share). */
+const sameItem = (a: DisplayLine, b: DisplayLine) =>
+  a.name === b.name && a.detail === b.detail && a.qty === b.qty && a.unitPrice === b.unitPrice && a.price === b.price && a.deposit === b.deposit;
+const sameName = (a: DisplayLine, b: DisplayLine) => a.name === b.name;
 
-export function diffRows(prev: readonly DisplayLine[], next: readonly DisplayLine[]): RowDiff {
+/** `printed`: how many of `prev`'s rows are on the paper; the rest wait to print. */
+export function diffRows(prev: readonly DisplayLine[], next: readonly DisplayLine[], printed = prev.length): RowDiff {
   const from: (number | null)[] = next.map((line, index) => (prev[index] && sameRow(prev[index], line) ? index : null));
   const taken = new Set(from);
-  // The rest, in order: an identical row that moved, else the same name (its numbers recalculated, e.g. a coupon
-  // share). Each `prev` row matches once, between the rows matched above and below it, so matches never cross.
-  for (const same of [sameRow, (a: DisplayLine, b: DisplayLine) => a.name === b.name]) {
+  // The rest, in order: an identical row that moved, else the same item with a recalculated coupon share, else the
+  // same name. Each `prev` row matches once, between the rows matched above and below it, so matches never cross.
+  for (const same of [sameRow, sameItem, sameName]) {
     next.forEach((line, index) => {
       if (from[index] !== null) return;
       const low = Math.max(-1, ...from.slice(0, index).map((at) => at ?? -1));
       const high = Math.min(prev.length, ...from.slice(index + 1).map((at) => at ?? prev.length));
-      for (let at = low + 1; at < high; at++) {
-        if (taken.has(at) || !same(prev[at], line)) continue;
-        from[index] = at;
-        taken.add(at);
-        return;
-      }
+      const fits: number[] = [];
+      for (let at = low + 1; at < high; at++) if (!taken.has(at) && same(prev[at], line)) fits.push(at);
+      // By name alone the row may be a waiting one that changed: given a printed row's place it would show without
+      // printing. So a waiting row of that name wins; the worst case is a printed row that prints again.
+      const at = same === sameName ? (fits.find((at) => at >= printed) ?? fits[0]) : fits[0];
+      if (at === undefined) return;
+      from[index] = at;
+      taken.add(at);
     });
   }
   return {
