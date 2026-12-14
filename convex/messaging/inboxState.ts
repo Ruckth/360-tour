@@ -39,10 +39,11 @@ export async function guestReceived(
   ctx: MutationCtx,
   sessionId: Id<"conversations">,
   messageId: Id<"messages">,
+  staffOnly = false,
 ) {
   const session = await ctx.db.get(sessionId);
   if (!session || session.latestGuestMessageId === messageId) return;
-  const needsStaff = !!(session.aiPaused || session.inboxHandoff);
+  const needsStaff = !!(staffOnly || session.aiPaused || session.inboxHandoff);
   await ctx.db.patch(sessionId, {
     latestGuestMessageId: messageId,
     adminStatus: undefined,

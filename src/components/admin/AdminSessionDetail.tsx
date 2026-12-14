@@ -140,7 +140,7 @@ function deliveryMeta(channel: AdminSession["channel"], event: DeliveryEvent) {
 /** Who wrote a transcript message. Guests sit on the left; the AI and staff reply from the right. */
 function messageAuthor(message: AdminMessage) {
   if (message.role === "user") return "guest" as const;
-  return message.source === "admin" ? ("staff" as const) : ("ai" as const);
+  return message.source ? ("staff" as const) : ("ai" as const);
 }
 
 const BUBBLE_SURFACE = {

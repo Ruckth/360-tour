@@ -8,7 +8,7 @@ export type SessionChannelFilter = "all" | "web" | "line" | "facebook" | "whatsa
 export type AdminMessage = {
   _id: Id<"messages">;
   role: "user" | "assistant";
-  source?: "admin";
+  source?: "admin" | "staff_native";
   content: string;
   timestamp: number;
 };

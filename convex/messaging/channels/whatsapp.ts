@@ -1,5 +1,6 @@
 // invariant-only: plain Errors here are provider API failures and channel configuration. User-facing refusals use shared/refuse.
-import { array, eventDigest, graphVersion, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
+import { array, echoKind, eventDigest, graphVersion, number, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
+import type { MessageAttachment } from '../validators';
 import { eventReplyLocale } from '../../shared/conciergeLocale';
 import { cardBrowseMessage } from '../../shared/replyCards';
 import { richReplyFallback, whatsappAddressFields, whatsappReplyMessages, whatsappText } from '../../shared/richMessages';
@@ -11,6 +12,55 @@ function normalizeWhatsAppPhone(value?: string): string | undefined {
   const cleaned = value.trim();
   if (!/^\+?\d{6,15}$/.test(cleaned)) return undefined;
   return cleaned.startsWith('+') ? cleaned.slice(1) : cleaned;
+}
+
+function whatsappTimestamp(value: unknown) {
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
+}
+
+const WHATSAPP_MEDIA: Record<string, MessageAttachment['type']> = { image: 'image', audio: 'audio', video: 'video', document: 'file', sticker: 'sticker' };
+
+/** Text, a decoded button, or media described by its media ID (downloading it is a separate step). */
+function whatsappContent(message: Record<string, unknown>): { text?: string; postbackData?: string; attachments: MessageAttachment[] } {
+  const type = string(message.type) ?? '';
+  if (type === 'text') return { text: string(object(message.text).body), attachments: [] };
+  if (type === 'interactive') {
+    const interactive = object(message.interactive);
+    const id = string(object(interactive.type === 'button_reply' ? interactive.button_reply : interactive.list_reply).id);
+    return { text: cardBrowseMessage(id), postbackData: id, attachments: [] };
+  }
+  if (type === 'button') {
+    // A quick-reply button on one of our approved templates: its label is ours, not guest-typed.
+    const button = object(message.button), id = string(button.payload);
+    return { text: cardBrowseMessage(id) ?? string(button.text), postbackData: id, attachments: [] };
+  }
+  const mediaType = WHATSAPP_MEDIA[type];
+  if (mediaType) {
+    const media = object(message[type]);
+    return {
+      text: string(media.caption),
+      attachments: [{
+        type: mediaType,
+        ...(string(media.id) ? { mediaId: string(media.id) } : {}),
+        ...(string(media.mime_type) ? { mimeType: string(media.mime_type) } : {}),
+        ...(string(media.filename) ? { title: string(media.filename)!.slice(0, 200) } : {}),
+      }],
+    };
+  }
+  if (type === 'location') {
+    const location = object(message.location);
+    const lat = number(location.latitude), long = number(location.longitude);
+    const title = [string(location.name), string(location.address)].filter(Boolean).join(', ');
+    return { attachments: [{ type: 'location', ...(lat !== undefined && long !== undefined ? { url: `https://maps.google.com/?q=${lat},${long}` } : {}), ...(title ? { title: title.slice(0, 200) } : {}) }] };
+  }
+  if (type === 'contacts') {
+    return { attachments: array(message.contacts).map(contact => {
+      const name = string(object(object(contact).name).formatted_name);
+      return { type: 'contact' as const, ...(name ? { title: name.slice(0, 200) } : {}) };
+    }) };
+  }
+  return { attachments: [] };
 }
 
 export const whatsapp: ChannelAdapter = {
@@ -26,7 +76,7 @@ export const whatsapp: ChannelAdapter = {
       const contacts = array(value.contacts).map(object);
       const accountId = string(object(value.metadata).phone_number_id);
       for (const rawMessage of array(value.messages)) {
-        const message = object(rawMessage), interactive = object(message.interactive);
+        const message = object(rawMessage);
         const rawBsuid = string(message.from_user_id) ?? string(message.user_id);
         const rawFrom = string(message.from);
         const contact = (rawBsuid ? contacts.find(entry => string(entry.user_id) === rawBsuid) : undefined)
@@ -35,27 +85,46 @@ export const whatsapp: ChannelAdapter = {
         const bsuid = rawBsuid ?? string(contact?.user_id);
         const phoneCandidate = rawFrom ?? string(contact?.wa_id);
         const recipientPhone = normalizeWhatsAppPhone(phoneCandidate);
+        const eventKey = string(message.id) ? `message:${message.id}` : await eventDigest(message);
+        const eventTimestamp = whatsappTimestamp(message.timestamp);
+        const system = object(message.system);
+        if (message.type === 'system' && system.type === 'user_changed_user_id') {
+          // https://developers.facebook.com/docs/whatsapp/business-scoped-user-ids: the old BSUID is retired for this guest.
+          const next = string(system.user_id), previous = string(system.previous_user_id);
+          events.push({ eventKey, eventType: next && previous ? 'user_id_change' : 'unsupported', recipient: next, previousRecipient: previous, accountId, eventTimestamp });
+          continue;
+        }
+        if (message.type === 'reaction') continue;
+        const content = whatsappContent(message);
         // Business-scoped user ID (BSUID) is the durable recipient when supplied; phone stays optional.
-        const recipient = bsuid ?? phoneCandidate;
-        const interactiveId = message.type === 'interactive'
-          ? string(object(interactive.type === 'button_reply' ? interactive.button_reply : interactive.list_reply).id)
-          : undefined;
-        const text = message.type === 'text'
-          ? string(object(message.text).body)
-          : message.type === 'interactive'
-            ? cardBrowseMessage(interactiveId)
-            : undefined;
-        const seconds = Number(message.timestamp);
         events.push({
-          eventKey: string(message.id) ? `message:${message.id}` : await eventDigest(message),
-          eventType: text ? 'message' : 'unsupported',
-          recipient,
+          eventKey,
+          eventType: content.text || content.attachments.length ? 'message' : 'unsupported',
+          recipient: bsuid ?? phoneCandidate,
           ...(recipientPhone ? { recipientPhone } : {}),
           accountId,
           profileName: string(object(contact?.profile).name),
-          messageText: text,
-          ...(text && interactiveId ? { postbackData: interactiveId } : {}),
-          eventTimestamp: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined,
+          messageText: content.text,
+          ...(content.text && content.postbackData ? { postbackData: content.postbackData } : {}),
+          ...(content.attachments.length ? { attachments: content.attachments } : {}),
+          eventTimestamp,
+        });
+      }
+      // Coexistence: replies staff send from the WhatsApp Business app (`smb_message_echoes`); none come from our API sends.
+      const echoesEnabled = echoKind(undefined).eventType === 'echo';
+      for (const rawEcho of echoesEnabled ? array(value.message_echoes) : []) {
+        const message = object(rawEcho);
+        const to = string(message.to);
+        const content = whatsappContent(message);
+        events.push({
+          eventKey: string(message.id) ? `message:${message.id}` : await eventDigest(message),
+          eventType: content.text || content.attachments.length ? 'echo' : 'unsupported',
+          recipient: string(message.to_user_id) ?? to,
+          ...(normalizeWhatsAppPhone(to) ? { recipientPhone: normalizeWhatsAppPhone(to) } : {}),
+          accountId,
+          messageText: content.text,
+          ...(content.attachments.length ? { attachments: content.attachments } : {}),
+          eventTimestamp: whatsappTimestamp(message.timestamp),
         });
       }
       // Delivery and read statuses contain no guest turn and are acknowledged without fabricating receipts.

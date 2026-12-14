@@ -112,6 +112,7 @@ Set these in the Convex production deployment:
 | `INSTAGRAM_ACCOUNT_ID` | Optional (default off) | Pinned/default Instagram professional account ID. |
 | `INSTAGRAM_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<instagram account id>":"<access token>"}` for Instagram AI replies, profile lookups and HUMAN_AGENT follow-ups. |
 | `WHATSAPP_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<phone_number_id>":"<access token>"}` for WhatsApp AI replies and follow-ups. |
+| `META_APP_ID` | Optional (default off) | The Meta app ID that sends our replies. While unset, echoes are ignored. Once set, a reply staff write in Business Suite, Page Inbox, the Instagram app or the WhatsApp Business app is saved in the chat and pauses the AI. Echoes from this app are dropped. Subscribe `message_echoes` and `standby` (Messenger and Instagram) and `smb_message_echoes` (WhatsApp) first. |
 
 Convex environment variables can be managed in the Convex dashboard or with:
 

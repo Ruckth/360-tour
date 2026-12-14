@@ -38,13 +38,13 @@ export async function readChatQuality(ctx: QueryCtx) {
     if (!event.responseOutcome) continue;
     const replies = await ctx.db.query('messages').withIndex('by_replyToMessageId', q => q.eq('replyToMessageId', event.userMessageId)).take(10);
     const accepted = replies.filter(reply => reply.role === 'assistant' && reply.sessionId === event.sessionId);
-    const automated = accepted.filter(reply => reply.source !== 'admin');
-    const staff = accepted.find(reply => reply.source === 'admin');
+    const automated = accepted.filter(reply => !reply.source);
+    const staff = accepted.find(reply => !!reply.source);
     // A handoff acknowledgment followed by a staff answer is the expected flow.
     if (automated.length > 1 || (event.responseOutcome !== 'needs_staff' && automated.length > 0 && staff)) duplicateAnswers++;
     if (event.responseOutcome === 'needs_staff') {
       handoffs++;
-      const firstResponse = accepted.find(reply => reply.source === 'admin' && reply.timestamp >= start);
+      const firstResponse = accepted.find(reply => !!reply.source && reply.timestamp >= start);
       if (firstResponse) waits.push(firstResponse.timestamp - start);
     }
   }

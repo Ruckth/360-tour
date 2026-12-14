@@ -2,21 +2,68 @@ import type { Doc } from '../../_generated/dataModel';
 import { classifyMetaError } from '../../shared/metaErrors';
 import type { ReplyCard } from '../../shared/replyCards';
 import { v } from 'convex/values';
+import { channelEventTypeValidator, messageAttachmentValidator, type MessageAttachment } from '../validators';
+import { readEnv } from '../../lib/env';
 
 export const socialChannel = v.union(v.literal('line'), v.literal('facebook'), v.literal('instagram'), v.literal('whatsapp'));
 export type SocialChannel = 'line' | 'facebook' | 'instagram' | 'whatsapp';
 export const inboundValidator = v.object({
   eventKey: v.string(), recipient: v.optional(v.string()), recipientPhone: v.optional(v.string()), accountId: v.optional(v.string()),
-  profileName: v.optional(v.string()), eventType: v.union(v.literal('message'), v.literal('follow'), v.literal('postback'), v.literal('unsupported')),
+  profileName: v.optional(v.string()), eventType: channelEventTypeValidator,
   messageText: v.optional(v.string()), postbackData: v.optional(v.string()), eventTimestamp: v.optional(v.number()),
   replyToken: v.optional(v.string()), sourceType: v.optional(v.string()),
+  attachments: v.optional(v.array(messageAttachmentValidator)), appId: v.optional(v.string()),
+  standby: v.optional(v.boolean()), previousRecipient: v.optional(v.string()),
 });
+/**
+ * `echo`: a message the business side sent; `recipient` is still the guest. `user_id_change`: WhatsApp moved the
+ * guest from `previousRecipient` to `recipient`. Media arrives as `attachments`, with any caption in `messageText`.
+ */
 export type InboundEvent = {
   eventKey: string; recipient?: string; recipientPhone?: string; accountId?: string; profileName?: string;
-  eventType: 'message' | 'follow' | 'postback' | 'unsupported'; messageText?: string;
+  eventType: 'message' | 'follow' | 'postback' | 'unsupported' | 'echo' | 'user_id_change'; messageText?: string;
   postbackData?: string; eventTimestamp?: number; replyToken?: string; sourceType?: string;
+  attachments?: MessageAttachment[]; appId?: string; standby?: boolean; previousRecipient?: string;
   transportNoise?: boolean;
 };
+
+/**
+ * Echo handling is off until META_APP_ID is configured: echoes then stay `unsupported`, as before. With it set,
+ * our own app's echoes are dropped and every other echo is a staff reply written in a Meta app.
+ */
+export function echoKind(appId: string | undefined): Pick<InboundEvent, 'eventType' | 'transportNoise'> {
+  const ownAppId = readEnv('META_APP_ID')?.trim();
+  if (!ownAppId) return { eventType: 'unsupported' };
+  return appId === ownAppId ? { eventType: 'unsupported', transportNoise: true } : { eventType: 'echo' };
+}
+
+const STICKER_LIKE_ID = '369239263222822';
+/** One readable transcript line per attachment; the AI and staff see these in place of the media. */
+function attachmentLine(attachment: MessageAttachment): string {
+  const { type, url, title } = attachment;
+  const link = url ? `: ${url}` : '';
+  switch (type) {
+    case 'image': return '📷 Photo';
+    case 'audio': return '🎤 Voice message';
+    case 'video': return '🎬 Video';
+    case 'file': return `📎 File${title ? `: ${title}` : ''}`;
+    case 'sticker': return attachment.mediaId === STICKER_LIKE_ID ? '👍' : '🙂 Sticker';
+    case 'location': return `📍 Location${title ? `: ${title}` : ''}${url ? ` ${url}` : ''}`;
+    case 'contact': return `👤 Contact${title ? `: ${title}` : ''}`;
+    case 'link': return `🔗 ${title ?? 'Link'}${link}`;
+    case 'post': return `🖼️ Shared a post${link}`;
+    case 'reel': return `🎞️ Shared a reel${link}`;
+    case 'story': return `📖 Shared a story${link}`;
+    case 'story_mention': return `📣 Mentioned you in their story${link}`;
+    case 'story_reply': return `↩️ Replied to your story${link}`;
+    case 'template': return '🗂️ Card';
+  }
+}
+
+/** Text first, then one line per attachment, so a caption reads naturally above its media. */
+export function inboundContent(event: Pick<InboundEvent, 'messageText' | 'attachments'>): string | undefined {
+  return [event.messageText, ...(event.attachments ?? []).map(attachmentLine)].filter(Boolean).join('\n') || undefined;
+}
 export type SendResult = {
   state: 'sent' | 'rejected' | 'uncertain';
   status?: number;

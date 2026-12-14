@@ -132,7 +132,7 @@ export function useAiTurnAssist({ session, messages, composer, inputIds = [] }: 
   const convex = useConvex();
   const resolveDraft = useMutation(api.messaging.aiAssist.resolveDraft);
   const turn = useQuery(api.messaging.aiAssist.currentTurn, session ? { sessionId: session._id } : "skip");
-  const automaticIds = messages.filter(message => message.role === "assistant" && message.source !== "admin").slice(-PROVENANCE_LIMIT).map(message => message._id);
+  const automaticIds = messages.filter(message => message.role === "assistant" && !message.source).slice(-PROVENANCE_LIMIT).map(message => message._id);
   const provenance = useQuery(api.messaging.aiAssist.replyProvenance, session && automaticIds.length ? { sessionId: session._id, messageIds: automaticIds } : "skip");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ sessionId: Id<"conversations">; message: string } | null>(null);

@@ -7,8 +7,11 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { adapters } from './channels';
-import { inboundValidator, socialChannel, type InboundEvent, type SocialChannel } from './channels/adapter';
-import { buildAdminSearchText } from './adminChatMetadata';
+import { inboundContent, inboundValidator, socialChannel, type InboundEvent, type SocialChannel } from './channels/adapter';
+import { HOLDING_REPLY_COUNT, HOLDING_REPLY_LOCALES, holdingReply } from '../shared/holdingReplyCopy';
+import { answerAccepted, latestGuestId } from './inboxState';
+import { queueStaffAlert } from './staffRequests';
+import { buildAdminSearchText, patchSessionAfterMessages } from './adminChatMetadata';
 import { currentClaim } from './model';
 import { recordGuest, scheduleNext } from './pipeline';
 import { consumeChatAdmission } from './chatAdmission';
@@ -34,18 +37,14 @@ function accountCompatible(row: Doc<'conversations'>, accountId?: string): boole
   return true;
 }
 
-async function resolveOrCreateSocialSession(
-  ctx: MutationCtx,
-  channel: SocialChannel,
-  event: InboundEvent,
-  now: number,
-): Promise<Id<'conversations'>> {
+function whatsappPhoneOf(channel: SocialChannel, event: InboundEvent) {
+  return channel === 'whatsapp' ? (normalizeWhatsAppPhone(event.recipientPhone) ?? normalizeWhatsAppPhone(event.recipient)) : undefined;
+}
+
+async function findSocialSession(ctx: MutationCtx, channel: SocialChannel, event: InboundEvent): Promise<Doc<'conversations'> | null> {
   const recipient = event.recipient!;
   const accountId = event.accountId;
-  const recipientPhone = channel === 'whatsapp'
-    ? (normalizeWhatsAppPhone(event.recipientPhone) ?? normalizeWhatsAppPhone(recipient))
-    : undefined;
-  const profileName = event.profileName?.trim() || undefined;
+  const recipientPhone = whatsappPhoneOf(channel, event);
 
   // 1. Exact account-scoped canonical recipient lookup.
   let session = await ctx.db
@@ -86,7 +85,20 @@ async function resolveOrCreateSocialSession(
         (!row.channelRecipientId || row.channelRecipientId === recipientPhone),
     ) ?? null;
   }
+  return session;
+}
 
+async function resolveOrCreateSocialSession(
+  ctx: MutationCtx,
+  channel: SocialChannel,
+  event: InboundEvent,
+  now: number,
+): Promise<Id<'conversations'>> {
+  const recipient = event.recipient!;
+  const accountId = event.accountId;
+  const recipientPhone = whatsappPhoneOf(channel, event);
+  const profileName = event.profileName?.trim() || undefined;
+  const session = await findSocialSession(ctx, channel, event);
   if (session) {
     const patch: Partial<Doc<'conversations'>> = {};
     if (session.channelRecipientId !== recipient) patch.channelRecipientId = recipient;
@@ -128,6 +140,72 @@ async function resolveOrCreateSocialSession(
   });
 }
 
+const OWN_SEND_LOOKBACK_MS = 10 * 60_000;
+/** Echoes arrive seconds after the send; an app-ID-less echo this close to our own send is ours (e.g. one chunk of a long card reply). */
+const OWN_SEND_ECHO_MS = 30_000;
+const holdingReplyLines = new Set(HOLDING_REPLY_LOCALES.flatMap(locale => Array.from({ length: HOLDING_REPLY_COUNT }, (_, i) => holdingReply(locale, i))));
+
+/**
+ * Instagram echoes carry no app_id, so our own sends are recognized by provider message ID, by a send of ours in the
+ * last seconds, or by matching text we sent recently. AI replies are saved before their provider request, so this also
+ * covers an echo that beats the commit. A staff reply that looks like ours stays unrecorded, as before this change.
+ */
+async function isOwnSend(ctx: MutationCtx, channel: SocialChannel, sessionId: Id<'conversations'>, event: InboundEvent) {
+  const mid = event.eventKey.startsWith('message:') ? event.eventKey.slice('message:'.length) : undefined;
+  const recent = await ctx.db.query('channelEvents')
+    .withIndex('by_channel_and_sessionId', q => q.eq('channel', channel).eq('sessionId', sessionId)).order('desc').take(20);
+  if (mid && recent.some(row => row.providerMessageIds?.includes(mid))) return true;
+  if (event.appId) return false;
+  if (event.attachments?.some(attachment => attachment.type === 'template')) return true;
+  const now = Date.now();
+  if (recent.some(row => row.dispatchState === 'sending' || [row.deliveryStartedAt, row.holdingReplyReservedAt].some(at => at !== undefined && at >= now - OWN_SEND_ECHO_MS))) return true;
+  const text = event.messageText;
+  if (!text) return false;
+  if (holdingReplyLines.has(text)) return true;
+  const since = now - OWN_SEND_LOOKBACK_MS;
+  const sentBefore = (sent?: string) => !!sent && (sent.includes(text) || text.includes(sent));
+  if (recent.some(row => row.updatedAt >= since && sentBefore(row.responseText))) return true;
+  const attempts = await ctx.db.query('adminReplyAttempts').withIndex('by_sessionId', q => q.eq('sessionId', sessionId)).order('desc').take(10);
+  return attempts.some(attempt => attempt.createdAt >= since && sentBefore(attempt.content));
+}
+
+/**
+ * A reply written in a Meta app (Business Suite, Page Inbox, Instagram, WhatsApp Business) is a staff takeover:
+ * recorded like a desk reply, and the AI stays paused so an in-flight turn is withheld.
+ */
+async function recordStaffEcho(ctx: MutationCtx, channel: SocialChannel, event: InboundEvent) {
+  const content = inboundContent(event);
+  const session = event.recipient && content ? await findSocialSession(ctx, channel, event) : null;
+  if (!session || !content || await isOwnSend(ctx, channel, session._id, event)) return;
+  const replyToMessageId = await latestGuestId(ctx, session);
+  const timestamp = event.eventTimestamp ?? Date.now();
+  const messageId = await ctx.db.insert('messages', { sessionId: session._id, role: 'assistant', source: 'staff_native', replyToMessageId, content: content.slice(0, 2000), timestamp });
+  await patchSessionAfterMessages(ctx, session._id, { addedMessages: 1, latestMessageAt: timestamp, fromAdmin: true });
+  await answerAccepted(ctx, { sessionId: session._id, replyToMessageId, messageId, source: 'staff', outcome: 'answered' });
+  await ctx.db.patch(session._id, { aiPaused: true });
+}
+
+/**
+ * WhatsApp retired the guest's old BSUID. The thread follows the guest within the same business number; when the new
+ * ID already has its own thread, both stay as they are and staff decide (never merged automatically).
+ */
+async function rotateWhatsAppUserId(ctx: MutationCtx, event: InboundEvent) {
+  const { previousRecipient: previous, recipient: next, accountId } = event;
+  if (!previous || !next || previous === next) return;
+  const byRecipient = (id: string) => ctx.db.query('conversations')
+    .withIndex('by_channel_and_channelAccountId_and_channelRecipientId', q => q.eq('channel', 'whatsapp').eq('channelAccountId', accountId).eq('channelRecipientId', id))
+    .order('desc').first();
+  const [current, taken] = await Promise.all([byRecipient(previous), byRecipient(next)]);
+  if (!current) return;
+  if (!taken || taken._id === current._id) {
+    await ctx.db.patch(current._id, { channelRecipientId: next });
+    return;
+  }
+  await ctx.db.patch(current._id, { inboxState: 'needs_staff', adminStatus: undefined, resolvedAt: undefined, archivedAt: undefined });
+  await queueStaffAlert(ctx, current._id,
+    `WhatsApp changed this guest's user ID to one that already has another conversation (${next}). New messages go to that conversation; review and link the two.`);
+}
+
 /** Accepts, deduplicates and schedules signed events BEFORE HTTP 200. The webhook sends one event per call. */
 export const accept = internalMutation({
   args: { channel: socialChannel, events: v.array(inboundValidator) },
@@ -138,16 +216,28 @@ export const accept = internalMutation({
       const existing = await ctx.db.query('channelEvents').withIndex('by_channel_and_eventKey', q => q.eq('channel', channel).eq('eventKey', event.eventKey)).unique();
       if (existing) continue;
       const now = Date.now();
-      const usable = !!event.recipient && event.eventType !== 'unsupported' && (event.eventType === 'follow' || !!event.messageText);
-      const sessionId = usable ? await resolveOrCreateSocialSession(ctx, channel, event, now) : undefined;
+      const row = { channel, ...event, arrivedAt: now, status: 'ignored' as const, processingStartedAt: now, createdAt: now, updatedAt: now, attempts: 0, nextAttemptAt: now };
+      if (event.eventType === 'echo' || event.eventType === 'user_id_change') {
+        if (event.eventType === 'echo') await recordStaffEcho(ctx, channel, event);
+        else if (channel === 'whatsapp') await rotateWhatsAppUserId(ctx, event);
+        // Kept off the conversation: neither is a delivery status for the inbox to show.
+        await insertChannelEvent(ctx, { ...row, replyMode: 'ignored' });
+        accepted++;
+        continue;
+      }
+      const content = event.eventType === 'message' || event.eventType === 'postback' ? inboundContent(event) : undefined;
+      const recordable = !!event.recipient && (event.eventType === 'follow' || !!content);
+      // Media without text and standby messages are logged for staff without an AI turn.
+      const usable = recordable && !event.standby && (event.eventType === 'follow' || !!event.messageText);
+      const sessionId = recordable ? await resolveOrCreateSocialSession(ctx, channel, event, now) : undefined;
       let userMessageId;
       const explicitCallback =
         (channel === 'line' || channel === 'facebook' || channel === 'instagram') &&
         (event.eventType === 'postback' || event.eventType === 'message') &&
         parseLineIntentFromPostback(event.postbackData) === 'contact';
-      if (sessionId && event.messageText) userMessageId = await recordGuest(ctx, sessionId, event.messageText.slice(0, 2000), event.eventTimestamp ?? now, explicitCallback);
-      const eventId = await insertChannelEvent(ctx, { channel, ...event, ...(sessionId ? { sessionId } : {}), ...(userMessageId ? { userMessageId } : {}),
-        arrivedAt: now, status: usable ? 'received' : 'ignored', processingStartedAt: now, createdAt: now, updatedAt: now, attempts: 0, nextAttemptAt: now,
+      if (sessionId && content) userMessageId = await recordGuest(ctx, sessionId, content.slice(0, 2000), event.eventTimestamp ?? now, usable && explicitCallback, !usable);
+      const eventId = await insertChannelEvent(ctx, { ...row, ...(content ? { messageText: content } : {}), ...(sessionId ? { sessionId } : {}), ...(userMessageId ? { userMessageId } : {}),
+        status: usable ? 'received' : 'ignored', ...(recordable && !usable ? { replyMode: 'ignored' as const } : {}),
       });
       if (usable) {
         // Social ingress must remain durable even when admission is exhausted. The worker records that failure for staff.
