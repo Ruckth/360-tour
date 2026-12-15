@@ -571,6 +571,7 @@ describe("Stock UI components and workflow regressions", () => {
     const links = [...nav!.querySelectorAll("a")];
     expect(links.map((a) => a.textContent?.trim())).toEqual([
       "Balances",
+      "Counts",
       "Activity",
       "Products",
       "Purchasing",

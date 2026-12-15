@@ -950,3 +950,16 @@ it('lets a lead add an item to a partial round, with its own snapshot', async ()
   expect(branch).toBeNull();
   await expect(f.lead.mutation(count.addCountItem, { branchId: f.branchId, sessionId, variantId: f.unstocked })).rejects.toMatchObject(refusal('COUNT_SCOPE_FIXED'));
 });
+
+it('offers a lead the branch bins and the staff who may be named counters', async () => {
+  const f = await fixture();
+  const options = await f.lead.query(count.countStartOptions, { branchId: f.branchId });
+  expect(options.bins.map(bin => bin.name).sort()).toEqual(['Back room', 'Shop shelf C']);
+  // Leads and receivers who are bound and assigned; the requester is not offered.
+  expect(options.counters.map(row => row.label)).toEqual(['aom@example.com', 'nok@example.com', 'ploy@example.com']);
+  // Every offered counter is one startCount accepts.
+  await f.start({ counters: options.counters.map(row => row.staffGrantId) });
+  await f.t.run(ctx => ctx.db.patch(f.secondId, { tokenIdentifier: undefined }));
+  expect((await f.lead.query(count.countStartOptions, { branchId: f.branchId })).counters.map(row => row.label)).not.toContain('aom@example.com');
+  await expect(f.receiver.query(count.countStartOptions, { branchId: f.branchId })).rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
+});

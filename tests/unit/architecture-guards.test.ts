@@ -414,20 +414,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
-  "commerce/stockCount:listCounts": "Staged: stock batch 2 D1b Counts page lists open rounds and history.",
-  "commerce/stockCount:countSession": "Staged: stock batch 2 D1b count sheet and Counts page read a round header.",
-  "commerce/stockCount:countLines": "Staged: stock batch 2 D1b phone count sheet pages its lines.",
-  "commerce/stockCount:findCountItem": "Staged: stock batch 2 D1b count sheet scan box finds a line by barcode or SKU.",
-  "commerce/stockCount:previewCountStart": "Staged: stock batch 2 D1b start sheet checks the open round, estimate and empty bin.",
-  "commerce/stockCount:startCount": "Staged: stock batch 2 D1b start sheet starts a round.",
-  "commerce/stockCount:saveCounts": "Staged: stock batch 2 D1b count sheet autosaves counts.",
-  "commerce/stockCount:resolveCountConflict": "Staged: stock batch 2 D1b count sheet conflict card (Add mine / Use mine / Keep theirs).",
-  "commerce/stockCount:addCountItem": "Staged: stock batch 2 D1b count sheet lets a lead add an item to a partial round.",
-  "commerce/stockCount:addFoundLot": "Staged: stock batch 2 D1b lot count screen adds a found lot.",
-  "commerce/stockCount:sendCountForReview": "Staged: stock batch 2 D1b send-for-review sheet sends a round.",
-  "commerce/stockCount:cancelCount": "Staged: stock batch 2 D1b cancel sheet cancels a round with a reason.",
-  "commerce/stockCount:setCountRule": "Staged: stock batch 2 D1b Stock settings saves the recount rule.",
-  "commerce/stockCount:retryCountPrepare": "Staged: stock batch 2 D1b Counts page retries a round stuck in preparing.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

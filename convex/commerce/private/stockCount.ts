@@ -537,6 +537,31 @@ export async function previewCountRound(ctx: QueryCtx, actor: StaffActor, branch
   return { openCount, estimate, estimateCapped, emptyBin };
 }
 
+/** Bins read for the start sheet (a branch has at most 32). */
+const START_BINS = 32;
+/** Stock grants read for the counter picker; the same bound as the approver check. */
+const START_GRANTS = 200;
+
+/**
+ * What the start sheet offers a lead: the branch's bins, and the staff who may be named counters
+ * (bound, assigned to the branch, with the lead or receiver role), as `validCounters` accepts them.
+ */
+export async function readCountStartOptions(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>) {
+  await requireCountAccess(ctx, actor, branchId, 'canLead');
+  const [bins, grants] = await Promise.all([
+    stockRead(ctx, () => ctx.db.query('stockBins').withIndex('by_branchId_and_normalizedName', q => q.eq('branchId', branchId)).take(START_BINS)),
+    stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branchId)).take(START_GRANTS)),
+  ]);
+  const eligible = grants.filter(grant => grant.roles.lead || grant.roles.receiver);
+  const staff = await Promise.all(eligible.map(grant => stockRead(ctx, () => ctx.db.get(grant.staffGrantId))));
+  const counters = staff.flatMap(row => row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branchId))
+    ? [{ staffGrantId: row._id, label: row.displayName ?? row.email }] : []);
+  return {
+    bins: bins.map(bin => ({ binId: bin._id, name: bin.name })),
+    counters: counters.sort((a, b) => a.label.localeCompare(b.label)),
+  };
+}
+
 // ── Saving counts ─────────────────────────────────────────────────────────
 
 /** The live balance a line compares against, read in the saving mutation: lot, bin position or item. */

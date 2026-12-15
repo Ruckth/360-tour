@@ -97,6 +97,7 @@ export function adminPropertyTabPath(propertyId: string, tab: AdminPropertyTab):
 /** Stock sub-pages, in sidebar order. `/admin/stock` opens Balances. */
 export const ADMIN_STOCK_PAGES = [
   { id: "balances", label: "Balances", keywords: ["inventory", "on hand", "on order", "recount", "receive", "count", "adjust"] },
+  { id: "counts", label: "Counts", keywords: ["stocktake", "count", "recount", "blind count", "cycle count"] },
   { id: "activity", label: "Activity", keywords: ["movements", "history", "ledger", "corrections", "needs review"] },
   { id: "products", label: "Products", keywords: ["catalog", "variants", "SKU", "barcode", "archive"] },
   { id: "purchasing", label: "Purchasing", keywords: ["requests", "PR", "orders", "PO", "suppliers", "receipts", "held goods"] },

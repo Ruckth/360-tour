@@ -101,6 +101,7 @@ const ADMIN_PAGE_NAMES: Readonly<Record<string, string>> = {
   "/admin/stock/purchasing/requests/$id": "Purchase request",
   "/admin/stock/purchasing/orders/$id": "Purchase order",
   "/admin/stock/purchasing/receipts/$id": "Goods receipt",
+  "/admin/stock/counts/$id": "Stock count",
 } satisfies Partial<Record<RouteId, string>>;
 
 /** The admin's head; `page` is the deepest route match, whose page names the tab ("Coupons · Marketing · Admin"). */

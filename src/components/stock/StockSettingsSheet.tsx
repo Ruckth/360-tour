@@ -10,21 +10,28 @@ import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/Record
 import { commerceRefusal, refusalText } from "@/components/checkout/commerce-refusals";
 import type { CommerceCopy } from "@/components/checkout/types";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatMoney } from "@/shared/format";
 import { staffDate } from "@/shared/format/dates";
+import { parseCount } from "./count-display";
 import { parseStockError } from "./stock-format";
 
 const MODES: readonly StockSellMode[] = ["off", "warn", "block"];
 
 /** What the chip and sheet read from commerce.stock.access. */
-export type StockModeAccess = { sellMode: StockSellMode; blockUnlocked: boolean; canChangeMode: boolean; policyRevision: number };
+export type StockModeAccess = {
+  sellMode: StockSellMode; blockUnlocked: boolean; canChangeMode: boolean; policyRevision: number;
+  /** Stocktake recount rule: a counted line this many units off needs a recount or a reason. */
+  countRecountUnits: number;
+};
 
 /**
- * The owner's Stock settings for one branch: the checkout stock mode. Block stays disabled until a
+ * The owner's Stock settings for one branch: the checkout stock mode and the stocktake recount rule
+ * (whole units; rounds copy it when they start). Block stays disabled until a
  * whole-branch count unlocks it; loosening (Block → Warn, anything → Off) needs a reason. The save
  * sends the revision the sheet read, so a change made elsewhere meanwhile is refused, not lost; when
  * the live mode moves under the open sheet, the owner's choice is dropped and they choose again.
@@ -47,10 +54,17 @@ export function StockSettingsSheet({
 }) {
   const commerce = useTranslations("Commerce");
   const t = useTranslations("Commerce.stock.mode");
+  const countT = useTranslations("Commerce.stock.count");
   const setStockMode = useMutation(api.commerce.stock.setStockMode);
+  const setCountRule = useMutation(api.commerce.stockCount.setCountRule);
   // What the owner is changing from, and the revision the save sends.
-  const [read, setRead] = useState({ mode: access.sellMode, revision: access.policyRevision });
+  const [read, setRead] = useState({ mode: access.sellMode, revision: access.policyRevision, units: access.countRecountUnits });
   const [choice, setChoice] = useState<StockSellMode>(access.sellMode);
+  const [unitsText, setUnitsText] = useState(String(access.countRecountUnits));
+  const units = parseCount(unitsText);
+  const unitsValid = units.kind === "value" && units.value >= 1;
+  const ruleChanged = unitsValid && units.value !== read.units;
+  const modeChanged = choice !== read.mode;
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
   const [failure, setFailure] = useState<{ message: string; stale: boolean } | null>(null);
@@ -71,8 +85,9 @@ export function StockSettingsSheet({
    * were made against a mode that is gone.
    */
   function catchUp() {
-    setRead({ mode: access.sellMode, revision: access.policyRevision });
+    setRead({ mode: access.sellMode, revision: access.policyRevision, units: access.countRecountUnits });
     if (failure?.stale) setFailure(null);
+    if (access.countRecountUnits !== read.units) setUnitsText(String(access.countRecountUnits));
     if (access.sellMode === read.mode) return;
     setChoice(access.sellMode);
     setReason("");
@@ -81,7 +96,7 @@ export function StockSettingsSheet({
   }
 
   async function save() {
-    if (saving || offline || choice === read.mode) return;
+    if (saving || offline || !unitsValid || (!modeChanged && !ruleChanged)) return;
     const why = reason.trim();
     if (loosening && !why) {
       setMissing(true);
@@ -90,10 +105,19 @@ export function StockSettingsSheet({
     setSaving(true);
     setFailure(null);
     try {
-      const revision = await setStockMode({ branchId, sellMode: choice, expectedRevision: read.revision, ...(loosening ? { reason: why } : {}) });
-      // The sheet now reads its own save, so the live update isn't taken for someone else's.
-      setRead({ mode: choice, revision });
-      onSaved(t("saved", { branch: branchName, state: t(choice) }));
+      let revision = read.revision;
+      if (modeChanged) {
+        revision = await setStockMode({ branchId, sellMode: choice, expectedRevision: revision, ...(loosening ? { reason: why } : {}) });
+        // The sheet now reads its own save, so the live update isn't taken for someone else's.
+        setRead({ mode: choice, revision, units: read.units });
+      }
+      if (ruleChanged) {
+        revision = await setCountRule({ branchId, units: units.value, expectedRevision: revision });
+        setRead({ mode: choice, revision, units: units.value });
+      }
+      onSaved(modeChanged
+        ? t("saved", { branch: branchName, state: t(choice) })
+        : countT("rule.saved", { branch: branchName, count: units.kind === "value" ? units.value : 0 }));
       onClose();
     } catch (err) {
       setFailure(failureOf(err));
@@ -185,13 +209,33 @@ export function StockSettingsSheet({
             className="[&_button]:min-h-11 [&_input]:min-h-11"
           />
         ) : null}
+        <section className="grid gap-2" aria-labelledby="count-rule-label">
+          <h3 id="count-rule-label" className="text-sm font-semibold">{countT("rule.title")}</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              id="count-rule"
+              inputMode="numeric"
+              autoComplete="off"
+              aria-labelledby="count-rule-label"
+              aria-describedby={unitsValid ? "count-rule-help" : "count-rule-help count-rule-error"}
+              aria-invalid={unitsValid ? undefined : true}
+              value={unitsText}
+              disabled={saving}
+              onChange={(event) => { setUnitsText(event.target.value); setFailure(null); }}
+              className="min-h-11 w-28 text-center tabular-nums"
+            />
+            <span className="text-sm">{countT("rule.unitsOrMore")}</span>
+          </div>
+          <p id="count-rule-help" className="text-sm text-muted-foreground">{countT("rule.help")}</p>
+          {unitsValid ? null : <p id="count-rule-error" role="alert" className="text-sm text-destructive">{countT("rule.invalid")}</p>}
+        </section>
         <HistoryDisclosure label={t("history")}>
           <RecordHistoryPanel entityType="stockBranchPolicy" entityId={branchId} title={t("history")} />
         </HistoryDisclosure>
       </div>
       <div className="flex justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
         <Button type="button" variant="outline" className="min-h-11" disabled={locked} onClick={onClose}>{t("cancel")}</Button>
-        <Button type="button" className="min-h-11" disabled={saving || offline || choice === read.mode} onClick={() => void save()}>
+        <Button type="button" className="min-h-11" disabled={saving || offline || !unitsValid || (!modeChanged && !ruleChanged)} onClick={() => void save()}>
           {saving ? <Spinner label={t("save")} className="text-current" /> : null}
           {t("save")}
         </Button>

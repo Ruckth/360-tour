@@ -78,6 +78,8 @@ import { Route as AdminMarketingCouponsIndexRouteImport } from './routes/admin.m
 import { Route as AdminMarketingCouponsIdRouteImport } from './routes/admin.marketing.coupons.$id'
 import { Route as AdminMarketingProfitabilityIndexRouteImport } from './routes/admin.marketing.profitability.index'
 import { Route as AdminMarketingProfitabilityTransactionsRouteImport } from './routes/admin.marketing.profitability.transactions'
+import { Route as AdminStockCountsIndexRouteImport } from './routes/admin.stock.counts.index'
+import { Route as AdminStockCountsIdRouteImport } from './routes/admin.stock.counts.$id'
 import { Route as AdminStockPurchasingIndexRouteImport } from './routes/admin.stock.purchasing.index'
 import { Route as ApiAdminChatReplyRouteImport } from './routes/api.admin.chat.reply'
 import { Route as Char123LocaleChar125AccountBookingsIndexRouteImport } from './routes/{-$locale}.account.bookings.index'
@@ -455,6 +457,16 @@ const AdminMarketingProfitabilityTransactionsRoute =
     path: '/profitability/transactions',
     getParentRoute: () => AdminMarketingRoute,
   } as any)
+const AdminStockCountsIndexRoute = AdminStockCountsIndexRouteImport.update({
+  id: '/counts/',
+  path: '/counts/',
+  getParentRoute: () => AdminStockRoute,
+} as any)
+const AdminStockCountsIdRoute = AdminStockCountsIdRouteImport.update({
+  id: '/counts/$id',
+  path: '/counts/$id',
+  getParentRoute: () => AdminStockRoute,
+} as any)
 const AdminStockPurchasingIndexRoute =
   AdminStockPurchasingIndexRouteImport.update({
     id: '/purchasing/',
@@ -565,10 +577,12 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/trip/': typeof Char123LocaleChar125TripIndexRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
+  '/admin/stock/counts/$id': typeof AdminStockCountsIdRoute
   '/api/admin/chat/reply': typeof ApiAdminChatReplyRoute
   '/{-$locale}/account/bookings/$bookingKey': typeof Char123LocaleChar125AccountBookingsBookingKeyRoute
   '/admin/marketing/coupons/': typeof AdminMarketingCouponsIndexRoute
   '/admin/marketing/profitability/': typeof AdminMarketingProfitabilityIndexRoute
+  '/admin/stock/counts/': typeof AdminStockCountsIndexRoute
   '/admin/stock/purchasing/': typeof AdminStockPurchasingIndexRoute
   '/{-$locale}/account/bookings/': typeof Char123LocaleChar125AccountBookingsIndexRoute
   '/admin/stock/purchasing/orders/$id': typeof AdminStockPurchasingOrdersIdRoute
@@ -637,10 +651,12 @@ export interface FileRoutesByTo {
   '/{-$locale}/trip': typeof Char123LocaleChar125TripIndexRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
+  '/admin/stock/counts/$id': typeof AdminStockCountsIdRoute
   '/api/admin/chat/reply': typeof ApiAdminChatReplyRoute
   '/{-$locale}/account/bookings/$bookingKey': typeof Char123LocaleChar125AccountBookingsBookingKeyRoute
   '/admin/marketing/coupons': typeof AdminMarketingCouponsIndexRoute
   '/admin/marketing/profitability': typeof AdminMarketingProfitabilityIndexRoute
+  '/admin/stock/counts': typeof AdminStockCountsIndexRoute
   '/admin/stock/purchasing': typeof AdminStockPurchasingIndexRoute
   '/{-$locale}/account/bookings': typeof Char123LocaleChar125AccountBookingsIndexRoute
   '/admin/stock/purchasing/orders/$id': typeof AdminStockPurchasingOrdersIdRoute
@@ -716,10 +732,12 @@ export interface FileRoutesById {
   '/{-$locale}/trip/': typeof Char123LocaleChar125TripIndexRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
+  '/admin/stock/counts/$id': typeof AdminStockCountsIdRoute
   '/api/admin/chat/reply': typeof ApiAdminChatReplyRoute
   '/{-$locale}/account/bookings/$bookingKey': typeof Char123LocaleChar125AccountBookingsBookingKeyRoute
   '/admin/marketing/coupons/': typeof AdminMarketingCouponsIndexRoute
   '/admin/marketing/profitability/': typeof AdminMarketingProfitabilityIndexRoute
+  '/admin/stock/counts/': typeof AdminStockCountsIndexRoute
   '/admin/stock/purchasing/': typeof AdminStockPurchasingIndexRoute
   '/{-$locale}/account/bookings/': typeof Char123LocaleChar125AccountBookingsIndexRoute
   '/admin/stock/purchasing/orders/$id': typeof AdminStockPurchasingOrdersIdRoute
@@ -796,10 +814,12 @@ export interface FileRouteTypes {
     | '/{-$locale}/trip/'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
+    | '/admin/stock/counts/$id'
     | '/api/admin/chat/reply'
     | '/{-$locale}/account/bookings/$bookingKey'
     | '/admin/marketing/coupons/'
     | '/admin/marketing/profitability/'
+    | '/admin/stock/counts/'
     | '/admin/stock/purchasing/'
     | '/{-$locale}/account/bookings/'
     | '/admin/stock/purchasing/orders/$id'
@@ -868,10 +888,12 @@ export interface FileRouteTypes {
     | '/{-$locale}/trip'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
+    | '/admin/stock/counts/$id'
     | '/api/admin/chat/reply'
     | '/{-$locale}/account/bookings/$bookingKey'
     | '/admin/marketing/coupons'
     | '/admin/marketing/profitability'
+    | '/admin/stock/counts'
     | '/admin/stock/purchasing'
     | '/{-$locale}/account/bookings'
     | '/admin/stock/purchasing/orders/$id'
@@ -946,10 +968,12 @@ export interface FileRouteTypes {
     | '/{-$locale}/trip/'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
+    | '/admin/stock/counts/$id'
     | '/api/admin/chat/reply'
     | '/{-$locale}/account/bookings/$bookingKey'
     | '/admin/marketing/coupons/'
     | '/admin/marketing/profitability/'
+    | '/admin/stock/counts/'
     | '/admin/stock/purchasing/'
     | '/{-$locale}/account/bookings/'
     | '/admin/stock/purchasing/orders/$id'
@@ -1473,6 +1497,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMarketingProfitabilityTransactionsRouteImport
       parentRoute: typeof AdminMarketingRoute
     }
+    '/admin/stock/counts/': {
+      id: '/admin/stock/counts/'
+      path: '/counts'
+      fullPath: '/admin/stock/counts/'
+      preLoaderRoute: typeof AdminStockCountsIndexRouteImport
+      parentRoute: typeof AdminStockRoute
+    }
+    '/admin/stock/counts/$id': {
+      id: '/admin/stock/counts/$id'
+      path: '/counts/$id'
+      fullPath: '/admin/stock/counts/$id'
+      preLoaderRoute: typeof AdminStockCountsIdRouteImport
+      parentRoute: typeof AdminStockRoute
+    }
     '/admin/stock/purchasing/': {
       id: '/admin/stock/purchasing/'
       path: '/purchasing'
@@ -1590,6 +1628,8 @@ interface AdminStockRouteChildren {
   AdminStockExpansionRoute: typeof AdminStockExpansionRoute
   AdminStockProductsRoute: typeof AdminStockProductsRoute
   AdminStockIndexRoute: typeof AdminStockIndexRoute
+  AdminStockCountsIdRoute: typeof AdminStockCountsIdRoute
+  AdminStockCountsIndexRoute: typeof AdminStockCountsIndexRoute
   AdminStockPurchasingIndexRoute: typeof AdminStockPurchasingIndexRoute
   AdminStockPurchasingOrdersIdRoute: typeof AdminStockPurchasingOrdersIdRoute
   AdminStockPurchasingReceiptsIdRoute: typeof AdminStockPurchasingReceiptsIdRoute
@@ -1602,6 +1642,8 @@ const AdminStockRouteChildren: AdminStockRouteChildren = {
   AdminStockExpansionRoute: AdminStockExpansionRoute,
   AdminStockProductsRoute: AdminStockProductsRoute,
   AdminStockIndexRoute: AdminStockIndexRoute,
+  AdminStockCountsIdRoute: AdminStockCountsIdRoute,
+  AdminStockCountsIndexRoute: AdminStockCountsIndexRoute,
   AdminStockPurchasingIndexRoute: AdminStockPurchasingIndexRoute,
   AdminStockPurchasingOrdersIdRoute: AdminStockPurchasingOrdersIdRoute,
   AdminStockPurchasingReceiptsIdRoute: AdminStockPurchasingReceiptsIdRoute,

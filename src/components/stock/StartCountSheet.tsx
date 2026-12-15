@@ -1,0 +1,285 @@
+import { useMutation, useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { Plus, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { useTranslations } from "use-intl";
+import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { SelectField } from "@/components/ui/select-field";
+import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { cn } from "@/lib/utils";
+import { useRouter } from "@/platform/navigation";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { COUNT_ITEM_LIMIT } from "./count-display";
+import { countError, type CountCopy } from "./count-errors";
+import { createOperationKey } from "./stock-format";
+import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
+
+type ScopeKind = "branch" | "items" | "bin" | "category";
+const KINDS: readonly ScopeKind[] = ["branch", "items", "bin", "category"];
+/** Picked items shown as chips; the rest are summed up. */
+const CHIPS_SHOWN = 6;
+
+/**
+ * Start a count: one sheet, one-line choices. The scope (whole branch, picked items, one bin or one
+ * category), blind (on by default), optional named counters. Starting writes nothing to stock; the
+ * round prepares its lines in the background and opens for counting. Pause sales comes later.
+ */
+export function StartCountSheet({ branchId, branchName, canStart, recountUnits, onClose }: {
+  branchId: Id<"branches">; branchName: string; canStart: boolean; recountUnits: number; onClose: () => void;
+}) {
+  const t = useTranslations("Commerce.stock.count") as unknown as CountCopy;
+  const router = useRouter();
+  const startCount = useMutation(api.commerce.stockCount.startCount);
+  const [kind, setKind] = useState<ScopeKind>("branch");
+  const [picks, setPicks] = useState<BalancePickerRow[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [binId, setBinId] = useState<Id<"stockBins"> | null>(null);
+  const [categoryId, setCategoryId] = useState<Id<"productCategories"> | null>(null);
+  const [blind, setBlind] = useState(true);
+  const [counters, setCounters] = useState<Id<"staffGrants">[]>([]);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  // One key per start attempt; a retry of the same choices reuses it, so a double tap starts one round.
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
+
+  const scope = kind === "items" ? { kind, variantIds: picks.map((row) => row.variantId) }
+    : kind === "bin" ? (binId ? { kind, binId } : null)
+      : kind === "category" ? (categoryId ? { kind, categoryId } : null)
+        : { kind };
+  const options = useQuery(api.commerce.stockCount.countStartOptions, canStart ? { branchId } : "skip");
+  const categories = useQueryStatus(api.commerce.stock.listCategories, canStart && kind === "category" ? { branchId } : "skip");
+  const preview = useQueryStatus(api.commerce.stockCount.previewCountStart, canStart && scope ? { branchId, scope } : "skip").data;
+  const openCount = preview?.openCount ?? null;
+  const emptyBin = kind === "bin" && preview?.emptyBin === true;
+  const atLimit = kind === "items" && picks.length >= COUNT_ITEM_LIMIT;
+  const estimate = kind === "items" ? picks.length : preview && !preview.estimateCapped ? preview.estimate : null;
+
+  function choose(next: ScopeKind) {
+    setKind(next);
+    setFieldError(null);
+    setFailure(null);
+  }
+
+  function addPicks(rows: BalancePickerRow[]) {
+    const seen = new Set(picks.map((row) => row.variantId));
+    const merged = [...picks, ...rows.filter((row) => !seen.has(row.variantId))];
+    setPicks(merged.slice(0, COUNT_ITEM_LIMIT));
+    setFieldError(merged.length > COUNT_ITEM_LIMIT ? t("errors.itemsLimit") : null);
+  }
+
+  function missing() {
+    if (kind === "items" && picks.length === 0) return t("errors.itemsRequired");
+    if (kind === "bin" && !binId) return t("errors.binRequired");
+    if (kind === "category" && !categoryId) return t("errors.categoryRequired");
+    return null;
+  }
+
+  async function start() {
+    if (starting) return;
+    const problem = missing();
+    if (problem || !scope || emptyBin) {
+      setFieldError(problem);
+      return;
+    }
+    const payload = JSON.stringify({ scope, blind, counters });
+    if (attempt.current?.payload !== payload) attempt.current = { payload, key: createOperationKey("count-start") };
+    setStarting(true);
+    setFailure(null);
+    try {
+      const sessionId = await startCount({
+        branchId, operationKey: attempt.current.key, scope, blind, ...(counters.length ? { counters } : {}),
+      });
+      onClose();
+      router.push(`/admin/stock/counts/${sessionId}`);
+    } catch (error) {
+      const { code, text } = countError(t, error, "errors.couldNotStart");
+      // The open round shows from the preview; a field problem sits under its field.
+      if (code === "COUNT_ALREADY_OPEN") setFailure(null);
+      else if (code === "COUNT_ITEMS_LIMIT" || code === "COUNT_ITEMS_REQUIRED" || code === "COUNT_BIN_EMPTY") setFieldError(text);
+      else setFailure(text);
+      attempt.current = null;
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  const header = (
+    <>
+      <SheetTitle>{t("start.title")}</SheetTitle>
+      <SheetDescription>{t("start.description", { branch: branchName })}</SheetDescription>
+    </>
+  );
+  if (!canStart || openCount) {
+    return (
+      <EditorSheet open onClose={onClose} header={header}>
+        <div className="grid content-start gap-4 px-5 py-4 sm:px-6" data-testid="start-count">
+          {!canStart ? (
+            <Callout tone="warning" role="status" title={t("start.leadsOnly")}>{t("start.leadsOnlyHint")}</Callout>
+          ) : (
+            <Callout tone="warning" role="status">{t("errors.alreadyOpen", { branch: branchName })}</Callout>
+          )}
+        </div>
+        <div className="flex justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+          <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>{t("close")}</Button>
+          {openCount ? (
+            <ButtonLink href={`/admin/stock/counts/${openCount.sessionId}`} className="min-h-11" onClick={onClose}>{t("start.continue")}</ButtonLink>
+          ) : null}
+        </div>
+      </EditorSheet>
+    );
+  }
+
+  const binName = options?.bins.find((bin) => bin.binId === binId)?.name ?? "";
+  return (
+    <EditorSheet open onClose={() => { if (!starting) onClose(); }} header={header}>
+      <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-5 py-4 sm:px-6" data-testid="start-count">
+        {failure ? <Callout tone="danger" role="alert">{failure}</Callout> : null}
+
+        <section className="grid gap-2" aria-labelledby="count-scope">
+          <h3 id="count-scope" className="text-sm font-semibold">{t("start.what")}</h3>
+          <ToggleGroup<ScopeKind> aria-labelledby="count-scope" value={kind} onValueChange={choose} className="grid w-full grid-cols-2 sm:grid-cols-4">
+            {KINDS.map((value) => (
+              <ToggleGroupItem key={value} value={value} disabled={starting} className="min-h-11 text-sm">{t(`scope.${value}`)}</ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <p className="text-sm text-muted-foreground">{t(`start.hint.${kind}`)}</p>
+
+          {kind === "items" ? (
+            <div className="grid gap-2">
+              <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={starting || atLimit} onClick={() => setPickerOpen(true)}>
+                <Plus aria-hidden className="size-4" />
+                {t("start.findItems")}
+              </Button>
+              <p className="text-sm text-muted-foreground" data-testid="picked-count">{t("start.picked", { count: picks.length, max: COUNT_ITEM_LIMIT })}</p>
+              {picks.length ? (
+                <ul className="flex flex-wrap gap-1.5" aria-label={t("start.pickedLabel")}>
+                  {picks.slice(0, CHIPS_SHOWN).map((row) => (
+                    <li key={row.variantId} className="flex min-h-11 max-w-full items-center gap-1 rounded-full border border-border bg-muted/40 ps-3 text-sm">
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{row.productName}{row.label ? ` · ${row.label}` : ""}</span>
+                      <Button
+                        type="button" variant="ghost" size="icon" className="size-11 rounded-full"
+                        aria-label={t("start.unpick", { name: row.productName })}
+                        onClick={() => { setPicks(picks.filter((pick) => pick.variantId !== row.variantId)); setFieldError(null); }}
+                      >
+                        <X aria-hidden className="size-4" />
+                      </Button>
+                    </li>
+                  ))}
+                  {picks.length > CHIPS_SHOWN ? <li className="flex min-h-11 items-center px-2 text-sm text-muted-foreground">{t("start.more", { count: picks.length - CHIPS_SHOWN })}</li> : null}
+                </ul>
+              ) : null}
+              {atLimit && !fieldError ? <p className="text-sm text-muted-foreground" role="status">{t("errors.itemsLimit")}</p> : null}
+            </div>
+          ) : null}
+
+          {kind === "bin" ? (
+            <div className="grid gap-1.5">
+              <label htmlFor="count-bin" className="text-sm font-medium">{t("start.bin")}</label>
+              <SelectField
+                id="count-bin"
+                value={binId ?? ""}
+                onValueChange={(value) => { setBinId(value as Id<"stockBins">); setFieldError(null); }}
+                options={(options?.bins ?? []).map((bin) => ({ value: bin.binId, label: bin.name }))}
+                disabled={starting}
+                aria-invalid={Boolean(fieldError || emptyBin) || undefined}
+                aria-describedby={fieldError || emptyBin ? "count-scope-error" : undefined}
+                className="min-h-11"
+              />
+              {options && !options.bins.length ? <p className="text-sm text-muted-foreground">{t("start.noBins")}</p> : null}
+            </div>
+          ) : null}
+
+          {kind === "category" ? (
+            <div className="grid gap-1.5">
+              <label htmlFor="count-category" className="text-sm font-medium">{t("start.category")}</label>
+              <SelectField
+                id="count-category"
+                value={categoryId ?? ""}
+                onValueChange={(value) => { setCategoryId(value as Id<"productCategories">); setFieldError(null); }}
+                options={(categories.data ?? []).map((category) => ({ value: category._id, label: category.name }))}
+                disabled={starting}
+                aria-invalid={Boolean(fieldError) || undefined}
+                aria-describedby={fieldError ? "count-scope-error" : undefined}
+                className="min-h-11"
+              />
+            </div>
+          ) : null}
+
+          {fieldError || emptyBin ? (
+            <p id="count-scope-error" role="alert" className="text-sm text-destructive">{fieldError ?? t("errors.binEmpty", { name: binName })}</p>
+          ) : null}
+        </section>
+
+        <section className="flex items-start justify-between gap-3">
+          <div className="grid min-w-0 gap-0.5">
+            <label htmlFor="count-blind" className="text-sm font-semibold">
+              {t("start.blind")} <span className="ms-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{t("start.recommended")}</span>
+            </label>
+            <p className="text-sm text-muted-foreground">{t("start.blindHint")}</p>
+          </div>
+          <Switch id="count-blind" checked={blind} disabled={starting} onCheckedChange={setBlind} />
+        </section>
+
+        <section className="grid gap-2" aria-labelledby="count-counters">
+          <h3 id="count-counters" className="text-sm font-semibold">{t("start.counters")}</h3>
+          {options?.counters.length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {options.counters.map((row) => {
+                const on = counters.includes(row.staffGrantId);
+                return (
+                  <button
+                    key={row.staffGrantId}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={starting}
+                    onClick={() => setCounters(on ? counters.filter((id) => id !== row.staffGrantId) : [...counters, row.staffGrantId])}
+                    className={cn(
+                      "min-h-11 max-w-full rounded-full border px-3 text-sm [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      on ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:bg-muted",
+                    )}
+                  >
+                    {row.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          <p className="text-sm text-muted-foreground">{t("start.countersHint")}</p>
+        </section>
+
+        <section className="grid gap-0.5">
+          <h3 className="text-sm font-semibold">{t("start.keepSelling")}</h3>
+          <p className="text-sm text-muted-foreground">{t("start.keepSellingHint")}</p>
+        </section>
+
+        <section className="grid gap-0.5">
+          <h3 className="text-sm font-semibold">{t("start.rule", { count: recountUnits })}</h3>
+          <p className="text-sm text-muted-foreground">{t("start.ruleHint")}</p>
+        </section>
+      </div>
+      <div className="flex justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+        <Button type="button" variant="outline" className="min-h-11" disabled={starting} onClick={onClose}>{t("cancelButton")}</Button>
+        <Button type="button" className="min-h-11" disabled={starting || emptyBin} onClick={() => void start()}>
+          {starting ? <Spinner label={t("start.submit")} className="text-current" /> : null}
+          {estimate !== null && estimate > 0 ? t("start.submitWith", { count: estimate }) : t("start.submit")}
+        </Button>
+      </div>
+      <StockVariantPickerDialog
+        open={pickerOpen}
+        onOpenChange={setPickerOpen}
+        branchId={branchId}
+        selectedIds={picks.map((row) => row.variantId)}
+        maxLines={COUNT_ITEM_LIMIT}
+        title={t("start.pickTitle")}
+        description={t("start.pickDescription")}
+        onSelectMany={addPicks}
+      />
+    </EditorSheet>
+  );
+}

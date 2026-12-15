@@ -5,8 +5,8 @@ import { appendRecordHistory } from '../audit/model';
 import { requireBranchAccess } from '../branches/model';
 import {
   addFoundLotToCount, addItemToCount, cancelCountRound, COUNT_MAX_QUANTITY, COUNT_RECOUNT_DEFAULT, findCountLine, listCountRounds,
-  prepareCountPage as prepareCountRoundPage, previewCountRound, readCountHeader, readCountLines, resolveCountLine, retryPreparingRound,
-  saveCountEntries, sendCountRound, startCountRound,
+  prepareCountPage as prepareCountRoundPage, previewCountRound, readCountHeader, readCountLines, readCountStartOptions, resolveCountLine,
+  retryPreparingRound, saveCountEntries, sendCountRound, startCountRound,
 } from './private/stockCount';
 import { stockError } from './private/stockLedger';
 import { countEntryMode, countLineStatus, countScopeInput } from './stockValidators';
@@ -49,6 +49,13 @@ export const previewCountStart = staffQuery({
   capability: 'checkout', scope: selected,
   args: { branchId: v.id('branches'), scope: countScopeInput },
   handler: (ctx, { branchId, scope }) => previewCountRound(ctx, ctx.staff, branchId, scope),
+});
+
+/** The start sheet's choices for a lead: the branch's bins and the staff who may be named counters. */
+export const countStartOptions = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { branchId: v.id('branches') },
+  handler: (ctx, { branchId }) => readCountStartOptions(ctx, ctx.staff, branchId),
 });
 
 export const startCount = staffMutation({

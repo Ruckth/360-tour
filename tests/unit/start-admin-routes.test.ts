@@ -114,6 +114,8 @@ describe("start admin route helpers and server logic", () => {
     expect(title("/admin/marketing/coupons/$id", "/admin/marketing/coupons/c1")).toEqual({ title: "Coupon · Admin" });
     expect(title("/admin/customers/$id", "/admin/customers/k1")).toEqual({ title: "Customer · Admin" });
     expect(title("/admin/stock/purchasing/orders/$id", "/admin/stock/purchasing/orders/po1")).toEqual({ title: "Purchase order · Admin" });
+    expect(title("/admin/stock/counts/$id", "/admin/stock/counts/round-1")).toEqual({ title: "Stock count · Admin" });
+    expect(title("/admin/stock/counts/", "/admin/stock/counts")).toEqual({ title: "Counts · Stock · Admin" });
 
     expect(validateAdminSettingsSearch({ tab: "team", extra: "1" })).toEqual({ tab: "team", extra: "1" });
     expect(validateAdminSettingsSearch({ tab: "" })).toEqual({ tab: "" });
@@ -157,6 +159,8 @@ describe("start admin route helpers and server logic", () => {
     ["/admin/stock/unknown", { to: "/admin/chats", replace: true, statusCode: 307 }],
     ["/admin/stock/balances", null],
     ["/admin/stock/activity", null],
+    ["/admin/stock/counts", null],
+    ["/admin/stock/counts/round-1", null],
     ["/admin/stock/products", null],
     ["/admin/stock/purchasing", null],
     ["/admin/stock/purchasing/requests/req-1", null],

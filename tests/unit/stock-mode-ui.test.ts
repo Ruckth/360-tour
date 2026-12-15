@@ -71,7 +71,7 @@ function type(input: HTMLInputElement, value: string) {
 }
 
 const access = (over: Partial<StockModeAccess & { read: boolean }> = {}): StockModeAccess & { read: boolean } => ({
-  read: true, sellMode: "warn", blockUnlocked: false, canChangeMode: true, policyRevision: 3, ...over,
+  read: true, sellMode: "warn", blockUnlocked: false, canChangeMode: true, policyRevision: 3, countRecountUnits: 4, ...over,
 });
 
 beforeEach(() => {

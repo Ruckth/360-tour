@@ -1,0 +1,465 @@
+import { useConvex, useMutation, usePaginatedQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { ArrowLeft, ChevronRight, ScanLine } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useTranslations } from "use-intl";
+import { SkeletonRows } from "@/components/admin/admin-bulk";
+import { useAdminBranch } from "@/components/admin/branch/branch-context";
+import { Callout } from "@/components/admin/marketing/MarketingBits";
+import { StatusBadge } from "@/components/admin/StatusBadge";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { MoreMenu } from "@/components/ui/more-menu";
+import { useNow } from "@/lib/staff-bookings";
+import { cn } from "@/lib/utils";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { staffDateTime, staffTime } from "@/shared/format/dates";
+import {
+  COUNT_STATE_TONE, groupCountItems, isNewStockPending, lineTakesCount, newStockText, sheetSystemNumber,
+  type CountHeader, type CountItem, type CountLine,
+} from "./count-display";
+import { countError, type CountCopy } from "./count-errors";
+import { CountLotsScreen } from "./CountLotsScreen";
+import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./CountSheetParts";
+import { SendForReviewSheet } from "./SendForReviewSheet";
+import { countScopeText } from "./StockCountsView";
+import { STOCK_PAGE_SIZE } from "./stock-format";
+import { useCountAutosave, type CountAutosave } from "./use-count-autosave";
+
+type Filter = "all" | "pending" | "counted" | "different" | "recount";
+type Variant = Id<"productVariants">;
+/** What a scanned or typed code found, other than a line of the sheet. */
+type FindResult =
+  | { kind: "none" }
+  | { kind: "error"; text: string }
+  | { kind: "notInCount"; variantId: Variant; label: string }
+  | { kind: "noLots"; variantId: Variant; label: string; text: string }
+  | { kind: "choose"; options: { variantId: Variant; label: string }[] };
+
+/** How many pages a scan may load while looking for its item in the sheet. */
+const FIND_PAGES = 20;
+
+/** Stock › Counts › one round. On a phone this is the count sheet; it is read-only once sent. */
+export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
+  const t = useTranslations("Commerce.stock.count") as unknown as CountCopy;
+  const { current: branch } = useAdminBranch();
+  const sessionId = rawId as Id<"stockCountSessions">;
+  const header = useQueryStatus(api.commerce.stockCount.countSession, branch ? { branchId: branch.id, sessionId } : "skip");
+  if (!branch) return null;
+  if (header.status === "pending") return <SkeletonRows label={t("sheet.loading")} rows={4} />;
+  if (header.status === "error" || !header.data) {
+    return (
+      <div className="grid gap-3">
+        <Callout tone="warning" role="alert">{t("sheet.notFound", { branch: branch.name })}</Callout>
+        <ButtonLink href="/admin/stock/counts" variant="outline" className="min-h-11 justify-self-start">{t("send.backToCounts")}</ButtonLink>
+      </div>
+    );
+  }
+  return <CountRound key={`${branch.id}:${sessionId}`} t={t} branchId={branch.id} branchName={branch.name} header={header.data} />;
+}
+
+/**
+ * Rows the sheet has seen, in the order they arrived. A line that leaves the current filter (counted
+ * while "Not counted" is on) stays on screen until the filter changes, so a row never jumps away
+ * under the counter's thumb.
+ */
+/* eslint-disable react-hooks/refs -- an append-only cache of rows already shown; the same results always give the same list, and a state copy would re-render on every page */
+function useStickyLines(results: CountLine[], key: string) {
+  const store = useRef({ key, order: [] as Id<"stockCountLines">[], rows: new Map<Id<"stockCountLines">, CountLine>() });
+  if (store.current.key !== key) store.current = { key, order: [], rows: new Map() };
+  for (const line of results) {
+    if (!store.current.rows.has(line._id)) store.current.order.push(line._id);
+    store.current.rows.set(line._id, line);
+  }
+  return store.current.order.map((id) => store.current.rows.get(id)!);
+}
+/* eslint-enable react-hooks/refs */
+
+function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchId: Id<"branches">; branchName: string; header: CountHeader }) {
+  const sessionId = header._id;
+  const autosave = useCountAutosave({ branchId, sessionId });
+  const now = useNow();
+  const recount = header.state === "recount";
+  // Unset: a recount opens on the lines sent back, any other round on all lines.
+  const [chosen, setFilter] = useState<Filter | null>(null);
+  const filter: Filter = chosen === null || (chosen === "recount" && !recount) ? (recount ? "recount" : "all") : chosen;
+  const [search, setSearch] = useState("");
+  const [lotsOpen, setLotsOpen] = useState<{ variantId: Id<"productVariants">; label: string; foundFirst?: boolean } | null>(null);
+  const [sending, setSending] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [find, setFind] = useState<{ code: string; result: FindResult } | null>(null);
+  const [want, setWant] = useState<{ variantId: Id<"productVariants">; pages: number } | null>(null);
+  const editable = header.permissions.canCount;
+  const canEdit = (line: CountLine) => lineTakesCount(header, line);
+  const blind = header.blind;
+  const status = filter === "recount" ? "recount" as const : filter === "pending" ? "pending" as const : filter === "counted" || filter === "different" ? "counted" as const : undefined;
+  const lines = usePaginatedQuery(
+    api.commerce.stockCount.countLines,
+    header.state === "preparing" ? "skip" : { branchId, sessionId, ...(status ? { status } : {}) },
+    { initialNumItems: STOCK_PAGE_SIZE },
+  );
+  const rows = useStickyLines(lines.results, `${status ?? "all"}`);
+  const items = groupCountItems(filter === "different" && !blind ? rows.filter((line) => line.changed) : rows);
+  const query = search.trim().toLowerCase();
+  const shown = query ? items.filter((item) => item.lines.some((line) => [line.label, line.sku, line.barcode].some((text) => text?.toLowerCase().includes(query)))) : items;
+  const labelOf = (lineId: Id<"stockCountLines">) => rows.find((line) => line._id === lineId)?.label ?? t("conflict.thisItem");
+
+  // A scan found an item the sheet hasn't loaded yet: load pages until it shows (bounded).
+  const wanted = want && items.find((item) => item.variantId === want.variantId);
+  /* eslint-disable react-hooks/set-state-in-effect -- steps the paginated line loader a page at a time until the scanned item arrives */
+  useEffect(() => {
+    if (!want) return;
+    if (wanted) {
+      setWant(null);
+      if (wanted.lots) setLotsOpen({ variantId: wanted.variantId, label: wanted.label });
+      else document.querySelector<HTMLInputElement>(`[data-variant="${wanted.variantId}"] input[data-count-entry]`)?.focus();
+      return;
+    }
+    if (lines.status === "CanLoadMore" && want.pages < FIND_PAGES) {
+      lines.loadMore(STOCK_PAGE_SIZE);
+      setWant({ ...want, pages: want.pages + 1 });
+    } else if (lines.status === "Exhausted" || want.pages >= FIND_PAGES) {
+      setWant(null);
+    }
+  }, [want, wanted, lines]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  if (header.state === "preparing") return <Preparing t={t} branchId={branchId} header={header} />;
+
+  const { totals } = header;
+  const percent = totals.lines ? Math.floor((totals.counted / totals.lines) * 100) : 0;
+  const readOnlyNote = readOnlyText(t, header);
+  const chips: { value: Filter; label: string }[] = [
+    ...(recount ? [{ value: "recount" as const, label: t("states.recount") }] : []),
+    { value: "pending", label: t("filters.pending", { count: Math.max(0, totals.lines - totals.counted) }) },
+    { value: "counted", label: t("filters.counted", { count: totals.counted }) },
+    ...(totals.changed !== undefined ? [{ value: "different" as const, label: t("filters.different", { count: totals.changed }) }] : []),
+    { value: "all", label: t("filters.all") },
+  ];
+
+  function openItem(item: CountItem) {
+    setLotsOpen({ variantId: item.variantId, label: item.label });
+  }
+
+  /** Done · next item: the next item not counted yet, wrapping round. */
+  function nextItem(current: Id<"productVariants">) {
+    void autosave.flush();
+    setLotsOpen(null);
+    const from = items.findIndex((item) => item.variantId === current);
+    const order = [...items.slice(from + 1), ...items.slice(0, Math.max(0, from))];
+    const next = order.find((item) => item.lines.some((line) => canEdit(line) && autosave.countedOf(line) === undefined && !autosave.draftOf(line._id)));
+    if (!next) return;
+    if (next.lots) setLotsOpen({ variantId: next.variantId, label: next.label });
+    else requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-variant="${next.variantId}"] input[data-count-entry]`)?.focus());
+  }
+
+  const lotItem = lotsOpen ? groupCountItems(rows).find((item) => item.variantId === lotsOpen.variantId) : undefined;
+
+  return (
+    <div className="grid gap-4 pb-24" data-testid="count-sheet">
+      <div className="flex items-start gap-2">
+        <ButtonLink href="/admin/stock/counts" variant="ghost" size="icon" className="size-11 shrink-0" aria-label={t("send.backToCounts")}>
+          <ArrowLeft aria-hidden className="size-5" />
+        </ButtonLink>
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <h2 className="font-serif text-xl font-semibold text-foreground [overflow-wrap:anywhere]">
+            {recount ? t("sheet.recountTitle", { branch: branchName }) : t("sheet.title", { branch: branchName })}
+          </h2>
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {countScopeText(t, header)} · {blind ? t("blind") : t("blindOff")}
+            {header.partial ? ` · ${t("partial")}` : ""}
+          </p>
+        </div>
+        <StatusBadge tone={COUNT_STATE_TONE[header.state]} label={t(`states.${header.state}`)} className="mt-2.5" />
+        <MoreMenu
+          className="size-11"
+          label={t("sheet.more")}
+          items={[{ label: t("cancel.open"), onSelect: () => setCancelling(true), destructive: true, hidden: !header.permissions.canCancel }]}
+        />
+      </div>
+
+      {readOnlyNote ? <Callout role="status">{readOnlyNote}</Callout> : null}
+      {recount && editable ? <Callout role="status">{t("sheet.recountHint")}</Callout> : null}
+
+      <div className="grid gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className="text-sm font-medium" data-testid="count-progress">{t("sheet.progress", { count: totals.counted, total: totals.lines, n: percent })}</p>
+          {editable ? <SaveStatusLine t={t} autosave={autosave} /> : null}
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
+          <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${percent}%` }} />
+        </div>
+      </div>
+
+      {editable && autosave.status.invalid ? <Callout tone="danger" role="alert">{t("entry.invalidCount", { count: autosave.status.invalid })}</Callout> : null}
+      {totals.newStock > 0 ? <Callout tone="warning" role="status">{t("sheet.newStock", { total: newStockText(totals.newStock) })}</Callout> : null}
+      {header.lineCapReached ? <Callout tone="warning" role="status">{t("errors.lineCap")}</Callout> : null}
+
+      {autosave.conflicts.map((conflict) => (
+        <ConflictCard key={conflict.lineId} t={t} conflict={conflict} label={labelOf(conflict.lineId)} autosave={autosave} />
+      ))}
+
+      <FindBox
+        t={t} branchId={branchId} header={header} search={search} onSearch={setSearch} find={find} onFind={setFind}
+        onMatch={(variantId) => { setSearch(""); setFind(null); if (filter !== "all") setFilter("all"); setWant({ variantId, pages: 0 }); }}
+        onFoundLot={(variantId, label) => { setFind(null); setLotsOpen({ variantId, label, foundFirst: true }); }}
+      />
+
+      <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t("filters.label")}>
+        {chips.map((chip) => (
+          <button
+            key={chip.value}
+            type="button"
+            aria-pressed={filter === chip.value}
+            onClick={() => setFilter(chip.value)}
+            className={cn(
+              "min-h-11 min-w-11 shrink-0 whitespace-nowrap rounded-full border px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              filter === chip.value ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:bg-muted",
+            )}
+          >
+            {chip.label}
+          </button>
+        ))}
+      </div>
+
+      <Card className="overflow-hidden">
+        {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("sheet.loading")} rows={4} /> : shown.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-muted-foreground">{query ? t("find.noLoaded") : t("sheet.empty")}</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {shown.map((item) => (
+              <ItemRow key={item.variantId} t={t} item={item} now={now} blind={blind} canEdit={canEdit} autosave={autosave} onOpenLots={() => openItem(item)} />
+            ))}
+          </ul>
+        )}
+      </Card>
+      {lines.status === "CanLoadMore" || lines.status === "LoadingMore" ? (
+        <Button type="button" variant="outline" className="min-h-11 justify-self-center" disabled={lines.status === "LoadingMore"} onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>
+          {t("sheet.loadMore")}
+        </Button>
+      ) : null}
+
+      {header.permissions.canSend ? (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80">
+          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-end gap-x-3 gap-y-1">
+            {autosave.status.invalid ? <span className="text-sm text-destructive">{t("send.fixFirst", { count: autosave.status.invalid })}</span> : null}
+            <Button
+              type="button" className="min-h-11" disabled={autosave.status.invalid > 0}
+              onClick={() => { void autosave.flush(); setSending(true); }}
+            >
+              {recount ? t("send.sendRecount") : t("send.review")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {lotsOpen ? (
+        <CountLotsScreen
+          t={t} branchId={branchId} sessionId={sessionId} variantId={lotsOpen.variantId} label={lotsOpen.label}
+          lines={lotItem ? lotItem.lines : []} blind={blind} canEdit={canEdit} canAddLots={editable && header.state === "counting"}
+          autosave={autosave} foundFirst={lotsOpen.foundFirst}
+          onDone={() => nextItem(lotsOpen.variantId)} onClose={() => { void autosave.flush(); setLotsOpen(null); }}
+        />
+      ) : null}
+      {sending ? <SendForReviewSheet t={t} branchId={branchId} branchName={branchName} header={header} autosave={autosave} onClose={() => setSending(false)} /> : null}
+      {cancelling ? <CancelCountSheet t={t} branchId={branchId} sessionId={sessionId} onClose={() => setCancelling(false)} /> : null}
+    </div>
+  );
+}
+
+/** Why the sheet takes no counts from this person now, if it doesn't. */
+function readOnlyText(t: CountCopy, header: CountHeader) {
+  if (header.state === "review") return header.submittedAt ? t("sheet.sent", { time: staffTime(header.submittedAt) }) : t("states.review");
+  if (header.state === "posting") return t("sheet.posting");
+  if (header.state === "posted") return t("sheet.posted");
+  if (header.state === "cancelled") return t("sheet.cancelled", { reason: header.cancelReason ?? "" });
+  if (header.permissions.notCounter) return t("errors.notCounter");
+  if (!header.permissions.canCount) return t("sheet.viewOnly");
+  return null;
+}
+
+function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots }: {
+  t: CountCopy; item: CountItem; now: number; blind: boolean; canEdit: (line: CountLine) => boolean; autosave: CountAutosave; onOpenLots: () => void;
+}) {
+  const line = item.lines[0];
+  const fresh = item.lines.some(isNewStockPending);
+  const tags = fresh ? <StatusBadge tone="warning" label={t("sheet.newStockTag")} /> : null;
+  if (item.lots) {
+    const done = item.lines.filter((row) => autosave.countedOf(row) !== undefined).length;
+    const expired = item.lines.filter((row) => (row.lotExpiresAt ?? Infinity) <= now).length;
+    return (
+      <li data-variant={item.variantId}>
+        <button
+          type="button"
+          onClick={onOpenLots}
+          className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-start text-sm transition hover:bg-muted/50 focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <span className="grid min-w-0 flex-1 gap-1">
+            <span className="font-medium [overflow-wrap:anywhere]">{item.label}</span>
+            <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              {t("lots.progress", { count: done, total: item.lines.length })}
+              {expired ? <StatusBadge tone="danger" label={t("lots.expiredCount", { count: expired })} /> : null}
+              {tags}
+            </span>
+          </span>
+          <span className="shrink-0 text-sm font-medium text-primary">{item.lines.some(canEdit) ? t("lots.open") : t("lots.view")}</span>
+          <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        </button>
+      </li>
+    );
+  }
+  const system = sheetSystemNumber(line, blind);
+  const counted = autosave.countedOf(line);
+  const editable = canEdit(line);
+  return (
+    <li data-variant={item.variantId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
+      <div className="grid min-w-0 flex-1 basis-36 gap-1 text-sm">
+        <span className="font-medium [overflow-wrap:anywhere]">{item.label}</span>
+        <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          {line.sku ? <span className="[overflow-wrap:anywhere]">{line.sku}</span> : null}
+          {system !== undefined ? <span>{t("system", { count: system })}</span> : null}
+          {!editable && line.countedAt ? <span>{t("sheet.countedAt", { time: staffDateTime(line.countedAt) })}</span> : null}
+          {tags}
+        </span>
+      </div>
+      {editable ? <CountEntry t={t} line={line} label={item.label} autosave={autosave} blind={blind} />
+        : <span className="text-base font-medium tabular-nums">{counted ?? t("notCounted")}</span>}
+    </li>
+  );
+}
+
+/** A round still listing its lines; a lead can retry one that stopped. */
+function Preparing({ t, branchId, header }: { t: CountCopy; branchId: Id<"branches">; header: CountHeader }) {
+  const retryCountPrepare = useMutation(api.commerce.stockCount.retryCountPrepare);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  async function retry() {
+    setBusy(true);
+    setFailure(null);
+    try { await retryCountPrepare({ branchId, sessionId: header._id }); } catch (error) { setFailure(countError(t, error).text); } finally { setBusy(false); }
+  }
+  return (
+    <div className="grid gap-4" data-testid="count-preparing">
+      <div className="flex items-start gap-2">
+        <ButtonLink href="/admin/stock/counts" variant="ghost" size="icon" className="size-11 shrink-0" aria-label={t("send.backToCounts")}>
+          <ArrowLeft aria-hidden className="size-5" />
+        </ButtonLink>
+        <h2 className="min-w-0 flex-1 font-serif text-xl font-semibold [overflow-wrap:anywhere]">{t("sheet.preparingTitle")}</h2>
+        <StatusBadge tone={COUNT_STATE_TONE.preparing} label={t("states.preparing")} className="mt-2.5" />
+      </div>
+      {header.prepareFailed ? (
+        <Callout
+          tone="danger"
+          role="alert"
+          title={t("sheet.prepareFailed")}
+          action={header.permissions.canLead ? <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void retry()}>{t("save.retry")}</Button> : undefined}
+        >
+          {header.permissions.canLead ? t("sheet.prepareFailedLead") : t("sheet.prepareFailedAsk")}
+        </Callout>
+      ) : (
+        <Callout role="status">{t("sheet.preparing", { count: header.totals.lines })}</Callout>
+      )}
+      {failure ? <Callout tone="danger" role="alert">{failure}</Callout> : null}
+      {header.permissions.canCancel ? (
+        <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => setCancelling(true)}>{t("cancel.open")}</Button>
+      ) : null}
+      {cancelling ? <CancelCountSheet t={t} branchId={branchId} sessionId={header._id} onClose={() => setCancelling(false)} /> : null}
+    </div>
+  );
+}
+
+/** Find or scan: filters the loaded rows as you type; Enter (or a scanner) looks the code up on the server. */
+function FindBox({ t, branchId, header, search, onSearch, find, onFind, onMatch, onFoundLot }: {
+  t: CountCopy; branchId: Id<"branches">; header: CountHeader; search: string; onSearch: (value: string) => void;
+  find: { code: string; result: FindResult } | null; onFind: (value: { code: string; result: FindResult } | null) => void;
+  onMatch: (variantId: Id<"productVariants">) => void; onFoundLot: (variantId: Id<"productVariants">, label: string) => void;
+}) {
+  const convex = useConvex();
+  const addCountItem = useMutation(api.commerce.stockCount.addCountItem);
+  const [busy, setBusy] = useState(false);
+
+  async function lookUp(event: FormEvent) {
+    event.preventDefault();
+    const code = search.trim();
+    if (!code || busy) return;
+    setBusy(true);
+    try {
+      const result = await convex.query(api.commerce.stockCount.findCountItem, { branchId, sessionId: header._id, code });
+      if (result.kind === "match") onMatch(result.variantId);
+      else onFind({ code, result });
+    } catch (error) {
+      onFind({ code, result: { kind: "error", text: countError(t, error).text } });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function add(variantId: Id<"productVariants">, label: string) {
+    setBusy(true);
+    try {
+      await addCountItem({ branchId, sessionId: header._id, variantId });
+      onMatch(variantId);
+    } catch (error) {
+      const { code, text } = countError(t, error);
+      onFind({ code: find?.code ?? "", result: code === "COUNT_ITEM_NO_LOTS" ? { kind: "noLots", variantId, label, text } : { kind: "error", text } });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const result = find?.result;
+  return (
+    <div className="grid gap-2">
+      <form onSubmit={(event) => void lookUp(event)} className="relative" role="search">
+        <ScanLine aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          enterKeyHint="search"
+          autoComplete="off"
+          aria-label={t("find.label")}
+          placeholder={t("find.placeholder")}
+          value={search}
+          onChange={(event) => { onSearch(event.target.value); if (find) onFind(null); }}
+          className="min-h-11 pl-9 text-base"
+        />
+      </form>
+      {result ? (
+        <div role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" data-testid="count-find">
+          {result.kind === "none" ? (
+            <p>{t("find.none", { code: find!.code })}</p>
+          ) : result.kind === "error" ? (
+            <p className="text-destructive">{result.text}</p>
+          ) : result.kind === "notInCount" ? (
+            <>
+              <p className="font-medium [overflow-wrap:anywhere]">{t("find.notInCount", { product: result.label })}</p>
+              {header.permissions.canAddItems ? (
+                <Button type="button" className="min-h-11 justify-self-start" disabled={busy} onClick={() => void add(result.variantId, result.label)}>{t("find.add")}</Button>
+              ) : <p className="text-muted-foreground">{t("find.askLead")}</p>}
+            </>
+          ) : result.kind === "noLots" ? (
+            <>
+              <p className="[overflow-wrap:anywhere]">{result.text}</p>
+              <Button type="button" className="min-h-11 justify-self-start" onClick={() => onFoundLot(result.variantId, result.label)}>{t("lots.found")}</Button>
+            </>
+          ) : (
+            <>
+              <p className="font-medium">{t("find.choose", { count: result.options.length })}</p>
+              <ul className="grid gap-1">
+                {result.options.map((option) => (
+                  <li key={option.variantId}>
+                    <Button type="button" variant="outline" className="min-h-11 w-full justify-start whitespace-normal text-start" onClick={() => onMatch(option.variantId)}>
+                      {option.label}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
