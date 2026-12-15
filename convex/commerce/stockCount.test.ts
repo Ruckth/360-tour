@@ -875,7 +875,9 @@ it('keeps a round within the line cap: items whole, partial when new stock is cu
   const over = lineFor(await f.lines(branch), 'Over the cap');
   await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId: branch, entries: [save(over._id, 2)] });
   await expect(header()).resolves.toMatchObject({ partial: true, totals: { lines: 5_001, counted: 5_001, newStock: 0 } });
-  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId: branch })).rejects.toMatchObject(refusal('COUNT_NOT_FINISHED'));
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId: branch })).rejects.toMatchObject({
+    data: { code: 'COUNT_NOT_FINISHED', message: 'This count reached its line limit, so it can only go as a partial count.' },
+  });
   await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId: branch, asPartial: true })).resolves.toEqual({ kind: 'sent' });
   await expect(header()).resolves.toMatchObject({ state: 'review', partial: true });
 });

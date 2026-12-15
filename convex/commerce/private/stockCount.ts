@@ -951,7 +951,11 @@ export async function sendCountRound(ctx: MutationCtx, actor: StaffActor, args: 
     const capped = totals.lines + newStock > COUNT_LINE_CAP;
     if (!args.asPartial) {
       if (newStock) stockError('COUNT_NEW_STOCK', newStockMessage(newStock, 'send'), { items: newStock });
-      if (session.partial || capped || totals.counted < totals.lines) {
+      // Cut at the line cap, counting every line still leaves items out.
+      if (session.partial || capped) {
+        stockError('COUNT_NOT_FINISHED', 'This count reached its line limit, so it can only go as a partial count.', { lines: totals.lines });
+      }
+      if (totals.counted < totals.lines) {
         stockError('COUNT_NOT_FINISHED', `Count all ${totals.lines} items, or send it as a partial count.`, { lines: totals.lines });
       }
     }
