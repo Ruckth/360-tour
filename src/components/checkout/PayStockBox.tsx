@@ -153,12 +153,15 @@ export function PayStockBox({ stock, disabled, locked, onBack }: { stock: PaySto
   if (!rows.length) return null;
   const needing = rows.filter((row) => stock.needs.get(row.variantId) !== "ok");
   const short = rows.filter((row) => row.quantity > row.limit);
-  const title = short.length ? s("pay.stock.titleShort", { count: short.length }) : sellMode === "off" ? s("pay.stock.title") : s("pay.stock.titleAllInStock");
+  // Protected stock or an item a count pauses can't be sold even with enough on the shelf.
+  const unsellable = rows.filter((row) => row.protectReason && row.quantity <= row.limit);
+  const title = unsellable.length ? s("pay.stock.titleCantSell", { count: short.length + unsellable.length })
+    : short.length ? s("pay.stock.titleShort", { count: short.length }) : sellMode === "off" ? s("pay.stock.title") : s("pay.stock.titleAllInStock");
   const collapsed = rows.length >= COLLAPSE_AT && !needing.length && !short.length;
   // Only what still stops payment is announced: a fix first, else a tick still to give.
   const fixing = rows.some((row) => stock.needs.get(row.variantId) === "fix");
   const waiting = rows.some((row) => stock.needs.get(row.variantId) === "tick" && !stock.ticked(row));
-  const announce = fixing ? s("pay.stock.fixFirst") : waiting ? s("pay.stock.tickFirst") : "";
+  const announce = fixing ? s(unsellable.length ? "pay.stock.fixListed" : "pay.stock.fixFirst") : waiting ? s("pay.stock.tickFirst") : "";
   return (
     <section data-testid="pay-stock" data-state="ready" data-mode={sellMode} aria-label={s("pay.stock.title")} className="grid gap-2 rounded-xl border border-border/70 p-3 text-sm">
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -182,7 +185,8 @@ function StockLine({ row, mode, branch, branchId, stock, disabled, locked, onBac
 }) {
   const need = stock.needs.get(row.variantId) ?? "ok";
   const missing = Math.max(0, row.quantity - row.limit);
-  const tone = mode === "off" && !row.protectReason ? "text-muted-foreground" : missing ? "text-destructive" : "text-emerald-700 dark:text-emerald-400";
+  const tone = missing && (mode !== "off" || row.protectReason) ? "text-destructive"
+    : row.protectReason || mode === "off" ? "text-muted-foreground" : "text-emerald-700 dark:text-emerald-400";
   const lot = row.nextLot ? s("pay.stock.lot", { code: row.nextLot.code, date: payCopy.date(row.nextLot.expiresAt) }) : s("pay.stock.noLots");
   return (
     <li data-testid="pay-stock-line" data-variant={row.variantId} data-need={need} className="grid gap-2">

@@ -281,6 +281,15 @@ describe("start sheet", () => {
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ scope: { kind: "items", variantIds: ["variant_1", "variant_2"] }, salesMode: "pause" }));
   });
 
+  it("names a pick without options once for the cashier, as the till does", async () => {
+    await render(sheet());
+    await click(button("Items")!);
+    await act(async () => mock.picker!.onSelectMany!([{ variantId: "variant_1", productName: "Kettle chips", label: "Kettle chips" }]));
+    await click(button("Pause counted items")!);
+    expect(document.querySelector('[data-testid="cashier-sees"]')!.textContent)
+      .toContain("Being counted. Kettle chips can't be sold until the count at Koh Samui is finished.");
+  });
+
   it("reuses the start key when a failed start is tried again", async () => {
     const start = mutation(api.commerce.stockCount.startCount).mockRejectedValueOnce(new Error("offline")).mockResolvedValue("session_9");
     await render(sheet());

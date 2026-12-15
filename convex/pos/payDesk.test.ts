@@ -485,7 +485,7 @@ it('an item a count pauses: the panel names the count and its leads as payment r
     expect(other.protectReason).toBeUndefined();
     expect(other).not.toHaveProperty('counting');
     await expect(sale.arm()).resolves.toMatchObject({
-      status: 'refused', code: 'stock_being_counted', message: 'Being counted. Natural can\'t be sold until the count at Beach shop is finished. Ask Nok.',
+      status: 'refused', code: 'stock_being_counted', message: 'Being counted. Straw beach hat · Natural can\'t be sold until the count at Beach shop is finished. Ask Nok.',
     });
   }
   await owner.mutation(api.commerce.stockCount.cancelCount, { branchId, sessionId, reason: 'Counted after closing' });

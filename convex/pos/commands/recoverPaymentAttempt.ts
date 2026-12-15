@@ -127,8 +127,9 @@ export const previewPaymentRecovery = staffMutation({
         try { await checkRecoveryCart(ctx, order, quote, candidate); }
         catch (error) {
           if (!(error instanceof ConvexError)) throw error;
-          const { code, message } = paymentRefusal(error);
-          refusal = { code, message };
+          // Copy arguments stay with it, so the till words a paused item in its own language.
+          const { code, message, ...rest } = paymentRefusal(error);
+          refusal = { code, message, ...('args' in rest ? { args: rest.args } : {}) };
         }
       }
       return {

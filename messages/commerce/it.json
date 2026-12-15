@@ -319,6 +319,7 @@
       "stock": {
         "title": "Prodotti",
         "titleShort": "Prodotti · {count} mancanti",
+        "titleCantSell": "Prodotti · {count} non vendibili ora",
         "titleAllInStock": "Prodotti · tutto disponibile",
         "collapsed": "{count} prodotti · tutto disponibile",
         "modeOff": "Disattivato",
@@ -347,6 +348,7 @@
         "checking": "Controllo dello stock…",
         "changed": "Lo stock è cambiato mentre controllavi. Controlla di nuovo.",
         "fixFirst": "Correggi i prodotti mancanti per incassare.",
+        "fixListed": "Correggi i prodotti indicati per incassare.",
         "paidTitle": "Pagato, ma lo stock va controllato",
         "paidRow": "{label}: venduti {quantity}, {count, plural, one {# era vendibile} other {# erano vendibili}}.",
         "paidHint": "Conta questi articoli appena puoi; la differenza è registrata per il team di magazzino.",

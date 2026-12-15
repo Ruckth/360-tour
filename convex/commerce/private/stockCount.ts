@@ -1054,18 +1054,27 @@ async function countLeadNames(ctx: QueryCtx, branchId: Id<'branches'>) {
 /** What a till's refusal names for a paused item: where the count is and whom to ask. */
 export type CountPause = { scope: string; leads: string[] };
 
+/** The scope and leads of each paused round, read once per invocation however many items it pauses. */
+const pauseNames = new WeakMap<object, Map<Id<'stockCountSessions'>, Promise<CountPause>>>();
+
 /**
  * Pause sales: whether an open round at the branch pauses this item, so the till refuses it until the round is
  * posted or cancelled. Reads the branch's open-round marker and stops there unless the round pauses sales; then a
  * whole-branch round pauses every item, any other only the items it has a line for (one indexed read). The round
  * document, which every count save writes, is never read. A round still preparing takes no counts yet, so an item
- * whose line isn't built still sells until counting starts.
+ * whose line isn't built still sells until counting starts. The scope and leads are read once per invocation.
  */
 export async function readCountPause(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>): Promise<CountPause | null> {
   const marker = await readOpenRoundMarker(ctx, branchId);
   if (marker?.salesMode !== 'pause') return null;
   if (marker.scopeKind !== 'branch' && !await firstCountLineForItem(ctx, marker.sessionId, variantId)) return null;
-  const scope = { kind: marker.scopeKind, binId: marker.binId, categoryId: marker.categoryId };
-  const [label, leads] = await Promise.all([countScopeLabel(ctx, { branchId, scope }), countLeadNames(ctx, branchId)]);
-  return { scope: label, leads };
+  const rounds = pauseNames.get(ctx) ?? new Map<Id<'stockCountSessions'>, Promise<CountPause>>();
+  pauseNames.set(ctx, rounds);
+  let names = rounds.get(marker.sessionId);
+  if (!names) {
+    const scope = { kind: marker.scopeKind, binId: marker.binId, categoryId: marker.categoryId };
+    names = Promise.all([countScopeLabel(ctx, { branchId, scope }), countLeadNames(ctx, branchId)]).then(([label, leads]) => ({ scope: label, leads }));
+    rounds.set(marker.sessionId, names);
+  }
+  return await names;
 }

@@ -319,6 +319,7 @@
       "stock": {
         "title": "Products",
         "titleShort": "Products · {count} short",
+        "titleCantSell": "Products · {count} can't be sold now",
         "titleAllInStock": "Products · all in stock",
         "collapsed": "{count} products · all in stock",
         "modeOff": "Off",
@@ -347,6 +348,7 @@
         "checking": "Checking stock…",
         "changed": "Stock changed while you were checking. Check again.",
         "fixFirst": "Fix the short products to take payment.",
+        "fixListed": "Fix the products listed to take payment.",
         "paidTitle": "Paid, but stock needs a check",
         "paidRow": "{label}: sold {quantity}, {count, plural, one {# was} other {# were}} sellable.",
         "paidHint": "Count these items when you can; the difference is recorded for the stock team.",

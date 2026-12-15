@@ -319,6 +319,7 @@
       "stock": {
         "title": "Produkte",
         "titleShort": "Produkte · {count} fehlen",
+        "titleCantSell": "Produkte · {count} gerade nicht verkaufbar",
         "titleAllInStock": "Produkte · alles vorrätig",
         "collapsed": "{count} Produkte · alles vorrätig",
         "modeOff": "Aus",
@@ -347,6 +348,7 @@
         "checking": "Bestand wird geprüft…",
         "changed": "Der Bestand hat sich während der Prüfung geändert. Bitte erneut prüfen.",
         "fixFirst": "Behebe die fehlenden Produkte, um zu kassieren.",
+        "fixListed": "Behebe die aufgeführten Produkte, um zu kassieren.",
         "paidTitle": "Bezahlt, aber der Bestand muss geprüft werden",
         "paidRow": "{label}: {quantity} verkauft, {count, plural, one {# war} other {# waren}} verkaufbar.",
         "paidHint": "Zähle diese Artikel, wenn du Zeit hast; die Differenz ist für das Lagerteam erfasst.",

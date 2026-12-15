@@ -319,6 +319,7 @@
       "stock": {
         "title": "Productos",
         "titleShort": "Productos · faltan {count}",
+        "titleCantSell": "Productos · {count} no se pueden vender ahora",
         "titleAllInStock": "Productos · todo en stock",
         "collapsed": "{count} productos · todo en stock",
         "modeOff": "Desactivado",
@@ -347,6 +348,7 @@
         "checking": "Comprobando stock…",
         "changed": "El stock cambió mientras lo comprobabas. Vuelve a comprobarlo.",
         "fixFirst": "Corrige los productos que faltan para cobrar.",
+        "fixListed": "Corrige los productos indicados para cobrar.",
         "paidTitle": "Pagado, pero hay que revisar el stock",
         "paidRow": "{label}: vendidos {quantity}, {count, plural, one {había # vendible} other {había # vendibles}}.",
         "paidHint": "Cuenta estos artículos cuando puedas; la diferencia queda registrada para el equipo de stock.",

@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import { useQuery } from "convex/react";
 import { act } from "../support/checkout-act";
-import { createElement } from "react";
+import { createElement, useEffect } from "react";
+import { createTranslator } from "use-intl";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import type { OrderId, OrderView } from "@/components/checkout/types";
+import type { CommerceCopy, OrderId, OrderView } from "@/components/checkout/types";
+import { useOrderWrites } from "@/components/checkout/useOrderWrites";
+import commerceTh from "../../messages/commerce/th.json";
 import { FixtureProvider } from "../support/convex-client";
 import { PayPanel } from "@/components/checkout/PayPanel";
 import { resetLoadedPayMode } from "@/components/checkout/pay-desk";
@@ -73,6 +76,25 @@ async function shop(desk: Desk, mode: "off" | "warn" | "block", onHand: number[]
       variants.push(variantId);
     }
     return { branchId, variants };
+  });
+}
+
+/** A whole-branch count that pauses sales at the branch, led by Nok; returns the open-round marker. */
+function pauseBranch(desk: Desk, branchId: Id<"branches">) {
+  return desk.t.run(async (ctx) => {
+    const staffGrantId = await ctx.db.insert("staffGrants", {
+      email: "nok@example.com", displayName: "Nok", role: "manager", tokenIdentifier: "lead-nok", branchIds: [branchId],
+      createdAt: 1, updatedAt: 1, updatedByEmail: "seed",
+    });
+    await ctx.db.insert("stockGrants", {
+      branchId, staffGrantId, roles: { requester: false, approver: false, buyer: false, receiver: false, lead: true }, revision: 1, changedBy: "seed", changedAt: 1,
+    });
+    const sessionId = await ctx.db.insert("stockCountSessions", {
+      branchId, scope: { kind: "branch" }, blind: true, salesMode: "pause", state: "counting", open: true, recountUnits: 3,
+      createdBy: "seed", createdByLabel: "Nok", startedAt: 1, lastActivityAt: 1, totals: { lines: 0, counted: 0, changed: 0, overRule: 0 },
+      postedLines: 0, skippedLines: 0, revision: 0,
+    });
+    return ctx.db.insert("stockCountOpenRounds", { branchId, sessionId, scopeKind: "branch", acceptsNewStock: true, salesMode: "pause" });
   });
 }
 
@@ -215,25 +237,12 @@ describe("pay panel · Products box", () => {
     const store = await shop(desk, "off", [2, 12]);
     const orderId = await order(desk, store, [3, 1]);
     // A whole-branch count that pauses sales starts after the lines were added; Nok leads stock here.
-    const pause = await desk.t.run(async (ctx) => {
-      const staffGrantId = await ctx.db.insert("staffGrants", {
-        email: "nok@example.com", displayName: "Nok", role: "manager", tokenIdentifier: "lead-nok", branchIds: [store.branchId],
-        createdAt: 1, updatedAt: 1, updatedByEmail: "seed",
-      });
-      await ctx.db.insert("stockGrants", {
-        branchId: store.branchId, staffGrantId, roles: { requester: false, approver: false, buyer: false, receiver: false, lead: true }, revision: 1, changedBy: "seed", changedAt: 1,
-      });
-      const sessionId = await ctx.db.insert("stockCountSessions", {
-        branchId: store.branchId, scope: { kind: "branch" }, blind: true, salesMode: "pause", state: "counting", open: true, recountUnits: 3,
-        createdBy: "seed", createdByLabel: "Nok", startedAt: 1, lastActivityAt: 1, totals: { lines: 0, counted: 0, changed: 0, overRule: 0 },
-        postedLines: 0, skippedLines: 0, revision: 0,
-      });
-      return ctx.db.insert("stockCountOpenRounds", { branchId: store.branchId, sessionId, scopeKind: "branch", acceptsNewStock: true, salesMode: "pause" });
-    });
+    const pause = await pauseBranch(desk, store.branchId);
     await act(() => desk.refresh());
     await mount(desk, orderId);
     expect(boxText()).toContain("Being counted. Straw beach hat can't be sold until the count at Beach shop is finished. Ask Nok.");
     expect(boxText()).toContain("Being counted. Coconut body scrub can't be sold");
+    expect(box()?.querySelector("h3")?.textContent).toBe("Products · 2 can't be sold now");
     expect(methodsOff()).toBe(true);
     // Short stock would offer Reduce to 2; a paused item can only leave the order.
     expect(button("Reduce to 2")).toBeUndefined();
@@ -245,6 +254,42 @@ describe("pay panel · Products box", () => {
     await settle();
     expect(boxText()).not.toContain("Being counted");
     expect(methodsOff()).toBe(false);
+  }, 30000);
+
+  it.each(["warn", "block"] as const)("%s: a paused item with stock is not called in stock: the title counts it and the hint says to fix it", async (mode) => {
+    const desk = await createPayDeskBackend();
+    const store = await shop(desk, mode, [5, 12]);
+    const orderId = await order(desk, store, [1, 1]);
+    await pauseBranch(desk, store.branchId);
+    await act(() => desk.refresh());
+    await mount(desk, orderId);
+    expect(box()?.querySelector("h3")?.textContent).toBe("Products · 2 can't be sold now");
+    expect(document.querySelector('[data-testid="pay-stock-status"]')?.textContent).toBe("Fix the products listed to take payment.");
+    // Its count isn't shown as good news.
+    for (const count of document.querySelectorAll('[data-testid="pay-stock-count"]')) expect(count.className).not.toContain("emerald");
+    expect(methodsOff()).toBe(true);
+  }, 30000);
+
+  it("a Thai till adding a paused item reads the refusal in Thai", async () => {
+    const desk = await createPayDeskBackend();
+    const store = await shop(desk, "warn", [5]);
+    await pauseBranch(desk, store.branchId);
+    const thai: CommerceCopy = {
+      t: createTranslator({ locale: "th", messages: commerceTh, namespace: "Commerce" }) as unknown as CommerceCopy["t"],
+      money: String, date: String,
+    };
+    const errors: string[] = [];
+    let writes: ReturnType<typeof useOrderWrites> | undefined;
+    function Till() {
+      const current = useOrderWrites(null, () => {}, (message) => { if (message) errors.push(message); }, undefined, undefined, thai);
+      useEffect(() => { writes = current; });
+      return null;
+    }
+    await act(async () => root.render(createElement(Till)));
+    await act(async () => {
+      await writes!.run(() => desk.rawMutation(api.pos.retail.add, { branchId: store.branchId, variantId: store.variants[0], quantity: 1, expectedPrice: 45000, clientKey: "thai-till-paused" }));
+    });
+    expect(errors).toEqual(["กำลังนับสต็อก Straw beach hat ยังขายไม่ได้จนกว่าการนับที่ Beach shop จะเสร็จ สอบถาม Nok"]);
   }, 30000);
 
   it("warn: a tick voided by new numbers stays void when they change back", async () => {

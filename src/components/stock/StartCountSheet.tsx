@@ -29,6 +29,8 @@ const SALES_MODES: readonly SalesMode[] = ["keep", "pause"];
 const CHIPS_SHOWN = 6;
 /** A round names at most this many counters, as the server's MAX_COUNTERS. */
 const MAX_COUNTERS = 20;
+/** "Straw beach hat · Natural", or the product name alone when the item has no option of its own, as the till names it. */
+const itemName = (row: BalancePickerRow) => (row.label && row.label !== row.productName ? `${row.productName} · ${row.label}` : row.productName);
 
 /**
  * Start a count: one sheet, one-line choices. The scope (whole branch, picked items, one bin or one
@@ -168,7 +170,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
     : estimate !== null && estimate > 0 ? t("start.pauseItems", { count: estimate, scope: scopeName })
       : t("start.pauseSome", { scope: scopeName });
   const cashierLine = commerce("refusals.stockBeingCounted", countingValues(
-    firstPick ? `${firstPick.productName}${firstPick.label ? ` · ${firstPick.label}` : ""}` : t("start.cashierItem"),
+    firstPick ? itemName(firstPick) : t("start.cashierItem"),
     scopeName,
     options?.leads ?? [],
   ));
@@ -197,7 +199,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
                 <ul className="flex flex-wrap gap-1.5" aria-label={t("start.pickedLabel")}>
                   {(allPicks ? picks : picks.slice(0, CHIPS_SHOWN)).map((row) => (
                     <li key={row.variantId} className="flex min-h-11 max-w-full items-center gap-1 rounded-full border border-border bg-muted/40 ps-3 text-sm">
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{row.productName}{row.label ? ` · ${row.label}` : ""}</span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{itemName(row)}</span>
                       <Button
                         type="button" variant="ghost" size="icon" className="size-11 rounded-full"
                         aria-label={t("start.unpick", { name: row.productName })}

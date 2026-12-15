@@ -319,6 +319,7 @@
       "stock": {
         "title": "商品",
         "titleShort": "商品 · {count}件不足",
+        "titleCantSell": "商品 · {count}件は今は販売できません",
         "titleAllInStock": "商品 · すべて在庫あり",
         "collapsed": "商品{count}件 · すべて在庫あり",
         "modeOff": "オフ",
@@ -347,6 +348,7 @@
         "checking": "在庫を確認中…",
         "changed": "確認中に在庫が変わりました。もう一度確認してください。",
         "fixFirst": "会計するには不足している商品を修正してください。",
+        "fixListed": "会計するには表示されている商品を修正してください。",
         "paidTitle": "会計済み・在庫の確認が必要です",
         "paidRow": "{label}: {quantity}個販売、販売可能は{count}個でした。",
         "paidHint": "時間のあるときにこれらの商品を数えてください。差異は在庫チーム向けに記録されています。",

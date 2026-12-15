@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createTranslator } from "use-intl";
 import { describe, expect, it } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
-import { COMMERCE_REFUSAL_MESSAGES, guestFactText, refusalText } from "@/components/checkout/commerce-refusals";
+import { COMMERCE_REFUSAL_MESSAGES, guestFactText, refusalFromData, refusalText } from "@/components/checkout/commerce-refusals";
 import type { CommerceCopy, CommerceRefusal, CommerceRefusalCode, EditReason, GuestFact, GuestFactKey, SaleKind, SaleSwitch, StockReason } from "@/components/checkout/types";
 import { locales } from "@/i18n/routing";
 
@@ -219,6 +219,15 @@ describe("commerce refusals and history facts", () => {
     expect(refusalText(refusals.STOCK_BEING_COUNTED, copyFor("en"))).toBe("Being counted. Sun cream can't be sold until the count at Shop shelf B is finished. Ask Nok or Ploy.");
     expect(refusalText({ ...refusals.STOCK_BEING_COUNTED, leads: 0, lead: "", otherLead: "" }, copyFor("en"))).toBe("Being counted. Sun cream can't be sold until the count at Shop shelf B is finished. Ask a stock lead.");
     expect(refusalText(refusals.CHECK_PREVIOUS_PAYMENT, copyFor("th"))).toBe("ตรวจการชำระบัตร ฿4900.00 ครั้งก่อนให้เรียบร้อยก่อน");
+  });
+
+  it("reads a paused item's refusal from an arm result or a line add, with its copy arguments", () => {
+    const sent = { code: "stock_being_counted", message: "Being counted. …", args: { label: "Straw beach hat · Natural", scope: "Beach shop", leads: 2, lead: "Nok", otherLead: "Ploy" } };
+    expect(refusalFromData(sent)).toEqual({ code: "STOCK_BEING_COUNTED", label: "Straw beach hat · Natural", scope: "Beach shop", leads: 2, lead: "Nok", otherLead: "Ploy" });
+    // No leads at the branch: no names, and the copy asks for a stock lead.
+    const none = refusalFromData({ ...sent, args: { label: "Sun cream", scope: "Beach shop", leads: 0 } });
+    expect(none).toEqual({ code: "STOCK_BEING_COUNTED", label: "Sun cream", scope: "Beach shop", leads: 0, lead: "", otherLead: "" });
+    expect(refusalText(none!, copyFor("en"))).toBe("Being counted. Sun cream can't be sold until the count at Beach shop is finished. Ask a stock lead.");
   });
 
   it("words every history fact in every locale", () => {

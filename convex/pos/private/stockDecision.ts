@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import { maxActiveReservations, readCountPause, readStockAvailability, type CountPause } from '../../commerce/model';
 import { orderSellingBranch } from '../../shared/branchTypes';
-import { paymentError, paymentRange, type PaymentCtx } from './paymentAttempt';
+import { paymentError, paymentGet, paymentRange, type PaymentCtx } from './paymentAttempt';
 
 /*
  * Payment's stock decision for one item, shared by payment (prepareCommercePayment) and the pay
@@ -97,7 +97,8 @@ export async function decideStock(ctx: PaymentCtx, input: {
   // A count pausing the item comes first, in every stock mode: the item can't be sold at all until the count closes.
   const pause = moneyTaken ? null : await readCountPause(ctx, branchId, variant.id);
   if (pause) {
-    const { code, message, args } = countingRefusal(variant.label, pause);
+    // Named as the cashier knows it ("Straw beach hat · Natural"), as the panel and line add do; read only when refused.
+    const { code, message, args } = countingRefusal(variantLabel(await paymentGet(ctx, variant.id)), pause);
     return refuse(code, 'counting', message, { pause, args });
   }
   const { unassigned } = availability;

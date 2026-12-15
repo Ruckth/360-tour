@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { errorText } from "@/shared/format/errors";
-import type { CustomerId, OrderId } from "./types";
+import { commerceRefusal, refusalText } from "./commerce-refusals";
+import type { CommerceCopy, CustomerId, OrderId } from "./types";
 
 /** What a write that starts the order adds to its arguments: the sale's payer, when it has one. */
 export type PayerArgs = { customerId?: CustomerId };
@@ -47,6 +48,8 @@ type Identity = { id: number; orderId: OrderId | null; payerKey: string | null; 
  * screen changing from outside (browser history, a link). It doesn't change when this sale's own
  * write creates the order. Writes tapped earlier still land on their own order; once their sale is
  * gone they no longer move the screen or open prompts. Dialogs reset on `saleId`.
+ * `copy`: the till's words, so a commerce refusal (an item a count pauses) reads in its language; without
+ * it, the server's sentence.
  */
 export function useOrderWrites(
   orderId: OrderId | null,
@@ -54,6 +57,7 @@ export function useOrderWrites(
   onError: (message: string) => void,
   onEarlierError?: (message: string) => void,
   payer: SalePayer = NO_PAYER,
+  copy?: CommerceCopy,
 ) {
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   // Writes queued or running, so controls that must see the settled order (the coupon field) can wait.
@@ -127,7 +131,8 @@ export function useOrderWrites(
           if (then && sale.current === mine) then();
           return true;
         } catch (err) {
-          const message = errorText(err, "That didn't save. Try again.");
+          const refusal = copy && commerceRefusal(err);
+          const message = refusal ? refusalText(refusal, copy) : errorText(err, "That didn't save. Try again.");
           if (sale.current === mine || (mine.orderId !== null && sale.current.orderId === mine.orderId)) onError(message);
           else {
             // A failed write on a sale that never got an order can't be recalled; never pin it onto the next new sale.
@@ -142,7 +147,7 @@ export function useOrderWrites(
       queue.current = next;
       return next;
     },
-    [onOrderChange, onError, onEarlierError],
+    [onOrderChange, onError, onEarlierError, copy],
   );
 
   const switchTo = useCallback(

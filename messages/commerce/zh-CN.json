@@ -319,6 +319,7 @@
       "stock": {
         "title": "商品",
         "titleShort": "商品 · 缺 {count} 项",
+        "titleCantSell": "商品 · {count} 项暂不能售出",
         "titleAllInStock": "商品 · 全部有货",
         "collapsed": "{count} 件商品 · 全部有货",
         "modeOff": "关闭",
@@ -347,6 +348,7 @@
         "checking": "正在检查库存…",
         "changed": "你检查期间库存发生了变化。请重新检查。",
         "fixFirst": "请先处理缺货商品再收款。",
+        "fixListed": "请先处理列出的商品再收款。",
         "paidTitle": "已付款，但需要检查库存",
         "paidRow": "{label}：售出 {quantity}，可售为 {count}。",
         "paidHint": "有空时请清点这些商品；差异已为库存团队记录。",
