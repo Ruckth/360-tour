@@ -8,7 +8,7 @@ type SessionId = Id<"stockCountSessions">;
  * What the server said about a count that the counter hasn't seen yet: someone else's count first, or why it
  * took none. `unsure`: the count went out before and may have landed, though this answer says it wasn't taken.
  */
-export type OutboxAnswer =
+type OutboxAnswer =
   | {
     kind: "conflict"; revision: number; theirs: { countedQty: number | null; byLabel: string | null; at: number | null };
     /** The choice last sent on this card, with its client key: the same choice tapped again resends that key. */
@@ -221,7 +221,7 @@ export function saveOutbox(sessionId: SessionId, staff: string | null, entries: 
 }
 
 /** The token of the sheet holding the round's outbox: `null` with nothing kept, `undefined` for a record no sheet claimed. */
-export function outboxHolder(sessionId: SessionId, staff: string | null): string | null | undefined {
+function outboxHolder(sessionId: SessionId, staff: string | null): string | null | undefined {
   const key = storageKey(sessionId, staff);
   if (closed.has(key)) return undefined;
   const kept = parse(read(key));
