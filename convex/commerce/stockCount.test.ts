@@ -380,11 +380,11 @@ it('never returns a system number on the count sheet while blind: counting, afte
   await f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId });
   await sheet();
   await sheet(f.lead);
-  // D2a sends lines back; the recount view must stay blind too.
+  // A lead sends lines back; the recount view must stay blind too.
   await f.t.run(async ctx => {
     const robe = await ctx.db.get(lineFor(rows, 'Robe')._id);
     await ctx.db.patch(robe!._id, { status: 'recount', countedQty: undefined, recountRound: 1, firstCount: { qty: 7, systemAtCount: 10, by: 'receiver', at: 1 } });
-    await ctx.db.patch(sessionId, { state: 'recount' });
+    await ctx.db.patch(sessionId, { state: 'recount', recountRound: 1 });
   });
   await sheet();
   expectBlind(await f.lines(sessionId, f.receiver, 'recount'), 'recount lines');
@@ -707,7 +707,7 @@ it('lets new stock be counted while the round waits for review or a recount, and
   await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe._id, 3, 1)] }))
     .resolves.toMatchObject({ results: [{ kind: 'refused', lineId: robe._id, code: 'COUNT_NOT_COUNTING' }] });
   // In a recount: the same, and lines not sent back stay locked.
-  await f.t.run(ctx => ctx.db.patch(sessionId, { state: 'recount' }));
+  await f.t.run(ctx => ctx.db.patch(sessionId, { state: 'recount', recountRound: 1 }));
   await receive('Recount delivery');
   const inRecount = lineFor(await f.lines(sessionId), 'Recount delivery');
   await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(inRecount._id, 2)] });
@@ -1059,7 +1059,7 @@ it('refuses a line it cannot take on its own and saves the rest of the batch', a
   // In a recount only the lines sent back take a count; the rest of the batch still saves.
   await f.t.run(async ctx => {
     await ctx.db.patch(late, { status: 'recount', recountRound: 1 });
-    await ctx.db.patch(sessionId, { state: 'recount' });
+    await ctx.db.patch(sessionId, { state: 'recount', recountRound: 1 });
   });
   const before = (await header()).revision;
   const recount = await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(early, 5, 1, 'locked'), save(late, 6, 0, 'sent-back')] });

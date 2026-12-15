@@ -101,12 +101,11 @@ export type CountLineRefusal = {
 };
 
 /**
- * A line new stock added, not sent back, while the round waits for review or a recount: counters keep editing it
- * until the lead approves the round or sends the line back, and each save replaces the count.
+ * A line new stock added, never sent back (`recountRound` 0), while the round waits for review or a recount: counters
+ * keep editing it until the lead approves the round or sends the line back, and each save replaces the count.
  */
 function newStockEditable(session: Session, line: Line) {
-  return line.addedAfterStart === true && line.status !== 'recount' && line.firstCount === undefined &&
-    (session.state === 'review' || session.state === 'recount');
+  return line.addedAfterStart === true && line.recountRound === 0 && (session.state === 'review' || session.state === 'recount');
 }
 
 /**
@@ -119,9 +118,8 @@ function lineRefusal(session: Session, line: Line, actor: StaffActor, access: Co
   if (session.state === 'review') return { code: 'COUNT_NOT_COUNTING', message: 'This count isn’t taking counts now.' };
   requireTakingCounts(session);
   if (session.state !== 'recount') return null;
-  if (line.status !== 'recount' && (line.recountRound === 0 || line.recountRound !== session.recountRound)) {
-    return { code: 'COUNT_LINE_LOCKED', message: 'Only the lines sent back can be counted now.' };
-  }
+  // Every line still waiting is from the current recount; a line counted in it may be counted again.
+  if (line.recountRound !== session.recountRound) return { code: 'COUNT_LINE_LOCKED', message: 'Only the lines sent back can be counted now.' };
   if (line.recountAssignee !== undefined && line.recountAssignee !== actor.grantId && !access.canLead) {
     return { code: 'COUNT_RECOUNT_NOT_YOURS', message: 'This line was sent back to another counter.' };
   }
