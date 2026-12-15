@@ -8,7 +8,7 @@ import { budgetPage, reserveWrites } from '../../lib/readBudget';
 import { COUNT_ITEM_LIMIT, COUNT_MAX_COUNTERS, COUNT_RECOUNT_DEFAULT } from '../../shared/commerce/stockCount';
 import { sha256 } from '../../shared/displayTokens';
 import type { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from '../stockValidators';
-import { activeLeads, readStockAccess } from './stockAccess';
+import { activeAtBranch, activeLeads, readStockAccess } from './stockAccess';
 import { expansionError, physicalLots, readBinPositions, readsTracking, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
 import {
@@ -380,9 +380,8 @@ export async function validCounters(ctx: QueryCtx, branchId: Id<'branches'>, cou
     const [staff, grant] = await Promise.all([
       stockRead(ctx, () => ctx.db.get(staffGrantId)), stockRead(ctx, () => readStockGrant(ctx, branchId, staffGrantId)),
     ]);
-    const assigned = staff?.tokenIdentifier && (staff.role === 'owner' || staff.branchIds.includes(branchId));
     const canCount = staff?.role === 'owner' || grant?.roles.lead || grant?.roles.receiver;
-    if (!assigned || !canCount) stockError('COUNT_COUNTER_INVALID', 'Choose counters who can count stock at this branch.');
+    if (!activeAtBranch(staff, branchId) || !canCount) stockError('COUNT_COUNTER_INVALID', 'Choose counters who can count stock at this branch.');
   }
   return unique.length ? unique : undefined;
 }
@@ -655,7 +654,7 @@ export async function readCountStartOptions(ctx: QueryCtx, actor: StaffActor, br
   const staff = await Promise.all(eligible.map(grant => stockRead(ctx, () => ctx.db.get(grant.staffGrantId))));
   const counters = new Map<Id<'staffGrants'>, string>();
   for (const row of [...owners, ...staff]) {
-    if (row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branchId))) counters.set(row._id, row.displayName ?? row.email);
+    if (activeAtBranch(row, branchId)) counters.set(row._id, row.displayName ?? row.email);
   }
   return {
     bins: bins.map(bin => ({ binId: bin._id, name: bin.name })),
