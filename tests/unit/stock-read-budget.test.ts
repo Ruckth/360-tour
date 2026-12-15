@@ -778,6 +778,7 @@ describe('expired lot review budgets', () => {
 
     const sheet = await measure(t, stockLotEndpoints.expiredLotsToWriteOff, { branchId }, lead);
     const lots = (sheet.result as { lots: { unchecked: boolean; writable: number }[] }).lots;
+    expect(lots).toHaveLength(50);
     expect(lots.filter((lot) => lot.unchecked)).toEqual([]);
     expect(lots.every((lot) => lot.writable === 10)).toBe(true);
     // Per item: its level, tracking, holds, bin positions and lots. Measured 1,153 documents, 355 ranges, 320 KB.
