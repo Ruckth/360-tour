@@ -517,7 +517,9 @@ export const branchExpiry = staffQuery({
     return { ...page, page: await Promise.all(page.page.map(async (row) => {
       const [lot, item, next] = await Promise.all([ctx.db.get(row.lotId), ctx.db.get(row.variantId), nextLots.get(row.variantId)]);
       return { _id: row._id, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
-        code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now, sellsFirst: next === row.lotId };
+        code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now, sellsFirst: next === row.lotId,
+        /** The placeholder lot for units returned before tracking: no real code or date. */
+        unidentified: lot?.code === legacyUnattributedLotCode };
     })) };
   },
 });

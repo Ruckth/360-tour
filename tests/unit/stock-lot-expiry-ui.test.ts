@@ -98,4 +98,20 @@ describe("lot expiry list", () => {
     await act(async () => (document.querySelector('[role="tab"]') as HTMLElement).click());
     expect(mockConvex.paginated).toHaveBeenLastCalledWith("commerce/stockExpansion:branchExpiry", { branchId: "branch_1", window: "expired" });
   });
+
+  it("names the placeholder lot instead of its code and placeholder date", async () => {
+    mockConvex.query.mockImplementation((name) => (name === "commerce/stockExpansion:branchExpiryCounts" ? { expired: 1, week: 0, month: 0 } : undefined));
+    mockConvex.paginated.mockImplementation(() => ({
+      status: "Exhausted", loadMore: vi.fn(), results: [
+        { _id: "row_1", variantId: "variant_1", name: "Sunscreen SPF50", label: "50 ml", code: "Pre-tracking stock (verify lot)", expiresAt: 1, onHand: 2, expired: true, sellsFirst: false, unidentified: true },
+      ],
+    }));
+    await render(createElement(BranchExpiry, { branchId: "branch_1" as Id<"branches">, initiallyOpen: true, onSelect: vi.fn() }));
+    const row = document.querySelector("li")!.textContent!;
+    expect(row).toContain(commerce.Commerce.stock.lots.unidentified);
+    expect(row).toContain("2 on hand");
+    expect(row).not.toContain("Pre-tracking stock");
+    expect(row).not.toContain("1970");
+    expect(row).not.toContain("Expired");
+  });
 });

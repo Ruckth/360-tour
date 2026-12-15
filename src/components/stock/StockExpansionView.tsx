@@ -426,6 +426,7 @@ export function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
   onSelect: (id: Id<"productVariants">) => void;
 }) {
   const t = useTranslations("Commerce.stock.lots.expiry");
+  const lots = useTranslations("Commerce.stock.lots");
   const [expiryWindow, setExpiryWindow] = useState<ExpiryWindow>("month");
   const [open, setOpen] = useState(initiallyOpen);
   const counts = useQuery(api.commerce.stockExpansion.branchExpiryCounts, open ? { branchId } : "skip");
@@ -456,7 +457,9 @@ export function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
                       <div>
                         <p className="font-medium">{[lot.name, lot.label, lot.sku].filter(Boolean).join(" · ") || t("item")}</p>
                         <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                          <span>{lot.code ?? t("lot")} · {t("onHand", { count: lot.onHand })} · {t(lot.expired ? "expiredOn" : "expiresOn", { date: staffDate(lot.expiresAt) })}</span>
+                          {lot.unidentified
+                            ? <span>{lots("unidentified")} · {t("onHand", { count: lot.onHand })}</span>
+                            : <span>{lot.code ?? t("lot")} · {t("onHand", { count: lot.onHand })} · {t(lot.expired ? "expiredOn" : "expiresOn", { date: staffDate(lot.expiresAt) })}</span>}
                           {lot.sellsFirst ? <StatusBadge tone="success" label={t("sellsFirst")} /> : null}
                         </p>
                       </div>
