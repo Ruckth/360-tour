@@ -26,12 +26,19 @@ export function SendForReviewSheet({ t, branchId, branchName, header: live, auto
   const [busy, setBusy] = useState(false);
   const [sentAt, setSentAt] = useState<number | null>(null);
   const [failure, setFailure] = useState<{ code?: string; text: string } | null>(null);
-  const { unsaved, invalid, savedAt } = autosave.status;
+  const { unsaved, invalid, savedAt, saving } = autosave.status;
   const offline = !autosave.online;
-  // A save that failed may still have reached the server. Once nothing waits on the phone, the round is read
-  // again (after the last save landed) before Send unlocks, so the send never rests on numbers from before.
-  const settled = !offline && unsaved === 0;
+  // A save that failed may still have reached the server. Once nothing waits on the phone and no save is on
+  // its way, the round is read again (after the last save landed) before Send unlocks, so the send never
+  // rests on numbers from before.
+  const settled = !offline && unsaved === 0 && !saving;
   const [reread, setReread] = useState<{ after: number | null; header: CountHeader | null } | null>(null);
+  // Each time it settles again, it reads again: an earlier read never unlocks Send.
+  const [wasSettled, setWasSettled] = useState(settled);
+  if (wasSettled !== settled) {
+    setWasSettled(settled);
+    if (!settled) setReread(null);
+  }
   useEffect(() => {
     if (!settled) return;
     let current = true;
@@ -166,6 +173,7 @@ export function SendForReviewSheet({ t, branchId, branchName, header: live, auto
         {failure && !refused ? <Callout tone="danger" role="alert">{failure.text}</Callout> : null}
         {body}
         {!offline && unsaved > 0 ? <p className="text-sm text-muted-foreground">{t("send.waitForSave")}</p> : null}
+        {settled && !checked ? <p className="text-sm text-muted-foreground" role="status" data-testid="send-checking">{t("send.checking")}</p> : null}
       </div>
       {footer(actions)}
     </EditorSheet>

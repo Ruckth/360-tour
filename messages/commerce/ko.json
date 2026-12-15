@@ -1310,7 +1310,8 @@
           "sentTitle": "검토로 보냄 · {time}",
           "sent": "재고 책임자가 검토합니다. 결과는 재고 실사 페이지에서 볼 수 있습니다.",
           "recountSent": "재실사가 재고 책임자에게 돌아갔습니다.",
-          "backToCounts": "재고 실사로 돌아가기"
+          "backToCounts": "재고 실사로 돌아가기",
+          "checking": "최신 수량을 확인하는 중…"
         },
         "cancel": {
           "open": "실사 취소",
@@ -1589,7 +1590,11 @@
           "status": "{count, plural, =0 {오프라인} other {오프라인 · 전송 대기 #개}}",
           "waiting": "전송 대기",
           "sendBlocked": "수량을 보내려면 먼저 연결하세요.",
-          "sent": "{count, plural, other {다시 온라인 · 수량 #개 전송됨}}"
+          "sent": "{count, plural, other {다시 온라인 · 수량 #개 전송됨}}",
+          "bannerNotKept": "{count, plural, =0 {연결이 없고, 지금은 이 기기에 수량을 저장할 수 없습니다. 이 화면을 벗어나지 마세요. 입력한 수량은 다시 온라인이 되면 전송됩니다.} other {연결이 없고, 지금은 이 기기에 수량을 저장할 수 없습니다. 이 화면을 벗어나지 마세요. 수량 #개는 다시 온라인이 되면 전송됩니다.}}",
+          "sentKept": "{count, plural, other {수량 #개 전송됨}}",
+          "keptOnPhone": "{count, plural, other {이 기기의 수량 #개가 아직 반영되지 않았습니다. 수량 입력 화면을 열어 전송하세요.}}",
+          "openSheet": "수량 입력 화면 열기"
         }
       }
     },

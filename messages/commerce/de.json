@@ -1310,7 +1310,8 @@
           "sentTitle": "Zur Prüfung gesendet · {time}",
           "sent": "Eine Lagerleitung prüft sie. Das Ergebnis sehen Sie auf der Seite Inventuren.",
           "recountSent": "Die Nachzählung liegt wieder bei der Lagerleitung.",
-          "backToCounts": "Zurück zu den Inventuren"
+          "backToCounts": "Zurück zu den Inventuren",
+          "checking": "Die neuesten Zählungen werden geprüft…"
         },
         "cancel": {
           "open": "Inventur abbrechen",
@@ -1589,7 +1590,11 @@
           "status": "{count, plural, =0 {Keine Verbindung} other {Keine Verbindung · # warten auf Versand}}",
           "waiting": "Wartet",
           "sendBlocked": "Stellen Sie zuerst eine Verbindung her, um Ihre Zählungen zu senden.",
-          "sent": "{count, plural, one {Wieder online · # Zählung gesendet} other {Wieder online · # Zählungen gesendet}}"
+          "sent": "{count, plural, one {Wieder online · # Zählung gesendet} other {Wieder online · # Zählungen gesendet}}",
+          "bannerNotKept": "{count, plural, =0 {Keine Verbindung, und dieses Gerät kann gerade keine Zählungen speichern. Bleiben Sie auf dieser Seite: Eingegebene Zählungen werden gesendet, sobald Sie wieder online sind.} one {Keine Verbindung, und dieses Gerät kann gerade keine Zählungen speichern. Bleiben Sie auf dieser Seite: # Zählung wird gesendet, sobald Sie wieder online sind.} other {Keine Verbindung, und dieses Gerät kann gerade keine Zählungen speichern. Bleiben Sie auf dieser Seite: # Zählungen werden gesendet, sobald Sie wieder online sind.}}",
+          "sentKept": "{count, plural, one {# Zählung gesendet} other {# Zählungen gesendet}}",
+          "keptOnPhone": "{count, plural, one {# Zählung auf diesem Gerät ist noch nicht eingegangen. Öffnen Sie die Zählliste, um sie zu senden.} other {# Zählungen auf diesem Gerät sind noch nicht eingegangen. Öffnen Sie die Zählliste, um sie zu senden.}}",
+          "openSheet": "Zählliste öffnen"
         }
       }
     },

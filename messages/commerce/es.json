@@ -1310,7 +1310,8 @@
           "sentTitle": "Enviado a revisión · {time}",
           "sent": "Un responsable de stock lo revisará. Verás el resultado en la página Recuentos.",
           "recountSent": "El recuento repetido volvió al responsable.",
-          "backToCounts": "Volver a recuentos"
+          "backToCounts": "Volver a recuentos",
+          "checking": "Comprobando los últimos recuentos…"
         },
         "cancel": {
           "open": "Cancelar recuento",
@@ -1589,7 +1590,11 @@
           "status": "{count, plural, =0 {Sin conexión} other {Sin conexión · # por enviar}}",
           "waiting": "En espera",
           "sendBlocked": "Conéctate primero para enviar tus recuentos.",
-          "sent": "{count, plural, one {De nuevo en línea · # recuento enviado} other {De nuevo en línea · # recuentos enviados}}"
+          "sent": "{count, plural, one {De nuevo en línea · # recuento enviado} other {De nuevo en línea · # recuentos enviados}}",
+          "bannerNotKept": "{count, plural, =0 {Sin conexión, y este teléfono no puede guardar recuentos ahora. Quédate en esta página: los recuentos que introduzcas se envían cuando vuelvas a estar en línea.} one {Sin conexión, y este teléfono no puede guardar recuentos ahora. Quédate en esta página: # recuento se enviará cuando vuelvas a estar en línea.} other {Sin conexión, y este teléfono no puede guardar recuentos ahora. Quédate en esta página: # recuentos se enviarán cuando vuelvas a estar en línea.}}",
+          "sentKept": "{count, plural, one {# recuento enviado} other {# recuentos enviados}}",
+          "keptOnPhone": "{count, plural, one {# recuento de este teléfono aún no ha entrado. Abre la hoja de recuento para enviarlo.} other {# recuentos de este teléfono aún no han entrado. Abre la hoja de recuento para enviarlos.}}",
+          "openSheet": "Abrir hoja de recuento"
         }
       }
     },

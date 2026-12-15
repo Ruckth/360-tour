@@ -97,7 +97,7 @@ test("keeps counts typed offline on the phone after the page closes, and sends e
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => (window as unknown as { countSent: unknown[] }).countSent)).toEqual([]);
   const keys = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("stock.countOutbox:"))
-    .flatMap(([, value]) => (JSON.parse(value) as { key: string }[]).map((entry) => entry.key)));
+    .flatMap(([, value]) => (JSON.parse(value) as { entries: { key: string }[] }).entries.map((entry) => entry.key)));
   expect(keys).toHaveLength(2);
 
   // The page goes away with no signal and opens again once the phone is back online: that is the reload a
@@ -106,7 +106,8 @@ test("keeps counts typed offline on the phone after the page closes, and sends e
   await context.setOffline(false);
   const again = await context.newPage();
   await open(again);
-  await expect(again.getByTestId("toast")).toHaveText("Back online · 2 counts sent");
+  // This page opened online, so it says plainly how many of the kept counts went in.
+  await expect(again.getByTestId("toast")).toHaveText("2 counts sent");
   await expect(again.getByTestId("count-progress")).toHaveText("2 of 5 counted · 40%");
   await expect(again.getByRole("textbox", { name: "Count of Spa robe · White / M" })).toHaveValue("12");
   expect(await saves(again)).toEqual([

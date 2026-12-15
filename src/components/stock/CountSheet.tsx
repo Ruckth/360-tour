@@ -24,7 +24,7 @@ import {
   type CountHeader, type CountItem, type CountLine,
 } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
-import { clearOutbox, loadOutbox } from "./count-outbox";
+import { clearOutbox, loadOutbox, useKeptCounts } from "./count-outbox";
 import { countPageFor } from "./count-review";
 import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
 import { CountLotsScreen } from "./CountLotsScreen";
@@ -61,6 +61,8 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
   // Until the sheet has said how many, the counts this phone kept from before a reload do.
   const [held, setHeld] = useState<number | null>(null);
   const [kept] = useState(() => loadOutbox(sessionId, staff).length);
+  // A lead back on the review with counts still on this phone: they send only from the sheet.
+  const keptNow = useKeptCounts(sessionId, staff);
   const state = header.data?.state;
   const closed = state === "posting" || state === "posted" || state === "cancelled";
   // A round that takes no more counts: nothing kept on this phone is replayed into it after a reload.
@@ -75,17 +77,27 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
       </div>
     );
   }
-  const key = `${branch.id}:${sessionId}`;
+  // A different staff member on this phone gets their own sheet, with their own kept counts.
+  const key = `${branch.id}:${sessionId}:${staff ?? ""}`;
   const round = { t, branchId: branch.id, branchName: branch.name, header: header.data };
   const page = countPageFor(header.data);
   const sheetOpen = counting === key && (header.data.state === "review" || header.data.state === "recount");
   const holding = held ?? (closed ? 0 : kept);
-  const view = page === "review" && !sheetOpen && holding === 0 ? <CountReviewView key={key} {...round} onCount={() => setCounting(key)} />
+  const reviewing = page === "review" && !sheetOpen && holding === 0;
+  const view = reviewing ? <CountReviewView key={key} {...round} onCount={() => setCounting(key)} />
     : page === "history" ? <CountHistoryView key={key} {...round} />
     : page === "waiting" && holding === 0 ? <CountWaitingView key={key} {...round} />
     : <CountRound key={key} {...round} onReview={page === "review" ? () => setCounting(null) : undefined} onHeld={setHeld} />;
   return (
     <>
+      {reviewing && !closed && keptNow > 0 ? (
+        <Callout
+          tone="warning" role="status" className="mb-3"
+          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setCounting(key)}>{t("offline.openSheet")}</Button>}
+        >
+          {t("offline.keptOnPhone", { count: keptNow })}
+        </Callout>
+      ) : null}
       {view}
       {/* Mounted while the round posts, so the result is announced when the page under it changes. */}
       <p className="sr-only" role="status" data-testid="count-announce">{header.data.state === "posted" ? t("posted.title") : ""}</p>
@@ -119,7 +131,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
 }) {
   const sessionId = header._id;
   const toast = useToast();
-  const autosave = useCountAutosave({ branchId, sessionId, onDelivered: (count) => toast.show(t("offline.sent", { count })) });
+  const autosave = useCountAutosave({ branchId, sessionId, onDelivered: (count, back) => toast.show(t(back ? "offline.sent" : "offline.sentKept", { count })) });
   const offline = !autosave.online;
   const editable = header.permissions.canCount;
   // Counts that went out after the round stopped taking counts: kept in view until the person has seen why.
@@ -152,10 +164,11 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   const pinnedLines = useQuery(api.commerce.stockCount.countItemLines, itemLines(pinned));
   // The lot screen counts from every line of its item, not only the rows the filter loaded.
   const lotLines = useQuery(api.commerce.stockCount.countItemLines, itemLines(lotsOpen?.variantId));
-  // Counts waiting to send are kept on the phone and go out when this count is open again, so leaving
-  // is free. It asks first (in-app links, Back, reload, closing the tab) only when leaving would lose
-  // something: a conflict card still open, or counts the phone couldn't keep (storage refused them).
-  useUnsavedGuard(autosave.conflicts.length > 0 || (autosave.status.pending > 0 && !autosave.durable));
+  // Leaving asks first (in-app links, Back, reload, closing the tab) while a conflict card is open, and while
+  // a count waits online: its answer may be a card or a refusal the counter has to see, and a failed save
+  // is a server error. Offline, counts kept on the phone survive leaving and send when this count is open
+  // again, so it asks only if the phone couldn't keep them (storage refused them).
+  useUnsavedGuard(autosave.conflicts.length > 0 || (autosave.status.pending > 0 && (autosave.online || !autosave.durable)));
   const sticky = useStickyLines(lines.results, `${status ?? "all"}`);
   // A recount opens on the lines this person may count; lines sent back to another counter stay off it.
   const mineOnly = filter === "recount";
@@ -222,7 +235,8 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       </div>
 
       {offline && (editable || autosave.status.pending > 0) ? (
-        <Callout tone="warning" role="status">{t("offline.banner", { count: autosave.status.pending })}</Callout>
+        // Not a live region: the save status line already announces how many wait.
+        <Callout tone="warning">{t(autosave.durable ? "offline.banner" : "offline.bannerNotKept", { count: autosave.status.pending })}</Callout>
       ) : null}
       {onReview ? (
         <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { setSeen(true); onReview(); }}>{t("review.backToReview")}</Button>
@@ -230,7 +244,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       {notTaken > 0 ? (
         <Callout
           tone="danger" role="alert"
-          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setSeen(true)}>{t("save.notTakenOk")}</Button>}
+          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => { setSeen(true); autosave.dismissRefused(); }}>{t("save.notTakenOk")}</Button>}
         >
           {t("save.notTaken", { count: notTaken })}
         </Callout>

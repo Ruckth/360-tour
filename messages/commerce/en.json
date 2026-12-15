@@ -1310,7 +1310,8 @@
           "sentTitle": "Sent for review · {time}",
           "sent": "A stock lead will review it. You'll see the result on the Counts page.",
           "recountSent": "The recount is back with the lead.",
-          "backToCounts": "Back to counts"
+          "backToCounts": "Back to counts",
+          "checking": "Checking the latest counts…"
         },
         "cancel": {
           "open": "Cancel count",
@@ -1589,7 +1590,11 @@
           "status": "{count, plural, =0 {Offline} other {Offline · # waiting to send}}",
           "waiting": "Waiting",
           "sendBlocked": "Connect to send your counts first.",
-          "sent": "{count, plural, one {Back online · # count sent} other {Back online · # counts sent}}"
+          "sent": "{count, plural, one {Back online · # count sent} other {Back online · # counts sent}}",
+          "bannerNotKept": "{count, plural, =0 {No connection, and this phone can't keep counts right now. Stay on this page: counts you enter send when you're back online.} one {No connection, and this phone can't keep counts right now. Stay on this page: # count sends when you're back online.} other {No connection, and this phone can't keep counts right now. Stay on this page: # counts send when you're back online.}}",
+          "sentKept": "{count, plural, one {# count sent} other {# counts sent}}",
+          "keptOnPhone": "{count, plural, one {# count on this phone hasn't gone in yet. Open the count sheet to send it.} other {# counts on this phone haven't gone in yet. Open the count sheet to send them.}}",
+          "openSheet": "Open count sheet"
         }
       }
     },

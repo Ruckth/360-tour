@@ -1310,7 +1310,8 @@
           "sentTitle": "Envoyé pour revue · {time}",
           "sent": "Un responsable du stock va le vérifier. Le résultat apparaîtra sur la page Inventaires.",
           "recountSent": "Le recomptage est de retour chez le responsable.",
-          "backToCounts": "Retour aux inventaires"
+          "backToCounts": "Retour aux inventaires",
+          "checking": "Vérification des derniers comptages…"
         },
         "cancel": {
           "open": "Annuler l'inventaire",
@@ -1589,7 +1590,11 @@
           "status": "{count, plural, =0 {Hors ligne} other {Hors ligne · # en attente d'envoi}}",
           "waiting": "En attente",
           "sendBlocked": "Connectez-vous d'abord pour envoyer vos comptages.",
-          "sent": "{count, plural, one {De retour en ligne · # comptage envoyé} other {De retour en ligne · # comptages envoyés}}"
+          "sent": "{count, plural, one {De retour en ligne · # comptage envoyé} other {De retour en ligne · # comptages envoyés}}",
+          "bannerNotKept": "{count, plural, =0 {Pas de connexion, et ce téléphone ne peut pas garder de comptages pour le moment. Restez sur cette page : les comptages saisis partent dès le retour en ligne.} one {Pas de connexion, et ce téléphone ne peut pas garder de comptages pour le moment. Restez sur cette page : # comptage partira dès le retour en ligne.} other {Pas de connexion, et ce téléphone ne peut pas garder de comptages pour le moment. Restez sur cette page : # comptages partiront dès le retour en ligne.}}",
+          "sentKept": "{count, plural, one {# comptage envoyé} other {# comptages envoyés}}",
+          "keptOnPhone": "{count, plural, one {# comptage de ce téléphone n’est pas encore enregistré. Ouvrez la feuille de comptage pour l’envoyer.} other {# comptages de ce téléphone ne sont pas encore enregistrés. Ouvrez la feuille de comptage pour les envoyer.}}",
+          "openSheet": "Ouvrir la feuille de comptage"
         }
       }
     },

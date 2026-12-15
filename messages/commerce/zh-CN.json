@@ -1310,7 +1310,8 @@
           "sentTitle": "已提交审核 · {time}",
           "sent": "库存负责人会审核。结果会显示在盘点页面。",
           "recountSent": "复盘已交回库存负责人。",
-          "backToCounts": "返回盘点"
+          "backToCounts": "返回盘点",
+          "checking": "正在核对最新数量…"
         },
         "cancel": {
           "open": "取消盘点",
@@ -1589,7 +1590,11 @@
           "status": "{count, plural, =0 {离线} other {离线 · # 个待发送}}",
           "waiting": "待发送",
           "sendBlocked": "请先连接网络再发送数量。",
-          "sent": "{count, plural, other {已恢复联网 · 已发送 # 个数量}}"
+          "sent": "{count, plural, other {已恢复联网 · 已发送 # 个数量}}",
+          "bannerNotKept": "{count, plural, =0 {没有网络，这台设备现在也无法保存数量。请留在此页面：输入的数量会在恢复联网后发送。} other {没有网络，这台设备现在也无法保存数量。请留在此页面：# 个数量会在恢复联网后发送。}}",
+          "sentKept": "{count, plural, other {已发送 # 个数量}}",
+          "keptOnPhone": "{count, plural, other {这台设备上有 # 个数量尚未录入。请打开盘点表发送。}}",
+          "openSheet": "打开盘点表"
         }
       }
     },

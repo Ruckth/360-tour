@@ -549,18 +549,32 @@ describe("autosave on a slow connection", () => {
     expect(status()).toMatch(/^Saved/);
   });
 
-  it("resends a failed count when the sheet closes, and lets the counter leave: the count is kept on the phone", async () => {
+  it("resends a failed count when the sheet closes, and asks before leaving while a count failed online", async () => {
     const shampoo = line("Shampoo");
     saveCounts().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ results: [], revision: 1 });
     await showSheet(header(), [shampoo]);
+    expect(hasDirtyUnsavedGuard()).toBe(false);
     await typeAndWait(box("Shampoo"), "5");
     expect(status()).toContain("1 not saved");
     expect(loadOutbox(sessionId, null)).toEqual([expect.objectContaining({ lineId: shampoo._id, text: "5" })]);
-    expect(hasDirtyUnsavedGuard()).toBe(false);
+    // Online, a failed save is a server error the counter should see before going.
+    expect(hasDirtyUnsavedGuard()).toBe(true);
     await act(async () => root.unmount());
     expect(saveCounts()).toHaveBeenCalledTimes(2);
     expect(entriesOf(1)[0].clientKey).toBe(entriesOf(0)[0].clientKey);
+    expect(hasDirtyUnsavedGuard()).toBe(false);
     root = createRoot(document.body.appendChild(document.createElement("div")));
+  });
+
+  it("asks before leaving while a count waits to save online: its answer may be a card to see", async () => {
+    const server = fakeServer();
+    await showSheet(header(), [line("Shampoo")]);
+    await act(async () => type(box("Shampoo"), "5"));
+    expect(hasDirtyUnsavedGuard()).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(hasDirtyUnsavedGuard()).toBe(true);
+    await server.answerNext();
+    expect(hasDirtyUnsavedGuard()).toBe(false);
   });
 
   it("asks before leaving while a conflict card is open, and not once it is settled", async () => {
@@ -572,26 +586,14 @@ describe("autosave on a slow connection", () => {
     await showSheet(header(), [line("Shampoo")]);
     await typeAndWait(box("Shampoo"), "7");
     expect(conflictCard()).not.toBeNull();
-    // A card isn't kept on the phone: leaving would lose the counter's 7.
-    expect(loadOutbox(sessionId, null)).toEqual([]);
+    // The card is kept on the phone for when the round opens again, but the counter is asked to settle it first.
+    expect(loadOutbox(sessionId, null)).toEqual([expect.objectContaining({ text: "7", answer: expect.objectContaining({ kind: "conflict" }) })]);
     expect(hasDirtyUnsavedGuard()).toBe(true);
     await click(button("Add mine · total 11")!);
     expect(conflictCard()).toBeNull();
     expect(hasDirtyUnsavedGuard()).toBe(false);
   });
 
-  it("asks before leaving when the phone can't keep the counts that wait", async () => {
-    saveCounts().mockRejectedValue(new Error("offline"));
-    const full = storageFull();
-    try {
-      await showSheet(header(), [line("Shampoo")]);
-      await typeAndWait(box("Shampoo"), "5");
-      expect(status()).toContain("1 not saved");
-      expect(hasDirtyUnsavedGuard()).toBe(true);
-    } finally {
-      full.mockRestore();
-    }
-  });
 
   it("keeps N not saved · Retry on screen after the round stops taking counts", async () => {
     saveCounts().mockRejectedValueOnce(new Error("offline"));
@@ -907,6 +909,47 @@ describe("offline", () => {
     // Leaving loses nothing: the counts are kept on the phone.
     expect(loadOutbox(sessionId, null)).toHaveLength(3);
     expect(hasDirtyUnsavedGuard()).toBe(false);
+    // One live region says how many wait: the status line, not the banner.
+    const live = [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')].map((item) => item.textContent ?? "");
+    expect(live.filter((value) => value.includes("No connection"))).toEqual([]);
+    expect(live.filter((value) => value.includes("3 waiting to send"))).toHaveLength(1);
+  });
+
+  it("says when the phone can't keep the counts, and asks before leaving", async () => {
+    const full = storageFull();
+    try {
+      await showSheet(header(), [line("Shampoo")]);
+      await goOffline();
+      await typeAndWait(box("Shampoo"), "5");
+      expect(text()).toContain("No connection, and this phone can't keep counts right now. Stay on this page: 1 count sends when you're back online.");
+      expect(text()).not.toContain("even if you leave");
+      expect(hasDirtyUnsavedGuard()).toBe(true);
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it("tells a lead back on the review about counts still on the phone, and opens the sheet to send them", async () => {
+    const shampoo = line("Shampoo");
+    await showSheet(header(), [shampoo]);
+    await goOffline();
+    await typeAndWait(box("Shampoo"), "5");
+    // Someone else sent the round while the count waited on the phone.
+    query(api.commerce.stockCount.countSession, () => header({ state: "review", submittedAt: Date.UTC(2026, 11, 15, 3), permissions: { canCount: false, notCounter: false, canLead: true, canSend: false, canCancel: true, canAddItems: false } }));
+    await render(createElement(CountSheet, { sessionId }));
+    await click(button("Back to review")!);
+    expect(document.querySelector('[data-testid="count-sheet"]')).toBeNull();
+    expect(text()).toContain("1 count on this phone hasn't gone in yet. Open the count sheet to send it.");
+    await click(button("Open count sheet")!);
+    expect(document.querySelector('[data-testid="count-sheet"]')).not.toBeNull();
+  });
+
+  it("says plainly how many kept counts went in when the round opens online", async () => {
+    const shampoo = line("Shampoo");
+    saveOutbox(sessionId, null, [{ lineId: shampoo._id, text: "5", base: 0, key: "count-kept-3", seq: 1 }]);
+    saveCounts().mockResolvedValue({ results: [{ kind: "saved", lineId: shampoo._id, clientKey: "count-kept-3", countedQty: 5, revision: 1 }], revision: 2 });
+    await showSheet(header(), [shampoo]);
+    expect(document.querySelector('[data-testid="toast"]')!.textContent).toBe("1 count sent");
   });
 
   it("blocks Send in the send sheet once the connection drops", async () => {

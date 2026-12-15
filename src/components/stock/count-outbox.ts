@@ -1,28 +1,55 @@
 import type { Id } from "convex/_generated/dataModel";
+import { useCallback, useSyncExternalStore } from "react";
 
 type LineId = Id<"stockCountLines">;
 type SessionId = Id<"stockCountSessions">;
+
+/** What the server said about a count that the counter hasn't seen yet: someone else's count first, or why it took none. */
+export type OutboxAnswer =
+  | { kind: "conflict"; revision: number; theirs: { countedQty: number | null; byLabel: string | null; at: number | null } }
+  | { kind: "refused"; code: string; message: string };
 
 /**
  * A count waiting on this phone: the text the counter typed, the line revision it was typed against,
  * and its client key, made once and kept for every resend (the server's dedupe makes a resend
  * harmless). `seq` keeps the order they were typed in. `sent`: it went out at least once, so the server
- * may already hold its key and its details can't change. Only the counter's own numbers are kept;
- * nothing else about the line, and a blind round's system numbers never reach the phone at all.
+ * may already hold its key and its details can't change. `answer`: the server answered with a conflict
+ * or a refusal, kept until the counter has settled or seen it, even when it came back after they left.
+ * Only the counter's own numbers are kept; a blind round's system numbers never reach the phone at all.
  */
-export type OutboxEntry = { lineId: LineId; text: string; base: number; key: string; seq: number; matchSystem?: true; sent?: true };
+export type OutboxEntry = { lineId: LineId; text: string; base: number; key: string; seq: number; matchSystem?: true; sent?: true; answer?: OutboxAnswer };
+
+/** One sheet's place in the outbox: every key it has held, so it never drops a count another tab or sheet keeps. */
+export type OutboxOwner = { known: Set<string> };
 
 const PREFIX = "stock.countOutbox";
+// Kept counts for a round nobody has touched on this phone for this long are dropped.
+const KEEP_DAYS = 30;
 // Where storage is unavailable (private mode, quota), the outbox lives for this page only, as pay-desk's `stored`.
 const memory = new Map<string, string>();
 // Rounds this page saw posting, posted or cancelled: their outbox is never read or written again.
 const closed = new Set<string>();
 
-const storageKey = (sessionId: SessionId, staff: string | null) => `${PREFIX}:${sessionId}:${(staff ?? "me").toLowerCase()}`;
+/** Who the outbox belongs to, without the email itself in storage. The client key is what the server dedupes on. */
+function staffTag(staff: string | null) {
+  if (!staff) return "me";
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (const char of staff.toLowerCase()) {
+    const code = char.codePointAt(0)!;
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+const storageKey = (sessionId: SessionId, staff: string | null) => `${PREFIX}:${sessionId}:${staffTag(staff)}`;
 
 function read(key: string) {
   try {
-    return window.localStorage.getItem(key);
+    return window.localStorage.getItem(key) ?? memory.get(key) ?? null;
   } catch {
     return memory.get(key) ?? null;
   }
@@ -33,8 +60,15 @@ function write(key: string, value: string | null) {
   try {
     if (value === null) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, value);
+    memory.delete(key);
     return true;
   } catch {
+    // Storage never keeps a set older than this page's: a reload would bring back numbers typed over.
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Storage is unavailable altogether.
+    }
     if (value === null) memory.delete(key);
     else memory.set(key, value);
     return false;
@@ -48,31 +82,82 @@ const isEntry = (value: unknown): value is OutboxEntry => {
 };
 
 /** Exactly what is stored: the entry's own fields, nothing the caller happened to carry. */
-const stripped = ({ lineId, text, base, key, seq, matchSystem, sent }: OutboxEntry): OutboxEntry => ({
-  lineId, text, base, key, seq, ...(matchSystem ? { matchSystem } : {}), ...(sent ? { sent } : {}),
+const stripped = ({ lineId, text, base, key, seq, matchSystem, sent, answer }: OutboxEntry): OutboxEntry => ({
+  lineId, text, base, key, seq, ...(matchSystem ? { matchSystem } : {}), ...(sent ? { sent } : {}), ...(answer ? { answer } : {}),
 });
 
-/** This staff member's counts waiting on this phone for a round, oldest first. */
-export function loadOutbox(sessionId: SessionId, staff: string | null): OutboxEntry[] {
-  const key = storageKey(sessionId, staff);
-  const raw = closed.has(key) ? null : read(key);
-  if (!raw) return [];
+function parse(raw: string | null): { at: number; entries: OutboxEntry[] } | null {
+  if (!raw) return null;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter(isEntry).map(stripped).sort((a, b) => a.seq - b.seq) : [];
+    const parsed = JSON.parse(raw) as { at?: unknown; entries?: unknown } | null;
+    if (!parsed || !Array.isArray(parsed.entries) || typeof parsed.at !== "number") return null;
+    return { at: parsed.at, entries: parsed.entries.filter(isEntry).map(stripped).sort((a, b) => a.seq - b.seq) };
   } catch {
-    return [];
+    return null;
   }
 }
 
+let pruned = false;
+/** Once a page: drops what this phone kept for rounds untouched for 30 days, and anything unreadable. */
+function prune() {
+  if (pruned) return;
+  pruned = true;
+  try {
+    const keys = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index));
+    for (const key of keys) {
+      if (!key?.startsWith(`${PREFIX}:`)) continue;
+      const kept = parse(window.localStorage.getItem(key));
+      if (!kept || kept.at < Date.now() - KEEP_DAYS * 86_400_000) window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage is unavailable: nothing to prune.
+  }
+}
+
+const listeners = new Map<string, Set<(source: OutboxOwner | null) => void>>();
+function notify(key: string, source: OutboxOwner | null) {
+  for (const listener of listeners.get(key) ?? []) listener(source);
+}
+let listening = false;
 /**
- * Keeps the entries on this phone. False when they live in this page's memory only (storage refused
- * them), so leaving the page would lose them. A closed round keeps nothing, and loses nothing by it.
+ * Hears when the outbox of this round and staff member changes: in a sheet on this page (that sheet is
+ * the `source`, so a sheet can skip its own writes) or in another tab (`null`).
  */
-export function saveOutbox(sessionId: SessionId, staff: string | null, entries: readonly OutboxEntry[]) {
+export function subscribeOutbox(sessionId: SessionId, staff: string | null, listener: (source: OutboxOwner | null) => void) {
+  const key = storageKey(sessionId, staff);
+  if (!listening) {
+    listening = true;
+    window.addEventListener("storage", (event) => { if (event.key?.startsWith(`${PREFIX}:`)) notify(event.key, null); });
+  }
+  const set = listeners.get(key) ?? new Set();
+  set.add(listener);
+  listeners.set(key, set);
+  return () => {
+    set.delete(listener);
+  };
+}
+
+/** This staff member's counts kept on this phone for a round, oldest first. */
+export function loadOutbox(sessionId: SessionId, staff: string | null): OutboxEntry[] {
+  prune();
+  const key = storageKey(sessionId, staff);
+  return closed.has(key) ? [] : parse(read(key))?.entries ?? [];
+}
+
+/**
+ * Keeps `entries` on this phone. With an `owner`, it merges: counts another tab or sheet keeps under the
+ * same key stay, and only the keys this owner has held and let go are dropped. False when they live in
+ * this page's memory only (storage refused them), so leaving the page would lose them. A closed round
+ * keeps nothing, and loses nothing by it.
+ */
+export function saveOutbox(sessionId: SessionId, staff: string | null, entries: readonly OutboxEntry[], owner?: OutboxOwner) {
   const key = storageKey(sessionId, staff);
   if (closed.has(key)) return true;
-  return write(key, entries.length ? JSON.stringify(entries.map(stripped)) : null) || entries.length === 0;
+  const others = owner ? (parse(read(key))?.entries ?? []).filter((entry) => !owner.known.has(entry.key)) : [];
+  const all = [...others, ...entries.map(stripped)].sort((a, b) => a.seq - b.seq);
+  const kept = write(key, all.length ? JSON.stringify({ at: Date.now(), entries: all }) : null) || all.length === 0;
+  notify(key, owner ?? null);
+  return kept;
 }
 
 /**
@@ -84,6 +169,14 @@ export function clearOutbox(sessionId: SessionId, staff: string | null) {
   const key = storageKey(sessionId, staff);
   closed.add(key);
   write(key, null);
+}
+
+export const outboxClosed = (sessionId: SessionId, staff: string | null) => closed.has(storageKey(sessionId, staff));
+
+/** How many counts this phone keeps for the round that haven't gone in: no answer yet, or a conflict or refusal still to see. */
+export function useKeptCounts(sessionId: SessionId, staff: string | null) {
+  const subscribe = useCallback((listener: () => void) => subscribeOutbox(sessionId, staff, listener), [sessionId, staff]);
+  return useSyncExternalStore(subscribe, () => loadOutbox(sessionId, staff).length, () => 0);
 }
 
 /**
@@ -102,18 +195,18 @@ export function asShown<T extends { matchSystem?: boolean; sent?: boolean }>(ent
 }
 
 /**
- * Splits what the phone kept into a draft per line (its newest number) and the saves to send again
- * first: an older number that was on its way when a newer one was typed. It goes out with its own key,
- * and the newer number then builds on the revision it returns, so a counter never conflicts with
- * their own save.
+ * Splits what the phone kept into a draft per line (its newest number, or the answer still to see) and
+ * the saves to send again first: an older number that went out with no answer yet. It goes out with its
+ * own key, and the newer number then builds on the revision it returns, so a counter never conflicts
+ * with their own save. An older number that never went out was typed over, and is dropped.
  */
 export function restoreOutbox(entries: readonly OutboxEntry[]) {
   const drafts = new Map<LineId, OutboxEntry>();
   const due = new Map<LineId, OutboxEntry>();
   for (const entry of [...entries].sort((a, b) => a.seq - b.seq)) {
     const older = drafts.get(entry.lineId);
-    if (older) due.set(entry.lineId, older);
-    drafts.set(entry.lineId, asShown(entry));
+    if (older?.sent && !older.answer) due.set(entry.lineId, older);
+    drafts.set(entry.lineId, entry.answer ? entry : asShown(entry));
   }
   return { drafts, due };
 }

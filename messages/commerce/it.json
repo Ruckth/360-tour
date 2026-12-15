@@ -1310,7 +1310,8 @@
           "sentTitle": "Inviato in revisione · {time}",
           "sent": "Un responsabile di magazzino lo esaminerà. Vedrai l'esito nella pagina Inventari.",
           "recountSent": "Il riconteggio è tornato al responsabile.",
-          "backToCounts": "Torna agli inventari"
+          "backToCounts": "Torna agli inventari",
+          "checking": "Controllo degli ultimi conteggi…"
         },
         "cancel": {
           "open": "Annulla inventario",
@@ -1589,7 +1590,11 @@
           "status": "{count, plural, =0 {Nessuna connessione} other {Nessuna connessione · # in attesa di invio}}",
           "waiting": "In attesa",
           "sendBlocked": "Connettiti prima di inviare i tuoi conteggi.",
-          "sent": "{count, plural, one {Di nuovo online · # conteggio inviato} other {Di nuovo online · # conteggi inviati}}"
+          "sent": "{count, plural, one {Di nuovo online · # conteggio inviato} other {Di nuovo online · # conteggi inviati}}",
+          "bannerNotKept": "{count, plural, =0 {Nessuna connessione, e ora questo telefono non può conservare i conteggi. Resta su questa pagina: i conteggi inseriti vengono inviati quando torni online.} one {Nessuna connessione, e ora questo telefono non può conservare i conteggi. Resta su questa pagina: # conteggio verrà inviato quando torni online.} other {Nessuna connessione, e ora questo telefono non può conservare i conteggi. Resta su questa pagina: # conteggi verranno inviati quando torni online.}}",
+          "sentKept": "{count, plural, one {# conteggio inviato} other {# conteggi inviati}}",
+          "keptOnPhone": "{count, plural, one {# conteggio su questo telefono non è ancora entrato. Apri il foglio di conteggio per inviarlo.} other {# conteggi su questo telefono non sono ancora entrati. Apri il foglio di conteggio per inviarli.}}",
+          "openSheet": "Apri il foglio di conteggio"
         }
       }
     },
