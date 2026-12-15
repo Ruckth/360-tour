@@ -14,7 +14,7 @@ import { RECEIPT_LINKS_PER_ORDER, orderReceiptLinks, readReceiptLink, receiptLin
 import { receiptLinksByTokenResult, receiptLinksIssueForDisplayResult, receiptLinksMarkOpenedResult } from './validators';
 
 /**
- * Receipt on phone (cool elements P2). On the Paid screen the customer display shows a QR for
+ * Receipt on phone. On the Paid screen the customer display shows a QR for
  * `/receipt/<secret>`; the guest opens their receipt on their own phone, and the display, seeing it
  * opened, goes back to Welcome. A link opens one receipt for a year (as My trip keeps receipts), shows
  * only the display's whitelist, and is stored only as a hash.

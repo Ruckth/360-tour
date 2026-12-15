@@ -61,7 +61,7 @@ export function displayLines(lines: readonly Doc<'orderLines'>[]): DisplayLine[]
 	});
 }
 
-/** R2b: the order's coupon as the guest may see it, null without one or while it doesn't apply. */
+/** The order's coupon as the guest may see it, null without one or while it doesn't apply. */
 export function displayCoupon(order: Doc<'orders'>, totals: Pick<ReturnType<typeof receiptTotals>, 'coupon'>): DisplayCoupon | null {
 	return order.promotion && !order.promotion.problem && totals.coupon > 0 ? { code: order.promotion.code, saving: totals.coupon } : null;
 }
