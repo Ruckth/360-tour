@@ -229,7 +229,7 @@ async function reviewLine(ctx: QueryCtx, line: Line, live: boolean) {
     onHandNow, afterPosting, negativeAfterPosting: afterPosting !== null && afterPosting < 0,
     /** Blocks approval until resolved: `lot_code_taken` (see `lotCodeTaken`). */
     blocking: live && await lotCodeTaken(ctx, line) ? 'lot_code_taken' as const : undefined,
-    posted: line.movementId !== undefined, postSkip: line.postSkip, frozenDelta: line.frozenDelta, postedDelta: line.postedDelta,
+    posted: line.movementId !== undefined, postSkip: line.postSkip, postedDelta: line.postedDelta,
   };
 }
 
