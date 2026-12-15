@@ -13,7 +13,7 @@ import {
   activeReservations, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, maxActiveReservations, maxBinPositions, readBinPositions, stockAvailability,
   stockText as lotText,
 } from './private/stockAvailability';
-import { invalidateLotExpiry, legacyUnattributedLotCode, lotArrivalKinds, readLotMovement } from './private/stockExpansionLedger';
+import { invalidateLotExpiry, isPlaceholderLot, lotArrivalKinds, readLotMovement } from './private/stockExpansionLedger';
 import { readStockLevel, stockError, stockQuantity, stockText, writeStockMovement } from './private/stockLedger';
 import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './private/stockOperations';
 import { lotCorrectionReason, lotDetails } from './stockExpansionTables';
@@ -60,7 +60,7 @@ async function readExpiredLots(ctx: QueryCtx, branchId: Id<'branches'>, now: num
     const lot = await expansionRead(ctx, () => ctx.db.get(row.lotId));
     if (!lot) return [];
     const variant = variants.get(row.variantId);
-    const unidentified = lot.code === legacyUnattributedLotCode;
+    const unidentified = isPlaceholderLot(lot.code);
     const arrivalDay = lot.receivedAt === undefined || unidentified ? undefined : resortMidnight(resortTodayIso(lot.receivedAt));
     return [{
       lotId: lot._id, variantId: row.variantId, revision: row.revision ?? 0,
@@ -344,7 +344,7 @@ async function readLotScope(ctx: QueryCtx, staff: StaffActor, branchId: Id<'bran
       canEdit: owner || (here ? access.lead : await leadsAt(ctx, staff, row.branchId)),
     };
   }));
-  return { access, owner, editor, lot, copies, holding, unidentified: lot.code === legacyUnattributedLotCode };
+  return { access, owner, editor, lot, copies, holding, unidentified: isPlaceholderLot(lot.code) };
 }
 
 function readLotHere(ctx: QueryCtx, branchId: Id<'branches'>, lotId: Id<'stockLots'>) {
@@ -369,7 +369,7 @@ function correctedDetails(before: LotDetails, changes: Partial<LotDetails>, now:
   const after = { ...before };
   if (changes.code !== undefined) {
     after.code = lotText(changes.code, 80, 'a lot code');
-    if (after.code === legacyUnattributedLotCode) expansionError('INVALID_STOCK_LOT', 'Enter the lot code printed on the stock.');
+    if (isPlaceholderLot(after.code)) expansionError('INVALID_STOCK_LOT', 'Enter the lot code printed on the stock.');
   }
   if (changes.supplierCode !== undefined) {
     const supplierCode = stockText(changes.supplierCode, 'Supplier lot code', 80);
@@ -582,7 +582,7 @@ export const lotHistory = staffQuery({
     const cut = latestCorrections.length > HISTORY_LIMIT;
     const shown = movements.slice(0, HISTORY_LIMIT);
     // The lot expired here only if this branch held it then: from when its stock row here was made.
-    const expired = here && lot.code !== legacyUnattributedLotCode
+    const expired = here && !isPlaceholderLot(lot.code)
       ? expiryMoments(lot, corrections, cut, Date.now()).filter(at => at >= here._creationTime) : [];
     const evidence = await Promise.all(shown.map(movement => readLotMovement(ctx, movement._id)));
     const names = new Map(await Promise.all([...new Set(corrections.map(row => row.branchId).filter(id => id !== branchId))]

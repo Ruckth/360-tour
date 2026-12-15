@@ -17,6 +17,8 @@ function nonSellableMovement(kind: StockMovementInput['kind']) {
 }
 
 export const legacyUnattributedLotCode = 'Pre-tracking stock (verify lot)';
+/** The placeholder lot for units returned before tracking began: it has no real code or date. */
+export const isPlaceholderLot = (code: string | undefined) => code === legacyUnattributedLotCode;
 
 /**
  * Movements that bring stock into the business and so date a lot's arrival: purchase-order receipts,
@@ -29,7 +31,7 @@ async function receiptLot(ctx: MutationCtx, args: StockMovementInput, legacy = f
   const evidence = args.lotReceipt;
   if (!evidence) expansionError('STOCK_LOT_REQUIRED', 'Choose a lot code and expiry for received units.');
   const code = stockText(evidence.code, 80, 'a lot code');
-  if (!legacy && code === legacyUnattributedLotCode) expansionError('INVALID_STOCK_LOT', 'Enter the lot code printed on the stock.');
+  if (!legacy && isPlaceholderLot(code)) expansionError('INVALID_STOCK_LOT', 'Enter the lot code printed on the stock.');
   const expiresAt = evidence.expiresAt;
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
     expansionError('INVALID_LOT_EXPIRY', 'Enter a valid lot expiry timestamp.');

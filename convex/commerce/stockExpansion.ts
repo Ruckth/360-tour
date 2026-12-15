@@ -11,7 +11,7 @@ import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, trans
 import { requireStockAccess } from './private/stockAccess';
 import { activeReservations, allocateStockLots, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, physicalLots, readBinPositions, readsTracking, stockAvailability, stockText, stockUnits } from './private/stockAvailability';
 import { nextSaleLot } from './private/stockAvailability';
-import { invalidateLotExpiry, legacyUnattributedLotCode, readLotMovement } from './private/stockExpansionLedger';
+import { invalidateLotExpiry, isPlaceholderLot, readLotMovement } from './private/stockExpansionLedger';
 import { readStockLevel, writeStockMovement } from './private/stockLedger';
 import { STOCK_LINE_LIMIT, stockPage } from './private/stockOperations';
 import { expireStockReservation, reserveCheckoutHolds } from './private/stockReservations';
@@ -333,7 +333,7 @@ export const convertLotTracking = staffMutation({
       const positions = [];
       for (const lot of lots) {
         const { code } = lot;
-        if (code === legacyUnattributedLotCode || codes.has(code) || !Number.isSafeInteger(lot.expiresAt) || lot.expiresAt <= 1) {
+        if (isPlaceholderLot(code) || codes.has(code) || !Number.isSafeInteger(lot.expiresAt) || lot.expiresAt <= 1) {
           expansionError('STOCK_LOT_CONVERSION_LOT', 'Enter distinct lot codes and valid expiry dates for each branch.');
         }
         codes.add(code);
@@ -428,7 +428,7 @@ export const lotBalances = staffQuery({
           lotId: row.lotId, code, expiresAt: row.expiresAt,
           onHand: row.onHand, available: row.expiresAt > now ? row.available : 0,
           reserved: row.reserved, assigned: row.assigned, expired: row.expiresAt <= now, revision: row.revision ?? 0,
-          unidentified: code === legacyUnattributedLotCode,
+          unidentified: isPlaceholderLot(code),
         };
       })),
     };
@@ -519,7 +519,7 @@ export const branchExpiry = staffQuery({
       return { _id: row._id, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
         code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now, sellsFirst: next === row.lotId,
         /** The placeholder lot for units returned before tracking: no real code or date. */
-        unidentified: lot?.code === legacyUnattributedLotCode };
+        unidentified: isPlaceholderLot(lot?.code) };
     })) };
   },
 });
