@@ -6,7 +6,7 @@ import { resortDay, resortMidnight, resortTodayIso } from "convex/shared/time";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
-import { Callout, ChoiceGroup, EditorSheet, SheetForm } from "@/components/admin/marketing/MarketingBits";
+import { Callout, ChoiceGroup, EditorSheet, FieldError, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
@@ -137,15 +137,9 @@ function ReasonPicker({ reason, onReason, text, onText, error }: {
             onChange={(event) => onText(event.target.value)} />
         </div>
       ) : null}
-      <FieldError id={errorId}>{error}</FieldError>
+      <FieldError id="lot-correction-reason-error">{error}</FieldError>
     </div>
   );
-}
-
-/** An error under its field; `id` is what the field's aria-describedby points to. */
-function FieldError({ id, children }: { id: string | undefined; children: ReactNode }) {
-  if (!id || !children) return null;
-  return <p id={id} role="alert" className="text-sm font-medium text-destructive">{children}</p>;
 }
 
 /** Who changed the lot and what, against the details this sheet showed. */
