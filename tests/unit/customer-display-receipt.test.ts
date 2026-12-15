@@ -70,7 +70,7 @@ type Paid = Extract<DisplayOrderState, { state: "paid" }>;
 const sum = (lines: DisplayLine[]) => lines.reduce((total, row) => total + row.total, 0);
 const order = (lines: DisplayLine[]): Order => ({ ...shared, state: "order", lines, subtotal: sum(lines), discount: 0, coupon: null, deposit: 0, total: sum(lines), vat: 0, due: sum(lines), activeAt: Date.now() });
 const paid = (lines: DisplayLine[], extra: Partial<Paid> = {}): Paid => ({
-  ...shared, state: "paid", lines, total: sum(lines), vat: Math.round((sum(lines) * 7) / 107), amountPaid: sum(lines), receiptNumber: 418, paidAt: Date.now(), coupon: null, receiptOpened: false, ...extra,
+  ...shared, state: "paid", lines, total: sum(lines), vat: Math.round((sum(lines) * 7) / 107), amountPaid: sum(lines), receiptNumber: 418, paidAt: Date.now(), coupon: null, receiptOnPhone: true, receiptOpened: false, ...extra,
 });
 const IDLE: DisplayOrderState = { state: "idle", businessName: shared.businessName };
 
@@ -506,7 +506,7 @@ describe("receipt on phone", () => {
   const roll = () => document.querySelector(".receipt-roll")!;
   const qr = () => document.querySelector(".receipt-qr");
   const card = () => document.querySelector('[data-testid="display-receipt-qr"]');
-  /** The QR card loads on demand: waits for it. */
+  /** Waits for the QR card (its link arrives from a promise). */
   const cardLoaded = () => vi.waitFor(async () => {
     await act(async () => undefined);
     expect(card()).not.toBeNull();
@@ -613,6 +613,43 @@ describe("receipt on phone", () => {
     await cardLoaded();
     await vi.waitFor(() => expect(card()!.textContent).toContain("The link couldn't be made. Ask staff for a printed copy."));
     expect(card()!.querySelector("svg[role='img']")).toBeNull();
+  });
+
+  it("offers nothing while Receipt on phone is switched off", async () => {
+    media.add("(prefers-reduced-motion: reduce)");
+    media.add("(any-pointer: coarse)");
+    const link = vi.fn<ReceiptLink>(async () => URL);
+    await show(paid([line("Tea", 8000)], { receiptOnPhone: false }), link);
+    expect(button("Done")).toBeDefined();
+    expect(button("Receipt on phone")).toBeUndefined();
+    expect(qr()).toBeNull();
+    // Nor on a screen without touch, where the card would turn up by itself; even once a link was opened.
+    media.delete("(any-pointer: coarse)");
+    remount();
+    await show(paid([line("Tea", 8000)], { receiptOnPhone: false, receiptOpened: true }), link);
+    expect(qr()).toBeNull();
+    expect(step3()).not.toContain("On your phone");
+    expect(link).not.toHaveBeenCalled();
+  });
+
+  it("shows the failure card, not a blank screen, for a link too long to encode", async () => {
+    media.add("(prefers-reduced-motion: reduce)");
+    await show(paid([line("Tea", 8000)]), async () => `https://desk.example/receipt/${"x".repeat(4000)}`);
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect(card()?.textContent).toContain("The link couldn't be made. Ask staff for a printed copy.");
+    });
+    expect(card()!.querySelector("svg[role='img']")).toBeNull();
+    expect(text()).toContain("Thank you, Kai");
+  });
+
+  it("lets touches through the QR card while it is folded away", async () => {
+    media.add("(prefers-reduced-motion: reduce)");
+    media.add("(any-pointer: coarse)");
+    await show(paid([line("Tea", 8000)]), async () => URL);
+    expect(qr()!.className).toContain("pointer-events-none");
+    await act(async () => button("Receipt on phone")!.click());
+    expect(qr()!.className).not.toContain("pointer-events-none");
   });
 
   it("offers nothing without a receipt number", async () => {

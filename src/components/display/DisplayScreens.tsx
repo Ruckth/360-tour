@@ -2,11 +2,12 @@ import { formatOrderNumber, formatReceiptNumber } from "convex/shared/orderMath"
 import { PAID_SHOWN_MS, type DisplayCoupon, type DisplayLine, type DisplayOrderState } from 'convex/shared/displayTypes';
 import { Check, ReceiptText, Smartphone, TicketPercent } from "lucide-react";
 import { useFormatter, useTranslations } from "use-intl";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { formatMoney } from "@/shared/format";
 import { cn } from "@/lib/utils";
 import { maskVoucherCodes } from "convex/shared/voucherCode";
 import { diffRows, rowKey, stillPrinted } from "./receipt-roll";
+import { ReceiptQrCard } from "./ReceiptQrCard";
 
 /**
  * What the customer display shows: pairing code, welcome, and one receipt per order that prints
@@ -19,9 +20,6 @@ type OrderState = Extract<DisplayOrderState, { state: "order" }>;
  * The display never shows a full code, a note or a tender: masks pass through maskVoucherCodes too.
  */
 type PaidState = Extract<DisplayOrderState, { state: "paid" }> & { voucherCodeMasks?: string[] };
-
-/** Receipt on phone: the QR card loads once a paid receipt is cut, so its encoder stays off the display's first load. */
-const ReceiptQrCard = lazy(() => import("./ReceiptQrCard").then((module) => ({ default: module.ReceiptQrCard })));
 
 /** Makes the paid order's receipt link (a URL), or null when the server won't. */
 export type ReceiptLink = () => Promise<string | null>;
@@ -314,7 +312,8 @@ const TOUCH = "(any-pointer: coarse)";
  * so a reload makes a new one (the old QR still works).
  */
 function useReceiptOnPhone(paid: PaidState | null, cut: boolean, touch: boolean, reduced: boolean, receiptLink: ReceiptLink | undefined) {
-  const available = cut && receiptLink !== undefined && paid !== null && paid.receiptNumber !== null;
+  // Off unless the server's switch is on (paid.receiptOnPhone).
+  const available = cut && receiptLink !== undefined && paid !== null && paid.receiptOnPhone && paid.receiptNumber !== null;
   const opened = available && paid.receiptOpened;
   // Touch: the guest's choice. The guest opening the link turns the card up, whichever side was showing.
   const [chosen, setChosen] = useState(false);
@@ -439,10 +438,14 @@ function Receipt({ state, fresh, onDone, receiptLink }: { state: OrderState | Pa
               </div>
             </div>
             {phone.available ? (
-              <div data-shown={phone.showQr || undefined} inert={!phone.showQr} aria-hidden={phone.showQr ? undefined : true} className="receipt-qr absolute inset-0 grid place-items-center">
-                <Suspense fallback={null}>
-                  <ReceiptQrCard url={phone.url} opened={phone.opened} failed={phone.failed} />
-                </Suspense>
+              <div
+                data-shown={phone.showQr || undefined}
+                inert={!phone.showQr}
+                aria-hidden={phone.showQr ? undefined : true}
+                // pointer-events too, for WebViews without `inert`: the paper under it still scrolls.
+                className={cn("receipt-qr absolute inset-0 grid place-items-center", !phone.showQr && "pointer-events-none")}
+              >
+                <ReceiptQrCard url={phone.url} opened={phone.opened} failed={phone.failed} />
               </div>
             ) : null}
           </div>
