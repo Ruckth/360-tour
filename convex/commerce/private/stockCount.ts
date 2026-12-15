@@ -11,8 +11,8 @@ import { activeLeads, readStockAccess } from './stockAccess';
 import { expansionError, physicalLots, readBinPositions, readsTracking, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
 import {
-  changeTotals, COUNT_LINE_CAP, NEW_STOCK_SHOWN, countItemLabel, countLineBase, countLinesForItem, countPendingNewStock, firstCountLineForItem,
-  insertCountLines, lineTotals, readOpenRoundMarker, removeOpenRoundMarker, type CountLineSeed,
+  changeTotals, COUNT_LINE_CAP, countItemLabel, countLineBase, countLinesForItem, countPendingNewStock, firstCountLineForItem,
+  insertCountLines, lineTotals, newStockMessage, readOpenRoundMarker, removeOpenRoundMarker, type CountLineSeed,
 } from './stockCountLines';
 import { legacyUnattributedLotCode } from './stockExpansionLedger';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
@@ -950,10 +950,7 @@ export async function sendCountRound(ctx: MutationCtx, actor: StaffActor, args: 
     // Past the line cap a round is partial: review and posting take at most that many lines.
     const capped = totals.lines + newStock > COUNT_LINE_CAP;
     if (!args.asPartial) {
-      if (newStock) {
-        const items = newStock > NEW_STOCK_SHOWN ? `More than ${NEW_STOCK_SHOWN} items` : newStock === 1 ? '1 item' : `${newStock} items`;
-        stockError('COUNT_NEW_STOCK', `${items} got stock after the count started. Count them, or send it as a partial count.`, { items: newStock });
-      }
+      if (newStock) stockError('COUNT_NEW_STOCK', newStockMessage(newStock, 'send'), { items: newStock });
       if (session.partial || capped || totals.counted < totals.lines) {
         stockError('COUNT_NOT_FINISHED', `Count all ${totals.lines} items, or send it as a partial count.`, { lines: totals.lines });
       }

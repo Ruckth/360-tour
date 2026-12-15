@@ -677,6 +677,25 @@ it('refuses a full approve while stock that arrived after the start is uncounted
   expect((await f.level(tea))!.onHand).toBe(6);
 });
 
+it('says more than 100 items got stock when approve finds more new stock than it reads, as send does', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  await f.countAs(sessionId, { Robe: 10, 'Serum L-0390': 4, 'Serum L-0431': 6, Candle: 0, Oil: 0 });
+  await f.send(sessionId);
+  // Lines new stock added, written directly: only how many wait matters here.
+  await f.t.run(async ctx => {
+    for (let i = 0; i < 101; i++) {
+      await ctx.db.insert('stockCountLines', {
+        sessionId, branchId: f.branchId, variantId: f.robe, label: `New ${i}`, status: 'pending', snapshotOnHand: 1, snapshotRevision: 0,
+        changed: false, overRule: false, recountRound: 0, revision: 0, addedAfterStart: true, newStockPending: true,
+      });
+    }
+  });
+  await expect(f.approve(sessionId)).rejects.toMatchObject({ data: {
+    code: 'COUNT_NEW_STOCK', items: 101, message: 'More than 100 items got stock after the count started. Count them, or approve it as a partial count.',
+  } });
+});
+
 it('approves a round with uncounted new stock only as a partial count, which unlocks nothing', async () => {
   const f = await fixture();
   const sessionId = await f.start();

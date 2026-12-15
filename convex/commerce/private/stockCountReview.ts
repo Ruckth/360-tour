@@ -7,7 +7,7 @@ import { appendRecordHistory } from '../../audit/model';
 import { activeLeads } from './stockAccess';
 import { readLotMovement } from './stockExpansionLedger';
 import { budgetPage, countScopeLabel, readCountSession, requireCountAccess, validCounters, type readCountAccess } from './stockCount';
-import { changeTotals, countLinesForItem, countPendingNewStock, firstCountLineForItem, lineTotals, roundIsPartial } from './stockCountLines';
+import { changeTotals, countLinesForItem, countPendingNewStock, firstCountLineForItem, lineTotals, newStockMessage, roundIsPartial } from './stockCountLines';
 import { postedAsFullCount, postingStopped, restartPosting } from './stockCountPosting';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
 import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './stockOperations';
@@ -469,9 +469,7 @@ export async function approveCountRound(ctx: MutationCtx, actor: StaffActor, arg
   const partial = roundIsPartial(session) || args.asPartial === true;
   if (session.scope.kind === 'branch' && !partial) {
     const items = await countPendingNewStock(ctx, session._id);
-    if (items) {
-      stockError('COUNT_NEW_STOCK', `${plural(items, 'item', 'items')} got stock after the count started. ${items === 1 ? 'Count it' : 'Count them'}, or approve it as a partial count.`, { items });
-    }
+    if (items) stockError('COUNT_NEW_STOCK', newStockMessage(items, 'approve'), { items });
   }
   const approval = await approvalFor(ctx, session, actor, access);
   if (approval.status === 'anotherLead') {

@@ -14,6 +14,12 @@ export const COUNT_LINE_CAP = 5_000;
 /** New stock is counted up to one past this, so the check stays one bounded read: past it, "more than 100". */
 export const NEW_STOCK_SHOWN = 100;
 
+/** Why a full send or approve waits for new stock (`countPendingNewStock` items). */
+export function newStockMessage(items: number, action: 'send' | 'approve') {
+  const what = items > NEW_STOCK_SHOWN ? `More than ${NEW_STOCK_SHOWN} items` : items === 1 ? '1 item' : `${items} items`;
+  return `${what} got stock after the count started. ${items === 1 ? 'Count it' : 'Count them'}, or ${action} it as a partial count.`;
+}
+
 type Session = Doc<'stockCountSessions'>;
 type Line = Doc<'stockCountLines'>;
 export type CountLineSeed = Omit<Line, '_id' | '_creationTime'>;

@@ -560,7 +560,7 @@ it('lists new stock right away however many movements came first, and a full sen
   expect(after.filter(row => row.variantId === late)).toMatchObject([{ status: 'pending', addedAfterStart: true }]);
   expect(after.filter(row => row.variantId === f.robe)).toHaveLength(1);
   await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId })).rejects.toMatchObject({
-    data: { code: 'COUNT_NEW_STOCK', message: '1 item got stock after the count started. Count them, or send it as a partial count.' },
+    data: { code: 'COUNT_NEW_STOCK', message: '1 item got stock after the count started. Count it, or send it as a partial count.' },
   });
   await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId, asPartial: true })).resolves.toEqual({ kind: 'sent' });
   await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ state: 'review', partial: true });
