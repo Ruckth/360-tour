@@ -620,6 +620,24 @@ describe("one sheet per round on the phone", () => {
     }
   });
 
+  it("gives a lead who opens the sheet from the review while another tab holds it a heading and Back to review", async () => {
+    Object.defineProperty(window.navigator, "locks", { configurable: true, value: undefined });
+    try {
+      // Another tab holds the round (a fresh lease) and keeps a count on the phone.
+      localStorage.setItem(`stock.countSheet:${sessionId}:me:lease`, JSON.stringify({ id: "other-tab", at: Date.now() }));
+      saveOutbox(sessionId, null, [{ lineId: "line_1" as Id<"stockCountLines">, text: "5", base: 0, key: "count-other", seq: 1 }], "other-holder", true);
+      await showSheet(header({ state: "review", submittedAt: 1 }), [line("Shampoo")]);
+      await click(button("Open count sheet")!);
+      const elsewhere = document.querySelector('[data-testid="count-elsewhere"]')!;
+      expect(elsewhere.querySelector("h2")!.textContent).toBe("Count · Koh Samui");
+      await click(button("Back to review")!);
+      expect(document.querySelector('[data-testid="count-elsewhere"]')).toBeNull();
+      expect(text()).toContain("1 count on this phone hasn't gone in yet.");
+    } finally {
+      Reflect.deleteProperty(window.navigator, "locks");
+    }
+  });
+
   it("keeps the count boxes off until this sheet holds the round, so nothing typed meanwhile is lost", async () => {
     // A Web Locks request that hasn't answered yet (the sheet that just closed still lets go).
     Object.defineProperty(window.navigator, "locks", { configurable: true, value: { request: () => new Promise(() => {}) } });

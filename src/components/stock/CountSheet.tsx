@@ -29,6 +29,7 @@ import { countPageFor } from "./count-review";
 import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
 import { CountLotsScreen } from "./CountLotsScreen";
 import { CountReviewView } from "./CountReviewView";
+import { RoundHeading, roundSubtitle } from "./CountRoundParts";
 import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./CountSheetParts";
 import { SendForReviewSheet } from "./SendForReviewSheet";
 import { STOCK_PAGE_SIZE } from "./stock-format";
@@ -202,9 +203,11 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   if (autosave.lock === "elsewhere") {
     return (
       <div className="grid gap-4" data-testid="count-elsewhere">
-        <ButtonLink href="/admin/stock/counts" variant="ghost" size="icon" className="size-11" aria-label={t("send.backToCounts")}>
-          <ArrowLeft aria-hidden className="size-5" />
-        </ButtonLink>
+        <RoundHeading
+          t={t} title={recount ? t("sheet.recountTitle", { branch: branchName }) : t("sheet.title", { branch: branchName })}
+          subtitle={roundSubtitle(t, header)} state={header.state}
+        />
+        {onReview ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={onReview}>{t("review.backToReview")}</Button> : null}
         <Callout
           tone="warning" role="status"
           action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={autosave.takeOver}>{t("lock.useHere")}</Button>}
