@@ -762,6 +762,28 @@ it('keeps lines new stock added editable in review, each save replacing the last
   expect((await f.session(sessionId)).state).toBe('posted');
 });
 
+it('keeps theirs on a line new stock added while the round is in review', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  await f.countAs(sessionId, { Robe: 10, 'Serum L-0390': 4, 'Serum L-0431': 6, Candle: 0, Oil: 0 });
+  await f.send(sessionId);
+  await f.t.run(async ctx => {
+    const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Tea', sku: 'TEA-1' });
+    await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 6, kind: 'purchase_receipt', sourceKey: 'tea', actor: 'buyer' });
+  });
+  const tea = await f.line(sessionId, 'Tea');
+  // Nok counts Tea; Aom typed on the old revision and gets a conflict, then keeps Nok's count.
+  await f.countAs(sessionId, { Tea: 6 });
+  const stale = await f.second.mutation(count.saveCounts, {
+    branchId: f.branchId, sessionId, entries: [{ lineId: tea._id, quantity: 5, mode: 'replace', clientKey: 'aom-1', expectedRevision: tea.revision }],
+  });
+  expect(stale.results[0]).toMatchObject({ kind: 'conflict', revision: tea.revision + 1 });
+  await expect(f.second.mutation(count.resolveCountConflict, {
+    branchId: f.branchId, sessionId, lineId: tea._id, choice: 'keep', quantity: 5, expectedRevision: tea.revision + 1, clientKey: 'aom-2',
+  })).resolves.toMatchObject({ kind: 'kept', countedQty: 6, revision: tea.revision + 1 });
+  expect(await f.line(sessionId, 'Tea')).toMatchObject({ countedQty: 6 });
+});
+
 it('blocks approval on a found lot whose code another lot took with a different expiry, until it is counted as 0', async () => {
   const f = await fixture();
   const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });

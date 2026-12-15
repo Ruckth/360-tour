@@ -805,7 +805,10 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
   return { results, revision };
 }
 
-/** Second counter on a line: add to theirs, replace it, or keep theirs (no write). */
+/**
+ * Second counter on a line: add to theirs, replace it, or keep theirs. Keep writes nothing, so it answers in any
+ * state (a new-stock line in review, say) with the line's current count.
+ */
 export async function resolveCountLine(ctx: MutationCtx, actor: StaffActor, args: {
   branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'>; lineId: Id<'stockCountLines'>;
   choice: 'add' | 'use' | 'keep'; quantity: number; expectedRevision: number; clientKey: string;
@@ -820,7 +823,6 @@ export async function resolveCountLine(ctx: MutationCtx, actor: StaffActor, args
   const access = await requireCountAccess(ctx, actor, args.branchId, 'canCount');
   const session = await readCountSession(ctx, args.branchId, args.sessionId);
   requireCounter(session, actor, access);
-  requireTakingCounts(session);
   const line = await stockRead(ctx, () => ctx.db.get(args.lineId));
   if (!line || line.sessionId !== session._id) stockError('COUNT_LINE_NOT_FOUND', 'This line is not in the count.');
   return { kind: 'kept' as const, lineId: line._id, clientKey: args.clientKey, countedQty: line.countedQty ?? null, revision: line.revision };
