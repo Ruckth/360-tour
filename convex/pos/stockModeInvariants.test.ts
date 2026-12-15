@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Id } from '../_generated/dataModel';
 import { api, internal } from '../_generated/api';
 import { readStockAvailability, releaseStock, reserveStock, resolveCommerceSettings, writeStockMovement } from '../commerce/model';
+import { readLotMovement } from '../commerce/private/stockExpansionLedger';
 import schema from '../schema';
 import type { StockSellMode } from '../shared/commerce/stock';
 import { resortTodayIso } from '../shared/time';
@@ -13,7 +14,7 @@ import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
  * Seeded randomized invariant test for the checkout stock modes. Each run gets a fresh product (lot-
  * tracked or not) and takes random steps: receive, sell through the real payment commands (with a mode
  * change before arming or after the money is taken), hold, release, change the mode, lot losses, and a
- * stocktake of the product (counted at random, approved by the owner and posted).
+ * stocktake of the product (counted at random, sometimes with a sale before it posts, approved by the owner and posted).
  * The test keeps its own expected balance and holds (it never asks the production availability code
  * what to expect). After every step: on hand matches the expected balance and the sum of movements,
  * sellable matches the expected one, lots add up to on hand, a protected item and Block never sell past
@@ -245,6 +246,14 @@ async function runSeed(w: World, seed: number) {
       await owner.mutation(count.saveCounts, {
         ...round, entries: rows.map((row, index) => ({ lineId: row._id, quantity: quantities[index], mode: 'replace' as const, clientKey: `inv-c-${seed}-${step}-${index}`, expectedRevision: row.revision })),
       });
+      // Sometimes a unit sells between the count and posting: posting keeps the sale, and a lot (or held stock) stops at 0.
+      let sold: Map<string, number> | null = null;
+      if (expected().sellable >= 1 && rng.int(0, 1) === 0) {
+        const { movementId } = await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, delta: -1, kind: 'sale', actor: 'till', sourceKey: `inv-count-sale-${seed}-${step}` }));
+        const lots = tracked ? (await t.run(ctx => readLotMovement(ctx, movementId)))!.allocations : [];
+        sold = new Map(lots.map(row => [row.lotId as string, row.quantity]));
+      }
+      const heldAtPosting = heldUnits();
       await owner.mutation(count.sendCountForReview, round);
       const { page: changed } = await owner.query(count.countReviewLines, { ...round, paginationOpts: page });
       if (changed.length) {
@@ -265,9 +274,19 @@ async function runSeed(w: World, seed: number) {
         expect(hold.closedReason, 'only a verified count releases a hold here').toBe('verified_count');
         holds.splice(index, 1);
       }
-      expectedOnHand = quantities.reduce((sum, quantity) => sum + quantity, 0);
+      // Each lot ends at its count less what sold from it, never below 0; untracked stock goes below 0 unless units are held.
+      let clamped = false;
+      const left = rows.map((row, index) => quantities[index] - (!sold ? 0 : tracked ? sold.get(row.lotId ?? '') ?? 0 : 1));
+      if (tracked) {
+        clamped = left.some(units => units < 0);
+        expectedOnHand = left.reduce((sum, units) => sum + Math.max(0, units), 0);
+      } else {
+        clamped = left[0] < 0 && heldAtPosting > 0;
+        expectedOnHand = clamped ? 0 : left[0];
+      }
       saw(posted.holds.some(hold => hold?.state !== 'active') ? 'count released holds' : 'count posted');
-      log.push(`count ${quantities.join('+')}`);
+      if (sold) saw(clamped ? 'count clamped after a sale' : 'count after a sale');
+      log.push(`count ${quantities.join('+')}${sold ? ' after a sale' : ''}`);
     },
   };
   const weighted: Array<keyof typeof actions> = ['receive', 'receive', 'sell', 'sell', 'sell', 'hold', 'release', 'mode', 'lotLoss', 'count'];
@@ -294,7 +313,8 @@ it(`keeps the stock invariants over ${ONLY_SEED ? 1 : RUNS} seeded random runs`,
   }
   if (ONLY_SEED) return;
   for (const outcome of ['sold in stock', 'sold short (off at arm)', 'sold short (warn at arm)', 'add refused stock_short',
-    'add refused stock_unavailable', 'arm refused stock_short', 'arm refused stock_unavailable', 'count posted', 'count released holds']) {
+    'add refused stock_unavailable', 'arm refused stock_short', 'arm refused stock_unavailable', 'count posted', 'count released holds',
+    'count after a sale', 'count clamped after a sale']) {
     expect(seen.get(outcome) ?? 0, `runs reached "${outcome}"`).toBeGreaterThan(0);
   }
   expect([...seen.keys()].some(key => /sold short \(\w+ at arm, block at settle\)/.test(key)), 'a paid sale finished after Block was switched on').toBe(true);

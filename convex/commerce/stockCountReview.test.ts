@@ -1108,3 +1108,111 @@ it('counts every active lead, however many other stock roles the branch has', as
   const sessionId = await sentRound(f, [f.robe], { Robe: 9 }, f.lead);
   await expect(f.review(sessionId)).resolves.toMatchObject({ approval: { status: 'anotherLead', activeLeads: 2 } });
 });
+
+// ── Posting: sales between count and posting, bins, holds and paging ──────
+
+it('clamps untracked stock at 0 when a sale after the count would take it below 0 while units are held', async () => {
+  const f = await fixture();
+  await f.t.run(async ctx => { for (const row of await ctx.db.query('stockBinPositions').collect()) await ctx.db.delete(row._id); });
+  const hold = await holdOf(f, f.robe, 3, 'robe');
+  // Counted 2 against 10; then 5 sell, leaving 5 with 3 held. Posting −8 would end at −3 with units held.
+  const sessionId = await sentRound(f, [f.robe], { Robe: 2 });
+  await f.move(f.robe, -5, 'sale', { allowNegative: false });
+  await f.approve(sessionId);
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', postedLines: 1, skippedLines: 0 });
+  expect(await changedLine(f, sessionId)).toMatchObject({ frozenDelta: -8, postedDelta: -5, postSkip: 'held_below_zero' });
+  expect(await f.level(f.robe)).toMatchObject({ onHand: 0, needsRecount: true });
+  expect(await f.t.run(ctx => ctx.db.get(hold))).toMatchObject({ closedReason: 'verified_count' });
+});
+
+it('clamps held untracked stock with units in a bin: the bin empties to Unassigned first', async () => {
+  const f = await fixture();
+  await holdOf(f, f.robe, 3, 'robe');
+  // 10 on hand, 4 in the bin, 3 held. Counted 1; then 3 sell, leaving 7 (4 in the bin). Posting −9 clamps at −7.
+  const sessionId = await sentRound(f, [f.robe], { Robe: 1 });
+  await f.move(f.robe, -3, 'sale', { allowNegative: false });
+  await f.approve(sessionId);
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', postedLines: 1 });
+  expect(await changedLine(f, sessionId)).toMatchObject({ postedDelta: -7, postSkip: 'held_below_zero' });
+  expect(await f.level(f.robe)).toMatchObject({ onHand: 0, needsRecount: true });
+  expect((await f.t.run(ctx => ctx.db.query('stockBinPositions').collect())).filter(row => row.variantId === f.robe && row.quantity > 0)).toEqual([]);
+});
+
+it('posts untracked stock below 0 with every unit in a bin: they move to Unassigned and the item needs a recount', async () => {
+  const f = await fixture();
+  // Counted 2 against 10; then the 6 unassigned sell, leaving the bin's 4. Posting −8 ends at −4.
+  const sessionId = await sentRound(f, [f.robe], { Robe: 2 });
+  await f.move(f.robe, -6, 'sale', { allowNegative: false });
+  await f.approve(sessionId);
+  await f.drain();
+  expect(await changedLine(f, sessionId)).toMatchObject({ postedDelta: -8 });
+  expect(await f.level(f.robe)).toMatchObject({ onHand: -4, needsRecount: true });
+  expect((await f.t.run(ctx => ctx.db.query('stockBinPositions').collect())).filter(row => row.variantId === f.robe && row.quantity > 0)).toEqual([]);
+});
+
+it('clamps a lot that is partly in a bin and partly held after a write-off, and releases the hold', async () => {
+  const f = await fixture();
+  // L-0390: 2 of 4 in the bin; L-0431: all 6 in the bin, so a hold of 1 takes L-0390.
+  await f.t.run(async ctx => {
+    await ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.serum, binId: f.binId, lotId: f.lot0390, quantity: 2 });
+    await ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.serum, binId: f.binId, lotId: f.lot0431, quantity: 6 });
+  });
+  const hold = await holdOf(f, f.serum, 1, 'serum');
+  expect((await f.t.run(ctx => ctx.db.get(hold)))?.allocations).toEqual([{ lotId: f.lot0390, quantity: 1 }]);
+  const sessionId = await sentRound(f, [f.serum], { 'Serum L-0390': 0, 'Serum L-0431': 6 });
+  await f.move(f.serum, -1, 'write_off', { lotAllocations: [{ lotId: f.lot0390, quantity: 1 }] });
+  await f.approve(sessionId);
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', postedLines: 1, skippedLines: 0 });
+  expect(await changedLine(f, sessionId)).toMatchObject({ frozenDelta: -4, postedDelta: -3, postSkip: 'lot_below_zero' });
+  expect((await f.lotBalance(f.lot0390))!.onHand).toBe(0);
+  expect(await f.level(f.serum)).toMatchObject({ onHand: 6, needsRecount: true });
+  expect(await f.t.run(ctx => ctx.db.get(hold))).toMatchObject({ closedReason: 'verified_count' });
+});
+
+it('clears Needs recount on an item whose lot lines straddle a page boundary, on its true last line', async () => {
+  const f = await fixture();
+  const { bulk, balm } = await f.t.run(async ctx => {
+    const bulk: Id<'productVariants'>[] = [];
+    for (let i = 0; i < 48; i++) bulk.push(await seedItem(ctx, f.branchId, f.categoryId, { name: `Bulk${i}`, onHand: 5 }));
+    const balm = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Balm', tracked: [{ code: 'B-1', quantity: 1 }, { code: 'B-2', quantity: 2 }, { code: 'B-3', quantity: 3 }], needsRecount: true });
+    return { bulk, balm };
+  });
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [...bulk, balm] } });
+  const rows = await f.lines(sessionId);
+  for (let i = 0; i < rows.length; i += 50) {
+    await f.receiver.mutation(count.saveCounts, {
+      branchId: f.branchId, sessionId, entries: rows.slice(i, i + 50).map(row => ({
+        lineId: row._id, quantity: row.label.startsWith('Balm') ? 2 : 5, mode: 'replace' as const, clientKey: `p${row._id}`, expectedRevision: row.revision,
+      })),
+    });
+  }
+  await f.send(sessionId);
+  await f.approve(sessionId);
+  await f.drain();
+  // Balm's lots net to zero (+1, 0, −1): no reasons needed, and the item is fully counted across the two pages.
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', skippedLines: 0 });
+  expect(await f.level(balm)).toMatchObject({ onHand: 6, needsRecount: false });
+});
+
+it('keeps Needs recount when an earlier lot line of the item is uncounted', async () => {
+  const f = await fixture();
+  await f.t.run(async ctx => {
+    const row = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', f.serum).eq('branchId', f.branchId)).unique();
+    await ctx.db.patch(row!._id, { needsRecount: true });
+  });
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });
+  const [first, second] = await f.lines(sessionId);
+  // Count only the item's last line; its first lot stays uncounted.
+  await f.receiver.mutation(count.saveCounts, {
+    branchId: f.branchId, sessionId, entries: [{ lineId: second._id, quantity: second.lotCode === 'L-0390' ? 4 : 6, mode: 'replace', clientKey: 'last', expectedRevision: second.revision }],
+  });
+  expect(first.status).toBe('pending');
+  await f.send(sessionId);
+  await f.approve(sessionId);
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted' });
+  expect(await f.level(f.serum)).toMatchObject({ onHand: 10, needsRecount: true });
+});

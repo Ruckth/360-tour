@@ -5,7 +5,7 @@
 import { convexTest } from 'convex-test';
 import { describe, expect, it } from 'vitest';
 import type { Id } from '../../convex/_generated/dataModel';
-import { resolveCommerceSettings } from '../../convex/commerce/model';
+import { reserveStock, resolveCommerceSettings, writeStockMovement } from '../../convex/commerce/model';
 import { stockSearchFields } from '../../convex/commerce/private/stockCatalog';
 import * as stockEndpoints from '../../convex/commerce/stock';
 import * as purchasingEndpoints from '../../convex/commerce/purchasing';
@@ -552,5 +552,96 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     expect(postStats.ranges, 'posting page ranges').toBeLessThanOrEqual(600);
     expect(postStats.documents, 'posting page docs read').toBeLessThanOrEqual(500);
     expect(postStats.writes, 'posting page writes').toBeLessThanOrEqual(200);
+  });
+
+  it('keeps a posting page of items with many lots, holds and bins inside the invocation budget', { timeout: 60_000 }, async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    // Seeded one write per run: each run has its own read budget.
+    const { branchId, categoryId, bins } = await t.run(async (ctx) => {
+      const branchId = await seedTestBranch(ctx, 'lot-heavy');
+      const bins: Id<'stockBins'>[] = [];
+      for (let b = 0; b < 10; b++) bins.push(await ctx.db.insert('stockBins', { branchId, name: `Shelf ${b}`, normalizedName: `shelf ${b}` }));
+      return { branchId, categoryId: await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 }), bins };
+    });
+    const lines: { variantId: Id<'productVariants'>; lotId: Id<'stockLots'>; label: string }[] = [];
+    // Four lot-tracked items, each with 60 lots of 5 units, 2 of each lot in a bin, and 10 one-unit holds.
+    for (let i = 0; i < 4; i++) {
+      const name = `Lot item ${i}`;
+      const variantId = await t.run(async (ctx) => {
+        const productId = await ctx.db.insert('products', {
+          categoryId, name, status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort: i, revision: 1,
+        });
+        const variantId = await ctx.db.insert('productVariants', {
+          productId, optionValueIds: [], label: '50ml', sku: `LOT-${i}`, price: 100, status: 'active', revision: 1,
+          ...stockSearchFields({ name, status: 'active' }, { label: '50ml', sku: `LOT-${i}`, barcode: undefined }),
+        });
+        await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: now });
+        return variantId;
+      });
+      for (let j = 0; j < 60; j++) {
+        await t.run((ctx) => writeStockMovement(ctx, {
+          branchId, variantId, delta: 5, kind: 'opening', sourceKey: `lot-${i}-${j}`, actor: 'seed',
+          lotReceipt: { code: `L-${i}-${String(j).padStart(2, '0')}`, expiresAt: now + (30 + j) * 86_400_000 },
+        }));
+      }
+      const lots = await t.run((ctx) => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_variantId_and_inStock_and_expiresAt', (q) =>
+        q.eq('branchId', branchId).eq('variantId', variantId).eq('inStock', true)).collect());
+      await t.run(async (ctx) => {
+        for (const [j, lot] of lots.entries()) {
+          await ctx.db.insert('stockBinPositions', { branchId, variantId, binId: bins[j % bins.length], lotId: lot.lotId, quantity: 2 });
+        }
+      });
+      for (const lot of lots) lines.push({ variantId, lotId: lot.lotId, label: `${name} · 50ml` });
+      for (let h = 0; h < 10; h++) {
+        await t.run((ctx) => reserveStock(ctx, { branchId, variantId, sourceKey: `hold-${i}-${h}`, actor: 'till', quantity: 1, expiresAt: now + 3_600_000 }));
+      }
+    }
+    const sessionId = await t.run(async (ctx) => {
+      const sessionId = await ctx.db.insert('stockCountSessions', {
+        branchId, scope: { kind: 'branch' }, blind: false, salesMode: 'keep', state: 'posting', open: false, recountUnits: 4,
+        createdBy: 'test|lead', createdByLabel: 'lead@example.com', startedAt: now, lastActivityAt: now, submittedAt: now,
+        approvedBy: 'test|lead', approvedByLabel: 'lead@example.com', approvedAt: now, postCursor: '',
+        totals: { lines: lines.length, counted: lines.length, changed: lines.length, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 2,
+      });
+      // Every lot counted one short: each line moves units out of a bin and may release a hold before its movement.
+      for (const line of lines) {
+        await ctx.db.insert('stockCountLines', {
+          sessionId, branchId, ...line, status: 'counted', snapshotOnHand: 5, snapshotRevision: 1, countedQty: 4, countedAt: now,
+          systemAtCount: 5, diff: -1, changed: true, overRule: false, recountRound: 0, revision: 1, reasonCode: 'damaged',
+        });
+      }
+      return sessionId;
+    });
+    // Each line reads its item's 60 lots, holds and bin positions twice (plan, then the ledger), so the page stops early
+    // past 8,000 docs and runs again from the same cursor. Measured: 30 lines in 410 ranges, 8,223 docs (2.3 MB), 157 writes.
+    const runPage = () => t.run(async (ctx) => {
+      const before = (await ctx.db.get(sessionId))!;
+      const { db, stats } = countDb(ctx.db);
+      const wrapped = { ...ctx, db } as unknown as MutationCtx;
+      await postCountPage(wrapped, sessionId, before.postCursor ?? '');
+      const after = (await ctx.db.get(sessionId))!;
+      const budget = readBudget(wrapped);
+      return {
+        ...stats, posted: after.postedLines - before.postedLines, skipped: after.skippedLines, sameCursor: after.postCursor === before.postCursor,
+        budgetDocuments: budget.documents, budgetRanges: budget.ranges,
+      };
+    });
+    const first = await runPage();
+    expect(first.posted).toBeGreaterThan(0);
+    expect(first.posted).toBeLessThan(50);
+    expect(first.sameCursor).toBe(true);
+    expect(first.skipped).toBe(0);
+    expect(first.documents, 'heavy posting page docs read').toBeLessThanOrEqual(9_000);
+    expect(first.ranges, 'heavy posting page ranges').toBeLessThanOrEqual(1_000);
+    expect(first.bytes, 'heavy posting page bytes').toBeLessThanOrEqual(4 * 1024 * 1024);
+    expect(first.writes, 'heavy posting page writes').toBeLessThanOrEqual(300);
+    expect(first.budgetDocuments).toBeLessThan(16_000);
+    expect(first.budgetRanges).toBeLessThan(2_000);
+    // The next page skips the lines already posted and goes on.
+    const second = await runPage();
+    expect(second.posted).toBeGreaterThan(0);
+    const movements = await t.run((ctx) => ctx.db.query('stockMovements').withIndex('by_sourceKey').collect());
+    expect(movements.filter((row) => row.sourceKey.startsWith(`count:${sessionId}:`))).toHaveLength(first.posted + second.posted);
   });
 });
