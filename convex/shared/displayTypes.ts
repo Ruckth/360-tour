@@ -57,7 +57,15 @@ export type DisplayOrderState =
 			coupon: DisplayCoupon | null;
 			/** The rows the receipt printed, so the paper survives a reload. The same whitelist as the order's. */
 			lines: DisplayLine[];
+			/** A guest opened this order's receipt link on their phone (Receipt on phone). */
+			receiptOpened: boolean;
 	  });
+
+/**
+ * How long the Paid screen stays up after payment before Welcome returns. The display times it from
+ * `paidAt`; receipt links are issued only within it (convex/pos/receiptLinks.ts).
+ */
+export const PAID_SHOWN_MS = 3 * 60_000;
 
 export type DisplayState = { state: 'unpaired' } | { state: 'pending'; code: string } | DisplayOrderState;
 

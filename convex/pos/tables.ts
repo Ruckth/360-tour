@@ -900,6 +900,25 @@ export const posTables = {
 	})
 		.index('by_secretHash', ['secretHash'])
 		.index('by_expiresAt', ['expiresAt']),
+
+
+	/**
+	 * Receipt on phone: the guest scans the QR on the customer display's Paid screen and opens their
+	 * receipt at `/receipt/<secret>` (pos/receiptLinks.ts). Only the SHA-256 of the purpose-labelled
+	 * secret is stored. A display that reloads issues another link and older ones keep working, up to
+	 * RECEIPT_LINKS_PER_ORDER for one order.
+	 */
+	receiptLinks: defineTable({
+		orderId: v.id('orders'),
+		secretHash: v.string(),
+		createdAt: v.number(),
+		/** Nothing opens after this: a year after payment, as long as My trip keeps receipts. */
+		expiresAt: v.number(),
+		/** When the guest's phone first opened it; the display then shows "On your phone". */
+		openedAt: v.optional(v.number())
+	})
+		.index('by_secretHash', ['secretHash'])
+		.index('by_orderId', ['orderId']),
 	...guestAccountTables,
 	...onlinePaymentTables,
 };

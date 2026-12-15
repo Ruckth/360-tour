@@ -10,6 +10,7 @@ export { isDocumentedLiveRefund, type StayPaymentInput, recordStayPayment, markB
 export { bookingSnapshot, appendBookingHistory, writeBooking } from './private/money';
 export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
+export { TRIP_RECEIPT_DAYS } from './private/tripAccess';
 export { applyGuestRule, moveGuestLinks } from './private/guestLinks';
 export {
   settleStayTransferCheck, transferSetup, type TransferSettlementInput,

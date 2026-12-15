@@ -153,6 +153,7 @@ import type * as commerce_tables from "../commerce/tables.js";
 import type * as commerce_validators from "../commerce/validators.js";
 import type * as concierge_businessFacts from "../concierge/businessFacts.js";
 import type * as concierge_context from "../concierge/context.js";
+import type * as concierge_draftQuestions from "../concierge/draftQuestions.js";
 import type * as concierge_generation from "../concierge/generation.js";
 import type * as concierge_knowledge from "../concierge/knowledge.js";
 import type * as concierge_knowledgeGrouping from "../concierge/knowledgeGrouping.js";
@@ -228,6 +229,7 @@ import type * as messaging_adminReply from "../messaging/adminReply.js";
 import type * as messaging_aiAssist from "../messaging/aiAssist.js";
 import type * as messaging_alerts from "../messaging/alerts.js";
 import type * as messaging_burst from "../messaging/burst.js";
+import type * as messaging_burstText from "../messaging/burstText.js";
 import type * as messaging_channelEchoes from "../messaging/channelEchoes.js";
 import type * as messaging_channelReplyWindow from "../messaging/channelReplyWindow.js";
 import type * as messaging_channels_adapter from "../messaging/channels/adapter.js";
@@ -242,6 +244,7 @@ import type * as messaging_channels_profile from "../messaging/channels/profile.
 import type * as messaging_channels_sms from "../messaging/channels/sms.js";
 import type * as messaging_channels_smsConsent from "../messaging/channels/smsConsent.js";
 import type * as messaging_channels_staff from "../messaging/channels/staff.js";
+import type * as messaging_channels_staffReply from "../messaging/channels/staffReply.js";
 import type * as messaging_channels_whatsapp from "../messaging/channels/whatsapp.js";
 import type * as messaging_chat from "../messaging/chat.js";
 import type * as messaging_chatAdmission from "../messaging/chatAdmission.js";
@@ -393,6 +396,7 @@ import type * as pos_private_paymentRecovery from "../pos/private/paymentRecover
 import type * as pos_private_paymentReview from "../pos/private/paymentReview.js";
 import type * as pos_private_profitFees from "../pos/private/profitFees.js";
 import type * as pos_private_profitReceipt from "../pos/private/profitReceipt.js";
+import type * as pos_private_receiptLinkModel from "../pos/private/receiptLinkModel.js";
 import type * as pos_private_retailRange from "../pos/private/retailRange.js";
 import type * as pos_private_retailStock from "../pos/private/retailStock.js";
 import type * as pos_private_returnEffects from "../pos/private/returnEffects.js";
@@ -406,6 +410,7 @@ import type * as pos_private_stayPaymentRouting from "../pos/private/stayPayment
 import type * as pos_private_stockDecision from "../pos/private/stockDecision.js";
 import type * as pos_private_stockDemand from "../pos/private/stockDemand.js";
 import type * as pos_private_tillPayments from "../pos/private/tillPayments.js";
+import type * as pos_receiptLinks from "../pos/receiptLinks.js";
 import type * as pos_retail from "../pos/retail.js";
 import type * as pos_sourceReads from "../pos/sourceReads.js";
 import type * as pos_staffApprovals from "../pos/staffApprovals.js";
@@ -494,6 +499,7 @@ import type * as shared_chatPresence from "../shared/chatPresence.js";
 import type * as shared_chatReuse from "../shared/chatReuse.js";
 import type * as shared_chatSuggestions from "../shared/chatSuggestions.js";
 import type * as shared_chatWriteGuard from "../shared/chatWriteGuard.js";
+import type * as shared_clipText from "../shared/clipText.js";
 import type * as shared_codes from "../shared/codes.js";
 import type * as shared_commerce_allocation from "../shared/commerce/allocation.js";
 import type * as shared_commerce_caps from "../shared/commerce/caps.js";
@@ -740,6 +746,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/validators": typeof commerce_validators;
   "concierge/businessFacts": typeof concierge_businessFacts;
   "concierge/context": typeof concierge_context;
+  "concierge/draftQuestions": typeof concierge_draftQuestions;
   "concierge/generation": typeof concierge_generation;
   "concierge/knowledge": typeof concierge_knowledge;
   "concierge/knowledgeGrouping": typeof concierge_knowledgeGrouping;
@@ -815,6 +822,7 @@ declare const fullApi: ApiFromModules<{
   "messaging/aiAssist": typeof messaging_aiAssist;
   "messaging/alerts": typeof messaging_alerts;
   "messaging/burst": typeof messaging_burst;
+  "messaging/burstText": typeof messaging_burstText;
   "messaging/channelEchoes": typeof messaging_channelEchoes;
   "messaging/channelReplyWindow": typeof messaging_channelReplyWindow;
   "messaging/channels/adapter": typeof messaging_channels_adapter;
@@ -829,6 +837,7 @@ declare const fullApi: ApiFromModules<{
   "messaging/channels/sms": typeof messaging_channels_sms;
   "messaging/channels/smsConsent": typeof messaging_channels_smsConsent;
   "messaging/channels/staff": typeof messaging_channels_staff;
+  "messaging/channels/staffReply": typeof messaging_channels_staffReply;
   "messaging/channels/whatsapp": typeof messaging_channels_whatsapp;
   "messaging/chat": typeof messaging_chat;
   "messaging/chatAdmission": typeof messaging_chatAdmission;
@@ -980,6 +989,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/paymentReview": typeof pos_private_paymentReview;
   "pos/private/profitFees": typeof pos_private_profitFees;
   "pos/private/profitReceipt": typeof pos_private_profitReceipt;
+  "pos/private/receiptLinkModel": typeof pos_private_receiptLinkModel;
   "pos/private/retailRange": typeof pos_private_retailRange;
   "pos/private/retailStock": typeof pos_private_retailStock;
   "pos/private/returnEffects": typeof pos_private_returnEffects;
@@ -993,6 +1003,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/stockDecision": typeof pos_private_stockDecision;
   "pos/private/stockDemand": typeof pos_private_stockDemand;
   "pos/private/tillPayments": typeof pos_private_tillPayments;
+  "pos/receiptLinks": typeof pos_receiptLinks;
   "pos/retail": typeof pos_retail;
   "pos/sourceReads": typeof pos_sourceReads;
   "pos/staffApprovals": typeof pos_staffApprovals;
@@ -1081,6 +1092,7 @@ declare const fullApi: ApiFromModules<{
   "shared/chatReuse": typeof shared_chatReuse;
   "shared/chatSuggestions": typeof shared_chatSuggestions;
   "shared/chatWriteGuard": typeof shared_chatWriteGuard;
+  "shared/clipText": typeof shared_clipText;
   "shared/codes": typeof shared_codes;
   "shared/commerce/allocation": typeof shared_commerce_allocation;
   "shared/commerce/caps": typeof shared_commerce_caps;

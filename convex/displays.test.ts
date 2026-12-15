@@ -467,7 +467,7 @@ describe('display order projection', () => {
 		const state = await current();
 		expect(state).toEqual({
 			state: 'paid', businessName: 'Auralis Cove Retreat', customerFirstName: 'Somchai', orderNumber: 1, currency: 'THB',
-			total: 209950, vat: 13735, amountPaid: 209950, coupon: null, receiptNumber: 1, paidAt: Date.now(),
+			total: 209950, vat: 13735, amountPaid: 209950, coupon: null, receiptNumber: 1, paidAt: Date.now(), receiptOpened: false,
 			lines: [
 				{ name: 'Spa day', detail: null, qty: 1, unitPrice: 250000, price: 250000, discount: 50000, couponDiscount: 0, total: 200000, deposit: 0 },
 				{ name: 'Juice', detail: null, qty: 1, unitPrice: 12000, price: 9950, discount: 0, couponDiscount: 0, total: 9950, deposit: 0 }
