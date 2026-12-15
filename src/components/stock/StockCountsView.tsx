@@ -14,6 +14,7 @@ import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { COUNT_STATE_TONE, countScopeText, isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
 import { CountListCards } from "./CountListCards";
+import { CountStaleCard } from "./CountStaleCard";
 import { StartCountSheet } from "./StartCountSheet";
 import { STOCK_PAGE_SIZE } from "./stock-format";
 
@@ -59,6 +60,7 @@ export function StockCountsView() {
 
       {viewOnly ? <Callout role="status">{t("list.viewOnly")}</Callout> : null}
       <CountListCards t={t} branchId={branch.id} rounds={rounds.results} lead={access.canStartCount} />
+      {access.canStartCount ? <CountStaleCard t={t} branchId={branch.id} branchName={branch.name} rounds={rounds.results} /> : null}
       {access.lastFullCountAt !== null ? (
         <p className="text-sm text-muted-foreground" data-testid="last-full-count">
           {t("list.lastFull", { branch: branch.name, date: staffDate(access.lastFullCountAt) })}

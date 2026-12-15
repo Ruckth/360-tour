@@ -8,10 +8,12 @@ import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
+import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { MoreMenu } from "@/components/ui/more-menu";
+import { Toast, useToast } from "@/components/ui/toast";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useNow } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
@@ -22,6 +24,7 @@ import {
   type CountHeader, type CountItem, type CountLine,
 } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
+import { clearOutbox, loadOutbox } from "./count-outbox";
 import { countPageFor } from "./count-review";
 import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
 import { CountLotsScreen } from "./CountLotsScreen";
@@ -53,8 +56,15 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
   const header = useQueryStatus(api.commerce.stockCount.countSession, branch ? { branchId: branch.id, sessionId } : "skip");
   // A lead counting from the review: which round's sheet they opened.
   const [counting, setCounting] = useState<string | null>(null);
+  const staff = useStaffAccess().email;
   // Counts this phone hasn't saved, or that the round didn't take, keep the sheet on screen after the round is sent.
-  const [held, setHeld] = useState(0);
+  // Until the sheet has said how many, the counts this phone kept from before a reload do.
+  const [held, setHeld] = useState<number | null>(null);
+  const [kept] = useState(() => loadOutbox(sessionId, staff).length);
+  const state = header.data?.state;
+  const closed = state === "posting" || state === "posted" || state === "cancelled";
+  // A round that takes no more counts: nothing kept on this phone is replayed into it after a reload.
+  useEffect(() => { if (closed) clearOutbox(sessionId, staff); }, [closed, sessionId, staff]);
   if (!branch) return null;
   if (header.status === "pending") return <SkeletonRows label={t("sheet.loading")} rows={4} />;
   if (header.status === "error" || !header.data) {
@@ -69,9 +79,10 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
   const round = { t, branchId: branch.id, branchName: branch.name, header: header.data };
   const page = countPageFor(header.data);
   const sheetOpen = counting === key && (header.data.state === "review" || header.data.state === "recount");
-  const view = page === "review" && !sheetOpen && held === 0 ? <CountReviewView key={key} {...round} onCount={() => setCounting(key)} />
+  const holding = held ?? (closed ? 0 : kept);
+  const view = page === "review" && !sheetOpen && holding === 0 ? <CountReviewView key={key} {...round} onCount={() => setCounting(key)} />
     : page === "history" ? <CountHistoryView key={key} {...round} />
-    : page === "waiting" && held === 0 ? <CountWaitingView key={key} {...round} />
+    : page === "waiting" && holding === 0 ? <CountWaitingView key={key} {...round} />
     : <CountRound key={key} {...round} onReview={page === "review" ? () => setCounting(null) : undefined} onHeld={setHeld} />;
   return (
     <>
@@ -107,7 +118,9 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   onHeld?: (count: number) => void;
 }) {
   const sessionId = header._id;
-  const autosave = useCountAutosave({ branchId, sessionId });
+  const toast = useToast();
+  const autosave = useCountAutosave({ branchId, sessionId, onDelivered: (count) => toast.show(t("offline.sent", { count })) });
+  const offline = !autosave.online;
   const editable = header.permissions.canCount;
   // Counts that went out after the round stopped taking counts: kept in view until the person has seen why.
   const [seen, setSeen] = useState(false);
@@ -139,8 +152,10 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   const pinnedLines = useQuery(api.commerce.stockCount.countItemLines, itemLines(pinned));
   // The lot screen counts from every line of its item, not only the rows the filter loaded.
   const lotLines = useQuery(api.commerce.stockCount.countItemLines, itemLines(lotsOpen?.variantId));
-  // Counts this phone hasn't saved: leaving asks first (in-app links, Back, reload, closing the tab).
-  useUnsavedGuard(autosave.status.unsaved > 0);
+  // Counts waiting to send are kept on the phone and go out when this count is open again, so leaving
+  // is free. It asks first (in-app links, Back, reload, closing the tab) only when leaving would lose
+  // something: a conflict card still open, or counts the phone couldn't keep (storage refused them).
+  useUnsavedGuard(autosave.conflicts.length > 0 || (autosave.status.pending > 0 && !autosave.durable));
   const sticky = useStickyLines(lines.results, `${status ?? "all"}`);
   // A recount opens on the lines this person may count; lines sent back to another counter stay off it.
   const mineOnly = filter === "recount";
@@ -206,6 +221,9 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
         />
       </div>
 
+      {offline && (editable || autosave.status.pending > 0) ? (
+        <Callout tone="warning" role="status">{t("offline.banner", { count: autosave.status.pending })}</Callout>
+      ) : null}
       {onReview ? (
         <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { setSeen(true); onReview(); }}>{t("review.backToReview")}</Button>
       ) : null}
@@ -304,9 +322,10 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       {header.permissions.canSend && !nothingForYou ? (
         <div className="sticky bottom-0 z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-send-bar">
           <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
-            {autosave.status.invalid ? <span className="text-sm text-destructive">{t("send.fixFirst", { count: autosave.status.invalid })}</span> : null}
+            {autosave.status.invalid ? <span className="text-sm text-destructive">{t("send.fixFirst", { count: autosave.status.invalid })}</span>
+              : offline ? <span className="text-sm text-muted-foreground">{t("offline.sendBlocked")}</span> : null}
             <Button
-              type="button" className="min-h-11" disabled={autosave.status.invalid > 0}
+              type="button" className="min-h-11" disabled={autosave.status.invalid > 0 || offline}
               onClick={() => { void autosave.flush(); setSending(true); }}
             >
               {recount ? t("send.sendRecount") : t("send.review")}
@@ -325,6 +344,8 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       ) : null}
       {sending ? <SendForReviewSheet t={t} branchId={branchId} branchName={branchName} header={header} autosave={autosave} onClose={() => setSending(false)} /> : null}
       {cancelling ? <CancelCountSheet t={t} branchId={branchId} sessionId={sessionId} onClose={() => setCancelling(false)} /> : null}
+      {/* "Back online · 5 counts sent", above the send bar. */}
+      <Toast current={toast.current} dismiss={toast.dismiss} className="bottom-[calc(var(--admin-tab-bar,0px)+5.5rem)]" />
     </div>
   );
 }
@@ -362,6 +383,7 @@ function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, autoFocus
             <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               {t("lots.progress", { count: done, total: item.lines.length })}
               {expired ? <StatusBadge tone="danger" label={t("lots.expiredCount", { count: expired })} /> : null}
+              {item.lines.some((row) => autosave.waiting(row._id)) ? <StatusBadge tone="warning" label={t("offline.waiting")} /> : null}
               {tags}
             </span>
           </span>

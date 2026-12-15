@@ -1579,7 +1579,17 @@
           "review": "Vérifier",
           "recountTitle": "Recomptage pour vous",
           "recount": "{kind} : {count, plural, one {# ligne vous a été renvoyée pour un nouveau comptage} other {# lignes vous ont été renvoyées pour un nouveau comptage}}.",
-          "recountOpen": "Ouvrir le recomptage"
+          "recountOpen": "Ouvrir le recomptage",
+          "staleTitle": "L'inventaire de {branch} n'a reçu aucun nouveau comptage depuis {count, plural, one {# jour} other {# jours}}.",
+          "stale": "{kind} · dernière activité {date}. Terminez-le ou annulez-le. Un inventaire ouvert empêche d'en lancer un autre à {branch}.",
+          "staleOpen": "Ouvrir"
+        },
+        "offline": {
+          "banner": "{count, plural, =0 {Pas de connexion. Les comptages saisis restent sur ce téléphone, même si vous quittez la page. Ils partent dès le retour en ligne, avec cet inventaire ouvert.} one {Pas de connexion. # comptage reste sur ce téléphone, même si vous quittez la page. Il partira dès le retour en ligne, avec cet inventaire ouvert.} other {Pas de connexion. # comptages restent sur ce téléphone, même si vous quittez la page. Ils partiront dès le retour en ligne, avec cet inventaire ouvert.}}",
+          "status": "{count, plural, =0 {Hors ligne} other {Hors ligne · # en attente d'envoi}}",
+          "waiting": "En attente",
+          "sendBlocked": "Connectez-vous d'abord pour envoyer vos comptages.",
+          "sent": "{count, plural, one {De retour en ligne · # comptage envoyé} other {De retour en ligne · # comptages envoyés}}"
         }
       }
     },

@@ -1579,7 +1579,17 @@
           "review": "검토",
           "recountTitle": "내 재실사",
           "recount": "{kind}: {count, plural, other {#줄}}이 다시 세도록 나에게 돌아왔습니다.",
-          "recountOpen": "재실사 열기"
+          "recountOpen": "재실사 열기",
+          "staleTitle": "{branch} 실사에 {count, plural, other {#일}} 동안 새 수량이 없습니다.",
+          "stale": "{kind} · 마지막 활동 {date}. 완료하거나 취소하세요. 진행 중인 실사가 있으면 {branch}에서 새 실사를 시작할 수 없습니다.",
+          "staleOpen": "열기"
+        },
+        "offline": {
+          "banner": "{count, plural, =0 {연결이 없습니다. 입력한 수량은 화면을 떠나도 이 기기에 남습니다. 다시 온라인이 되었을 때 이 실사가 열려 있으면 전송됩니다.} other {연결이 없습니다. 수량 #개는 화면을 떠나도 이 기기에 남습니다. 다시 온라인이 되었을 때 이 실사가 열려 있으면 전송됩니다.}}",
+          "status": "{count, plural, =0 {오프라인} other {오프라인 · 전송 대기 #개}}",
+          "waiting": "전송 대기",
+          "sendBlocked": "수량을 보내려면 먼저 연결하세요.",
+          "sent": "{count, plural, other {다시 온라인 · 수량 #개 전송됨}}"
         }
       }
     },

@@ -1,7 +1,7 @@
-import { useMutation } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -14,22 +14,42 @@ import type { CountAutosave } from "./use-count-autosave";
 /**
  * Send for review. Counts lock once sent. A whole-branch count needs every line, or goes as a
  * partial count (uncounted items stay as they are, and it won't unlock Block). Partial scopes need
- * one counted line. Nothing is sent while a count on this phone hasn't reached the server.
+ * one counted line. Nothing is sent while a count on this phone hasn't reached the server, or while offline.
  */
-export function SendForReviewSheet({ t, branchId, branchName, header, autosave, onClose }: {
+export function SendForReviewSheet({ t, branchId, branchName, header: live, autosave, onClose }: {
   t: CountCopy; branchId: Id<"branches">; branchName: string; header: CountHeader; autosave: CountAutosave; onClose: () => void;
 }) {
+  const convex = useConvex();
+  const client = useRef(convex);
+  useEffect(() => { client.current = convex; });
   const sendCountForReview = useMutation(api.commerce.stockCount.sendCountForReview);
   const [busy, setBusy] = useState(false);
   const [sentAt, setSentAt] = useState<number | null>(null);
   const [failure, setFailure] = useState<{ code?: string; text: string } | null>(null);
+  const { unsaved, invalid, savedAt } = autosave.status;
+  const offline = !autosave.online;
+  // A save that failed may still have reached the server. Once nothing waits on the phone, the round is read
+  // again (after the last save landed) before Send unlocks, so the send never rests on numbers from before.
+  const settled = !offline && unsaved === 0;
+  const [reread, setReread] = useState<{ after: number | null; header: CountHeader | null } | null>(null);
+  useEffect(() => {
+    if (!settled) return;
+    let current = true;
+    const after = savedAt;
+    client.current.query(api.commerce.stockCount.countSession, { branchId, sessionId: live._id }).then(
+      (latest) => { if (current) setReread({ after, header: latest }); },
+      () => { if (current) setReread({ after, header: null }); },
+    );
+    return () => { current = false; };
+  }, [settled, savedAt, branchId, live._id]);
+  const checked = reread !== null && reread.after === savedAt;
+  const header = reread?.header && reread.header.revision > live.revision ? reread.header : live;
   const { totals } = header;
   const recount = header.state === "recount";
   const wholeBranch = header.scope.kind === "branch";
   const left = Math.max(0, totals.lines - totals.counted);
   const newStock = totals.newStock;
-  const { unsaved, invalid } = autosave.status;
-  const blocked = unsaved > 0 || invalid > 0;
+  const blocked = offline || unsaved > 0 || invalid > 0 || !checked;
   // A whole-branch count sent in full: every line counted, nothing new uncounted, not cut at the cap.
   // The server's refusal wins over totals that may be a moment old.
   const refused = failure?.code === "COUNT_NEW_STOCK" || failure?.code === "COUNT_NOT_FINISHED" ? failure : null;
@@ -131,12 +151,13 @@ export function SendForReviewSheet({ t, branchId, branchName, header, autosave, 
       header={<><SheetTitle>{title}</SheetTitle><SheetDescription>{t("send.description", { branch: branchName })}</SheetDescription></>}
     >
       <div className="grid content-start gap-3 px-5 py-4 sm:px-6" data-testid="send-count">
+        {offline ? <Callout tone="warning" role="alert">{t("offline.sendBlocked")}</Callout> : null}
         {unsaved > 0 ? (
           <Callout
             tone="warning"
             role="alert"
             title={t("send.unsaved", { count: unsaved })}
-            action={autosave.status.failed ? <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => void autosave.retry()}>{t("save.retry")}</Button> : undefined}
+            action={autosave.status.failed && !offline ? <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => void autosave.retry()}>{t("save.retry")}</Button> : undefined}
           >
             {t("send.unsavedHint")}
           </Callout>
@@ -144,7 +165,7 @@ export function SendForReviewSheet({ t, branchId, branchName, header, autosave, 
         {invalid > 0 ? <Callout tone="danger" role="alert">{t("send.fixFirst", { count: invalid })}</Callout> : null}
         {failure && !refused ? <Callout tone="danger" role="alert">{failure.text}</Callout> : null}
         {body}
-        {blocked && unsaved > 0 ? <p className="text-sm text-muted-foreground">{t("send.waitForSave")}</p> : null}
+        {!offline && unsaved > 0 ? <p className="text-sm text-muted-foreground">{t("send.waitForSave")}</p> : null}
       </div>
       {footer(actions)}
     </EditorSheet>

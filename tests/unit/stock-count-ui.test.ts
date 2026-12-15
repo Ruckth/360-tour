@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { CountSheet } from "@/components/stock/CountSheet";
 import type { CountHeader, CountLine } from "@/components/stock/count-display";
+import { loadOutbox, saveOutbox } from "@/components/stock/count-outbox";
 import { StartCountSheet } from "@/components/stock/StartCountSheet";
 import { StockCountsView } from "@/components/stock/StockCountsView";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
@@ -123,6 +124,13 @@ const entriesOf = (call: number) => (saveCounts().mock.calls[call] as [{ entries
 const conflictCard = () => document.querySelector('[data-testid="count-conflict"]');
 const rowOf = (variantId: string) => document.querySelector(`[data-variant="${variantId}"]`)!.textContent ?? "";
 
+/** Storage that takes no writes, as in private browsing or when it is full. */
+function storageFull() {
+  const real = window.localStorage;
+  const full = { getItem: (key: string) => real.getItem(key), removeItem: (key: string) => real.removeItem(key), setItem: () => { throw new Error("QuotaExceededError"); } };
+  return vi.spyOn(window, "localStorage", "get").mockReturnValue(full as unknown as Storage);
+}
+
 /** A server that keeps one revision per line and answers each save, in order, when the test says so. */
 function fakeServer() {
   const lines = new Map<string, { rev: number; qty: number | null }>();
@@ -153,6 +161,8 @@ beforeEach(() => {
   mock.status = "Exhausted";
   mock.loadMore = vi.fn();
   lineSeq = 0;
+  // Counts a test left on the "phone" would come back in the next one.
+  localStorage.clear();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 
@@ -539,19 +549,48 @@ describe("autosave on a slow connection", () => {
     expect(status()).toMatch(/^Saved/);
   });
 
-  it("resends a failed count when the sheet closes, and guards leaving while counts aren't saved", async () => {
+  it("resends a failed count when the sheet closes, and lets the counter leave: the count is kept on the phone", async () => {
     const shampoo = line("Shampoo");
     saveCounts().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ results: [], revision: 1 });
     await showSheet(header(), [shampoo]);
-    expect(hasDirtyUnsavedGuard()).toBe(false);
     await typeAndWait(box("Shampoo"), "5");
     expect(status()).toContain("1 not saved");
-    expect(hasDirtyUnsavedGuard()).toBe(true);
+    expect(loadOutbox(sessionId, null)).toEqual([expect.objectContaining({ lineId: shampoo._id, text: "5" })]);
+    expect(hasDirtyUnsavedGuard()).toBe(false);
     await act(async () => root.unmount());
     expect(saveCounts()).toHaveBeenCalledTimes(2);
     expect(entriesOf(1)[0].clientKey).toBe(entriesOf(0)[0].clientKey);
-    expect(hasDirtyUnsavedGuard()).toBe(false);
     root = createRoot(document.body.appendChild(document.createElement("div")));
+  });
+
+  it("asks before leaving while a conflict card is open, and not once it is settled", async () => {
+    saveCounts().mockImplementation(async ({ entries }: { entries: Entry[] }) => ({
+      results: [{ kind: "conflict", lineId: entries[0].lineId, clientKey: entries[0].clientKey, revision: 3, theirs: { countedQty: 4, byLabel: "Nok", at: 1 } }],
+      revision: 4,
+    }));
+    mutation(api.commerce.stockCount.resolveCountConflict).mockResolvedValue({ kind: "saved", lineId: "line_1", clientKey: "k", countedQty: 11, revision: 4 });
+    await showSheet(header(), [line("Shampoo")]);
+    await typeAndWait(box("Shampoo"), "7");
+    expect(conflictCard()).not.toBeNull();
+    // A card isn't kept on the phone: leaving would lose the counter's 7.
+    expect(loadOutbox(sessionId, null)).toEqual([]);
+    expect(hasDirtyUnsavedGuard()).toBe(true);
+    await click(button("Add mine · total 11")!);
+    expect(conflictCard()).toBeNull();
+    expect(hasDirtyUnsavedGuard()).toBe(false);
+  });
+
+  it("asks before leaving when the phone can't keep the counts that wait", async () => {
+    saveCounts().mockRejectedValue(new Error("offline"));
+    const full = storageFull();
+    try {
+      await showSheet(header(), [line("Shampoo")]);
+      await typeAndWait(box("Shampoo"), "5");
+      expect(status()).toContain("1 not saved");
+      expect(hasDirtyUnsavedGuard()).toBe(true);
+    } finally {
+      full.mockRestore();
+    }
   });
 
   it("keeps N not saved · Retry on screen after the round stops taking counts", async () => {
@@ -828,5 +867,181 @@ describe("send for review", () => {
     await click(button("Review and send")!);
     expect(sheet().textContent).toContain("1 count hasn't saved yet.");
     expect(button("Send for review")!.disabled).toBe(true);
+  });
+});
+
+describe("offline", () => {
+  let online = true;
+  const goOffline = () => act(async () => { online = false; window.dispatchEvent(new Event("offline")); });
+  const goOnline = () => act(async () => { online = true; window.dispatchEvent(new Event("online")); });
+  const status = () => document.querySelector('[data-testid="count-save-status"]')!.textContent;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    online = true;
+    Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => online });
+  });
+  afterEach(() => { online = true; });
+
+  it("keeps counting with no connection: the banner says how many wait on the phone, rows say Waiting, Send is blocked", async () => {
+    const lots = [line("Serum", { variantId: "variant_serum", lotId: "lot_1", lotCode: "L-1" }), line("Serum", { variantId: "variant_serum", lotId: "lot_2", lotCode: "L-2" })];
+    await showSheet(header(), [line("Shampoo"), line("Robe"), ...lots]);
+    await goOffline();
+    expect(text()).toContain("No connection. Counts you enter are kept on this phone, even if you leave. They send when you're back online with this count open.");
+    await typeAndWait(box("Shampoo"), "7");
+    await typeAndWait(box("Robe"), "2");
+    expect(saveCounts()).not.toHaveBeenCalled();
+    expect(text()).toContain("No connection. 2 counts are kept on this phone, even if you leave. They send when you're back online with this count open.");
+    expect(rowOf("variant_Shampoo")).toContain("Waiting");
+    expect(rowOf("variant_Robe")).toContain("Waiting");
+    expect(status()).toBe("Offline · 2 waiting to send");
+    // An item with lots says so on its row too, once a lot's count waits.
+    expect(rowOf("variant_serum")).not.toContain("Waiting");
+    await click(button(/Count lots/)!);
+    await typeAndWait(document.querySelector<HTMLInputElement>('input[aria-label="Count of Serum · L-1"]')!, "3");
+    expect(document.querySelector('[data-testid="count-lots"]')!.textContent).toContain("Waiting");
+    await click(button("Done · next item")!);
+    expect(rowOf("variant_serum")).toContain("Waiting");
+    expect(status()).toBe("Offline · 3 waiting to send");
+    expect(button("Review and send")!.disabled).toBe(true);
+    expect(document.querySelector('[data-testid="count-send-bar"]')!.textContent).toContain("Connect to send your counts first.");
+    // Leaving loses nothing: the counts are kept on the phone.
+    expect(loadOutbox(sessionId, null)).toHaveLength(3);
+    expect(hasDirtyUnsavedGuard()).toBe(false);
+  });
+
+  it("blocks Send in the send sheet once the connection drops", async () => {
+    saveCounts().mockResolvedValue({ results: [], revision: 1 });
+    await showSheet(header({ totals: { lines: 3, counted: 3, newStock: 0 } }), [line("Shampoo", { countedQty: 2, status: "counted" })]);
+    await click(button("Review and send")!);
+    expect(button("Send for review")!.disabled).toBe(false);
+    await goOffline();
+    expect(document.querySelector('[data-testid="send-count"]')!.textContent).toContain("Connect to send your counts first.");
+    expect(button("Send for review")!.disabled).toBe(true);
+  });
+
+  it("back online: sends what waited, says how many went in, and asks about a line someone else counted meanwhile", async () => {
+    const server = fakeServer();
+    const shampoo = line("Shampoo");
+    const robe = line("Robe");
+    server.lines.set(robe._id, { rev: 1, qty: 4 });
+    await showSheet(header(), [shampoo, robe]);
+    await goOffline();
+    await typeAndWait(box("Shampoo"), "7");
+    await typeAndWait(box("Robe"), "2");
+    await goOnline();
+    expect(entriesOf(0).map((entry) => [entry.lineId, entry.quantity])).toEqual([[shampoo._id, 7], [robe._id, 2]]);
+    await server.answerNext();
+    expect(document.querySelector('[data-testid="toast"]')!.textContent).toBe("Back online · 1 count sent");
+    expect(conflictCard()!.textContent).toContain("already counted Robe: 4");
+    expect(conflictCard()!.textContent).toContain("Your count: 2");
+    expect(rowOf("variant_Shampoo")).not.toContain("Waiting");
+    expect(text()).not.toContain("No connection.");
+  });
+
+  it("brings a counter's kept counts back after a reload and sends them, even once the round is sent", async () => {
+    const shampoo = line("Shampoo");
+    saveOutbox(sessionId, null, [{ lineId: shampoo._id, text: "5", base: 0, key: "count-kept-1", seq: 1 }]);
+    saveCounts().mockResolvedValue({ results: [{ kind: "saved", lineId: shampoo._id, clientKey: "count-kept-1", countedQty: 5, revision: 1 }], revision: 2 });
+    const waitingCounter = { canCount: false, notCounter: false, canLead: false, canSend: false, canCancel: false, canAddItems: false };
+    await showSheet(header({ state: "review", submittedAt: Date.UTC(2026, 11, 15, 3), permissions: waitingCounter }), [shampoo]);
+    expect(entriesOf(0)).toEqual([{ lineId: shampoo._id, quantity: 5, mode: "replace", clientKey: "count-kept-1", expectedRevision: 0 }]);
+    expect(loadOutbox(sessionId, null)).toEqual([]);
+    // Nothing left on the phone: the counter waits for the lead, as before.
+    expect(document.querySelector('[data-testid="count-waiting"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="count-sheet"]')).toBeNull();
+  });
+
+  it("keeps counts the round didn't take on screen while it posts, after the phone has forgotten the round", async () => {
+    // Its own round: this page remembers a posting round as closed for as long as it lives.
+    const id = "session_posting" as Id<"stockCountSessions">;
+    const shampoo = line("Shampoo");
+    const waitingCounter = { canCount: false, notCounter: false, canLead: false, canSend: false, canCancel: false, canAddItems: false };
+    const round = (over: Record<string, unknown> = {}) => query(api.commerce.stockCount.countSession, () => header({ _id: id, ...over }));
+    const sent = (state: string) => round({ state, submittedAt: Date.UTC(2026, 11, 15, 3), permissions: waitingCounter });
+    saveCounts().mockImplementation(async ({ entries }: { entries: Entry[] }) => ({
+      results: entries.map((entry) => ({ kind: "refused", lineId: entry.lineId, clientKey: entry.clientKey, code: "COUNT_NOT_COUNTING", message: "x" })),
+      revision: 2,
+    }));
+    round();
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => [shampoo]);
+    const show = () => render(createElement(CountSheet, { sessionId: id }));
+    await show();
+    await goOffline();
+    await typeAndWait(box("Shampoo"), "5");
+    expect(loadOutbox(id, null)).toHaveLength(1);
+    // Someone sent the round while the count waited on the phone.
+    sent("review");
+    await show();
+    await goOnline();
+    expect(entriesOf(0)).toEqual([expect.objectContaining({ lineId: shampoo._id, quantity: 5 })]);
+    expect(text()).toContain("1 count wasn't taken: the round was sent.");
+    sent("posting");
+    await show();
+    expect(loadOutbox(id, null)).toEqual([]);
+    expect(text()).toContain("1 count wasn't taken: the round was sent.");
+    expect(rowOf("variant_Shampoo")).toContain("Yours: 5 · not taken");
+    await click(button("OK")!);
+    expect(document.querySelector('[data-testid="count-waiting"]')).not.toBeNull();
+  });
+
+  it("clears a cancelled round's outbox and sends nothing into it", async () => {
+    const shampoo = line("Shampoo");
+    saveOutbox("session_cancelled" as Id<"stockCountSessions">, null, [{ lineId: shampoo._id, text: "5", base: 0, key: "count-kept-2", seq: 1 }]);
+    query(api.commerce.stockCount.countSession, () => header({ _id: "session_cancelled", state: "cancelled", cancelReason: "Started by mistake" }));
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => [shampoo]);
+    await render(createElement(CountSheet, { sessionId: "session_cancelled" }));
+    expect(loadOutbox("session_cancelled" as Id<"stockCountSessions">, null)).toEqual([]);
+    expect(saveCounts()).not.toHaveBeenCalled();
+  });
+});
+
+describe("stale round card", () => {
+  const day = 86_400_000;
+  const access = (over: Record<string, unknown> = {}) => ({
+    read: true, sellMode: "warn", blockUnlocked: false, canChangeMode: false, policyRevision: 1, countRecountUnits: 4,
+    lastFullCountAt: null, canStartCount: true, canCount: true, ...over,
+  });
+  const openRound = (idle: number, over: Record<string, unknown> = {}) => mock.pages.set(getFunctionName(api.commerce.stockCount.listCounts), () => [{
+    _id: "session_old", state: "counting", scope: { kind: "bin", binId: "bin_1" }, scopeLabel: "Shop shelf A", blind: true, partial: false, salesMode: "keep",
+    createdByLabel: "Ploy", startedAt: Date.now() - idle - day, lastActivityAt: Date.now() - idle, totals: { lines: 40, counted: 12 }, ...over,
+  }]);
+  const card = () => document.querySelector('[data-testid="count-card-stale"]');
+
+  it("tells a lead after 7 days with no new counts, with Open and Cancel count", async () => {
+    query(api.commerce.stock.access, () => access());
+    openRound(7 * day + 3_600_000);
+    const cancel = mutation(api.commerce.stockCount.cancelCount).mockResolvedValue(null);
+    await render(createElement(StockCountsView));
+    expect(card()!.textContent).toContain("The Koh Samui count has had no new counts for 7 days.");
+    expect(card()!.textContent).toContain("Bin: Shop shelf A · last activity");
+    expect(card()!.textContent).toContain("Finish it or cancel it. An open count blocks a new one at Koh Samui.");
+    expect(card()!.querySelector('a[href="/admin/stock/counts/session_old"]')!.textContent).toBe("Open");
+    await click([...card()!.querySelectorAll("button")].find((item) => item.textContent === "Cancel count")!);
+    const reason = document.querySelector<HTMLTextAreaElement>("#cancel-count-reason")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(reason, "Abandoned");
+      reason.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const confirm = [...document.querySelectorAll("button")].filter((item) => item.textContent?.trim() === "Cancel count").at(-1)!;
+    await click(confirm);
+    expect(cancel).toHaveBeenCalledWith({ branchId, sessionId: "session_old", reason: "Abandoned" });
+  });
+
+  it("says nothing before 7 days, nor about a round that is posting", async () => {
+    query(api.commerce.stock.access, () => access());
+    openRound(7 * day - 60_000);
+    await render(createElement(StockCountsView));
+    expect(card()).toBeNull();
+    openRound(30 * day, { state: "posting" });
+    await render(createElement(StockCountsView));
+    expect(card()).toBeNull();
+  });
+
+  it("isn't shown to a counter, who can't finish or cancel the round", async () => {
+    query(api.commerce.stock.access, () => access({ canStartCount: false, canCount: true }));
+    openRound(9 * day);
+    await render(createElement(StockCountsView));
+    expect(text()).toContain("Counting");
+    expect(card()).toBeNull();
   });
 });

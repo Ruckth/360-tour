@@ -1579,7 +1579,17 @@
           "review": "確認",
           "recountTitle": "あなたの再カウント",
           "recount": "{kind}: {count, plural, other {#行}}があなたの再カウント用に差し戻されました。",
-          "recountOpen": "再カウントを開く"
+          "recountOpen": "再カウントを開く",
+          "staleTitle": "{branch}の棚卸は{count, plural, other {#日}}間、新しいカウントがありません。",
+          "stale": "{kind} · 最終更新 {date}。完了するか取り消してください。開いている棚卸があると、{branch}で新しい棚卸を始められません。",
+          "staleOpen": "開く"
+        },
+        "offline": {
+          "banner": "{count, plural, =0 {接続がありません。入力したカウントは、画面を離れてもこの端末に残ります。オンラインに戻ったときにこの棚卸を開いていれば送信されます。} other {接続がありません。#件のカウントは、画面を離れてもこの端末に残ります。オンラインに戻ったときにこの棚卸を開いていれば送信されます。}}",
+          "status": "{count, plural, =0 {オフライン} other {オフライン · 送信待ち #件}}",
+          "waiting": "送信待ち",
+          "sendBlocked": "カウントを送信するには、先に接続してください。",
+          "sent": "{count, plural, other {オンラインに戻りました · #件のカウントを送信しました}}"
         }
       }
     },

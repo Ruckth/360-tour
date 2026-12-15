@@ -42,7 +42,9 @@ export function CountEntry({ t, line, label, autosave, blind, disabled = false, 
   const diff = countDifference(line, value, !draft && autosave.countedOf(line) === line.countedQty, blind);
   const problem = draft?.state === "invalid" && draft.problem ? t(`entry.${draft.problem}`)
     : draft?.state === "refused" && draft.refusal ? countError(t, draft.refusal).text : null;
-  const notSaved = draft?.state === "failed";
+  // Offline, a count kept on the phone waits to send; online, one that failed says so.
+  const waiting = autosave.waiting(line._id);
+  const notSaved = draft?.state === "failed" && !waiting;
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
@@ -91,6 +93,7 @@ export function CountEntry({ t, line, label, autosave, blind, disabled = false, 
       </div>
       {problem ? <p id={`${id}-error`} className="max-w-56 text-end text-xs text-destructive">{problem}</p> : null}
       {notSaved ? <p className="text-xs text-destructive">{t("save.lineNotSaved")}</p> : null}
+      {waiting ? <p className="text-xs font-medium text-amber-700 dark:text-amber-300" data-testid="count-row-waiting">{t("offline.waiting")}</p> : null}
       {diff !== undefined && diff !== 0 ? (
         <p className={cn("text-xs font-medium tabular-nums", diff < 0 ? "text-destructive" : "text-amber-700 dark:text-amber-300")}>
           {diff < 0 ? t("entry.short", { count: -diff }) : t("entry.over", { count: diff })}
@@ -100,9 +103,16 @@ export function CountEntry({ t, line, label, autosave, blind, disabled = false, 
   );
 }
 
-/** Saving… · Saved 14:22 · 2 not saved · Retry. */
+/** Saving… · Saved 14:22 · 2 not saved · Retry; offline, how many wait on the phone. */
 export function SaveStatusLine({ t, autosave }: { t: CountCopy; autosave: CountAutosave }) {
   const { status } = autosave;
+  if (!autosave.online) {
+    return (
+      <p className="text-sm font-medium text-amber-700 dark:text-amber-300" role="status" data-testid="count-save-status">
+        {t("offline.status", { count: status.pending })}
+      </p>
+    );
+  }
   if (status.failed) {
     const reason = status.failure ? countError(t, status.failure, "save.failed").text : t("save.failed");
     return (

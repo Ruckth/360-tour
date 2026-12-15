@@ -1579,7 +1579,17 @@
           "review": "Revisar",
           "recountTitle": "Recuento para ti",
           "recount": "{kind}: {count, plural, one {# línea volvió} other {# líneas volvieron}} a ti para contar de nuevo.",
-          "recountOpen": "Abrir recuento"
+          "recountOpen": "Abrir recuento",
+          "staleTitle": "El recuento de {branch} lleva {count, plural, one {# día} other {# días}} sin recuentos nuevos.",
+          "stale": "{kind} · última actividad {date}. Termínalo o cancélalo. Un recuento abierto impide empezar otro en {branch}.",
+          "staleOpen": "Abrir"
+        },
+        "offline": {
+          "banner": "{count, plural, =0 {Sin conexión. Los recuentos que introduzcas se quedan en este teléfono aunque salgas. Se envían cuando vuelvas a estar en línea con este recuento abierto.} one {Sin conexión. # recuento se queda en este teléfono aunque salgas. Se enviará cuando vuelvas a estar en línea con este recuento abierto.} other {Sin conexión. # recuentos se quedan en este teléfono aunque salgas. Se enviarán cuando vuelvas a estar en línea con este recuento abierto.}}",
+          "status": "{count, plural, =0 {Sin conexión} other {Sin conexión · # por enviar}}",
+          "waiting": "En espera",
+          "sendBlocked": "Conéctate primero para enviar tus recuentos.",
+          "sent": "{count, plural, one {De nuevo en línea · # recuento enviado} other {De nuevo en línea · # recuentos enviados}}"
         }
       }
     },

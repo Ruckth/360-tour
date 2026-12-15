@@ -46,7 +46,7 @@ export function CountListCards({ t, branchId, rounds, lead }: { t: CountCopy; br
   );
 }
 
-function ListCard({ testId, icon, title, body, action }: { testId: string; icon: ReactNode; title: string; body: string; action: ReactNode }) {
+export function ListCard({ testId, icon, title, body, action }: { testId: string; icon: ReactNode; title: string; body: string; action: ReactNode }) {
   return (
     <Card className="flex flex-wrap items-center gap-3 border-amber-300 bg-amber-50/60 p-4 dark:border-amber-800 dark:bg-amber-950/30" data-testid={testId} role="status">
       <span className="text-amber-700 dark:text-amber-300">{icon}</span>

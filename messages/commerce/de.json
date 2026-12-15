@@ -1579,7 +1579,17 @@
           "review": "Prüfen",
           "recountTitle": "Nachzählung für Sie",
           "recount": "{kind}: {count, plural, one {# Zeile wurde} other {# Zeilen wurden}} zurückgeschickt, damit Sie erneut zählen.",
-          "recountOpen": "Nachzählung öffnen"
+          "recountOpen": "Nachzählung öffnen",
+          "staleTitle": "Die Inventur bei {branch} hat seit {count, plural, one {# Tag} other {# Tagen}} keine neuen Zählungen.",
+          "stale": "{kind} · letzte Aktivität {date}. Schließen Sie sie ab oder brechen Sie sie ab. Solange sie offen ist, kann bei {branch} keine neue Inventur starten.",
+          "staleOpen": "Öffnen"
+        },
+        "offline": {
+          "banner": "{count, plural, =0 {Keine Verbindung. Eingegebene Zählungen bleiben auf diesem Gerät, auch wenn Sie die Seite verlassen. Sie werden gesendet, sobald Sie wieder online sind und diese Inventur geöffnet ist.} one {Keine Verbindung. # Zählung bleibt auf diesem Gerät, auch wenn Sie die Seite verlassen. Sie wird gesendet, sobald Sie wieder online sind und diese Inventur geöffnet ist.} other {Keine Verbindung. # Zählungen bleiben auf diesem Gerät, auch wenn Sie die Seite verlassen. Sie werden gesendet, sobald Sie wieder online sind und diese Inventur geöffnet ist.}}",
+          "status": "{count, plural, =0 {Keine Verbindung} other {Keine Verbindung · # warten auf Versand}}",
+          "waiting": "Wartet",
+          "sendBlocked": "Stellen Sie zuerst eine Verbindung her, um Ihre Zählungen zu senden.",
+          "sent": "{count, plural, one {Wieder online · # Zählung gesendet} other {Wieder online · # Zählungen gesendet}}"
         }
       }
     },

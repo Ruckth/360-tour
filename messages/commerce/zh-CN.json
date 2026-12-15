@@ -1579,7 +1579,17 @@
           "review": "审核",
           "recountTitle": "需要你复盘",
           "recount": "{kind}：有 {count, plural, other {# 行}}退回给你重新盘点。",
-          "recountOpen": "打开复盘"
+          "recountOpen": "打开复盘",
+          "staleTitle": "{branch} 的盘点已有 {count, plural, other {# 天}}没有新的数量。",
+          "stale": "{kind} · 最近活动 {date}。请完成或取消。有进行中的盘点时，{branch} 无法开始新的盘点。",
+          "staleOpen": "打开"
+        },
+        "offline": {
+          "banner": "{count, plural, =0 {没有网络。输入的数量会保存在这台设备上，离开页面也不会丢失。恢复联网时打开这次盘点即会发送。} other {没有网络。# 个数量已保存在这台设备上，离开页面也不会丢失。恢复联网时打开这次盘点即会发送。}}",
+          "status": "{count, plural, =0 {离线} other {离线 · # 个待发送}}",
+          "waiting": "待发送",
+          "sendBlocked": "请先连接网络再发送数量。",
+          "sent": "{count, plural, other {已恢复联网 · 已发送 # 个数量}}"
         }
       }
     },

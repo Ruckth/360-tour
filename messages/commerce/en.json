@@ -1579,7 +1579,17 @@
           "review": "Review",
           "recountTitle": "Recount with you",
           "recount": "{kind}: {count, plural, one {# line was} other {# lines were}} sent back for you to count again.",
-          "recountOpen": "Open recount"
+          "recountOpen": "Open recount",
+          "staleTitle": "The {branch} count has had no new counts for {count, plural, one {# day} other {# days}}.",
+          "stale": "{kind} · last activity {date}. Finish it or cancel it. An open count blocks a new one at {branch}.",
+          "staleOpen": "Open"
+        },
+        "offline": {
+          "banner": "{count, plural, =0 {No connection. Counts you enter are kept on this phone, even if you leave. They send when you're back online with this count open.} one {No connection. # count is kept on this phone, even if you leave. It sends when you're back online with this count open.} other {No connection. # counts are kept on this phone, even if you leave. They send when you're back online with this count open.}}",
+          "status": "{count, plural, =0 {Offline} other {Offline · # waiting to send}}",
+          "waiting": "Waiting",
+          "sendBlocked": "Connect to send your counts first.",
+          "sent": "{count, plural, one {Back online · # count sent} other {Back online · # counts sent}}"
         }
       }
     },

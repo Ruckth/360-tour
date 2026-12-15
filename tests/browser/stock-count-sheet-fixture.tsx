@@ -16,7 +16,9 @@ import "@/app.css";
  * Stock › Counts › one round on the phone count sheet, on an in-memory round. Query parameters:
  *   open         blind off (system numbers as stock is now, Different, All lots match)
  *   theme=dark   the dark theme
- * Each save lands on `window.countSaves` (the entries sent), and the round's lines and totals update.
+ * Each save lands on `window.countSaves` (the entries that landed), and the round's lines and totals update.
+ * A replayed client key returns its stored result and lands nothing, as on the server; `window.countSent`
+ * lists every entry received. The round is kept in the browser's storage, so it outlives a closed page.
  */
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
@@ -38,8 +40,14 @@ const lines: Line[] = [
   { _id: "fxline-serum-2", variantId: "fxvariant-serum", lotId: "fxlot-2", lotCode: "L-0440", lotExpiresAt: start + 90 * day, label: "Vitamin C serum 30 ml", sku: "SERUM-C30", status: "pending", recountRound: 0, revision: 0, snapshotOnHand: 9 },
   { _id: "fxline-toner", variantId: "fxvariant-toner", label: "Rose water toner 100 ml", sku: "TONER-R100", status: "pending", recountRound: 0, revision: 0, snapshotOnHand: 4, addedAfterStart: true, newStockPending: true },
 ];
-const saves: unknown[] = [];
-Object.assign(window, { countSaves: saves });
+const SERVER_KEY = "fixture.countServer";
+const kept = JSON.parse(localStorage.getItem(SERVER_KEY) ?? "null") as { lines: Line[]; saves: unknown[]; sent: unknown[]; results: [string, unknown][] } | null;
+if (kept) lines.splice(0, lines.length, ...kept.lines);
+const saves: unknown[] = kept?.saves ?? [];
+const sent: unknown[] = kept?.sent ?? [];
+const results = new Map<string, unknown>(kept?.results ?? []);
+const keep = () => localStorage.setItem(SERVER_KEY, JSON.stringify({ lines, saves, sent, results: [...results] }));
+Object.assign(window, { countSaves: saves, countSent: sent });
 
 const stockNow = (line: Line) => line.onHand ?? line.snapshotOnHand;
 const sheetLine = (line: Line) => {
@@ -69,19 +77,26 @@ registerFixtureFunctions({
   mutations: {
     "commerce/stockCount:saveCounts": (args) => {
       const { entries } = args as { entries: { lineId: string; quantity: number; clientKey: string; matchSystem?: boolean }[] };
-      saves.push(...entries);
-      return {
+      sent.push(...entries);
+      const answer = {
         results: entries.map((entry) => {
+          const prior = results.get(entry.clientKey);
+          if (prior) return prior;
+          saves.push(entry);
           const line = lines.find((row) => row._id === entry.lineId)!;
           // "Matches the system" counts the balance at the save.
           const countedQty = entry.matchSystem ? stockNow(line) : entry.quantity;
           Object.assign(line, {
             countedQty, status: "counted", countedAt: Date.now(), revision: line.revision + 1, newStockPending: undefined, systemAtCount: stockNow(line),
           });
-          return { kind: "saved", lineId: line._id, clientKey: entry.clientKey, countedQty, revision: line.revision };
+          const result = { kind: "saved", lineId: line._id, clientKey: entry.clientKey, countedQty, revision: line.revision };
+          results.set(entry.clientKey, result);
+          return result;
         }),
         revision: 2,
       };
+      keep();
+      return answer;
     },
   },
 });

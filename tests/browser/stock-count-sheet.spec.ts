@@ -82,6 +82,41 @@ test("an open round shows stock now and saves All lots match as matching the sys
   ]);
 });
 
+test("keeps counts typed offline on the phone after the page closes, and sends each once when back online", async ({ page, context }) => {
+  await open(page);
+  await context.setOffline(true);
+  await expect(page.getByText("No connection. Counts you enter are kept on this phone, even if you leave. They send when you're back online with this count open.")).toBeVisible();
+  await page.getByRole("textbox", { name: "Count of Spa robe · White / M" }).fill("12");
+  await page.getByRole("textbox", { name: "Count of Lemongrass massage oil 250 ml" }).fill("5");
+  await expect(page.getByText("No connection. 2 counts are kept on this phone, even if you leave. They send when you're back online with this count open.")).toBeVisible();
+  await expect(page.getByTestId("count-row-waiting")).toHaveCount(2);
+  await expect(page.getByTestId("count-save-status")).toHaveText("Offline · 2 waiting to send");
+  await expect(page.getByRole("button", { name: "Review and send" })).toBeDisabled();
+  await expect(page.getByText("Connect to send your counts first.")).toBeVisible();
+  // Well past the autosave pause, nothing has gone out.
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => (window as unknown as { countSent: unknown[] }).countSent)).toEqual([]);
+  const keys = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("stock.countOutbox:"))
+    .flatMap(([, value]) => (JSON.parse(value) as { key: string }[]).map((entry) => entry.key)));
+  expect(keys).toHaveLength(2);
+
+  // The page goes away with no signal and opens again once the phone is back online: that is the reload a
+  // phone can do, since a page can't load offline (page.reload() fails with ERR_INTERNET_DISCONNECTED).
+  await page.close();
+  await context.setOffline(false);
+  const again = await context.newPage();
+  await open(again);
+  await expect(again.getByTestId("toast")).toHaveText("Back online · 2 counts sent");
+  await expect(again.getByTestId("count-progress")).toHaveText("2 of 5 counted · 40%");
+  await expect(again.getByRole("textbox", { name: "Count of Spa robe · White / M" })).toHaveValue("12");
+  expect(await saves(again)).toEqual([
+    expect.objectContaining({ lineId: "fxline-robe", quantity: 12, clientKey: keys[0] }),
+    expect.objectContaining({ lineId: "fxline-oil", quantity: 5, clientKey: keys[1] }),
+  ]);
+  expect(await again.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("stock.countOutbox:")))).toEqual([]);
+  await expect(again.getByRole("button", { name: "Review and send" })).toBeEnabled();
+});
+
 /** How far the send bar reaches past the count sheet's column, left and right (0 = inside it). */
 const sendBarOverhang = (page: Page) => page.evaluate(() => {
   const sheet = document.querySelector('[data-testid="count-sheet"]')!.getBoundingClientRect();
