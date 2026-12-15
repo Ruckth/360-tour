@@ -9,11 +9,10 @@ import { SelectField } from "@/components/ui/select-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { staffDateTime, staffTime } from "@/shared/format/dates";
-import type { CountHeader } from "./count-display";
+import { countScopeText, type CountHeader } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
 import { approvesAsPartial, type CountReview, type CountReviewLine, type CountSaleRow } from "./count-review";
 import { lineName, signed } from "./CountRoundParts";
-import { countScopeText } from "./StockCountsView";
 import { createOperationKey, STOCK_PAGE_SIZE } from "./stock-format";
 
 const ANYONE = "anyone";

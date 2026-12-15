@@ -8,10 +8,9 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { staffDateTime } from "@/shared/format/dates";
-import { COUNT_STATE_TONE, type CountHeader, type CountState } from "./count-display";
+import { COUNT_STATE_TONE, countScopeText, type CountHeader, type CountState } from "./count-display";
 import type { CountCopy } from "./count-errors";
 import type { CountReviewLine } from "./count-review";
-import { countScopeText } from "./StockCountsView";
 import { STOCK_PAGE_SIZE } from "./stock-format";
 
 /** −2, +20, 0: a difference with a true minus sign. */

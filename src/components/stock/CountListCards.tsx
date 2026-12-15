@@ -6,9 +6,8 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { staffTime } from "@/shared/format/dates";
-import { isOpenState, type CountRoundRow } from "./count-display";
+import { countScopeText, isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
-import { countScopeText } from "./StockCountsView";
 
 /**
  * In-page cards on the Counts list, in place of a notification inbox: "waiting for your approval" for a lead who

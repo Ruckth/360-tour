@@ -1,6 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import type { Tone } from "@/components/admin/status-tones";
+import type { CountCopy } from "./count-errors";
 import { STOCK_MAX_QUANTITY } from "./stock-format";
 
 /** One line of the count sheet as the server sends it (system numbers only on an open count). */
@@ -26,6 +27,14 @@ export const COUNT_STATE_TONE: Record<CountState, Tone> = {
   posted: "success",
   cancelled: "muted",
 };
+
+/** "Whole branch", "Items (12)", "Bin: Shop shelf A", "Category: Spa retail". */
+export function countScopeText(t: CountCopy, round: Pick<CountRoundRow, "scope" | "scopeLabel">) {
+  if (round.scope.kind === "items") return t("scope.items");
+  if (round.scope.kind === "bin") return t("scope.binWith", { name: round.scopeLabel });
+  if (round.scope.kind === "category") return t("scope.categoryWith", { name: round.scopeLabel });
+  return t("scope.branch");
+}
 
 /** A round that still takes counts, or is on its way to posting. */
 export function isOpenState(state: CountState) {

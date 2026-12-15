@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { staffDateTime, staffTime } from "@/shared/format/dates";
 import {
-  COUNT_STATE_TONE, groupCountItems, isNewStockPending, lineTakesCount, newStockText, sheetSystemNumber,
+  COUNT_STATE_TONE, countScopeText, groupCountItems, isNewStockPending, lineTakesCount, newStockText, sheetSystemNumber,
   type CountHeader, type CountItem, type CountLine,
 } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
@@ -28,7 +28,6 @@ import { CountLotsScreen } from "./CountLotsScreen";
 import { CountReviewView } from "./CountReviewView";
 import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./CountSheetParts";
 import { SendForReviewSheet } from "./SendForReviewSheet";
-import { countScopeText } from "./StockCountsView";
 import { STOCK_PAGE_SIZE } from "./stock-format";
 import { useCountAutosave, type CountAutosave } from "./use-count-autosave";
 

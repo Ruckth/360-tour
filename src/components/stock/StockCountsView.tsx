@@ -11,19 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import Link from "@/platform/link";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
-import { COUNT_STATE_TONE, isOpenState, type CountRoundRow } from "./count-display";
+import { COUNT_STATE_TONE, countScopeText, isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
 import { CountListCards } from "./CountListCards";
 import { StartCountSheet } from "./StartCountSheet";
 import { STOCK_PAGE_SIZE } from "./stock-format";
-
-/** "Whole branch", "Items (12)", "Bin: Shop shelf A", "Category: Spa retail". */
-export function countScopeText(t: CountCopy, round: Pick<CountRoundRow, "scope" | "scopeLabel">) {
-  if (round.scope.kind === "items") return t("scope.items");
-  if (round.scope.kind === "bin") return t("scope.binWith", { name: round.scopeLabel });
-  if (round.scope.kind === "category") return t("scope.categoryWith", { name: round.scopeLabel });
-  return t("scope.branch");
-}
 
 /**
  * Stock › Counts: the branch's open round and its history. Leads start a round here; anyone with a
