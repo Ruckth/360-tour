@@ -509,6 +509,19 @@ export async function listCountRounds(ctx: QueryCtx, actor: StaffActor, branchId
   return { ...result, page };
 }
 
+/**
+ * In a recount, the lines sent back that the viewer may count now (`lineOpenTo`). Every waiting line is from the
+ * current recount (a recount is sent only once none wait), and one send-back holds at most STOCK_LINE_LIMIT lines,
+ * so the bounded read sees them all. Null outside a recount.
+ */
+async function recountFor(ctx: QueryCtx, session: Session, actor: StaffActor, access: CountAccess) {
+  if (session.state !== 'recount') return null;
+  const waiting = await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_status', q =>
+    q.eq('sessionId', session._id).eq('status', 'recount')).take(STOCK_LINE_LIMIT + 1));
+  const open = waiting.slice(0, STOCK_LINE_LIMIT).filter(line => lineOpenTo(session, line, actor, access)).length;
+  return { lines: open, atLeast: waiting.length > STOCK_LINE_LIMIT };
+}
+
 export async function readCountHeader(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, sessionId: Id<'stockCountSessions'>) {
   const access = await requireCountAccess(ctx, actor, branchId, 'canRead');
   const session = await readCountSession(ctx, branchId, sessionId);
@@ -528,6 +541,8 @@ export async function readCountHeader(ctx: QueryCtx, actor: StaffActor, branchId
     selfApproved: session.selfApproved ?? false, lineCapReached: totals.lines >= COUNT_LINE_CAP,
     prepareFailed: session.state === 'preparing' && session.prepareError !== undefined,
     totals, revision: session.revision,
+    /** In a recount: the lines sent back that the viewer may count now. */
+    recountForYou: await recountFor(ctx, session, actor, access),
     permissions: {
       // In review, counters still count the lines new stock added (a recount takes counts anyway).
       canCount: counter && (taking || (session.state === 'review' && await hasCountableNewStock(ctx, session._id))),
@@ -542,11 +557,16 @@ export async function readCountHeader(ctx: QueryCtx, actor: StaffActor, branchId
 
 export async function readCountLines(ctx: QueryCtx, actor: StaffActor, args: {
   branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'>; status?: Infer<typeof countLineStatus>; paginationOpts: PaginationOptions;
+  /** Only the lines holding the viewer's own count (the status filter doesn't apply). */
+  mine?: boolean;
 }) {
   const access = await requireCountAccess(ctx, actor, args.branchId, 'canRead');
   const session = await readCountSession(ctx, args.branchId, args.sessionId);
-  const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_status', q => args.status
-    ? q.eq('sessionId', session._id).eq('status', args.status) : q.eq('sessionId', session._id)).paginate(stockPage(args.paginationOpts));
+  const lines = ctx.db.query('stockCountLines');
+  const result = await (args.mine
+    ? lines.withIndex('by_sessionId_and_countedByLabel', q => q.eq('sessionId', session._id).eq('countedByLabel', actor.email))
+    : lines.withIndex('by_sessionId_and_status', q => args.status
+      ? q.eq('sessionId', session._id).eq('status', args.status) : q.eq('sessionId', session._id))).paginate(stockPage(args.paginationOpts));
   budgetPage(ctx, result.page);
   const page = await Promise.all(result.page.map(line => sheetLine(ctx, line, session, { actor, access })));
   return { ...result, page };

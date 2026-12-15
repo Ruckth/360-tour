@@ -83,7 +83,11 @@ export const stockCountTables = {
     .index('by_sessionId_and_variantId_and_lotId', ['sessionId', 'variantId', 'lotId'])
     /** Changed lines; those still without a reason (`reasonCode` unset) for the approval check. */
     .index('by_sessionId_and_changed_and_reasonCode', ['sessionId', 'changed', 'reasonCode'])
-    .index('by_sessionId_and_barcode', ['sessionId', 'barcode']),
+    .index('by_sessionId_and_barcode', ['sessionId', 'barcode'])
+    /** A counter's own counted lines (`countedByLabel` is set only while a line holds a count). */
+    .index('by_sessionId_and_countedByLabel', ['sessionId', 'countedByLabel'])
+    /** Lines posting skipped or posted differently, changed or not. */
+    .index('by_sessionId_and_postSkip', ['sessionId', 'postSkip']),
 
   /** One row per save, kept for who-counted-what and the approver rule. `clientKey` dedupes one counter's retries. */
   stockCountEntries: defineTable({

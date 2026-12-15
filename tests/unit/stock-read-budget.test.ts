@@ -345,6 +345,9 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           count_review: await runProbe(countEndpoints.countReview as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId }),
           count_review_lines: await runProbe(countEndpoints.countReviewLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, paginationOpts: page }),
           count_sales_window: await runProbe(countEndpoints.countSalesWindow as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, paginationOpts: page }),
+          count_lines_mine: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, mine: true, paginationOpts: page }),
+          count_posted_changes: await runProbe(countEndpoints.countPostedChanges as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, paginationOpts: page }),
+          count_posting_notes: await runProbe(countEndpoints.countPostingNotes as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, paginationOpts: page }),
           retail_browse: await runProbe(retailEndpoints.browse as unknown as RawHandler, { branchId: setup.hotBranchId, search: '', paginationOpts: { numItems: 24, cursor: null } }),
         };
       });

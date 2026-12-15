@@ -2,7 +2,7 @@ import type { PaginationOptions } from 'convex/server';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import type { StaffActor } from '../../auth/model';
+import { readStockPolicy, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
 import { activeLeads } from './stockAccess';
 import { readLotMovement } from './stockExpansionLedger';
@@ -34,6 +34,11 @@ const FOUND_CHECKED = 50;
  */
 const REASONS_CHECKED = 50;
 const ITEMS_CHECKED = 10;
+/**
+ * Changed lines read, each with its live stock, to warn how many would end below 0 at posting ("N or more" past it).
+ * Two reads a line: kept small so the review header stays inside the read budget beside the approver check.
+ */
+const BELOW_ZERO_CHECKED = 15;
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -131,6 +136,43 @@ async function takenFoundLots(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>
   return { taken, tooMany: found.length > FOUND_CHECKED };
 }
 
+/** Live stock for a line: its lot's balance for a lot line, 0 for a found lot not yet real, else the item's. */
+async function liveOnHand(ctx: QueryCtx, line: Line) {
+  if (line.lotId) {
+    return (await stockRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q =>
+      q.eq('branchId', line.branchId).eq('lotId', line.lotId!)).unique()))?.onHand ?? 0;
+  }
+  return line.foundLot ? 0 : (await readStockLevel(ctx, line.branchId, line.variantId))?.onHand ?? 0;
+}
+
+/**
+ * Changed lines that would end below 0 at posting: live stock plus the counted difference (a sale since the count
+ * can take an item below what was counted). Reads at most BELOW_ZERO_CHECKED; `atLeast` when more changed lines wait.
+ */
+async function linesBelowZero(ctx: QueryCtx, session: Session) {
+  const lines = await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_changed_and_reasonCode', q =>
+    q.eq('sessionId', session._id).eq('changed', true)).take(BELOW_ZERO_CHECKED + 1));
+  let below = 0;
+  for (const line of lines.slice(0, BELOW_ZERO_CHECKED)) {
+    if (line.status === 'counted' && await liveOnHand(ctx, line) + (line.diff ?? 0) < 0) below++;
+  }
+  return { lines: below, atLeast: lines.length > BELOW_ZERO_CHECKED };
+}
+
+/** Lines still waiting in a recount. A recount holds at most one send-back (≤ STOCK_LINE_LIMIT lines). */
+async function recountWaiting(ctx: QueryCtx, session: Session) {
+  if (session.state !== 'recount') return { lines: 0, atLeast: false };
+  const waiting = await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_status', q =>
+    q.eq('sessionId', session._id).eq('status', 'recount')).take(STOCK_LINE_LIMIT + 1));
+  return { lines: Math.min(waiting.length, STOCK_LINE_LIMIT), atLeast: waiting.length > STOCK_LINE_LIMIT };
+}
+
+/** Whether this round's own posting set the branch's Block unlock (the same mutation writes both, at one time). */
+async function unlockedBlockHere(ctx: QueryCtx, session: Session) {
+  if (session.state !== 'posted' || !postedAsFullCount(session) || session.postedAt === undefined) return false;
+  return (await readStockPolicy(ctx, session.branchId))?.blockUnlockedAt === session.postedAt;
+}
+
 // ── Reads (leads and the owner) ───────────────────────────────────────────
 
 /** The review header: units summary, what blocks approval, the approver's state and posting progress. */
@@ -160,6 +202,10 @@ export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branch
       lotCodeTaken: found.taken.length,
       /** More found lots than approval checks: the round can't be approved. */
       tooManyFoundLots: found.tooMany,
+      /** Changed lines that would end below 0 at posting (bounded; `atLeast` past the read). Under review only. */
+      belowZero: session.state === 'review' ? await linesBelowZero(ctx, session) : { lines: 0, atLeast: false },
+      /** Lines still waiting in a recount. */
+      recountLines: await recountWaiting(ctx, session),
     },
     approval,
     posting: {
@@ -167,8 +213,10 @@ export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branch
       approvedByLabel: session.approvedByLabel, approvedAt: session.approvedAt, postedAt: session.postedAt,
       /** The last posting run failed: a lead can retry. After a one-line run failed, the retry skips that line. */
       stopped, skipsLineOnRetry: session.postSingle === true,
-      /** Posted as a full count: the branch's last full count, and Block unlocked. Not with a skipped line. */
+      /** Posted as a full count: it set the branch's last full count. Not with a skipped line. */
       fullCount: session.state === 'posted' && postedAsFullCount(session),
+      /** This round's posting is what made Block available (a later full count doesn't). */
+      unlockedBlock: await unlockedBlockHere(ctx, session),
     },
     permissions: {
       canSendBack: session.state === 'review', canSetReasons: session.state === 'review',
@@ -181,15 +229,7 @@ export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branch
 /** A changed line with its system numbers, the first count of a recount, and what posting would leave (live). */
 async function reviewLine(ctx: QueryCtx, line: Line, live: boolean) {
   const lot = line.lotId ? await stockRead(ctx, () => ctx.db.get(line.lotId!)) : null;
-  let onHandNow: number | null = null;
-  if (live) {
-    if (line.lotId) {
-      onHandNow = (await stockRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q =>
-        q.eq('branchId', line.branchId).eq('lotId', line.lotId!)).unique()))?.onHand ?? 0;
-    } else {
-      onHandNow = line.foundLot ? 0 : (await readStockLevel(ctx, line.branchId, line.variantId))?.onHand ?? 0;
-    }
-  }
+  const onHandNow = live ? await liveOnHand(ctx, line) : null;
   const afterPosting = onHandNow === null ? null : onHandNow + (line.diff ?? 0);
   return {
     _id: line._id, variantId: line.variantId, lotId: line.lotId, binId: line.binId, foundLot: line.foundLot,
@@ -217,6 +257,44 @@ export async function readCountReviewLines(ctx: QueryCtx, actor: StaffActor, arg
   budgetPage(ctx, result.page);
   const live = session.state === 'review' || session.state === 'recount';
   return { ...result, page: await Promise.all(result.page.map(line => reviewLine(ctx, line, live))) };
+}
+
+/**
+ * Lines posting skipped (no movement, item left for a recount) or posted differently (a clamp, a bin note), changed
+ * or not: an unchanged line skipped while clearing Needs recount is listed too. Paged; leads and the owner.
+ */
+export async function readCountPostingNotes(ctx: QueryCtx, actor: StaffActor, args: Round & { paginationOpts: PaginationOptions }) {
+  await requireCountAccess(ctx, actor, args.branchId, 'canLead');
+  const session = await readCountSession(ctx, args.branchId, args.sessionId);
+  requireReviewable(session);
+  const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_postSkip', q =>
+    q.eq('sessionId', session._id).gte('postSkip', '')).paginate(stockPage(args.paginationOpts));
+  budgetPage(ctx, result.page);
+  return { ...result, page: await Promise.all(result.page.map(line => reviewLine(ctx, line, false))) };
+}
+
+/**
+ * The movements a round posted (`sourceId` = the round), newest first, for anyone who may read the round: the owner
+ * needs no stock grant. A blind round's numbers stay with leads and the owner. A zero move is labelled by what it did
+ * to Needs recount: `cleared` (the item was fully counted) or `marked` (a skipped line left it for a recount).
+ */
+export async function readCountPostedChanges(ctx: QueryCtx, actor: StaffActor, args: Round & { paginationOpts: PaginationOptions }) {
+  const access = await requireCountAccess(ctx, actor, args.branchId, 'canRead');
+  const session = await readCountSession(ctx, args.branchId, args.sessionId);
+  if (session.blind && !access.canLead) stockError('STOCK_FORBIDDEN', 'You do not have the required stock permission for this branch.');
+  const result = await ctx.db.query('stockMovements').withIndex('by_branch_and_source', q =>
+    q.eq('branchId', session.branchId).eq('sourceId', session._id)).order('desc').paginate(stockPage(args.paginationOpts));
+  budgetPage(ctx, result.page);
+  const page = await Promise.all(result.page.map(async movement => {
+    const variant = movement.itemLabel ? null : await stockRead(ctx, () => ctx.db.get(movement.variantId));
+    return {
+      _id: movement._id, variantId: movement.variantId, delta: movement.delta, createdAt: movement.createdAt,
+      itemLabel: movement.itemLabel ?? (variant?.productName ? `${variant.productName} · ${variant.label}` : variant?.label) ?? 'Stock item',
+      sku: movement.sku ?? variant?.sku, reasonCode: movement.reasonCode, reason: movement.reason,
+      recount: movement.delta !== 0 ? undefined : movement.sourceKey.endsWith(':recount') ? 'marked' as const : 'cleared' as const,
+    };
+  }));
+  return { ...result, page };
 }
 
 type SalesCursor = { kind: 0 | 1; cursor: string | null };
@@ -401,7 +479,7 @@ export async function approveCountRound(ctx: MutationCtx, actor: StaffActor, arg
     stockError('COUNT_APPROVER_COUNTED', `You counted ${counted} ${approval.counted.lines === 1 && !approval.counted.atLeast ? 'item' : 'items'} in this count, so another lead must approve it.`, { items: approval.counted.lines });
   }
   if (approval.status === 'ownerOnly') {
-    stockError('COUNT_APPROVER_COUNTED', 'Every lead here counted in this count, so only the owner can approve it.', { items: approval.counted.lines });
+    stockError('COUNT_APPROVER_COUNTED', 'Every lead here counted in this count, so only the owner can approve it.', { items: approval.counted.lines, approver: 'owner' });
   }
   if (approval.status === 'confirmSelfApproval' && !args.confirmSelfApproval) {
     stockError('COUNT_SELF_APPROVAL', 'You counted in this count and you’re the only stock lead here. Confirm to approve it as self-approved.');

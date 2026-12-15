@@ -10,7 +10,8 @@ import {
 } from './private/stockCount';
 import { postCountPage as postCountRoundPage } from './private/stockCountPosting';
 import {
-  approveCountRound, readCountReview, readCountReviewLines, readCountSalesWindow, retryPostingRound, sendLinesBack, setLineReasons,
+  approveCountRound, readCountPostedChanges, readCountPostingNotes, readCountReview, readCountReviewLines, readCountSalesWindow,
+  retryPostingRound, sendLinesBack, setLineReasons,
 } from './private/stockCountReview';
 import { stockError } from './private/stockLedger';
 import { countEntryMode, countLineStatus, countScopeInput } from './stockValidators';
@@ -39,7 +40,7 @@ export const countSession = staffQuery({
 /** The count sheet, paged by line status. Blind rounds leave out every system number, in every state. */
 export const countLines = staffQuery({
   capability: 'checkout', scope: selected,
-  args: { ...round, status: v.optional(countLineStatus), paginationOpts: paginationOptsValidator },
+  args: { ...round, status: v.optional(countLineStatus), mine: v.optional(v.boolean()), paginationOpts: paginationOptsValidator },
   handler: (ctx, args) => readCountLines(ctx, ctx.staff, args),
 });
 
@@ -177,6 +178,20 @@ export const countReviewLines = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...round, paginationOpts: paginationOptsValidator },
   handler: (ctx, args) => readCountReviewLines(ctx, ctx.staff, args),
+});
+
+/** Lines posting skipped or posted differently, changed or not, paged. Leads and the owner. */
+export const countPostingNotes = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...round, paginationOpts: paginationOptsValidator },
+  handler: (ctx, args) => readCountPostingNotes(ctx, ctx.staff, args),
+});
+
+/** The movements a round posted, for anyone who may read it (the owner needs no stock grant); blind rounds to leads only. */
+export const countPostedChanges = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...round, paginationOpts: paginationOptsValidator },
+  handler: (ctx, args) => readCountPostedChanges(ctx, ctx.staff, args),
 });
 
 /** Sales and room bills of the round's items since it started, newest first, each before or after its count. */
