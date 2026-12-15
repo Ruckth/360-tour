@@ -92,6 +92,16 @@ function countDb<T extends object>(db: T) {
   return { db: proxy, stats };
 }
 
+/** Runs an endpoint as `identity` and counts its reads and writes. The read budget throws once passed, so a call that returns stayed inside it. */
+function measure(t: ReturnType<typeof convexTest>, handler: unknown, args: Record<string, unknown>, identity: object) {
+  return t.run(async (ctx) => {
+    const { db, stats } = countDb(ctx.db);
+    const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
+    const result = await (handler as RawHandler)._handler(wrapped, args);
+    return { result, db: stats };
+  });
+}
+
 describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
   it('stays within pilot read/write budgets and <=10% read growth when history doubles', async () => {
     const t = convexTest(schema, modules);
@@ -682,35 +692,29 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       return branchId;
     });
     const identity = { issuer: 'test', subject: 'lead', tokenIdentifier: 'test|lead', email: 'lead@example.com', emailVerified: true };
-    const probe = (handler: unknown, args: unknown) => t.run(async (ctx) => {
-      const { db, stats } = countDb(ctx.db);
-      const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
-      const result = await (handler as RawHandler)._handler(wrapped, args);
-      return { result, ...stats };
-    });
     const paginationOpts = { cursor: null, numItems: 25 };
 
     // Upcoming: one stock read per item on the page (level, tracking, holds, bins, up to 101 lots).
-    const month = await probe(expansionEndpoints.branchExpiry, { branchId, window: 'month', paginationOpts });
+    const month = await measure(t, expansionEndpoints.branchExpiry, { branchId, window: 'month', paginationOpts }, identity);
     const rows = (month.result as { page: { variantId: string; sellsFirst: boolean }[] }).page;
     expect(new Set(rows.map(row => row.variantId)).size).toBe(25);
     expect(rows.filter(row => row.sellsFirst)).toHaveLength(25);
-    expect(month.documents, 'upcoming page docs read').toBeLessThanOrEqual(2_700);
-    expect(month.ranges, 'upcoming page ranges').toBeLessThanOrEqual(200);
-    expect(month.documents).toBeLessThan(READ_BUDGET_DOCUMENTS);
-    expect(month.ranges).toBeLessThan(READ_BUDGET_RANGES);
+    expect(month.db.documents, 'upcoming page docs read').toBeLessThanOrEqual(2_700);
+    expect(month.db.ranges, 'upcoming page ranges').toBeLessThanOrEqual(200);
+    expect(month.db.documents).toBeLessThan(READ_BUDGET_DOCUMENTS);
+    expect(month.db.ranges).toBeLessThan(READ_BUDGET_RANGES);
 
     // Expired rows can never sell first, so the expired tab reads no item stock at all: 25 rows, their lot and item, and
     // the access check.
-    const expired = await probe(expansionEndpoints.branchExpiry, { branchId, window: 'expired', paginationOpts });
+    const expired = await measure(t, expansionEndpoints.branchExpiry, { branchId, window: 'expired', paginationOpts }, identity);
     expect((expired.result as { page: unknown[] }).page).toHaveLength(25);
-    expect(expired.documents, 'expired page docs read').toBeLessThanOrEqual(85);
-    expect(expired.ranges, 'expired page ranges').toBeLessThanOrEqual(80);
+    expect(expired.db.documents, 'expired page docs read').toBeLessThanOrEqual(85);
+    expect(expired.db.ranges, 'expired page ranges').toBeLessThanOrEqual(80);
 
-    const counts = await probe(expansionEndpoints.branchExpiryCounts, { branchId });
+    const counts = await measure(t, expansionEndpoints.branchExpiryCounts, { branchId }, identity);
     expect(counts.result).toEqual({ expired: 25, week: 101, month: 101 });
-    expect(counts.documents, 'tab count docs read').toBeLessThanOrEqual(3 * 101 + 5);
-    expect(counts.ranges, 'tab count ranges').toBeLessThanOrEqual(10);
+    expect(counts.db.documents, 'tab count docs read').toBeLessThanOrEqual(3 * 101 + 5);
+    expect(counts.db.ranges, 'tab count ranges').toBeLessThanOrEqual(10);
   });
 });
 
@@ -763,26 +767,16 @@ describe('expired lot review budgets', () => {
     return { t, branchId, expired };
   }
 
-  /** Every read the call makes. The read budget throws once passed, so a call that returns stayed inside it. */
-  async function measure(t: ReturnType<typeof convexTest>, handler: unknown, args: Record<string, unknown>) {
-    return t.run(async (ctx) => {
-      const { db, stats } = countDb(ctx.db);
-      const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => lead } };
-      const result = await (handler as RawHandler)._handler(wrapped, args);
-      return { result, db: stats };
-    });
-  }
-
   it('reviews and writes off 50 expired lots on a realistic branch (50 items, 10 lots, 5 bin positions, 3 holds each)', async () => {
     const { t, branchId, expired } = await seedBranch({ items: 50, lots: 10, bins: 5, holds: 3 });
-    const card = await measure(t, stockLotEndpoints.expiredLotsReview, { branchId });
+    const card = await measure(t, stockLotEndpoints.expiredLotsReview, { branchId }, lead);
     expect((card.result as { lots: unknown[] }).lots).toHaveLength(50);
     // One range for the lots, then one get per item and per lot. Measured 153 documents, 105 ranges, 37 KB.
     expect(card.db.documents).toBeLessThanOrEqual(160);
     expect(card.db.ranges).toBeLessThanOrEqual(110);
     expect(card.db.bytes).toBeLessThanOrEqual(64 * 1024);
 
-    const sheet = await measure(t, stockLotEndpoints.expiredLotsToWriteOff, { branchId });
+    const sheet = await measure(t, stockLotEndpoints.expiredLotsToWriteOff, { branchId }, lead);
     const lots = (sheet.result as { lots: { unchecked: boolean; writable: number }[] }).lots;
     expect(lots.filter((lot) => lot.unchecked)).toEqual([]);
     expect(lots.every((lot) => lot.writable === 10)).toBe(true);
@@ -794,7 +788,7 @@ describe('expired lot review budgets', () => {
     // 9 found and 1 lost per lot: 100 write-off movements in one transaction.
     const writeOff = await measure(t, stockLotEndpoints.writeOffExpiredLots, {
       branchId, operationKey: 'budget-50', lots: expired.map((lotId) => ({ lotId, expectedRevision: 1, free: 10, found: 9 })),
-    });
+    }, lead);
     expect(writeOff.result).toMatchObject({ units: 500, skipped: [] });
     // Measured 3,153 documents, 1,005 ranges, 888 KB, 403 writes.
     expect(writeOff.db.documents).toBeLessThanOrEqual(3_500);
@@ -805,13 +799,13 @@ describe('expired lot review budgets', () => {
 
   it('keeps the card and the sheet inside the read budget when every item is at its hold, bin and lot caps', async () => {
     const { t, branchId } = await seedBranch({ items: 50, lots: 100, bins: 128, holds: 100 });
-    const card = await measure(t, stockLotEndpoints.expiredLotsReview, { branchId });
+    const card = await measure(t, stockLotEndpoints.expiredLotsReview, { branchId }, lead);
     expect((card.result as { lots: unknown[] }).lots).toHaveLength(50);
     expect(card.db.documents).toBeLessThanOrEqual(160);
 
     // Items that no longer fit in the budget are marked unchecked rather than failing the sheet.
     // Measured 48 of 50 items checked: 15,993 documents, 345 ranges, 4.6 MB.
-    const sheet = await measure(t, stockLotEndpoints.expiredLotsToWriteOff, { branchId });
+    const sheet = await measure(t, stockLotEndpoints.expiredLotsToWriteOff, { branchId }, lead);
     const lots = (sheet.result as { lots: { unchecked: boolean }[] }).lots;
     expect(lots).toHaveLength(50);
     expect(lots.filter((lot) => !lot.unchecked).length).toBeGreaterThanOrEqual(45);
@@ -889,18 +883,9 @@ describe('lot correction budgets', () => {
     return { t, branchId, lotId };
   }
 
-  async function measure(t: ReturnType<typeof convexTest>, handler: unknown, args: Record<string, unknown>, identity = lead) {
-    return t.run(async (ctx) => {
-      const { db, stats } = countDb(ctx.db);
-      const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
-      const result = await (handler as RawHandler)._handler(wrapped, args);
-      return { result, db: stats };
-    });
-  }
-
   it('previews and lists the history of a lot on a realistic item (3 branches, 3 holds each, 5 bin positions)', async () => {
     const { t, branchId, lotId } = await seedLot({ branches: 3, holds: 3, bins: 5, movements: 60, corrections: 5 });
-    const preview = await measure(t, stockLotEndpoints.previewLotCorrection, { branchId, lotId });
+    const preview = await measure(t, stockLotEndpoints.previewLotCorrection, { branchId, lotId }, lead);
     expect(preview.result).toMatchObject({ canCorrect: true, here: { onHand: 18, free: 10 } });
     expect((preview.result as { holds: unknown[] }).holds).toHaveLength(9);
     // Per branch holding it: access and that branch's holds; then the bins here. Measured 29 documents, 20 ranges, 10 KB.
@@ -908,7 +893,7 @@ describe('lot correction budgets', () => {
     expect(preview.db.ranges).toBeLessThanOrEqual(30);
     expect(preview.db.bytes).toBeLessThanOrEqual(16 * 1024);
 
-    const history = await measure(t, stockLotEndpoints.lotHistory, { branchId, lotId });
+    const history = await measure(t, stockLotEndpoints.lotHistory, { branchId, lotId }, lead);
     expect(history.result).toMatchObject({ more: true });
     expect((history.result as { entries: unknown[] }).entries).toHaveLength(55);
     // 51 movements and one lot record each, plus the corrections. Measured 112 documents, 59 ranges, 31 KB.
@@ -919,7 +904,7 @@ describe('lot correction budgets', () => {
 
   it('stays inside the read budget for a lot at 50 branches with 100 holds each, 128 bin positions and 50 corrections', async () => {
     const { t, branchId, lotId } = await seedLot({ branches: 50, holds: 100, bins: 128, movements: 60, corrections: 50 });
-    const preview = await measure(t, stockLotEndpoints.previewLotCorrection, { branchId, lotId });
+    const preview = await measure(t, stockLotEndpoints.previewLotCorrection, { branchId, lotId }, lead);
     expect(preview.result).toMatchObject({ canCorrect: true });
     expect((preview.result as { branches: unknown[] }).branches).toHaveLength(50);
     // Measured 5,331 documents, 255 ranges, 1.9 MB.
@@ -935,7 +920,7 @@ describe('lot correction budgets', () => {
     // This branch's 100 holds and 128 bin positions are most of it.
     expect(viewOnly.db.documents).toBeLessThanOrEqual(300);
 
-    const history = await measure(t, stockLotEndpoints.lotHistory, { branchId, lotId });
+    const history = await measure(t, stockLotEndpoints.lotHistory, { branchId, lotId }, lead);
     expect((history.result as { entries: unknown[] }).entries).toHaveLength(100);
     // Measured 204 documents, 106 ranges, 78 KB.
     expect(history.db.documents).toBeLessThanOrEqual(250);
