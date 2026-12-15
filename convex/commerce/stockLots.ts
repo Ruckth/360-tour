@@ -150,8 +150,11 @@ export const writeOffExpiredLots = staffMutation({
   capability: 'checkout', scope: 'selectedBranch',
   args: {
     branchId: v.id('branches'), operationKey: v.string(),
-    /** `found`: free units seen on the shelf (0 to the lot's free units). The rest of the free units leave as Lost. */
-    lots: v.array(v.object({ lotId: v.id('stockLots'), expectedRevision: v.number(), found: v.number() })),
+    /**
+     * `free`: the lot's free units the review showed; `found`: those seen on the shelf (0 to `free`). The rest of the
+     * free units leave as Lost, so a change in the free units refuses the write-off.
+     */
+    lots: v.array(v.object({ lotId: v.id('stockLots'), expectedRevision: v.number(), free: v.number(), found: v.number() })),
   },
   returns: v.object({ operationId: v.id('stockOperations'), units: v.number(), skipped: v.array(skippedLot) }),
   handler: async (ctx, { operationKey, ...input }) => {
@@ -191,9 +194,10 @@ export const writeOffExpiredLots = staffMutation({
       const balance = balances[index]!;
       const position = availability.get(balance.variantId)!.lots.find(lot => lot.lotId === request.lotId);
       const writable = Math.max(0, position?.available ?? 0);
-      // Only free units can leave; held and binned units stay and are counted separately.
-      if (request.found > writable) {
-        stockError('STOCK_FOUND_NOT_FREE', 'Fewer units of this lot are free now. Reload the lots and review again.', { lotId: request.lotId, writable });
+      // Only free units can leave; held and binned units stay and are counted separately. Bin moves and hold releases
+      // leave the lot's revision alone, so the free units the lead reviewed are checked here.
+      if (request.free !== writable || request.found > writable) {
+        stockError('STOCK_FOUND_NOT_FREE', 'The free units of this lot changed. Reload the lots and review again.', { lotId: request.lotId, writable });
       }
       return { lotId: request.lotId, variantId: balance.variantId, expired: request.found, lost: writable - request.found,
         held: position?.reserved ?? 0, inBins: position?.assigned ?? 0, writable };

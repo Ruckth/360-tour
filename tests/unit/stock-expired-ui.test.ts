@@ -123,7 +123,7 @@ describe("expired lots card", () => {
 describe("expired lots review sheet", () => {
   const open = () => render(createElement(ExpiredLotsReviewSheet, { branchId, branchName: "Main resort", onClose: vi.fn() }));
 
-  it("ticks every writable lot, follows ticks and the shelf count, then writes off with the reviewed revisions", async () => {
+  it("ticks every writable lot, follows ticks and the shelf count, then writes off with the reviewed revisions and free units", async () => {
     mock.sheet = sheet([typo, sunscreen]);
     mock.writeOff.mockResolvedValue({ operationId: "op_1", units: 8, skipped: [] });
     await open();
@@ -144,8 +144,8 @@ describe("expired lots review sheet", () => {
     await click(button("Write off 8 units"));
     expect(mock.writeOff).toHaveBeenCalledWith(expect.objectContaining({
       branchId, lots: [
-        { lotId: typo.lotId, expectedRevision: 3, found: 5 },
-        { lotId: sunscreen.lotId, expectedRevision: 7, found: 2 },
+        { lotId: typo.lotId, expectedRevision: 3, free: 6, found: 5 },
+        { lotId: sunscreen.lotId, expectedRevision: 7, free: 2, found: 2 },
       ],
     }));
     mock.sheet = sheet([]);
@@ -173,7 +173,7 @@ describe("expired lots review sheet", () => {
     expect(text()).toContain("Count only the 2 free units. Held and binned units stay in stock and are counted separately.");
     await click(button("Write off 1 lot · 2 units"));
     await click(button("Write off 2 units"));
-    expect(mock.writeOff).toHaveBeenCalledWith(expect.objectContaining({ lots: [{ lotId: sunscreen.lotId, expectedRevision: 7, found: 2 }] }));
+    expect(mock.writeOff).toHaveBeenCalledWith(expect.objectContaining({ lots: [{ lotId: sunscreen.lotId, expectedRevision: 7, free: 2, found: 2 }] }));
     expect(text()).toContain("1 lot written off · 2 units");
     expect(text()).toContain("2 held or binned units stayed in stock.");
   });

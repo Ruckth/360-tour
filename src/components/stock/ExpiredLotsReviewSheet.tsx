@@ -38,7 +38,7 @@ const reviewOrder = (a: ExpiredLot, b: ExpiredLot) => Number(b.likelyTypedWrong)
 /**
  * Phone review at the shelf: tick the expired lots to write off, lower "Found on the shelf" for free units
  * that are missing (they leave as Lost), confirm. The lots are pinned when the sheet opens; each is sent
- * with the revision it showed, so a lot that changed meanwhile refuses the whole write-off.
+ * with the revision and free units it showed, so a lot that changed meanwhile refuses the whole write-off.
  */
 export function ExpiredLotsReviewSheet({ branchId, branchName, onClose }: {
   branchId: Id<"branches">;
@@ -129,7 +129,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
     try {
       const result = await writeOff({
         branchId, operationKey,
-        lots: ticked.map((lot) => ({ lotId: lot.lotId, expectedRevision: lot.revision, found: picks[lot.lotId] ?? lot.writable })),
+        lots: ticked.map((lot) => ({ lotId: lot.lotId, expectedRevision: lot.revision, free: lot.writable, found: picks[lot.lotId] ?? lot.writable })),
       });
       setPhase({ kind: "done", lots: ticked.length, units: result.units, kept: result.skipped.reduce((sum, row) => sum + row.held + row.inBins, 0) });
     } catch (cause) {

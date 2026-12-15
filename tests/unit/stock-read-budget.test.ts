@@ -793,7 +793,7 @@ describe('expired lot review budgets', () => {
 
     // 9 found and 1 lost per lot: 100 write-off movements in one transaction.
     const writeOff = await measure(t, stockLotEndpoints.writeOffExpiredLots, {
-      branchId, operationKey: 'budget-50', lots: expired.map((lotId) => ({ lotId, expectedRevision: 1, found: 9 })),
+      branchId, operationKey: 'budget-50', lots: expired.map((lotId) => ({ lotId, expectedRevision: 1, free: 10, found: 9 })),
     });
     expect(writeOff.result).toMatchObject({ units: 500, skipped: [] });
     // Measured 3,153 documents, 1,005 ranges, 888 KB, 403 writes.

@@ -478,7 +478,7 @@ it('refuses a write-off of a lot whose date was fixed meanwhile at another branc
   await receive('A', expired, 2, beachId);
   const other = await receive('B', expired - day, 4);
   const review = await nok.query(lots.expiredLotsToWriteOff, { branchId });
-  const picks = review.lots.map(row => ({ lotId: row.lotId, expectedRevision: row.revision, found: row.writable }));
+  const picks = review.lots.map(row => ({ lotId: row.lotId, expectedRevision: row.revision, free: row.writable, found: row.writable }));
   expect(picks.map(pick => pick.lotId).sort()).toEqual([fixed, other].sort());
   await nok.mutation(lots.correctLot, {
     branchId: beachId, lotId: fixed, operationKey: 'fix-at-beach', expected: await details(fixed), changes: { expiresAt: Date.now() + 300 * day }, reasonCode: 'typed_wrong',

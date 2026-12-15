@@ -167,7 +167,7 @@ it('keeps Balances and the card working when one item drifts or has too many hol
   expect(byLot.get(busy.expired)).toMatchObject({ unchecked: true, writable: 0 });
   // The healthy item can still be written off from the same list.
   await expect(owner.mutation(lots.writeOffExpiredLots, {
-    branchId, operationKey: 'good-only', lots: [{ lotId: good.expired, expectedRevision: 1, found: 10 }],
+    branchId, operationKey: 'good-only', lots: [{ lotId: good.expired, expectedRevision: 1, free: 10, found: 10 }],
   })).resolves.toMatchObject({ units: 10 });
 });
 
@@ -176,7 +176,7 @@ it('writes off each lot once with the missing units as lost, and records one umb
   const lotId = await receive('L-0412', Date.now() - minute, 6);
   const { revision } = await balance(lotId);
   const result = await owner.mutation(lots.writeOffExpiredLots, {
-    branchId, operationKey: 'expired-1', lots: [{ lotId, expectedRevision: revision!, found: 5 }],
+    branchId, operationKey: 'expired-1', lots: [{ lotId, expectedRevision: revision!, free: 6, found: 5 }],
   });
   expect(result).toMatchObject({ units: 6, skipped: [] });
   expect(await balance(lotId)).toMatchObject({ onHand: 0, inStock: false });
@@ -206,8 +206,8 @@ it('writes off two lots of one item in one batch', async () => {
   await receive('L-0003', Date.now() + 30 * day, 5);
   const result = await owner.mutation(lots.writeOffExpiredLots, {
     branchId, operationKey: 'two-lots', lots: [
-      { lotId: first, expectedRevision: (await balance(first)).revision!, found: 3 },
-      { lotId: second, expectedRevision: (await balance(second)).revision!, found: 1 },
+      { lotId: first, expectedRevision: (await balance(first)).revision!, free: 3, found: 3 },
+      { lotId: second, expectedRevision: (await balance(second)).revision!, free: 4, found: 1 },
     ],
   });
   expect(result).toMatchObject({ units: 7, skipped: [] });
@@ -224,7 +224,7 @@ it('skips held units and units in bins and reports them, also on a replay', asyn
   await holdAndBin(lotId, 1, 1);
   const review = await owner.query(lots.expiredLotsToWriteOff, { branchId });
   expect(review.lots[0]).toMatchObject({ onHand: 4, held: 1, inBins: 1, writable: 2 });
-  const request = { branchId, operationKey: 'expired-held', lots: [{ lotId, expectedRevision: review.lots[0]!.revision, found: 2 }] };
+  const request = { branchId, operationKey: 'expired-held', lots: [{ lotId, expectedRevision: review.lots[0]!.revision, free: 2, found: 2 }] };
   const result = await owner.mutation(lots.writeOffExpiredLots, request);
   expect(result).toMatchObject({ units: 2, skipped: [{ lotId, held: 1, inBins: 1 }] });
   expect(await balance(lotId)).toMatchObject({ onHand: 2, inStock: true });
@@ -239,11 +239,11 @@ it('counts only free units as found: held and binned units stay, and more than t
   expect(review.lots[0]).toMatchObject({ onHand: 10, held: 4, inBins: 4, writable: 2 });
   const { revision } = review.lots[0]!;
   await expect(owner.mutation(lots.writeOffExpiredLots, {
-    branchId, operationKey: 'too-many', lots: [{ lotId, expectedRevision: revision, found: 3 }],
+    branchId, operationKey: 'too-many', lots: [{ lotId, expectedRevision: revision, free: 2, found: 3 }],
   })).rejects.toMatchObject({ data: { code: 'STOCK_FOUND_NOT_FREE', lotId, writable: 2 } });
   // Nothing found on the shelf: only the 2 free units can leave, as Lost.
   const result = await owner.mutation(lots.writeOffExpiredLots, {
-    branchId, operationKey: 'none-found', lots: [{ lotId, expectedRevision: revision, found: 0 }],
+    branchId, operationKey: 'none-found', lots: [{ lotId, expectedRevision: revision, free: 2, found: 0 }],
   });
   expect(result).toMatchObject({ units: 2, skipped: [{ lotId, held: 4, inBins: 4 }] });
   const { level, operation } = await t.run(async ctx => ({
@@ -252,6 +252,24 @@ it('counts only free units as found: held and binned units stay, and more than t
   expect(level!.onHand).toBe(8);
   const movements = await t.run(ctx => Promise.all(operation!.lines.map(line => ctx.db.get(line.movementId))));
   expect(movements.map(row => [row!.delta, row!.reasonCode])).toEqual([[-2, 'lost']]);
+});
+
+it('refuses a write-off when the lot\'s free units changed after the review, though its revision did not', async () => {
+  const { t, owner, receive, balance, holdAndBin, branchId, variantId } = await setup();
+  const lotId = await receive('L-0377', Date.now() - minute, 10);
+  await holdAndBin(lotId, 0, 6);
+  const review = (await owner.query(lots.expiredLotsToWriteOff, { branchId })).lots[0]!;
+  expect(review).toMatchObject({ onHand: 10, inBins: 6, writable: 4 });
+  // The binned units go back to Unassigned: still on the premises, and nobody reviewed them as free.
+  const binId = await t.run(async ctx => (await ctx.db.query('stockBins').first())!._id);
+  await owner.mutation(api.commerce.stock.relocateBinStock, { branchId, variantId, from: binId, to: null, lotId, quantity: 6, requestKey: 'move-out' });
+  expect((await balance(lotId)).revision).toBe(review.revision);
+  const request = (free: number) => ({ branchId, operationKey: `free-${free}`, lots: [{ lotId, expectedRevision: review.revision, free, found: 4 }] });
+  await expect(owner.mutation(lots.writeOffExpiredLots, request(4)))
+    .rejects.toMatchObject({ data: { code: 'STOCK_FOUND_NOT_FREE', lotId, writable: 10 } });
+  expect(await balance(lotId)).toMatchObject({ onHand: 10 });
+  // Reviewed again with all 10 free: the 6 not found on the shelf leave as Lost.
+  await expect(owner.mutation(lots.writeOffExpiredLots, request(10))).resolves.toMatchObject({ units: 10 });
 });
 
 it('flags a likely typo from the arrival day: 7 days after it is fine, earlier is flagged, and an expiry before arrival counts back', async () => {
@@ -285,8 +303,8 @@ it('refuses stale lots, another branch\'s lot, unexpired lots, a receiver, and a
   const [a, b] = [await balance(first), await balance(second)];
   await expect(owner.mutation(lots.writeOffExpiredLots, {
     branchId, operationKey: 'stale', lots: [
-      { lotId: first, expectedRevision: a.revision!, found: 3 },
-      { lotId: second, expectedRevision: (b.revision ?? 0) - 1, found: 2 },
+      { lotId: first, expectedRevision: a.revision!, free: 3, found: 3 },
+      { lotId: second, expectedRevision: (b.revision ?? 0) - 1, free: 2, found: 2 },
     ],
   })).rejects.toMatchObject({ data: { code: 'STALE_STOCK_LOT', lotId: second } });
   expect((await balance(first)).onHand).toBe(3);
@@ -299,27 +317,27 @@ it('refuses stale lots, another branch\'s lot, unexpired lots, a receiver, and a
     return lotId;
   });
   await expect(owner.mutation(lots.writeOffExpiredLots, {
-    branchId, operationKey: 'elsewhere', lots: [{ lotId: elsewhere, expectedRevision: 1, found: 2 }],
+    branchId, operationKey: 'elsewhere', lots: [{ lotId: elsewhere, expectedRevision: 1, free: 2, found: 2 }],
   })).rejects.toMatchObject({ data: { code: 'STOCK_LOT_NOT_FOUND', lotId: elsewhere } });
 
   const future = await receive('L-0500', Date.now() + day, 2);
   await expect(owner.mutation(lots.writeOffExpiredLots, {
-    branchId, operationKey: 'future', lots: [{ lotId: future, expectedRevision: (await balance(future)).revision!, found: 2 }],
+    branchId, operationKey: 'future', lots: [{ lotId: future, expectedRevision: (await balance(future)).revision!, free: 2, found: 2 }],
   })).rejects.toMatchObject({ data: { code: 'STOCK_LOT_NOT_EXPIRED' } });
   await expect(receiver.mutation(lots.writeOffExpiredLots, {
-    branchId, operationKey: 'receiver', lots: [{ lotId: first, expectedRevision: a.revision!, found: 3 }],
+    branchId, operationKey: 'receiver', lots: [{ lotId: first, expectedRevision: a.revision!, free: 3, found: 3 }],
   })).rejects.toThrow('required stock permission');
 
   await holdAndBin(second, 1, 1);
   await expect(owner.mutation(lots.writeOffExpiredLots, {
-    branchId, operationKey: 'all-held', lots: [{ lotId: second, expectedRevision: b.revision!, found: 0 }],
+    branchId, operationKey: 'all-held', lots: [{ lotId: second, expectedRevision: b.revision!, free: 0, found: 0 }],
   })).rejects.toMatchObject({ data: { code: 'STOCK_NOTHING_TO_WRITE_OFF' } });
 });
 
 it('replays the same request key without writing twice, and refuses a reused key with other details', async () => {
   const { t, owner, receive, balance, branchId } = await setup();
   const lotId = await receive('L-0412', Date.now() - minute, 6);
-  const request = { branchId, operationKey: 'expired-replay', lots: [{ lotId, expectedRevision: (await balance(lotId)).revision!, found: 6 }] };
+  const request = { branchId, operationKey: 'expired-replay', lots: [{ lotId, expectedRevision: (await balance(lotId)).revision!, free: 6, found: 6 }] };
   const first = await owner.mutation(lots.writeOffExpiredLots, request);
   const count = () => t.run(async ctx => (await ctx.db.query('stockMovements').withIndex('by_sourceKey').collect()).length);
   const before = await count();
@@ -334,7 +352,7 @@ it('undoing a write-off through the correction flow puts the units back into the
   const lotId = await receive('L-0377', Date.now() - minute, 4);
   await receive('L-0390', Date.now() + 20 * day, 3);
   const { operationId } = await owner.mutation(lots.writeOffExpiredLots, {
-    branchId, operationKey: 'undo-me', lots: [{ lotId, expectedRevision: (await balance(lotId)).revision!, found: 4 }],
+    branchId, operationKey: 'undo-me', lots: [{ lotId, expectedRevision: (await balance(lotId)).revision!, free: 4, found: 4 }],
   });
   const movementId = (await t.run(ctx => ctx.db.get(operationId)))!.lines[0]!.movementId;
   const level = await t.run(ctx => readStockLevel(ctx, branchId, scope.variantId));
