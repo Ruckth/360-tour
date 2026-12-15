@@ -28,8 +28,12 @@ const NOTE_MAX = 500;
 const COUNTED_SHOWN = 100;
 /** Found lots not tied to a real lot that approval checks for a taken code; a round with more can't be approved. */
 const FOUND_CHECKED = 50;
-/** Changed lines without a reason read to find the lot lines that need none; any past this are taken to need one. */
-const REASONS_CHECKED = 200;
+/**
+ * Lines without a reason read to find the lot lines that need none, and lot items read for their net. With more lines
+ * left the plain count stands (netting lots are few); lines of items past the read are taken to need a reason.
+ */
+const REASONS_CHECKED = 50;
+const ITEMS_CHECKED = 10;
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -89,8 +93,8 @@ async function approvalFor(ctx: QueryCtx, session: Session, actor: StaffActor, a
  * to zero within their item need none.
  */
 async function missingReasons(ctx: QueryCtx, session: Session) {
-  const unreasoned = session.totals.changed - (session.totals.reasoned ?? 0);
-  if (unreasoned <= 0) return 0;
+  const unreasoned = Math.max(0, session.totals.changed - (session.totals.reasoned ?? 0));
+  if (unreasoned === 0 || unreasoned > REASONS_CHECKED) return unreasoned;
   const lines = await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_changed_and_reasonCode', q =>
     q.eq('sessionId', session._id).eq('changed', true).eq('reasonCode', undefined)).take(REASONS_CHECKED));
   const netsToZero = new Map<Id<'productVariants'>, boolean>();
@@ -98,6 +102,7 @@ async function missingReasons(ctx: QueryCtx, session: Session) {
   for (const line of lines) {
     if (line.status !== 'counted' || (!line.lotId && !line.foundLot)) continue;
     if (!netsToZero.has(line.variantId)) {
+      if (netsToZero.size >= ITEMS_CHECKED) continue;
       const item = await countLinesForItem(ctx, session._id, line.variantId);
       netsToZero.set(line.variantId, item.reduce((sum, other) => sum + (other.status === 'counted' ? other.diff ?? 0 : 0), 0) === 0);
     }
