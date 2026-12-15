@@ -269,12 +269,34 @@
 	transform: translateY(-1rem);
 }
 
+/* Receipt on phone: the paper folds away above the slot as the QR card comes up, and back. */
+.receipt-roll {
+	transition: translate 0.45s cubic-bezier(0.5, 0, 0.2, 1), scale 0.45s cubic-bezier(0.5, 0, 0.2, 1), opacity 0.3s 0.08s;
+}
+
+.receipt-roll[data-away] {
+	translate: 0 -2.5rem;
+	scale: 0.3;
+	opacity: 0;
+}
+
+.receipt-qr {
+	transition: opacity 0.35s 0.12s, scale 0.45s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.receipt-qr:not([data-shown]) {
+	scale: 0.92;
+	opacity: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.display-line-in {
 		animation: none;
 	}
 
-	.receipt-paper {
+	.receipt-paper,
+	.receipt-roll,
+	.receipt-qr {
 		transition: none;
 	}
 }
