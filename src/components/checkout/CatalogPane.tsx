@@ -4,7 +4,7 @@ import { parseMoneyInput } from "@/lib/money-input";
 import { ChevronDown, Plus, Search, X } from "lucide-react";
 import Link from "@/platform/link";
 import { useStaffAccess } from "@/components/admin/staff-access";
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,8 @@ import type { Catalog, CatalogItem, OrderId, OrderLine, StayAddOnCatalogItem, Tr
 import { amountInput } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { CheckoutPhoto, KIND_ICONS } from "./CheckoutPhoto";
-import { StayAddOnSheet } from "./StayAddOnSheet";
+
+const StayAddOnSheet = lazy(() => import("./StayAddOnSheet").then((m) => ({ default: m.StayAddOnSheet })));
 
 type CatalogTab = "frequent" | "services" | "rooms" | "extras";
 type Tab = CatalogTab | "products";
@@ -357,16 +358,18 @@ export function CatalogPane({
       )}
       </fieldset>
       {activeStayAddOn ? (
-        <StayAddOnSheet
-          key={`${saleId}:${activeStayAddOn._id}`}
-          addOn={activeStayAddOn}
-          orderId={orderId}
-          lines={lines}
-          tripStay={tripStay}
-          tripStayAddOnUsed={tripStayAddOnUsed}
-          onAdd={onAdd}
-          onClose={() => setSheetAddOn(null)}
-        />
+        <Suspense fallback={null}>
+          <StayAddOnSheet
+            key={`${saleId}:${activeStayAddOn._id}`}
+            addOn={activeStayAddOn}
+            orderId={orderId}
+            lines={lines}
+            tripStay={tripStay}
+            tripStayAddOnUsed={tripStayAddOnUsed}
+            onAdd={onAdd}
+            onClose={() => setSheetAddOn(null)}
+          />
+        </Suspense>
       ) : null}
     </section>
   );

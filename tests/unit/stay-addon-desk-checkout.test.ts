@@ -24,6 +24,13 @@ let root: Root;
 let latestView: OrderView | null | undefined;
 
 const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(200); });
+async function openStayAddOnTile(tile: HTMLButtonElement) {
+  await act(async () => {
+    tile.click();
+    await import("@/components/checkout/StayAddOnSheet");
+    await Promise.resolve();
+  });
+}
 async function run<T>(promise: Promise<T>) {
   await tick();
   return await promise;
@@ -122,7 +129,7 @@ describe("Checkout Extras tab & Stay add-on quantity sheet", () => {
     const bbqTile = [...document.querySelectorAll<HTMLButtonElement>("#checkout-catalog button")].find((b) =>
       b.textContent?.includes("BBQ set"),
     )!;
-    await act(async () => bbqTile.click());
+    await openStayAddOnTile(bbqTile);
     expect(onAdd).not.toHaveBeenCalled();
 
     // Stepping quantity up updates local preview without calling onAdd.
@@ -182,7 +189,7 @@ describe("Checkout Extras tab & Stay add-on quantity sheet", () => {
     const celeTile = [...document.querySelectorAll<HTMLButtonElement>("#checkout-catalog button")].find((b) =>
       b.textContent?.includes("Celebration set"),
     )!;
-    await act(async () => celeTile.click());
+    await openStayAddOnTile(celeTile);
 
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("maximum of 1");
     const submitBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
@@ -490,7 +497,7 @@ describe("OrderPanel & ReceiptView for stay add-on sales", () => {
     const celeTile = [...document.querySelectorAll<HTMLButtonElement>("#checkout-catalog button")].find((b) =>
       b.textContent?.includes("Celebration set"),
     )!;
-    await act(async () => celeTile.click());
+    await openStayAddOnTile(celeTile);
     const submitBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     await act(async () => submitBtn.click());
     expect(refusingAdd).toHaveBeenCalledTimes(1);

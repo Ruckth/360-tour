@@ -145,7 +145,8 @@ function CheckoutContent({
         return null;
       }
     // A late "needs approval" opens the prompt only if its sale is still on screen, never on the next sale.
-    }, () => { if (ask) setAskItem(ask); }, (message) => { failure = message; }).then(() => failure);
+    // Stay add-ons display refusals inline in their sheet; other catalog taps show page-level refusals (e.g. pending payer).
+    }, () => { if (ask) setAskItem(ask); }, item.kind === "stay_addon" ? (message) => { failure = message; } : undefined).then(() => failure);
   }, [run, actions, cashier, customNeedsManager, payerLoading]);
   // A custom-item request belongs to its sale: a new sale (useOrderWrites' saleId) clears it.
   const [askSale, setAskSale] = useState(saleId);
