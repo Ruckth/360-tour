@@ -3,8 +3,10 @@ import { asTestOwner } from './testing/staff.test-support';
 
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { resolveCommerceSettings } from './commerce/model';
+import { termsOf } from './pos/private/paymentCommerce';
 import { RECEIPT_LINKS_PER_ORDER } from './pos/private/receiptLinkModel';
 import { PAID_SHOWN_MS } from './shared/displayTypes';
 import { randomSecret, sha256 } from './shared/displayTokens';
@@ -18,8 +20,12 @@ const UNAVAILABLE = { state: 'unavailable' };
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.setSystemTime(new Date('2026-11-01T03:00:00.000Z'));
+	vi.stubEnv('GUEST_RECEIPT_LINKS_ENABLED', 'true');
 });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllEnvs();
+});
 
 /** A paired display showing the default till's order, and a checkout that sells, shows and settles. */
 async function setup() {
@@ -116,6 +122,25 @@ describe('receipt links for the display', () => {
 		expect(await issue(display)).toBeNull();
 	});
 
+	it('stay off until GUEST_RECEIPT_LINKS_ENABLED is true: no new links and no QR offered, while issued links keep working', async () => {
+		const { sell, secretOf, issue, receipt, open, current, links } = await setup();
+		await sell();
+		expect(await current()).toMatchObject({ state: 'paid', receiptOnPhone: true });
+		const issued = await secretOf();
+		for (const value of ['', 'false', '1', 'TRUE']) {
+			vi.stubEnv('GUEST_RECEIPT_LINKS_ENABLED', value);
+			expect(await issue(), value).toBeNull();
+			expect(await current(), value).toMatchObject({ state: 'paid', receiptOnPhone: false });
+		}
+		expect(await links()).toHaveLength(1);
+		// Already issued: still opens, and still tells the display.
+		expect(await receipt(issued)).toMatchObject({ state: 'receipt', status: 'paid' });
+		await open(issued);
+		expect(await current()).toMatchObject({ state: 'paid', receiptOnPhone: false, receiptOpened: true });
+		vi.stubEnv('GUEST_RECEIPT_LINKS_ENABLED', 'true');
+		expect(await issue()).not.toBeNull();
+	});
+
 	it('issues a new link after a reload while older ones keep working, up to the per-order cap', async () => {
 		const { sell, issue, secretOf, receipt, links } = await setup();
 		await sell();
@@ -161,7 +186,7 @@ describe('the guest receipt', () => {
 				{ name: 'Spa day', detail: null, qty: 1, unitPrice: 250000, price: 250000, discount: 50000, couponDiscount: 0, total: 200000, deposit: 0 },
 				{ name: 'Juice', detail: null, qty: 1, unitPrice: 12000, price: 9950, discount: 0, couponDiscount: 0, total: 9950, deposit: 0 }
 			],
-			coupon: null, total: 209950, vat: 13735, amountPaid: 209950, refunded: 0
+			coupon: null, total: 209950, vat: 13735, amountPaid: 209950, refunded: 0, replacementVoucher: false
 		});
 		const json = JSON.stringify(view);
 		expect(json).not.toMatch(/Somchai|Jaidee|\+66|somchai@|cash|tender|method|happy hour|admin@example\.com|order\s*number/i);
@@ -189,6 +214,28 @@ describe('the guest receipt', () => {
 		expect(view).toMatchObject({ status: 'void', receiptNumber: 2, total: 180000, refunded: 0 });
 		expect(JSON.stringify(view)).not.toContain('Wrong order');
 	});
+
+	it('says when a return was given back as a replacement gift voucher, as the staff receipt lists it', async () => {
+		const { t, sell, secretOf, receipt } = await setup();
+		const { orderId, lineIds } = await sell([['Towel', 30000]]);
+		const secret = await secretOf();
+		expect(await receipt(secret)).toMatchObject({ status: 'paid', refunded: 0, replacementVoucher: false });
+		// A completed return of the whole receipt that issued a gift slip (pos/orders.ts getOrder reads the same flag).
+		await t.run(async (ctx) => {
+			await ctx.db.patch(orderId, { returnedTotal: 30000 });
+			await ctx.db.patch(lineIds[0], { saleSnapshot: {
+				label: 'Towel', settingsRevision: 0, terms: termsOf(resolveCommerceSettings(null)), paidShare: 30000, vatBase: 30000,
+				tenderCells: [{ kind: 'external', amount: 30000 }], returnedUnits: 1, returnedAmount: 30000, chosenVariants: [], contents: [], goodwillDiscounts: [],
+			} });
+			await ctx.db.insert('orderReturns', {
+				orderId, key: 'return-1', fingerprint: 'f', parts: [], effectsApplied: [], claims: [], voucherCredits: [], status: 'completed',
+				operator: 'admin', tillId: 'till', operatorRevision: 1, reason: 'Wrong size', createdAt: Date.now(), completedAt: Date.now(), hasReplacementSlips: true,
+			});
+		});
+		const view = await receipt(secret);
+		expect(view).toMatchObject({ status: 'refunded', refunded: 30000, replacementVoucher: true });
+		expect(JSON.stringify(view)).not.toMatch(/Wrong size|GV-/);
+	});
 });
 
 describe('opening a receipt', () => {
@@ -208,15 +255,45 @@ describe('opening a receipt', () => {
 		expect((await links()).map((link) => link.openedAt)).toEqual([openedAt]);
 	});
 
-	it('rate limits links that do not work, while a working link still opens', async () => {
-		const { sell, secretOf, open, links } = await setup();
+	it('answers links that do not work the same every time, with no limit to trip', async () => {
+		const { t, sell, secretOf, open, links } = await setup();
 		await sell();
 		const secret = await secretOf();
-		for (let i = 0; i < 30; i++) expect(await open(randomSecret())).toBeNull();
-		await expect(open(randomSecret())).rejects.toThrow('Too many requests');
+		for (let i = 0; i < 40; i++) expect(await open(randomSecret())).toBeNull();
+		expect(await t.run((ctx) => ctx.db.query('rateLimits').collect())).toEqual([]);
 		expect(await open(secret)).toBeNull();
 		expect((await links())[0].openedAt).toBe(Date.now());
-		vi.setSystemTime(Date.now() + 10 * 60_000);
-		expect(await open(randomSecret())).toBeNull();
+	});
+
+	it('leaves an expired link unopened', async () => {
+		const { sell, secretOf, open, current, links } = await setup();
+		await sell();
+		const secret = await secretOf();
+		vi.setSystemTime(Date.now() + 365 * DAY_MS);
+		expect(await open(secret)).toBeNull();
+		expect((await links())[0].openedAt).toBeUndefined();
+		expect(await current()).not.toMatchObject({ receiptOpened: true });
+	});
+});
+
+describe('purging receipt links', () => {
+	it('deletes only expired links, nightly, in batches that chain', async () => {
+		const { t, sell, secretOf, links } = await setup();
+		await sell();
+		const kept = await secretOf();
+		const [link] = await links();
+		await t.run(async (ctx) => {
+			for (let i = 0; i < 205; i++) {
+				await ctx.db.insert('receiptLinks', { orderId: link.orderId, secretHash: await sha256(`old-${i}`), createdAt: 0, expiresAt: Date.now() - 1 - i });
+			}
+		});
+		expect(await t.mutation(internal.pos.receiptLinks.purgeExpired, {})).toEqual({ deleted: 200 });
+		await t.finishAllScheduledFunctions(vi.runAllTimers);
+		expect((await links()).map((row) => row._id)).toEqual([link._id]);
+		expect(await t.mutation(internal.pos.receiptLinks.purgeExpired, {})).toEqual({ deleted: 0 });
+		// A link expires at the end of its year, and is purged then.
+		vi.setSystemTime(link.expiresAt);
+		expect(await t.mutation(internal.pos.receiptLinks.purgeExpired, {})).toEqual({ deleted: 1 });
+		expect(kept).toBeTruthy();
 	});
 });

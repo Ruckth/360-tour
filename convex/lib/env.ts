@@ -36,6 +36,7 @@ export const flags = {
   /** Maintenance pause for wipe days: every public endpoint refuses while it is '1'. */
   maintenancePaused: () => process.env.ARCH_RESET_PAUSED === '1',
   guestTripView: () => process.env.GUEST_TRIP_VIEW_ENABLED === 'true',
+  guestReceiptLinks: () => process.env.GUEST_RECEIPT_LINKS_ENABLED === 'true',
   emailChannelInbound: () => process.env.EMAIL_CHANNEL_INBOUND_ENABLED === '1',
   smsChannelReply: () => process.env.SMS_CHANNEL_REPLY_ENABLED === '1',
   smsChannelInbound: () => process.env.SMS_CHANNEL_INBOUND_ENABLED === '1',

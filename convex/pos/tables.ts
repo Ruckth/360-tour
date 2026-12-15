@@ -918,7 +918,9 @@ export const posTables = {
 		openedAt: v.optional(v.number())
 	})
 		.index('by_secretHash', ['secretHash'])
-		.index('by_orderId', ['orderId']),
+		.index('by_orderId', ['orderId'])
+		/** The nightly purge (pos/receiptLinks.ts purgeExpired). */
+		.index('by_expiresAt', ['expiresAt']),
 	...guestAccountTables,
 	...onlinePaymentTables,
 };

@@ -8,7 +8,7 @@ import {
 } from '../bookings/model';
 import { readGuestPayments } from '../settings/model';
 import { attemptKey as cleanAttemptKey } from '../shared/bookingMoney';
-import { randomSecret, sha256 } from '../shared/displayTokens';
+import { randomSecret, SECRET_SHAPE, sha256 } from '../shared/displayTokens';
 import { guestPayMethod, guestSaleSource, payMode } from '../shared/financeValidators';
 import { gatewayMethod, gatewayMode, presentation } from '../shared/gatewayValidators';
 import { MESSAGE_LANGUAGES, messageLanguage, type MessageLanguage } from '../shared/guestProfileOptions';
@@ -40,8 +40,6 @@ export type GuestPayGrantScope = Doc<'guestPayGrants'>['scope'];
 type GuestOrigin = Doc<'guestPayGrants'>['saleOrigin'];
 type Attempt = Doc<'onlinePaymentAttempts'>;
 
-/** `randomSecret()`: 32 random bytes, base64url. */
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 const PURGE_BATCH = 200;
 /** Default lifetime for a new `bill_pay` grant when the caller does not pass an earlier deadline. */
 export const DEFAULT_PAY_GRANT_TTL_MS = 7 * DAY_MS;
@@ -326,7 +324,7 @@ export async function readGuestPayGrant(
   token: string,
   now = Date.now(),
 ): Promise<{ grant: Doc<'guestPayGrants'>; order: Doc<'orders'> } | null> {
-  const shaped = TOKEN_SHAPE.test(token);
+  const shaped = SECRET_SHAPE.test(token);
   const tokenHash = await payTokenHash(shaped ? token : '');
   if (!shaped) return null;
   const grant = await ctx.db.query('guestPayGrants').withIndex('by_tokenHash', q => q.eq('tokenHash', tokenHash)).first();

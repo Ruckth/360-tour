@@ -7,7 +7,7 @@ import { isOpenOrder } from './orderLinks';
 import { orderLines } from './orderLines';
 import { draftExemptVariants, lineGoodwillDiscount, readOrderProjection, receiptTotals, voucherCodeMask } from './orderLifecycle';
 import { COMMERCE_LIMITS } from '../../shared/commerce/caps';
-import { receiptOpened } from './receiptLinkModel';
+import { receiptLinksEnabled, receiptOpened } from './receiptLinkModel';
 
 async function issuedVoucherMasks(ctx: QueryCtx, lines: readonly Doc<'orderLines'>[]) {
 	const ids = new Set(lines.flatMap(line => line.saleSnapshot?.contents.flatMap(content => content.voucherId ? [content.voucherId] : []) ?? []));
@@ -91,7 +91,7 @@ export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null
 		const voucherCodeMasks = await issuedVoucherMasks(ctx, lines);
 		return { ...shared, ...goodwill, state: 'paid', total: totals.total, vat: totals.vat, amountPaid: totals.due,
 			receiptNumber: order.receiptNumber ?? null, paidAt: displayPaidAt(order), coupon, lines: displayLines(lines),
-			receiptOpened: await receiptOpened(ctx, order._id), ...(voucherCodeMasks.length ? { voucherCodeMasks } : {}) };
+			receiptOnPhone: receiptLinksEnabled(), receiptOpened: await receiptOpened(ctx, order._id), ...(voucherCodeMasks.length ? { voucherCodeMasks } : {}) };
 	}
 	return {
 		...shared,

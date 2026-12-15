@@ -1,6 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { sha256 } from '../../shared/displayTokens';
+import { flags } from '../../lib/env';
+import { SECRET_SHAPE, sha256 } from '../../shared/displayTokens';
 import { MAX_ORDER_REFUNDS } from '../../shared/orderMath';
 import { readCommerceReceiptStatus } from './orderLifecycle';
 import { orderRefunds } from './orderRefunds';
@@ -10,8 +11,19 @@ import { orderRefunds } from './orderRefunds';
  * hashes, read the way trip and bill-pay links are (bookings/private/tripAccess.ts, pos/guestPay.ts).
  */
 
-/** `randomSecret()`: 32 random bytes, base64url. */
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+/**
+ * The `guestReceiptLinks` switch (server-side, off unless `GUEST_RECEIPT_LINKS_ENABLED=true`). Off, displays
+ * issue no new links and offer no QR; links already issued keep working until they expire (or delete their
+ * `receiptLinks` rows to close them at once).
+ *
+ * ENABLEMENT GATE (as `/trip/<secret>`, bookings/private/tripAccess.ts): `/receipt/<secret>` carries a live
+ * secret in its path, so every host request log sees it. Do not set the switch until the host's request
+ * logs and every log drain drop or redact `/receipt/*` paths, verified on the real deployment, or until the
+ * link moves to a fragment that the page exchanges by POST. Until then it stays off everywhere but tests.
+ */
+export function receiptLinksEnabled(): boolean {
+	return flags.guestReceiptLinks();
+}
 
 /**
  * A display issues a link each time it shows an order's QR (again after a reload, while older QRs keep
@@ -29,7 +41,7 @@ export function receiptTokenHash(token: string): Promise<string> {
  * the caller answers them all the same way. A malformed secret is hashed too, so every refusal does the same work.
  */
 export async function readReceiptLink(ctx: QueryCtx, token: string, now: number): Promise<Doc<'receiptLinks'> | null> {
-	const shaped = TOKEN_SHAPE.test(token);
+	const shaped = SECRET_SHAPE.test(token);
 	const secretHash = await receiptTokenHash(shaped ? token : '');
 	if (!shaped) return null;
 	const link = await ctx.db.query('receiptLinks').withIndex('by_secretHash', (q) => q.eq('secretHash', secretHash)).unique();
@@ -54,9 +66,12 @@ export async function receiptOpened(ctx: QueryCtx, orderId: Id<'orders'>) {
 export async function receiptRefunds(ctx: QueryCtx, order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[], total: number) {
 	if (await readCommerceReceiptStatus(ctx, order, lines)) {
 		const returned = lines.reduce((sum, line) => sum + (line.saleSnapshot?.returnedAmount ?? 0), 0);
-		return { refunded: order.returnedTotal ?? 0, full: total > 0 && returned === total };
+		// A completed return that issued gift slips (getOrder's `hasReplacementSlips`; the staff receipt lists them as replacement vouchers).
+		const replacementVoucher = returned > 0 && await ctx.db.query('orderReturns')
+			.withIndex('by_orderId_and_hasReplacementSlips', (q) => q.eq('orderId', order._id).eq('hasReplacementSlips', true)).first() !== null;
+		return { refunded: order.returnedTotal ?? 0, full: total > 0 && returned === total, replacementVoucher };
 	}
 	const rows = await orderRefunds(ctx, order._id, true);
 	const refunded = rows.reduce((sum, row) => sum + row.amount, 0);
-	return { refunded, full: rows.length <= MAX_ORDER_REFUNDS && total > 0 && refunded === total };
+	return { refunded, full: rows.length <= MAX_ORDER_REFUNDS && total > 0 && refunded === total, replacementVoucher: false };
 }

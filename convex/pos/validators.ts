@@ -241,6 +241,7 @@ export const displaysCurrentResult = v.union(v.object({
 "receiptNumber": v.union(v.null(), v.number()),
 "paidAt": v.number(),
 "lines": displayLines,
+"receiptOnPhone": v.boolean(),
 "receiptOpened": v.boolean(),
 "goodwillDiscount": v.optional(v.number()),
 "voucherCodeMasks": v.optional(v.array(v.string())),
@@ -252,7 +253,7 @@ export const displaysCurrentResult = v.union(v.object({
 
 export const displaysHeartbeatResult = v.null();
 
-/** The raw secret, once; null while the display has no paid order on its Paid screen, or the order has all its links. */
+/** The raw secret, once; null while the switch is off, the display has no paid order on its Paid screen, or the order has all its links. */
 export const receiptLinksIssueForDisplayResult = v.union(v.null(), v.object({ secret: v.string() }));
 
 /**
@@ -278,6 +279,7 @@ export const receiptLinksByTokenResult = v.union(v.object({
 "vat": v.number(),
 "amountPaid": v.number(),
 "refunded": v.number(),
+"replacementVoucher": v.boolean(),
 }));
 
 export const receiptLinksMarkOpenedResult = v.null();
