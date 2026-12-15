@@ -221,7 +221,7 @@ describe("Tier card motion", () => {
     // Then one shine and the sparks, each once.
     expect(animate.mock.calls.length).toBeGreaterThan(1);
     expect(animate.mock.calls.every(([, options]) => (options as KeyframeAnimationOptions).iterations === undefined)).toBe(true);
-    expect(JSON.parse(localStorage.getItem("admin:customers:tier-card:cust_1")!)).toEqual({ tier: "gold", tierAt });
+    expect(localStorage.getItem("admin:customers:tier-card:cust_1")).toBe(String(tierAt));
 
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -342,7 +342,46 @@ describe("Tier card motion", () => {
       expect(card()!.dataset.tier).toBe("gold");
       expect(flips(), `Gold at ${tierAt === platinumAt ? "Platinum's" : "its own"} time`).toHaveLength(0);
     }
-    // One remembered tier per guest, however many tiers it has shown.
+    // One remembered promotion time per guest, however many tiers it has shown.
     expect(Object.keys(localStorage)).toEqual(["admin:customers:tier-card:cust_1"]);
+  });
+
+  const showAgain = async (tier: string, tierAt: number | null) => {
+    animate.mockClear();
+    state.value = value({ tier, tierSpend: 7_580_000, tierAt });
+    await render();
+    await act(async () => { await Promise.resolve(); });
+    return flips().length;
+  };
+
+  it("celebrates a newer promotion time even to the same tier, after a demotion this browser never saw", async () => {
+    expect(await showAgain("gold", Date.now() - 6 * 24 * HOUR)).toBe(1);
+    // Overnight a void took Gold back (unseen here); today the guest earned Gold again.
+    expect(await showAgain("gold", Date.now() - HOUR)).toBe(1);
+  });
+
+  it("never celebrates an older promotion time, even with a higher tier (a merge keeps the guest's own time)", async () => {
+    expect(await showAgain("silver", Date.now() - HOUR)).toBe(1);
+    expect(await showAgain("gold", Date.now() - 2 * 24 * HOUR)).toBe(0);
+  });
+
+  it("celebrates a guest's first tier: the first count is reaching a tier", async () => {
+    expect(await showAgain("bronze", Date.now() - 60_000)).toBe(1);
+  });
+
+  it("never flips when storage can't be read, so a blocked browser can't replay it on every view", async () => {
+    const blocked = () => { throw new DOMException("blocked", "SecurityError"); };
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
+    expect(await showAgain("gold", Date.now() - HOUR)).toBe(0);
+  });
+
+  it("keeps nothing once the promotion is older than a week", async () => {
+    const stored = () => localStorage.getItem("admin:customers:tier-card:cust_1");
+    expect(await showAgain("gold", Date.now() - HOUR)).toBe(1);
+    expect(stored()).not.toBeNull();
+    expect(await showAgain("gold", Date.now() - 8 * 24 * HOUR)).toBe(0);
+    expect(stored()).toBeNull();
+    expect(await showAgain("gold", null)).toBe(0);
+    expect(Object.keys(localStorage)).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import { pluralize } from "@/components/admin/admin-bulk";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
 import { staffDate, useResortBusinessDate } from "@/shared/format/dates";
-import { EARNED_TIERS, NEXT_TIER, spendQualifiers, tierStart, type HeldTier, type ValueSummary } from "./customer-value";
+import { NEXT_TIER, spendQualifiers, tierStart, type HeldTier, type ValueSummary } from "./customer-value";
 import { TIER_LABEL } from "./TierBadge";
 import { metal, playOnce, reducedMotion, TierLadder } from "./TierLadder";
 
@@ -17,31 +17,26 @@ const SPARKS = 16;
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
 /**
- * One key per guest: the tier and promotion time this browser last showed. A clawback keeps the
- * promotion time or falls back to the lower tier's own, so only a newer time to a higher tier is a
- * promotion; with nothing stored, any recent promotion time is.
+ * One key per guest: the newest promotion time this browser has celebrated. A newer time is a
+ * promotion, a first count included (reaching Bronze, or a new profile's first tier, is reaching a
+ * tier). A clawback only ever brings back an earlier promotion's time, so a demotion never flips
+ * here once this browser has shown the promotion it undoes. Kept only while that time is recent.
  */
-type Shown = { tier: HeldTier; tierAt: number | null };
 const shownKey = (customerId: string) => `admin:customers:tier-card:${customerId}`;
-const rank = (tier: HeldTier) => EARNED_TIERS.indexOf(tier);
-const isHeldTier = (value: unknown): value is HeldTier => EARNED_TIERS.some((tier) => tier === value);
 
-function lastShown(customerId: string): Shown | null {
+/** The stored time; null when nothing is stored; undefined when storage can't be read, which never flips. */
+function lastShown(customerId: string): number | null | undefined {
   try {
-    const shown: unknown = JSON.parse(localStorage.getItem(shownKey(customerId)) ?? "null");
-    if (typeof shown !== "object" || shown === null || !("tier" in shown) || !("tierAt" in shown)) return null;
-    const { tier, tierAt } = shown;
-    return isHeldTier(tier) && (tierAt === null || typeof tierAt === "number") ? { tier, tierAt } : null;
-  } catch { return null; }
+    const shown = Number(localStorage.getItem(shownKey(customerId)) ?? Number.NaN);
+    return Number.isFinite(shown) ? shown : null;
+  } catch { return undefined; }
 }
 
-function remember(customerId: string, shown: Shown) {
-  try { localStorage.setItem(shownKey(customerId), JSON.stringify(shown)); } catch { /* Storage blocked: a promotion may play again. */ }
-}
-
-function isPromotion(shown: Shown | null, tier: HeldTier, tierAt: number | null) {
-  if (tierAt === null || Date.now() - tierAt > FLIP_WINDOW_MS) return false;
-  return !shown || ((shown.tierAt === null || tierAt > shown.tierAt) && rank(tier) > rank(shown.tier));
+function remember(customerId: string, tierAt: number | null) {
+  try {
+    if (tierAt === null) localStorage.removeItem(shownKey(customerId));
+    else localStorage.setItem(shownKey(customerId), String(tierAt));
+  } catch { /* Storage blocked: nothing is read back either, so nothing flips. */ }
 }
 
 /** After the flip: one shine across the new metal and a burst of sparks around the card. */
@@ -99,18 +94,17 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
   // Before paint, so the new metal never shows for a frame before it turns.
   useLayoutEffect(() => {
     const shown = lastShown(customerId);
-    const now = { tier, tierAt };
-    if (!isPromotion(shown, tier, tierAt)) {
-      if (shown?.tier !== tier || shown.tierAt !== tierAt) remember(customerId, now);
-      return;
-    }
+    if (shown === undefined) return;
+    const recent = tierAt !== null && Date.now() - tierAt <= FLIP_WINDOW_MS;
+    if (!recent) { if (shown !== null) remember(customerId, null); return; }
+    if (shown !== null && tierAt <= shown) return;
     const flip = playOnce(flipper.current, [{ transform: "rotateY(180deg)" }, { transform: "rotateY(0deg)" }],
       { duration: 900, delay: 400, easing: "cubic-bezier(0.6, -0.2, 0.25, 1.25)", fill: "backwards" });
-    if (!flip) { remember(customerId, now); return; }
+    if (!flip) { remember(customerId, tierAt); return; }
     let after: (() => void) | undefined;
-    flip.finished.then(() => { remember(customerId, now); after = celebrate(sweep.current, sparks.current); }, () => {});
+    flip.finished.then(() => { remember(customerId, tierAt); after = celebrate(sweep.current, sparks.current); }, () => {});
     return () => { flip.cancel(); after?.(); };
-  }, [customerId, tier, tierAt]);
+  }, [customerId, tierAt]);
 
   // Tilt and glare follow the pointer only (no motion sensor), and stop over ⓘ. Read on the wrapper,
   // which doesn't rotate, so the card's edge pulling back as it tilts can't flicker the pointer out.
@@ -138,7 +132,7 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
 
   return (
     // A horizontal drag tilts; vertical scrolling and pinch-zoom stay the page's.
-    <div data-testid="tier-card-area" onPointerMove={tilt} onPointerLeave={settle} onPointerCancel={settle} className={cn("touch-pan-y touch-pinch-zoom perspective-[900px]", className)}>
+    <div data-testid="tier-card-area" onPointerMove={tilt} onPointerLeave={settle} onPointerCancel={settle} className={cn("w-fit max-w-full touch-pan-y touch-pinch-zoom perspective-[900px]", className)}>
       <div
         ref={cardRef}
         role="group"
