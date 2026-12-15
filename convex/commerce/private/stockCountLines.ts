@@ -9,24 +9,29 @@ import { readLotMovement } from './stockExpansionLedger';
  * `addNewStockToOpenCount` for every movement, so this module must not import the ledger.
  */
 
-/** A round never holds more lines than this; the rest is counted in another round. */
+/** A round sent with more lines than this counts as partial; adding items stops here. */
 export const COUNT_LINE_CAP = 5_000;
+/** New stock is counted up to one past this, so the check stays one bounded read: past it, "more than 100". */
+export const NEW_STOCK_SHOWN = 100;
 
-type Session = Doc<'stockCountSessions'>;
 type Line = Doc<'stockCountLines'>;
 export type CountLineSeed = Omit<Line, '_id' | '_creationTime'>;
-
-/** States in which a round still gains lines. Posting and closed rounds are left alone. */
-const OPEN_FOR_LINES: ReadonlySet<Session['state']> = new Set(['preparing', 'counting', 'review', 'recount']);
+type RoundRef = { _id: Id<'stockCountSessions'>; branchId: Id<'branches'> };
 
 /** Stock arriving at the branch. Sales and counts never add a line. */
 const NEW_STOCK_KINDS: ReadonlySet<Doc<'stockMovements'>['kind']> = new Set([
   'opening', 'purchase_receipt', 'direct_receipt', 'transfer_in', 'return', 'taken_back', 'adjust', 'correction', 'lot_adjustment',
 ]);
 
-export function readOpenCount(ctx: QueryCtx, branchId: Id<'branches'>) {
-  return expansionRead(ctx, () => ctx.db.query('stockCountSessions')
-    .withIndex('by_branchId_and_open', q => q.eq('branchId', branchId).eq('open', true)).first());
+/** The branch's open round as the ledger and the sale path see it, without the round document. */
+export function readOpenRoundMarker(ctx: QueryCtx, branchId: Id<'branches'>) {
+  return expansionRead(ctx, () => ctx.db.query('stockCountOpenRounds').withIndex('by_branchId', q => q.eq('branchId', branchId)).first());
+}
+
+/** Drops a round's marker when it closes (cancelled or posted). */
+export async function removeOpenRoundMarker(ctx: MutationCtx, sessionId: Id<'stockCountSessions'>) {
+  const marker = await ctx.db.query('stockCountOpenRounds').withIndex('by_sessionId', q => q.eq('sessionId', sessionId)).unique();
+  if (marker) await ctx.db.delete(marker._id);
 }
 
 /** Every line of one item in a round: one per lot, plus found lots. */
@@ -40,14 +45,20 @@ export function firstCountLineForItem(ctx: QueryCtx, sessionId: Id<'stockCountSe
     q.eq('sessionId', sessionId).eq('variantId', variantId)).first());
 }
 
+/** Lines that stock arriving after the start added and nobody has counted yet, up to NEW_STOCK_SHOWN + 1. */
+export async function countPendingNewStock(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>): Promise<number> {
+  return (await expansionRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_newStockPending', q =>
+    q.eq('sessionId', sessionId).eq('newStockPending', true)).take(NEW_STOCK_SHOWN + 1))).length;
+}
+
 export async function countItemLabel(ctx: QueryCtx, variant: Doc<'productVariants'>) {
   const name = variant.productName ?? (await expansionRead(ctx, () => ctx.db.get(variant.productId)))?.name;
   return name ? `${name} · ${variant.label}` : variant.label;
 }
 
-export function countLineBase(session: Session, variant: Doc<'productVariants'>, label: string): CountLineSeed {
+export function countLineBase(round: RoundRef, variant: Doc<'productVariants'>, label: string): CountLineSeed {
   return {
-    sessionId: session._id, branchId: session.branchId, variantId: variant._id,
+    sessionId: round._id, branchId: round.branchId, variantId: variant._id,
     barcode: variant.barcode?.trim() || undefined, sku: variant.sku, label,
     status: 'pending', snapshotOnHand: 0, snapshotRevision: 0, changed: false, overRule: false, recountRound: 0, revision: 0,
   };
@@ -62,11 +73,12 @@ export async function insertCountLines(ctx: MutationCtx, seeds: CountLineSeed[])
 
 /**
  * Called by the ledger after every movement. When stock arrives at a branch with an open round:
- * - a found-lot line whose code now names a real lot of the item is tied to that lot, so the
- *   round never lists one lot twice (any scope);
- * - in a whole-branch round, an item or lot with no line gets a pending line (`addedAfterStart`),
- *   so a full send waits until it is counted. Past the line cap the round becomes partial.
- * Costs one indexed read when no round is open; the line lookups run only when one is.
+ * - a found-lot line whose code and expiry are those of a real lot of the item is tied to that lot,
+ *   so the round never lists one lot twice (any scope);
+ * - in a whole-branch round, an item or lot with no line gets a pending line flagged `newStockPending`,
+ *   so a full send waits until it is counted.
+ * Reads the branch's open-round marker and the round's lines, never the round document, so receipts
+ * never conflict with counters saving. Costs one indexed read when no round is open.
  */
 export async function addNewStockToOpenCount(ctx: MutationCtx, movement: {
   branchId: Id<'branches'>; variantId: Id<'productVariants'>; delta: number; kind: Doc<'stockMovements'>['kind'];
@@ -75,44 +87,40 @@ export async function addNewStockToOpenCount(ctx: MutationCtx, movement: {
   lotEvidence: boolean;
 }) {
   if (movement.delta <= 0 || !NEW_STOCK_KINDS.has(movement.kind)) return;
-  const session = await readOpenCount(ctx, movement.branchId);
-  if (!session || !OPEN_FOR_LINES.has(session.state)) return;
-  const wholeBranch = session.scope.kind === 'branch';
+  const marker = await readOpenRoundMarker(ctx, movement.branchId);
+  if (!marker?.acceptsNewStock) return;
+  const { sessionId } = marker;
+  const { branchId, variantId } = movement;
+  const wholeBranch = marker.scopeKind === 'branch';
   const evidence = movement.lotEvidence ? await readLotMovement(ctx, movement.movementId) : null;
   if (!evidence && !wholeBranch) return;
-  const seed = async () => ({
-    ...countLineBase(session, movement.variant, await countItemLabel(ctx, movement.variant)), addedAfterStart: true,
+  const seed = async (): Promise<CountLineSeed> => ({
+    ...countLineBase({ _id: sessionId, branchId }, movement.variant, await countItemLabel(ctx, movement.variant)),
+    addedAfterStart: true, newStockPending: true,
   });
+  const lotLines = (lotId: Id<'stockLots'> | undefined) => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q =>
+    q.eq('sessionId', sessionId).eq('variantId', variantId).eq('lotId', lotId));
   const seeds: CountLineSeed[] = [];
   if (!evidence) {
-    if (await firstCountLineForItem(ctx, session._id, movement.variantId)) return;
+    if (await firstCountLineForItem(ctx, sessionId, variantId)) return;
     seeds.push({ ...await seed(), snapshotOnHand: movement.level.onHand, snapshotRevision: movement.level.revision });
   } else {
-    const listed = await countLinesForItem(ctx, session._id, movement.variantId);
     for (const lotId of new Set(evidence.allocations.map(row => row.lotId))) {
-      if (listed.some(line => line.lotId === lotId)) continue;
-      const unresolved = listed.filter(line => line.foundLot && !line.lotId);
+      if (await expansionRead(ctx, () => lotLines(lotId).first())) continue;
+      const unresolved = (await expansionRead(ctx, () => lotLines(undefined).take(maxActiveLots))).filter(line => line.foundLot);
       const lot = unresolved.length ? await expansionRead(ctx, () => ctx.db.get(lotId)) : null;
-      const found = lot && unresolved.find(line => line.foundLot!.code === lot.code);
+      // The counter found this very lot: same code and expiry. A different expiry is another lot, with its own line.
+      const found = lot && unresolved.find(line => line.foundLot!.code === lot.code && line.foundLot!.expiresAt === lot.expiresAt);
       if (found) {
         reserveWrites(ctx, 1);
         await ctx.db.patch(found._id, { lotId });
-        found.lotId = lotId;
         continue;
       }
       if (!wholeBranch) continue;
       const balance = await expansionRead(ctx, () => ctx.db.query('stockLotBalances')
-        .withIndex('by_branchId_and_lotId', q => q.eq('branchId', movement.branchId).eq('lotId', lotId)).unique());
+        .withIndex('by_branchId_and_lotId', q => q.eq('branchId', branchId).eq('lotId', lotId)).unique());
       seeds.push({ ...await seed(), lotId, snapshotOnHand: balance?.onHand ?? 0, snapshotRevision: balance?.revision ?? 0 });
     }
   }
-  if (!seeds.length) return;
-  const kept = seeds.slice(0, Math.max(0, COUNT_LINE_CAP - session.totals.lines));
-  await insertCountLines(ctx, kept);
-  reserveWrites(ctx, 1);
-  await ctx.db.patch(session._id, {
-    totals: { ...session.totals, lines: session.totals.lines + kept.length, newStock: (session.totals.newStock ?? 0) + kept.length },
-    revision: session.revision + 1,
-    ...(kept.length < seeds.length ? { partial: true } : {}),
-  });
+  if (seeds.length) await insertCountLines(ctx, seeds);
 }

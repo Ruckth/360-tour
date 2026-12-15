@@ -205,6 +205,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         await ctx.db.insert('stockCountSessions', { ...roundFields, state: 'cancelled', open: false, startedAt: now - 1000 - i, cancelReason: 'Old' });
       }
       const countSessionId = await ctx.db.insert('stockCountSessions', { ...roundFields, state: 'counting', open: true, startedAt: now });
+      await ctx.db.insert('stockCountOpenRounds', { branchId: hotBranchId, sessionId: countSessionId, scopeKind: 'branch', acceptsNewStock: true, salesMode: 'keep' });
       for (let i = 0; i < 600; i++) {
         const counted = i % 2 === 0;
         await ctx.db.insert('stockCountLines', {
@@ -338,7 +339,14 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     }
 
     const identity = { issuer: 'test', subject: 'buyer20', tokenIdentifier: 'test|buyer20', email: 'buyer20@example.com', emailVerified: true };
-    const setRoundOpen = (open: boolean) => t.run(async (ctx) => { await ctx.db.patch(setup.countSessionId, { open }); });
+    const setRoundOpen = (open: boolean) => t.run(async (ctx) => {
+      await ctx.db.patch(setup.countSessionId, { open });
+      const marker = await ctx.db.query('stockCountOpenRounds').withIndex('by_sessionId', q => q.eq('sessionId', setup.countSessionId)).unique();
+      if (!open && marker) await ctx.db.delete(marker._id);
+      if (open && !marker) {
+        await ctx.db.insert('stockCountOpenRounds', { branchId: setup.hotBranchId, sessionId: setup.countSessionId, scopeKind: 'branch', acceptsNewStock: true, salesMode: 'keep' });
+      }
+    });
 
     // 50 untracked lines of items the hot branch already stocks.
     const untrackedReceipt = (tag: string) => t.run(async (ctx) => {
@@ -424,19 +432,21 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     expect(trackedStats.ranges, '50-line tracked receipt ranges').toBeLessThanOrEqual(550);
     expect(trackedStats.writes, '50-line tracked receipt writes').toBeLessThanOrEqual(500);
 
-    // While a whole-branch count is open, each line also reads the round and looks up its count line (+1 range, +2 docs).
-    // Items the round already lists write nothing more. Bound: <= 450 docs, <= 325 ranges, <= 350 writes.
+    // While a whole-branch count is open, each line also reads the branch's open-round marker (never the round document,
+    // which counters write) and looks up its count line (+1 range, +2 docs). Items the round already lists write nothing
+    // more. Bound: <= 450 docs, <= 325 ranges, <= 350 writes. Measured: 308 docs, 312 ranges, 309 writes.
     expect(duringCount.documents, '50-line receipt during a count docs read').toBeLessThanOrEqual(450);
     expect(duringCount.ranges, '50-line receipt during a count ranges').toBeLessThanOrEqual(325);
     expect(duringCount.writes, '50-line receipt during a count writes').toBeLessThanOrEqual(350);
 
-    // Worst case: every line is a new lot of a new item, so each one also reads its lot movement and lot balance, and
-    // adds a pending count line and a round update (+4 ranges, +4 docs, +2 writes per line).
-    // Bound: the tracked gate plus that: <= 550 docs, <= 750 ranges, <= 600 writes.
-    expect(trackedDuringCount.pendingCountLines, 'every new lot joins the open whole-branch round').toBeGreaterThanOrEqual(50);
+    // Worst case: every line is a new lot of a new item, so each one also reads the marker, its lot movement, its lot's
+    // line, the item's found lots and the lot balance, and adds a pending count line; the round is never written
+    // (+5 ranges, +4 docs, +1 write per line). Bound: the tracked gate plus that: <= 550 docs, <= 800 ranges, <= 550 writes.
+    // Measured: 458 docs, 762 ranges, 509 writes.
+    expect(trackedDuringCount.pendingCountLines, 'every new lot joins the open whole-branch round').toBe(trackedStats.pendingCountLines + 50);
     expect(trackedDuringCount.documents, '50-line tracked receipt during a count docs read').toBeLessThanOrEqual(550);
-    expect(trackedDuringCount.ranges, '50-line tracked receipt during a count ranges').toBeLessThanOrEqual(750);
-    expect(trackedDuringCount.writes, '50-line tracked receipt during a count writes').toBeLessThanOrEqual(600);
+    expect(trackedDuringCount.ranges, '50-line tracked receipt during a count ranges').toBeLessThanOrEqual(800);
+    expect(trackedDuringCount.writes, '50-line tracked receipt during a count writes').toBeLessThanOrEqual(550);
 
     // One scheduled prepare run: at most 100 source rows and about 100 lines (one item's lots can carry it past).
     // Documented bound per run: <= 800 docs, <= 600 ranges, <= 210 writes, well inside the invocation read budget

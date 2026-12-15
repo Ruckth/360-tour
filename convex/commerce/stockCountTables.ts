@@ -1,6 +1,6 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { countEntryMode, countLineStatus, countSalesMode, countScope, countState, countTotals, foundLot } from './stockValidators';
+import { countEntryMode, countLineStatus, countSalesMode, countScope, countScopeKind, countState, countTotals, foundLot } from './stockValidators';
 
 /**
  * Stocktake rounds. A round's lines carry the live balance read when each count was saved
@@ -51,7 +51,13 @@ export const stockCountTables = {
     reasonCode: v.optional(v.string()), note: v.optional(v.string()),
     frozenDelta: v.optional(v.number()), movementId: v.optional(v.id('stockMovements')), postSkip: v.optional(v.string()),
     revision: v.number(), addedAfterStart: v.optional(v.boolean()),
+    /**
+     * Added by stock that arrived after the start; true until the line's first save. The round's `totals.lines`
+     * takes the line in at that save, so the stock ledger never writes the round.
+     */
+    newStockPending: v.optional(v.boolean()),
   }).index('by_sessionId_and_status', ['sessionId', 'status'])
+    .index('by_sessionId_and_newStockPending', ['sessionId', 'newStockPending'])
     .index('by_sessionId_and_variantId_and_lotId', ['sessionId', 'variantId', 'lotId'])
     .index('by_sessionId_and_changed', ['sessionId', 'changed'])
     .index('by_sessionId_and_barcode', ['sessionId', 'barcode']),
@@ -66,4 +72,15 @@ export const stockCountTables = {
     recountRound: v.number(), at: v.number(),
   }).index('by_sessionId_and_actor_and_clientKey', ['sessionId', 'actor', 'clientKey'])
     .index('by_lineId', ['lineId']),
+
+  /**
+   * One row per open round, written only at start, on rare state changes and at close, so the stock ledger checks
+   * for an open round without reading the round document that every save writes. `acceptsNewStock`: arriving stock
+   * still joins the round. `salesMode` is read by the sale path.
+   */
+  stockCountOpenRounds: defineTable({
+    branchId: v.id('branches'), sessionId: v.id('stockCountSessions'), scopeKind: countScopeKind,
+    acceptsNewStock: v.boolean(), salesMode: countSalesMode,
+  }).index('by_branchId', ['branchId'])
+    .index('by_sessionId', ['sessionId']),
 };

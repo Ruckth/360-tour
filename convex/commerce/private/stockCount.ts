@@ -11,7 +11,8 @@ import { readStockAccess } from './stockAccess';
 import { expansionError, physicalLots, readBinPositions, readsTracking, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
 import {
-  COUNT_LINE_CAP, countItemLabel, countLineBase, countLinesForItem, firstCountLineForItem, insertCountLines, readOpenCount, type CountLineSeed,
+  COUNT_LINE_CAP, NEW_STOCK_SHOWN, countItemLabel, countLineBase, countLinesForItem, countPendingNewStock, firstCountLineForItem,
+  insertCountLines, removeOpenRoundMarker, type CountLineSeed,
 } from './stockCountLines';
 import { legacyUnattributedLotCode } from './stockExpansionLedger';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
@@ -77,6 +78,24 @@ function requireTakingCounts(session: Session) {
   }
 }
 
+/**
+ * A line takes a count while the round is counting; in a recount, only the lines sent back. A line that new
+ * stock added stays countable until its first save while the round waits for review or a recount.
+ */
+function requireLineTakingCounts(session: Session, line: Line) {
+  if (line.newStockPending && (session.state === 'review' || session.state === 'recount')) return;
+  requireTakingCounts(session);
+  if (session.state === 'recount' && line.status !== 'recount' && !line.firstCount) {
+    stockError('COUNT_LINE_LOCKED', 'Only the lines sent back can be counted now.');
+  }
+}
+
+/** The branch's open round (at most one). The stock ledger reads the round's marker instead. */
+function readOpenCount(ctx: QueryCtx, branchId: Id<'branches'>) {
+  return stockRead(ctx, () => ctx.db.query('stockCountSessions')
+    .withIndex('by_branchId_and_open', q => q.eq('branchId', branchId).eq('open', true)).first());
+}
+
 export async function readCountSession(ctx: QueryCtx, branchId: Id<'branches'>, sessionId: Id<'stockCountSessions'>) {
   const session = await stockRead(ctx, () => ctx.db.get(sessionId));
   if (!session || session.branchId !== branchId) stockError('COUNT_NOT_FOUND', 'This count was not found in the selected branch.');
@@ -136,9 +155,12 @@ async function unlisted(ctx: QueryCtx, session: Session, seeds: CountLineSeed[])
 
 /**
  * Where the next prepare run starts: a page cursor of the phase's source, how many rows of that page
- * are done, and for a category the last variant read of the current product.
+ * are done and the last of them (`lastId`), and for a category the last variant read of the product in
+ * progress (`lastId` is then that product).
  */
-type PrepareStep = { phase: 'levels' | 'variants' | 'items' | 'bin' | 'category'; page: string | null; skip: number; after?: number };
+type PrepareStep = {
+  phase: 'levels' | 'variants' | 'items' | 'bin' | 'category'; page: string | null; skip: number; lastId?: string; after?: number;
+};
 const PREPARE_PHASES: ReadonlySet<string> = new Set(['levels', 'variants', 'items', 'bin', 'category']);
 
 function prepareStep(cursor: string, kind: Session['scope']['kind']): PrepareStep {
@@ -158,15 +180,25 @@ async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareSte
   const add = async (variant: Doc<'productVariants'> | null, level?: Doc<'stockLevels'>) => {
     if (variant) seeds.push(...await unlisted(ctx, session, await itemLines(ctx, session, variant, level)));
   };
-  const rest = <T>(page: T[], done: boolean, continueCursor: string, index: number, after: PrepareStep | null): PrepareStep | null =>
-    index < page.length ? { ...step, skip: index } : done ? after : { phase: step.phase, page: continueCursor, skip: 0 };
+  // A page read again may have shifted since the last run: a sale can move a row out of it or within it. Resume
+  // after the last row done (or at the product in progress), never past the stored offset; the offset alone
+  // only if that row is gone. Rows read twice are dropped by the line checks.
+  const resume = (page: { _id: string }[]) => {
+    const last = step.lastId === undefined ? -1 : page.findIndex(row => row._id === step.lastId);
+    if (last < 0) return { index: step.skip, after: undefined };
+    const index = Math.min(step.after === undefined ? last + 1 : last, step.skip);
+    return { index, after: index === last ? step.after : undefined };
+  };
+  const rest = (page: { _id: string }[], done: boolean, continueCursor: string, index: number, after: PrepareStep | null): PrepareStep | null =>
+    index < page.length ? { phase: step.phase, page: step.page, skip: index, lastId: page[index - 1]?._id }
+      : done ? after : { phase: step.phase, page: continueCursor, skip: 0 };
   const pageOpts = { numItems: PREPARE_ROWS, cursor: step.page };
   const { branchId } = session;
   if (step.phase === 'levels') {
     // Every balance row at the branch: archived items with stock or a pending recount are counted too.
     const result = await ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q => q.eq('branchId', branchId)).paginate(pageOpts);
     budgetPage(ctx, result.page);
-    let index = step.skip;
+    let { index } = resume(result.page);
     for (; index < result.page.length && !full(); index++) {
       const level = result.page[index];
       if (level.onHand !== 0 || level.needsRecount) await add(await stockRead(ctx, () => ctx.db.get(level.variantId)), level);
@@ -177,7 +209,7 @@ async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareSte
     const result = await ctx.db.query('productVariants').withIndex('by_active_product', q =>
       q.eq('status', 'active').lte('productStatus', 'active')).paginate(pageOpts);
     budgetPage(ctx, result.page);
-    let index = step.skip;
+    let { index } = resume(result.page);
     for (; index < result.page.length && !full(); index++) {
       const variant = result.page[index];
       const productStatus = variant.productStatus ?? (await stockRead(ctx, () => ctx.db.get(variant.productId)))?.status;
@@ -199,7 +231,7 @@ async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareSte
     const result = await ctx.db.query('stockBinPositions').withIndex('by_branchId_and_binId', q =>
       q.eq('branchId', branchId).eq('binId', binId)).paginate(pageOpts);
     budgetPage(ctx, result.page);
-    let index = step.skip;
+    let { index } = resume(result.page);
     for (; index < result.page.length && !full(); index++) {
       const position = result.page[index];
       const variant = await stockRead(ctx, () => ctx.db.get(position.variantId));
@@ -215,8 +247,7 @@ async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareSte
   const result = await ctx.db.query('products').withIndex('by_categoryId_and_status', q =>
     q.eq('categoryId', session.scope.categoryId!).eq('status', 'active')).paginate({ numItems: PREPARE_PRODUCTS, cursor: step.page });
   budgetPage(ctx, result.page);
-  let index = step.skip;
-  let after = step.after;
+  let { index, after } = resume(result.page);
   let examined = 0;
   while (index < result.page.length && examined < PREPARE_ROWS && !full()) {
     const productId = result.page[index]._id;
@@ -232,7 +263,8 @@ async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareSte
     }
     if (!stopped && variants.length < want) { index++; after = undefined; }
   }
-  const next: PrepareStep | null = index < result.page.length ? { phase: 'category', page: step.page, skip: index, after }
+  const lastId = after === undefined ? result.page[index - 1]?._id : result.page[index]?._id;
+  const next: PrepareStep | null = index < result.page.length ? { phase: 'category', page: step.page, skip: index, lastId, after }
     : result.isDone ? null : { phase: 'category', page: result.continueCursor, skip: 0 };
   return { seeds, next };
 }
@@ -343,6 +375,7 @@ export async function startCountRound(ctx: MutationCtx, actor: StaffActor, args:
     createdBy: actor.tokenIdentifier, createdByLabel: actor.email, startedAt: now, lastActivityAt: now,
     totals: { lines: 0, counted: 0, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 0,
   });
+  await ctx.db.insert('stockCountOpenRounds', { branchId, sessionId, scopeKind: scope.kind, acceptsNewStock: true, salesMode: 'keep' });
   await appendRecordHistory(ctx, {
     entityType: 'stockCount', entityId: sessionId, actor: actor.email, kind: 'count_started',
     after: { scope: scope.kind, blind: args.blind ?? true, items: itemIds?.length, counters: counters?.length ?? 0 },
@@ -366,7 +399,7 @@ async function sheetLine(ctx: QueryCtx, line: Line, blind: boolean) {
     lotCode: lot?.code ?? line.foundLot?.code, lotExpiresAt: lot?.expiresAt ?? line.foundLot?.expiresAt,
     label: line.label, sku: line.sku, barcode: line.barcode, status: line.status,
     countedQty: line.countedQty, countedAt: line.countedAt, recountRound: line.recountRound, revision: line.revision,
-    addedAfterStart: line.addedAfterStart,
+    addedAfterStart: line.addedAfterStart, newStockPending: line.newStockPending,
     ...(blind ? {} : {
       snapshotOnHand: line.snapshotOnHand, systemAtCount: line.systemAtCount, diff: line.diff, changed: line.changed, overRule: line.overRule,
     }),
@@ -381,9 +414,14 @@ function budgetPage(ctx: QueryCtx, rows: unknown[]) {
   budget.assert();
 }
 
-function sheetTotals(session: Session) {
-  const { lines, counted, changed, overRule } = session.totals;
-  const newStock = session.totals.newStock ?? 0;
+/**
+ * The round's totals with its uncounted new-stock lines (`newStock`, counted up to NEW_STOCK_SHOWN + 1) in
+ * `lines`: the round document holds a new-stock line from its first save, so the ledger never writes it.
+ */
+async function sheetTotals(ctx: QueryCtx, session: Session) {
+  const newStock = await countPendingNewStock(ctx, session._id);
+  const { counted, changed, overRule } = session.totals;
+  const lines = session.totals.lines + newStock;
   return session.blind ? { lines, counted, newStock } : { lines, counted, newStock, changed, overRule };
 }
 
@@ -392,13 +430,16 @@ export async function listCountRounds(ctx: QueryCtx, actor: StaffActor, branchId
   const result = await ctx.db.query('stockCountSessions').withIndex('by_branchId_and_startedAt', q => q.eq('branchId', branchId))
     .order('desc').paginate(stockPage(paginationOpts));
   budgetPage(ctx, result.page);
-  const page = await Promise.all(result.page.map(async session => ({
+  const page = await Promise.all(result.page.map(async session => {
+    const newStock = session.open ? await countPendingNewStock(ctx, session._id) : 0;
+    return {
       _id: session._id, state: session.state, scope: session.scope, scopeLabel: await countScopeLabel(ctx, session),
       blind: session.blind, salesMode: session.salesMode, partial: session.partial ?? false, selfApproved: session.selfApproved ?? false,
       startedAt: session.startedAt, lastActivityAt: session.lastActivityAt, submittedAt: session.submittedAt,
       createdByLabel: session.createdByLabel, cancelReason: session.cancelReason,
-      totals: { lines: session.totals.lines, counted: session.totals.counted },
-  })));
+      totals: { lines: session.totals.lines + newStock, counted: session.totals.counted },
+    };
+  }));
   return { ...result, page };
 }
 
@@ -408,14 +449,17 @@ export async function readCountHeader(ctx: QueryCtx, actor: StaffActor, branchId
   const counter = isCounter(session, actor, access);
   const taking = session.state === 'counting' || session.state === 'recount';
   const closed = session.state === 'posting' || session.state === 'posted' || session.state === 'cancelled';
+  const totals = await sheetTotals(ctx, session);
+  // Past the line cap a round can only be sent as partial.
+  const partial = session.partial === true || totals.lines > COUNT_LINE_CAP;
   return {
     _id: session._id, state: session.state, scope: session.scope, scopeLabel: await countScopeLabel(ctx, session),
-    blind: session.blind, salesMode: session.salesMode, partial: session.partial ?? false, recountUnits: session.recountUnits,
+    blind: session.blind, salesMode: session.salesMode, partial, recountUnits: session.recountUnits,
     counters: session.counters ?? [], createdByLabel: session.createdByLabel, startedAt: session.startedAt,
     lastActivityAt: session.lastActivityAt, submittedAt: session.submittedAt, cancelReason: session.cancelReason,
-    selfApproved: session.selfApproved ?? false, lineCapReached: session.totals.lines >= COUNT_LINE_CAP,
+    selfApproved: session.selfApproved ?? false, lineCapReached: totals.lines >= COUNT_LINE_CAP,
     prepareFailed: session.state === 'preparing' && session.prepareError !== undefined,
-    totals: sheetTotals(session), revision: session.revision,
+    totals, revision: session.revision,
     permissions: {
       canCount: counter && taking,
       notCounter: access.canCount && !counter,
@@ -549,12 +593,9 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
       results.push({ kind: 'saved', lineId: prior.lineId, clientKey: entry.clientKey, countedQty: prior.countedQty, revision: prior.lineRevision });
       continue;
     }
-    requireTakingCounts(session);
     const line = await stockRead(ctx, () => ctx.db.get(entry.lineId));
     if (!line || line.sessionId !== session._id) stockError('COUNT_LINE_NOT_FOUND', 'This line is not in the count.');
-    if (session.state === 'recount' && line.status !== 'recount' && !line.firstCount) {
-      stockError('COUNT_LINE_LOCKED', 'Only the lines sent back can be counted now.');
-    }
+    requireLineTakingCounts(session, line);
     if (line.revision !== entry.expectedRevision) {
       results.push(await conflictResult(ctx, line, entry.clientKey));
       continue;
@@ -566,12 +607,15 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
     const overRule = changed && Math.abs(diff) >= session.recountUnits;
     const wasCounted = line.status === 'counted';
     totals.counted += wasCounted ? 0 : 1;
-    if (line.addedAfterStart && line.status === 'pending') totals.newStock = Math.max(0, (totals.newStock ?? 0) - 1);
+    // A new-stock line joins the round's lines at its first save, whatever its status.
+    totals.lines += Number(line.newStockPending === true);
     totals.changed += Number(changed) - Number(wasCounted && line.changed);
     totals.overRule += Number(overRule) - Number(wasCounted && line.overRule);
     const revision = line.revision + 1;
     reserveWrites(ctx, 2);
-    await ctx.db.patch(line._id, { status: 'counted', countedQty, countedAt: now, systemAtCount, diff, changed, overRule, revision });
+    await ctx.db.patch(line._id, {
+      status: 'counted', countedQty, countedAt: now, systemAtCount, diff, changed, overRule, revision, newStockPending: undefined,
+    });
     await ctx.db.insert('stockCountEntries', {
       sessionId: session._id, lineId: line._id, actor: actor.tokenIdentifier, actorLabel: actor.email, staffGrantId: actor.grantId,
       quantity: entry.quantity, mode: entry.mode, clientKey: entry.clientKey, fingerprint, countedQty, lineRevision: revision,
@@ -727,16 +771,19 @@ export async function sendCountRound(ctx: MutationCtx, actor: StaffActor, args: 
   if (totals.counted === 0) stockError('COUNT_NOTHING_COUNTED', 'Count at least one item before you send.');
   let partial = session.partial;
   if (session.scope.kind === 'branch') {
+    const newStock = await countPendingNewStock(ctx, session._id);
+    // Past the line cap a round is partial: review and posting take at most that many lines.
+    const capped = totals.lines + newStock > COUNT_LINE_CAP;
     if (!args.asPartial) {
-      const newStock = totals.newStock ?? 0;
       if (newStock) {
-        stockError('COUNT_NEW_STOCK', `${newStock === 1 ? '1 item' : `${newStock} items`} got stock after the count started. Count them, or send it as a partial count.`, { items: newStock });
+        const items = newStock > NEW_STOCK_SHOWN ? `More than ${NEW_STOCK_SHOWN} items` : newStock === 1 ? '1 item' : `${newStock} items`;
+        stockError('COUNT_NEW_STOCK', `${items} got stock after the count started. Count them, or send it as a partial count.`, { items: newStock });
       }
-      if (session.partial || totals.counted < totals.lines) {
+      if (session.partial || capped || totals.counted < totals.lines) {
         stockError('COUNT_NOT_FINISHED', `Count all ${totals.lines} items, or send it as a partial count.`, { lines: totals.lines });
       }
     }
-    partial = args.asPartial === true || session.partial === true;
+    partial = args.asPartial === true || session.partial === true || capped;
   }
   await ctx.db.patch(session._id, {
     state: 'review', partial, submittedBy: actor.tokenIdentifier, submittedAt: now, lastActivityAt: now, revision: session.revision + 1,
@@ -763,6 +810,7 @@ export async function cancelCountRound(ctx: MutationCtx, actor: StaffActor, args
     state: 'cancelled', open: false, cancelledBy: actor.tokenIdentifier, cancelledAt: now, cancelReason: reason,
     prepareCursor: undefined, lastActivityAt: now, revision: session.revision + 1,
   });
+  await removeOpenRoundMarker(ctx, session._id);
   await appendRecordHistory(ctx, {
     entityType: 'stockCount', entityId: session._id, actor: actor.email, kind: 'count_cancelled', reason, before: { state: session.state },
   });

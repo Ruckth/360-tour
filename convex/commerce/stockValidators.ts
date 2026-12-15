@@ -35,8 +35,8 @@ export const countState = v.union(
 export const countSalesMode = v.union(v.literal('keep'), v.literal('pause'));
 export const countLineStatus = v.union(v.literal('pending'), v.literal('counted'), v.literal('recount'));
 export const countEntryMode = v.union(v.literal('replace'), v.literal('add'));
-/** `newStock`: lines added because stock arrived after a whole-branch round started, still not counted. */
+/** `lines` holds every line except new-stock lines still waiting for their first save (see `newStockPending`). */
 export const countTotals = v.object({
-  lines: v.number(), counted: v.number(), changed: v.number(), overRule: v.number(), newStock: v.optional(v.number()),
+  lines: v.number(), counted: v.number(), changed: v.number(), overRule: v.number(),
 });
 export const foundLot = v.object({ code: v.string(), expiresAt: v.number() });
