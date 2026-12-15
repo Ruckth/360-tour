@@ -1353,6 +1353,18 @@ describe("Customer value", () => {
     expect([...card().querySelectorAll("li")].map((li) => li.querySelector(".tabular-nums")?.textContent)).toEqual(["63 / 100", "95 / 100", "93 / 100", "Doesn't count"]);
   });
 
+  it("puts the tier card in the profile header for a guest with a tier, without VIP, and none without a tier", async () => {
+    const header = () => [...document.querySelectorAll("header")].find((el) => el.textContent?.includes("Nicha Sutham"))!;
+    state.value = { ...summary, finance };
+    await renderProfile();
+    expect(header().querySelector('[data-testid="tier-card"]')?.getAttribute("data-tier")).toBe("gold");
+    expect(header().textContent).toContain("฿113,600 to Platinum");
+    expect(header().innerHTML).not.toMatch(/vip/i);
+    state.value = { ...summary, tier: "none", tierSpend: 0, spend: 0, finance: null };
+    await renderProfile();
+    expect(document.querySelector('[data-testid="tier-card"]')).toBeNull();
+  });
+
   it("says Updating… while the value is being counted, and shows no result before the first count", async () => {
     state.value = { ...summary, updating: true, finance: null };
     await renderProfile();

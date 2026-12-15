@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { REVENUE_CAP, TIER_FROM, type Lifecycle, type Tier } from "convex/shared/customerValue";
+import { CLAWBACK_MS, REVENUE_CAP, TIER_FROM, type Lifecycle, type Tier } from "convex/shared/customerValue";
 import { resortMidnight } from "convex/shared/time";
 import { TriangleAlert } from "lucide-react";
 import { useId, type ReactNode } from "react";
@@ -18,7 +18,15 @@ export type ValueSummary = Omit<NonNullable<FunctionReturnType<typeof api.pos.cu
 type Value = NonNullable<FunctionReturnType<typeof api.pos.customerValue.customerValue>>;
 type Finance = NonNullable<Value["finance"]>;
 
-const NEXT_TIER: Partial<Record<Tier, { name: string; from: number }>> = {
+/** The earned tiers, lowest first. */
+export const EARNED_TIERS = ["bronze", "silver", "gold", "platinum"] as const satisfies readonly Tier[];
+export type HeldTier = (typeof EARNED_TIERS)[number];
+/** The tier basis (satang) where a tier starts on the ladder: Bronze comes with the first paid visit. */
+export const tierStart = (tier: HeldTier) => (tier === "bronze" ? 0 : TIER_FROM[tier]);
+/** What can and can't lower an earned tier ("it"), for the Value card and the tier ladder. */
+export const TIER_CLAWBACK_NOTE = `Inactivity and partial refunds don't lower it; a void or full refund within ${Math.round(CLAWBACK_MS / 86_400_000)} days of reaching it can.`;
+
+export const NEXT_TIER: Partial<Record<Tier, { name: string; from: number }>> = {
   none: { name: "Silver", from: TIER_FROM.silver }, bronze: { name: "Silver", from: TIER_FROM.silver },
   silver: { name: "Gold", from: TIER_FROM.gold }, gold: { name: "Platinum", from: TIER_FROM.platinum },
 };
@@ -98,7 +106,7 @@ function ValueFacts({ value }: { value: Value }) {
   return <>
     <dl className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
       <Fact label="Tier" value={value.tier === "none" ? "No tier yet" : <TierBadge tier={value.tier} className="text-sm" />}
-        hint={<>Earned from lifetime spend{value.tierAt ? ` (reached ${staffDate(value.tierAt)})` : ""}. Counts stays once they start. Inactivity and partial refunds don&apos;t lower it; a void or full refund within 30 days of reaching it can.{next ? ` ${formatMoney(Math.max(0, next.from - value.tierSpend))} more to ${next.name}.` : ""}</>} />
+        hint={<>Earned from lifetime spend{value.tierAt ? ` (reached ${staffDate(value.tierAt)})` : ""}. Counts stays once they start. {TIER_CLAWBACK_NOTE}{next ? ` ${formatMoney(Math.max(0, next.from - value.tierSpend))} more to ${next.name}.` : ""}</>} />
       <Fact label="Lifecycle" value={LIFECYCLE[value.lifecycle].label}
         hint={value.lastVisit ? `${LIFECYCLE[value.lifecycle].hint} Last visit ${resortDateLabel(value.lastVisit)}.` : LIFECYCLE[value.lifecycle].hint} />
       <Fact label="Last stay" value={value.lastStay ? resortDateLabel(value.lastStay) : "No completed stay"}
