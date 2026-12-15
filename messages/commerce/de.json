@@ -1325,6 +1325,7 @@
           "notCounting": "Diese Inventur nimmt gerade keine Zählungen an.",
           "notCounter": "Sie zählen bei dieser Inventur nicht mit.",
           "lineLocked": "Jetzt können nur die zurückgegebenen Zeilen gezählt werden.",
+          "recountNotYours": "Diese Zeile wurde an eine andere Person zum Zählen zurückgegeben.",
           "lineGone": "Diese Zeile ist nicht mehr in der Inventur. Laden Sie die Seite neu.",
           "noLots": "{product} hat hier keine Chargen auf Lager. Fügen Sie die gefundene Charge als gefundene Charge hinzu.",
           "lineCap": "Diese Inventur ist voll. Zählen Sie den Rest in einer weiteren Runde.",

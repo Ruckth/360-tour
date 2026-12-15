@@ -17,6 +17,7 @@ const CODES: Record<string, { key: string; arg?: [string, string] }> = {
   COUNT_NOT_COUNTING: { key: "errors.notCounting" },
   COUNT_NOT_COUNTER: { key: "errors.notCounter" },
   COUNT_LINE_LOCKED: { key: "errors.lineLocked" },
+  COUNT_RECOUNT_NOT_YOURS: { key: "errors.recountNotYours" },
   COUNT_LINE_NOT_FOUND: { key: "errors.lineGone" },
   INVALID_COUNT_QUANTITY: { key: "entry.whole" },
   COUNT_TOO_LARGE: { key: "entry.tooLarge" },

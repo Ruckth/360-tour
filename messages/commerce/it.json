@@ -1325,6 +1325,7 @@
           "notCounting": "Questo inventario ora non accetta conteggi.",
           "notCounter": "Non sei tra gli addetti di questo inventario.",
           "lineLocked": "Ora si possono contare solo le righe rimandate.",
+          "recountNotYours": "Questa riga è stata rimandata a un'altra persona per il conteggio.",
           "lineGone": "Questa riga non è più nell'inventario. Ricarica la pagina.",
           "noLots": "{product} non ha lotti in giacenza qui. Aggiungi il lotto che trovi come lotto trovato.",
           "lineCap": "Questo inventario è pieno. Conta il resto in un altro giro.",

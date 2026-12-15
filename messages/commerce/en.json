@@ -1325,6 +1325,7 @@
           "notCounting": "This count isn't taking counts now.",
           "notCounter": "You're not a counter on this count.",
           "lineLocked": "Only the lines sent back can be counted now.",
+          "recountNotYours": "This line was sent back to another counter.",
           "lineGone": "This line is no longer in the count. Reload the page.",
           "noLots": "{product} has no lots in stock here. Add the lot you find as a found lot.",
           "lineCap": "This count is full. Count the rest in another round.",

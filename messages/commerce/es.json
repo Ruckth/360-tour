@@ -1325,6 +1325,7 @@
           "notCounting": "Este recuento no admite cantidades ahora.",
           "notCounter": "No eres contador en este recuento.",
           "lineLocked": "Ahora solo se pueden contar las líneas devueltas.",
+          "recountNotYours": "Esta línea se devolvió a otra persona para contarla.",
           "lineGone": "Esta línea ya no está en el recuento. Recarga la página.",
           "noLots": "{product} no tiene lotes en stock aquí. Añade el lote que encuentres como lote encontrado.",
           "lineCap": "Este recuento está lleno. Cuenta el resto en otra ronda.",

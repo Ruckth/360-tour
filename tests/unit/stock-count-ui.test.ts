@@ -94,7 +94,7 @@ function header(over: Record<string, unknown> = {}): CountHeader {
   const blind = (over.blind as boolean | undefined) ?? true;
   return {
     _id: sessionId, state: "counting", scope: { kind: "branch" }, scopeLabel: "Whole branch", blind, salesMode: "keep",
-    partial: false, recountUnits: 4, counters: [], createdByLabel: "Ploy", startedAt: Date.UTC(2026, 11, 15, 2), lastActivityAt: Date.UTC(2026, 11, 15, 2),
+    partial: false, recountUnits: 4, recountRound: 0, counters: [], createdByLabel: "Ploy", startedAt: Date.UTC(2026, 11, 15, 2), lastActivityAt: Date.UTC(2026, 11, 15, 2),
     selfApproved: false, lineCapReached: false, prepareFailed: false, revision: 1,
     totals: blind ? { lines: 3, counted: 0, newStock: 0 } : { lines: 3, counted: 0, newStock: 0, changed: 0, overRule: 0 },
     permissions: { canCount: true, notCounter: false, canLead: true, canSend: true, canCancel: true, canAddItems: false },
@@ -567,7 +567,7 @@ describe("which lines take a count", () => {
   const sent = { state: "review", submittedAt: Date.UTC(2026, 11, 15, 7, 2), totals: { lines: 2, counted: 1, newStock: 1 } };
   const reviewing = (canCount: boolean) => ({ canCount, notCounter: false, canLead: false, canSend: false, canCancel: false, canAddItems: false });
 
-  it("takes no counts in review while the header says canCount is off (the header D1a sends)", async () => {
+  it("takes no counts in review once no new stock waits: the header turns canCount off", async () => {
     const fresh = line("Toner", { addedAfterStart: true, newStockPending: true });
     await showSheet(header({ ...sent, permissions: reviewing(false) }), [fresh, line("Shampoo", { status: "counted", countedQty: 4 })]);
     expect(box("Toner")).toBeNull();
@@ -575,31 +575,51 @@ describe("which lines take a count", () => {
     expect(text()).toContain("Not counted · new stock");
   });
 
-  // Depends on D2a's header: canCount stays on in review while new stock waits, and a line new stock added
-  // stays countable after its first save until the lead approves it or sends it back.
+  // The header keeps canCount on in review while new stock never sent back waits; such a line stays countable
+  // after its first save until the lead approves the round or sends the line back.
   it("lets a counter count new stock in review, before and after its first save, and nothing else", async () => {
     const fresh = line("Toner", { addedAfterStart: true, newStockPending: true });
     const savedFresh = line("Mask", { addedAfterStart: true, status: "counted", countedQty: 1 });
+    const recounted = line("Balm", { addedAfterStart: true, status: "counted", countedQty: 2, recountRound: 1 });
     const done = line("Shampoo", { status: "counted", countedQty: 4 });
-    await showSheet(header({ ...sent, permissions: reviewing(true) }), [fresh, savedFresh, done]);
+    await showSheet(header({ ...sent, recountRound: 1, permissions: reviewing(true) }), [fresh, savedFresh, recounted, done]);
     expect(box("Toner")).not.toBeNull();
     expect(box("Mask")).not.toBeNull();
+    expect(box("Balm")).toBeNull();
     expect(box("Shampoo")).toBeNull();
     expect(text()).toContain("Not counted · new stock");
   });
 
-  it("opens a recount on the lines sent back, keeps new stock countable and the rest read-only", async () => {
-    const sentBack = line("Shampoo", { status: "recount", recountRound: 1 });
+  it("opens a recount on the lines sent back in it, keeps new stock countable and the rest read-only", async () => {
+    const sentBack = line("Shampoo", { status: "recount", recountRound: 2 });
+    const recounted = line("Cream", { status: "counted", countedQty: 3, recountRound: 2 });
+    const earlier = line("Soap", { status: "counted", countedQty: 5, recountRound: 1 });
     const fresh = line("Toner", { addedAfterStart: true, newStockPending: true });
     const savedFresh = line("Mask", { addedAfterStart: true, status: "counted", countedQty: 1 });
     const kept = line("Serum", { status: "counted", countedQty: 2 });
-    await showSheet(header({ state: "recount", totals: { lines: 4, counted: 3, newStock: 1 } }), [sentBack, fresh, savedFresh, kept]);
+    await showSheet(header({ state: "recount", recountRound: 2, totals: { lines: 6, counted: 5, newStock: 1 } }),
+      [sentBack, recounted, earlier, fresh, savedFresh, kept]);
     expect(button("Recount")!.getAttribute("aria-pressed")).toBe("true");
     expect(box("Shampoo")).not.toBeNull();
+    expect(box("Cream")).not.toBeNull();
+    expect(box("Soap")).toBeNull();
     expect(box("Toner")).not.toBeNull();
     expect(box("Mask")).not.toBeNull();
     expect(box("Serum")).toBeNull();
     expect(text()).toContain("New stock arrived after the count started: 1 not counted yet.");
+  });
+
+  it("says so when the server refuses a line sent back to another counter", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    saveCounts().mockImplementation(async ({ entries }: { entries: Entry[] }) => ({
+      results: [{ kind: "refused", lineId: entries[0].lineId, clientKey: entries[0].clientKey, code: "COUNT_RECOUNT_NOT_YOURS", message: "x" }],
+      revision: 2,
+    }));
+    await showSheet(header({ state: "recount", recountRound: 1, permissions: { ...reviewing(true), canSend: true } }),
+      [line("Shampoo", { status: "recount", recountRound: 1, recountAssignee: "grant_other" })]);
+    await typeAndWait(box("Shampoo"), "3");
+    expect(rowOf("variant_Shampoo")).toContain("This line was sent back to another counter.");
+    expect(box("Shampoo").value).toBe("3");
   });
 
   it("follows canCount: a viewer gets no boxes", async () => {

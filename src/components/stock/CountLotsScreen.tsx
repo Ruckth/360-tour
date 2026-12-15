@@ -23,7 +23,7 @@ function foundLine(lineId: Id<"stockCountLines">, variantId: Id<"productVariants
   return {
     _id: lineId, variantId, lotId: undefined, binId: undefined, foundLot: { code, expiresAt }, lotCode: code, lotExpiresAt: expiresAt,
     label, sku: undefined, barcode: undefined, status: "pending", countedQty: undefined, countedAt: undefined, recountRound: 0, revision: 0,
-    addedAfterStart: undefined, newStockPending: undefined,
+    addedAfterStart: undefined, newStockPending: undefined, recountAssignee: undefined,
   };
 }
 

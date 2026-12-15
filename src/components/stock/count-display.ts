@@ -75,16 +75,17 @@ export function isNewStockPending(line: CountLine) {
 
 /**
  * Whether this person can type a count on this line now: any line while counting; in a recount, the
- * lines sent back; and a line new stock added after the start, while the round waits for review or a
- * recount, until the lead approves it or sends it back (it stays countable after its first save).
- * Follows the header's canCount; the server has the last word, and refuses a line on its own.
+ * lines sent back in that recount (counted yet or not); and a line new stock added after the start, never
+ * sent back, while the round waits for review or a recount, until the lead approves it or sends it back
+ * (it stays countable after its first save). Follows the header's canCount; the server has the last
+ * word, and refuses a line on its own (a line sent back to another counter, say).
  */
 export function lineTakesCount(header: CountHeader, line: CountLine) {
   if (!header.permissions.canCount) return false;
   if (header.state === "counting") return true;
   if (header.state !== "review" && header.state !== "recount") return false;
-  if (line.addedAfterStart && line.status !== "recount") return true;
-  return header.state === "recount" && (line.status === "recount" || line.recountRound > 0);
+  if (line.addedAfterStart && line.recountRound === 0) return true;
+  return header.state === "recount" && (line.status === "recount" || (line.recountRound > 0 && line.recountRound === header.recountRound));
 }
 
 /** The header's bounded count of uncounted new-stock lines, as shown ("100+" past the bound). */

@@ -494,6 +494,8 @@ export async function readCountHeader(ctx: QueryCtx, actor: StaffActor, branchId
   return {
     _id: session._id, state: session.state, scope: session.scope, scopeLabel: await countScopeLabel(ctx, session),
     blind: session.blind, salesMode: session.salesMode, partial, recountUnits: session.recountUnits,
+    // The recount the lead last sent lines back in (0: none): only its lines take counts in a recount.
+    recountRound: session.recountRound ?? 0,
     counters: session.counters ?? [], createdByLabel: session.createdByLabel, startedAt: session.startedAt,
     lastActivityAt: session.lastActivityAt, submittedAt: session.submittedAt, cancelReason: session.cancelReason,
     selfApproved: session.selfApproved ?? false, lineCapReached: totals.lines >= COUNT_LINE_CAP,

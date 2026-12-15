@@ -1325,6 +1325,7 @@
           "notCounting": "Cet inventaire n'accepte pas de comptage pour le moment.",
           "notCounter": "Vous n'êtes pas compteur sur cet inventaire.",
           "lineLocked": "Seules les lignes renvoyées peuvent être comptées maintenant.",
+          "recountNotYours": "Cette ligne a été renvoyée à une autre personne pour le comptage.",
           "lineGone": "Cette ligne n'est plus dans l'inventaire. Rechargez la page.",
           "noLots": "{product} n'a aucun lot en stock ici. Ajoutez le lot trouvé comme lot trouvé.",
           "lineCap": "Cet inventaire est plein. Comptez le reste dans une autre manche.",

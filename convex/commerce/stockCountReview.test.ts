@@ -173,6 +173,9 @@ async function fixture({ twoLeads = false } = {}) {
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 const refusal = (code: string) => ({ data: expect.objectContaining({ code }) as unknown });
+/** A save whose one line takes no count now: the call succeeds and the line comes back refused. */
+const lineRefused = (code: string, message?: string) =>
+  ({ results: [expect.objectContaining({ kind: 'refused', code, ...(message ? { message } : {}) }) as unknown] });
 /** Waits for the clock to move, so a sale and a count never share a millisecond. */
 const tick = () => { const start = Date.now(); while (Date.now() <= start) { /* spin */ } };
 
@@ -254,9 +257,9 @@ it('sends lines back for a recount: keeps the first count, stays blind, only the
   expect(recount.page).toHaveLength(1);
   expect(recount.page[0]).toMatchObject({ _id: robe._id, recountAssignee: f.secondId });
   for (const key of ['systemAtCount', 'diff', 'snapshotOnHand', 'firstCount', 'changed', 'overRule']) expect(recount.page[0]).not.toHaveProperty(key);
-  // Someone else can't take the assignee's line, and the line can't be counted twice in one save by the wrong person.
-  await expect(f.countAs(sessionId, { Robe: 9 }, f.receiver)).rejects.toMatchObject(refusal('COUNT_RECOUNT_NOT_YOURS'));
-  await expect(f.countAs(sessionId, { 'Serum L-0390': 2 }, f.second)).rejects.toMatchObject(refusal('COUNT_LINE_LOCKED'));
+  // Someone else can't take the assignee's line, and a line not sent back takes no count: each comes back refused.
+  await expect(f.countAs(sessionId, { Robe: 9 }, f.receiver)).resolves.toMatchObject(lineRefused('COUNT_RECOUNT_NOT_YOURS', 'This line was sent back to another counter.'));
+  await expect(f.countAs(sessionId, { 'Serum L-0390': 2 }, f.second)).resolves.toMatchObject(lineRefused('COUNT_LINE_LOCKED'));
   await expect(f.send(sessionId, f.second)).rejects.toMatchObject(refusal('COUNT_RECOUNT_PENDING'));
   await f.countAs(sessionId, { Robe: 10 }, f.second);
   await f.send(sessionId, f.second);
@@ -750,7 +753,7 @@ it('keeps lines new stock added editable in review, each save replacing the last
   await save(5, 'add');
   expect(await f.line(sessionId, 'Tea')).toMatchObject({ status: 'counted', countedQty: 5 });
   // Other lines stay closed in review.
-  await expect(f.countAs(sessionId, { Robe: 9 })).rejects.toMatchObject(refusal('COUNT_NOT_COUNTING'));
+  await expect(f.countAs(sessionId, { Robe: 9 })).resolves.toMatchObject(lineRefused('COUNT_NOT_COUNTING'));
   await expect(f.review(sessionId)).resolves.toMatchObject({ totals: { newStock: 0, changed: 1, missingReasons: 1 } });
   await f.reasonAll(sessionId);
   await f.approve(sessionId);
@@ -986,7 +989,9 @@ it('takes counts in a recount only on the lines sent back in it; earlier ones ke
   await f.reasonAll(sessionId);
   // The second recount sends only Candle back: Robe keeps its count and reason.
   await sendBack('Candle');
-  await expect(f.countAs(sessionId, { Robe: 10 })).rejects.toMatchObject(refusal('COUNT_LINE_LOCKED'));
+  // The header names the recount, so the sheet opens only its lines.
+  await expect(f.receiver.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ state: 'recount', recountRound: 2 });
+  await expect(f.countAs(sessionId, { Robe: 10 })).resolves.toMatchObject(lineRefused('COUNT_LINE_LOCKED', 'Only the lines sent back can be counted now.'));
   await f.countAs(sessionId, { Candle: 0 });
   await f.send(sessionId);
   expect(await f.t.run(ctx => ctx.db.get(robeId))).toMatchObject({ status: 'counted', countedQty: 5, reasonCode: 'entry_error', firstCount: { qty: 3 }, recountRound: 1 });
@@ -994,10 +999,44 @@ it('takes counts in a recount only on the lines sent back in it; earlier ones ke
   // A third sends Robe back again: its first count is still the very first.
   await sendBack('Robe');
   expect(await f.t.run(ctx => ctx.db.get(robeId))).toMatchObject({ status: 'recount', firstCount: { qty: 3, systemAtCount: 10 }, recountRound: 3 });
-  await expect(f.countAs(sessionId, { Candle: 1 })).rejects.toMatchObject(refusal('COUNT_LINE_LOCKED'));
+  await expect(f.countAs(sessionId, { Candle: 1 })).resolves.toMatchObject(lineRefused('COUNT_LINE_LOCKED'));
   await f.countAs(sessionId, { Robe: 10 });
   await f.send(sessionId);
   await expect(f.review(sessionId)).resolves.toMatchObject({ state: 'review', totals: { counted: 2, changed: 0, missingReasons: 0 } });
+});
+
+it('saves “matches the system” in a recount as stock then, and posts nothing for it after a later sale', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] }, blind: false });
+  await f.countAs(sessionId, { Robe: 7 });
+  await f.send(sessionId);
+  await f.reasonAll(sessionId);
+  const { revision } = await f.review(sessionId);
+  const robeId = (await f.line(sessionId, 'Robe'))._id;
+  await f.lead.mutation(count.sendBackForRecount, { branchId: f.branchId, sessionId, lineIds: [robeId], expectedRevision: revision });
+  // Two sell before the recount: the system has 8 when the counter says it matches.
+  tick();
+  await f.move(f.robe, -2, 'sale', { allowNegative: false });
+  tick();
+  const sentBack = await f.line(sessionId, 'Robe');
+  await f.receiver.mutation(count.saveCounts, {
+    branchId: f.branchId, sessionId,
+    entries: [{ lineId: robeId, quantity: 0, mode: 'replace', clientKey: 'recount-match', expectedRevision: sentBack.revision, matchSystem: true }],
+  });
+  expect(await f.t.run(ctx => ctx.db.get(robeId))).toMatchObject({
+    status: 'counted', countedQty: 8, systemAtCount: 8, diff: 0, changed: false, recountRound: 1, firstCount: { qty: 7, systemAtCount: 10 },
+  });
+  const entry = await f.t.run(ctx => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', robeId)).order('desc').first());
+  expect(entry).toMatchObject({ matchSystem: true, quantity: 8, countedQty: 8, recountRound: 1 });
+  await f.send(sessionId);
+  // One more sells after the recount: posting keeps that sale and writes no count movement.
+  tick();
+  await f.move(f.robe, -1, 'sale', { allowNegative: false });
+  await f.approve(sessionId);
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted' });
+  expect(await f.countMovements()).toEqual([]);
+  expect(await f.level(f.robe)).toMatchObject({ onHand: 7 });
 });
 
 it('needs reasons only where the item’s total changed: lot lines netting to zero need none', async () => {
@@ -1090,7 +1129,7 @@ it('shows counting in review only while a line new stock added can still be coun
   await f.countAs(sessionId, { Tea: 6 });
   await f.send(sessionId);
   await expect(header()).resolves.toMatchObject({ state: 'review', permissions: { canCount: false } });
-  await expect(f.countAs(sessionId, { Tea: 7 })).rejects.toMatchObject(refusal('COUNT_NOT_COUNTING'));
+  await expect(f.countAs(sessionId, { Tea: 7 })).resolves.toMatchObject(lineRefused('COUNT_NOT_COUNTING'));
 });
 
 it('counts every active lead, however many other stock roles the branch has', async () => {
