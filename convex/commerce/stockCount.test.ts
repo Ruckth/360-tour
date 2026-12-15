@@ -6,7 +6,7 @@ import type { MutationCtx } from '../_generated/server';
 import { seedTestBranch } from '../testing/staff.test-support';
 import { addCountStaff, countBase, refusal, seedCountItem, fakeCountTimers } from '../testing/stockCount.test-support';
 import { emptyStockRoles } from './private/stockAccess';
-import { prepareCountPage } from './private/stockCount';
+import { prepareCountPage } from './private/stockCountPrepare';
 import { stockSearchFields } from './private/stockCatalog';
 import { writeStockMovement } from './private/stockLedger';
 

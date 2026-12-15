@@ -11,7 +11,7 @@ import * as stockEndpoints from '../../convex/commerce/stock';
 import * as purchasingEndpoints from '../../convex/commerce/purchasing';
 import * as retailEndpoints from '../../convex/pos/retail';
 import * as countEndpoints from '../../convex/commerce/stockCount';
-import { prepareCountPage } from '../../convex/commerce/private/stockCount';
+import { prepareCountPage } from '../../convex/commerce/private/stockCountPrepare';
 import { postCountPage } from '../../convex/commerce/private/stockCountPosting';
 import type { MutationCtx } from '../../convex/_generated/server';
 import { readBudget } from '../../convex/lib/readBudget';

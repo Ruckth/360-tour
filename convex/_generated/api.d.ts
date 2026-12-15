@@ -135,6 +135,7 @@ import type * as commerce_private_stockCatalog from "../commerce/private/stockCa
 import type * as commerce_private_stockCount from "../commerce/private/stockCount.js";
 import type * as commerce_private_stockCountLines from "../commerce/private/stockCountLines.js";
 import type * as commerce_private_stockCountPosting from "../commerce/private/stockCountPosting.js";
+import type * as commerce_private_stockCountPrepare from "../commerce/private/stockCountPrepare.js";
 import type * as commerce_private_stockCountReview from "../commerce/private/stockCountReview.js";
 import type * as commerce_private_stockExceptions from "../commerce/private/stockExceptions.js";
 import type * as commerce_private_stockExpansionLedger from "../commerce/private/stockExpansionLedger.js";
@@ -735,6 +736,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/stockCount": typeof commerce_private_stockCount;
   "commerce/private/stockCountLines": typeof commerce_private_stockCountLines;
   "commerce/private/stockCountPosting": typeof commerce_private_stockCountPosting;
+  "commerce/private/stockCountPrepare": typeof commerce_private_stockCountPrepare;
   "commerce/private/stockCountReview": typeof commerce_private_stockCountReview;
   "commerce/private/stockExceptions": typeof commerce_private_stockExceptions;
   "commerce/private/stockExpansionLedger": typeof commerce_private_stockExpansionLedger;
