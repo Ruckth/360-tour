@@ -364,9 +364,9 @@ it('posts a round of more than 120 changed lines in pages of 50, and a replayed 
   expect(await f.countMovements()).toHaveLength(50);
   await page(first.postCursor!);
   expect(await f.session(sessionId)).toMatchObject({ state: 'posting', postedLines: 100 });
-  // A lead's retry runs the round's current page; the stale scheduled runs find nothing to do.
+  // A retry waits while a page is waiting to run; the stale scheduled runs find nothing to do.
   await expect(f.receiver.mutation(count.retryCountPosting, { branchId: f.branchId, sessionId })).rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
-  await f.lead.mutation(count.retryCountPosting, { branchId: f.branchId, sessionId });
+  await expect(f.lead.mutation(count.retryCountPosting, { branchId: f.branchId, sessionId })).rejects.toMatchObject(refusal('COUNT_STILL_POSTING'));
   await f.drain();
   expect(await f.session(sessionId)).toMatchObject({ state: 'posted', open: false, postedLines: 125, skippedLines: 0 });
   await page('');
@@ -500,7 +500,8 @@ it('skips a found lot whose code was taken with another expiry before posting, a
   expect(await f.session(sessionId)).toMatchObject({ state: 'posted', postedLines: 1, skippedLines: 1 });
   const skipped = (await f.reviewLines(sessionId)).find(row => row.lotCode === 'L-0700');
   expect(skipped).toMatchObject({ postSkip: 'lot_code_taken', posted: false });
-  expect((await f.level(f.serum))!.onHand).toBe(10);
+  // The skipped item is left for a recount.
+  expect(await f.level(f.serum)).toMatchObject({ onHand: 10, needsRecount: true });
   expect((await f.level(f.robe))!.onHand).toBe(9);
 });
 
@@ -811,4 +812,133 @@ it('reviews a round: summary in units, approval state, posting progress; never b
   await f.drain();
   await expect(f.review(sessionId)).resolves.toMatchObject({ state: 'posted', posting: { posted: 3, skipped: 0, approvedByLabel: 'owner@example.com' } });
   expect((await f.reviewLines(sessionId)).every(row => row.posted)).toBe(true);
+});
+
+// ── Posting: stuck pages, skipped lines and clamps ────────────────────────
+
+const holdOf = (f: Fixture, variantId: Id<'productVariants'>, quantity: number, tag: string) => f.t.run(ctx => reserveStock(ctx, {
+  branchId: f.branchId, variantId, sourceKey: `hold-${tag}`, actor: 'till', quantity, expiresAt: Date.now() + 30 * 60_000,
+}));
+const changedLine = async (f: Fixture, sessionId: Id<'stockCountSessions'>) => (await f.t.run(ctx => ctx.db.query('stockCountLines')
+  .withIndex('by_sessionId_and_changed', q => q.eq('sessionId', sessionId).eq('changed', true)).unique()))!;
+
+it('gets a posting stuck on a line the ledger refuses going again: line by line, then that line is skipped and Block stays locked', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  await f.countAs(sessionId, { Robe: 8, 'Serum L-0390': 4, 'Serum L-0431': 5, Candle: 0, Oil: 0 });
+  await f.send(sessionId);
+  await f.reasonAll(sessionId);
+  await f.approve(sessionId);
+  const retry = () => f.lead.mutation(count.retryCountPosting, { branchId: f.branchId, sessionId });
+  // While a page is waiting to run, a retry would only run it twice.
+  await expect(retry()).rejects.toMatchObject(refusal('COUNT_STILL_POSTING'));
+  // Another branch already used the Robe line's movement key: the ledger refuses the line, and every page that holds it fails.
+  const robe = await f.line(sessionId, 'Robe');
+  await f.t.run(ctx => writeStockMovement(ctx, {
+    branchId: f.otherBranchId, variantId: f.robe, delta: 1, kind: 'count', sourceKey: `count:${sessionId}:${robe._id}`, actor: 'other',
+  }));
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posting', postedLines: 0 });
+  await expect(f.review(sessionId)).resolves.toMatchObject({ posting: { stopped: true, skipsLineOnRetry: false }, permissions: { canRetryPosting: true } });
+  // The first retry posts one line at a time, up to the line that fails.
+  await retry();
+  await f.drain();
+  expect((await f.session(sessionId)).state).toBe('posting');
+  await expect(f.review(sessionId)).resolves.toMatchObject({ posting: { stopped: true, skipsLineOnRetry: true } });
+  // The next skips that line, leaves its item for a recount, and posts the rest.
+  await retry();
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', open: false, postedLines: 2, skippedLines: 1 });
+  expect(await f.t.run(ctx => ctx.db.get(robe._id))).toMatchObject({ frozenDelta: -2, postSkip: 'post_failed' });
+  expect(await f.level(f.robe)).toMatchObject({ onHand: 10, needsRecount: true });
+  expect((await f.lotBalance(f.lot0431))!.onHand).toBe(5);
+  expect((await f.level(f.oil))!.needsRecount).toBe(false);
+  // Posted with a skipped line: no full count, so Block stays locked.
+  expect((await f.policy())?.lastFullCountAt).toBeUndefined();
+  expect((await f.policy())?.blockUnlockedAt).toBeUndefined();
+  await expect(f.review(sessionId)).resolves.toMatchObject({ posting: { skipped: 1, fullCount: false, stopped: false }, permissions: { canRetryPosting: false } });
+  await expect(retry()).rejects.toMatchObject(refusal('COUNT_NOT_POSTING'));
+});
+
+it('keeps Block locked when a whole-branch round posts with a skipped line, and leaves that item for a recount', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  await f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code: 'L-0700', expiresAt: Date.now() + 60 * DAY });
+  await f.countAs(sessionId, { Robe: 10, 'Serum L-0390': 4, 'Serum L-0431': 6, 'Serum L-0700': 2, Candle: 0, Oil: 0 });
+  await f.send(sessionId);
+  await f.reasonAll(sessionId);
+  await f.approve(sessionId);
+  // Before the first page, another branch receives L-0700 with a different expiry: the found lot is skipped.
+  await f.t.run(ctx => writeStockMovement(ctx, {
+    branchId: f.otherBranchId, variantId: f.serum, delta: 1, kind: 'purchase_receipt', sourceKey: 'other-branch', actor: 'buyer',
+    lotReceipt: { code: 'L-0700', expiresAt: Date.now() + 30 * DAY },
+  }));
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', skippedLines: 1 });
+  expect((await f.policy())?.blockUnlockedAt).toBeUndefined();
+  expect((await f.policy())?.lastFullCountAt).toBeUndefined();
+  expect(await f.level(f.serum)).toMatchObject({ onHand: 10, needsRecount: true });
+  await expect(f.review(sessionId)).resolves.toMatchObject({ posting: { skipped: 1, fullCount: false } });
+});
+
+it('skips a found lot that turns out to be a lot the round lists in its own row', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });
+  const expiresAt = Date.now() + 60 * DAY;
+  await f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code: 'L-0800', expiresAt });
+  await f.countAs(sessionId, { 'Serum L-0390': 4, 'Serum L-0431': 6, 'Serum L-0800': 2 });
+  await f.send(sessionId);
+  await f.reasonAll(sessionId);
+  // Another branch receives L-0800 with the same expiry, and the round lists that lot in a row of its own (counted as 0 here).
+  await f.t.run(async ctx => {
+    await writeStockMovement(ctx, {
+      branchId: f.otherBranchId, variantId: f.serum, delta: 1, kind: 'purchase_receipt', sourceKey: 'other-branch', actor: 'buyer',
+      lotReceipt: { code: 'L-0800', expiresAt },
+    });
+    const lot = (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', 'L-0800')).unique())!;
+    await ctx.db.insert('stockCountLines', {
+      sessionId, branchId: f.branchId, variantId: f.serum, lotId: lot._id, label: 'Serum · Standard', status: 'counted',
+      snapshotOnHand: 0, snapshotRevision: 0, countedQty: 0, countedAt: Date.now(), systemAtCount: 0, diff: 0,
+      changed: false, overRule: false, recountRound: 0, revision: 1,
+    });
+  });
+  await f.approve(sessionId);
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', postedLines: 0, skippedLines: 1 });
+  expect(await changedLine(f, sessionId)).toMatchObject({ frozenDelta: 2, postSkip: 'lot_already_listed' });
+  expect(await f.countMovements()).toEqual([expect.objectContaining({ delta: 0 })]);
+  expect(await f.level(f.serum)).toMatchObject({ onHand: 10, needsRecount: true });
+});
+
+it('posts nothing for a lot that sold out after the count: no movement and no −0', async () => {
+  const f = await fixture();
+  const sessionId = await sentRound(f, [f.serum], { 'Serum L-0390': 2, 'Serum L-0431': 6 });
+  await f.move(f.serum, -4, 'write_off', { lotAllocations: [{ lotId: f.lot0390, quantity: 4 }] });
+  await f.approve(sessionId);
+  await f.drain();
+  expect(await f.countMovements()).toHaveLength(0);
+  const stored = await changedLine(f, sessionId);
+  expect(stored).toMatchObject({ frozenDelta: -2, postSkip: 'lot_below_zero' });
+  expect(Object.is(stored.postedDelta, 0)).toBe(true);
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', postedLines: 0, skippedLines: 0 });
+});
+
+it('keeps Needs recount when the ledger would refuse even a zero movement for the item', async () => {
+  const f = await fixture();
+  // Robe: 10 on hand, 4 in a bin. Six are held, then the bin takes two more, so fewer are unassigned than held.
+  await f.t.run(async ctx => {
+    const level = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', f.robe).eq('branchId', f.branchId)).unique();
+    await ctx.db.patch(level!._id, { needsRecount: true });
+  });
+  await holdOf(f, f.robe, 6, 'robe');
+  await f.t.run(async ctx => {
+    const position = (await ctx.db.query('stockBinPositions').collect()).find(row => row.variantId === f.robe)!;
+    await ctx.db.patch(position._id, { quantity: 6 });
+  });
+  const sessionId = await sentRound(f, [f.robe], { Robe: 10 });
+  await f.approve(sessionId);
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', postedLines: 0, skippedLines: 0 });
+  expect(await f.level(f.robe)).toMatchObject({ onHand: 10, needsRecount: true });
+  expect(await f.countMovements()).toHaveLength(0);
 });

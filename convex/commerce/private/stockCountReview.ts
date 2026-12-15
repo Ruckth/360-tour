@@ -8,6 +8,7 @@ import { activeLeadCount } from './stockAccess';
 import { readLotMovement } from './stockExpansionLedger';
 import { budgetPage, countScopeLabel, readCountSession, requireCountAccess, validCounters, type readCountAccess } from './stockCount';
 import { changeTotals, countPendingNewStock, firstCountLineForItem, lineTotals, roundIsPartial } from './stockCountLines';
+import { postedAsFullCount, postingStopped, restartPosting } from './stockCountPosting';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
 import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './stockOperations';
 
@@ -95,6 +96,7 @@ export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branch
   const overLines = totals.overLines ?? 0;
   const open = session.state === 'review' || session.state === 'recount';
   const approval = await approvalFor(ctx, session, actor, access);
+  const stopped = await postingStopped(ctx, session);
   return {
     _id: session._id, state: session.state, revision: session.revision, scope: session.scope, scopeLabel: await countScopeLabel(ctx, session),
     blind: session.blind, partial: roundIsPartial(session), recountUnits: session.recountUnits, createdByLabel: session.createdByLabel,
@@ -113,11 +115,15 @@ export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branch
     posting: {
       posted: session.postedLines, skipped: session.skippedLines, selfApproved: session.selfApproved ?? false,
       approvedByLabel: session.approvedByLabel, approvedAt: session.approvedAt, postedAt: session.postedAt,
+      /** The last posting run failed: a lead can retry. After a one-line run failed, the retry skips that line. */
+      stopped, skipsLineOnRetry: session.postSingle === true,
+      /** Posted as a full count: the branch's last full count, and Block unlocked. Not with a skipped line. */
+      fullCount: session.state === 'posted' && postedAsFullCount(session),
     },
     permissions: {
       canSendBack: session.state === 'review', canSetReasons: session.state === 'review',
       canApprove: approval.status === 'ready' || approval.status === 'confirmSelfApproval',
-      canRetryPosting: session.state === 'posting',
+      canRetryPosting: stopped,
     },
   };
 }
@@ -341,9 +347,10 @@ export async function approveCountRound(ctx: MutationCtx, actor: StaffActor, arg
     stockError('COUNT_SELF_APPROVAL', 'You counted in this count and you’re the only stock lead here. Confirm to approve it as self-approved.');
   }
   const now = Date.now();
+  const postJobId = await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId: session._id, cursor: '' });
   await ctx.db.patch(session._id, {
     state: 'posting', ...(partial ? { partial: true } : {}), approvedBy: actor.tokenIdentifier, approvedByLabel: actor.email, approvedAt: now,
-    selfApproved: approval.selfApproval, postCursor: '', lastActivityAt: now, revision: session.revision + 1,
+    selfApproved: approval.selfApproval, postCursor: '', postJobId, lastActivityAt: now, revision: session.revision + 1,
   });
   // From posting on, the round takes no more new-stock lines.
   const marker = await stockRead(ctx, () => ctx.db.query('stockCountOpenRounds').withIndex('by_sessionId', q => q.eq('sessionId', session._id)).unique());
@@ -352,16 +359,15 @@ export async function approveCountRound(ctx: MutationCtx, actor: StaffActor, arg
     entityType: 'stockCount', entityId: session._id, actor: actor.email, kind: 'count_approved',
     after: { selfApproved: approval.selfApproval, partial, changed: session.totals.changed },
   });
-  await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId: session._id, cursor: '' });
   await key.save('count', session._id);
   return { sessionId, selfApproved: approval.selfApproval, partial };
 }
 
-/** A lead restarts a posting round from its current page. Every line posts at most once, so a repeat is safe. */
+/** A lead restarts a posting round whose last run failed (`restartPosting`). Every line posts at most once. */
 export async function retryPostingRound(ctx: MutationCtx, actor: StaffActor, args: Round) {
   await requireCountAccess(ctx, actor, args.branchId, 'canLead');
   const session = await readCountSession(ctx, args.branchId, args.sessionId);
   if (session.state !== 'posting') stockError('COUNT_NOT_POSTING', 'This count isn’t posting now. Reload to see it.');
-  await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId: session._id, cursor: session.postCursor ?? '' });
+  await restartPosting(ctx, actor, session);
   return null;
 }

@@ -29,7 +29,12 @@ export const stockCountTables = {
     selfApproved: v.optional(v.boolean()),
     cancelledBy: v.optional(v.string()), cancelledAt: v.optional(v.number()), cancelReason: v.optional(v.string()),
     totals: countTotals,
+    /** `skippedLines`: lines posting skipped. A round with any is no full count: it never unlocks Block. */
     postCursor: v.optional(v.string()), postedLines: v.number(), skippedLines: v.number(),
+    /** The scheduled posting run the round waits on; once it failed, a lead can retry. */
+    postJobId: v.optional(v.id('_scheduled_functions')),
+    /** After a failed run, posting goes one line per run, and the next failure's retry skips that line. */
+    postSingle: v.optional(v.boolean()),
     /** When the last posting page finished. */
     postedAt: v.optional(v.number()),
     revision: v.number(),

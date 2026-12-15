@@ -1,27 +1,29 @@
 import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
-import type { MutationCtx } from '../../_generated/server';
-import { readStockPolicy } from '../../auth/model';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { readStockPolicy, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
 import { readBudget } from '../../lib/readBudget';
 import { expansionRead, maxActiveLots, maxBinPositions, physicalLots, readBinPositions, readsTracking, stockAvailability } from './stockAvailability';
 import { moveBinStock } from './stockBins';
 import { budgetPage } from './stockCount';
 import { countLinesForItem, removeOpenRoundMarker, roundIsPartial } from './stockCountLines';
-import { readStockLevel, stockRead, writeStockMovement } from './stockLedger';
+import { readStockLevel, stockError, stockRead, writeStockMovement } from './stockLedger';
 
 /**
  * Posting an approved stocktake: scheduled pages of up to POST_PAGE lines, each line one `count` movement
  * (source key `count:<round>:<line>`) for the difference fixed at approval. Every line is checked with reads
- * before anything is written; a line the ledger would refuse is skipped with its reason, and a lot that would
- * go below 0 is clamped at 0 and marked for a recount. A line posts once: `frozenDelta` marks it handled, and
- * a page whose cursor is no longer the round's does nothing.
+ * before anything is written; a line the ledger would refuse is skipped with its reason and its item left for a
+ * recount, and a lot that would go below 0 is clamped at 0 and marked for a recount. A line posts once:
+ * `frozenDelta` marks it handled, and a page whose cursor is no longer the round's does nothing. A page that fails
+ * anyway writes nothing; a lead's retry goes on line by line and then skips the line that fails (`restartPosting`).
  */
 
 type Session = Doc<'stockCountSessions'>;
 type Line = Doc<'stockCountLines'>;
 type Level = Doc<'stockLevels'> | null;
+type Scope = { branchId: Id<'branches'>; variantId: Id<'productVariants'> };
 
 const POST_PAGE = 50;
 /** A page stops early past these reads (items with many lots, holds or bins) and runs again from the same cursor. */
@@ -46,6 +48,29 @@ function skipCode(error: unknown) {
 
 const lotByCode = (ctx: MutationCtx, variantId: Id<'productVariants'>, code: string) =>
   expansionRead(ctx, () => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', variantId).eq('code', code)).unique());
+
+/** Reads only: whether the ledger takes a zero `count` movement for the item now. It checks the item's holds even then. */
+async function zeroCountAllowed(ctx: MutationCtx, scope: Scope, onHand: number) {
+  try {
+    const availability = await stockAvailability(ctx, scope, onHand);
+    return availability.held === 0 || (availability.unassigned ?? onHand) >= availability.held;
+  } catch (error) {
+    skipCode(error);
+    return false;
+  }
+}
+
+/** A skipped line leaves its item for a recount, with a zero count movement, where the ledger takes one now. */
+async function leaveForRecount(ctx: MutationCtx, session: Session, line: Line) {
+  const scope = { branchId: line.branchId, variantId: line.variantId };
+  const level = await readStockLevel(ctx, line.branchId, line.variantId);
+  if (level?.needsRecount || !await stockRead(ctx, () => ctx.db.get(line.variantId))) return;
+  if (!await zeroCountAllowed(ctx, scope, level?.onHand ?? 0)) return;
+  await writeStockMovement(ctx, {
+    ...scope, delta: 0, kind: 'count', sourceKey: `count:${session._id}:${line._id}:recount`, sourceId: session._id,
+    actor: session.approvedBy!, actorLabel: session.approvedByLabel, markRecount: true,
+  }, level);
+}
 
 /** Reads only. Returns what the line will post, or `{ skip }` when the ledger would refuse it. */
 async function planLine(ctx: MutationCtx, line: Line, level: Level): Promise<Plan | { skip: string }> {
@@ -72,18 +97,23 @@ async function planLine(ctx: MutationCtx, line: Line, level: Level): Promise<Pla
     const found = line.foundLot!;
     const existing = await lotByCode(ctx, line.variantId, found.code);
     if (existing && existing.expiresAt !== found.expiresAt) return { skip: 'lot_code_taken' };
+    // The lot was created after the line was added, and the round lists it in a row of its own: that row has its count.
+    if (existing && await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q =>
+      q.eq('sessionId', line.sessionId).eq('variantId', line.variantId).eq('lotId', existing._id)).first())) return { skip: 'lot_already_listed' };
     lotId = existing?._id;
     if (!lotId) lotReceipt = found;
   }
   const lot = lotId ? availability.lots.find(row => row.lotId === lotId) : undefined;
-  if (tracking && delta < 0 && (lot?.onHand ?? 0) + delta < 0) {
-    delta = -(lot?.onHand ?? 0);
+  const lotOnHand = lot?.onHand ?? 0;
+  // A clamp at a lot or item already at 0 moves nothing (never −0).
+  if (tracking && delta < 0 && lotOnHand + delta < 0) {
+    delta = lotOnHand > 0 ? -lotOnHand : 0;
     note = 'lot_below_zero';
   }
   if (tracking && delta > 0 && !lot && availability.lots.length >= maxActiveLots) return { skip: 'lot_limit' };
   // The ledger can release holds for a verified count, but not take untracked stock below 0 while any are held.
   if (!tracking && delta < 0 && availability.held > 0 && onHand + delta < 0) {
-    delta = Math.min(0, -onHand);
+    delta = onHand > 0 ? -onHand : 0;
     note = 'held_below_zero';
   }
 
@@ -149,20 +179,21 @@ async function postLine(ctx: MutationCtx, session: Session, line: Line, lastOfIt
   }
   if ('skip' in plan) {
     await done({ postSkip: plan.skip });
+    await leaveForRecount(ctx, session, line);
     return 'skipped';
   }
   let clear = false;
   if (lastOfItemHere) {
     try {
       clear = await clearsRecount(ctx, line, plan, level);
-      // The ledger checks the item's stock even for a zero movement.
-      if (clear && plan.delta === 0) await stockAvailability(ctx, line, level?.onHand ?? 0, Date.now(), plan.tracking);
     } catch (error) {
       skipCode(error);
       clear = false;
     }
+    // The ledger checks the item's stock and holds even for a zero movement.
+    if (clear && plan.delta === 0) clear = await zeroCountAllowed(ctx, line, level?.onHand ?? 0);
   }
-  const markRecount = plan.note !== undefined && CLAMPS.has(plan.note);
+  const markRecount = plan.delta !== 0 && plan.note !== undefined && CLAMPS.has(plan.note);
   if (plan.delta === 0 && !clear && !markRecount) {
     await done({ postedDelta: 0, postSkip: plan.note });
     return 'none';
@@ -189,6 +220,11 @@ async function postLine(ctx: MutationCtx, session: Session, line: Line, lastOfIt
   return 'posted';
 }
 
+/** A whole-branch round counted in full and posted without a skipped line: it sets the last full count and unlocks Block. */
+export function postedAsFullCount(session: Pick<Session, 'scope' | 'partial' | 'totals' | 'skippedLines'>) {
+  return session.scope.kind === 'branch' && !roundIsPartial(session) && session.skippedLines === 0;
+}
+
 /** Sets the branch's last full count and, the first time, makes Block available. */
 async function recordFullCount(ctx: MutationCtx, session: Session, now: number) {
   const policy = await readStockPolicy(ctx, session.branchId);
@@ -208,14 +244,14 @@ async function recordFullCount(ctx: MutationCtx, session: Session, now: number) 
 }
 
 /**
- * One scheduled posting run: handles the page at the round's cursor, then schedules the next page, or closes the
- * round. A whole-branch round that isn't partial sets the branch's last full count and unlocks Block.
+ * One scheduled posting run: handles the page at the round's cursor (one line after a failed run), then schedules
+ * the next page, or closes the round. A full count (`postedAsFullCount`) sets the branch's last full count and unlocks Block.
  */
 export async function postCountPage(ctx: MutationCtx, sessionId: Id<'stockCountSessions'>, cursor: string) {
   const session = await ctx.db.get(sessionId);
   if (!session || session.state !== 'posting' || (session.postCursor ?? '') !== cursor) return null;
   const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q => q.eq('sessionId', sessionId))
-    .paginate({ numItems: POST_PAGE, cursor: cursor || null });
+    .paginate({ numItems: session.postSingle ? 1 : POST_PAGE, cursor: cursor || null });
   budgetPage(ctx, result.page);
   const budget = readBudget(ctx);
   let posted = 0;
@@ -238,12 +274,53 @@ export async function postCountPage(ctx: MutationCtx, sessionId: Id<'stockCountS
   const progress = { postedLines: session.postedLines + posted, skippedLines: session.skippedLines + skipped, lastActivityAt: now };
   if (stopped || !result.isDone) {
     const nextCursor = stopped ? cursor : result.continueCursor;
-    await ctx.db.patch(session._id, { ...progress, postCursor: nextCursor });
-    await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId, cursor: nextCursor });
+    const postJobId = await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId, cursor: nextCursor });
+    await ctx.db.patch(session._id, { ...progress, postCursor: nextCursor, postJobId });
     return null;
   }
-  await ctx.db.patch(session._id, { ...progress, state: 'posted', open: false, postCursor: undefined, postedAt: now, revision: session.revision + 1 });
+  await ctx.db.patch(session._id, {
+    ...progress, state: 'posted', open: false, postCursor: undefined, postJobId: undefined, postSingle: undefined, postedAt: now,
+    revision: session.revision + 1,
+  });
   await removeOpenRoundMarker(ctx, sessionId);
-  if (session.scope.kind === 'branch' && !roundIsPartial(session)) await recordFullCount(ctx, session, now);
+  if (postedAsFullCount({ ...session, skippedLines: progress.skippedLines })) await recordFullCount(ctx, session, now);
   return null;
+}
+
+/** A posting round whose scheduled run is no longer waiting or running: it failed (or is gone), and a lead can retry. */
+export async function postingStopped(ctx: QueryCtx, session: Session) {
+  if (session.state !== 'posting') return false;
+  const job = session.postJobId ? await ctx.db.system.get(session.postJobId) : null;
+  return job?.state.kind !== 'pending' && job?.state.kind !== 'inProgress';
+}
+
+/**
+ * A lead restarts a stopped posting. After a failed run posting goes on one line per run; when a one-line run fails
+ * too, the next retry skips that line (`post_failed`, its item left for a recount) and goes back to full pages.
+ * A failed run writes nothing, so each line still posts at most once.
+ */
+export async function restartPosting(ctx: MutationCtx, actor: StaffActor, session: Session) {
+  if (!await postingStopped(ctx, session)) stockError('COUNT_STILL_POSTING', 'This count is still posting. Reload in a moment to see it.');
+  let cursor = session.postCursor ?? '';
+  let skipped = 0;
+  if (session.postSingle) {
+    const { page: [line], continueCursor } = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q =>
+      q.eq('sessionId', session._id)).paginate({ numItems: 1, cursor: cursor || null });
+    if (line) {
+      if (line.status === 'counted' && line.frozenDelta === undefined) {
+        await ctx.db.patch(line._id, { frozenDelta: line.diff ?? 0, postSkip: 'post_failed' });
+        await leaveForRecount(ctx, session, line);
+        await appendRecordHistory(ctx, {
+          entityType: 'stockCount', entityId: session._id, actor: actor.email, kind: 'count_line_skipped', after: { lineId: line._id, label: line.label },
+        });
+        skipped = 1;
+      }
+      cursor = continueCursor;
+    }
+  }
+  const postJobId = await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId: session._id, cursor });
+  await ctx.db.patch(session._id, {
+    postCursor: cursor, postJobId, postSingle: session.postSingle ? undefined : true, skippedLines: session.skippedLines + skipped,
+    lastActivityAt: Date.now(),
+  });
 }
