@@ -849,7 +849,7 @@ describe("batch errors no resend fixes", () => {
     server.results.set("count-held", { fingerprint: "other details", result: { kind: "saved", lineId: "line_b", clientKey: "count-held", countedQty: 5, revision: 1 } });
     await act(async () => root.render(asStaff(ann, createElement(Harness))));
     await wait();
-    expect(hook.current.conflictOf(lineId("line_b"))).toMatchObject({ mine: 8, theirs: { countedQty: 6, byLabel: "nok@example.com" } });
+    expect(hook.current.conflicts).toEqual([expect.objectContaining({ lineId: "line_b", mine: 8, theirs: { countedQty: 6, byLabel: "nok@example.com", at: 1 } })]);
     expect(server.applied).toEqual([]);
   });
 });
@@ -1218,12 +1218,11 @@ describe("what the phone keeps", () => {
   });
 
   it("orders a new number after every number the phone keeps for the round", async () => {
+    // Kept by a sheet that held the round before, under a later order.
+    saveOutbox(sessionId, null, [{ lineId: lineId("line_b"), text: "2", base: 0, key: "count-later", seq: 9 }]);
+    online = false;
     fakeServer();
     await mount();
-    await goOffline();
-    await edit(line("line_a"), "5");
-    // A number kept meanwhile under a later order (a sheet that held the round before), under this sheet's claim.
-    saveOutbox(sessionId, null, [...stored(), { lineId: lineId("line_b"), text: "2", base: 0, key: "count-later", seq: 9 }], record()!.holder);
     await edit(line("line_c"), "1");
     expect(stored().find((entry) => entry.lineId === "line_c")!.seq).toBe(10);
   });

@@ -57,7 +57,10 @@ type Store = {
   flight: Map<LineId, OutboxEntry>;
   /** An older number to send again before the line's draft: it went out, so it may be on the server. */
   due: Map<LineId, OutboxEntry>;
-  /** The last order number given out. */
+  /**
+   * The last order number given out: restoring starts from the highest the phone kept, and only the sheet holding
+   * the round writes the phone's set, so the next number comes after every one kept.
+   */
   seq: number;
   /** Lines whose older save was let go because the server holds its key with other details (see `flush`). */
   dropped: Set<LineId>;
@@ -91,8 +94,8 @@ const keep = (store: Store, lineId: LineId, value: Saved) => {
   if (!current || value.revision >= current.revision) store.saved.set(lineId, value);
 };
 
-/** A save no longer on its way or due again. A newer number held back only by it goes out now. */
-function letGo(store: Store, entry: OutboxEntry) {
+/** A save no longer on its way or due again. A newer number held back only by it goes out now. Its draft, if still the line's. */
+function letGo(store: Store, entry: Pick<OutboxEntry, "lineId" | "key">) {
   const { drafts, flight, due } = store;
   if (flight.get(entry.lineId)?.key === entry.key) flight.delete(entry.lineId);
   if (due.get(entry.lineId)?.key === entry.key) due.delete(entry.lineId);
@@ -225,10 +228,8 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
   const [view, setView] = useState<Store>(emptyStore);
   // Until the lock answers, `pending`; `elsewhere`: another tab or sheet has this count open.
   const [lock, setLock] = useState<"pending" | "owner" | "elsewhere">("pending");
-  const owning = useRef(false);
-  // Moves on each time the lock is taken or let go: a send from an earlier hold only records its answers.
-  const epoch = useRef(0);
-  // This hold's claim on the outbox (`saveOutbox`), made when the lock is granted.
+  // This hold's claim on the outbox (`saveOutbox`), made each time the lock is granted; empty while this sheet
+  // doesn't hold it. A send from an earlier hold only records its answers.
   const token = useRef("");
   const [steal, setSteal] = useState(0);
   const [inFlight, setInFlight] = useState(0);
@@ -244,8 +245,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
 
   // Another sheet holds the round now: this one keeps and sends nothing, and says the count is open elsewhere.
   const lose = useCallback(() => {
-    owning.current = false;
-    epoch.current += 1;
+    token.current = "";
     window.clearTimeout(timer.current);
     delivering.current = null;
     store.current = emptyStore();
@@ -255,7 +255,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
 
   // Only the sheet holding the round writes the outbox, and only while its claim is still there.
   const publish = useCallback(() => {
-    if (!owning.current) return;
+    if (!token.current) return;
     const { sessionId, staff } = backend.current;
     const write = saveOutbox(sessionId, staff, outbox(store.current), token.current);
     if (write === "taken") return lose();
@@ -274,11 +274,11 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
   const flush = useCallback(async function send(includeFailed = false) {
     window.clearTimeout(timer.current);
     // Offline, every count waits on the phone. A sheet without the lock sends nothing.
-    if (!backend.current.online || !owning.current) return;
     // The hold this send belongs to. Once the lock moves on (taken over, or this sheet closed), its answers
     // still land on the phone, but only for its own keys (`answerOutbox`), and it sends nothing more.
-    const at = epoch.current;
-    const live = () => owning.current && epoch.current === at;
+    const at = token.current;
+    if (!backend.current.online || !at) return;
+    const live = () => token.current === at;
     const box = store.current;
     const { drafts, conflicts, flight, due } = box;
     const ready: OutboxEntry[] = [];
@@ -332,19 +332,17 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
         let any = false;
         results.forEach((result, index) => {
           const sentEntry = chunk.find((entry) => entry.key === result.clientKey);
-          if (flight.get(result.lineId)?.key === result.clientKey) flight.delete(result.lineId);
+          // The line's draft if it is this save, else the newer number on the line (if any).
+          const own = letGo(box, { lineId: result.lineId, key: result.clientKey });
           const draft = drafts.get(result.lineId);
-          const mineNow = draft?.key === result.clientKey;
-          // A newer number held back only by this older one goes out now.
-          const freed = draft && !mineNow && draft.state === "failed" && !draft.sent ? { state: "queued" as const } : {};
           if (result.kind === "saved") {
             any = true;
             box.dropped.delete(result.lineId);
             if (live() && delivering.current?.keys.has(result.clientKey)) delivering.current.lines.add(result.lineId);
             keep(box, result.lineId, { countedQty: result.countedQty, revision: result.revision });
             // Typed again while this was on its way: the next save builds on this one.
-            if (mineNow) drafts.delete(result.lineId);
-            else if (draft) setDraft(box, result.lineId, { base: result.revision, ...freed });
+            if (own) drafts.delete(result.lineId);
+            else if (draft) setDraft(box, result.lineId, { base: result.revision });
             return;
           }
           if (result.kind === "refused") {
@@ -352,8 +350,8 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
             return;
           }
           // The counter's own save, held by the server under the key let go below: the newer number builds on it.
-          if (box.dropped.delete(result.lineId) && mineNow && ownSave(result.theirs.byLabel, backend.current.staff)) {
-            drafts.set(result.lineId, { ...draft, base: result.revision, key: createOperationKey("count"), sent: false, state: "queued" });
+          if (box.dropped.delete(result.lineId) && own && ownSave(result.theirs.byLabel, backend.current.staff)) {
+            drafts.set(result.lineId, { ...own, base: result.revision, key: createOperationKey("count"), sent: false, state: "queued" });
             return;
           }
           const sent = entries[index]?.quantity ?? 0;
@@ -464,7 +462,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
   useEffect(() => {
     const before = wasOnline.current;
     wasOnline.current = online;
-    if (before === online || !owning.current) return;
+    if (before === online || !token.current) return;
     if (online) {
       deliver(before === false);
       return;
@@ -487,8 +485,6 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
   useEffect(() => {
     const release = claimSheet(sheetLockName(sessionId, staff), steal > 0, {
       granted: () => {
-        epoch.current += 1;
-        owning.current = true;
         token.current = createOperationKey("sheet");
         store.current = restored(loadOutbox(sessionId, staff), backend.current.online);
         // The claim: a tab that lost the lock and hasn't heard yet writes and sends nothing from now on.
@@ -501,12 +497,11 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
       elsewhere: lose,
     });
     return () => {
-      const held = owning.current;
-      owning.current = false;
-      epoch.current += 1;
+      const held = token.current;
+      token.current = "";
       window.clearTimeout(timer.current);
       delivering.current = null;
-      if (held) releaseOutbox(sessionId, staff, token.current);
+      if (held) releaseOutbox(sessionId, staff, held);
       release();
     };
   }, [sessionId, staff, steal, deliver, lose]);
@@ -514,7 +509,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
   // Another tab changed the outbox. Claimed by another sheet: this one has lost the round, whether or not the
   // lock has said so yet. Changed or removed under this sheet's claim: it keeps its own counts there again.
   useEffect(() => watchOutbox(sessionId, staff, (holder) => {
-    if (!owning.current) return;
+    if (!token.current) return;
     if (holder === token.current) publish();
     else if (holder === null) {
       setDurable(saveOutbox(sessionId, staff, outbox(store.current), token.current, true) === "kept");
@@ -527,15 +522,8 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     return mine && mine.revision >= line.revision ? mine.countedQty : line.countedQty;
   };
 
-  /** After every number the phone keeps for this round, so the order holds whichever sheet typed them. */
-  function nextSeq() {
-    const { sessionId, staff } = backend.current;
-    store.current.seq = Math.max(store.current.seq, ...loadOutbox(sessionId, staff).map((entry) => entry.seq)) + 1;
-    return store.current.seq;
-  }
-
   function put(line: LineRef, text: string, matchSystem = false) {
-    if (!owning.current) return;
+    if (!token.current) return;
     const { drafts, saved, conflicts, due } = store.current;
     const current = drafts.get(line._id);
     // A number that went out with no answer yet (failed, or kept from before a reload) may be on the server:
@@ -546,7 +534,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     const conflict = conflicts.get(line._id);
     const state: CountDraftState = parsed.kind === "invalid" ? "invalid" : parsed.kind === "empty" ? "typing" : conflict ? "conflict" : "queued";
     drafts.set(line._id, {
-      text, base, key: createOperationKey("count"), seq: nextSeq(), state,
+      text, base, key: createOperationKey("count"), seq: ++store.current.seq, state,
       ...(parsed.kind === "invalid" ? { problem: parsed.problem } : {}),
       // Offline, a match is kept as the number shown (see `asShown`).
       ...(matchSystem && state === "queued" && online ? { matchSystem } : {}),
@@ -559,7 +547,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
 
   /** On leaving a box: an empty one shows the saved count again (a count can't be taken back, 0 is a count). */
   function settle(lineId: LineId) {
-    if (owning.current && store.current.drafts.get(lineId)?.state === "typing") {
+    if (token.current && store.current.drafts.get(lineId)?.state === "typing") {
       store.current.drafts.delete(lineId);
       publish();
     }
@@ -567,7 +555,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
 
   /** The counter has seen the counts the round didn't take: they leave the screen and the phone. */
   function dismissRefused() {
-    if (!owning.current) return;
+    if (!token.current) return;
     let changed = false;
     for (const [lineId, draft] of store.current.drafts) {
       if (draft.state !== "refused") continue;
@@ -581,10 +569,10 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     const box = store.current;
     const { drafts, conflicts } = box;
     const conflict = conflicts.get(lineId);
-    if (!conflict || !owning.current) return;
+    const at = token.current;
+    if (!conflict || !at) return;
     // Nothing goes out once another sheet holds the round, even before this one has heard (as each batch).
-    if (!holdsOutbox(backend.current.sessionId, backend.current.staff, token.current)) return lose();
-    const at = epoch.current;
+    if (!holdsOutbox(backend.current.sessionId, backend.current.staff, at)) return lose();
     // The same choice tapped again goes out under the key it went out with, kept on the phone before it is sent.
     const again = conflict.attempt?.choice === choice;
     const attempt = again ? conflict.attempt! : { choice, key: createOperationKey("count") };
@@ -622,7 +610,7 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
       if (code && NEVER_TAKEN.has(code)) notTaken({ data: { code, message: typeof message === "string" ? message : "" } }, again && choice !== "keep");
       else conflicts.set(lineId, { ...conflict, failure: error, attempt });
     }
-    if (owning.current && epoch.current === at) {
+    if (token.current === at) {
       publish();
       return;
     }
@@ -645,7 +633,6 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     /** Offline, a line whose count waits on this phone to send. */
     waiting: (lineId: LineId) => !online && lines.has(lineId),
     draftOf: (lineId: LineId) => view.drafts.get(lineId),
-    conflictOf: (lineId: LineId) => view.conflicts.get(lineId),
     conflicts: [...view.conflicts.values()],
     countedOf,
     /** The text a line's box shows: the draft, else the saved count, else empty (not counted). */
