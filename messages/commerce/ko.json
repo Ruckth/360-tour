@@ -1228,7 +1228,10 @@
           "notTaken": "수량 {count}개가 반영되지 않았습니다: 이번 회차가 이미 보내졌습니다.",
           "lineNotTaken": "내 수량: {count} · 반영 안 됨",
           "notTakenOk": "확인",
-          "notTakenHere": "수량 {count}개가 반영되지 않았습니다. 이유는 각 행에 있습니다."
+          "notTakenHere": "수량 {count}개가 반영되지 않았습니다. 이유는 각 행에 있습니다.",
+          "maybeTaken": "이 수량이 반영되지 않았을 수 있습니다. 승인 후 실사를 확인하세요.",
+          "lineMaybeTaken": "내 수량: {count} · 반영 안 됐을 수 있음",
+          "maybeNotTaken": "수량 {count}개가 반영되지 않았을 수 있습니다. 승인 후 실사를 확인하세요."
         },
         "conflict": {
           "theirs": "{name}님이 {product}을(를) 이미 셌습니다: {time}에 {count}.",

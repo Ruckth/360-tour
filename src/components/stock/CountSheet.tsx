@@ -265,7 +265,8 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
           tone="danger" role="alert"
           action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={autosave.dismissRefused}>{t("save.notTakenOk")}</Button>}
         >
-          {t(editable ? "save.notTakenHere" : "save.notTaken", { count: notTaken })}
+          {/* Counts that went out before may have landed all the same: the server checks access before it dedupes. */}
+          {t(autosave.status.unsure === notTaken ? "save.maybeNotTaken" : editable ? "save.notTakenHere" : "save.notTaken", { count: notTaken })}
         </Callout>
       ) : null}
       {readOnlyNote ? <Callout role="status">{readOnlyNote}</Callout> : null}
@@ -445,7 +446,9 @@ function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, autoFocus
         <span className="grid justify-items-end gap-0.5">
           <span className="text-base font-medium tabular-nums">{counted ?? t("notCounted")}</span>
           {/* A count typed here that the round no longer took. */}
-          {draft?.state === "refused" ? <span className="text-xs text-destructive">{t("save.lineNotTaken", { count: Number(draft.text.trim()) })}</span> : null}
+          {draft?.state === "refused" ? (
+            <span className="text-xs text-destructive">{t(draft.unsure ? "save.lineMaybeTaken" : "save.lineNotTaken", { count: Number(draft.text.trim()) })}</span>
+          ) : null}
         </span>
       )}
     </li>

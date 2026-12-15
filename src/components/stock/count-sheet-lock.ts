@@ -3,8 +3,8 @@
  * counts on the phone and sends them. Another tab (or another sheet on the page) waits, says the count
  * is open elsewhere, and can take it over. It also gets it by itself once the holder lets go.
  *
- * Web Locks where the browser has them. Elsewhere, a lease in storage that the holder renews, with the
- * page's own holders known at once.
+ * Web Locks where the browser has them. Elsewhere, or where the page may not use them (a request refused for
+ * any reason but a takeover), a lease in storage that the holder renews, with the page's own holders known at once.
  *
  * A sheet that closes lets go at once. The next sheet on the page (back from the review, opened again) may ask
  * a moment before the lock is free, so it says the count is open elsewhere only after a short wait.
@@ -20,8 +20,11 @@ export function claimSheet(name: string, steal: boolean, on: SheetLockEvents): (
   return typeof navigator !== "undefined" && navigator.locks ? viaWebLocks(name, steal, on) : viaLease(name, steal, on);
 }
 
+const aborted = (error: unknown) => (error as { name?: unknown } | null)?.name === "AbortError";
+
 function viaWebLocks(name: string, steal: boolean, on: SheetLockEvents) {
   let done = false;
+  let lease: (() => void) | null = null;
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -36,24 +39,32 @@ function viaWebLocks(name: string, steal: boolean, on: SheetLockEvents) {
   };
   // Held elsewhere, or lost to a sheet that took it over: wait for it to be free again.
   const wait = (delay: number) => {
-    if (done) return;
+    if (done || lease) return;
     if (delay) grace = window.setTimeout(() => { if (!done) on.elsewhere(); }, delay);
     else on.elsewhere();
-    void navigator.locks.request(name, { signal: waiting.signal }, hold).catch(() => wait(0));
+    void navigator.locks.request(name, { signal: waiting.signal }, hold).catch(failed);
+  };
+  // A takeover (AbortError) is waited out; any other refusal, once, falls back to the lease.
+  const failed = (error: unknown) => {
+    if (done || lease) return;
+    if (aborted(error)) return wait(0);
+    window.clearTimeout(grace);
+    lease = viaLease(name, steal, on);
   };
   if (steal) {
-    void navigator.locks.request(name, { steal: true }, hold).catch(() => wait(0));
+    void navigator.locks.request(name, { steal: true }, hold).catch(failed);
   } else {
     void navigator.locks.request(name, { ifAvailable: true }, async (lock) => {
       if (lock) return hold();
       wait(GRACE_MS);
-    }).catch(() => wait(0));
+    }).catch(failed);
   }
   return () => {
     done = true;
     window.clearTimeout(grace);
     waiting.abort();
     release();
+    lease?.();
   };
 }
 
@@ -85,7 +96,8 @@ function viaLease(name: string, steal: boolean, on: SheetLockEvents) {
   const free = () => {
     const holder = onPage.get(name);
     const lease = read();
-    return (!holder || holder === id) && (!lease || lease.id === id || Date.now() - lease.at > LEASE_MS);
+    // A lease stamped far in the future (a clock set back since) runs out as one far in the past does.
+    return (!holder || holder === id) && (!lease || lease.id === id || Math.abs(Date.now() - lease.at) > LEASE_MS);
   };
   const take = () => {
     owner = true;

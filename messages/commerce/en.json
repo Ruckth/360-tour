@@ -1228,7 +1228,10 @@
           "notTaken": "{count, plural, one {# count wasn't taken} other {# counts weren't taken}}: the round was sent.",
           "lineNotTaken": "Yours: {count} · not taken",
           "notTakenOk": "OK",
-          "notTakenHere": "{count, plural, one {# count wasn't taken. Its row says why.} other {# counts weren't taken. Their rows say why.}}"
+          "notTakenHere": "{count, plural, one {# count wasn't taken. Its row says why.} other {# counts weren't taken. Their rows say why.}}",
+          "maybeTaken": "This count may not have been taken. Check the count after it's reviewed.",
+          "lineMaybeTaken": "Yours: {count} · may not have been taken",
+          "maybeNotTaken": "{count, plural, one {# count may not have been taken. Check the count after it's reviewed.} other {# counts may not have been taken. Check the count after it's reviewed.}}"
         },
         "conflict": {
           "theirs": "{name} already counted {product}: {count} at {time}.",

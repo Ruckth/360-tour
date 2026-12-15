@@ -114,7 +114,9 @@ test("keeps counts typed offline on the phone after the page closes, and sends e
     expect.objectContaining({ lineId: "fxline-robe", quantity: 12, clientKey: keys[0] }),
     expect.objectContaining({ lineId: "fxline-oil", quantity: 5, clientKey: keys[1] }),
   ]);
-  expect(await again.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("stock.countOutbox:")))).toEqual([]);
+  // Nothing is left on the phone; the open sheet keeps only its claim on the round.
+  expect(await again.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("stock.countOutbox:"))
+    .flatMap(([, value]) => (JSON.parse(value) as { entries: unknown[] }).entries))).toEqual([]);
   await expect(again.getByRole("button", { name: "Review and send" })).toBeEnabled();
 });
 

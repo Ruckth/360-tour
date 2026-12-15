@@ -1228,7 +1228,10 @@
           "notTaken": "{count, plural, one {# comptage n'a pas été pris} other {# comptages n'ont pas été pris}} : le tour a été envoyé.",
           "lineNotTaken": "Le vôtre : {count} · non pris",
           "notTakenOk": "Compris",
-          "notTakenHere": "{count, plural, one {# comptage n'a pas été pris. Sa ligne indique pourquoi.} other {# comptages n'ont pas été pris. Leurs lignes indiquent pourquoi.}}"
+          "notTakenHere": "{count, plural, one {# comptage n'a pas été pris. Sa ligne indique pourquoi.} other {# comptages n'ont pas été pris. Leurs lignes indiquent pourquoi.}}",
+          "maybeTaken": "Ce comptage n'a peut-être pas été pris. Vérifiez l'inventaire une fois approuvé.",
+          "lineMaybeTaken": "Le vôtre : {count} · peut-être non pris",
+          "maybeNotTaken": "{count, plural, one {# comptage n'a peut-être pas été pris. Vérifiez l'inventaire une fois approuvé.} other {# comptages n'ont peut-être pas été pris. Vérifiez l'inventaire une fois approuvé.}}"
         },
         "conflict": {
           "theirs": "{name} a déjà compté {product} : {count} à {time}.",

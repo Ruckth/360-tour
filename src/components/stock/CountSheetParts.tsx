@@ -41,6 +41,7 @@ export function CountEntry({ t, line, label, autosave, blind, disabled = false, 
   const value = parsed.kind === "value" ? parsed.value : undefined;
   const diff = countDifference(line, value, !draft && autosave.countedOf(line) === line.countedQty, blind);
   const problem = draft?.state === "invalid" && draft.problem ? t(`entry.${draft.problem}`)
+    : draft?.state === "refused" && draft.unsure ? t("save.maybeTaken")
     : draft?.state === "refused" && draft.refusal ? countError(t, draft.refusal).text : null;
   // Offline, a count kept on the phone waits to send; online, one that failed says so.
   const waiting = autosave.waiting(line._id);

@@ -527,6 +527,29 @@ describe("counts the server didn't take while the round is open", () => {
     expect(loadOutbox(sessionId, null)).toEqual([]);
   });
 
+  it("says a count that went out before may not have been taken, on its row and above the list", async () => {
+    const shampoo = line("Shampoo");
+    const unsure = { kind: "refused" as const, code: "COUNT_NOT_COUNTER", message: "You’re not a counter on this count.", unsure: true as const };
+    saveOutbox(sessionId, null, [{ lineId: shampoo._id, text: "5", base: 0, key: "count-unsure", seq: 1, sent: true, answer: unsure }]);
+    await showSheet(header(), [shampoo]);
+    expect(rowOf("variant_Shampoo")).toContain("This count may not have been taken. Check the count after it's reviewed.");
+    expect(rowOf("variant_Shampoo")).not.toContain("not a counter");
+    expect(text()).toContain("1 count may not have been taken. Check the count after it's reviewed.");
+    await click(button("OK")!);
+    expect(text()).not.toContain("may not have been taken");
+    expect(loadOutbox(sessionId, null)).toEqual([]);
+  });
+
+  it("says so on the row of a round that was sent too", async () => {
+    const shampoo = line("Shampoo");
+    const unsure = { kind: "refused" as const, code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now.", unsure: true as const };
+    saveOutbox(sessionId, null, [{ lineId: shampoo._id, text: "5", base: 0, key: "count-unsure", seq: 1, sent: true, answer: unsure }]);
+    const counter = { canCount: false, notCounter: false, canLead: false, canSend: false, canCancel: false, canAddItems: false };
+    await showSheet(header({ state: "review", submittedAt: Date.UTC(2026, 11, 15, 3), permissions: counter }), [shampoo]);
+    expect(rowOf("variant_Shampoo")).toContain("Yours: 5 · may not have been taken");
+    expect(text()).toContain("1 count may not have been taken. Check the count after it's reviewed.");
+  });
+
   it("lets a lead who can still count clear a count the round didn't take, and the review doesn't wait on it", async () => {
     const shampoo = line("Shampoo");
     const notTaken = { kind: "refused" as const, code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." };

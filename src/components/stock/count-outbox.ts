@@ -4,10 +4,13 @@ import { useCallback, useSyncExternalStore } from "react";
 type LineId = Id<"stockCountLines">;
 type SessionId = Id<"stockCountSessions">;
 
-/** What the server said about a count that the counter hasn't seen yet: someone else's count first, or why it took none. */
+/**
+ * What the server said about a count that the counter hasn't seen yet: someone else's count first, or why it
+ * took none. `unsure`: the count went out before and may have landed, though this answer says it wasn't taken.
+ */
 export type OutboxAnswer =
   | { kind: "conflict"; revision: number; theirs: { countedQty: number | null; byLabel: string | null; at: number | null } }
-  | { kind: "refused"; code: string; message: string };
+  | { kind: "refused"; code: string; message: string; unsure?: true };
 
 /**
  * A count waiting on this phone: the text the counter typed, the line revision it was typed against,
@@ -22,6 +25,9 @@ export type OutboxEntry = { lineId: LineId; text: string; base: number; key: str
 const PREFIX = "stock.countOutbox";
 // Kept counts for a round nobody has touched on this phone for this long are dropped.
 const KEEP_DAYS = 30;
+// A sheet lock's lease (count-sheet-lock.ts) left by a tab that closed without letting go, after this long.
+const LEASE_PREFIX = "stock.countSheet";
+const LEASE_KEEP_MS = 86_400_000;
 // Where storage is unavailable (private mode, quota), the outbox lives for this page only, as pay-desk's `stored`.
 const memory = new Map<string, string>();
 // Rounds this page saw posting, posted or cancelled: their outbox is never read or written again.
@@ -44,7 +50,7 @@ function staffTag(staff: string | null) {
 
 const storageKey = (sessionId: SessionId, staff: string | null) => `${PREFIX}:${sessionId}:${staffTag(staff)}`;
 /** The lock one sheet holds for a round and staff member on this phone (count-sheet-lock.ts). */
-export const sheetLockName = (sessionId: SessionId, staff: string | null) => `stock.countSheet:${sessionId}:${staffTag(staff)}`;
+export const sheetLockName = (sessionId: SessionId, staff: string | null) => `${LEASE_PREFIX}:${sessionId}:${staffTag(staff)}`;
 
 function read(key: string) {
   try {
@@ -83,7 +89,9 @@ function write(key: string, value: string | null) {
 const isCount = (value: unknown) => value === null || Number.isSafeInteger(value);
 const isAnswer = (value: unknown): value is OutboxAnswer => {
   const answer = value as Partial<Record<string, unknown>> | null;
-  if (answer?.kind === "refused") return typeof answer.code === "string" && typeof answer.message === "string";
+  if (answer?.kind === "refused") {
+    return typeof answer.code === "string" && typeof answer.message === "string" && (answer.unsure === undefined || answer.unsure === true);
+  }
   const theirs = answer?.theirs as Partial<Record<string, unknown>> | null | undefined;
   return answer?.kind === "conflict" && Number.isSafeInteger(answer.revision) && isCount(theirs?.countedQty)
     && (theirs?.byLabel === null || typeof theirs?.byLabel === "string") && isCount(theirs?.at);
@@ -99,31 +107,44 @@ const stripped = ({ lineId, text, base, key, seq, matchSystem, sent, answer }: O
   lineId, text, base, key, seq, ...(matchSystem ? { matchSystem } : {}), ...(sent ? { sent } : {}), ...(answer ? { answer } : {}),
 });
 
-function parse(raw: string | null): { at: number; entries: OutboxEntry[] } | null {
+/** What the phone keeps for a round: when it was written, the token of the sheet holding it (`holder`), and the counts. */
+type Kept = { at: number; holder?: string; entries: OutboxEntry[] };
+
+function parse(raw: string | null): Kept | null {
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as { at?: unknown; entries?: unknown } | null;
+    const parsed = JSON.parse(raw) as { at?: unknown; holder?: unknown; entries?: unknown } | null;
     if (!parsed || !Array.isArray(parsed.entries) || typeof parsed.at !== "number") return null;
-    return { at: parsed.at, entries: parsed.entries.filter(isEntry).map(stripped).sort((a, b) => a.seq - b.seq) };
+    return {
+      at: parsed.at, ...(typeof parsed.holder === "string" ? { holder: parsed.holder } : {}),
+      entries: parsed.entries.filter(isEntry).map(stripped).sort((a, b) => a.seq - b.seq),
+    };
   } catch {
     return null;
   }
 }
 
 let pruned = false;
-/** Once a page: drops what this phone kept for rounds untouched for 30 days, and anything unreadable. */
+/**
+ * Once a page: drops what this phone kept for rounds untouched for 30 days, and anything unreadable, and the
+ * sheet leases of tabs that closed without letting go, after a day.
+ */
 function prune() {
   if (pruned) return;
   pruned = true;
   try {
     const keys = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index));
     for (const key of keys) {
-      if (!key?.startsWith(`${PREFIX}:`)) continue;
-      const kept = parse(window.localStorage.getItem(key));
-      if (!kept || kept.at < Date.now() - KEEP_DAYS * 86_400_000) window.localStorage.removeItem(key);
+      if (key?.startsWith(`${PREFIX}:`)) {
+        const kept = parse(window.localStorage.getItem(key));
+        if (!kept || kept.at < Date.now() - KEEP_DAYS * 86_400_000) window.localStorage.removeItem(key);
+      } else if (key?.startsWith(`${LEASE_PREFIX}:`) && key.endsWith(":lease")) {
+        const lease = JSON.parse(window.localStorage.getItem(key) ?? "null") as { at?: unknown } | null;
+        if (typeof lease?.at !== "number" || Math.abs(Date.now() - lease.at) > LEASE_KEEP_MS) window.localStorage.removeItem(key);
+      }
     }
   } catch {
-    // Storage is unavailable: nothing to prune.
+    // Storage is unavailable, or a lease is unreadable: what is left goes on the next page.
   }
 }
 
@@ -154,33 +175,79 @@ export function loadOutbox(sessionId: SessionId, staff: string | null): OutboxEn
   return closed.has(key) ? [] : parse(read(key))?.entries ?? [];
 }
 
-const store = (key: string, entries: readonly OutboxEntry[]) => {
+/** False when storage refused it and it lives in this page's memory only. A record with no holder and no counts is removed. */
+const store = (key: string, entries: readonly OutboxEntry[], holder: string | undefined) => {
   const all = entries.map(stripped).sort((a, b) => a.seq - b.seq);
-  const kept = write(key, all.length ? JSON.stringify({ at: Date.now(), entries: all }) : null) || all.length === 0;
+  const empty = !all.length && !holder;
+  const kept = write(key, empty ? null : JSON.stringify({ at: Date.now(), ...(holder ? { holder } : {}), entries: all })) || empty;
   notify(key);
   return kept;
 };
 
 /**
- * Keeps `entries` on this phone, in place of what was kept: only the sheet holding the round writes them
- * (count-sheet-lock.ts). False when they live in this page's memory only (storage refused them), so leaving
- * the page would lose them. A closed round keeps nothing, and loses nothing by it.
+ * Where a write went: storage, this page only (storage refused it, so leaving the page would lose it), or
+ * nowhere: another sheet took the round since (`taken`), and this one holds nothing now.
  */
-export function saveOutbox(sessionId: SessionId, staff: string | null, entries: readonly OutboxEntry[]) {
+export type OutboxWrite = "kept" | "page" | "taken";
+
+/**
+ * Keeps `entries` on this phone in place of what was kept. Only the sheet holding the round writes them: it
+ * claims the record with its own token when it gets the lock (`claim`), and writes only while the record still
+ * carries that token. A tab that lost the lock and hasn't heard yet writes nothing over the new holder's counts.
+ * Without a `holder` (setting up a phone, in tests) it writes as given. A closed round keeps nothing, and loses
+ * nothing by it.
+ */
+export function saveOutbox(sessionId: SessionId, staff: string | null, entries: readonly OutboxEntry[], holder?: string, claim = false): OutboxWrite {
   const key = storageKey(sessionId, staff);
-  return closed.has(key) || store(key, entries);
+  if (closed.has(key)) return "kept";
+  if (holder && !claim && parse(read(key))?.holder !== holder) return "taken";
+  return store(key, entries, holder) ? "kept" : "page";
+}
+
+/** The token of the sheet holding the round's outbox: `null` with nothing kept, `undefined` for a record no sheet claimed. */
+export function outboxHolder(sessionId: SessionId, staff: string | null): string | null | undefined {
+  const key = storageKey(sessionId, staff);
+  if (closed.has(key)) return undefined;
+  const kept = parse(read(key));
+  return kept ? kept.holder : null;
+}
+
+/** Whether the sheet with `holder` still holds the round's outbox (a closed round keeps none, so it does). */
+export const holdsOutbox = (sessionId: SessionId, staff: string | null, holder: string) =>
+  closed.has(storageKey(sessionId, staff)) || outboxHolder(sessionId, staff) === holder;
+
+/**
+ * Hears another tab change the round's outbox (`storage` events fire only in the other tabs), with who holds
+ * it now (see `outboxHolder`). A closed round's outbox is nobody's, so its changes go unheard.
+ */
+export function watchOutbox(sessionId: SessionId, staff: string | null, listener: (holder: string | null | undefined) => void) {
+  const key = storageKey(sessionId, staff);
+  const heard = (event: StorageEvent) => {
+    if ((event.key === key || event.key === null) && !closed.has(key)) listener(outboxHolder(sessionId, staff));
+  };
+  window.addEventListener("storage", heard);
+  return () => window.removeEventListener("storage", heard);
+}
+
+/** A sheet lets go of the round: with nothing left to keep, its record goes too. */
+export function releaseOutbox(sessionId: SessionId, staff: string | null, holder: string) {
+  const key = storageKey(sessionId, staff);
+  const kept = parse(read(key));
+  if (!closed.has(key) && kept?.holder === holder && !kept.entries.length) store(key, [], undefined);
 }
 
 /**
  * Answers heard by a sheet that no longer holds the round, for saves it sent: a key mapped to `null` was
  * saved and leaves the phone, and an entry with its answer (a conflict, a refusal) replaces the one kept
- * under its key. Nothing else changes, so a late answer never wipes what the sheet holding it keeps.
+ * under its key. Nothing else changes, the holder included, so a late answer never wipes what the sheet
+ * holding the round keeps.
  */
 export function answerOutbox(sessionId: SessionId, staff: string | null, answers: ReadonlyMap<string, OutboxEntry | null>) {
   const key = storageKey(sessionId, staff);
   if (closed.has(key) || !answers.size) return;
-  const kept = parse(read(key))?.entries ?? [];
-  store(key, kept.flatMap((entry) => (answers.has(entry.key) ? (answers.get(entry.key) ? [answers.get(entry.key)!] : []) : [entry])));
+  const kept = parse(read(key));
+  if (!kept) return;
+  store(key, kept.entries.flatMap((entry) => (answers.has(entry.key) ? (answers.get(entry.key) ? [answers.get(entry.key)!] : []) : [entry])), kept.holder);
 }
 
 /**
@@ -193,8 +260,6 @@ export function clearOutbox(sessionId: SessionId, staff: string | null) {
   closed.add(key);
   write(key, null);
 }
-
-export const outboxClosed = (sessionId: SessionId, staff: string | null) => closed.has(storageKey(sessionId, staff));
 
 /**
  * How many counts this phone keeps for the round that the sheet still has to send or settle: no answer yet,

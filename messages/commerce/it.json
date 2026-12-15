@@ -1228,7 +1228,10 @@
           "notTaken": "{count, plural, one {# conteggio non è stato preso} other {# conteggi non sono stati presi}}: il giro è stato inviato.",
           "lineNotTaken": "Il tuo: {count} · non preso",
           "notTakenOk": "Ho capito",
-          "notTakenHere": "{count, plural, one {# conteggio non è stato preso. La sua riga dice perché.} other {# conteggi non sono stati presi. Le loro righe dicono perché.}}"
+          "notTakenHere": "{count, plural, one {# conteggio non è stato preso. La sua riga dice perché.} other {# conteggi non sono stati presi. Le loro righe dicono perché.}}",
+          "maybeTaken": "Questo conteggio potrebbe non essere stato preso. Controlla l'inventario dopo l'approvazione.",
+          "lineMaybeTaken": "Il tuo: {count} · forse non preso",
+          "maybeNotTaken": "{count, plural, one {# conteggio potrebbe non essere stato preso. Controlla l'inventario dopo l'approvazione.} other {# conteggi potrebbero non essere stati presi. Controlla l'inventario dopo l'approvazione.}}"
         },
         "conflict": {
           "theirs": "{name} ha già contato {product}: {count} alle {time}.",

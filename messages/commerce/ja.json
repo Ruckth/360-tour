@@ -1228,7 +1228,10 @@
           "notTaken": "{count}件のカウントは受け付けられませんでした: この回は確認へ送られています。",
           "lineNotTaken": "あなたの入力: {count} · 未反映",
           "notTakenOk": "了解しました",
-          "notTakenHere": "{count}件のカウントは受け付けられませんでした。理由は各行に表示されています。"
+          "notTakenHere": "{count}件のカウントは受け付けられませんでした。理由は各行に表示されています。",
+          "maybeTaken": "このカウントは受け付けられていない可能性があります。承認後に棚卸を確認してください。",
+          "lineMaybeTaken": "あなたの入力: {count} · 未反映の可能性",
+          "maybeNotTaken": "{count}件のカウントは受け付けられていない可能性があります。承認後に棚卸を確認してください。"
         },
         "conflict": {
           "theirs": "{name}が{product}をすでにカウントしています: {time}に{count}。",

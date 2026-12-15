@@ -1228,7 +1228,10 @@
           "notTaken": "{count, plural, one {# recuento no se tomó} other {# recuentos no se tomaron}}: la ronda ya se envió.",
           "lineNotTaken": "El tuyo: {count} · no se tomó",
           "notTakenOk": "Entendido",
-          "notTakenHere": "{count, plural, one {# recuento no se tomó. Su fila dice por qué.} other {# recuentos no se tomaron. Sus filas dicen por qué.}}"
+          "notTakenHere": "{count, plural, one {# recuento no se tomó. Su fila dice por qué.} other {# recuentos no se tomaron. Sus filas dicen por qué.}}",
+          "maybeTaken": "Puede que este recuento no se tomara. Revisa el recuento cuando esté aprobado.",
+          "lineMaybeTaken": "El tuyo: {count} · puede que no se tomara",
+          "maybeNotTaken": "{count, plural, one {Puede que # recuento no se tomara. Revisa el recuento cuando esté aprobado.} other {Puede que # recuentos no se tomaran. Revisa el recuento cuando esté aprobado.}}"
         },
         "conflict": {
           "theirs": "{name} ya contó {product}: {count} a las {time}.",

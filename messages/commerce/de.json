@@ -1228,7 +1228,10 @@
           "notTaken": "{count, plural, one {# Zählung wurde nicht übernommen} other {# Zählungen wurden nicht übernommen}}: Die Runde wurde gesendet.",
           "lineNotTaken": "Ihre: {count} · nicht übernommen",
           "notTakenOk": "Verstanden",
-          "notTakenHere": "{count, plural, one {# Zählung wurde nicht übernommen. Die Zeile nennt den Grund.} other {# Zählungen wurden nicht übernommen. Die Zeilen nennen den Grund.}}"
+          "notTakenHere": "{count, plural, one {# Zählung wurde nicht übernommen. Die Zeile nennt den Grund.} other {# Zählungen wurden nicht übernommen. Die Zeilen nennen den Grund.}}",
+          "maybeTaken": "Diese Zählung wurde vielleicht nicht übernommen. Prüfen Sie die Inventur, sobald sie freigegeben ist.",
+          "lineMaybeTaken": "Ihre: {count} · vielleicht nicht übernommen",
+          "maybeNotTaken": "{count, plural, one {# Zählung wurde vielleicht nicht übernommen. Prüfen Sie die Inventur, sobald sie freigegeben ist.} other {# Zählungen wurden vielleicht nicht übernommen. Prüfen Sie die Inventur, sobald sie freigegeben ist.}}"
         },
         "conflict": {
           "theirs": "{name} hat {product} schon gezählt: {count} um {time}.",

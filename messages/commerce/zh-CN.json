@@ -1228,7 +1228,10 @@
           "notTaken": "有 {count} 个数量未被接收：本轮已提交审核。",
           "lineNotTaken": "你的数量：{count} · 未接收",
           "notTakenOk": "知道了",
-          "notTakenHere": "有 {count} 个数量未被接收，原因见各行。"
+          "notTakenHere": "有 {count} 个数量未被接收，原因见各行。",
+          "maybeTaken": "这个数量可能未被接收。请在盘点批准后核对。",
+          "lineMaybeTaken": "你的数量：{count} · 可能未接收",
+          "maybeNotTaken": "有 {count} 个数量可能未被接收。请在盘点批准后核对。"
         },
         "conflict": {
           "theirs": "{name} 已盘点 {product}：{time} 时为 {count}。",

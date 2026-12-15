@@ -12,7 +12,7 @@ import { StaffAccessProvider } from "@/components/admin/staff-access";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import type { CountHeader } from "@/components/stock/count-display";
 import type { CountCopy } from "@/components/stock/count-errors";
-import { clearOutbox, loadOutbox, saveOutbox } from "@/components/stock/count-outbox";
+import { clearOutbox, loadOutbox, saveOutbox, type OutboxEntry } from "@/components/stock/count-outbox";
 import { SendForReviewSheet } from "@/components/stock/SendForReviewSheet";
 import { useCountAutosave, type CountAutosave } from "@/components/stock/use-count-autosave";
 
@@ -25,6 +25,13 @@ const branchId = "branch_1" as Id<"branches">;
 let sessionId = "session_1" as Id<"stockCountSessions">;
 // Without a staff provider the admin's view has no email; the outbox falls back to one key for it.
 const stored = () => loadOutbox(sessionId, null);
+const outboxKey = () => `stock.countOutbox:${sessionId}:me`;
+const leaseKey = () => `stock.countSheet:${sessionId}:me:lease`;
+/** The phone's record for the round, as storage holds it: who holds it, and the counts. */
+const record = () => JSON.parse(localStorage.getItem(outboxKey()) ?? "null") as { at: number; holder?: string; entries: OutboxEntry[] } | null;
+/** Another tab's write, as only that tab would hear it here: a storage event. */
+const storageEvent = (key: string) => act(async () => window.dispatchEvent(Object.assign(new Event("storage"), { key })));
+const setLocks = (value: unknown) => Object.defineProperty(window.navigator, "locks", { configurable: true, value });
 
 const mock = vi.hoisted(() => ({ mutations: new Map<string, ReturnType<typeof vi.fn>>(), query: null as unknown as ReturnType<typeof vi.fn> }));
 vi.mock("convex/react", () => ({
@@ -63,7 +70,7 @@ function fakeServer() {
   const calls: Entry[][] = [];
   const held: { answer: () => void; lose: () => void }[] = [];
   const server = {
-    rows, applied, calls, results, mode: "answer" as "answer" | "lose" | "fail" | "hold", gone: false, balance: 9, refuse: false,
+    rows, applied, calls, results, label: "nok@example.com", mode: "answer" as "answer" | "lose" | "fail" | "hold", gone: false, balance: 9, refuse: false,
     /** A batch error, as the server throws it, for every batch: the round, the counter or their access. */
     reject: null as string | null,
     release: () => act(async () => held.shift()!.answer()),
@@ -76,7 +83,7 @@ function fakeServer() {
     if (server.refuse) return { kind: "refused", lineId: entry.lineId, clientKey: entry.clientKey, code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." };
     const row = rows.get(entry.lineId) ?? { rev: 0, qty: null };
     if (row.rev !== entry.expectedRevision) {
-      return { kind: "conflict", lineId: entry.lineId, clientKey: entry.clientKey, revision: row.rev, theirs: { countedQty: row.qty, byLabel: "nok@example.com", at: 1 } };
+      return { kind: "conflict", lineId: entry.lineId, clientKey: entry.clientKey, revision: row.rev, theirs: { countedQty: row.qty, byLabel: server.label, at: 1 } };
     }
     const countedQty = entry.matchSystem ? server.balance : entry.quantity;
     rows.set(entry.lineId, { rev: row.rev + 1, qty: countedQty });
@@ -133,6 +140,8 @@ async function reload() {
 }
 const edit = (row: ReturnType<typeof line>, text: string) => act(async () => hook.current.edit(row, text));
 const lineId = (id: string) => id as Id<"stockCountLines">;
+/** A count the phone kept that already went out once. */
+const kept = (key: string, row: string, text: string, seq: number) => ({ lineId: lineId(row), text, base: 0, key, seq, sent: true as const });
 /** The sheet leaves (Back, a link): what it holds goes out as it closes, and the answers still arrive. */
 const leave = () => act(async () => root.unmount());
 async function reopen() {
@@ -352,6 +361,10 @@ describe("count outbox", () => {
     expect(stored()).toHaveLength(1);
     await act(async () => clearOutbox(sessionId, null));
     expect(stored()).toEqual([]);
+    // Another tab clears it too: this sheet still holds the round and what is on screen.
+    await storageEvent(outboxKey());
+    expect(hook.current.lock).toBe("owner");
+    expect(hook.current.draftOf(lineId("line_a"))).toMatchObject({ text: "5" });
     await edit(line("line_b"), "2");
     expect(stored()).toEqual([]);
     // Nothing is lost by leaving: the round takes no more counts.
@@ -485,9 +498,10 @@ describe("saves to send again", () => {
 /**
  * Web Locks as browsers have them: one holder per name, waiters served in order, `ifAvailable`, `steal`
  * (the holder's request rejects with AbortError) and `signal`. A lock is let go in a task of its own once its
- * holder is done, so a sheet opened as another closes asks while the lock is still held.
+ * holder is done, so a sheet opened as another closes asks while the lock is still held. `notice`: how late a
+ * holder hears it was taken over (a tab in the background).
  */
-function webLocks() {
+function webLocks(notice = 0) {
   type Callback = (lock: { name: string } | null) => unknown;
   const holders = new Map<string, { stolen: (error: unknown) => void }>();
   const queues = new Map<string, (() => void)[]>();
@@ -505,7 +519,9 @@ function webLocks() {
   return {
     request: (name: string, options: { ifAvailable?: boolean; steal?: boolean; signal?: AbortSignal }, callback: Callback) => new Promise((resolve, reject) => {
       if (options.steal) {
-        holders.get(name)?.stolen(aborted());
+        const old = holders.get(name);
+        if (old && notice) window.setTimeout(() => old.stolen(aborted()), notice);
+        else old?.stolen(aborted());
         grant(name, callback, resolve, reject);
       } else if (!holders.has(name)) {
         grant(name, callback, resolve, reject);
@@ -688,8 +704,7 @@ describe.each([
 });
 
 describe("one sheet per round, without Web Locks", () => {
-  const lease = () => `stock.countSheet:${sessionId}:me:lease`;
-  const storageEvent = (key: string) => act(async () => window.dispatchEvent(Object.assign(new Event("storage"), { key })));
+  const lease = leaseKey;
   beforeEach(() => {
     Object.defineProperty(window.navigator, "locks", { configurable: true, value: undefined });
   });
@@ -723,6 +738,23 @@ describe("one sheet per round, without Web Locks", () => {
     expect(hook.current.lock).toBe("owner");
   });
 
+  it("hands the round at once to a sheet waiting on the same page when the holder closes", async () => {
+    fakeServer();
+    const a = await openSheet();
+    const b = await openSheet();
+    expect(b.hook.current.lock).toBe("elsewhere");
+    await act(async () => a.root.unmount());
+    expect(b.hook.current.lock).toBe("owner");
+  });
+
+  it("treats a lease stamped far in the future (a clock set back) as run out", async () => {
+    localStorage.setItem(lease(), JSON.stringify({ id: "gone-tab", at: Date.now() + 3_600_000 }));
+    fakeServer();
+    await mount();
+    await wait(2000);
+    expect(hook.current.lock).toBe("owner");
+  });
+
   it("stops at once when another tab takes the round over", async () => {
     fakeServer();
     await mount();
@@ -738,7 +770,6 @@ describe("one sheet per round, without Web Locks", () => {
 });
 
 describe("batch errors no resend fixes", () => {
-  const kept = (key: string, line: string, text: string, seq: number) => ({ lineId: lineId(line), text, base: 0, key, seq, sent: true as const });
 
   it("sends a batch again one save at a time when the server holds one key with other details, and lets that key go", async () => {
     // The server already holds count-held from this counter, with another number.
@@ -756,13 +787,15 @@ describe("batch errors no resend fixes", () => {
     expect(current.calls).toHaveLength(4);
   });
 
-  it.each(["COUNT_NOT_COUNTER", "STOCK_FORBIDDEN"])("shows counts the server won't take (%s) as not taken, for the counter to dismiss", async (code) => {
+  it.each(["COUNT_NOT_COUNTER", "STOCK_FORBIDDEN", "COUNT_NOT_COUNTING", "COUNT_NOT_FOUND"])("shows counts the server won't take (%s) as not taken, for the counter to dismiss", async (code) => {
     const server = fakeServer();
     await mount();
     server.reject = code;
     await edit(line("line_a"), "5");
     await wait();
     expect(hook.current.draftOf(lineId("line_a"))).toMatchObject({ state: "refused", refusal: { data: { code, message: "Not taken." } } });
+    // It never went out before, so it certainly wasn't taken.
+    expect(hook.current.draftOf(lineId("line_a"))?.unsure).toBeUndefined();
     expect(hook.current.status).toMatchObject({ refused: 1, failed: 0, pending: 0, unsaved: 0 });
     expect(stored()).toEqual([expect.objectContaining({ text: "5", answer: { kind: "refused", code, message: "Not taken." } })]);
     // Retry and the connection send nothing more.
@@ -772,6 +805,235 @@ describe("batch errors no resend fixes", () => {
     expect(current.calls).toHaveLength(1);
     await act(async () => hook.current.dismissRefused());
     expect(stored()).toEqual([]);
+  });
+
+  it("says a count that went out before may not have been taken when the server refuses it outright", async () => {
+    const server = fakeServer();
+    await mount();
+    // The 5 landed, but its answer was lost; the server then refuses this counter before it looks at the key.
+    server.mode = "lose";
+    await edit(line("line_a"), "5");
+    await wait();
+    server.mode = "answer";
+    server.reject = "COUNT_NOT_COUNTER";
+    await act(async () => hook.current.retry());
+    expect(hook.current.draftOf(lineId("line_a"))).toMatchObject({ state: "refused", unsure: true });
+    expect(hook.current.status).toMatchObject({ refused: 1, unsure: 1, pending: 0 });
+    expect(stored()).toEqual([expect.objectContaining({ answer: { kind: "refused", code: "COUNT_NOT_COUNTER", message: "Not taken.", unsure: true } })]);
+    expect(server.applied).toHaveLength(1);
+    await reload();
+    expect(hook.current.draftOf(lineId("line_a"))).toMatchObject({ state: "refused", unsure: true });
+  });
+
+  it("lets the newer number build on the counter's own save once the key the server held is let go", async () => {
+    const ann = "ann@example.com";
+    saveOutbox(sessionId, ann, [kept("count-held", "line_b", "5", 1), { lineId: lineId("line_b"), text: "8", base: 0, key: "count-new", seq: 2 }]);
+    const server = fakeServer();
+    server.label = ann;
+    server.rows.set("line_b", { rev: 1, qty: 5 });
+    server.results.set("count-held", { fingerprint: "other details", result: { kind: "saved", lineId: "line_b", clientKey: "count-held", countedQty: 5, revision: 1 } });
+    await act(async () => root.render(asStaff(ann, createElement(Harness))));
+    await wait();
+    await wait();
+    expect(hook.current.conflicts).toEqual([]);
+    expect(server.applied.map((entry) => [entry.lineId, entry.quantity])).toEqual([["line_b", 8]]);
+    expect(current.calls.at(-1)).toEqual([expect.objectContaining({ quantity: 8, expectedRevision: 1 })]);
+    expect(loadOutbox(sessionId, ann)).toEqual([]);
+  });
+
+  it("still asks when someone else saved the line after the key the server held", async () => {
+    const ann = "ann@example.com";
+    saveOutbox(sessionId, ann, [kept("count-held", "line_b", "5", 1), { lineId: lineId("line_b"), text: "8", base: 0, key: "count-new", seq: 2 }]);
+    const server = fakeServer();
+    server.rows.set("line_b", { rev: 2, qty: 6 });
+    server.results.set("count-held", { fingerprint: "other details", result: { kind: "saved", lineId: "line_b", clientKey: "count-held", countedQty: 5, revision: 1 } });
+    await act(async () => root.render(asStaff(ann, createElement(Harness))));
+    await wait();
+    expect(hook.current.conflictOf(lineId("line_b"))).toMatchObject({ mine: 8, theirs: { countedQty: 6, byLabel: "nok@example.com" } });
+    expect(server.applied).toEqual([]);
+  });
+});
+
+describe("a tab that lost the round and hasn't heard yet", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(window.navigator, "locks");
+  });
+
+  it("writes and sends nothing over the sheet that took the round (Web Locks, the takeover heard late)", async () => {
+    setLocks(webLocks(1500));
+    const server = fakeServer();
+    const a = await openSheet();
+    // A's pause ends at 1000 ms.
+    await act(async () => a.hook.current.edit(line("line_a"), "5"));
+    const b = await openSheet();
+    await wait(300);
+    await act(async () => b.hook.current.takeOver());
+    expect(a.hook.current.lock).toBe("owner");
+    server.mode = "hold";
+    await act(async () => b.hook.current.edit(line("line_b"), "7"));
+    await wait(750);
+    // A's pause has ended: it finds B's claim, stops and says so, before the lock tells it.
+    expect(a.hook.current.lock).toBe("elsewhere");
+    expect(current.calls.map((call) => call.map((entry) => entry.lineId))).toEqual([["line_a"]]);
+    expect(stored().map((entry) => [entry.lineId, entry.text])).toEqual([["line_b", "7"]]);
+    expect(b.hook.current.draftOf(lineId("line_b"))).toMatchObject({ text: "7" });
+  });
+
+  it("writes and sends nothing once another tab claimed the round, before its own lease check (lease)", async () => {
+    setLocks(undefined);
+    fakeServer();
+    await mount();
+    await edit(line("line_a"), "5");
+    await wait(500);
+    // Another tab took the round while this one was frozen: its lease, and its claim with a count of its own.
+    localStorage.setItem(leaseKey(), JSON.stringify({ id: "other-tab", at: Date.now() }));
+    localStorage.setItem(outboxKey(), JSON.stringify({ at: Date.now(), holder: "other-tab", entries: [...record()!.entries, { lineId: "line_z", text: "9", base: 0, key: "count-z", seq: 99 }] }));
+    await wait(600);
+    expect(hook.current.lock).toBe("elsewhere");
+    expect(current.calls).toEqual([]);
+    expect(stored().map((entry) => entry.lineId)).toEqual(["line_a", "line_z"]);
+    expect(record()!.holder).toBe("other-tab");
+  });
+
+  it("sends no more single saves once another tab claimed the round", async () => {
+    setLocks(undefined);
+    saveOutbox(sessionId, null, [kept("count-held", "line_b", "5", 1), kept("count-c", "line_c", "3", 2), kept("count-d", "line_d", "4", 3)]);
+    const server = fakeServer();
+    server.results.set("count-held", { fingerprint: "other details", result: { kind: "saved", lineId: "line_b", clientKey: "count-held", countedQty: 6, revision: 1 } });
+    server.mode = "hold";
+    await mount();
+    // The batch fails on the held key; the rest go one at a time, and count-c is on its way.
+    expect(current.calls.map((call) => call.map((entry) => entry.clientKey))).toEqual([["count-held", "count-c", "count-d"], ["count-held"], ["count-c"]]);
+    localStorage.setItem(outboxKey(), JSON.stringify({ at: Date.now(), holder: "other-tab", entries: record()!.entries }));
+    await server.release();
+    expect(current.calls).toHaveLength(3);
+    expect(hook.current.lock).toBe("elsewhere");
+  });
+
+  it("stops when it finds another tab's claim as it keeps a count offline", async () => {
+    setLocks(undefined);
+    fakeServer();
+    await mount();
+    await goOffline();
+    localStorage.setItem(outboxKey(), JSON.stringify({ at: Date.now(), holder: "other-tab", entries: [{ lineId: "line_z", text: "9", base: 0, key: "count-z", seq: 1 }] }));
+    await edit(line("line_a"), "5");
+    expect(hook.current.lock).toBe("elsewhere");
+    expect(hook.current.draftOf(lineId("line_a"))).toBeUndefined();
+    expect(record()).toMatchObject({ holder: "other-tab", entries: [expect.objectContaining({ lineId: "line_z" })] });
+  });
+
+  it("sends none of a failed batch one at a time once another tab claimed the round while it was out", async () => {
+    setLocks(undefined);
+    saveOutbox(sessionId, null, [kept("count-held", "line_b", "5", 1), kept("count-c", "line_c", "3", 2)]);
+    const server = fakeServer();
+    server.results.set("count-held", { fingerprint: "other details", result: { kind: "saved", lineId: "line_b", clientKey: "count-held", countedQty: 6, revision: 1 } });
+    const real = saveCounts().getMockImplementation() as (args: { entries: Entry[] }) => Promise<unknown>;
+    saveCounts().mockImplementationOnce((args: { entries: Entry[] }) => {
+      localStorage.setItem(outboxKey(), JSON.stringify({ at: Date.now(), holder: "other-tab", entries: record()!.entries }));
+      return real(args);
+    });
+    await mount();
+    expect(current.calls).toHaveLength(1);
+    expect(hook.current.lock).toBe("elsewhere");
+    expect(record()!.holder).toBe("other-tab");
+  });
+
+  it("keeps its own counts there again when another tab changes them under its claim", async () => {
+    fakeServer();
+    await mount();
+    await goOffline();
+    await edit(line("line_a"), "5");
+    const { holder } = record()!;
+    localStorage.setItem(outboxKey(), JSON.stringify({ at: Date.now(), holder, entries: [] }));
+    await storageEvent(outboxKey());
+    expect(stored().map((entry) => entry.text)).toEqual(["5"]);
+    // Removed altogether in another tab: kept again too.
+    localStorage.removeItem(outboxKey());
+    await storageEvent(outboxKey());
+    expect(stored().map((entry) => entry.text)).toEqual(["5"]);
+    expect(hook.current.lock).toBe("owner");
+  });
+
+  it("says the count is open elsewhere as soon as another tab claims the round", async () => {
+    fakeServer();
+    await mount();
+    localStorage.setItem(outboxKey(), JSON.stringify({ at: Date.now(), holder: "other-tab", entries: [] }));
+    await storageEvent(outboxKey());
+    expect(hook.current.lock).toBe("elsewhere");
+    await edit(line("line_a"), "5");
+    await wait();
+    expect(current.calls).toEqual([]);
+    expect(record()).toMatchObject({ holder: "other-tab", entries: [] });
+  });
+
+  it("records how a card ended when the round moved to another sheet while the choice was on its way", async () => {
+    const server = fakeServer();
+    server.rows.set("line_a", { rev: 1, qty: 4 });
+    let answer: (value: unknown) => void = () => {};
+    mutation(api.commerce.stockCount.resolveCountConflict).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const a = await openSheet();
+    await act(async () => a.hook.current.edit(line("line_a"), "2"));
+    await wait();
+    expect(stored()).toEqual([expect.objectContaining({ answer: expect.objectContaining({ kind: "conflict" }) })]);
+    let choice: Promise<void> = Promise.resolve();
+    await act(async () => { choice = a.hook.current.resolve(lineId("line_a"), "use"); });
+    const b = await openSheet();
+    await act(async () => b.hook.current.takeOver());
+    expect(a.hook.current.lock).toBe("elsewhere");
+    await act(async () => {
+      answer({ kind: "saved", lineId: "line_a", clientKey: "k", countedQty: 2, revision: 2 });
+      await choice;
+    });
+    expect(stored()).toEqual([]);
+  });
+});
+
+describe("Web Locks hand-offs", () => {
+  beforeEach(() => setLocks(webLocks()));
+  afterEach(() => Reflect.deleteProperty(window.navigator, "locks"));
+
+  it("tells each sheet that loses the round, however often it changes hands", async () => {
+    const server = fakeServer();
+    const a = await openSheet();
+    const b = await openSheet();
+    await wait(300);
+    await act(async () => b.hook.current.takeOver());
+    expect([a.hook.current.lock, b.hook.current.lock]).toEqual(["elsewhere", "owner"]);
+    await act(async () => a.hook.current.takeOver());
+    expect([a.hook.current.lock, b.hook.current.lock]).toEqual(["owner", "elsewhere"]);
+    await act(async () => b.hook.current.takeOver());
+    expect([a.hook.current.lock, b.hook.current.lock]).toEqual(["elsewhere", "owner"]);
+    await act(async () => a.hook.current.edit(line("line_a"), "5"));
+    await wait();
+    expect(server.calls).toEqual([]);
+  });
+
+  it("tells a sheet that got the round by waiting when a third takes it over", async () => {
+    fakeServer();
+    const a = await openSheet();
+    const b = await openSheet();
+    await wait(300);
+    expect(b.hook.current.lock).toBe("elsewhere");
+    await act(async () => a.root.unmount());
+    await wait(0);
+    expect(b.hook.current.lock).toBe("owner");
+    const c = await openSheet();
+    await wait(300);
+    await act(async () => c.hook.current.takeOver());
+    expect([b.hook.current.lock, c.hook.current.lock]).toEqual(["elsewhere", "owner"]);
+  });
+
+  it("falls back to a lease, once, where the page may not use Web Locks", async () => {
+    let requests = 0;
+    setLocks({ request: () => { requests += 1; return Promise.reject(new DOMException("Not allowed here.", "SecurityError")); } });
+    const server = fakeServer();
+    await mount();
+    expect(requests).toBe(1);
+    expect(hook.current.lock).toBe("owner");
+    await edit(line("line_a"), "5");
+    await wait();
+    expect(server.applied).toHaveLength(1);
   });
 });
 
@@ -792,6 +1054,25 @@ describe("what the phone keeps", () => {
     expect(hook.current.conflicts).toEqual([expect.objectContaining({ theirs: expect.objectContaining({ byLabel: "nok@example.com" }) })]);
     expect(hook.current.conflicts[0].restored).toBeUndefined();
     expect(stored()[0].answer).toMatchObject({ kind: "conflict", theirs: { byLabel: null } });
+    expect(JSON.stringify(localStorage)).not.toContain("nok@example.com");
+  });
+
+  it("claims the round's record while the sheet is open, and leaves nothing once it closes with nothing kept", async () => {
+    fakeServer();
+    await mount();
+    expect(record()).toMatchObject({ holder: expect.any(String), entries: [] });
+    await leave();
+    expect(record()).toBeNull();
+  });
+
+  it("names no one on a card back from storage kept before names were left out, and drops the name from it", async () => {
+    saveOutbox(sessionId, null, [{
+      lineId: lineId("line_a"), text: "2", base: 0, key: "count-old", seq: 1, sent: true,
+      answer: { kind: "conflict", revision: 1, theirs: { countedQty: 4, byLabel: "nok@example.com", at: 1 } },
+    }]);
+    fakeServer();
+    await mount();
+    expect(hook.current.conflicts).toEqual([expect.objectContaining({ restored: true, theirs: expect.objectContaining({ byLabel: null }) })]);
     expect(JSON.stringify(localStorage)).not.toContain("nok@example.com");
   });
 
@@ -835,8 +1116,8 @@ describe("what the phone keeps", () => {
     await mount();
     await goOffline();
     await edit(line("line_a"), "5");
-    // A number kept meanwhile under a later order (a sheet that held the round before).
-    saveOutbox(sessionId, null, [...stored(), { lineId: lineId("line_b"), text: "2", base: 0, key: "count-later", seq: 9 }]);
+    // A number kept meanwhile under a later order (a sheet that held the round before), under this sheet's claim.
+    saveOutbox(sessionId, null, [...stored(), { lineId: lineId("line_b"), text: "2", base: 0, key: "count-later", seq: 9 }], record()!.holder);
     await edit(line("line_c"), "1");
     expect(stored().find((entry) => entry.lineId === "line_c")!.seq).toBe(10);
   });
@@ -859,6 +1140,17 @@ describe("what the phone keeps", () => {
     await edit(line("line_a"), "9");
     expect(hook.current.durable).toBe(true);
     expect(JSON.parse(localStorage.getItem(`stock.countOutbox:${sessionId}:me`)!).entries).toEqual([expect.objectContaining({ text: "9" })]);
+  });
+
+  it("drops sheet leases a closed tab left behind, after a day", async () => {
+    const lease = (hours: number) => JSON.stringify({ id: "gone-tab", at: Date.now() - hours * 3_600_000 });
+    localStorage.setItem("stock.countSheet:session_old:me:lease", lease(25));
+    localStorage.setItem("stock.countSheet:session_recent:me:lease", lease(1));
+    vi.resetModules();
+    const fresh = await import("@/components/stock/count-outbox");
+    fresh.loadOutbox("session_recent" as Id<"stockCountSessions">, null);
+    expect(localStorage.getItem("stock.countSheet:session_old:me:lease")).toBeNull();
+    expect(localStorage.getItem("stock.countSheet:session_recent:me:lease")).not.toBeNull();
   });
 
   it("drops what the phone kept for rounds untouched for 30 days", async () => {
@@ -967,6 +1259,23 @@ describe("All lots match on the phone", () => {
     expect(server.applied).toHaveLength(1);
     expect(hook.current.status).toMatchObject({ failed: 0, pending: 0, unsaved: 0 });
     expect(stored()).toEqual([]);
+  });
+
+  it("keeps a match that went out as a match when the phone reopens offline, so its resend gets the stored result", async () => {
+    const server = fakeServer();
+    await mount();
+    server.mode = "lose";
+    await match(line("line_a"), 7);
+    await wait();
+    server.mode = "answer";
+    await goOffline();
+    await reload();
+    await goOnline();
+    expect(current.calls.map((call) => call.map((entry) => [entry.clientKey, entry.matchSystem]))).toEqual([
+      [[entriesOf(0)[0].clientKey, true]], [[entriesOf(0)[0].clientKey, true]],
+    ]);
+    expect(server.applied).toHaveLength(1);
+    expect(hook.current.status).toMatchObject({ failed: 0, pending: 0, unsaved: 0 });
   });
 
   it("resends a match that already went out with its details unchanged, so the server returns its stored result", async () => {
