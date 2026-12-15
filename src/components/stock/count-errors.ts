@@ -39,6 +39,22 @@ const CODES: Record<string, { key: string; arg?: [string, string] }> = {
   COUNT_NOT_PREPARING: { key: "errors.notPreparing" },
   STOCK_FORBIDDEN: { key: "errors.forbidden" },
   INVALID_COUNT_RULE: { key: "rule.invalid" },
+  STALE_COUNT: { key: "errors.staleCount" },
+  COUNT_REVIEW_NOT_READY: { key: "errors.notSent" },
+  COUNT_NOT_IN_REVIEW: { key: "errors.notInReview" },
+  COUNT_REASONS_REQUIRED: { key: "review.reasonsMissing", arg: ["count", "lines"] },
+  COUNT_REASON_INVALID: { key: "errors.reasonInvalid" },
+  COUNT_NOTE_REQUIRED: { key: "errors.noteRequired" },
+  COUNT_NOTE_TOO_LONG: { key: "errors.noteTooLong" },
+  COUNT_LINE_UNCHANGED: { key: "errors.lineUnchanged" },
+  COUNT_LINE_NOT_COUNTED: { key: "errors.lineNotCounted" },
+  INVALID_COUNT_LINES: { key: "errors.sendBackLimit" },
+  COUNT_APPROVER_COUNTED: { key: "errors.approverCounted" },
+  COUNT_SELF_APPROVAL: { key: "errors.selfApproval" },
+  COUNT_LOT_CODE_TAKEN: { key: "review.lotCodeTaken", arg: ["count", "lines"] },
+  COUNT_FOUND_LOTS_LIMIT: { key: "review.tooManyFoundLots" },
+  COUNT_STILL_POSTING: { key: "errors.stillPosting" },
+  COUNT_NOT_POSTING: { key: "errors.notPosting" },
 };
 
 /** The refusal's code (if the server sent one) and the copy for it in the staff member's language. */

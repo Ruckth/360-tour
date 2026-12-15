@@ -1255,3 +1255,73 @@ it('keeps Needs recount when an earlier lot line of the item is uncounted', asyn
   expect(await f.session(sessionId)).toMatchObject({ state: 'posted' });
   expect(await f.level(f.serum)).toMatchObject({ onHand: 10, needsRecount: true });
 });
+
+// ── What each viewer may do on the sheet, and the round's history ────────
+
+it('tells each viewer which lines they may count now and which counts are theirs, without system numbers', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.candle] } });
+  await f.countAs(sessionId, { Robe: 3 }, f.receiver);
+  await f.countAs(sessionId, { Candle: 2 }, f.second);
+  const flags = async (as: typeof f.lead) => Object.fromEntries((await f.lines(sessionId, as)).map(row => [row.label.split(' ')[0], [row.canCount, row.countedByYou]]));
+  // While counting every line is open to a counter, and each sees which counts they saved.
+  expect(await flags(f.receiver)).toEqual({ Robe: [true, true], Candle: [true, false] });
+  expect(await flags(f.second)).toEqual({ Robe: [true, false], Candle: [true, true] });
+  await f.send(sessionId, f.receiver);
+  // Under review nothing takes a count.
+  expect(await flags(f.receiver)).toEqual({ Robe: [false, true], Candle: [false, false] });
+  await f.reasonAll(sessionId);
+  const { revision } = await f.review(sessionId);
+  const robe = await f.line(sessionId, 'Robe');
+  await f.lead.mutation(count.sendBackForRecount, { branchId: f.branchId, sessionId, lineIds: [robe._id], assignee: f.secondId, expectedRevision: revision });
+  // The line went back to Aom: only Aom, a lead or the owner may count it; Candle stays locked for everyone.
+  expect(await flags(f.second)).toEqual({ Robe: [true, false], Candle: [false, true] });
+  expect(await flags(f.receiver)).toEqual({ Robe: [false, false], Candle: [false, false] });
+  expect(await flags(f.lead)).toEqual({ Robe: [true, false], Candle: [false, false] });
+  expect(await flags(f.owner)).toEqual({ Robe: [true, false], Candle: [false, false] });
+  for (const row of await f.lines(sessionId, f.receiver)) {
+    for (const key of ['systemAtCount', 'diff', 'snapshotOnHand', 'onHand', 'changed', 'overRule', 'firstCount']) expect(row).not.toHaveProperty(key);
+  }
+  // What the flag says is what a save does.
+  await expect(f.countAs(sessionId, { Robe: 9 }, f.receiver)).resolves.toMatchObject(lineRefused('COUNT_RECOUNT_NOT_YOURS'));
+  await f.countAs(sessionId, { Robe: 10 }, f.second);
+  expect(await flags(f.second)).toEqual({ Robe: [true, true], Candle: [false, true] });
+  // A named-counter round is closed to everyone else.
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId, reason: 'Done looking' });
+  const named = await f.lead.mutation(count.startCount, {
+    branchId: f.branchId, operationKey: 'named', scope: { kind: 'items', variantIds: [f.serum] }, counters: [f.secondId],
+  });
+  await f.drain();
+  expect((await f.lines(named, f.receiver)).map(row => row.canCount)).toEqual([false, false]);
+  expect((await f.lines(named, f.second)).map(row => row.canCount)).toEqual([true, true]);
+});
+
+it('shows a round’s history to stock roles at its branch, without numbers to a non-lead while it is blind', async () => {
+  const f = await fixture();
+  const history = (as: typeof f.lead, entityId: string) =>
+    as.query(api.settings.recordHistory.list, { entityType: 'stockCount', entityId, paginationOpts: { numItems: 20, cursor: null } });
+  const sessionId = await sentRound(f, [f.robe], { Robe: 8 });
+  await f.approve(sessionId);
+  await f.drain();
+  const full = await history(f.lead, sessionId);
+  expect(full.page.map(row => row.kind)).toEqual(['count_approved', 'count_sent', 'count_started']);
+  expect(full.page[0]).toMatchObject({ actor: 'ploy@example.com', after: { selfApproved: false, partial: false, changed: 1 } });
+  // A receiver sees who did what and when, but no payload while the round is blind.
+  const blind = await history(f.receiver, sessionId);
+  expect(blind.page.map(row => [row.kind, row.actor])).toEqual(full.page.map(row => [row.kind, row.actor]));
+  for (const row of blind.page) {
+    expect(row.after).toBeUndefined();
+    expect(row.before).toBeUndefined();
+  }
+  // An open round shows the receiver everything; the owner always sees it all.
+  const open = await f.start({ scope: { kind: 'items', variantIds: [f.candle] }, blind: false });
+  await expect(history(f.receiver, open)).resolves.toMatchObject({ page: [{ kind: 'count_started', after: { blind: false } }] });
+  await expect(history(f.owner, sessionId)).resolves.toMatchObject({ page: [{ kind: 'count_approved', after: { changed: 1 } }, {}, {}] });
+  // No stock role at the branch, or a round that isn't there: refused.
+  const outsider = f.t.withIdentity({ email: 'guest@example.com', emailVerified: true, tokenIdentifier: 'outsider' });
+  await f.t.run(ctx => ctx.db.insert('staffGrants', {
+    role: 'cashier', branchIds: [f.branchId], email: 'guest@example.com', tokenIdentifier: 'outsider', createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com',
+  }));
+  await expect(history(outsider, sessionId)).rejects.toThrow();
+  await expect(history(f.lead, 'not-a-count')).rejects.toThrow();
+});

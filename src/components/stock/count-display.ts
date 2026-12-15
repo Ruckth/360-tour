@@ -77,11 +77,11 @@ export function isNewStockPending(line: CountLine) {
  * Whether this person can type a count on this line now: any line while counting; in a recount, the
  * lines sent back in that recount (counted yet or not); and a line new stock added after the start, never
  * sent back, while the round waits for review or a recount, until the lead approves it or sends it back
- * (it stays countable after its first save). Follows the header's canCount; the server has the last
- * word, and refuses a line on its own (a line sent back to another counter, say).
+ * (it stays countable after its first save). Follows the header's canCount and the line's own canCount
+ * (false on a line sent back to another counter), so a box shows only where a save would land.
  */
 export function lineTakesCount(header: CountHeader, line: CountLine) {
-  if (!header.permissions.canCount) return false;
+  if (!header.permissions.canCount || line.canCount === false) return false;
   if (header.state === "counting") return true;
   if (header.state !== "review" && header.state !== "recount") return false;
   if (line.addedAfterStart && line.recountRound === 0) return true;

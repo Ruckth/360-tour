@@ -1,5 +1,6 @@
 export * from './validators';
 export { ensureDefaultBranch, readDefaultBranch } from './ensureDefaultBranch';
+export { stockCountHistoryAccess } from './private/stockCount';
 export { readCommerceSettings, termsOf as commerceTermsOf } from './private/readSettings';
 export { assertAttemptPaymentAdmission, assertDirectPaymentAdmission, cutoverRevision, cutoverStarted, paymentTillLoad } from './private/paymentAdmission';
 export { bumpOrderCommerceRevision } from './private/orderRevision';

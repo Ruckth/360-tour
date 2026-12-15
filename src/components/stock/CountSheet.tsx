@@ -2,7 +2,7 @@ import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/reac
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, ChevronRight, ScanLine } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -22,7 +22,10 @@ import {
   type CountHeader, type CountItem, type CountLine,
 } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
+import { countPageFor } from "./count-review";
+import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
 import { CountLotsScreen } from "./CountLotsScreen";
+import { CountReviewView } from "./CountReviewView";
 import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./CountSheetParts";
 import { SendForReviewSheet } from "./SendForReviewSheet";
 import { countScopeText } from "./StockCountsView";
@@ -39,12 +42,20 @@ type FindResult =
   | { kind: "noLots"; variantId: Variant; label: string; text: string }
   | { kind: "choose"; options: { variantId: Variant; label: string }[] };
 
-/** Stock › Counts › one round. On a phone this is the count sheet; it is read-only once sent. */
+/**
+ * Stock › Counts › one round. On a phone this is the count sheet. Once sent, a lead gets the review (and can
+ * still open the sheet to count a recount or new stock), a counter waits with their own counts, and a posted
+ * or cancelled round shows its history.
+ */
 export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
   const t = useTranslations("Commerce.stock.count") as unknown as CountCopy;
   const { current: branch } = useAdminBranch();
   const sessionId = rawId as Id<"stockCountSessions">;
   const header = useQueryStatus(api.commerce.stockCount.countSession, branch ? { branchId: branch.id, sessionId } : "skip");
+  // A lead counting from the review: which round's sheet they opened.
+  const [counting, setCounting] = useState<string | null>(null);
+  // Counts this phone hasn't saved keep the sheet, and its Retry, on screen after the round is sent.
+  const [unsaved, setUnsaved] = useState(0);
   if (!branch) return null;
   if (header.status === "pending") return <SkeletonRows label={t("sheet.loading")} rows={4} />;
   if (header.status === "error" || !header.data) {
@@ -55,7 +66,14 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
       </div>
     );
   }
-  return <CountRound key={`${branch.id}:${sessionId}`} t={t} branchId={branch.id} branchName={branch.name} header={header.data} />;
+  const key = `${branch.id}:${sessionId}`;
+  const round = { t, branchId: branch.id, branchName: branch.name, header: header.data };
+  const page = countPageFor(header.data);
+  const sheetOpen = counting === key && (header.data.state === "review" || header.data.state === "recount");
+  if (page === "review" && !sheetOpen) return <CountReviewView key={key} {...round} onCount={() => setCounting(key)} />;
+  if (page === "history") return <CountHistoryView key={key} {...round} />;
+  if (page === "waiting" && unsaved === 0) return <CountWaitingView key={key} {...round} />;
+  return <CountRound key={key} {...round} onReview={page === "review" ? () => setCounting(null) : undefined} onUnsaved={setUnsaved} />;
 }
 
 /**
@@ -75,9 +93,18 @@ function useStickyLines(results: CountLine[], key: string) {
 }
 /* eslint-enable react-hooks/refs */
 
-function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchId: Id<"branches">; branchName: string; header: CountHeader }) {
+function CountRound({ t, branchId, branchName, header, onReview, onUnsaved }: {
+  t: CountCopy; branchId: Id<"branches">; branchName: string; header: CountHeader;
+  /** A lead counting from the review goes back to it. */
+  onReview?: () => void;
+  /** Hears how many counts this phone hasn't saved. */
+  onUnsaved?: (count: number) => void;
+}) {
   const sessionId = header._id;
   const autosave = useCountAutosave({ branchId, sessionId });
+  const unsavedCount = autosave.status.unsaved;
+  useEffect(() => { onUnsaved?.(unsavedCount); }, [onUnsaved, unsavedCount]);
+  useEffect(() => () => onUnsaved?.(0), [onUnsaved]);
   const now = useNow();
   const recount = header.state === "recount";
   // Unset: a recount opens on the lines sent back, any other round on all lines.
@@ -105,13 +132,18 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
   const lotLines = useQuery(api.commerce.stockCount.countItemLines, itemLines(lotsOpen?.variantId));
   // Counts this phone hasn't saved: leaving asks first (in-app links, Back, reload, closing the tab).
   useUnsavedGuard(autosave.status.unsaved > 0);
-  const rows = useStickyLines(lines.results, `${status ?? "all"}`);
+  const sticky = useStickyLines(lines.results, `${status ?? "all"}`);
+  // A recount opens on the lines this person may count; lines sent back to another counter stay off it.
+  const mineOnly = filter === "recount";
+  const rows = mineOnly ? sticky.filter((line) => line.canCount !== false) : sticky;
+  const othersHidden = mineOnly && rows.length < sticky.length;
+  const nothingForYou = othersHidden && rows.length === 0 && lines.status === "Exhausted";
   const pinnedItem = pinnedLines?.length ? groupCountItems(pinnedLines)[0] : undefined;
   const items = groupCountItems(filter === "different" && !blind ? rows.filter((line) => line.changed) : rows)
     .filter((item) => item.variantId !== pinnedItem?.variantId);
   const query = search.trim().toLowerCase();
   const shown = query ? items.filter((item) => item.lines.some((line) => [line.label, line.sku, line.barcode].some((text) => text?.toLowerCase().includes(query)))) : items;
-  const labelOf = (lineId: Id<"stockCountLines">) => [...rows, ...(pinnedLines ?? [])].find((line) => line._id === lineId)?.label ?? t("conflict.thisItem");
+  const labelOf = (lineId: Id<"stockCountLines">) => [...sticky, ...(pinnedLines ?? [])].find((line) => line._id === lineId)?.label ?? t("conflict.thisItem");
 
   if (header.state === "preparing") return <Preparing t={t} branchId={branchId} header={header} />;
 
@@ -165,8 +197,13 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
         />
       </div>
 
+      {onReview ? (
+        <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={onReview}>{t("review.backToReview")}</Button>
+      ) : null}
       {readOnlyNote ? <Callout role="status">{readOnlyNote}</Callout> : null}
-      {recount && editable ? <Callout role="status">{t("sheet.recountHint")}</Callout> : null}
+      {nothingForYou ? <Callout role="status">{t("recount.nothingForYou")}</Callout>
+        : recount && editable ? <Callout role="status">{t("sheet.recountHint")}</Callout> : null}
+      {othersHidden && !nothingForYou ? <p className="text-sm text-muted-foreground">{t("recount.othersHidden")}</p> : null}
 
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -247,7 +284,7 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
       ) : null}
 
       {/* Sticky inside the page, so it never covers the admin sidebar on a wide screen. */}
-      {header.permissions.canSend ? (
+      {header.permissions.canSend && !nothingForYou ? (
         <div className="sticky bottom-0 z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-send-bar">
           <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
             {autosave.status.invalid ? <span className="text-sm text-destructive">{t("send.fixFirst", { count: autosave.status.invalid })}</span> : null}

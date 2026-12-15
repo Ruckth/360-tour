@@ -13,6 +13,7 @@ import Link from "@/platform/link";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { COUNT_STATE_TONE, isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
+import { CountListCards } from "./CountListCards";
 import { StartCountSheet } from "./StartCountSheet";
 import { STOCK_PAGE_SIZE } from "./stock-format";
 
@@ -65,6 +66,7 @@ export function StockCountsView() {
       </div>
 
       {viewOnly ? <Callout role="status">{t("list.viewOnly")}</Callout> : null}
+      <CountListCards t={t} branchId={branch.id} rounds={rounds.results} lead={access.canStartCount} />
       {access.lastFullCountAt !== null ? (
         <p className="text-sm text-muted-foreground" data-testid="last-full-count">
           {t("list.lastFull", { branch: branch.name, date: staffDate(access.lastFullCountAt) })}
@@ -130,6 +132,7 @@ function RoundList({ t, rounds }: { t: CountCopy; rounds: CountRoundRow[] }) {
                 {countScopeText(t, round)}
                 {round.blind ? <span className="font-normal text-muted-foreground"> · {t("blind")}</span> : null}
                 {round.partial ? <span className="font-normal text-muted-foreground"> · {t("partial")}</span> : null}
+                {round.selfApproved ? <span className="font-normal text-muted-foreground"> · {t("review.selfApproved")}</span> : null}
               </span>
               <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {t("list.started", { date: staffDateTime(round.startedAt), name: round.createdByLabel })}

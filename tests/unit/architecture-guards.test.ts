@@ -414,13 +414,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
-  "commerce/stockCount:countReview": "Staged: stock batch 2 D2b review screen reads the round summary, approver state and posting progress.",
-  "commerce/stockCount:countReviewLines": "Staged: stock batch 2 D2b review screen pages the changed lines.",
-  "commerce/stockCount:countSalesWindow": "Staged: stock batch 2 D2b review screen lists sales made during the count.",
-  "commerce/stockCount:sendBackForRecount": "Staged: stock batch 2 D2b review screen sends lines back for a recount.",
-  "commerce/stockCount:setCountReasons": "Staged: stock batch 2 D2b review screen sets reasons on changed lines.",
-  "commerce/stockCount:approveCount": "Staged: stock batch 2 D2b approve sheet approves and posts a round.",
-  "commerce/stockCount:retryCountPosting": "Staged: stock batch 2 D2b review screen retries a round stuck in posting.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

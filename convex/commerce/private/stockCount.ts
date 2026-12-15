@@ -65,6 +65,19 @@ export async function requireCountAccess(ctx: QueryCtx, actor: StaffActor, branc
 }
 
 /**
+ * Who may read a round's history (recordChanges, entityType `stockCount`): the owner, or a stock role at its branch.
+ * While the round is blind, a viewer who isn't a lead gets who did what and when, never the rows' payloads (how
+ * many lines changed, say). Null: no such round, or no stock role there.
+ */
+export async function stockCountHistoryAccess(ctx: QueryCtx, actor: StaffActor, entityId: string | undefined) {
+  const sessionId = entityId === undefined ? null : ctx.db.normalizeId('stockCountSessions', entityId);
+  const session = sessionId === null ? null : await stockRead(ctx, () => ctx.db.get(sessionId));
+  if (!session) return null;
+  const access = await readCountAccess(ctx, actor, session.branchId);
+  return access.canRead ? { payloads: access.canLead || !session.blind } : null;
+}
+
+/**
  * Any lead or receiver may count, unless the round names its counters: then only them. In a recount, leads and the
  * owner may always count, so a line sent back to someone who left never holds up the round.
  */
@@ -116,6 +129,16 @@ function lineRefusal(session: Session, line: Line, actor: StaffActor, access: Co
     return { code: 'COUNT_RECOUNT_NOT_YOURS', message: 'This line was sent back to another counter.' };
   }
   return null;
+}
+
+/**
+ * Whether the viewer may type a count on this line now: the rule a save applies (`lineRefusal`), without reads,
+ * so the sheet shows a box only where a save would land. Never a system number.
+ */
+function lineOpenTo(session: Session, line: Line, actor: StaffActor, access: CountAccess) {
+  if (!access.canCount || !isCounter(session, actor, access)) return false;
+  if (session.state !== 'counting' && session.state !== 'recount' && !newStockEditable(session, line)) return false;
+  return lineRefusal(session, line, actor, access) === null;
 }
 
 /** A new-stock line never sent back: still countable in review (`newStockEditable`). */
@@ -428,7 +451,7 @@ export async function startCountRound(ctx: MutationCtx, actor: StaffActor, args:
  * Blind covers the count-sheet responses only: Balances and the lot panels still show on hand to anyone
  * who may read stock, as the spec scopes it.
  */
-async function sheetLine(ctx: QueryCtx, line: Line, session: Session) {
+async function sheetLine(ctx: QueryCtx, line: Line, session: Session, viewer: { actor: StaffActor; access: CountAccess }) {
   const { blind } = session;
   const lot = line.lotId ? await stockRead(ctx, () => ctx.db.get(line.lotId!)) : null;
   const onHand = !blind && session.open ? await liveBalance(ctx, line) : undefined;
@@ -438,6 +461,10 @@ async function sheetLine(ctx: QueryCtx, line: Line, session: Session) {
     label: line.label, sku: line.sku, barcode: line.barcode, status: line.status,
     countedQty: line.countedQty, countedAt: line.countedAt, recountRound: line.recountRound, revision: line.revision,
     addedAfterStart: line.addedAfterStart, newStockPending: line.newStockPending, recountAssignee: line.recountAssignee,
+    /** The viewer may count this line now (a recount: only the lines sent back to them, or to anyone). */
+    canCount: lineOpenTo(session, line, viewer.actor, viewer.access),
+    /** The line's current count was saved by the viewer: their own counts, for the waiting view. */
+    countedByYou: line.status === 'counted' && line.countedByLabel === viewer.actor.email,
     ...(blind ? {} : {
       snapshotOnHand: line.snapshotOnHand, systemAtCount: line.systemAtCount, diff: line.diff, changed: line.changed, overRule: line.overRule,
       ...(onHand === undefined ? {} : { onHand }),
@@ -516,12 +543,12 @@ export async function readCountHeader(ctx: QueryCtx, actor: StaffActor, branchId
 export async function readCountLines(ctx: QueryCtx, actor: StaffActor, args: {
   branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'>; status?: Infer<typeof countLineStatus>; paginationOpts: PaginationOptions;
 }) {
-  await requireCountAccess(ctx, actor, args.branchId, 'canRead');
+  const access = await requireCountAccess(ctx, actor, args.branchId, 'canRead');
   const session = await readCountSession(ctx, args.branchId, args.sessionId);
   const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_status', q => args.status
     ? q.eq('sessionId', session._id).eq('status', args.status) : q.eq('sessionId', session._id)).paginate(stockPage(args.paginationOpts));
   budgetPage(ctx, result.page);
-  const page = await Promise.all(result.page.map(line => sheetLine(ctx, line, session)));
+  const page = await Promise.all(result.page.map(line => sheetLine(ctx, line, session, { actor, access })));
   return { ...result, page };
 }
 
@@ -532,10 +559,10 @@ export async function readCountLines(ctx: QueryCtx, actor: StaffActor, args: {
 export async function readCountItemLines(ctx: QueryCtx, actor: StaffActor, args: {
   branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'>; variantId: Id<'productVariants'>;
 }) {
-  await requireCountAccess(ctx, actor, args.branchId, 'canRead');
+  const access = await requireCountAccess(ctx, actor, args.branchId, 'canRead');
   const session = await readCountSession(ctx, args.branchId, args.sessionId);
   const lines = await countLinesForItem(ctx, session._id, args.variantId);
-  return Promise.all(lines.map(line => sheetLine(ctx, line, session)));
+  return Promise.all(lines.map(line => sheetLine(ctx, line, session, { actor, access })));
 }
 
 /**
