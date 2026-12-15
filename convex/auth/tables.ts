@@ -27,7 +27,9 @@ export const authTables = {
  stockGrants: defineTable({
   branchId: v.id('branches'), staffGrantId: v.id('staffGrants'), roles: stockGrantRoles,
   revision: v.number(), changedBy: v.string(), changedAt: v.number(),
- }).index('by_branch_staff', ['branchId', 'staffGrantId']),
+ }).index('by_branch_staff', ['branchId', 'staffGrantId'])
+  /** Stock leads at a branch, for the stocktake approver rule. */
+  .index('by_branch_lead', ['branchId', 'roles.lead']),
  stockBranchPolicies: defineTable({
   branchId: v.id('branches'), directOrder: v.boolean(), directReceipt: v.boolean(),
   /** Purchasing policies (optional; absent = off). The order issuer may not receive it. */

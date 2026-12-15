@@ -115,14 +115,22 @@ export async function otherApproverCount(ctx: QueryCtx, branchId: Id<'branches'>
   return staff.filter(row => row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branchId))).length;
 }
 
+/** Lead grants read for the approver rule. Past this many, the rule takes it that another lead can approve. */
+const LEADS_READ = 50;
+
 /**
- * Active stock leads at the branch (bounded), for the stocktake approver rule. Same eligibility as the go-live
- * lead check: bound staff who are the owner or assigned to the branch; invitations and removed staff don't count.
+ * Active stock leads at the branch, for the stocktake approver rule. Same eligibility as the go-live lead check:
+ * bound staff who are the owner or assigned to the branch; invitations and removed staff don't count. `more`: the
+ * branch has more lead grants than were read.
  */
-export async function activeLeadCount(ctx: QueryCtx, branchId: Id<'branches'>) {
-  const grants = await stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branchId)).take(200));
-  const staff = await Promise.all(grants.filter(grant => grant.roles.lead).map(grant => stockRead(ctx, () => ctx.db.get(grant.staffGrantId))));
-  return staff.filter(row => row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branchId))).length;
+export async function activeLeads(ctx: QueryCtx, branchId: Id<'branches'>) {
+  const grants = await stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_lead', q =>
+    q.eq('branchId', branchId).eq('roles.lead', true)).take(LEADS_READ + 1));
+  const staff = await Promise.all(grants.slice(0, LEADS_READ).map(grant => stockRead(ctx, () => ctx.db.get(grant.staffGrantId))));
+  return {
+    staff: staff.filter((row): row is Doc<'staffGrants'> => !!row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branchId))),
+    more: grants.length > LEADS_READ,
+  };
 }
 
 export async function requireStockAccess(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, permission: StockPermission) {

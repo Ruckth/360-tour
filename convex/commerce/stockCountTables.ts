@@ -29,6 +29,8 @@ export const stockCountTables = {
     selfApproved: v.optional(v.boolean()),
     cancelledBy: v.optional(v.string()), cancelledAt: v.optional(v.number()), cancelReason: v.optional(v.string()),
     totals: countTotals,
+    /** The latest recount: 1 for the first send-back. Only lines sent back in it take counts during a recount. */
+    recountRound: v.optional(v.number()),
     /** `skippedLines`: lines posting skipped. A round with any is no full count: it never unlocks Block. */
     postCursor: v.optional(v.string()), postedLines: v.number(), skippedLines: v.number(),
     /** The scheduled posting run the round waits on; once it failed, a lead can retry. */
@@ -54,6 +56,7 @@ export const stockCountTables = {
     /** Who saved the current count, shown at review and kept in the first count when a line goes back. */
     countedByLabel: v.optional(v.string()),
     systemAtCount: v.optional(v.number()), diff: v.optional(v.number()),
+    /** `recountRound`: the round's recount this line was last sent back in (0: never). */
     changed: v.boolean(), overRule: v.boolean(), recountRound: v.number(),
     firstCount: v.optional(v.object({ qty: v.number(), systemAtCount: v.number(), by: v.string(), at: v.number() })),
     recountAssignee: v.optional(v.id('staffGrants')),
@@ -73,12 +76,13 @@ export const stockCountTables = {
     newStockPending: v.optional(v.boolean()),
   }).index('by_sessionId_and_status', ['sessionId', 'status'])
     .index('by_sessionId_and_newStockPending', ['sessionId', 'newStockPending'])
-    /** New-stock lines stay countable in review and recount; the header asks whether a round has any. */
-    .index('by_sessionId_and_addedAfterStart', ['sessionId', 'addedAfterStart'])
-    /** Found lots, checked at review for a code a real lot of the item took with another expiry. */
-    .index('by_sessionId_and_foundLotCode', ['sessionId', 'foundLot.code'])
+    /** New-stock lines never sent back stay countable in review; the header asks whether a round has any. */
+    .index('by_sessionId_and_addedAfterStart_and_recountRound', ['sessionId', 'addedAfterStart', 'recountRound'])
+    /** Found lots not tied to a real lot (no `lotId`), checked at review for a code a real lot took with another expiry. */
+    .index('by_sessionId_and_lotId_and_foundLotCode', ['sessionId', 'lotId', 'foundLot.code'])
     .index('by_sessionId_and_variantId_and_lotId', ['sessionId', 'variantId', 'lotId'])
-    .index('by_sessionId_and_changed', ['sessionId', 'changed'])
+    /** Changed lines; those still without a reason (`reasonCode` unset) for the approval check. */
+    .index('by_sessionId_and_changed_and_reasonCode', ['sessionId', 'changed', 'reasonCode'])
     .index('by_sessionId_and_barcode', ['sessionId', 'barcode']),
 
   /** One row per save, kept for who-counted-what and the approver rule. `clientKey` dedupes one counter's retries. */

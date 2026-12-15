@@ -64,8 +64,12 @@ export async function requireCountAccess(ctx: QueryCtx, actor: StaffActor, branc
   return access;
 }
 
-/** Any lead or receiver may count, unless the round names its counters: then only them. */
+/**
+ * Any lead or receiver may count, unless the round names its counters: then only them. In a recount, leads and the
+ * owner may always count, so a line sent back to someone who left never holds up the round.
+ */
 function isCounter(session: Session, actor: StaffActor, access: CountAccess) {
+  if (session.state === 'recount' && access.canLead) return true;
   return access.canCount && (!session.counters?.length || (actor.grantId !== undefined && session.counters.includes(actor.grantId)));
 }
 
@@ -96,26 +100,28 @@ function newStockEditable(session: Session, line: Line) {
 }
 
 /**
- * A line takes a count while the round is counting; in a recount, only the lines sent back, and only by their
- * assignee. New-stock lines stay countable in review and recount (`newStockEditable`). A round that takes no
- * counts at all (preparing, posting, closed) throws instead.
+ * A line takes a count while the round is counting; in a recount, only the lines sent back in this recount, and
+ * only by their assignee or a lead. New-stock lines stay countable in review and recount (`newStockEditable`).
+ * A round that takes no counts at all (preparing, posting, closed) throws instead.
  */
-function lineRefusal(session: Session, line: Line, actor: StaffActor): CountLineRefusal | null {
+function lineRefusal(session: Session, line: Line, actor: StaffActor, access: CountAccess): CountLineRefusal | null {
   if (newStockEditable(session, line)) return null;
   if (session.state === 'review') return { code: 'COUNT_NOT_COUNTING', message: 'This count isn’t taking counts now.' };
   requireTakingCounts(session);
-  if (session.state === 'recount' && line.status !== 'recount' && !line.firstCount) {
+  if (session.state !== 'recount') return null;
+  if (line.status !== 'recount' && (line.recountRound === 0 || line.recountRound !== session.recountRound)) {
     return { code: 'COUNT_LINE_LOCKED', message: 'Only the lines sent back can be counted now.' };
   }
-  if (session.state === 'recount' && line.recountAssignee !== undefined && line.recountAssignee !== actor.grantId) {
+  if (line.recountAssignee !== undefined && line.recountAssignee !== actor.grantId && !access.canLead) {
     return { code: 'COUNT_RECOUNT_NOT_YOURS', message: 'This line was sent back to another counter.' };
   }
   return null;
 }
 
-async function hasNewStockLines(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>) {
-  return (await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_addedAfterStart', q =>
-    q.eq('sessionId', sessionId).eq('addedAfterStart', true)).first())) !== null;
+/** A new-stock line never sent back: still countable in review (`newStockEditable`). */
+async function hasCountableNewStock(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>) {
+  return (await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_addedAfterStart_and_recountRound', q =>
+    q.eq('sessionId', sessionId).eq('addedAfterStart', true).eq('recountRound', 0)).first())) !== null;
 }
 
 /** The branch's open round (at most one). The stock ledger reads the round's marker instead. */
@@ -495,7 +501,7 @@ export async function readCountHeader(ctx: QueryCtx, actor: StaffActor, branchId
     totals, revision: session.revision,
     permissions: {
       // In review, counters still count the lines new stock added (a recount takes counts anyway).
-      canCount: counter && (taking || (session.state === 'review' && await hasNewStockLines(ctx, session._id))),
+      canCount: counter && (taking || (session.state === 'review' && await hasCountableNewStock(ctx, session._id))),
       notCounter: access.canCount && !counter,
       canLead: access.canLead,
       canSend: taking && (counter || access.canLead),
@@ -687,7 +693,7 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
       refuse({ code: 'COUNT_LINE_NOT_FOUND', message: 'This line is not in the count.' });
       continue;
     }
-    const refusal = lineRefusal(session, line, actor);
+    const refusal = lineRefusal(session, line, actor, access);
     if (refusal) {
       refuse(refusal);
       continue;
