@@ -180,6 +180,8 @@ describe("guest receipt page", () => {
     expect(css).toMatch(/@media print[\s\S]*\.guest-receipt \[data-screen-only\] \{ display: none/);
     expect(css).toMatch(/\.guest-receipt \{[^}]*background: #fff !important; color: #000 !important;/);
     expect(css).toContain(".guest-receipt * { color: #000 !important; }");
+    // With background graphics on, the status boxes' dark-mode fills go too.
+    expect(css).toContain(".guest-receipt * { background: transparent !important; }");
     expect(document.querySelector(".guest-receipt [data-screen-only] button")).not.toBeNull();
 
     const share = vi.fn().mockResolvedValue(undefined);

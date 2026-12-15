@@ -20,7 +20,8 @@ type Translate = ReturnType<typeof useTranslations<"GuestReceipt">>;
  * Printing (Save PDF) keeps only the receipt, black on white in any theme: the site's header and footer,
  * and the buttons, leave the layout. A static string, so nothing from the receipt reaches the stylesheet.
  */
-const PRINT_CSS = printOnlyCss(".guest-receipt", { page: "margin: 12mm;", box: "border: 0 !important;" });
+// Black on white even from dark mode with background graphics on: the status boxes' dark fills go too.
+const PRINT_CSS = printOnlyCss(".guest-receipt", { page: "margin: 12mm;", box: "border: 0 !important;", extra: ".guest-receipt * { background: transparent !important; }" });
 
 /**
  * Receipt on phone: the receipt a guest opens from the QR on the customer display. View only, at phone

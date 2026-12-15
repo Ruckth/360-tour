@@ -220,9 +220,10 @@ describe('the guest receipt', () => {
 		const { orderId, lineIds } = await sell([['Towel', 30000]]);
 		const secret = await secretOf();
 		expect(await receipt(secret)).toMatchObject({ status: 'paid', refunded: 0, replacementVoucher: false });
-		// A completed return of the whole receipt that issued a gift slip (pos/orders.ts getOrder reads the same flag).
+		// A completed return of the whole receipt onto a gift slip, paying out no cash: a return sets
+		// `returnedTotal` but adds only cash claims to it (returnModel.ts), so it stays 0. getOrder reads the same flag.
 		await t.run(async (ctx) => {
-			await ctx.db.patch(orderId, { returnedTotal: 30000 });
+			await ctx.db.patch(orderId, { returnedTotal: 0 });
 			await ctx.db.patch(lineIds[0], { saleSnapshot: {
 				label: 'Towel', settingsRevision: 0, terms: termsOf(resolveCommerceSettings(null)), paidShare: 30000, vatBase: 30000,
 				tenderCells: [{ kind: 'external', amount: 30000 }], returnedUnits: 1, returnedAmount: 30000, chosenVariants: [], contents: [], goodwillDiscounts: [],
@@ -235,6 +236,24 @@ describe('the guest receipt', () => {
 		const view = await receipt(secret);
 		expect(view).toMatchObject({ status: 'refunded', refunded: 30000, replacementVoucher: true });
 		expect(JSON.stringify(view)).not.toMatch(/Wrong size|GV-/);
+	});
+
+	it('never mentions a replacement voucher for a return paid back in cash', async () => {
+		const { t, sell, secretOf, receipt } = await setup();
+		const { orderId, lineIds } = await sell([['Towel', 30000], ['Soap', 20000]]);
+		const secret = await secretOf();
+		await t.run(async (ctx) => {
+			await ctx.db.patch(orderId, { returnedTotal: 30000 });
+			await ctx.db.patch(lineIds[0], { saleSnapshot: {
+				label: 'Towel', settingsRevision: 0, terms: termsOf(resolveCommerceSettings(null)), paidShare: 30000, vatBase: 30000,
+				tenderCells: [{ kind: 'external', amount: 30000 }], returnedUnits: 1, returnedAmount: 30000, chosenVariants: [], contents: [], goodwillDiscounts: [],
+			} });
+			await ctx.db.insert('orderReturns', {
+				orderId, key: 'return-1', fingerprint: 'f', parts: [], effectsApplied: [], claims: [], voucherCredits: [], status: 'completed',
+				operator: 'admin', tillId: 'till', operatorRevision: 1, reason: 'Wrong size', createdAt: Date.now(), completedAt: Date.now(),
+			});
+		});
+		expect(await receipt(secret)).toMatchObject({ status: 'paid', refunded: 30000, replacementVoucher: false });
 	});
 });
 

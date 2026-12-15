@@ -59,9 +59,10 @@ export async function receiptOpened(ctx: QueryCtx, orderId: Id<'orders'>) {
 }
 
 /**
- * What has been refunded on a paid receipt, and whether that is all of it, by the staff receipt's rule
- * (pos/orders.ts getOrder: `refundedAmountSatang`, `fullyRefunded`). A history past the refund cap never
- * counts as fully refunded.
+ * What came back on a paid receipt, and whether that is all of it, by the staff receipt's rule
+ * (pos/orders.ts getOrder: `fullyRefunded`). On a commerce receipt that is the value returned, cash or a
+ * replacement gift voucher: `returnedTotal` counts cash only, so a voucher-only return would read ฿0.
+ * A history past the refund cap never counts as fully refunded.
  */
 export async function receiptRefunds(ctx: QueryCtx, order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[], total: number) {
 	if (await readCommerceReceiptStatus(ctx, order, lines)) {
@@ -69,7 +70,7 @@ export async function receiptRefunds(ctx: QueryCtx, order: Doc<'orders'>, lines:
 		// A completed return that issued gift slips (getOrder's `hasReplacementSlips`; the staff receipt lists them as replacement vouchers).
 		const replacementVoucher = returned > 0 && await ctx.db.query('orderReturns')
 			.withIndex('by_orderId_and_hasReplacementSlips', (q) => q.eq('orderId', order._id).eq('hasReplacementSlips', true)).first() !== null;
-		return { refunded: order.returnedTotal ?? 0, full: total > 0 && returned === total, replacementVoucher };
+		return { refunded: returned, full: total > 0 && returned === total, replacementVoucher };
 	}
 	const rows = await orderRefunds(ctx, order._id, true);
 	const refunded = rows.reduce((sum, row) => sum + row.amount, 0);
