@@ -23,10 +23,10 @@ const atMost = (max: number) => `Amounts are at most ${(max / 100).toLocaleStrin
 export const TENDER_METHODS = ['cash', 'promptpay', 'card', 'transfer'] as const;
 export type TenderMethod = (typeof TENDER_METHODS)[number];
 
-/** Services are one row per unit; rooms, extras and products can carry a quantity. */
-export const LINE_KINDS = ['service', 'room', 'extra', 'booking', 'appointment', 'product', 'package', 'voucher'] as const;
+/** Services and stay add-ons are one row per addition; rooms, extras and products can carry a quantity. */
+export const LINE_KINDS = ['service', 'room', 'extra', 'stay_addon', 'booking', 'appointment', 'product', 'package', 'voucher'] as const;
 export type LineKind = (typeof LINE_KINDS)[number];
-export const MERGES_QTY: Record<LineKind, boolean> = { service: false, room: true, extra: true, booking: false, appointment: false, product: true, package: false, voucher: false };
+export const MERGES_QTY: Record<LineKind, boolean> = { service: false, room: true, extra: true, stay_addon: false, booking: false, appointment: false, product: true, package: false, voucher: false };
 
 export type LineDiscount = { type: 'amount' | 'percent'; value: number };
 export type PricedLine = {
@@ -51,6 +51,8 @@ export type PricedLine = {
 	 * (`sourceLineId`) taxes only what it collects; an exempt product carries no VAT on either receipt.
 	 */
 	retailRange?: { sourceLineId?: unknown; exempt?: boolean };
+	/** VAT treatment frozen on the row (e.g. an exempt stay add-on). Absent means standard 7% VAT. */
+	vatProfile?: 'standard' | 'exempt';
 };
 /** The disclosed deposit is fixed. A pickup can take discounts, but its price comes from the agreed range. */
 export function retailRangeDiscountAllowed(line: Pick<PricedLine, 'retailRange'>) {
@@ -61,8 +63,9 @@ export type Tender = { method: TenderMethod; amount: number; received?: number }
 /**
  * `discount` is every discount, the coupon and member discount included; `coupon` and `member` are their parts of it (`member` only when there is one, so other totals keep their shape).
  * `deposit` is what earlier payments cover on their own rows; `surplus` (only when there is one) is deposit money beyond its row's final net, returnable to the payer and never applied to other rows.
+ * `vatExempt` (only when there is one) is the VAT-exempt supply total excluded from the 7% VAT base.
  */
-export type OrderTotals = { subtotal: number; discount: number; coupon: number; member?: number; total: number; vat: number; deposit: number; surplus?: number; due: number };
+export type OrderTotals = { subtotal: number; discount: number; coupon: number; member?: number; total: number; vat: number; vatExempt?: number; deposit: number; surplus?: number; due: number };
 
 const sum = (values: number[]) => roundMoney(values.reduce((a, b) => a + b, 0));
 
@@ -141,15 +144,59 @@ export function lineBalance(line: PricedLine, otherDiscount = 0) {
 	return Math.max(0, assertSatang(lineNet(line) - otherDiscount)) - lineAppliedDeposit(line, otherDiscount);
 }
 
+export type VatExemptContent = {
+	vatProfile?: 'standard' | 'exempt';
+	voucherId?: unknown;
+	contentKey?: string;
+};
+
+/** Whether a frozen sale content entry is a VAT-exempt supply (never a voucher or credit top-up). */
+export function isExemptSaleContent(content: VatExemptContent): boolean {
+	return (
+		content.vatProfile === 'exempt' &&
+		!content.voucherId &&
+		content.contentKey !== 'voucher' &&
+		content.contentKey !== 'credit'
+	);
+}
+
 /**
- * The VAT-inclusive amount this row taxes before payment freezes its base. A ranged-product balance
- * credits only the VAT its deposit receipt collected for the applied deposit; VAT on any surplus is
- * credited once, when that surplus is refunded from the deposit receipt.
+ * Whether a row is a VAT-exempt supply (via its own `vatProfile`, an exempt ranged product, or a
+ * frozen product row whose contents are all VAT-exempt supplies, never a voucher or credit top-up).
  */
-export function lineVatBase(line: PricedLine, otherDiscount = 0) {
-	if (line.retailRange?.exempt) return 0;
+export function isLineVatExempt(
+	line: Pick<PricedLine, 'vatProfile' | 'retailRange'> & {
+		kind?: LineKind;
+		saleSnapshot?: { contents: readonly VatExemptContent[] };
+	},
+) {
+	if (line.vatProfile === 'exempt' || line.retailRange?.exempt === true) return true;
+	if (line.kind === 'product' && line.saleSnapshot?.contents.length) {
+		return line.saleSnapshot.contents.every(isExemptSaleContent);
+	}
+	return false;
+}
+
+/**
+ * The row's supply net before tax treatment. A ranged-product balance credits only the VAT its
+ * deposit receipt collected for the applied deposit; VAT on any surplus is credited once, when
+ * that surplus is refunded from the deposit receipt.
+ */
+export function lineTaxableNet(line: PricedLine, otherDiscount = 0) {
 	const net = Math.max(0, assertSatang(lineNet(line) - otherDiscount));
 	return line.retailRange?.sourceLineId ? net - lineAppliedDeposit(line, otherDiscount) : net;
+}
+
+/**
+ * The VAT-inclusive amount this row taxes before payment freezes its base.
+ */
+export function lineVatBase(line: PricedLine, otherDiscount = 0) {
+	return isLineVatExempt(line) ? 0 : lineTaxableNet(line, otherDiscount);
+}
+
+/** The VAT-exempt supply amount on this row (excluded from the 7% VAT base). */
+export function lineExemptAmount(line: PricedLine, otherDiscount = 0) {
+	return isLineVatExempt(line) ? lineTaxableNet(line, otherDiscount) : 0;
 }
 
 /** VAT included at 7% in a VAT-inclusive base, rounded once to whole satang. */
@@ -166,9 +213,10 @@ export function orderTotals(lines: readonly PricedLine[]): OrderTotals {
 	// Row by row: one row's deposit surplus never reduces what another row owes.
 	const deposit = sum(lines.map((line) => lineAppliedDeposit(line)));
 	const surplus = sum(lines.map((line) => lineDepositSurplus(line)));
-	// VAT included at 7%, computed once on the bill's total base.
+	// VAT included at 7%, computed once on the bill's total taxable base.
 	const vat = includedVat(sum(lines.map((line) => lineVatBase(line))));
-	return { subtotal, discount, coupon, ...(member ? { member } : {}), total, vat, deposit, ...(surplus ? { surplus } : {}), due: roundMoney(total - deposit) };
+	const vatExempt = sum(lines.map((line) => lineExemptAmount(line)));
+	return { subtotal, discount, coupon, ...(member ? { member } : {}), total, vat, ...(vatExempt ? { vatExempt } : {}), deposit, ...(surplus ? { surplus } : {}), due: roundMoney(total - deposit) };
 }
 
 export function assertDiscount(discount: LineDiscount) {
@@ -263,4 +311,35 @@ export function orderTitle(orderNumber: number | undefined) {
  */
 export function stillToCollect(due: number, vouchers: readonly { paid: number; goodwill: number }[], legs: readonly { amount: number; state: string }[]) {
 	return roundMoney(due - sum(vouchers.map((voucher) => voucher.paid + voucher.goodwill)) - sum(legs.filter((leg) => leg.state === 'taken').map((leg) => leg.amount)));
+}
+
+export type CatalogKeyLine = {
+	kind: LineKind;
+	serviceId?: string;
+	durationMin?: number;
+	propertyId?: string;
+	stayAddOnId?: string;
+	name?: string;
+};
+
+/**
+ * Stable catalog tile key for an order row (shared by the server's frequent-item ranking and
+ * Checkout's on-order tile badges). Returns `null` for rows without a catalog tile.
+ */
+export function catalogKey(line: CatalogKeyLine, { includeDuration = true }: { includeDuration?: boolean } = {}): string | null {
+	switch (line.kind) {
+		case 'service':
+			if (!line.serviceId) return null;
+			return includeDuration && line.durationMin !== undefined
+				? `service:${line.serviceId}:${line.durationMin}`
+				: `service:${line.serviceId}`;
+		case 'room':
+			return line.propertyId ? `room:${line.propertyId}` : null;
+		case 'stay_addon':
+			return line.stayAddOnId ? `stay_addon:${line.stayAddOnId}` : null;
+		case 'extra':
+			return line.name ? `extra:${line.name}` : null;
+		default:
+			return null;
+	}
 }

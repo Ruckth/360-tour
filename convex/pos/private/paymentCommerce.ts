@@ -17,7 +17,7 @@ import {
 import { recordAppointmentChange, serviceOptions } from '../../services/model';
 import { sha256 } from '../../shared/displayTokens';
 import { serviceMinutes } from '../../shared/appointmentWindow';
-import { MAX_PRICE, lineAppliedDeposit, lineBalance, lineNet, linePrice, type Tender } from '../../shared/orderMath';
+import { MAX_PRICE, isLineVatExempt, lineAppliedDeposit, lineBalance, lineNet, linePrice, type Tender } from '../../shared/orderMath';
 import { checkFundingVouchers, defaultPaymentBranch, paymentError, paymentGet, paymentRange, type FundingVoucher, type PaymentCtx } from './paymentAttempt';
 import { isCommerceLine } from './paymentReview';
 import { handoverLineId, packageContentVariant, sumStockDemand } from './stockDemand';
@@ -436,7 +436,9 @@ export async function prepareCommercePayment(
     const { net, deposit } = paymentRows[index];
     return {
       label: line.name, settingsRevision, terms, paidShare: net - deposit,
-      vatBase: line.retailRange?.exempt ? 0 : contents.length ? contents.reduce((sum, part) => sum + part.vatBase, 0) : freezeRowVatBase({ kind: 'taxable', net }).vatBase,
+      vatBase: contents.length
+        ? contents.reduce((sum, part) => sum + part.vatBase, 0)
+        : freezeRowVatBase({ kind: isLineVatExempt(line) ? 'exempt' : 'taxable', net }).vatBase,
       chosenVariants: parts.flatMap(part => part.variant ? [{ contentKey: part.contentKey, variantId: part.variant.id }] : []),
       contents, tenderCells: storedCells(allocated.cells, voucherTenders), goodwillDiscounts: goodwill[index], ...blankReturn,
     };

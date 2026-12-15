@@ -161,7 +161,7 @@ it('separately authorizes stable catalog and ranking, with disjoint reads, bound
     return { result, tables };
   });
   const stable = await measure(handler(stableCatalog)), empty = await measure(handler(recentCatalogRanking));
-  expect(stable.tables).toEqual(['staffGrants', 'services', 'properties', 'staff']);
+  expect(stable.tables).toEqual(['staffGrants', 'services', 'properties', 'stayAddOns', 'staff']);
   // Before the first refresh (a fresh deploy) the ranking is computed live.
   expect(empty).toEqual({ result: [], tables: ['staffGrants', 'posCatalogRanking', 'orderLines'] });
   await t.mutation(internal.pos.catalog.refreshRanking, {});

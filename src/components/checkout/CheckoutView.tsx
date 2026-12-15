@@ -120,25 +120,33 @@ function CheckoutContent({
   const [askItem, setAskItem] = useState<{ name: string; price: number } | null>(null);
   const send = useSendApproval();
 
-  const add = useCallback((item: CatalogItem) => {
+  const add = useCallback((item: CatalogItem): Promise<string | null> => {
     if (customNeedsManager && item.kind === "extra") {
       // Opened directly (not through run, which would clear an earlier failed save's error), with
       // run's own guard: nothing opens while the payer is still being checked. It belongs to this
       // sale and resets on saleId.
       if (!payerLoading) setAskItem({ name: item.name, price: item.price });
-      return;
+      return Promise.resolve(null);
     }
     let ask: { name: string; price: number } | null = null;
-    void run(async (id, payerArgs) => {
+    let failure: string | null = null;
+    return run(async (id, payerArgs) => {
       try {
         return await actions.addItem({ orderId: id, item, ...payerArgs });
       } catch (err) {
-        if (!cashier || item.kind !== "extra" || !needsApproval(err)) throw err;
+        if (!cashier || item.kind !== "extra" || !needsApproval(err)) {
+          if (item.kind === "stay_addon") {
+            failure = errorText(err, "Couldn't add stay add-on. Try again.");
+            return null;
+          }
+          throw err;
+        }
         ask = { name: item.name, price: item.price };
         return null;
       }
     // A late "needs approval" opens the prompt only if its sale is still on screen, never on the next sale.
-    }, () => { if (ask) setAskItem(ask); });
+    // Stay add-ons display refusals inline in their sheet; other catalog taps show page-level refusals (e.g. pending payer).
+    }, () => { if (ask) setAskItem(ask); }, item.kind === "stay_addon" ? (message) => { failure = message; } : undefined).then(() => failure);
   }, [run, actions, cashier, customNeedsManager, payerLoading]);
   // A custom-item request belongs to its sale: a new sale (useOrderWrites' saleId) clears it.
   const [askSale, setAskSale] = useState(saleId);
@@ -287,7 +295,7 @@ function CheckoutContent({
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside

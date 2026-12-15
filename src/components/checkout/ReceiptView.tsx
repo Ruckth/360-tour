@@ -14,7 +14,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useStoredState } from "@/lib/use-stored-state";
-import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
+import { changeDue, formatReceiptNumber, isLineVatExempt, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
+import { safeStayAddOnReceiptDetail } from "convex/shared/stayAddOns";
 import { cn } from "@/lib/utils";
 import { OrderApprovalStatus } from "./ApprovalRequest";
 import { ReservationActions } from "./RangePickups";
@@ -27,7 +28,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { CorrectPayment, LinkedRefunds, VoidPanel } from "./PaymentRecord";
 import { ReceiptHistory } from "./FinancialHistory";
 import { staffDateTime, formatResort } from "@/shared/format/dates";
-import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText } from "./checkout-ui";
+import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText, receiptTripStayReference } from "./checkout-ui";
 import { CommerceReceiptRow, CommerceReceiptStatus, GoodwillTotals, NotTaxInvoice, RowHistory, ShareCopyBridge, VoucherTenderRows } from "./ReceiptCommerce";
 import { LineLink, linkTarget, useCanLink } from "./AfterPayment";
 import { useCommerceAccess } from "./pay-desk-backend";
@@ -221,6 +222,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const isVoid = order.status === "void";
   const customerName = receiptName(view);
   const bookings = receiptBookings(view);
+  const tripStayRef = receiptTripStayReference(view);
   const change = changeDue(payments);
   const coupon = couponLabel(view);
   const member = totals.member ?? 0;
@@ -395,6 +397,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
             <p className="text-xs">Issued {order.paidAt ? formatResort(order.paidAt, "d MMM yyyy, HH:mm") : ""}</p>
             {customerName ? <p className="text-xs">Customer: {customerName}</p> : null}
             {bookings ? <p className="text-xs [overflow-wrap:anywhere]">{bookings}</p> : null}
+            {tripStayRef ? <p className="text-xs [overflow-wrap:anywhere]" data-testid="receipt-for-stay">For stay {tripStayRef}</p> : null}
           </header>
           <hr className="my-3 border-dashed border-border" />
           <ul className="space-y-2">
@@ -402,6 +405,14 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               const extras = commerce?.rows.get(line._id);
               if (extras) return <CommerceReceiptRow key={line._id} line={line} extras={extras} coupon={coupon} truncated={truncated} />;
               const lineRefunded = truncated ? 0 : line.refundedAmountSatang ?? 0;
+              const exempt = isLineVatExempt(line);
+              const safeDetail = line.kind === "stay_addon" ? safeStayAddOnReceiptDetail(line.detail) : "";
+              const metaParts = [
+                line.staffName,
+                line.qty > 1 ? `${formatMoney(linePrice(line))} each` : "",
+                safeDetail,
+                exempt ? "VAT exempt" : "",
+              ].filter(Boolean);
               return (
               <li key={line._id}>
                 <div className="flex justify-between gap-2">
@@ -411,8 +422,8 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                   </span>
                   <span className="shrink-0 font-sans tabular-nums">{formatMoney(lineGross(line))}</span>
                 </div>
-                {line.staffName || line.qty > 1 ? (
-                  <p className="text-xs opacity-70">{[line.staffName, line.qty > 1 ? `${formatMoney(linePrice(line))} each` : ""].filter(Boolean).join(" · ")}</p>
+                {metaParts.length ? (
+                  <p className="text-xs opacity-70">{metaParts.join(" · ")}</p>
                 ) : null}
                 {/* As paid: the row's planned date and time, frozen with it. Later links don't rewrite the receipt. */}
                 {line.kind === "service" && receiptSchedule(line.schedule) ? <p className="text-xs opacity-70">{receiptSchedule(line.schedule)}</p> : null}
@@ -456,7 +467,16 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               </>
             ) : null}
             <div className="flex justify-between font-bold"><dt>Total</dt><dd className="font-sans tabular-nums">{formatMoney(totals.total)}</dd></div>
-            {commerce?.voucherSaleOnly ? <NotTaxInvoice /> : <div className="flex justify-between text-xs"><dt>VAT 7% included</dt><dd className="font-sans tabular-nums">{formatMoney(totals.vat)}</dd></div>}
+            {commerce?.voucherSaleOnly ? <NotTaxInvoice /> : (
+              <>
+                {!totals.vatExempt || totals.vat > 0 ? (
+                  <div className="flex justify-between text-xs"><dt>VAT 7% included</dt><dd className="font-sans tabular-nums">{formatMoney(totals.vat)}</dd></div>
+                ) : null}
+                {totals.vatExempt ? (
+                  <div className="flex justify-between text-xs" data-testid="receipt-vat-exempt"><dt>VAT exempt</dt><dd className="font-sans tabular-nums">{formatMoney(totals.vatExempt)}</dd></div>
+                ) : null}
+              </>
+            )}
             {totals.deposit ? <div className="flex justify-between"><dt>Paid in advance</dt><dd className="font-sans tabular-nums">{formatMoney(-totals.deposit)}</dd></div> : null}
             {payments.map((payment) => (
               <div key={payment._id} className="flex justify-between">

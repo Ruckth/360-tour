@@ -4,7 +4,7 @@ import { parseMoneyInput } from "@/lib/money-input";
 import { ChevronDown, Plus, Search, X } from "lucide-react";
 import Link from "@/platform/link";
 import { useStaffAccess } from "@/components/admin/staff-access";
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
@@ -13,11 +13,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { durationList, formatOptionPrice, hasDurations, priceFrom, serviceOptions, type ServiceOption } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
-import { MAX_PRICE } from "convex/shared/orderMath";
-import type { Catalog, CatalogItem, OrderLine } from "./types";
+import { MAX_PRICE, catalogKey } from "convex/shared/orderMath";
+import { STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty } from "convex/shared/stayAddOns";
+import type { Catalog, CatalogItem, OrderId, OrderLine, StayAddOnCatalogItem, TripStay } from "./types";
 import { amountInput } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { CheckoutPhoto, KIND_ICONS } from "./CheckoutPhoto";
+
+const StayAddOnSheet = lazy(() => import("./StayAddOnSheet").then((m) => ({ default: m.StayAddOnSheet })));
 
 type CatalogTab = "frequent" | "services" | "rooms" | "extras";
 type Tab = CatalogTab | "products";
@@ -34,6 +37,8 @@ type Tile = {
   item: CatalogItem;
   /** Several lengths: the tile opens a picker instead of adding. */
   options?: ServiceOption[];
+  /** Stay add-on: the tile opens the quantity sheet instead of adding directly. */
+  stayAddOn?: StayAddOnCatalogItem;
 };
 
 const TABS: { value: CatalogTab; label: string }[] = [
@@ -44,7 +49,7 @@ const TABS: { value: CatalogTab; label: string }[] = [
 ];
 
 /** What a section header counts, e.g. "5 services"; a mixed section (Frequent) counts items. */
-const NOUNS: Record<Tile["kind"], [string, string]> = { service: ["service", "services"], room: ["room", "rooms"], extra: ["item", "items"] };
+const NOUNS: Record<Tile["kind"], [string, string]> = { service: ["service", "services"], room: ["room", "rooms"], extra: ["item", "items"], stay_addon: ["item", "items"] };
 
 export function sectionCount(tiles: readonly Pick<Tile, "kind">[]) {
   const kinds = new Set(tiles.map((t) => t.kind));
@@ -52,7 +57,20 @@ export function sectionCount(tiles: readonly Pick<Tile, "kind">[]) {
   return `${tiles.length} ${tiles.length === 1 ? one : many}`;
 }
 
-function catalogTiles(catalog: Catalog) {
+function stayAddOnMeta(addOn: StayAddOnCatalogItem, tripStay: TripStay | null) {
+  const parts: string[] = [STAY_ADD_ON_CHARGE_UNIT_LABELS[addOn.chargeUnit]];
+  const max = stayAddOnMaxForProperty(addOn, tripStay?.propertyId);
+  if (max === 0 && tripStay) {
+    parts.push(`not in ${tripStay.propertyName}`);
+  } else if (max !== null) {
+    parts.push(tripStay && addOn.limit.kind === "per_property" ? `max ${max} in ${tripStay.propertyName}` : `max ${max}`);
+  }
+  if (addOn.requiresConfirmation) parts.push("staff confirm");
+  if (addOn.vatProfile === "exempt") parts.push("VAT exempt");
+  return parts.join(" · ");
+}
+
+function catalogTiles(catalog: Catalog, tripStay: TripStay | null) {
   const services: Tile[] = catalog.services.map((s) => {
     const opts = serviceOptions(s);
     const singleRange = opts.length === 1 ? opts[0].rangedPrice : undefined;
@@ -75,10 +93,23 @@ function catalogTiles(catalog: Catalog) {
     key: `room:${r._id}`, kind: "room", name: r.name, group: "Villas", meta: r.rangedPrice ? "Book a stay to collect the nightly deposit" : `per night · up to ${r.maxGuests} guests`,
     price: r.price, rangedPrice: r.rangedPrice, currency: r.currency, imageUrl: r.imageUrl, item: { kind: "room", propertyId: r._id },
   }));
-  const extras: Tile[] = catalog.extras.map((x) => ({
+  const stayAddOnTiles: Tile[] = (catalog.stayAddOns ?? []).map((addOn) => ({
+    key: `stay_addon:${addOn._id}`,
+    kind: "stay_addon",
+    name: addOn.name,
+    group: "Stay add-ons",
+    meta: stayAddOnMeta(addOn, tripStay),
+    price: addOn.price,
+    currency: addOn.currency,
+    imageUrl: addOn.imageUrl,
+    item: { kind: "stay_addon", stayAddOnId: addOn._id, qty: 1 },
+    stayAddOn: addOn,
+  }));
+  const customExtras: Tile[] = catalog.extras.map((x) => ({
     key: `extra:${x.name}`, kind: "extra", name: x.name, group: x.category, meta: "each",
     price: x.price, currency: "THB", item: { kind: "extra", name: x.name, price: x.price },
   }));
+  const extras: Tile[] = [...stayAddOnTiles, ...customExtras];
   const all = new Map([...services, ...lengths, ...rooms, ...extras].map((tile) => [tile.key, tile]));
   const ranked = catalog.frequent.flatMap((key) => all.get(key) ?? []);
   // Until something has been sold, Frequent shows the first services.
@@ -103,6 +134,9 @@ export function CatalogPane({
   catalog,
   lines,
   onAdd,
+  orderId = null,
+  tripStay = null,
+  tripStayAddOnUsed,
   disabled = false,
   saleId = 0,
   customNeedsManager = false,
@@ -111,7 +145,10 @@ export function CatalogPane({
 }: {
   catalog: Catalog | undefined;
   lines: readonly OrderLine[];
-  onAdd: (item: CatalogItem) => void;
+  onAdd: (item: CatalogItem) => void | Promise<string | null | void>;
+  orderId?: OrderId | null;
+  tripStay?: TripStay | null;
+  tripStayAddOnUsed?: readonly { stayAddOnId: string; qty: number }[];
   /** Tiles, extras and products can't be used right now (the payer is loading; the strip says so). */
   disabled?: boolean;
   /** The sale on screen: the custom-item editor belongs to it and closes when a new sale starts. */
@@ -131,9 +168,12 @@ export function CatalogPane({
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   // The tile whose duration picker is open; one at a time.
   const [picking, setPicking] = useState<string | null>(null);
+  // The stay add-on whose quantity sheet is open; resets when the sale changes.
+  const [sheetAddOn, setSheetAddOn] = useState<{ saleId: number; addOn: StayAddOnCatalogItem } | null>(null);
+  const activeStayAddOn = sheetAddOn?.saleId === saleId ? sheetAddOn.addOn : null;
   const ids = useId();
 
-  const all = useMemo(() => (catalog ? catalogTiles(catalog) : null), [catalog]);
+  const all = useMemo(() => (catalog ? catalogTiles(catalog, tripStay) : null), [catalog, tripStay]);
   const query = search.trim();
   const searching = query.length > 0;
   const tiles = all && tab !== "products" ? (searching ? searchTiles(tab === "frequent" ? all : { services: tab === "services" ? all.services : [], rooms: tab === "rooms" ? all.rooms : [], extras: tab === "extras" ? all.extras : [] }, query) : all[tab]) : [];
@@ -155,9 +195,10 @@ export function CatalogPane({
   const onOrder = useMemo(() => {
     const counts = new Map<string, number>();
     for (const line of lines) {
-      const key = line.kind === "service" ? `service:${line.serviceId}` : line.kind === "room" ? `room:${line.propertyId}` : line.kind === "extra" ? `extra:${line.name}` : "";
-      const keys = line.kind === "service" && line.durationMin !== undefined ? [key, `${key}:${line.durationMin}`] : [key];
-      for (const each of keys) if (each) counts.set(each, (counts.get(each) ?? 0) + line.qty);
+      const baseKey = catalogKey(line, { includeDuration: false });
+      const exactKey = catalogKey(line);
+      const keys = baseKey && exactKey && baseKey !== exactKey ? [baseKey, exactKey] : exactKey ? [exactKey] : [];
+      for (const each of keys) counts.set(each, (counts.get(each) ?? 0) + line.qty);
     }
     return counts;
   }, [lines]);
@@ -190,6 +231,7 @@ export function CatalogPane({
       tile={tile}
       count={onOrder.get(tile.key) ?? 0}
       onAdd={onAdd}
+      onOpenStayAddOn={(addOn) => setSheetAddOn({ saleId, addOn })}
       picking={picking === tile.key}
       onPick={(open) => setPicking(open ? tile.key : null)}
     />
@@ -227,7 +269,8 @@ export function CatalogPane({
                 event.preventDefault();
                 if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                 if (singleMatch.options) setPicking(singleMatch.key);
-                else onAdd(singleMatch.item);
+                else if (singleMatch.stayAddOn) setSheetAddOn({ saleId, addOn: singleMatch.stayAddOn });
+                else void onAdd(singleMatch.item);
               }
             }}
             placeholder="Search all items"
@@ -254,7 +297,7 @@ export function CatalogPane({
       {tab === "products" ? <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 overflow-y-auto px-4 pb-28 sm:px-6 lg:pb-6">{products?.content}</div> : (
       <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 scroll-pb-28 overflow-y-auto px-4 pt-1 pb-28 sm:px-6 lg:scroll-pb-6 lg:pb-6">
         <p role="status" className="sr-only">{searchStatus}</p>
-        {singleMatch && !disabled ? <p id={`${ids}-search-hint`} className="mb-2 text-xs text-muted-foreground">Press Enter {singleMatch.options ? "to choose a duration" : "to add this item"}.</p> : null}
+        {singleMatch && !disabled ? <p id={`${ids}-search-hint`} className="mb-2 text-xs text-muted-foreground">Press Enter {singleMatch.options ? "to choose a duration" : singleMatch.stayAddOn ? "to choose quantity" : "to add this item"}.</p> : null}
         {(searching ? tiles.some((tile) => tile.kind === "room") : tab === "rooms") ? (
           <p className="mb-4 rounded-xl border border-border/70 bg-card/50 p-3 text-sm text-muted-foreground">
             Room items record charges only. To reserve dates, create a booking and add it to the order.
@@ -314,12 +357,26 @@ export function CatalogPane({
       </div>
       )}
       </fieldset>
+      {activeStayAddOn ? (
+        <Suspense fallback={null}>
+          <StayAddOnSheet
+            key={`${saleId}:${activeStayAddOn._id}`}
+            addOn={activeStayAddOn}
+            orderId={orderId}
+            lines={lines}
+            tripStay={tripStay}
+            tripStayAddOnUsed={tripStayAddOnUsed}
+            onAdd={onAdd}
+            onClose={() => setSheetAddOn(null)}
+          />
+        </Suspense>
+      ) : null}
     </section>
   );
 }
 
-function CatalogTile({ tile, count, onAdd, picking, onPick }: {
-  tile: Tile; count: number; onAdd: (item: CatalogItem) => void; picking: boolean; onPick: (open: boolean) => void;
+function CatalogTile({ tile, count, onAdd, onOpenStayAddOn, picking, onPick }: {
+  tile: Tile; count: number; onAdd: (item: CatalogItem) => void | Promise<string | null | void>; onOpenStayAddOn: (addOn: StayAddOnCatalogItem) => void; picking: boolean; onPick: (open: boolean) => void;
 }) {
   // Its own id, so ids stay unique per tile (tile keys can hold spaces, so they can't be ids).
   const pickerId = useId();
@@ -350,7 +407,11 @@ function CatalogTile({ tile, count, onAdd, picking, onPick }: {
         ref={trigger}
         type="button"
         disabled={directRangedBlocked}
-        onClick={() => (options ? onPick(!picking) : !directRangedBlocked && onAdd(tile.item))}
+        onClick={() => {
+          if (options) onPick(!picking);
+          else if (tile.stayAddOn) onOpenStayAddOn(tile.stayAddOn);
+          else if (!directRangedBlocked) void onAdd(tile.item);
+        }}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !picking) return;
           event.stopPropagation();
@@ -409,7 +470,7 @@ function CatalogTile({ tile, count, onAdd, picking, onPick }: {
                 className="h-auto min-h-11 flex-col gap-0 px-4 py-1.5 tabular-nums"
                 onClick={() => {
                   if (option.rangedPrice) return;
-                  if (tile.item.kind === "service") onAdd({ ...tile.item, durationMin: option.durationMin, expectedPrice: option.price });
+                  if (tile.item.kind === "service") void onAdd({ ...tile.item, durationMin: option.durationMin, expectedPrice: option.price });
                   close();
                 }}
               >
@@ -431,7 +492,7 @@ function CatalogTile({ tile, count, onAdd, picking, onPick }: {
  * finds nothing it reads "Add as custom item" and starts with the search as the name. The trigger
  * is the dialog's, so closing it puts focus back on it.
  */
-function CustomItemDialog({ onAdd, needsManager, initialName = "", label = "Custom item" }: { onAdd: (item: CatalogItem) => void; needsManager: boolean; initialName?: string; label?: string }) {
+function CustomItemDialog({ onAdd, needsManager, initialName = "", label = "Custom item" }: { onAdd: (item: CatalogItem) => void | Promise<string | null | void>; needsManager: boolean; initialName?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(initialName);
   const [price, setPrice] = useState("");
@@ -440,7 +501,7 @@ function CustomItemDialog({ onAdd, needsManager, initialName = "", label = "Cust
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!valid) return;
-    onAdd({ kind: "extra", name: name.trim(), price: parseMoneyInput(price) });
+    void onAdd({ kind: "extra", name: name.trim(), price: parseMoneyInput(price) });
     setName(initialName);
     setPrice("");
     setOpen(false);

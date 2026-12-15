@@ -2,7 +2,8 @@ import { formatMoney } from "@/shared/format";
 import { resortTodayIso, resortMidnight } from "convex/shared/time";
 import { formatResort, staffDate, staffDateTime, staffTime } from "@/shared/format/dates";
 import type { ServiceSchedule } from "convex/shared/serviceSchedule";
-import { MAX_ORDER, changeDue, formatReceiptNumber, lineCouponDiscount, lineMemberDiscount, roundMoney, type TenderMethod } from "convex/shared/orderMath";
+import { MAX_ORDER, changeDue, formatReceiptNumber, isLineVatExempt, lineCouponDiscount, lineMemberDiscount, roundMoney, type TenderMethod } from "convex/shared/orderMath";
+import { safeStayAddOnReceiptDetail } from "convex/shared/stayAddOns";
 import { posCouponMessage, type PosCouponProblem } from "convex/shared/posCoupons";
 import type { Id } from "convex/_generated/dataModel";
 import { maskVoucherCodes } from "convex/shared/voucherCode";
@@ -117,7 +118,19 @@ export function receiptName(view: Pick<OrderView, "receiptCustomer">) {
   return view.receiptCustomer?.name;
 }
 
-type BookingRefs = Pick<OrderView, "source"> & Partial<Pick<OrderView, "sources">>;
+type BookingRefs = Pick<OrderView, "source"> & Partial<Pick<OrderView, "sources" | "tripStay">>;
+
+/** The stay reference printed as "For stay …": prefers the code frozen at payment over the live booking read. */
+export function receiptTripStayReference(view: { order: { tripBookingCode?: string }; tripStay?: { reference: string } | null }) {
+  return view.order.tripBookingCode ?? view.tripStay?.reference ?? null;
+}
+
+/** Safe detail + tax meta for a receipt row: never prints free-text staff notes on receipts. */
+export function receiptLineTaxMeta(line: Pick<OrderView["lines"][number], "kind" | "detail" | "vatProfile" | "retailRange" | "saleSnapshot">) {
+  const safeDetail = line.kind === "stay_addon" ? safeStayAddOnReceiptDetail(line.detail) : "";
+  const exempt = isLineVatExempt(line);
+  return [safeDetail, exempt ? "VAT exempt" : ""].filter(Boolean).join(" · ");
+}
 
 /**
  * The receipt's booking line: every booking the order is for, its own first (see
@@ -191,6 +204,7 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
   const change = changeDue(payments);
   const name = receiptName(view);
   const bookings = receiptBookings(view);
+  const tripStayRef = receiptTripStayReference(view);
   return [
     business,
     `Receipt ${formatReceiptNumber(order.receiptNumber ?? 0)}${order.status === "void" ? " (VOID)" : ""}`,
@@ -198,6 +212,7 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
     order.paidAt ? formatResort(order.paidAt, "d MMM yyyy, HH:mm") : "",
     ...(name ? [`Customer: ${name}`] : []),
     ...(bookings ? [bookings] : []),
+    ...(tripStayRef ? [`For stay ${tripStayRef}`] : []),
     "",
     // With a coupon, each row shows its price before the coupon and its share under it; the
     // subtotal less the coupon is the total, as on the printed receipt.
@@ -207,9 +222,11 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
       const extras = commerce?.rows.get(line._id);
       if (extras && copy) return commerceTextRows(line, extras, share, coupon, copy, row, refunds);
       const member = lineMemberDiscount(line);
+      const taxMeta = receiptLineTaxMeta(line);
       return [
         row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(roundMoney(line.net + share + member))),
         ...(line.retailRange && line.detail ? [line.detail] : []),
+        ...(taxMeta ? [`  ${taxMeta}`] : []),
         ...(line.depositSurplus ? [row(`  ${depositSurplusLabel(line.depositReceiptNumber, copy)}`, formatMoney(line.depositSurplus))] : []),
         ...(member ? [row("  Member discount", formatMoney(-member))] : []),
         ...(share ? [row(`  ${coupon}`, formatMoney(-share))] : []),
@@ -225,7 +242,12 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
       ...(commerce?.goodwill && copy ? [row(copy.t("receipt.goodwill"), formatMoney(-commerce.goodwill))] : []),
     ] : []),
     row("Total", formatMoney(totals.total)),
-    commerce?.voucherSaleOnly && copy ? copy.t("receipt.notTaxInvoice") : row("VAT 7% included", formatMoney(totals.vat)),
+    ...(commerce?.voucherSaleOnly && copy
+      ? [copy.t("receipt.notTaxInvoice")]
+      : [
+          ...(!totals.vatExempt || totals.vat > 0 ? [row("VAT 7% included", formatMoney(totals.vat))] : []),
+          ...(totals.vatExempt ? [row("VAT exempt", formatMoney(totals.vatExempt))] : []),
+        ]),
     ...(totals.deposit ? [row("Paid in advance", formatMoney(-totals.deposit))] : []),
     ...payments.map((p) => row(TENDER_LABELS[p.method].long, formatMoney(p.received ?? p.amount))),
     ...(commerce && copy ? commerce.voucherTenders.map((tender) => row(voucherTenderLabel(tender, copy), formatMoney(tender.amount))) : []),
@@ -380,9 +402,11 @@ function commerceTextRows(line: OrderView["lines"][number], extras: ReceiptRowEx
   const refunded = refunds ? line.refundedAmountSatang || extras.returned : 0;
   const member = lineMemberDiscount(line);
   const gross = roundMoney(line.net + share + extras.goodwill + member);
+  const taxMeta = receiptLineTaxMeta(line);
   return [
     row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(gross)),
     ...(line.retailRange && line.detail ? [line.detail] : []),
+    ...(taxMeta ? [`  ${taxMeta}`] : []),
     ...(line.depositSurplus ? [row(`  ${depositSurplusLabel(line.depositReceiptNumber, copy)}`, formatMoney(line.depositSurplus))] : []),
     ...(line.pickupRefundDue ? [copy.t("range.refundDue", { amount: copy.money(line.pickupRefundDue) })] : []),
     ...extras.contents.flatMap((content) => [

@@ -26,7 +26,7 @@ import { usesExpandedTargets } from '../shared/guestCouponScope';
 import { MAX_STAY_ROWS } from '../bookings/model';
 import { customerCard } from './private/customerModel';
 import { discardedInfo, restoreConflicts } from './private/lifecycleModel';
-import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, sourceRows, stayRef } from './private/orderModel';
+import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, sourceRows, stayAddOnUsedByStay, stayRef, tripStayView } from './private/orderModel';
 
 import { publicReturnClaim } from './private/returnModel';
 import { fundedAmounts } from './private/creditSpend';
@@ -224,7 +224,14 @@ export const getOrder = staffQuery({
 		const replacementSlips = commerce && order.status === 'paid' && returnedAmountSatang > 0 && await read(() => ctx.db.query('orderReturns')
 			.withIndex('by_orderId_and_hasReplacementSlips', q => q.eq('orderId', order._id).eq('hasReplacementSlips', true)).first()) !== null;
 		const reads = orderReads(ctx);
-		const sources = await orderSourceRefs(ctx, order, lines, reads);
+		const [sources, tripStay, tripStayAddOnUsedMap] = await Promise.all([
+			orderSourceRefs(ctx, order, lines, reads),
+			order.tripBookingId ? tripStayView(ctx, order.tripBookingId, reads) : null,
+			open && order.tripBookingId ? stayAddOnUsedByStay(ctx, order.tripBookingId, { excludeOrderId: order._id, metered: true }) : null,
+		]);
+		const tripStayAddOnUsed = tripStayAddOnUsedMap
+			? [...tripStayAddOnUsedMap.entries()].map(([stayAddOnId, qty]) => ({ stayAddOnId, qty }))
+			: [];
 		const linkRows = [];
 		for (const link of [...links].sort((a, b) => b.linkedAt - a.linkedAt)) {
 			const target = link.appointmentId ? await appointmentRef(ctx, link.appointmentId, false, undefined, reads) : await stayRef(ctx, link.bookingId!, false, reads);
@@ -243,7 +250,7 @@ export const getOrder = staffQuery({
 		const photos = new Map<string, Promise<string | undefined>>();
 		const rows = [];
 		for (const line of lines) {
-			const photoKey = line.serviceId ?? line.propertyId ?? line.bookingId;
+			const photoKey = line.serviceId ?? line.propertyId ?? line.bookingId ?? line.stayAddOnId;
 			if (photoKey && !photos.has(photoKey)) photos.set(photoKey, linePhoto(ctx, line, reads));
 			const stay = line.bookingId ? await reads.booking(line.bookingId) : null;
 			// Optional at the type boundary so existing offline checkout adapters remain compatible.
@@ -309,6 +316,10 @@ export const getOrder = staffQuery({
 			source: sources[0] ?? null,
 			/** Every booking the order is for, its own first. */
 			sources,
+			/** Stay referenced by `orders.tripBookingId` (separate sale that never charges the stay, D2). */
+			tripStay,
+			/** Stay add-on quantities already on other active/paid orders for `tripStay` (while this order is open). */
+			...(open && tripStay ? { tripStayAddOnUsed } : {}),
 			parentOrder: parent ? { _id: parent._id, title: orderTitle(parent.orderNumber) } : null,
 			lines: rows,
 			...refundSummary,
@@ -539,13 +550,14 @@ export const restoreCheck = staffQuery({
 		const lines = await orderLines(ctx, order._id);
 		const conflicts = await restoreConflicts(ctx, order, lines, ctx.staff);
 		const blocking = conflicts.filter((conflict) => conflict.blocking).length;
+		const orderBlocked = conflicts.some((conflict) => conflict.blocking && conflict.lineId === null);
 		return {
 			discarded: discardedInfo(order),
 			revision: order.revision,
 			conflicts,
 			blocking,
 			/** Rows that would come back if blocking rows were taken off. 0 = it can't be restored. */
-			rowsLeft: lines.length - blocking
+			rowsLeft: orderBlocked ? 0 : Math.max(0, lines.length - blocking)
 		};
 	}
 });
@@ -588,8 +600,8 @@ async function orderListRow(ctx: QueryCtx, order: Doc<"orders">, refunded?: numb
 				...paymentTime,
 				receiptNumber: order.receiptNumber,
 				customerName: await customerName(ctx, order),
-				/** The order's booking, as in its header (see orderSourceRefs). */
-				bookingReference: sources[0]?.reference,
+				/** The order's booking, as in its header (see orderSourceRefs), else its frozen or live stay reference (`tripBookingId`). */
+				bookingReference: sources[0]?.reference ?? order.tripBookingCode ?? (order.tripBookingId ? (await readOrderProjection(ctx, () => ctx.db.get(order.tripBookingId!)))?.confirmationCode : undefined),
 				/** How many more bookings it is for. */
 				otherBookings: Math.max(sources.length - 1, 0),
 				...discardedField(order)

@@ -22,7 +22,6 @@ import type { Catalog, OrderId, OrderMembership, OrderLine, OrderView } from "./
 import { useCheckoutActions } from "./checkout-actions";
 import { TENDER_LABELS, couponLabel } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
-import { FinancialHistory } from "./FinancialHistory";
 import { OrderCoupon, SHORT_SCREEN_ONLY, canAddCoupon } from "./OrderCoupon";
 import { OrderMembershipPanel, memberPricesStale } from "./OrderMembership";
 import { RecollectionTakeBack } from "./RecollectionTakeBack";
@@ -41,6 +40,7 @@ function preloadPayDesk() {
 }
 const PayPanel = lazy(() => import("./PayPanel").then((module) => ({ default: module.PayPanel })));
 const OrderPayNotice = lazy(() => import("./PayDeskNotices").then((module) => ({ default: module.OrderPayNotice })));
+const FinancialHistory = lazy(() => import("./FinancialHistory").then((module) => ({ default: module.FinancialHistory })));
 
 const EMPTY_LINES: OrderLine[] = [];
 const EMPTY_TOTALS: OrderTotals = { subtotal: 0, discount: 0, coupon: 0, total: 0, vat: 0, deposit: 0, due: 0 };
@@ -215,7 +215,7 @@ export function OrderPanel({
     {access.capabilities.orders && onOpenOrder ? (reviewRestore
       ? <OrderLifecycle orderId={view.order._id} onPending={setRestorePending} onDone={() => setReviewRestore(false)} onOpen={(id) => { setReviewRestore(false); onOpenOrder(id); }} />
       : <Button variant="outline" onClick={() => setReviewRestore(true)}>Review restore</Button>) : null}
-    <OrderHistory orderId={view.order._id} /><FinancialHistory orderId={view.order._id} view={view} />
+    <OrderHistory orderId={view.order._id} /><Suspense fallback={null}><FinancialHistory orderId={view.order._id} view={view} /></Suspense>
     {onClose ? <Button variant="outline" disabled={restorePending} onClick={onClose}>Close order</Button> : null}
   </div>;
 
@@ -296,6 +296,39 @@ export function OrderPanel({
       </div>
 
       {discountNotice}
+      {view?.tripStay && !paying ? (
+        <div data-testid="linked-trip-stay" aria-label="Linked stay" className="border-b border-border/70 bg-muted/30 px-4 py-2.5 sm:px-5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">For stay</p>
+              <p className="truncate text-sm font-semibold">{view.tripStay.name}</p>
+              <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {view.tripStay.checkIn} → {view.tripStay.checkOut} · {view.tripStay.nights} {view.tripStay.nights === 1 ? "night" : "nights"}
+                {view.tripStay.confirmationCode ? ` · ${view.tripStay.confirmationCode}` : ""}
+              </p>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="text-[11px] text-muted-foreground">Stay balance</p>
+              <p className="text-sm font-semibold font-sans tabular-nums">
+                {formatMoney(view.tripStay.balanceOwed, view.tripStay.currency)}{" "}
+                <span className="text-xs font-normal text-muted-foreground">· unchanged</span>
+              </p>
+              {view.order.state === "unpaid" && !rowsLocked && !view.order.guestSource ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void run((id) => actions.linkTripStay({ orderId: id, tripBookingId: null }))}
+                  className="mt-0.5 h-auto px-0 py-0.5 text-xs font-medium text-muted-foreground underline hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-2"
+                >
+                  Unlink stay
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
       {paying && view ? (
         <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
           <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
@@ -360,7 +393,8 @@ export function OrderPanel({
                     <dd className="text-right font-medium font-sans tabular-nums">{formatMoney(-totals.coupon)}</dd>
                   </div>
                 ) : null}
-                <TotalRow label="VAT 7% included" value={formatMoney(totals.vat)} muted />
+                {!totals.vatExempt || totals.vat > 0 ? <TotalRow label="VAT 7% included" value={formatMoney(totals.vat)} muted /> : null}
+                {totals.vatExempt ? <TotalRow label="VAT exempt" value={formatMoney(totals.vatExempt)} muted /> : null}
                 {totals.deposit ? <TotalRow label="Paid in advance" value={formatMoney(-totals.deposit)} /> : null}
               </dl>
               <div className="mt-2 mb-3 flex flex-wrap items-baseline justify-between gap-x-2 border-t border-border/70 pt-2 [@media(max-height:32rem)]:mb-2 [@media(max-height:32rem)]:pt-1">
@@ -404,6 +438,9 @@ export function OrderPanel({
                     ))}
                     <Button variant="outline" aria-label="Split payment" className="h-auto min-h-11 min-w-0 px-1 py-2 text-sm lg:text-[13px]" disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
                   </div>
+                  {lines.some((line) => line.kind === "stay_addon") ? (
+                    <p data-testid="voucher-stay-rule" className="mt-2 text-xs text-muted-foreground">Vouchers can&apos;t be used on stay orders.</p>
+                  ) : null}
                 </>
               )}
             </> : attemptActive ? payNotice : null /* a swap that removed every row: the money taken stays reachable */}

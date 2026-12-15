@@ -62,6 +62,7 @@ export const ORDER_COMMANDS = {
 	'handoverPaymentAttempt.takeOverPaymentAttempt': 'pay',
 	'linkCustomer.linkCustomer': 'edit',
 	'linkPaidLine.linkPaidLine': 'receipt',
+	'linkTripStay.linkTripStay': 'edit',
 	'openOrderForLink.openOrderForLink': 'none',
 	'openStayCheckout.openStayCheckout': 'edit',
 	'overrideLinePrice.overrideLinePrice': 'edit',

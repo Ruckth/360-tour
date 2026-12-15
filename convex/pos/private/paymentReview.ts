@@ -10,7 +10,7 @@ import { orderTotals } from '../../shared/orderMath';
 import { ReadBudgetExceeded, readBudget } from '../../lib/readBudget';
 import { assertCatalogueCollection } from './catalogueCollection';
 import { assertCustomerReviewed } from './customerModel';
-import { ATTACHED_PRICE, isSourceRow, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
+import { ATTACHED_PRICE, assertOrderStayAddOnsAllowed, isSourceRow, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
 import { assertNoPendingApprovals } from './staffApprovalState';
 import { assertNoOnlinePayment } from './orderPaymentClaim';
 import { checkMembershipPayment } from './membershipModel';
@@ -94,13 +94,18 @@ export async function checkPaymentCart(
     return value;
   };
   const totals = await checkPaymentTotals(ctx, order, lines, expected, true, booking);
+  await assertOrderStayAddOnsAllowed(ctx, order, lines, {
+    booking,
+    stayAddOn: id => paymentGet(ctx, id),
+    metered: true,
+  });
   const attendees = new Set<Id<'customers'>>();
   if (order.customerId) attendees.add(order.customerId);
   const stays: Doc<'bookings'>[] = [];
   for (const line of lines) {
     if (!isSourceRow(line)) continue;
     const issue = await sourceIssue(ctx, line, {
-      booking, appointment, property: id => paymentGet(ctx, id), service: id => paymentGet(ctx, id),
+      booking, appointment, property: id => paymentGet(ctx, id), service: id => paymentGet(ctx, id), stayAddOn: id => paymentGet(ctx, id),
     }, true);
     assertCurrentPaymentSource(issue, line);
     if (line.bookingId) stays.push((await booking(line.bookingId))!);

@@ -11,9 +11,11 @@ describe('couponLineTarget', () => {
 		[{ kind: 'service' }, 'service'],
 		[{ kind: 'appointment' }, 'service'],
 		[{ kind: 'product' }, 'product'],
+		[{ kind: 'stay_addon' }, 'addon'],
 		[{ kind: 'extra', addOn: true }, 'addon'],
 		// A product or add-on whose price staff typed over is a hand-priced charge; services keep the legacy rule.
 		[{ kind: 'product', priceOverride: { price: 25005 } }, null],
+		[{ kind: 'stay_addon', priceOverride: { price: 10000 } }, null],
 		[{ kind: 'extra', addOn: true, priceOverride: { price: 1 } }, null],
 		[{ kind: 'service', priceOverride: { price: 60000 } }, 'service'],
 		// Prices staff typed in by hand, fees, stays and face value are never a coupon target.

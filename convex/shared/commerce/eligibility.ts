@@ -21,7 +21,7 @@ export function commerceLineEligibility(line: CommerceLine) {
 }
 
 function blocksVoucherSpend(line: CommerceLine) {
-  return line.kind === 'booking' || line.kind === 'room' || line.kind === 'voucher'
+  return line.kind === 'booking' || line.kind === 'room' || line.kind === 'stay_addon' || line.kind === 'voucher'
     || !!line.roomCharge || !!line.issuesVoucher;
 }
 

@@ -12,6 +12,7 @@ export const KIND_ICONS: Record<PhotoKind, LucideIcon> = {
   room: BedDouble,
   booking: CalendarDays,
   extra: Package,
+  stay_addon: Sparkles,
   product: Package,
   package: Package,
   voucher: Gift,

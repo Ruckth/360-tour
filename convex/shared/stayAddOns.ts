@@ -66,3 +66,58 @@ export function isValidStayAddOnNoticeHours(hours: number): hours is StayAddOnNo
 export function activeStayAddOnQuestionCount(preferences: IntakePreferences): number {
   return Object.values(preferences).filter((value) => value === 'optional' || value === 'required').length;
 }
+
+/**
+ * Maximum quantity of a stay add-on allowed on one stay (or for a specific villa).
+ * Returns `null` when unlimited, or `0` when the add-on is not offered for that villa.
+ */
+export function stayAddOnMaxForProperty(
+  addOn: {
+    limit: StayAddOnLimit;
+    propertyScope: StayAddOnPropertyScope;
+    propertyIds: readonly string[];
+  },
+  propertyId?: string,
+): number | null {
+  if (propertyId && addOn.propertyScope === 'selected' && !addOn.propertyIds.includes(propertyId)) {
+    return 0;
+  }
+  if (addOn.limit.kind === 'none') return null;
+  if (addOn.limit.kind === 'per_stay') return addOn.limit.max;
+  if (!propertyId) return null;
+  const max = (addOn.limit.byPropertyId as Record<string, number | undefined>)[propertyId];
+  return max ?? null;
+}
+
+export type StayAddOnOrderLine = {
+  kind: string;
+  stayAddOnId?: string;
+  qty: number;
+};
+
+/** Sums quantities per `stayAddOnId` across all `stay_addon` rows on an order. */
+export function sumStayAddOnQuantities(lines: readonly StayAddOnOrderLine[]): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const line of lines) {
+    if (line.kind !== 'stay_addon' || !line.stayAddOnId) continue;
+    totals.set(line.stayAddOnId, (totals.get(line.stayAddOnId) ?? 0) + line.qty);
+  }
+  return totals;
+}
+
+/** Total quantity of one stay add-on currently on an order. */
+export function stayAddOnQtyOnOrder(lines: readonly StayAddOnOrderLine[], stayAddOnId: string): number {
+  return sumStayAddOnQuantities(lines).get(stayAddOnId) ?? 0;
+}
+
+const SAFE_CHARGE_UNIT_LABELS = new Set<string>(Object.values(STAY_ADD_ON_CHARGE_UNIT_LABELS));
+
+/**
+ * Returns only the safe catalogue charge-unit label for receipts, stripping any free-text desk note
+ * so flight numbers or ad-hoc notes never appear on printed or shared tax receipts.
+ */
+export function safeStayAddOnReceiptDetail(detail: string | undefined): string {
+  if (!detail) return '';
+  const head = detail.split(' · ')[0]?.trim() ?? '';
+  return SAFE_CHARGE_UNIT_LABELS.has(head) ? head : '';
+}

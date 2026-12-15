@@ -9,7 +9,7 @@ import { effectiveTime } from '../../shared/bookingMoney';
 import { orderLines } from '../private/orderLines';
 import { isOpenOrder } from '../private/orderLinks';
 import { assertTenders, roundMoney } from '../../shared/orderMath';
-import { tenderValidator } from '../private/orderModel';
+import { assertOrderStayAddOnsAllowed, tenderValidator } from '../private/orderModel';
 import { assertNoPendingApprovals } from '../private/staffApprovalState';
 import { assertCustomerReviewed } from '../private/customerModel';
 import { closeSettledDirectPanel } from '../private/directPanels';
@@ -91,6 +91,7 @@ export const settleOrder = staffMutation({
     if (lines.some(isCommerceLine)) paymentError('sale_disabled', 'Commerce rows require the new payments panel.');
     if (!panel.catalogueInstructed) await assertCatalogueCollection(ctx, lines);
     const totals = await checkPaymentTotals(ctx, order, lines, { revision: args.expectedRevision, due: roundMoney(args.expectedDue) }, false);
+    await assertOrderStayAddOnsAllowed(ctx, order, lines);
     assertTenders(args.tenders, totals.due);
     const customer = order.customerId ? await ctx.db.get(order.customerId) : null;
     if (order.customerId) {

@@ -7,7 +7,7 @@ import { captureAffiliateSnapshot, consumeOrderCoupon, syncAffiliateCredit } fro
 import { recordAppointmentChange } from '../../services/model';
 import { effectiveTime } from '../../shared/bookingMoney';
 import type { guestSaleSource, tenderProvider } from '../../shared/financeValidators';
-import { lineNet, type Tender } from '../../shared/orderMath';
+import { lineNet, lineVatBase, type Tender } from '../../shared/orderMath';
 import { serviceReceiptShares } from '../../shared/serviceVat';
 import { markCustomerValueStale } from './customerValueQueue';
 import { issueMemberships } from './membershipModel';
@@ -55,7 +55,7 @@ export async function writeOrderPayment(
 ) {
     const { key, now, effectiveAt, notifyGuest, paidShares, settledRevision } = options;
     const { lines, totals, customer } = cart;
-    const receiptTax = serviceReceiptShares(options.vatBases ?? lines.map(lineNet));
+    const receiptTax = serviceReceiptShares(options.vatBases ?? lines.map((line) => lineVatBase(line)));
 		if (order.promotion) await consumeOrderCoupon(ctx, order._id, order.promotion);
 		for (const [index, line] of lines.entries()) {
 			if (!paidShares && isSourceRow(line)) assertCurrentPaymentSource(await sourceIssue(ctx, line), line);
@@ -82,6 +82,12 @@ export async function writeOrderPayment(
 		const collected = paidShares?.reduce((sum, amount) => sum + amount, 0) ?? totals.due;
 		const receiptNumber = await nextCounter(ctx, RECEIPT_COUNTER);
 		const linkedBooking = order.bookingId ? await ctx.db.get(order.bookingId) : null;
+		const tripBooking = order.tripBookingId
+			? (order.tripBookingId === order.bookingId ? linkedBooking : await ctx.db.get(order.tripBookingId))
+			: null;
+		const tripBookingCode = tripBooking
+			? (tripBooking.confirmationCode ?? `${tripBooking.checkIn} → ${tripBooking.checkOut}`)
+			: undefined;
 		const affiliateProperty = linkedBooking ? await ctx.db.get(linkedBooking.propertyId) : null;
 		const affiliateSnapshot = await captureAffiliateSnapshot(ctx, {linkId: order.promotion?.viaLinkId, couponId: order.promotion?.couponId, propertySlug: affiliateProperty?.slug, guestEmail: customer?.email, staff: !options.guestSale});
 		// The receipt names who it was issued to as they were then; later profile edits don't change it.
@@ -92,7 +98,7 @@ export async function writeOrderPayment(
 		await issueMemberships(ctx, order, lines, admin, now);
 		await ctx.db.patch(order._id, {
 			status: 'paid', affiliateSnapshot, receiptNumber, settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
-			paymentEffectiveAt: effectiveAt, ...(settledRevision !== undefined ? { settledRevision } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})
+			paymentEffectiveAt: effectiveAt, ...(tripBookingCode ? { tripBookingCode } : {}), ...(settledRevision !== undefined ? { settledRevision } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})
 		});
 		if (!paidShares) await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'paid', toPrice: collected });

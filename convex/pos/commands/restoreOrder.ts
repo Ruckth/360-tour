@@ -34,6 +34,10 @@ export const restoreOrder = staffMutation({
 		const lines = await orderLines(ctx, order._id);
 		const conflicts = await restoreConflicts(ctx, order, lines, admin);
 		const blocking = conflicts.filter((conflict) => conflict.blocking);
+		const orderBlocking = blocking.filter((conflict) => conflict.lineId === null);
+		if (orderBlocking.length) {
+			throw new ConvexError(`Not restored: ${orderBlocking.map((conflict) => conflict.message).join(' ')}`);
+		}
 		const reviewed = args.reviewedConflictLineIds && new Set(args.reviewedConflictLineIds);
 		if (reviewed && (reviewed.size !== blocking.length || blocking.some(({ lineId }) => !lineId || !reviewed.has(lineId)))) {
 			throw new ConvexError('The conflicting rows changed. Review the order again before restoring.');
@@ -43,7 +47,9 @@ export const restoreOrder = staffMutation({
 		}
 		if (blocking.length >= lines.length) throw new ConvexError(lines.some(line => line.retailRange)
       ? 'No items can be restored. Review the deposit reservation or add the products to a new order.'
-      : 'Not restored: every item on this order is now on another order.');
+      : blocking.every(conflict => conflict.kind === 'charged_elsewhere')
+        ? 'Not restored: every item on this order is now on another order.'
+        : `Not restored: ${blocking.map((conflict) => conflict.message).join(' ')}`);
 
 
 		const removedIds = new Set(blocking.map(conflict => conflict.lineId));

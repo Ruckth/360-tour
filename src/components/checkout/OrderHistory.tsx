@@ -25,10 +25,13 @@ const labels: Record<string, string> = {
   coupon_applied: "Coupon applied",
   coupon_removed: "Coupon removed",
   refund: "Refund recorded",
+  trip_stay_linked: "Stay linked",
+  trip_stay_unlinked: "Stay unlinked",
 };
 const fields: Record<string, string> = {
   name: "Item",
   detail: "Details",
+  staffNote: "Note",
   kind: "Type",
   qty: "Quantity",
   unitPrice: "Unit price",
@@ -41,6 +44,8 @@ const fields: Record<string, string> = {
   serviceId: "Service reference",
   propertyId: "Villa reference",
   bookingId: "Stay reference",
+  tripBookingId: "Stay reference",
+  stayAddOnId: "Stay add-on reference",
   appointmentId: "Appointment reference",
   customerId: "Customer reference",
   status: "Status",

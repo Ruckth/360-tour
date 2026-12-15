@@ -47,9 +47,10 @@ function scheduleSummary(line: OrderLine, now: number) {
 }
 
 function lineSubtitle(line: OrderLine, now: number) {
-  const parts = [line.detail];
+  const parts = [line.detail, line.staffNote];
   if (line.kind === "service" || line.kind === "appointment") parts.push(scheduleLabel(line.schedule, now) === "Not scheduled" ? line.staffName ?? "Any therapist" : scheduleSummary(line, now));
-  if (MERGES_QTY[line.kind] && line.qty > 1) parts.push(`${formatMoney(line.priceOverride?.price ?? line.unitPrice)} each`);
+  if ((MERGES_QTY[line.kind] || line.kind === "stay_addon") && line.qty > 1) parts.push(`${formatMoney(line.priceOverride?.price ?? line.unitPrice)} each`);
+  if (line.vatProfile === "exempt") parts.push("VAT exempt");
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -102,7 +103,7 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
       onClick={onToggle}
       tone={issue ? "warning" : undefined}
       leading={<CheckoutPhoto src={line.imageUrl} kind={line.kind} className="size-11 sm:size-12" />}
-      title={<span className="block text-[15px]">{line.name}</span>}
+      title={<span className="block text-[15px]">{line.name}{line.kind === "stay_addon" && line.qty > 1 ? ` ×${line.qty}` : ""}</span>}
       subtitle={<>
         {subtitle ? <span className="block text-pretty leading-4">{subtitle}</span> : null}
         {!open && line.kind === "service" && scheduleLabel(line.schedule, now) === "Not scheduled" ? <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">Not scheduled</span> : null}
