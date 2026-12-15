@@ -341,7 +341,7 @@ export const convertLotTracking = staffMutation({
           const existing = await ctx.db.query('stockLots').withIndex('by_variantId_and_code',
             q => q.eq('variantId', args.variantId).eq('code', code)).unique();
           reserveWrites(ctx, 1);
-          const lotId = existing?._id ?? await ctx.db.insert('stockLots', { variantId: args.variantId, code, expiresAt: lot.expiresAt });
+          const lotId = existing?._id ?? await ctx.db.insert('stockLots', { variantId: args.variantId, code, expiresAt: lot.expiresAt, receivedAt: now });
           definition = { lotId, expiresAt: existing?.expiresAt ?? lot.expiresAt };
           seenLots.set(code, definition);
           if (!existing && lot.expiresAt > now) await ctx.scheduler.runAt(lot.expiresAt, internal.commerce.stockExpansion.notifyLotExpiry, { lotId });

@@ -155,6 +155,7 @@ import type * as commerce_stockCount from "../commerce/stockCount.js";
 import type * as commerce_stockCountTables from "../commerce/stockCountTables.js";
 import type * as commerce_stockExpansion from "../commerce/stockExpansion.js";
 import type * as commerce_stockExpansionTables from "../commerce/stockExpansionTables.js";
+import type * as commerce_stockLots from "../commerce/stockLots.js";
 import type * as commerce_stockValidators from "../commerce/stockValidators.js";
 import type * as commerce_tables from "../commerce/tables.js";
 import type * as commerce_validators from "../commerce/validators.js";
@@ -756,6 +757,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/stockCountTables": typeof commerce_stockCountTables;
   "commerce/stockExpansion": typeof commerce_stockExpansion;
   "commerce/stockExpansionTables": typeof commerce_stockExpansionTables;
+  "commerce/stockLots": typeof commerce_stockLots;
   "commerce/stockValidators": typeof commerce_stockValidators;
   "commerce/tables": typeof commerce_tables;
   "commerce/validators": typeof commerce_validators;

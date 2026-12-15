@@ -25,12 +25,15 @@ export const stockExpansionTables = {
 
   stockLots: defineTable({
     variantId: v.id('productVariants'), code: v.string(), expiresAt: v.number(),
+    /** When the lot first arrived at any branch; absent on lots older than the field until the backfill runs. */
+    receivedAt: v.optional(v.number()), supplierCode: v.optional(v.string()), revision: v.optional(v.number()),
   }).index('by_variantId_and_code', ['variantId', 'code']),
 
   stockLotBalances: defineTable({
     branchId: v.id('branches'), variantId: v.id('productVariants'), lotId: v.id('stockLots'),
     expiresAt: v.number(), onHand: v.number(), inStock: v.boolean(), revision: v.optional(v.number()),
   }).index('by_branchId_and_lotId', ['branchId', 'lotId'])
+    .index('by_lotId', ['lotId'])
     .index('by_branchId_and_inStock_and_expiresAt', ['branchId', 'inStock', 'expiresAt'])
     .index('by_branchId_and_variantId_and_inStock_and_expiresAt', ['branchId', 'variantId', 'inStock', 'expiresAt']),
 

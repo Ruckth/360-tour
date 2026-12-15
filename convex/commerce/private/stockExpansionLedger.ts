@@ -34,7 +34,7 @@ async function receiptLot(ctx: MutationCtx, args: StockMovementInput, legacy = f
   }
   if (existing) return existing._id;
   reserveWrites(ctx, 1);
-  const lotId = await ctx.db.insert('stockLots', { variantId: args.variantId, code, expiresAt });
+  const lotId = await ctx.db.insert('stockLots', { variantId: args.variantId, code, expiresAt, receivedAt: args.createdAt ?? Date.now() });
   if (expiresAt > Date.now()) {
     await ctx.scheduler.runAt(expiresAt, internal.commerce.stockExpansion.notifyLotExpiry, { lotId });
   }
