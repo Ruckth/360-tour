@@ -1,14 +1,13 @@
-import { CLAWBACK_MS, TIER_FROM, type Tier } from "convex/shared/customerValue";
+import { CLAWBACK_MS, TIER_FROM } from "convex/shared/customerValue";
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
+import { EARNED_TIERS, type HeldTier } from "./customer-value";
 import { TIER_LABEL } from "./TierBadge";
 
-export type HeldTier = Exclude<Tier, "none">;
-
 /** The earned tiers in order, with the tier basis (satang) each starts at: Bronze comes with the first paid visit. */
-const STEPS = (["bronze", "silver", "gold", "platinum"] as const).map((tier) => ({ tier, from: tier === "bronze" ? 0 : TIER_FROM[tier] }));
+const STEPS = EARNED_TIERS.map((tier) => ({ tier, from: tier === "bronze" ? 0 : TIER_FROM[tier] }));
 const LAST = STEPS.length - 1;
 const CLAWBACK_DAYS = Math.round(CLAWBACK_MS / 86_400_000);
 

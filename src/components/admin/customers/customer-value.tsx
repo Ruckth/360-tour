@@ -18,6 +18,10 @@ export type ValueSummary = Omit<NonNullable<FunctionReturnType<typeof api.pos.cu
 type Value = NonNullable<FunctionReturnType<typeof api.pos.customerValue.customerValue>>;
 type Finance = NonNullable<Value["finance"]>;
 
+/** The earned tiers, lowest first. */
+export const EARNED_TIERS = ["bronze", "silver", "gold", "platinum"] as const satisfies readonly Tier[];
+export type HeldTier = (typeof EARNED_TIERS)[number];
+
 export const NEXT_TIER: Partial<Record<Tier, { name: string; from: number }>> = {
   none: { name: "Silver", from: TIER_FROM.silver }, bronze: { name: "Silver", from: TIER_FROM.silver },
   silver: { name: "Gold", from: TIER_FROM.gold }, gold: { name: "Platinum", from: TIER_FROM.platinum },

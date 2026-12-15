@@ -200,14 +200,15 @@ describe("Tier card ladder sheet", () => {
 
 describe("Tier card motion", () => {
   it("flips once after a recent promotion, and not again on reload", async () => {
-    state.value = value({ tier: "gold", tierSpend: 7_580_000, tierAt: Date.now() - 2 * HOUR });
+    const tierAt = Date.now() - 2 * HOUR;
+    state.value = value({ tier: "gold", tierSpend: 7_580_000, tierAt });
     await render();
     expect(flips()).toHaveLength(1);
     await act(async () => { await Promise.resolve(); });
     // Then one shine and the sparks, each once.
     expect(animate.mock.calls.length).toBeGreaterThan(1);
     expect(animate.mock.calls.every(([, options]) => (options as KeyframeAnimationOptions).iterations === undefined)).toBe(true);
-    expect(localStorage.getItem("admin:customers:tier-flip:cust_1:gold")).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem("admin:customers:tier-card:cust_1")!)).toEqual({ tier: "gold", tierAt });
 
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -225,11 +226,18 @@ describe("Tier card motion", () => {
     }
   });
 
-  it("flips again for a later promotion to the same tier", async () => {
-    localStorage.setItem("admin:customers:tier-flip:cust_1:gold", String(Date.now() - 40 * 24 * HOUR));
-    state.value = value({ tier: "gold", tierSpend: 7_580_000, tierAt: Date.now() - HOUR });
-    await render();
-    expect(flips()).toHaveLength(1);
+  it("flips again when the guest moves back up after a demotion it has shown", async () => {
+    const show = async (tier: string, tierAt: number) => {
+      animate.mockClear();
+      state.value = value({ tier, tierSpend: 7_580_000, tierAt });
+      await render();
+      await act(async () => { await Promise.resolve(); });
+      return flips().length;
+    };
+    expect(await show("gold", Date.now() - 2 * 24 * HOUR)).toBe(1);
+    // A void took Gold back within its 30 days: Silver, with Silver's own (older) promotion time.
+    expect(await show("silver", Date.now() - 60 * 24 * HOUR)).toBe(0);
+    expect(await show("gold", Date.now() - HOUR)).toBe(1);
   });
 
   it("with reduced motion shows the new tier at once: no flip, no sparks, no tilt", async () => {
@@ -296,4 +304,20 @@ describe("Tier card motion", () => {
     expect([angle("--rx"), angle("--ry")]).toEqual(["-8.00deg", "-11.00deg"]);
   });
 
+  it("doesn't celebrate a demotion: back to Gold after a void, keeping Platinum's promotion time or with Gold's own", async () => {
+    const platinumAt = Date.now() - HOUR, goldAt = Date.now() - 3 * 24 * HOUR;
+    state.value = value({ tier: "platinum", tierSpend: 20_000_000, tierAt: platinumAt });
+    await render();
+    expect(flips()).toHaveLength(1);
+    await act(async () => { await Promise.resolve(); });
+    for (const tierAt of [platinumAt, goldAt]) {
+      animate.mockClear();
+      state.value = value({ tier: "gold", tierSpend: 7_600_000, tierAt });
+      await render();
+      expect(card()!.dataset.tier).toBe("gold");
+      expect(flips(), `Gold at ${tierAt === platinumAt ? "Platinum's" : "its own"} time`).toHaveLength(0);
+    }
+    // One remembered tier per guest, however many tiers it has shown.
+    expect(Object.keys(localStorage)).toEqual(["admin:customers:tier-card:cust_1"]);
+  });
 });

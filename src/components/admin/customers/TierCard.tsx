@@ -8,25 +8,41 @@ import { pluralize } from "@/components/admin/admin-bulk";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
 import { staffDate, useResortBusinessDate } from "@/shared/format/dates";
-import { NEXT_TIER, spendQualifiers, type ValueSummary } from "./customer-value";
+import { EARNED_TIERS, NEXT_TIER, spendQualifiers, type HeldTier, type ValueSummary } from "./customer-value";
 import { TIER_LABEL } from "./TierBadge";
-import { metal, playOnce, reducedMotion, TierLadder, type HeldTier } from "./TierLadder";
+import { metal, playOnce, reducedMotion, TierLadder } from "./TierLadder";
 
 /** A promotion this recent flips the card once when the profile shows it: long enough to catch the guest's next visit to the desk. */
 const FLIP_WINDOW_MS = 7 * 86_400_000;
 const SPARKS = 16;
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
-/** One key per guest and tier; it holds the promotion time, so a later promotion to the same tier flips again. */
-const flipKey = (customerId: string, tier: HeldTier) => `admin:customers:tier-flip:${customerId}:${tier}`;
+/**
+ * One key per guest: the tier and promotion time this browser last showed. A clawback keeps the
+ * promotion time or falls back to the lower tier's own, so only a newer time to a higher tier is a
+ * promotion; with nothing stored, any recent promotion time is.
+ */
+type Shown = { tier: HeldTier; tierAt: number | null };
+const shownKey = (customerId: string) => `admin:customers:tier-card:${customerId}`;
+const rank = (tier: HeldTier) => EARNED_TIERS.indexOf(tier);
+const isHeldTier = (value: unknown): value is HeldTier => EARNED_TIERS.some((tier) => tier === value);
 
-function flipDue(customerId: string, tier: HeldTier, tierAt: number | null) {
-  if (tierAt === null || Date.now() - tierAt > FLIP_WINDOW_MS) return false;
-  try { return localStorage.getItem(flipKey(customerId, tier)) !== String(tierAt); } catch { return false; }
+function lastShown(customerId: string): Shown | null {
+  try {
+    const shown: unknown = JSON.parse(localStorage.getItem(shownKey(customerId)) ?? "null");
+    if (typeof shown !== "object" || shown === null || !("tier" in shown) || !("tierAt" in shown)) return null;
+    const { tier, tierAt } = shown;
+    return isHeldTier(tier) && (tierAt === null || typeof tierAt === "number") ? { tier, tierAt } : null;
+  } catch { return null; }
 }
 
-function flipDone(customerId: string, tier: HeldTier, tierAt: number) {
-  try { localStorage.setItem(flipKey(customerId, tier), String(tierAt)); } catch { /* Storage blocked: it may play again. */ }
+function remember(customerId: string, shown: Shown) {
+  try { localStorage.setItem(shownKey(customerId), JSON.stringify(shown)); } catch { /* Storage blocked: a promotion may play again. */ }
+}
+
+function isPromotion(shown: Shown | null, tier: HeldTier, tierAt: number | null) {
+  if (tierAt === null || Date.now() - tierAt > FLIP_WINDOW_MS) return false;
+  return !shown || ((shown.tierAt === null || tierAt > shown.tierAt) && rank(tier) > rank(shown.tier));
 }
 
 /** After the flip: one shine across the new metal and a burst of sparks around the card. */
@@ -77,16 +93,21 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
   const progress = next ? clamp01((tierSpend - from) / (next.from - from)) : 1;
   const since = [tierAt === null ? null : `${label} since ${staffDate(tierAt)}`, value.stays ? pluralize(value.stays, "stay") : null].filter(Boolean).join(" · ");
 
-  // Once per promotion: the card turns from its back to the new metal. Marked only when the flip
+  // Once per promotion: the card turns from its back to the new metal. Remembered only when the flip
   // finishes (React's dev double run cancels the first); with reduced motion, the end state at once.
   // Before paint, so the new metal never shows for a frame before it turns.
   useLayoutEffect(() => {
-    if (tierAt === null || !flipDue(customerId, tier, tierAt)) return;
+    const shown = lastShown(customerId);
+    const now = { tier, tierAt };
+    if (!isPromotion(shown, tier, tierAt)) {
+      if (shown?.tier !== tier || shown.tierAt !== tierAt) remember(customerId, now);
+      return;
+    }
     const flip = playOnce(flipper.current, [{ transform: "rotateY(180deg)" }, { transform: "rotateY(0deg)" }],
       { duration: 900, delay: 400, easing: "cubic-bezier(0.6, -0.2, 0.25, 1.25)", fill: "backwards" });
-    if (!flip) { flipDone(customerId, tier, tierAt); return; }
+    if (!flip) { remember(customerId, now); return; }
     let after: (() => void) | undefined;
-    flip.finished.then(() => { flipDone(customerId, tier, tierAt); after = celebrate(sweep.current, sparks.current); }, () => {});
+    flip.finished.then(() => { remember(customerId, now); after = celebrate(sweep.current, sparks.current); }, () => {});
     return () => { flip.cancel(); after?.(); };
   }, [customerId, tier, tierAt]);
 
