@@ -1562,6 +1562,13 @@
     "shareTitle": "Receipt {number}",
     "keepNote": "This link works for a year. Save a PDF to keep your receipt for longer.",
     "unavailableTitle": "This receipt link doesn't work",
-    "unavailableCopy": "It may be mistyped or more than a year old. Ask the front desk for a copy of your receipt."
+    "unavailableCopy": "It may be mistyped or more than a year old. Ask the front desk for a copy of your receipt.",
+    "priceWas": "Was {price}",
+    "lineCoupon": "{amount} off with {code}",
+    "lineDeposit": "{amount} paid in advance",
+    "lineDepositApplied": "{amount} applied from advance payment",
+    "lineDepositSurplus": "{amount} surplus on the original deposit receipt",
+    "advanceApplied": "Advance payment applied",
+    "replacementVoucher": "Given back on a replacement gift voucher"
   }
 }

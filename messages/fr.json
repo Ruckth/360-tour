@@ -1562,6 +1562,13 @@
     "shareTitle": "Reçu {number}",
     "keepNote": "Ce lien fonctionne pendant un an. Enregistrez un PDF pour garder votre reçu plus longtemps.",
     "unavailableTitle": "Ce lien de reçu ne fonctionne pas",
-    "unavailableCopy": "Il est peut-être mal saisi ou date de plus d'un an. La réception peut vous donner une copie de votre reçu."
+    "unavailableCopy": "Il est peut-être mal saisi ou date de plus d'un an. La réception peut vous donner une copie de votre reçu.",
+    "priceWas": "Avant {price}",
+    "lineCoupon": "{amount} de remise avec {code}",
+    "lineDeposit": "{amount} payé à l'avance",
+    "lineDepositApplied": "{amount} déduit de l'acompte",
+    "lineDepositSurplus": "{amount} d'excédent sur le reçu d'acompte d'origine",
+    "advanceApplied": "Acompte déduit",
+    "replacementVoucher": "Rendu sur un bon cadeau de remplacement"
   }
 }

@@ -69,9 +69,9 @@ function placeholders(value: string) {
 // Valid local spellings that happen to match English.
 const sameSpellingByLocale: Record<string, readonly string[]> = {
   de: ["Nav.services", "A11y.themeSystem", "Account.sections.wallet", "Account.tabs.wallet", "Account.walletTitle", "Account.state", "Pay.bank"],
-  es: ["Account.referenceShort", "Account.total", "GuestPay.subtotal"],
-  fr: ["Nav.services", "Account.tabs.points", "Account.points", "Account.pointsBalance", "Account.total"],
-  it: ["Tour.emailLabel", "Account.tabs.overview", "Account.email", "Stay.checkInLabel", "Stay.checkOutLabel"],
+  es: ["Account.referenceShort", "Account.total", "GuestPay.subtotal", "GuestReceipt.total"],
+  fr: ["Nav.services", "Account.tabs.points", "Account.points", "Account.pointsBalance", "Account.total", "GuestReceipt.total"],
+  it: ["Tour.emailLabel", "Account.tabs.overview", "Account.email", "Stay.checkInLabel", "Stay.checkOutLabel", "GuestReceipt.coupon"],
 };
 
 function isAllowedSameAsEnglish(key: string, locale: string) {
@@ -92,6 +92,7 @@ function isAllowedSameAsEnglish(key: string, locale: string) {
     /^ServiceCatalog\.minutes$/, // "min" is the same unit abbreviation in several languages.
     /^Trip\.(stayDates|email|whatsapp|line|methods\.promptpay)$/, // A date range of placeholders, and channel and payment brands.
     /^GuestPay\.(whatsapp|line|email|total|promptpayTitle|qrBadge)$/, // Channel, payment and shared-spelling labels across locales.
+    /^GuestReceipt\.qtyTimes$/, // "{qty} × {price}": placeholders around a multiplication sign.
   ].some((pattern) => pattern.test(key));
 }
 

@@ -1562,6 +1562,13 @@
     "shareTitle": "Recibo {number}",
     "keepNote": "Este enlace funciona durante un año. Guarda un PDF para conservar tu recibo más tiempo.",
     "unavailableTitle": "Este enlace del recibo no funciona",
-    "unavailableCopy": "Puede que esté mal escrito o que tenga más de un año. Pide en recepción una copia de tu recibo."
+    "unavailableCopy": "Puede que esté mal escrito o que tenga más de un año. Pide en recepción una copia de tu recibo.",
+    "priceWas": "Antes {price}",
+    "lineCoupon": "{amount} de descuento con {code}",
+    "lineDeposit": "{amount} pagado por adelantado",
+    "lineDepositApplied": "{amount} aplicado del pago anticipado",
+    "lineDepositSurplus": "{amount} de excedente en el recibo del depósito original",
+    "advanceApplied": "Pago anticipado aplicado",
+    "replacementVoucher": "Devuelto en un vale regalo de sustitución"
   }
 }

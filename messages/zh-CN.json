@@ -1562,6 +1562,13 @@
     "shareTitle": "收据 {number}",
     "keepNote": "此链接一年内有效。保存 PDF 可长期保留收据。",
     "unavailableTitle": "此收据链接无法使用",
-    "unavailableCopy": "链接可能有误，或已超过一年。如需收据副本，请联系前台。"
+    "unavailableCopy": "链接可能有误，或已超过一年。如需收据副本，请联系前台。",
+    "priceWas": "原价 {price}",
+    "lineCoupon": "使用 {code} 优惠 {amount}",
+    "lineDeposit": "已预付 {amount}",
+    "lineDepositApplied": "已从预付款抵扣 {amount}",
+    "lineDepositSurplus": "原押金收据上多出 {amount}",
+    "advanceApplied": "已抵扣预付款",
+    "replacementVoucher": "已退至一张替换礼品券"
   }
 }

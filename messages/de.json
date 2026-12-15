@@ -1562,6 +1562,13 @@
     "shareTitle": "Beleg {number}",
     "keepNote": "Dieser Link funktioniert ein Jahr lang. Speichern Sie ein PDF, um Ihren Beleg länger aufzubewahren.",
     "unavailableTitle": "Dieser Beleg-Link funktioniert nicht",
-    "unavailableCopy": "Er ist vielleicht falsch eingegeben oder älter als ein Jahr. Die Rezeption gibt Ihnen gern eine Kopie Ihres Belegs."
+    "unavailableCopy": "Er ist vielleicht falsch eingegeben oder älter als ein Jahr. Die Rezeption gibt Ihnen gern eine Kopie Ihres Belegs.",
+    "priceWas": "Vorher {price}",
+    "lineCoupon": "{amount} Rabatt mit {code}",
+    "lineDeposit": "{amount} vorab bezahlt",
+    "lineDepositApplied": "{amount} aus der Vorauszahlung angerechnet",
+    "lineDepositSurplus": "{amount} Überschuss auf dem ursprünglichen Anzahlungsbeleg",
+    "advanceApplied": "Vorauszahlung angerechnet",
+    "replacementVoucher": "Als Ersatz-Geschenkgutschein zurückgegeben"
   }
 }

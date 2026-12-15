@@ -1562,6 +1562,13 @@
     "shareTitle": "영수증 {number}",
     "keepNote": "이 링크는 1년 동안 사용할 수 있습니다. 영수증을 더 오래 보관하려면 PDF로 저장하세요.",
     "unavailableTitle": "이 영수증 링크는 사용할 수 없습니다",
-    "unavailableCopy": "잘못 입력되었거나 1년이 지난 링크일 수 있습니다. 프런트 데스크에 영수증 사본을 요청해 주세요."
+    "unavailableCopy": "잘못 입력되었거나 1년이 지난 링크일 수 있습니다. 프런트 데스크에 영수증 사본을 요청해 주세요.",
+    "priceWas": "원래 {price}",
+    "lineCoupon": "{code}(으)로 {amount} 할인",
+    "lineDeposit": "{amount} 선결제",
+    "lineDepositApplied": "선결제에서 {amount} 차감",
+    "lineDepositSurplus": "원래 보증금 영수증의 초과분 {amount}",
+    "advanceApplied": "선결제 차감",
+    "replacementVoucher": "대체 기프트 바우처로 돌려드림"
   }
 }

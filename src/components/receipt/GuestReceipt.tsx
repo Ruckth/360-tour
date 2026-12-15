@@ -3,35 +3,24 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatReceiptNumber } from "convex/shared/orderMath";
 import { Ban, Check, FileDown, Link2Off, RotateCcw, Share2 } from "lucide-react";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCanShare } from "@/hooks/use-can-share";
+import { printOnlyCss } from "@/lib/print-only-css";
 import { cn } from "@/lib/utils";
 import { formatDateTime, formatMoney } from "@/shared/format";
+import { advanceKey, receiptLineNotes } from "./line-notes";
 
 type ReceiptView = Extract<FunctionReturnType<typeof api.pos.receiptLinks.byToken>, { state: "receipt" }>;
 type Translate = ReturnType<typeof useTranslations<"GuestReceipt">>;
 
 /**
- * Printing (Save PDF) keeps only the receipt: the site's header and footer, and the buttons, leave the
- * layout. A static string, so nothing from the receipt reaches the stylesheet.
+ * Printing (Save PDF) keeps only the receipt, black on white in any theme: the site's header and footer,
+ * and the buttons, leave the layout. A static string, so nothing from the receipt reaches the stylesheet.
  */
-const PRINT_CSS = `
-  @media print {
-    @page { margin: 12mm; }
-    html, body { background: #fff !important; }
-    body *:not(:has(.guest-receipt)):not(.guest-receipt):not(.guest-receipt *) { display: none !important; }
-    body *:has(.guest-receipt) { display: block !important; position: static !important; margin: 0 !important; padding: 0 !important;
-      border: 0 !important; max-width: none !important; min-height: 0 !important; background: none !important; box-shadow: none !important; transform: none !important; }
-    .guest-receipt { border: 0 !important; box-shadow: none !important; }
-    .guest-receipt [data-screen-only] { display: none !important; }
-  }
-`;
-
-const noSubscription = () => () => undefined;
-/** Whether the system share sheet exists here; false on the server so hydration matches (as ReceiptView). */
-const useCanShare = () => useSyncExternalStore(noSubscription, () => typeof navigator.share === "function", () => false);
+const PRINT_CSS = printOnlyCss(".guest-receipt", { page: "margin: 12mm;", box: "border: 0 !important;" });
 
 /**
  * Receipt on phone: the receipt a guest opens from the QR on the customer display. View only, at phone
@@ -85,11 +74,8 @@ function Receipt({ view }: { view: ReceiptView }) {
 
         <ul className={cn("mt-4 divide-y divide-border border-y border-border", isVoid && "text-muted-foreground")}>
           {view.lines.map((line, index) => {
-            const notes = [
-              line.detail,
-              line.qty > 1 ? t("qtyTimes", { qty: line.qty, price: money(line.price) }) : null,
-              line.discount > 0 ? t("lineDiscount", { amount: money(line.discount) }) : null,
-            ].filter(Boolean);
+            // As the display printed the row: the coupon's share apart from the staff discount, and advances.
+            const notes = receiptLineNotes(line, view.coupon, t, money);
             return (
               <li key={index} className="flex items-baseline justify-between gap-4 py-3 text-sm">
                 <div className="min-w-0">
@@ -106,7 +92,7 @@ function Receipt({ view }: { view: ReceiptView }) {
           {view.coupon ? <TotalRow label={t("coupon", { code: view.coupon.code })} value={`−${money(view.coupon.saving)}`} /> : null}
           <TotalRow label={t("total")} value={money(view.total)} strong strike={isVoid} />
           <TotalRow label={t("vatIncluded")} value={money(view.vat)} muted />
-          {view.total > view.amountPaid ? <TotalRow label={t("paidInAdvance")} value={`−${money(view.total - view.amountPaid)}`} muted /> : null}
+          {view.total > view.amountPaid ? <TotalRow label={t(advanceKey(view.lines))} value={`−${money(view.total - view.amountPaid)}`} muted /> : null}
           {view.refunded > 0 ? <TotalRow label={t("refundedRow")} value={`−${money(view.refunded)}`} /> : null}
         </dl>
 
@@ -144,6 +130,7 @@ function ReceiptStatus({ view, money }: { view: ReceiptView; money: (amount: num
       <div data-testid="guest-receipt-status" className="mt-4 rounded-xl border border-border bg-muted px-4 py-3 text-foreground">
         <p className="flex items-center gap-2 font-semibold tabular-nums"><RotateCcw aria-hidden className="size-4 shrink-0" />{t("refunded", { amount: money(view.refunded) })}</p>
         <p className="mt-1 text-sm text-muted-foreground">{t("refundedCopy")}</p>
+        {view.replacementVoucher ? <p className="mt-1 text-sm text-muted-foreground">{t("replacementVoucher")}</p> : null}
       </div>
     );
   }
@@ -151,6 +138,7 @@ function ReceiptStatus({ view, money }: { view: ReceiptView; money: (amount: num
     <div data-testid="guest-receipt-status" className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-200">
       <p className="flex items-center gap-2 font-semibold tabular-nums"><Check aria-hidden className="size-4 shrink-0" strokeWidth={3} />{t("paid", { amount: money(view.amountPaid > 0 ? view.amountPaid : view.total) })}</p>
       {view.refunded > 0 ? <p className="mt-1 text-sm tabular-nums">{t("refundedInPart", { amount: money(view.refunded) })}</p> : null}
+      {view.refunded > 0 && view.replacementVoucher ? <p className="mt-1 text-sm">{t("replacementVoucher")}</p> : null}
     </div>
   );
 }

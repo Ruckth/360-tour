@@ -31,13 +31,15 @@ const receipt = (patch: Partial<Extract<View, { state: "receipt" }>> = {}): View
     { name: "Thai massage 90", detail: null, qty: 1, unitPrice: 180000, price: 180000, discount: 0, couponDiscount: 0, total: 180000, deposit: 0 },
     { name: "Sun cream SPF50", detail: null, qty: 2, unitPrice: 39000, price: 39000, discount: 5000, couponDiscount: 0, total: 73000, deposit: 0 },
   ],
-  coupon: null, total: 253000, vat: 16551, amountPaid: 253000, refunded: 0, ...patch,
+  coupon: null, total: 253000, vat: 16551, amountPaid: 253000, refunded: 0, replacementVoucher: false, ...patch,
 });
 
 let root: Root;
 let missing: string[];
 const page = () => document.querySelector<HTMLElement>("[data-testid=guest-receipt]")!;
 const status = () => document.querySelector("[data-testid=guest-receipt-status]")?.textContent ?? "";
+/** The note line under each row, by row name. */
+const notes = () => Object.fromEntries([...document.querySelectorAll(".guest-receipt ul > li")].map((row) => [row.querySelector("p")?.textContent, row.querySelectorAll("p")[1]?.textContent ?? null]));
 const button = (label: string) => [...document.querySelectorAll("button")].find((element) => element.textContent === label);
 
 /** The page with exactly the messages its route's document ships (the root shell for `/<locale>/receipt/<secret>`). */
@@ -93,6 +95,45 @@ describe("guest receipt page", () => {
     expect(status()).toBe(`Refunded ฿2,530${en.GuestReceipt.refundedCopy}`);
   });
 
+  it("says when a return came back as a replacement gift voucher, as the staff receipt lists it", async () => {
+    await show(receipt({ status: "refunded", refunded: 253000, replacementVoucher: true }));
+    expect(status()).toContain("Given back on a replacement gift voucher");
+    await show(receipt({ refunded: 73000, replacementVoucher: true }));
+    expect(status()).toContain("Given back on a replacement gift voucher");
+  });
+
+  it("takes a coupon off once: its share is a note on the row, apart from the staff discount, as on the display", async () => {
+    await show(receipt({
+      lines: [
+        { name: "Thai massage 90", detail: null, qty: 1, unitPrice: 180000, price: 180000, discount: 18000, couponDiscount: 18000, total: 162000, deposit: 0 },
+        { name: "Sun cream SPF50", detail: null, qty: 2, unitPrice: 39000, price: 39000, discount: 12800, couponDiscount: 7800, total: 65200, deposit: 0 },
+      ],
+      coupon: { code: "SPA10", saving: 25800 }, total: 227200, amountPaid: 227200,
+    }));
+    expect(notes()).toEqual({
+      "Thai massage 90": "฿180 off with SPA10",
+      "Sun cream SPF50": "2 × ฿390 · ฿50 off · ฿78 off with SPA10",
+    });
+    expect(page().textContent).toContain("Coupon SPA10−฿258");
+  });
+
+  it("shows a deposit, a price change and an advance applied the way the display does", async () => {
+    await show(receipt({
+      lines: [
+        { name: "Villa night", detail: null, qty: 1, unitPrice: 500000, price: 450000, discount: 0, couponDiscount: 0, total: 450000, deposit: 100000 },
+        { name: "Kayak", detail: "Half day", qty: 1, unitPrice: 80000, price: 80000, discount: 0, couponDiscount: 0, total: 80000, deposit: 30000, depositSurplus: 5000 },
+      ],
+      total: 530000, amountPaid: 400000,
+    }));
+    expect(notes()).toEqual({
+      "Villa night": "Was ฿5,000 · ฿1,000 paid in advance",
+      "Kayak": "Half day · ฿300 applied from advance payment · ฿50 surplus on the original deposit receipt",
+    });
+    expect(page().textContent).toContain("Advance payment applied−฿1,300");
+    await show(receipt({ lines: [{ name: "Villa night", detail: null, qty: 1, unitPrice: 450000, price: 450000, discount: 0, couponDiscount: 0, total: 450000, deposit: 100000 }], total: 450000, amountPaid: 350000 }));
+    expect(page().textContent).toContain(`${en.GuestReceipt.paidInAdvance}−฿1,000`);
+  });
+
   it("shows a void receipt as void, its total struck through", async () => {
     await show(receipt({ status: "void" }));
     expect(page().dataset.state).toBe("void");
@@ -134,8 +175,11 @@ describe("guest receipt page", () => {
     expect(button(en.GuestReceipt.share)).toBeUndefined();
     await act(async () => button(en.GuestReceipt.savePdf)!.click());
     expect(print).toHaveBeenCalledTimes(1);
-    // Print CSS keeps only the receipt, and drops the buttons.
-    expect(document.querySelector("style")?.textContent).toMatch(/@media print[\s\S]*\.guest-receipt \[data-screen-only\] \{ display: none/);
+    // Print CSS keeps only the receipt, black on white even in dark mode, and drops the buttons.
+    const css = document.querySelector("style")?.textContent ?? "";
+    expect(css).toMatch(/@media print[\s\S]*\.guest-receipt \[data-screen-only\] \{ display: none/);
+    expect(css).toMatch(/\.guest-receipt \{[^}]*background: #fff !important; color: #000 !important;/);
+    expect(css).toContain(".guest-receipt * { color: #000 !important; }");
     expect(document.querySelector(".guest-receipt [data-screen-only] button")).not.toBeNull();
 
     const share = vi.fn().mockResolvedValue(undefined);

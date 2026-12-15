@@ -1562,6 +1562,13 @@
     "shareTitle": "ใบเสร็จ {number}",
     "keepNote": "ลิงก์นี้ใช้ได้ 1 ปี บันทึกเป็น PDF เพื่อเก็บใบเสร็จไว้นานกว่านั้น",
     "unavailableTitle": "ลิงก์ใบเสร็จนี้ใช้ไม่ได้",
-    "unavailableCopy": "ลิงก์อาจพิมพ์ผิดหรือมีอายุเกิน 1 ปีแล้ว ขอสำเนาใบเสร็จได้ที่แผนกต้อนรับ"
+    "unavailableCopy": "ลิงก์อาจพิมพ์ผิดหรือมีอายุเกิน 1 ปีแล้ว ขอสำเนาใบเสร็จได้ที่แผนกต้อนรับ",
+    "priceWas": "ราคาเดิม {price}",
+    "lineCoupon": "ลด {amount} ด้วย {code}",
+    "lineDeposit": "ชำระล่วงหน้า {amount}",
+    "lineDepositApplied": "หักจากเงินชำระล่วงหน้า {amount}",
+    "lineDepositSurplus": "ส่วนเกิน {amount} อยู่ในใบเสร็จมัดจำเดิม",
+    "advanceApplied": "หักเงินชำระล่วงหน้าแล้ว",
+    "replacementVoucher": "คืนเป็นบัตรกำนัลใบใหม่แทน"
   }
 }

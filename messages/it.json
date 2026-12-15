@@ -1562,6 +1562,13 @@
     "shareTitle": "Ricevuta {number}",
     "keepNote": "Questo link funziona per un anno. Salva un PDF per conservare la ricevuta più a lungo.",
     "unavailableTitle": "Questo link alla ricevuta non funziona",
-    "unavailableCopy": "Potrebbe essere scritto male o avere più di un anno. Chiedi alla reception una copia della ricevuta."
+    "unavailableCopy": "Potrebbe essere scritto male o avere più di un anno. Chiedi alla reception una copia della ricevuta.",
+    "priceWas": "Prima {price}",
+    "lineCoupon": "{amount} di sconto con {code}",
+    "lineDeposit": "{amount} pagato in anticipo",
+    "lineDepositApplied": "{amount} scalato dal pagamento anticipato",
+    "lineDepositSurplus": "{amount} in eccedenza sulla ricevuta dell'acconto originale",
+    "advanceApplied": "Pagamento anticipato scalato",
+    "replacementVoucher": "Restituito su un buono regalo sostitutivo"
   }
 }

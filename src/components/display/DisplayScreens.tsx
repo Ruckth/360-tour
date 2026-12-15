@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { formatMoney } from "@/shared/format";
 import { cn } from "@/lib/utils";
 import { maskVoucherCodes } from "convex/shared/voucherCode";
+import { advanceKey, receiptLineNotes } from "@/components/receipt/line-notes";
 import { diffRows, rowKey, stillPrinted } from "./receipt-roll";
 import { ReceiptQrCard } from "./ReceiptQrCard";
 
@@ -515,7 +516,7 @@ function paidRows(paid: PaidState, lines: readonly DisplayLine[], coupon: Displa
   rows.push({ key: "total", node: <PaperRow label={t("total")} value={money(paid.total)} strong /> });
   rows.push({ key: "vat", node: <PaperRow label={t("vatIncluded")} value={money(paid.vat)} /> });
   // Worded as the Order screen had it.
-  const advance = t(lines.some((line) => line.depositSurplus) ? "advanceApplied" : "paidInAdvance");
+  const advance = t(advanceKey(lines));
   if (paid.total > paid.amountPaid) rows.push({ key: "advance", node: <PaperRow label={advance} value={`−${money(paid.total - paid.amountPaid)}`} /> });
   if (paid.receiptNumber !== null) rows.push({ key: "receipt", node: <p className="px-3 pt-4 text-center text-xl tabular-nums">{t("receiptNumber", { number: formatReceiptNumber(paid.receiptNumber) })}</p> });
   rows.push({
@@ -541,15 +542,7 @@ function PaperRow({ label, value, strong }: { label: string; value: string; stro
 
 function ReceiptLine({ line, index, coupon, money }: { line: DisplayLine; index: number; coupon: DisplayCoupon | null; money: Money }) {
   const t = useTranslations("Display");
-  const notes = [
-    line.detail ? maskVoucherCodes(line.detail) : null,
-    line.qty > 1 ? t("qtyTimes", { qty: line.qty, price: money(line.price) }) : null,
-    line.price !== line.unitPrice ? t("priceWas", { price: money(line.unitPrice) }) : null,
-    line.discount - line.couponDiscount > 0 ? t("lineDiscount", { amount: money(line.discount - line.couponDiscount) }) : null,
-    line.couponDiscount > 0 && coupon ? t("lineCoupon", { amount: money(line.couponDiscount), code: coupon.code }) : null,
-    line.deposit > 0 ? t(line.depositSurplus ? "lineDepositApplied" : "lineDeposit", { amount: money(line.deposit) }) : null,
-    line.depositSurplus ? t("lineDepositSurplus", { amount: money(line.depositSurplus) }) : null,
-  ].filter(Boolean);
+  const notes = receiptLineNotes(line, coupon, t, money);
   return (
     <li data-row={index} className="relative flex items-baseline gap-6 rounded-lg px-3 py-3">
       {FLASH}
@@ -672,7 +665,6 @@ function PaidActions({ until, reduced, touch, onDone, phone }: {
 function OrderTotals({ order, coupon, money, reduced }: { order: OrderState; coupon: DisplayCoupon | null; money: Money; reduced: boolean }) {
   const t = useTranslations("Display");
   const staffDiscount = order.discount - (coupon?.saving ?? 0);
-  const hasDepositSurplus = order.lines.some((line) => line.depositSurplus);
   return (
     <div className={cn(GLASS_CARD, "@container p-[clamp(1.5rem,3vw,2.75rem)]")}>
       <dl className="space-y-3 text-xl xl:text-2xl">
@@ -680,7 +672,7 @@ function OrderTotals({ order, coupon, money, reduced }: { order: OrderState; cou
         {staffDiscount > 0 ? <TotalRow label={t("discounts")} value={`−${money(staffDiscount)}`} /> : null}
         {coupon ? <TotalRow label={t("couponRow", { code: coupon.code })} value={`−${money(coupon.saving)}`} highlight /> : null}
         <TotalRow label={t("vatIncluded")} value={money(order.vat)} />
-        {order.deposit > 0 ? <TotalRow label={t(hasDepositSurplus ? "advanceApplied" : "paidInAdvance")} value={`−${money(order.deposit)}`} /> : null}
+        {order.deposit > 0 ? <TotalRow label={t(advanceKey(order.lines))} value={`−${money(order.deposit)}`} /> : null}
       </dl>
       <div className="my-6 h-px bg-border" />
       <div className="flex flex-col gap-2">
