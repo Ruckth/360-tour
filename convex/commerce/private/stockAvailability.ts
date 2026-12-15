@@ -117,6 +117,10 @@ export async function readStockAvailability(ctx: QueryCtx, args: StockScope & { 
     reservationId: reservation ? reservation._id : undefined, reservationQuantity: reservation ? ownHeld : undefined };
 }
 
+/** When a hold's lots must still be good: the hold's end, or later for lots picked to last past it (a range order's pickup). */
+export const holdNeedsLotsUntil = (hold: Pick<Doc<'stockReservations'>, 'expiresAt' | 'protectUntil'>) =>
+  Math.max(hold.expiresAt, hold.protectUntil ?? 0);
+
 type LotChoice = Pick<Doc<'stockLotBalances'>, 'lotId' | 'expiresAt'> & { available: number };
 
 /** Whether a sale may take units from this lot: free units that are still good after `expiresAfter`. */

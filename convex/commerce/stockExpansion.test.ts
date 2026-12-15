@@ -8,7 +8,7 @@ import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { allocateStockLots, readStockAvailability } from './private/stockAvailability';
 import { legacyUnattributedLotCode, readStockReturnLots } from './private/stockExpansionLedger';
 import { readStockLevel, writeStockMovement } from './private/stockLedger';
-import { consumeStock, releaseStock, reserveStock } from './private/stockReservations';
+import { consumeStock, extendPaidPickupHold, releaseStock, reserveStock } from './private/stockReservations';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const endpoints = api.commerce.stockExpansion;
@@ -465,6 +465,30 @@ it('reconciles stock and active holds in two branches before converting and reta
   await t.run(ctx => writeStockMovement(ctx, { ...scope, delta: 1, kind: 'return', sourceKey: 'old-return', actor: 'staff', originalMovementId: sale.movementId }));
   expect(await owner.query(endpoints.lotBalances, scope)).toMatchObject({ tracking: true, onHand: 6, expired: 1, held: 2, sellable: 3 });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
+it('re-picks a range order\'s hold onto a lot that lasts until pickup when the item is converted to lot tracking', async () => {
+  const { t, owner, branchId, variantId } = await setup();
+  const scope = { branchId, variantId };
+  const now = Date.now();
+  const day = 24 * 60 * minute;
+  const pickupBy = now + 30 * day;
+  await t.run(ctx => writeStockMovement(ctx, { ...scope, delta: 2, kind: 'opening', sourceKey: 'open', actor: 'stock' }));
+  // An unpaid range order: the hold ends within the hour, but its lot must last until pickup.
+  const hold = await t.run(ctx => reserveStock(ctx, {
+    ...scope, sourceKey: 'range-hold', expiresAt: now + 30 * minute, protectLotsUntil: pickupBy, quantity: 1, actor: 'checkout',
+  }));
+  const [level] = (await owner.query(endpoints.lotConversionBalances, scope)).branches;
+  await owner.mutation(endpoints.convertLotTracking, {
+    ...scope, requestId: 'range-conversion', branches: [{ branchId, expectedRevision: level!.revision, lots: [
+      { code: 'SHORT', expiresAt: now + 5 * day, quantity: 1 }, { code: 'LONG', expiresAt: now + 60 * day, quantity: 1 },
+    ] }],
+  });
+  const long = await t.run(async ctx => (await ctx.db.query('stockLots')
+    .withIndex('by_variantId_and_code', q => q.eq('variantId', variantId).eq('code', 'LONG')).unique())!._id);
+  expect(await t.run(ctx => ctx.db.get(hold))).toMatchObject({ allocations: [{ lotId: long, quantity: 1 }] });
+  // Paying the deposit extends the hold to pickup, which its lot must outlast.
+  await expect(t.run(ctx => extendPaidPickupHold(ctx, hold, pickupBy))).resolves.toBe(pickupBy);
 });
 
 it('handles lot count ABA, depleted lookup and per-session completion', async () => {

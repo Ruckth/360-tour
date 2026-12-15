@@ -9,7 +9,7 @@ import { sha256 } from '../shared/displayTokens';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, transferEventKind, transferState } from './stockExpansionTables';
 import { requireStockAccess } from './private/stockAccess';
-import { activeReservations, allocateStockLots, expansionError, expansionRead, maxActiveLots, physicalLots, readBinPositions, readsTracking, stockAvailability, stockText, stockUnits } from './private/stockAvailability';
+import { activeReservations, allocateStockLots, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, physicalLots, readBinPositions, readsTracking, stockAvailability, stockText, stockUnits } from './private/stockAvailability';
 import { nextSaleLot } from './private/stockAvailability';
 import { invalidateLotExpiry, legacyUnattributedLotCode, readLotMovement } from './private/stockExpansionLedger';
 import { readStockLevel, writeStockMovement } from './private/stockLedger';
@@ -358,8 +358,8 @@ export const convertLotTracking = staffMutation({
       const active = await activeReservations(ctx, level, now);
       heldRows += active.length;
       if (heldRows > 100) expansionError('STOCK_LOT_CONVERSION_LIMIT', 'This item has too many active holds to convert in one operation.');
-      for (const hold of active.sort((a, b) => b.expiresAt - a.expiresAt)) {
-        const allocations = allocateStockLots(positions, hold.quantity, hold.expiresAt);
+      for (const hold of active.sort((a, b) => holdNeedsLotsUntil(b) - holdNeedsLotsUntil(a))) {
+        const allocations = allocateStockLots(positions, hold.quantity, holdNeedsLotsUntil(hold));
         for (const allocation of allocations) {
           const position = positions.find(row => row.lotId === allocation.lotId)!;
           position.available -= allocation.quantity;

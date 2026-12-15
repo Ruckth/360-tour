@@ -10,7 +10,7 @@ import { canReadCheckoutOrder } from '../pos/model';
 import { DAY_MS, resortMidnight, resortTodayIso } from '../shared/time';
 import { readStockAccess, requireStockAccess } from './private/stockAccess';
 import {
-  activeReservations, expansionError, expansionRead, maxActiveLots, maxActiveReservations, maxBinPositions, readBinPositions, stockAvailability,
+  activeReservations, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, maxActiveReservations, maxBinPositions, readBinPositions, stockAvailability,
   stockText as lotText,
 } from './private/stockAvailability';
 import { invalidateLotExpiry, legacyUnattributedLotCode, lotArrivalKinds, readLotMovement } from './private/stockExpansionLedger';
@@ -352,16 +352,13 @@ function readLotHere(ctx: QueryCtx, branchId: Id<'branches'>, lotId: Id<'stockLo
     .withIndex('by_branchId_and_lotId', q => q.eq('branchId', branchId).eq('lotId', lotId)).unique());
 }
 
-/**
- * Active holds on this lot at every branch where it has stock. `expiresAt` is when the lot must still be good:
- * the hold's end, or later for a hold whose lots were picked to last longer (a range order's pickup).
- */
+/** Active holds on this lot at every branch where it has stock. `expiresAt` is when the lot must still be good. */
 async function readLotHolds(ctx: QueryCtx, lot: Doc<'stockLots'>, holding: { row: Doc<'stockLotBalances'> }[], now: number) {
   const holds = [];
   for (const { row } of holding) {
     for (const hold of await activeReservations(ctx, { branchId: row.branchId, variantId: lot.variantId }, now)) {
       const quantity = hold.allocations.reduce((sum, line) => sum + (line.lotId === lot._id ? line.quantity : 0), 0);
-      if (quantity) holds.push({ branchId: row.branchId, expiresAt: Math.max(hold.expiresAt, hold.protectUntil ?? 0), quantity });
+      if (quantity) holds.push({ branchId: row.branchId, expiresAt: holdNeedsLotsUntil(hold), quantity });
     }
   }
   return holds;
