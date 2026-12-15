@@ -1227,7 +1227,8 @@
           "lineNotSaved": "未保存",
           "notTaken": "有 {count} 个数量未被接收：本轮已提交审核。",
           "lineNotTaken": "你的数量：{count} · 未接收",
-          "notTakenOk": "知道了"
+          "notTakenOk": "知道了",
+          "notTakenHere": "有 {count} 个数量未被接收，原因见各行。"
         },
         "conflict": {
           "theirs": "{name} 已盘点 {product}：{time} 时为 {count}。",
@@ -1239,7 +1240,8 @@
           "discard": "放弃我的",
           "until": "在你选择之前，此商品显示为 {name} 盘点的数量。",
           "someone": "有人",
-          "thisItem": "此商品"
+          "thisItem": "此商品",
+          "anotherCounter": "另一位盘点人"
         },
         "find": {
           "label": "查找或扫描",
@@ -1595,6 +1597,10 @@
           "sentKept": "{count, plural, other {已发送 # 个数量}}",
           "keptOnPhone": "{count, plural, other {这台设备上有 # 个数量尚未录入。请打开盘点表发送。}}",
           "openSheet": "打开盘点表"
+        },
+        "lock": {
+          "elsewhere": "这次盘点已在另一个标签页中打开。",
+          "useHere": "在这里使用"
         }
       }
     },

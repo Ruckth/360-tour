@@ -118,6 +118,25 @@ test("keeps counts typed offline on the phone after the page closes, and sends e
   await expect(again.getByRole("button", { name: "Review and send" })).toBeEnabled();
 });
 
+test("keeps one sheet per round on the phone: another tab says so, and Use it here brings the count there", async ({ page, context }) => {
+  await open(page);
+  const other = await context.newPage();
+  await other.goto("/tests/browser/stock-count-sheet.html?path=/admin/stock/counts/fxsession");
+  await other.locator("[data-fixture-ready]").waitFor();
+  await expect(other.getByTestId("count-elsewhere")).toContainText("This count is open in another tab.");
+  await expect(other.getByRole("textbox", { name: "Count of Spa robe · White / M" })).toHaveCount(0);
+  expect(await smallTargets(other, '[data-testid="count-elsewhere"]')).toEqual([]);
+  expect(await overflowX(other)).toBe(0);
+
+  await other.getByRole("button", { name: "Use it here" }).click();
+  await expect(other.getByRole("heading", { name: "Count · Koh Samui" })).toBeVisible();
+  await expect(page.getByTestId("count-elsewhere")).toContainText("This count is open in another tab.");
+  await other.getByRole("textbox", { name: "Count of Spa robe · White / M" }).fill("3");
+  await expect.poll(() => saves(other)).toEqual([expect.objectContaining({ lineId: "fxline-robe", quantity: 3 })]);
+  // The tab that lost the count sent nothing.
+  expect(await page.evaluate(() => (window as unknown as { countSent: unknown[] }).countSent)).toEqual([]);
+});
+
 /** How far the send bar reaches past the count sheet's column, left and right (0 = inside it). */
 const sendBarOverhang = (page: Page) => page.evaluate(() => {
   const sheet = document.querySelector('[data-testid="count-sheet"]')!.getBoundingClientRect();

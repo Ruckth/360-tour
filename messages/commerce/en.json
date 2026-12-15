@@ -1227,7 +1227,8 @@
           "lineNotSaved": "Not saved",
           "notTaken": "{count, plural, one {# count wasn't taken} other {# counts weren't taken}}: the round was sent.",
           "lineNotTaken": "Yours: {count} · not taken",
-          "notTakenOk": "OK"
+          "notTakenOk": "OK",
+          "notTakenHere": "{count, plural, one {# count wasn't taken. Its row says why.} other {# counts weren't taken. Their rows say why.}}"
         },
         "conflict": {
           "theirs": "{name} already counted {product}: {count} at {time}.",
@@ -1239,7 +1240,8 @@
           "discard": "Discard mine",
           "until": "Until you choose, this item shows as counted by {name}.",
           "someone": "Someone",
-          "thisItem": "This item"
+          "thisItem": "This item",
+          "anotherCounter": "Another counter"
         },
         "find": {
           "label": "Find or scan",
@@ -1595,6 +1597,10 @@
           "sentKept": "{count, plural, one {# count sent} other {# counts sent}}",
           "keptOnPhone": "{count, plural, one {# count on this phone hasn't gone in yet. Open the count sheet to send it.} other {# counts on this phone haven't gone in yet. Open the count sheet to send them.}}",
           "openSheet": "Open count sheet"
+        },
+        "lock": {
+          "elsewhere": "This count is open in another tab.",
+          "useHere": "Use it here"
         }
       }
     },

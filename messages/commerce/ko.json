@@ -1227,7 +1227,8 @@
           "lineNotSaved": "저장 안 됨",
           "notTaken": "수량 {count}개가 반영되지 않았습니다: 이번 회차가 이미 보내졌습니다.",
           "lineNotTaken": "내 수량: {count} · 반영 안 됨",
-          "notTakenOk": "확인"
+          "notTakenOk": "확인",
+          "notTakenHere": "수량 {count}개가 반영되지 않았습니다. 이유는 각 행에 있습니다."
         },
         "conflict": {
           "theirs": "{name}님이 {product}을(를) 이미 셌습니다: {time}에 {count}.",
@@ -1239,7 +1240,8 @@
           "discard": "내 수량 버리기",
           "until": "선택하기 전까지 이 상품은 {name}님이 센 것으로 표시됩니다.",
           "someone": "누군가",
-          "thisItem": "이 상품"
+          "thisItem": "이 상품",
+          "anotherCounter": "다른 실사자"
         },
         "find": {
           "label": "찾기 또는 스캔",
@@ -1595,6 +1597,10 @@
           "sentKept": "{count, plural, other {수량 #개 전송됨}}",
           "keptOnPhone": "{count, plural, other {이 기기의 수량 #개가 아직 반영되지 않았습니다. 수량 입력 화면을 열어 전송하세요.}}",
           "openSheet": "수량 입력 화면 열기"
+        },
+        "lock": {
+          "elsewhere": "이 실사는 다른 탭에서 열려 있습니다.",
+          "useHere": "여기서 사용"
         }
       }
     },

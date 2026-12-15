@@ -1227,7 +1227,8 @@
           "lineNotSaved": "Sin guardar",
           "notTaken": "{count, plural, one {# recuento no se tomó} other {# recuentos no se tomaron}}: la ronda ya se envió.",
           "lineNotTaken": "El tuyo: {count} · no se tomó",
-          "notTakenOk": "Entendido"
+          "notTakenOk": "Entendido",
+          "notTakenHere": "{count, plural, one {# recuento no se tomó. Su fila dice por qué.} other {# recuentos no se tomaron. Sus filas dicen por qué.}}"
         },
         "conflict": {
           "theirs": "{name} ya contó {product}: {count} a las {time}.",
@@ -1239,7 +1240,8 @@
           "discard": "Descartar el mío",
           "until": "Hasta que elijas, este artículo figura como contado por {name}.",
           "someone": "Alguien",
-          "thisItem": "Este artículo"
+          "thisItem": "Este artículo",
+          "anotherCounter": "Otro contador"
         },
         "find": {
           "label": "Buscar o escanear",
@@ -1595,6 +1597,10 @@
           "sentKept": "{count, plural, one {# recuento enviado} other {# recuentos enviados}}",
           "keptOnPhone": "{count, plural, one {# recuento de este teléfono aún no ha entrado. Abre la hoja de recuento para enviarlo.} other {# recuentos de este teléfono aún no han entrado. Abre la hoja de recuento para enviarlos.}}",
           "openSheet": "Abrir hoja de recuento"
+        },
+        "lock": {
+          "elsewhere": "Este recuento está abierto en otra pestaña.",
+          "useHere": "Usarlo aquí"
         }
       }
     },

@@ -1227,7 +1227,8 @@
           "lineNotSaved": "Non salvato",
           "notTaken": "{count, plural, one {# conteggio non è stato preso} other {# conteggi non sono stati presi}}: il giro è stato inviato.",
           "lineNotTaken": "Il tuo: {count} · non preso",
-          "notTakenOk": "Ho capito"
+          "notTakenOk": "Ho capito",
+          "notTakenHere": "{count, plural, one {# conteggio non è stato preso. La sua riga dice perché.} other {# conteggi non sono stati presi. Le loro righe dicono perché.}}"
         },
         "conflict": {
           "theirs": "{name} ha già contato {product}: {count} alle {time}.",
@@ -1239,7 +1240,8 @@
           "discard": "Scarta il mio",
           "until": "Finché non scegli, questo articolo risulta contato da {name}.",
           "someone": "Qualcuno",
-          "thisItem": "Questo articolo"
+          "thisItem": "Questo articolo",
+          "anotherCounter": "Un altro addetto"
         },
         "find": {
           "label": "Cerca o scansiona",
@@ -1595,6 +1597,10 @@
           "sentKept": "{count, plural, one {# conteggio inviato} other {# conteggi inviati}}",
           "keptOnPhone": "{count, plural, one {# conteggio su questo telefono non è ancora entrato. Apri il foglio di conteggio per inviarlo.} other {# conteggi su questo telefono non sono ancora entrati. Apri il foglio di conteggio per inviarli.}}",
           "openSheet": "Apri il foglio di conteggio"
+        },
+        "lock": {
+          "elsewhere": "Questo inventario è aperto in un'altra scheda.",
+          "useHere": "Usalo qui"
         }
       }
     },

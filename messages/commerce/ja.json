@@ -1227,7 +1227,8 @@
           "lineNotSaved": "未保存",
           "notTaken": "{count}件のカウントは受け付けられませんでした: この回は確認へ送られています。",
           "lineNotTaken": "あなたの入力: {count} · 未反映",
-          "notTakenOk": "了解しました"
+          "notTakenOk": "了解しました",
+          "notTakenHere": "{count}件のカウントは受け付けられませんでした。理由は各行に表示されています。"
         },
         "conflict": {
           "theirs": "{name}が{product}をすでにカウントしています: {time}に{count}。",
@@ -1239,7 +1240,8 @@
           "discard": "自分の数を破棄",
           "until": "選ぶまで、この商品は{name}のカウントとして表示されます。",
           "someone": "だれか",
-          "thisItem": "この商品"
+          "thisItem": "この商品",
+          "anotherCounter": "別のカウント担当"
         },
         "find": {
           "label": "検索またはスキャン",
@@ -1595,6 +1597,10 @@
           "sentKept": "{count, plural, other {#件のカウントを送信しました}}",
           "keptOnPhone": "{count, plural, other {この端末の#件のカウントがまだ反映されていません。カウント画面を開いて送信してください。}}",
           "openSheet": "カウント画面を開く"
+        },
+        "lock": {
+          "elsewhere": "この棚卸は別のタブで開いています。",
+          "useHere": "ここで使う"
         }
       }
     },

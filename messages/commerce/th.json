@@ -1227,7 +1227,8 @@
           "lineNotSaved": "ยังไม่บันทึก",
           "notTaken": "ยอดนับ {count} รายการไม่ถูกรับ: รอบนี้ถูกส่งตรวจแล้ว",
           "lineNotTaken": "ของคุณ: {count} · ไม่ถูกรับ",
-          "notTakenOk": "ตกลง"
+          "notTakenOk": "ตกลง",
+          "notTakenHere": "ยอดนับ {count} รายการไม่ถูกรับ ดูเหตุผลได้ที่แต่ละแถว"
         },
         "conflict": {
           "theirs": "{name} นับ {product} ไปแล้ว: {count} เมื่อ {time}",
@@ -1239,7 +1240,8 @@
           "discard": "ทิ้งยอดของฉัน",
           "until": "จนกว่าคุณจะเลือก รายการนี้จะแสดงตามที่ {name} นับ",
           "someone": "มีคน",
-          "thisItem": "รายการนี้"
+          "thisItem": "รายการนี้",
+          "anotherCounter": "ผู้นับอีกคน"
         },
         "find": {
           "label": "ค้นหาหรือสแกน",
@@ -1595,6 +1597,10 @@
           "sentKept": "{count, plural, other {ส่งยอดนับแล้ว # รายการ}}",
           "keptOnPhone": "{count, plural, other {ยอดนับ # รายการในเครื่องนี้ยังไม่ได้ส่งเข้าระบบ เปิดหน้านับเพื่อส่ง}}",
           "openSheet": "เปิดหน้านับ"
+        },
+        "lock": {
+          "elsewhere": "การนับนี้เปิดอยู่ในแท็บอื่น",
+          "useHere": "ใช้ที่นี่"
         }
       }
     },

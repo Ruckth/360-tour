@@ -1227,7 +1227,8 @@
           "lineNotSaved": "Non enregistré",
           "notTaken": "{count, plural, one {# comptage n'a pas été pris} other {# comptages n'ont pas été pris}} : le tour a été envoyé.",
           "lineNotTaken": "Le vôtre : {count} · non pris",
-          "notTakenOk": "Compris"
+          "notTakenOk": "Compris",
+          "notTakenHere": "{count, plural, one {# comptage n'a pas été pris. Sa ligne indique pourquoi.} other {# comptages n'ont pas été pris. Leurs lignes indiquent pourquoi.}}"
         },
         "conflict": {
           "theirs": "{name} a déjà compté {product} : {count} à {time}.",
@@ -1239,7 +1240,8 @@
           "discard": "Abandonner le mien",
           "until": "Tant que vous ne choisissez pas, cet article apparaît compté par {name}.",
           "someone": "Quelqu'un",
-          "thisItem": "Cet article"
+          "thisItem": "Cet article",
+          "anotherCounter": "Un autre compteur"
         },
         "find": {
           "label": "Chercher ou scanner",
@@ -1595,6 +1597,10 @@
           "sentKept": "{count, plural, one {# comptage envoyé} other {# comptages envoyés}}",
           "keptOnPhone": "{count, plural, one {# comptage de ce téléphone n’est pas encore enregistré. Ouvrez la feuille de comptage pour l’envoyer.} other {# comptages de ce téléphone ne sont pas encore enregistrés. Ouvrez la feuille de comptage pour les envoyer.}}",
           "openSheet": "Ouvrir la feuille de comptage"
+        },
+        "lock": {
+          "elsewhere": "Cet inventaire est ouvert dans un autre onglet.",
+          "useHere": "L'utiliser ici"
         }
       }
     },

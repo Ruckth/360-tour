@@ -8,7 +8,9 @@ import type { Id } from "convex/_generated/dataModel";
 import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { StaffAccessView } from "@/components/admin/admin-access";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { CountSheet } from "@/components/stock/CountSheet";
 import type { CountHeader, CountLine } from "@/components/stock/count-display";
 import { loadOutbox, saveOutbox } from "@/components/stock/count-outbox";
@@ -494,6 +496,91 @@ describe("two counters on one line", () => {
   });
 });
 
+describe("counts the server didn't take while the round is open", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] }); });
+
+  it("offers OK on a count a line didn't take, and OK clears it from the screen and the phone", async () => {
+    saveCounts().mockImplementation(async ({ entries }: { entries: Entry[] }) => ({
+      results: entries.map((entry) => ({ kind: "refused", lineId: entry.lineId, clientKey: entry.clientKey, code: "COUNT_LINE_LOCKED", message: "x" })),
+      revision: 2,
+    }));
+    await showSheet(header(), [line("Shampoo")]);
+    await typeAndWait(box("Shampoo"), "5");
+    expect(text()).toContain("1 count wasn't taken. Its row says why.");
+    expect(loadOutbox(sessionId, null)).toHaveLength(1);
+    expect(hasDirtyUnsavedGuard()).toBe(false);
+    await click(button("OK")!);
+    expect(text()).not.toContain("wasn't taken");
+    expect(loadOutbox(sessionId, null)).toEqual([]);
+  });
+
+  it("shows counts the server won't take from this counter as not taken, and stops asking before leaving", async () => {
+    saveCounts().mockRejectedValue(new ConvexError({ code: "COUNT_NOT_COUNTER", message: "You’re not a counter on this count." }));
+    await showSheet(header(), [line("Shampoo")]);
+    await typeAndWait(box("Shampoo"), "5");
+    expect(rowOf("variant_Shampoo")).toContain("You're not a counter on this count.");
+    expect(text()).toContain("1 count wasn't taken. Its row says why.");
+    expect(button("Retry")).toBeUndefined();
+    expect(hasDirtyUnsavedGuard()).toBe(false);
+    await click(button("OK")!);
+    expect(text()).not.toContain("wasn't taken");
+    expect(loadOutbox(sessionId, null)).toEqual([]);
+  });
+
+  it("lets a lead who can still count clear a count the round didn't take, and the review doesn't wait on it", async () => {
+    const shampoo = line("Shampoo");
+    const notTaken = { kind: "refused" as const, code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." };
+    saveOutbox(sessionId, null, [{ lineId: shampoo._id, text: "5", base: 0, key: "count-refused", seq: 1, sent: true, answer: notTaken }]);
+    const lead = { canCount: true, notCounter: false, canLead: true, canSend: false, canCancel: true, canAddItems: false };
+    await showSheet(header({ state: "review", submittedAt: Date.UTC(2026, 11, 15, 3), permissions: lead }), [shampoo]);
+    expect(saveCounts()).not.toHaveBeenCalled();
+    expect(text()).toContain("1 count wasn't taken. Its row says why.");
+    // Back on the review, a count not taken isn't one to send.
+    await click(button("Back to review")!);
+    expect(document.querySelector('[data-testid="count-sheet"]')).toBeNull();
+    expect(text()).not.toContain("hasn't gone in yet");
+    expect(loadOutbox(sessionId, null)).toHaveLength(1);
+  });
+});
+
+describe("one sheet per round on the phone", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] }); });
+
+  it("says the count is open in another tab, and Use it here brings it over", async () => {
+    const shampoo = line("Shampoo");
+    saveCounts().mockImplementation(async ({ entries }: { entries: Entry[] }) => ({
+      results: entries.map((entry) => ({ kind: "saved", lineId: entry.lineId, clientKey: entry.clientKey, countedQty: entry.quantity, revision: 1 })),
+      revision: 2,
+    }));
+    await showSheet(header(), [shampoo]);
+    const first = document.body.firstElementChild!;
+    const second = document.body.appendChild(document.createElement("div"));
+    const other = createRoot(second);
+    try {
+      await act(async () => other.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(CountSheet, { sessionId })))));
+      const notice = (container: Element) => container.querySelector('[data-testid="count-elsewhere"]');
+      expect(notice(second)!.textContent).toContain("This count is open in another tab.");
+      expect(second.querySelector("input[data-count-entry]")).toBeNull();
+      expect(notice(first)).toBeNull();
+      await click(second.querySelector<HTMLButtonElement>('[data-testid="count-elsewhere"] button')!);
+      expect(notice(second)).toBeNull();
+      expect(notice(first)!.textContent).toContain("Use it here");
+      await typeAndWait(second.querySelector<HTMLInputElement>('input[aria-label="Count of Shampoo"]')!, "4");
+      expect(entriesOf(0)).toEqual([expect.objectContaining({ lineId: shampoo._id, quantity: 4 })]);
+    } finally {
+      await act(async () => other.unmount());
+    }
+  });
+
+  it("names no one on a conflict card back from the phone", async () => {
+    const shampoo = line("Shampoo");
+    const theirs = { countedQty: 4, byLabel: null, at: Date.UTC(2026, 11, 15, 7, 2) };
+    saveOutbox(sessionId, null, [{ lineId: shampoo._id, text: "2", base: 0, key: "count-kept-c", seq: 1, sent: true, answer: { kind: "conflict", revision: 1, theirs } }]);
+    await showSheet(header(), [shampoo]);
+    expect(conflictCard()!.textContent).toContain("Another counter already counted Shampoo: 4 at 14:02.");
+  });
+});
+
 describe("autosave on a slow connection", () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] }); });
   const status = () => document.querySelector('[data-testid="count-save-status"]')!.textContent;
@@ -927,6 +1014,24 @@ describe("offline", () => {
     } finally {
       full.mockRestore();
     }
+  });
+
+  it("gives another staff member on this phone a fresh sheet, without the last one's counts or choices", async () => {
+    const shampoo = line("Shampoo");
+    query(api.commerce.stockCount.countSession, () => header());
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => [shampoo]);
+    const as = (email: string) => render(createElement(StaffAccessProvider, { access: { email } as StaffAccessView }, createElement(CountSheet, { sessionId })));
+    const pressed = () => document.querySelector('[aria-pressed="true"]')!.textContent;
+    await as("ann@example.com");
+    await goOffline();
+    await typeAndWait(box("Shampoo"), "5");
+    await click(button(/^Counted/)!);
+    expect(pressed()).toMatch(/^Counted/);
+    await as("ben@example.com");
+    expect(box("Shampoo").value).toBe("");
+    expect(pressed()).toBe("All");
+    await as("ann@example.com");
+    expect(box("Shampoo").value).toBe("5");
   });
 
   it("tells a lead back on the review about counts still on the phone, and opens the sheet to send them", async () => {

@@ -138,7 +138,8 @@ export function ConflictCard({ t, conflict, label, autosave }: { t: CountCopy; c
   const refused = conflict.failure ? countError(t, conflict.failure).text : null;
   const [busy, setBusy] = useState(false);
   const theirs = conflict.theirs.countedQty;
-  const name = conflict.theirs.byLabel ?? t("conflict.someone");
+  // A card back from the phone names no one: who counted isn't kept there.
+  const name = conflict.theirs.byLabel ?? t(conflict.restored ? "conflict.anotherCounter" : "conflict.someone");
   async function choose(choice: "add" | "use" | "keep") {
     setBusy(true);
     try { await autosave.resolve(conflict.lineId, choice); } finally { setBusy(false); }

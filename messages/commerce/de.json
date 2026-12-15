@@ -1227,7 +1227,8 @@
           "lineNotSaved": "Nicht gespeichert",
           "notTaken": "{count, plural, one {# Zählung wurde nicht übernommen} other {# Zählungen wurden nicht übernommen}}: Die Runde wurde gesendet.",
           "lineNotTaken": "Ihre: {count} · nicht übernommen",
-          "notTakenOk": "Verstanden"
+          "notTakenOk": "Verstanden",
+          "notTakenHere": "{count, plural, one {# Zählung wurde nicht übernommen. Die Zeile nennt den Grund.} other {# Zählungen wurden nicht übernommen. Die Zeilen nennen den Grund.}}"
         },
         "conflict": {
           "theirs": "{name} hat {product} schon gezählt: {count} um {time}.",
@@ -1239,7 +1240,8 @@
           "discard": "Meine verwerfen",
           "until": "Bis Sie wählen, gilt dieser Artikel als von {name} gezählt.",
           "someone": "Jemand",
-          "thisItem": "Dieser Artikel"
+          "thisItem": "Dieser Artikel",
+          "anotherCounter": "Eine andere zählende Person"
         },
         "find": {
           "label": "Suchen oder scannen",
@@ -1595,6 +1597,10 @@
           "sentKept": "{count, plural, one {# Zählung gesendet} other {# Zählungen gesendet}}",
           "keptOnPhone": "{count, plural, one {# Zählung auf diesem Gerät ist noch nicht eingegangen. Öffnen Sie die Zählliste, um sie zu senden.} other {# Zählungen auf diesem Gerät sind noch nicht eingegangen. Öffnen Sie die Zählliste, um sie zu senden.}}",
           "openSheet": "Zählliste öffnen"
+        },
+        "lock": {
+          "elsewhere": "Diese Inventur ist in einem anderen Tab geöffnet.",
+          "useHere": "Hier verwenden"
         }
       }
     },

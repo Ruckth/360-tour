@@ -134,11 +134,14 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   const autosave = useCountAutosave({ branchId, sessionId, onDelivered: (count, back) => toast.show(t(back ? "offline.sent" : "offline.sentKept", { count })) });
   const offline = !autosave.online;
   const editable = header.permissions.canCount;
-  // Counts that went out after the round stopped taking counts: kept in view until the person has seen why.
+  // Counts the server didn't take (a line or the round stopped taking counts, or the counter can't count here):
+  // kept in view until the person has seen why, with OK.
   const [seen, setSeen] = useState(false);
-  const notTaken = !editable && !seen ? autosave.status.refused : 0;
+  const notTaken = autosave.status.refused;
   const held = seen ? 0 : autosave.status.unsaved + notTaken;
-  useEffect(() => { onHeld?.(held); }, [onHeld, held]);
+  // Until the lock answers, the sheet doesn't know what the phone kept (CountSheet goes by storage meanwhile).
+  const lockPending = autosave.lock === "pending";
+  useEffect(() => { if (!lockPending) onHeld?.(held); }, [onHeld, held, lockPending]);
   useEffect(() => () => onHeld?.(0), [onHeld]);
   const now = useNow();
   const recount = header.state === "recount";
@@ -183,6 +186,22 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   const labelOf = (lineId: Id<"stockCountLines">) => [...sticky, ...(pinnedLines ?? [])].find((line) => line._id === lineId)?.label ?? t("conflict.thisItem");
 
   if (header.state === "preparing") return <Preparing t={t} branchId={branchId} header={header} />;
+  // One sheet per round and staff member on this phone keeps and sends counts.
+  if (autosave.lock === "elsewhere") {
+    return (
+      <div className="grid gap-4" data-testid="count-elsewhere">
+        <ButtonLink href="/admin/stock/counts" variant="ghost" size="icon" className="size-11" aria-label={t("send.backToCounts")}>
+          <ArrowLeft aria-hidden className="size-5" />
+        </ButtonLink>
+        <Callout
+          tone="warning" role="status"
+          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={autosave.takeOver}>{t("lock.useHere")}</Button>}
+        >
+          {t("lock.elsewhere")}
+        </Callout>
+      </div>
+    );
+  }
 
   const { totals } = header;
   const percent = totals.lines ? Math.floor((totals.counted / totals.lines) * 100) : 0;
@@ -244,9 +263,9 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       {notTaken > 0 ? (
         <Callout
           tone="danger" role="alert"
-          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => { setSeen(true); autosave.dismissRefused(); }}>{t("save.notTakenOk")}</Button>}
+          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={autosave.dismissRefused}>{t("save.notTakenOk")}</Button>}
         >
-          {t("save.notTaken", { count: notTaken })}
+          {t(editable ? "save.notTakenHere" : "save.notTaken", { count: notTaken })}
         </Callout>
       ) : null}
       {readOnlyNote ? <Callout role="status">{readOnlyNote}</Callout> : null}
