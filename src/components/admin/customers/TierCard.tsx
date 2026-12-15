@@ -65,6 +65,7 @@ export function TierCard({ customerId, name, className }: { customerId: Id<"cust
 type CardValue = Pick<ValueSummary, "tierAt" | "tierSpend" | "stays" | "partial" | "otherCurrency">;
 
 function MetalCard({ customerId, name, brand, tier, value, className }: { customerId: string; name: string; brand?: string; tier: HeldTier; value: CardValue; className?: string }) {
+  const cardRef = useRef<HTMLDivElement>(null);
   const flipper = useRef<HTMLDivElement>(null);
   const sweep = useRef<HTMLSpanElement>(null);
   const sparks = useRef<HTMLDivElement>(null);
@@ -88,11 +89,13 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
     return () => { flip.cancel(); after?.(); };
   }, [customerId, tier, tierAt]);
 
-  // Tilt and glare follow the pointer only (no motion sensor), and stop over ⓘ.
+  // Tilt and glare follow the pointer only (no motion sensor), and stop over ⓘ. The ladder sheet is
+  // a React child, so its pointer events bubble here from elsewhere on the page: only the card's own count.
   const tilt = (event: PointerEvent<HTMLDivElement>) => {
     const card = event.currentTarget;
+    if (!(event.target instanceof Element) || !card.contains(event.target) || event.target.closest("button") || reducedMotion()) return;
     const box = card.getBoundingClientRect();
-    if (reducedMotion() || !box.width || !box.height || (event.target instanceof Element && event.target.closest("button"))) return;
+    if (!box.width || !box.height) return;
     const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
     card.dataset.tilt = "";
     card.style.setProperty("--rx", `${((0.5 - y) * 16).toFixed(2)}deg`);
@@ -100,8 +103,9 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
     card.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`);
     card.style.setProperty("--my", `${(y * 100).toFixed(1)}%`);
   };
-  const rest = (event: PointerEvent<HTMLDivElement>) => {
-    const card = event.currentTarget;
+  const settle = () => {
+    const card = cardRef.current;
+    if (!card) return;
     delete card.dataset.tilt;
     card.style.setProperty("--rx", "0deg");
     card.style.setProperty("--ry", "0deg");
@@ -110,13 +114,14 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
   return (
     <div className={cn("perspective-[900px]", className)}>
       <div
+        ref={cardRef}
         role="group"
         aria-label={`${label} tier card`}
         data-testid="tier-card"
         data-tier={tier}
         onPointerMove={tilt}
-        onPointerLeave={rest}
-        onPointerCancel={rest}
+        onPointerLeave={settle}
+        onPointerCancel={settle}
         className="group relative aspect-[1.586] w-[300px] max-w-full touch-pan-y transform-3d transition-transform duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-[tilt]:transition-none motion-reduce:transition-none"
         style={{ transform: "rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))" }}
       >
@@ -129,7 +134,7 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
               <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate font-serif text-[17px] leading-tight font-semibold">{brand}</span>
                 <span className="text-[11.5px] leading-none font-extrabold tracking-[0.32em] uppercase [text-shadow:0_1px_0_rgba(255,255,255,0.75)]">{label}</span>
-                <TierLadder name={name} tier={tier} tierSpend={tierSpend} notes={spendQualifiers(value).map((mark) => `${mark.why}.`)}>
+                <TierLadder name={name} tier={tier} tierSpend={tierSpend} notes={spendQualifiers(value).map((mark) => `${mark.why}.`)} onOpen={settle}>
                   <button type="button" aria-label={`Tier ladder for ${name}`} title="Tier ladder" className="grid size-[30px] shrink-0 place-items-center rounded-full bg-white/55 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.1),0_1px_2px_rgba(0,0,0,0.12)] hover:bg-white/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1b1f27] pointer-coarse:size-10">
                     <Info aria-hidden className="size-[17px]" />
                   </button>

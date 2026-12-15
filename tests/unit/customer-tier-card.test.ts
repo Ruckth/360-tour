@@ -63,6 +63,10 @@ const pressEscape = async () => {
   await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
 };
 const flips = () => animate.mock.calls.filter(([keyframes]) => JSON.stringify(keyframes).includes("rotateY"));
+/** Every element measures as the card does: 300 × 189 at the top left of the page. */
+const stubBox = () => vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 300, height: 189, right: 300, bottom: 189, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+const tilted = () => card()!.hasAttribute("data-tilt");
+const angle = (name: "--rx" | "--ry") => card()!.style.getPropertyValue(name);
 const point = (type: string, x: number, y: number) => act(async () => {
   card()!.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 1 }));
 });
@@ -234,7 +238,7 @@ describe("Tier card motion", () => {
     await render();
     expect(card()!.dataset.tier).toBe("gold");
     expect(animate).not.toHaveBeenCalled();
-    card()!.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 189, right: 300, bottom: 189, x: 0, y: 0, toJSON: () => ({}) });
+    stubBox();
     await point("pointermove", 250, 20);
     expect(card()!.hasAttribute("data-tilt")).toBe(false);
     expect(card()!.style.getPropertyValue("--ry")).toBe("");
@@ -246,7 +250,7 @@ describe("Tier card motion", () => {
   it("tilts toward the pointer and settles when it leaves", async () => {
     state.value = value();
     await render();
-    card()!.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 189, right: 300, bottom: 189, x: 0, y: 0, toJSON: () => ({}) });
+    stubBox();
     await point("pointermove", 300, 0);
     expect(card()!.hasAttribute("data-tilt")).toBe(true);
     expect(card()!.style.getPropertyValue("--ry")).toBe("11.00deg");
@@ -256,4 +260,30 @@ describe("Tier card motion", () => {
     expect(card()!.hasAttribute("data-tilt")).toBe(false);
     expect(card()!.style.getPropertyValue("--ry")).toBe("0deg");
   });
+
+  it("ignores pointer moves inside the open ladder: the sheet is a React child of the card but sits elsewhere", async () => {
+    state.value = value();
+    await render();
+    stubBox();
+    await openLadder();
+    await act(async () => { ladder()!.querySelector("p")!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 600, clientY: 900, pointerId: 1 })); });
+    expect(tilted()).toBe(false);
+    expect(["", "0deg"]).toContain(angle("--ry"));
+    await pressEscape();
+    expect(tilted()).toBe(false);
+  });
+
+  it("settles the card as the ladder opens, since it gets no pointer leave from there", async () => {
+    state.value = value();
+    await render();
+    stubBox();
+    await point("pointermove", 300, 0);
+    expect(tilted()).toBe(true);
+    await openLadder();
+    expect(tilted()).toBe(false);
+    expect([angle("--rx"), angle("--ry")]).toEqual(["0deg", "0deg"]);
+    await pressEscape();
+    expect(tilted()).toBe(false);
+  });
+
 });

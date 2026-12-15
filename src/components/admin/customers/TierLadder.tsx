@@ -66,11 +66,16 @@ function Medal({ tier, on, next = false }: { tier: HeldTier; on: boolean; next?:
  * with a pin at the guest's tier basis, then a row per tier, Reached, Current or the baht still to go.
  * What it takes to reach each tier, never what a tier gives: tiers carry no rewards.
  */
-export function TierLadder({ name, tier, tierSpend, notes, children }: { name: string; tier: HeldTier; tierSpend: number; notes: string[]; children: ReactElement }) {
+export function TierLadder({ name, tier, tierSpend, notes, onOpen, children }: {
+  name: string; tier: HeldTier; tierSpend: number; notes: string[];
+  /** As the sheet opens: the pointer moves to the sheet, which React doesn't report as leaving the card. */
+  onOpen: () => void;
+  children: ReactElement;
+}) {
   const [open, setOpen] = useState(false);
   const held = STEPS.findIndex((step) => step.tier === tier);
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet open={open} onOpenChange={(next) => { if (next) onOpen(); setOpen(next); }}>
       <SheetTrigger asChild>{children}</SheetTrigger>
       <SheetContent side="bottom" data-testid="tier-ladder" className="md:bottom-4 md:left-1/2 md:right-auto md:w-[30rem] md:-translate-x-1/2 md:rounded-2xl md:border">
         <SheetHeader>
