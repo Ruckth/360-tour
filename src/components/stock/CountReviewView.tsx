@@ -154,7 +154,7 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
   );
 }
 
-/** Match / Short / Over in lines, with units under Short and Over. No value: batch 2 has no cost. */
+/** Match / Short / Over in lines, with units under Short and Over. */
 function SummaryTiles({ t, review }: { t: CountCopy; review: CountReview }) {
   const { totals } = review;
   const tiles = [

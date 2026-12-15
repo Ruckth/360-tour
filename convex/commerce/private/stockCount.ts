@@ -261,7 +261,7 @@ export async function startCountRound(ctx: MutationCtx, actor: StaffActor, args:
  * A count-sheet line. System numbers are added only for an open (not blind) round, with `onHand`, the
  * line's balance now, while the round is open: a save measures against that, not the start snapshot.
  * Blind covers the count-sheet responses only: Balances and the lot panels still show on hand to anyone
- * who may read stock, as the spec scopes it.
+ * who may read stock.
  */
 async function sheetLine(ctx: QueryCtx, line: Line, session: Session, viewer: { actor: StaffActor; access: CountAccess }) {
   const { blind } = session;
