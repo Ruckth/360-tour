@@ -131,10 +131,19 @@ function parse(raw: string | null): Kept | null {
   }
 }
 
+/** When a sheet lease was last renewed; nothing for one that can't be read. */
+function leaseAt(raw: string | null): unknown {
+  try {
+    return (JSON.parse(raw ?? "null") as { at?: unknown } | null)?.at;
+  } catch {
+    return undefined;
+  }
+}
+
 let pruned = false;
 /**
  * Once a page: drops what this phone kept for rounds untouched for 30 days, and anything unreadable, and the
- * sheet leases of tabs that closed without letting go, after a day.
+ * sheet leases of tabs that closed without letting go after a day, or that can't be read.
  */
 function prune() {
   if (pruned) return;
@@ -146,12 +155,12 @@ function prune() {
         const kept = parse(window.localStorage.getItem(key));
         if (!kept || kept.at < Date.now() - KEEP_DAYS * 86_400_000) window.localStorage.removeItem(key);
       } else if (key?.startsWith(`${LEASE_PREFIX}:`) && key.endsWith(":lease")) {
-        const lease = JSON.parse(window.localStorage.getItem(key) ?? "null") as { at?: unknown } | null;
-        if (typeof lease?.at !== "number" || Math.abs(Date.now() - lease.at) > LEASE_KEEP_MS) window.localStorage.removeItem(key);
+        const at = leaseAt(window.localStorage.getItem(key));
+        if (typeof at !== "number" || Math.abs(Date.now() - at) > LEASE_KEEP_MS) window.localStorage.removeItem(key);
       }
     }
   } catch {
-    // Storage is unavailable, or a lease is unreadable: what is left goes on the next page.
+    // Storage is unavailable: what is left goes on the next page.
   }
 }
 

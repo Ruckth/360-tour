@@ -1259,6 +1259,16 @@ describe("what the phone keeps", () => {
     expect(localStorage.getItem("stock.countSheet:session_recent:me:lease")).not.toBeNull();
   });
 
+  it("drops a sheet lease it can't read, and goes on pruning the rest", async () => {
+    localStorage.setItem("stock.countSheet:session_broken:me:lease", "{not json");
+    localStorage.setItem("stock.countSheet:session_old:me:lease", JSON.stringify({ id: "gone-tab", at: Date.now() - 25 * 3_600_000 }));
+    localStorage.setItem("stock.countOutbox:session_old:me", JSON.stringify({ at: Date.now() - 31 * 86_400_000, entries: [] }));
+    vi.resetModules();
+    const fresh = await import("@/components/stock/count-outbox");
+    fresh.loadOutbox("session_recent" as Id<"stockCountSessions">, null);
+    expect(localStorage.length).toBe(0);
+  });
+
   it("drops what the phone kept for rounds untouched for 30 days", async () => {
     const kept = (days: number) => JSON.stringify({ at: Date.now() - days * 86_400_000, entries: [{ lineId: "line_a", text: "5", base: 0, key: `count-${days}`, seq: 1 }] });
     localStorage.setItem("stock.countOutbox:session_old:me", kept(31));
