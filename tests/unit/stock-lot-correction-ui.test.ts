@@ -50,14 +50,13 @@ const now = Date.now();
 const iso = (ms: number) => resortTodayIso(ms);
 const lot = { lotId, code: "L-0412", productName: "After-sun aloe gel", label: "200 ml" };
 const preview = (over: Partial<LotCorrectionPreview> = {}): LotCorrectionPreview => ({
-  lotId, variantId, productName: "After-sun aloe gel", label: "200 ml", unidentified: false,
   details: { code: "L-0412", expiresAt: resortMidnight(iso(now - 13 * day)), receivedAt: now - 17 * day },
-  canCorrect: true, blocked: undefined, blockedBranch: undefined, lastChange: undefined, here: { onHand: 6, free: 6 },
-  branches: [{ branchId, name: "Main resort", onHand: 6, here: true, canEdit: true }],
+  canCorrect: true, blocked: undefined, blockedBranch: undefined, here: { onHand: 6, free: 6 },
+  branches: [{ branchId, name: "Main resort", onHand: 6, here: true }],
   holds: [],
   ...over,
 });
-const beach = { branchId: beachId, name: "Beach shop", onHand: 3, here: false, canEdit: true };
+const beach = { branchId: beachId, name: "Beach shop", onHand: 3, here: false };
 
 let root: Root;
 const intl = { locale: "en", messages: commerce, timeZone: "Asia/Bangkok", children: null } satisfies ComponentProps<typeof IntlProvider>;

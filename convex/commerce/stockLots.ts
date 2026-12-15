@@ -388,15 +388,14 @@ function correctedDetails(before: LotDetails, changes: Partial<LotDetails>, now:
   return after;
 }
 
-const lotBranch = v.object({ branchId: v.id('branches'), name: v.string(), onHand: v.number(), here: v.boolean(), canEdit: v.boolean() });
+const lotBranch = v.object({ branchId: v.id('branches'), name: v.string(), onHand: v.number(), here: v.boolean() });
 
 /** What a correction from this branch would touch, for the date-fix and correction sheets. Any stock role can read it. */
 export const previewLotCorrection = staffQuery({
   capability: 'checkout', scope: 'selectedBranch',
   args: { branchId: v.id('branches'), lotId: v.id('stockLots') },
   returns: v.object({
-    lotId: v.id('stockLots'), variantId: v.id('productVariants'), productName: v.optional(v.string()), label: v.optional(v.string()),
-    unidentified: v.boolean(), details: lotDetails,
+    details: lotDetails,
     canCorrect: v.boolean(),
     blocked: v.optional(v.union(v.literal('role'), v.literal('otherBranch'), v.literal('unidentified'))),
     /** The first branch holding the lot where the actor isn't a stock lead. */
@@ -405,15 +404,11 @@ export const previewLotCorrection = staffQuery({
     here: v.object({ onHand: v.number(), free: v.number() }),
     branches: v.array(lotBranch),
     holds: v.array(v.object({ expiresAt: v.number(), quantity: v.number() })),
-    lastChange: v.optional(v.object({ actorLabel: v.string(), at: v.number() })),
   }),
   handler: async (ctx, { branchId, lotId }) => {
     const { access, owner, editor, lot, holding, unidentified } = await readLotScope(ctx, ctx.staff, branchId, lotId);
     if (!access.read && !owner) forbidden();
-    const now = Date.now();
-    const [variant, holds, last] = await Promise.all([
-      expansionRead(ctx, () => ctx.db.get(lot.variantId)), readLotHolds(ctx, lot, holding, now), lastCorrection(ctx, lotId),
-    ]);
+    const holds = await readLotHolds(ctx, lot, holding, Date.now());
     const here = holding.find(branch => branch.here)?.row;
     let free = 0;
     if (here) {
@@ -427,12 +422,10 @@ export const previewLotCorrection = staffQuery({
       : !editor ? 'role' as const
       : elsewhere ? 'otherBranch' as const : undefined;
     return {
-      lotId, variantId: lot.variantId, productName: variant?.productName, label: variant?.label, unidentified, details: detailsOf(lot),
-      canCorrect: blocked === undefined, blocked, blockedBranch: blocked === 'otherBranch' ? elsewhere?.name : undefined,
+      details: detailsOf(lot), canCorrect: blocked === undefined, blocked, blockedBranch: blocked === 'otherBranch' ? elsewhere?.name : undefined,
       here: { onHand: here?.onHand ?? 0, free },
-      branches: holding.map(({ row, here, name, canEdit }) => ({ branchId: row.branchId, name, onHand: row.onHand, here, canEdit })),
+      branches: holding.map(({ row, here, name }) => ({ branchId: row.branchId, name, onHand: row.onHand, here })),
       holds: holds.map(({ expiresAt, quantity }) => ({ expiresAt, quantity })),
-      lastChange: last ? { actorLabel: last.actorLabel, at: last.createdAt } : undefined,
     };
   },
 });

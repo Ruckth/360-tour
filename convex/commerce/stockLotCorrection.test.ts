@@ -304,8 +304,8 @@ it('lets a lead correct a lot only where every branch holding it is theirs; the 
   const preview = await ploy.query(lots.previewLotCorrection, { branchId, lotId });
   expect(preview).toMatchObject({ canCorrect: false, blocked: 'otherBranch', blockedBranch: 'beach' });
   expect(preview.branches).toEqual(expect.arrayContaining([
-    expect.objectContaining({ branchId, onHand: 6, here: true, canEdit: true }),
-    expect.objectContaining({ branchId: beachId, name: 'beach', onHand: 1, here: false, canEdit: false }),
+    expect.objectContaining({ branchId, onHand: 6, here: true }),
+    expect.objectContaining({ branchId: beachId, name: 'beach', onHand: 1, here: false }),
   ]));
   await change(nok, 'nok-1');
   // The owner has no stock role at Beach and may still correct it.
@@ -383,26 +383,17 @@ it('keeps a corrected arrival when the backfill runs again', async () => {
   expect((await lot(lotId)).receivedAt).toBe(arrived);
 });
 
-it('previews what a date fix touches: other branches, free units here, holds and the last change', async () => {
+it('previews what a date fix touches: other branches, free units here and holds', async () => {
   const { nok, ben, receive, hold, details, branchId, beachId } = await setup();
   const expired = Date.now() - day;
   const lotId = await receive('L-0412', expired, 6);
   await receive('L-0412', expired, 3, beachId);
   await hold(lotId, 1, Date.now() + day);
   const preview = await nok.query(lots.previewLotCorrection, { branchId, lotId });
-  expect(preview).toMatchObject({
-    canCorrect: true, unidentified: false, productName: 'After-sun gel', label: '200 ml',
-    details: await details(lotId), here: { onHand: 6, free: 5 },
-  });
-  expect(preview.lastChange).toBeUndefined();
+  expect(preview).toMatchObject({ canCorrect: true, details: await details(lotId), here: { onHand: 6, free: 5 } });
   expect(preview.branches.map(row => [row.name, row.onHand, row.here])).toEqual(expect.arrayContaining([['beach', 3, false]]));
   expect(JSON.stringify(preview)).not.toMatch(/cost|value/i);
   expect(await ben.query(lots.previewLotCorrection, { branchId, lotId })).toMatchObject({ canCorrect: false, blocked: 'role' });
-
-  await nok.mutation(lots.correctLot, {
-    branchId, lotId, operationKey: 'fix', expected: await details(lotId), changes: { supplierCode: 'AG-1' }, reasonCode: 'supplier_changed',
-  });
-  expect((await nok.query(lots.previewLotCorrection, { branchId, lotId })).lastChange).toMatchObject({ actorLabel: 'nok@example.com' });
 });
 
 it('lists a lot\'s history: corrections, this lot\'s movements here and the day it expired under its old date', async () => {

@@ -239,9 +239,9 @@ describe("expired lots review sheet", () => {
 
   describe("fix date", () => {
     const preview = (over: Partial<ExpiredLot>) => ({
-      lotId: over.lotId ?? typo.lotId, variantId: typo.variantId, unidentified: false, canCorrect: true,
+      canCorrect: true,
       details: { code: over.code ?? typo.code, expiresAt: over.expiresAt ?? typo.expiresAt, receivedAt: typo.receivedAt },
-      here: { onHand: 6, free: 6 }, branches: [{ branchId, name: "Main resort", onHand: 6, here: true, canEdit: true }], holds: [],
+      here: { onHand: 6, free: 6 }, branches: [{ branchId, name: "Main resort", onHand: 6, here: true }], holds: [],
     });
     const fixTo = async (ms: number) => {
       await click(labelled("Fix date · L-0412"));
