@@ -7,7 +7,9 @@ import { appendRecordHistory } from '../../audit/model';
 import { COUNT_NOTE_MAX, COUNT_OVER_REASONS, COUNT_SHORT_REASONS } from '../../shared/commerce/stockCount';
 import { activeLeads } from './stockAccess';
 import { readLotMovement } from './stockExpansionLedger';
-import { budgetPage, countScopeLabel, liveOnHand, readCountSession, requireCountAccess, validCounters, type readCountAccess } from './stockCount';
+import {
+  budgetPage, countScopeLabel, liveOnHand, readCountSession, recountWaiting, requireCountAccess, validCounters, type readCountAccess,
+} from './stockCount';
 import { changeTotals, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem, lineTotals, newStockMessage, roundIsPartial } from './stockCountLines';
 import { postedAsFullCount, postingStopped, restartPosting } from './stockCountPosting';
 import { stockError, stockRead } from './stockLedger';
@@ -149,14 +151,6 @@ async function linesBelowZero(ctx: QueryCtx, session: Session) {
     if (line.status === 'counted' && await liveOnHand(ctx, line) + (line.diff ?? 0) < 0) below++;
   }
   return { lines: below, atLeast: lines.length > BELOW_ZERO_CHECKED };
-}
-
-/** Lines still waiting in a recount. A recount holds at most one send-back (≤ STOCK_LINE_LIMIT lines). */
-async function recountWaiting(ctx: QueryCtx, session: Session) {
-  if (session.state !== 'recount') return { lines: 0, atLeast: false };
-  const waiting = await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_status', q =>
-    q.eq('sessionId', session._id).eq('status', 'recount')).take(STOCK_LINE_LIMIT + 1));
-  return { lines: Math.min(waiting.length, STOCK_LINE_LIMIT), atLeast: waiting.length > STOCK_LINE_LIMIT };
 }
 
 /** Whether this round's own posting set the branch's Block unlock (the same mutation writes both, at one time). */
