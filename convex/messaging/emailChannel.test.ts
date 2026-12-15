@@ -253,7 +253,7 @@ describe('staff email replies', () => {
 
   it('refuses a claim while replies are turned off, leaving the inbox untouched', async () => {
     const { t, admin, sessionId } = await emailSession();
-    await expect(admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'r-off', content: 'Hi' })).rejects.toThrow(/turned off/);
+    await expect(admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'ea8aea93-80b4-41b0-8915-a0e70c776d4d', content: 'Hi' })).rejects.toThrow(/turned off/);
     expect(await t.run(ctx => ctx.db.query('adminReplyAttempts').take(5))).toHaveLength(0);
   });
 
@@ -262,13 +262,13 @@ describe('staff email replies', () => {
     vi.stubEnv('EMAIL_CHANNEL_REPLY_ENABLED', '1');
     const send = vi.fn(async () => Response.json({ id: 'out-1' }));
     vi.stubGlobal('fetch', send);
-    expect(await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'r-1', content: 'Booked <b>6 pm</b>' })).toMatchObject({ state: 'new', channel: 'email', recipient: GUEST });
-    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'r-1' });
-    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'r-1' });
+    expect(await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: '4bafb3d0-c486-4848-8592-99854e083290', content: 'Booked <b>6 pm</b>' })).toMatchObject({ state: 'new', channel: 'email', recipient: GUEST });
+    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: '4bafb3d0-c486-4848-8592-99854e083290' });
+    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: '4bafb3d0-c486-4848-8592-99854e083290' });
     expect(send).toHaveBeenCalledTimes(1);
     const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://api.resend.com/emails');
-    expect(init.headers).toMatchObject({ 'idempotency-key': 'staff-reply/r-1' });
+    expect(init.headers).toMatchObject({ 'idempotency-key': 'staff-reply/4bafb3d0-c486-4848-8592-99854e083290' });
     expect(JSON.parse(init.body as string)).toMatchObject({
       from: RESORT, to: [GUEST], reply_to: [`hello+${token}@inbound.example.com`], subject: 'Re: Airport transfer', text: 'Booked <b>6 pm</b>',
       html: expect.stringContaining('Booked &lt;b&gt;6 pm&lt;/b&gt;'), headers: { 'In-Reply-To': '<g2@example.net>', References: '<g1@example.net> <g2@example.net>' },
@@ -293,8 +293,8 @@ describe('staff email replies', () => {
     vi.stubEnv('EMAIL_CHANNEL_REPLY_ENABLED', '1');
     const stub = resendStub(() => Response.json({ object: 'email', id: OUT_ID, message_id: OUT_MSGID, from: RESORT, to: [GUEST] }));
     vi.stubGlobal('fetch', stub);
-    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'r-3', content: 'See you at 6.' });
-    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'r-3' });
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: '85927882-5305-42b9-8163-6b8f0c26380c', content: 'See you at 6.' });
+    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: '85927882-5305-42b9-8163-6b8f0c26380c' });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const refs = await t.run(ctx => ctx.db.query('staffChannelRefs').withIndex('by_sessionId', q => q.eq('sessionId', sessionId)).take(20));
     expect(refs.map(r => r.refKey)).toContain(threadRefKey(RESORT, GUEST, OUT_MSGID));
@@ -314,13 +314,13 @@ describe('staff email replies', () => {
     vi.stubEnv('EMAIL_CHANNEL_REPLY_ENABLED', '1');
     const stub = resendStub(() => new Response('', { status: 503 }));
     vi.stubGlobal('fetch', stub);
-    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'r-4', content: 'Done.' });
-    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'r-4' });
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'fde5a3d2-1d83-4c42-8c00-41dcbb8d7882', content: 'Done.' });
+    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'fde5a3d2-1d83-4c42-8c00-41dcbb8d7882' });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(stub.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
     expect(stub.mock.calls.filter(([url]) => url === `https://api.resend.com/emails/${OUT_ID}`)).toHaveLength(5);
     expect(await t.run(ctx => ctx.db.query('adminReplyAttempts').take(5))).toMatchObject([{ status: 'sent' }]);
-    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'r-4' });
+    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'fde5a3d2-1d83-4c42-8c00-41dcbb8d7882' });
     expect(stub.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
     const sentWebhook = async (from: string, to: string[], id: string) => {
       const raw = JSON.stringify({ type: 'email.sent', created_at: '2026-12-04T00:00:00Z', data: { email_id: OUT_ID, message_id: OUT_MSGID, from, to, subject: 'Re: Airport transfer' } });
@@ -351,16 +351,16 @@ describe('staff email replies', () => {
     const { t, admin, sessionId } = await emailSession();
     vi.stubEnv('EMAIL_CHANNEL_REPLY_ENABLED', '1');
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 502 })));
-    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'r-2', content: 'Hello' });
-    await expect(admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'r-2' })).rejects.toThrow(/could not be confirmed/);
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: '46cf3063-4526-4086-8ccc-587eae540016', content: 'Hello' });
+    await expect(admin.action(api.messaging.staffInbox.deliverReply, { requestId: '46cf3063-4526-4086-8ccc-587eae540016' })).rejects.toThrow(/could not be confirmed/);
     expect(await t.run(ctx => ctx.db.query('adminReplyAttempts').take(5))).toMatchObject([{ status: 'failed' }]);
     expect(await t.run(ctx => ctx.db.get(sessionId))).toMatchObject({ inboxState: 'needs_staff', inboxReason: 'send_failed' });
-    await expect(admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'r-2' })).rejects.toThrow(/already attempted/);
+    await expect(admin.action(api.messaging.staffInbox.deliverReply, { requestId: '46cf3063-4526-4086-8ccc-587eae540016' })).rejects.toThrow(/already attempted/);
   });
 
   it('cannot run the transport without chat desk access', async () => {
     const { t } = await emailSession();
-    await expect(t.action(api.messaging.staffInbox.deliverReply, { requestId: 'r-x' })).rejects.toThrow();
+    await expect(t.action(api.messaging.staffInbox.deliverReply, { requestId: '95641e96-75ad-445c-849c-5de8a66578c6' })).rejects.toThrow();
     await expect(t.mutation(internal.messaging.staffInbox.acceptEmail, { emailId: 'e1', accountAddress: RESORT })).resolves.toBe(false);
   });
 });

@@ -52,7 +52,7 @@ async function openOptedInSms() {
 
 it('dispatches a claimed SMS only once when concurrent delivery calls overlap', async () => {
   const { t, admin, sessionId } = await openOptedInSms();
-  const requestId = 'sms-concurrent-delivery';
+  const requestId = 'f623e7c3-a135-4965-8a71-cccb833cd961';
   await admin.mutation(api.messaging.adminReply.claim, {
     sessionId,
     requestId,
@@ -99,7 +99,7 @@ it('fails closed when the authoritative SMS consent row is missing', async () =>
   await expect(
     admin.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: 'sms-missing-consent',
+      requestId: '051992a3-cc23-4497-8fd0-136bcaae7967',
       content: 'Your airport transfer is confirmed.',
     }),
   ).rejects.toThrow(/consent is not recorded/i);
@@ -107,7 +107,7 @@ it('fails closed when the authoritative SMS consent row is missing', async () =>
 
 it('leaves the newer guest turn waiting when a claimed reply becomes stale before dispatch', async () => {
   const { t, admin, sessionId } = await openOptedInSms();
-  const requestId = 'sms-new-question-before-dispatch';
+  const requestId = 'add55d5b-7110-4cea-8329-fc318476f29d';
   await admin.mutation(api.messaging.adminReply.claim, {
     sessionId,
     requestId,
@@ -141,7 +141,7 @@ it('leaves the newer guest turn waiting when a claimed reply becomes stale befor
   expect(
     await admin.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: 'new-question-reviewed',
+      requestId: 'fd1cf561-bf6e-447d-8fb4-fc3da0595d02',
       content: 'We will review the cancellation.',
       replyToMessageId: latestGuestMessageId,
     }),
@@ -150,7 +150,7 @@ it('leaves the newer guest turn waiting when a claimed reply becomes stale befor
 
 it('rechecks consent at dispatch when the guest opted out after the reply was claimed', async () => {
   const { t, admin, sessionId } = await openOptedInSms();
-  const requestId = 'sms-opted-out-before-dispatch';
+  const requestId = '8d64c912-5069-4502-8ece-9bf8ba7709a0';
   await admin.mutation(api.messaging.adminReply.claim, {
     sessionId,
     requestId,
@@ -209,7 +209,7 @@ it('keeps the staff task and handoff open when after-window delivery is uncertai
   const args = {
     sessionId,
     replyToMessageId,
-    requestId: 'uncertain-manual-send',
+    requestId: '812fec95-f1c2-4858-8d1f-f8fb13691058',
     content: 'We are checking your pickup time.',
   };
   await expect(

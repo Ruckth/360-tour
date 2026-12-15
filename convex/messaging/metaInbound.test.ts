@@ -463,7 +463,7 @@ describe('P1-1 native staff echoes', () => {
     await t.mutation(internal.messaging.worker.holdingReplyShown, { eventId: event._id, index: 2, providerMessageIds: ['hold-2'] });
     expect((await t.run(ctx => ctx.db.get(event._id)))?.providerMessageIds).toEqual(['hold-2']);
     await accept(t, 'instagram', [echo('hold-2', 'Any text'), echo('own-card', '', { messageText: undefined, attachments: [{ type: 'template' }] })]);
-    await t.run(ctx => ctx.db.insert('adminReplyAttempts', { requestId: 'desk-1', sessionId, adminEmail: 'staff@example.com', content: 'Sent from the desk', status: 'sent', createdAt: now() }));
+    await t.run(ctx => ctx.db.insert('adminReplyAttempts', { requestId: '36d35d4e-0192-4363-8d6b-2cefe87d2634', sessionId, adminEmail: 'staff@example.com', content: 'Sent from the desk', status: 'sent', createdAt: now() }));
     await accept(t, 'instagram', [echo('desk-1', 'Sent from the desk')]);
     expect(await transcript(t, sessionId)).toHaveLength(1);
     await accept(t, 'instagram', [echo('staff-1', 'Let me check with the manager.')]);
@@ -474,8 +474,8 @@ describe('P1-1 native staff echoes', () => {
   it('recognises a desk reply echoed more than 10 minutes late by its recorded message ID', async () => {
     const { t, sessionId } = await guestThread('instagram');
     const admin = await asAdmin(t);
-    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'desk-late', content: 'Sent from the desk' });
-    await admin.mutation(api.messaging.adminReply.complete, { requestId: 'desk-late', providerMessageIds: ['desk-mid'] });
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'b2400cdd-f2fb-44c3-8450-9c6f0aee8443', content: 'Sent from the desk' });
+    await admin.mutation(api.messaging.adminReply.complete, { requestId: 'b2400cdd-f2fb-44c3-8450-9c6f0aee8443', providerMessageIds: ['desk-mid'] });
     const before = await t.run(ctx => ctx.db.get(sessionId));
     later(15 * 60_000);
     await accept(t, 'instagram', [echo('desk-mid', 'Sent from the desk')]);

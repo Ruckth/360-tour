@@ -45,10 +45,18 @@ describe("admin replies", () => {
     await expect(
       t.mutation(api.messaging.adminReply.claim, {
         sessionId,
-        requestId: "reply-1",
+        requestId: "4e62d346-1968-4079-80dc-388dde56e2ef",
         content: "Hello from admin",
       }),
     ).rejects.toThrow(/Not authenticated/);
+  });
+
+  it("refuses a reply request id that is not a UUID", async () => {
+    const t = convexTest(schema, modules);
+    const admin = await asTestOwner(t, { emailVerified: true, email: adminEmail, tokenIdentifier: "admin-token" });
+    const sessionId = await insertSession(t, "web");
+    await expect(admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: "reply-1", content: "Hi" })).rejects.toThrow(/Invalid reply request/);
+    expect(await t.run((ctx) => ctx.db.query("adminReplyAttempts").collect())).toEqual([]);
   });
 
   it("records one admin message after delivery and updates the session", async () => {
@@ -58,13 +66,13 @@ describe("admin replies", () => {
 
     const claim = await admin.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: "reply-2",
+      requestId: "41c2e2ac-c381-46e4-876e-7ead82018343",
       content: "Hello from admin",
     });
     expect(claim).toMatchObject({ state: "new", channel: "web" });
 
-    await admin.mutation(api.messaging.adminReply.complete, { requestId: "reply-2" });
-    await admin.mutation(api.messaging.adminReply.complete, { requestId: "reply-2" });
+    await admin.mutation(api.messaging.adminReply.complete, { requestId: "41c2e2ac-c381-46e4-876e-7ead82018343" });
+    await admin.mutation(api.messaging.adminReply.complete, { requestId: "41c2e2ac-c381-46e4-876e-7ead82018343" });
 
     const messages = await admin.query(api.messaging.adminChat.listTranscriptMessages, {
       sessionId,
@@ -93,7 +101,7 @@ describe("admin replies", () => {
       }),
     );
     expect(
-      await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: "reply-5", content: "Hello" }),
+      await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: "649cbcd0-b65f-4a5e-8b3c-21e81f014ca3", content: "Hello" }),
     ).toMatchObject({ state: "new", channel: "facebook", recipient: "fb-user-123" });
   });
 
@@ -105,10 +113,10 @@ describe("admin replies", () => {
     for (const sessionId of [sent, partial]) {
       await t.run((ctx) => ctx.db.insert("messages", { sessionId, role: "user", content: "Hi", timestamp: Date.now() - 60_000 }));
     }
-    await admin.mutation(api.messaging.adminReply.claim, { sessionId: sent, requestId: "reply-mid", content: "Hello" });
-    const messageId = await admin.mutation(api.messaging.adminReply.complete, { requestId: "reply-mid", providerMessageIds: ["mid.staff"] });
-    await admin.mutation(api.messaging.adminReply.claim, { sessionId: partial, requestId: "reply-part", content: "Long" });
-    await admin.mutation(api.messaging.adminReply.fail, { requestId: "reply-part", error: "Instagram accepted 1 of 2 parts", providerMessageIds: ["mid.part"] });
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId: sent, requestId: "bfa8a545-63c7-4749-886c-3cc03ecf42f5", content: "Hello" });
+    const messageId = await admin.mutation(api.messaging.adminReply.complete, { requestId: "bfa8a545-63c7-4749-886c-3cc03ecf42f5", providerMessageIds: ["mid.staff"] });
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId: partial, requestId: "6fa4ecdd-2e85-4a13-81e0-674cbf1d6e92", content: "Long" });
+    await admin.mutation(api.messaging.adminReply.fail, { requestId: "6fa4ecdd-2e85-4a13-81e0-674cbf1d6e92", error: "Instagram accepted 1 of 2 parts", providerMessageIds: ["mid.part"] });
     const rows = await t.run((ctx) => ctx.db.query("providerMessages").collect());
     expect(rows.find((row) => row.providerMessageId === "mid.staff")).toMatchObject({ sessionId: sent, messageId, status: "sent" });
     expect(rows.find((row) => row.providerMessageId === "mid.part")).toMatchObject({ sessionId: partial, status: "sent" });
@@ -119,7 +127,7 @@ describe("admin replies", () => {
     const t = convexTest(schema, modules);
     const admin = await asTestOwner(t, { emailVerified: true, email: adminEmail, tokenIdentifier: "admin-token" });
     const sessionId = await insertSession(t, "line");
-    const args = { sessionId, requestId: "reply-3", content: "LINE reply" };
+    const args = { sessionId, requestId: "f1b9bb0b-2717-4c7e-8025-eae21e74d541", content: "LINE reply" };
 
     expect(await admin.mutation(api.messaging.adminReply.claim, args)).toMatchObject({
       state: "new",
@@ -138,7 +146,7 @@ describe("admin replies", () => {
     await expect(
       admin.mutation(api.messaging.adminReply.claim, {
         sessionId,
-        requestId: "reply-4",
+        requestId: "130c54e6-b93f-4c4d-8b06-cb652902ce1c",
         content: "Too late",
       }),
     ).rejects.toThrow(/within 24 hours/);
@@ -255,9 +263,17 @@ describe("staff channel replies delivered from Convex", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { t, admin, sessionId } = await claimed("facebook", rid(7));
     holder.t = t;
-    expect(await deliver(admin, rid(7))).toEqual({ ok: false, error: "Sent, but it was marked timed out first. Check the transcript before resending." });
+    expect(await deliver(admin, rid(7))).toEqual({ ok: false, error: "Sent to the guest, but it timed out first, so the transcript does not show it. Do not resend." });
     expect(await attempt(t, rid(7))).toMatchObject({ status: "failed", error: "Reply confirmation timed out. Check the channel before resending." });
     expect(await providerRows(t)).toEqual([expect.objectContaining({ providerMessageId: "mid.late", sessionId, status: "sent" })]);
+  });
+
+  it("leaves a closed attempt untouched when the desk fails it", async () => {
+    const { t, admin } = await claimed("facebook", rid(15));
+    await t.mutation(internal.messaging.inboxLifecycle.expireStaffSend, { requestId: rid(15) });
+    expect(await admin.mutation(api.messaging.adminReply.fail, { requestId: rid(15), error: "late", providerMessageIds: ["mid.desk"] })).toBeNull();
+    expect(await providerRows(t)).toEqual([]);
+    expect(await attempt(t, rid(15))).toMatchObject({ status: "failed", error: "Reply confirmation timed out. Check the channel before resending." });
   });
 
   it("reports an accepted reply whose transcript could not be confirmed", async () => {

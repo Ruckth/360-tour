@@ -24,8 +24,9 @@ function failure(channel: StaffReplyChannel, result: SendResult): string {
 /**
  * Sends an in-window staff reply once, from Convex (which holds the channel tokens). Never retries: a
  * multipart Instagram reply stops at the first failed part and reports the parts already accepted.
+ * Accepted Meta ids are pushed into `providerMessageIds` as they arrive, so a caller keeps them even if this throws.
  */
-export async function sendStaffReply(reply: StaffReply, env: EnvMap, transport: typeof fetch = fetch): Promise<StaffReplyResult> {
+export async function sendStaffReply(reply: StaffReply, env: EnvMap, transport: typeof fetch = fetch, providerMessageIds: string[] = []): Promise<StaffReplyResult> {
   const { channel, recipient, content } = reply;
   let token: string;
   let url: string;
@@ -47,7 +48,6 @@ export async function sendStaffReply(reply: StaffReply, env: EnvMap, transport: 
         ? [{ messaging_type: 'RESPONSE', recipient: { id: recipient }, message: { text: content } }]
         : splitInstagramStaffReply(content).map(text => ({ recipient: { id: recipient }, message: { text } }));
   }
-  const providerMessageIds: string[] = [];
   for (const [index, body] of bodies.entries()) {
     const result = channel === 'line'
       // The retry key lets LINE drop a duplicate push of this same reply.

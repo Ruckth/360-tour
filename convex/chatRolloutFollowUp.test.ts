@@ -72,7 +72,7 @@ it('revalidates staff eligibility, sends once with the manual tag, and records t
     const args = {
       sessionId,
       content: 'Your booking question has been reviewed.',
-      requestId: 'staff-reviewed-once',
+      requestId: 'bbaf139d-bed0-4191-8f54-84c64d2d59f9',
       replyToMessageId,
     };
     expect(
@@ -344,15 +344,15 @@ it('rejects oversized Instagram follow-ups before claiming, uses human-friendly 
     // Inside window: claim, complete, and verify idempotent replay preserves channel name (never null).
     const firstClaim = await owner.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: 'ig-in-window-once',
+      requestId: 'f93555ba-0381-4bbc-8eea-c6454d34200e',
       content: 'Welcome!',
       replyToMessageId,
     });
     expect(firstClaim).toMatchObject({ state: 'new', channel: 'instagram', accountId: 'ig-acct-1' });
-    await owner.mutation(api.messaging.adminReply.complete, { requestId: 'ig-in-window-once' });
+    await owner.mutation(api.messaging.adminReply.complete, { requestId: 'f93555ba-0381-4bbc-8eea-c6454d34200e' });
     const replayClaim = await owner.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: 'ig-in-window-once',
+      requestId: 'f93555ba-0381-4bbc-8eea-c6454d34200e',
       content: 'Welcome!',
       replyToMessageId,
     });
@@ -363,7 +363,7 @@ it('rejects oversized Instagram follow-ups before claiming, uses human-friendly 
     await expect(
       owner.mutation(api.messaging.adminReply.claim, {
         sessionId,
-        requestId: 'ig-closed-normal',
+        requestId: 'd1c32778-39ec-4965-830c-0ec01b9a40ca',
         content: 'Too late',
         replyToMessageId,
       }),
@@ -374,7 +374,7 @@ it('rejects oversized Instagram follow-ups before claiming, uses human-friendly 
     await expect(
       owner.action(api.messaging.adminReply.sendFollowUp, {
         sessionId,
-        requestId: 'ig-too-many-bytes',
+        requestId: '93a339da-d0fb-4b1b-8a37-50c49739b13a',
         replyToMessageId,
         content: 'ก'.repeat(340), // 1,020 UTF-8 bytes
       }),

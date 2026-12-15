@@ -187,6 +187,7 @@ export const claim = adminMutation({
   args: claimArgs,
   handler: async (ctx, args) => {
     if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
+    if (!REPLY_REQUEST_ID_PATTERN.test(args.requestId.trim())) refuse('refused', 'Invalid reply request');
     return claimReply(ctx, ctx.admin.email, args);
   },
 });
@@ -309,16 +310,18 @@ export const deliverChannel = adminAction({
     const reply = await ctx.runMutation(internal.messaging.adminReply.beginChannelDelivery, { requestId });
     if (reply.state === 'sent') return { ok: true };
     const { channel, recipient } = reply;
+    // Filled as parts are accepted, so even a throw mid-send keeps the ids already accepted.
+    const accepted: string[] = [];
     let result: StaffReplyResult;
     try {
       result = channel === 'web' ? { partsSent: 0, providerMessageIds: [] }
         : !recipient ? { partsSent: 0, providerMessageIds: [], failed: 'This chat has no channel recipient' }
-          : await sendStaffReply({ channel, recipient, accountId: reply.accountId, content: reply.content, requestId }, runtimeEnv());
+          : await sendStaffReply({ channel, recipient, accountId: reply.accountId, content: reply.content, requestId }, runtimeEnv(), fetch, accepted);
     } catch (error) {
       // Unexpected: the send may have gone out, so close the attempt now as unconfirmed rather than at the expiry.
       logFailure('Staff channel reply threw', channel, error);
       const label = channelDisplayName(channel);
-      result = { partsSent: 0, providerMessageIds: [], failed: `${label} delivery could not be confirmed. Check ${label} before resending.` };
+      result = { partsSent: 0, providerMessageIds: accepted, failed: `${label} delivery could not be confirmed. Check ${label} before resending.` };
     }
     const ids = result.providerMessageIds.length ? { providerMessageIds: result.providerMessageIds } : {};
     const finish = internal.messaging.adminReply.finishProviderSend;
@@ -335,7 +338,7 @@ export const deliverChannel = adminAction({
       const closed = await ctx.runMutation(finish, { requestId, error: TRANSCRIPT_FAILED, ...ids })
         .catch(recordError => logFailure('Staff reply failure record failed', channel, recordError));
       return { ok: false, error: closed === 'already_closed'
-        ? 'Sent, but it was marked timed out first. Check the transcript before resending.'
+        ? 'Sent to the guest, but it timed out first, so the transcript does not show it. Do not resend.'
         : 'The channel accepted the reply, but the transcript did not update. Check before resending.' };
     }
     return { ok: true, ...(result.partsSent > 1 ? { parts: result.partsSent } : {}) };
@@ -357,6 +360,7 @@ async function finishAttempt(ctx: MutationCtx, requestId: string, mode: 'provide
   if (attempt.status === 'sent') return null;
   if (attempt.status !== 'pending') {
     if (error === undefined) refuse('refused', 'Reply request is not pending');
+    if (mode === 'desk') return null;
     // The expiry closed it first; ids the channel accepted afterwards still reach delivery statuses.
     await recordProviderMessages(ctx, attempt.sessionId, providerMessageIds);
     return 'already_closed' as const;

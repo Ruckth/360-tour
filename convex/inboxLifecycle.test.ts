@@ -115,7 +115,7 @@ describe("automatic responder lifecycle", () => {
     const s = await setup();
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "first",
+      requestId: "8b04d5e3-775d-498e-8845-5efc5ca404d5",
       content: "Wi-Fi is included.",
       replyToMessageId: s.guestId,
     });
@@ -123,7 +123,7 @@ describe("automatic responder lifecycle", () => {
       sessionId: s.sessionId,
       content: "Can you arrange a transfer?",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "first" });
+    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "8b04d5e3-775d-498e-8845-5efc5ca404d5" });
     expect(await s.detail()).toMatchObject({
       inboxState: "needs_staff",
       latestGuestMessageId: newer,
@@ -131,12 +131,12 @@ describe("automatic responder lifecycle", () => {
     });
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "second",
+      requestId: "a9f0e61a-137d-46aa-8db5-3465e0801612",
       content: "Yes, send your flight details.",
       replyToMessageId: newer,
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "second" });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "second" });
+    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "a9f0e61a-137d-46aa-8db5-3465e0801612" });
+    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "a9f0e61a-137d-46aa-8db5-3465e0801612" });
     expect(await s.detail()).toMatchObject({
       adminStatus: "resolved",
       inboxState: "done",
@@ -165,7 +165,7 @@ describe("automatic responder lifecycle", () => {
     await expect(
       s.admin.mutation(api.messaging.adminReply.claim, {
         sessionId: s.sessionId,
-        requestId: "stale",
+        requestId: "36f34fd8-319c-430f-8e13-2ef294c616af",
         content: "Old answer",
         replyToMessageId: s.guestId,
       }),
@@ -175,11 +175,11 @@ describe("automatic responder lifecycle", () => {
     const s = await setup();
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "fail",
+      requestId: "e11185b6-e35c-4b76-8174-dc988aa0f179",
       content: "Yes.",
     });
     await s.admin.mutation(api.messaging.adminReply.fail, {
-      requestId: "fail",
+      requestId: "e11185b6-e35c-4b76-8174-dc988aa0f179",
       error: "Channel unavailable",
     });
     expect(await s.detail()).toMatchObject({
@@ -190,14 +190,14 @@ describe("automatic responder lifecycle", () => {
     });
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "retry",
+      requestId: "165e6d21-e0a2-4c9e-8b32-ca05f90e0fa7",
       content: "Yes.",
     });
     expect(await s.detail()).toMatchObject({
       inboxState: "processing",
       inboxReason: "sending",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "retry" });
+    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "165e6d21-e0a2-4c9e-8b32-ca05f90e0fa7" });
     expect(await s.detail()).toMatchObject({ inboxState: "done" });
     expect((await s.detail()).inboxSendError).toBeUndefined();
   });
@@ -209,11 +209,11 @@ describe("automatic responder lifecycle", () => {
     });
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "task-answer",
+      requestId: "0762bd50-3443-419c-8647-3b6b910fe77d",
       content: "We found your charger.",
     });
     await s.admin.mutation(api.messaging.adminReply.complete, {
-      requestId: "task-answer",
+      requestId: "0762bd50-3443-419c-8647-3b6b910fe77d",
     });
     expect(await s.detail()).toMatchObject({
       inboxState: "processing",
@@ -251,10 +251,10 @@ describe("automatic responder lifecycle", () => {
     });
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "pinned",
+      requestId: "8a4f12ef-77f9-4304-83ca-bd15cf16c913",
       content: "Yes.",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "pinned" });
+    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "8a4f12ef-77f9-4304-83ca-bd15cf16c913" });
     expect(await s.detail()).toMatchObject({
       inboxState: "done",
       aiPaused: true,
@@ -298,10 +298,10 @@ describe("automatic responder lifecycle", () => {
     });
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "recovery",
+      requestId: "6ccf9299-3469-4710-835f-3f0df7cc43c5",
       content: "Yes.",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "recovery" });
+    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "6ccf9299-3469-4710-835f-3f0df7cc43c5" });
     await s.t.mutation(internal.messaging.inboxLifecycle.expireAnswer, {
       sessionId: s.sessionId,
       messageId: s.guestId,
@@ -335,10 +335,10 @@ describe("automatic responder lifecycle", () => {
     const s = await setup();
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "answered",
+      requestId: "bef43a30-845a-41a8-87dd-32f6f7a9de3b",
       content: "Wi-Fi is included.",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "answered" });
+    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "bef43a30-845a-41a8-87dd-32f6f7a9de3b" });
     await s.t.run(async (ctx) => {
       expect(await staffNeeded(ctx, s.sessionId, s.guestId)).toBe(false);
       await sendFailed(ctx, s.sessionId, s.guestId, "Old AI request failed");
@@ -370,7 +370,7 @@ describe("automatic responder lifecycle", () => {
       const s = await setup();
       await s.admin.mutation(api.messaging.adminReply.claim, {
         sessionId: s.sessionId,
-        requestId: "manual",
+        requestId: "3c78b355-02b2-493f-8fdf-c51cba3a53a5",
         content: "Yes.",
       });
       await s.admin.mutation(api.messaging.adminChat.setSessionStatus, {
@@ -380,7 +380,7 @@ describe("automatic responder lifecycle", () => {
       await s.t.run((ctx) =>
         sendFailed(ctx, s.sessionId, s.guestId, "Late failure", "manual"),
       );
-      await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "manual" });
+      await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "3c78b355-02b2-493f-8fdf-c51cba3a53a5" });
       expect(await s.detail()).toMatchObject({
         adminStatus: status,
         inboxState: "done",
@@ -395,7 +395,7 @@ describe("automatic responder lifecycle", () => {
     });
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "pending",
+      requestId: "7c6c2e5d-48ab-47a0-87cb-f70d3ea25fa4",
       content: "Yes.",
     });
     await s.admin.mutation(api.messaging.adminChat.setKeepWithStaff, {
@@ -417,7 +417,7 @@ describe("automatic responder lifecycle", () => {
         paused: false,
       }),
     ).rejects.toThrow("Complete the follow-up");
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "pending" });
+    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "7c6c2e5d-48ab-47a0-87cb-f70d3ea25fa4" });
     await s.admin.mutation(api.messaging.adminChat.setStaffTask, {
       sessionId: s.sessionId,
       task: "Check transfer",
@@ -450,11 +450,11 @@ describe("automatic responder lifecycle", () => {
       else {
         await s.admin.mutation(api.messaging.adminReply.claim, {
           sessionId: s.sessionId,
-          requestId: "staff-first",
+          requestId: "34d81477-7481-40d0-8482-4105fd5dc695",
           content: "Yes.",
         });
         await s.admin.mutation(api.messaging.adminReply.complete, {
-          requestId: "staff-first",
+          requestId: "34d81477-7481-40d0-8482-4105fd5dc695",
         });
       }
       await commitTestAssistant(s.t, {
@@ -477,7 +477,7 @@ describe("automatic responder lifecycle", () => {
     });
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "extra-reply",
+      requestId: "20d118f0-4a6b-48eb-8899-01634600147c",
       content: "One more detail.",
     });
     await s.admin.mutation(api.messaging.adminChat.setStaffTask, {
@@ -494,7 +494,7 @@ describe("automatic responder lifecycle", () => {
       aiPaused: true,
     });
     await s.admin.mutation(api.messaging.adminReply.complete, {
-      requestId: "extra-reply",
+      requestId: "20d118f0-4a6b-48eb-8899-01634600147c",
     });
     expect(await s.detail()).toMatchObject({ inboxState: "done" });
   });
@@ -506,11 +506,11 @@ describe("automatic responder lifecycle", () => {
     });
     await s.admin.mutation(api.messaging.adminReply.claim, {
       sessionId: s.sessionId,
-      requestId: "extra-failure",
+      requestId: "d9aad35d-6a7f-4739-8231-4ee819fed005",
       content: "One more detail.",
     });
     await s.admin.mutation(api.messaging.adminReply.fail, {
-      requestId: "extra-failure",
+      requestId: "d9aad35d-6a7f-4739-8231-4ee819fed005",
       error: "Delivery not confirmed",
     });
     await s.admin.mutation(api.messaging.adminChat.setStaffTask, {
@@ -537,20 +537,20 @@ describe("automatic responder lifecycle", () => {
 
 it("preserves a pending staff send against a second tab's reply claim", async () => {
   const s = await setup();
-  await s.admin.mutation(api.messaging.adminReply.claim, { sessionId: s.sessionId, requestId: 'first-tab', content: 'First reply' });
-  await expect(s.admin.mutation(api.messaging.adminReply.claim, { sessionId: s.sessionId, requestId: 'second-tab', content: 'Second reply' })).rejects.toThrow('A staff reply is pending');
-  await s.admin.mutation(api.messaging.adminReply.fail, { requestId: 'first-tab', error: 'Channel failed' });
+  await s.admin.mutation(api.messaging.adminReply.claim, { sessionId: s.sessionId, requestId: '068187c5-0a2d-4cf8-86f6-bd9416bd5418', content: 'First reply' });
+  await expect(s.admin.mutation(api.messaging.adminReply.claim, { sessionId: s.sessionId, requestId: '009fbe85-7301-4369-8242-2d73dbabfce3', content: 'Second reply' })).rejects.toThrow('A staff reply is pending');
+  await s.admin.mutation(api.messaging.adminReply.fail, { requestId: '068187c5-0a2d-4cf8-86f6-bd9416bd5418', error: 'Channel failed' });
   expect(await s.detail()).toMatchObject({ inboxReason: 'send_failed', inboxSendError: 'Channel failed', needsReply: true });
   // Failure releases the send lock so staff can deliberately retry.
-  expect(await s.admin.mutation(api.messaging.adminReply.claim, { sessionId: s.sessionId, requestId: 'retry-tab', content: 'Retry reply' })).toMatchObject({ state: 'new' });
+  expect(await s.admin.mutation(api.messaging.adminReply.claim, { sessionId: s.sessionId, requestId: 'cce61125-0d11-4661-85fb-08e4e1d85870', content: 'Retry reply' })).toMatchObject({ state: 'new' });
 });
 
 it("preserves pending extra reply failures against stale Reopen", async () => {
   const s = await setup();
   await s.admin.mutation(api.messaging.adminChat.setSessionStatus, { sessionId: s.sessionId, status: 'resolved' });
-  await s.admin.mutation(api.messaging.adminReply.claim, { sessionId: s.sessionId, requestId: 'extra-pending', content: 'Extra detail' });
+  await s.admin.mutation(api.messaging.adminReply.claim, { sessionId: s.sessionId, requestId: 'f7b4e11f-2c6c-4ccf-8d8a-d1015871c588', content: 'Extra detail' });
   await expect(s.admin.mutation(api.messaging.adminChat.setSessionStatus, { sessionId: s.sessionId, status: 'open' })).rejects.toThrow('A staff reply is pending');
-  await s.admin.mutation(api.messaging.adminReply.fail, { requestId: 'extra-pending', error: 'Channel failed' });
+  await s.admin.mutation(api.messaging.adminReply.fail, { requestId: 'f7b4e11f-2c6c-4ccf-8d8a-d1015871c588', error: 'Channel failed' });
   expect(await s.detail()).toMatchObject({ inboxReason: 'send_failed', inboxSendError: 'Channel failed', needsReply: true });
   await s.admin.mutation(api.messaging.adminChat.setSessionStatus, { sessionId: s.sessionId, status: 'open' });
   expect(await s.detail()).toMatchObject({ inboxState: 'processing', staffTask: 'Review conversation' });
@@ -632,7 +632,7 @@ describe("chat desk controls", () => {
 
   it("keeps an in-flight reply and queue state when a stale list action settles it", async () => {
     const { admin, sessionId, guestId, detail } = await setup();
-    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: "pending-settle", content: "Yes" });
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: "d7690b8b-fc43-40da-8d75-19bb563cf10f", content: "Yes" });
     await expect(admin.mutation(chat.settleGuestMessage, { sessionId, messageId: guestId })).rejects.toThrow("reply is pending");
     expect(await detail()).toMatchObject({ inboxState: "processing", inboxReason: "sending" });
     expect((await detail()).settledGuestMessageId).toBeUndefined();
@@ -679,7 +679,7 @@ describe("chat desk controls", () => {
 
   it("rejects over-limit staff replies and accepts the exact limit", async () => {
     const { admin, sessionId } = await setup();
-    const args = { sessionId, requestId: "length-check" };
+    const args = { sessionId, requestId: "9e4c5e96-c4e9-4c0d-8e61-57143bfabb73" };
     const claim = api.messaging.adminReply.claim;
     await expect(admin.mutation(claim, { ...args, content: "a".repeat(1001) })).rejects.toThrow("1 and 1000");
     await expect(admin.mutation(claim, { ...args, content: "a".repeat(1000) })).resolves.toMatchObject({ state: "new" });
