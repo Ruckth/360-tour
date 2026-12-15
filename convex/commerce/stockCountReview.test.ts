@@ -411,28 +411,6 @@ it('turns a found lot into a real lot at posting, and posts a found lot tied to 
   expect(available.lots.reduce((sum, lot) => sum + lot.onHand, 0)).toBe(20);
 });
 
-it('skips a found lot whose code was taken with another expiry before posting, and lists it', async () => {
-  const f = await fixture();
-  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum, f.robe] } });
-  await f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code: 'L-0700', expiresAt: Date.now() + 60 * DAY });
-  await f.countAs(sessionId, { 'Serum L-0390': 4, 'Serum L-0431': 6, 'Serum L-0700': 2, Robe: 9 });
-  await f.send(sessionId);
-  await f.reasonAll(sessionId);
-  await f.approve(sessionId);
-  // Between approval and the first page, another branch receives L-0700 with a different expiry.
-  await f.t.run(ctx => writeStockMovement(ctx, {
-    branchId: f.otherBranchId, variantId: f.serum, delta: 1, kind: 'purchase_receipt', sourceKey: 'other-branch', actor: 'buyer',
-    lotReceipt: { code: 'L-0700', expiresAt: Date.now() + 30 * DAY },
-  }));
-  await f.drain();
-  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', postedLines: 1, skippedLines: 1 });
-  const skipped = (await f.reviewLines(sessionId)).find(row => row.lotCode === 'L-0700');
-  expect(skipped).toMatchObject({ postSkip: 'lot_code_taken', posted: false });
-  // The skipped item is left for a recount.
-  expect(await f.level(f.serum)).toMatchObject({ onHand: 10, needsRecount: true });
-  expect((await f.level(f.robe))!.onHand).toBe(9);
-});
-
 it('releases the newest holds when a count leaves fewer units than are held, and the item still reconciles', async () => {
   const f = await fixture();
   const hold = (variantId: Id<'productVariants'>, quantity: number, tag: string) => f.t.run(ctx => reserveStock(ctx, {
@@ -868,11 +846,11 @@ it('goes back to full posting pages after a page’s worth of one-line runs once
   expect(await f.session(sessionId)).toMatchObject({ state: 'posted', postedLines: 1, skippedLines: 0 });
 });
 
-it('keeps Block locked when a whole-branch round posts with a skipped line, and leaves that item for a recount', async () => {
+it('skips a found lot whose code another branch took before posting, lists it, keeps Block locked and leaves that item for a recount', async () => {
   const f = await fixture();
   const sessionId = await f.start();
   await f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code: 'L-0700', expiresAt: Date.now() + 60 * DAY });
-  await f.countAs(sessionId, { Robe: 10, 'Serum L-0390': 4, 'Serum L-0431': 6, 'Serum L-0700': 2, Candle: 0, Oil: 0 });
+  await f.countAs(sessionId, { Robe: 9, 'Serum L-0390': 4, 'Serum L-0431': 6, 'Serum L-0700': 2, Candle: 0, Oil: 0 });
   await f.send(sessionId);
   await f.reasonAll(sessionId);
   await f.approve(sessionId);
@@ -883,9 +861,11 @@ it('keeps Block locked when a whole-branch round posts with a skipped line, and 
   }));
   await f.drain();
   expect(await f.session(sessionId)).toMatchObject({ state: 'posted', skippedLines: 1 });
+  expect((await f.reviewLines(sessionId)).find(row => row.lotCode === 'L-0700')).toMatchObject({ postSkip: 'lot_code_taken', posted: false });
   expect((await f.policy())?.blockUnlockedAt).toBeUndefined();
   expect((await f.policy())?.lastFullCountAt).toBeUndefined();
   expect(await f.level(f.serum)).toMatchObject({ onHand: 10, needsRecount: true });
+  expect((await f.level(f.robe))!.onHand).toBe(9);
   await expect(f.review(sessionId)).resolves.toMatchObject({ posting: { skipped: 1, fullCount: false } });
 });
 
