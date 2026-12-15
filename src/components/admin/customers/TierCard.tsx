@@ -15,6 +15,7 @@ import { metal, playOnce, reducedMotion, TierLadder, type HeldTier } from "./Tie
 /** A promotion this recent flips the card once when the profile shows it: long enough to catch the guest's next visit to the desk. */
 const FLIP_WINDOW_MS = 7 * 86_400_000;
 const SPARKS = 16;
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
 /** One key per guest and tier; it holds the promotion time, so a later promotion to the same tier flips again. */
 const flipKey = (customerId: string, tier: HeldTier) => `admin:customers:tier-flip:${customerId}:${tier}`;
@@ -73,7 +74,7 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
   const label = TIER_LABEL[tier];
   const next = NEXT_TIER[tier];
   const from = tier === "bronze" ? 0 : TIER_FROM[tier];
-  const progress = next ? Math.min(1, Math.max(0, (tierSpend - from) / (next.from - from))) : 1;
+  const progress = next ? clamp01((tierSpend - from) / (next.from - from)) : 1;
   const since = [tierAt === null ? null : `${label} since ${staffDate(tierAt)}`, value.stays ? pluralize(value.stays, "stay") : null].filter(Boolean).join(" · ");
 
   // Once per promotion: the card turns from its back to the new metal. Marked only when the flip
@@ -96,7 +97,8 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
     if (!(event.target instanceof Element) || !card.contains(event.target) || event.target.closest("button") || reducedMotion()) return;
     const box = card.getBoundingClientRect();
     if (!box.width || !box.height) return;
-    const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
+    // Clamped: a touch drag keeps reporting to the card after it passes the edge.
+    const x = clamp01((event.clientX - box.left) / box.width), y = clamp01((event.clientY - box.top) / box.height);
     card.dataset.tilt = "";
     card.style.setProperty("--rx", `${((0.5 - y) * 16).toFixed(2)}deg`);
     card.style.setProperty("--ry", `${((x - 0.5) * 22).toFixed(2)}deg`);

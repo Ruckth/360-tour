@@ -286,4 +286,14 @@ describe("Tier card motion", () => {
     expect(tilted()).toBe(false);
   });
 
+  it("keeps the tilt in range when a drag carries on past the card's edge", async () => {
+    state.value = value();
+    await render();
+    stubBox();
+    await point("pointermove", 450, -100);
+    expect([angle("--rx"), angle("--ry")]).toEqual(["8.00deg", "11.00deg"]);
+    await point("pointermove", -200, 400);
+    expect([angle("--rx"), angle("--ry")]).toEqual(["-8.00deg", "-11.00deg"]);
+  });
+
 });
