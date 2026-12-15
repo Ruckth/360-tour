@@ -11,7 +11,7 @@ import { orderPath } from "@/components/checkout/checkout-source";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDate } from "@/shared/format/dates";
-import { ExpiredLotCode, LotsBoundary } from "./ExpiredLotsCard";
+import { ExpiredLotCode, itemName, lotCodeText, LotsBoundary } from "./ExpiredLotsCard";
 import { createOperationKey, parseStockError } from "./stock-format";
 import { FixExpirySheet } from "./StockLotCorrection";
 
@@ -29,7 +29,6 @@ type Picks = Partial<Record<Id<"stockLots">, number>>;
 /** Refusals that mean a lot changed after the review (also its date fixed elsewhere): reload instead of retrying. */
 const STALE_CODES = new Set(["STALE_STOCK_LOT", "STOCK_FOUND_NOT_FREE", "STOCK_LOT_NOT_EXPIRED"]);
 
-const lotName = (lot: ExpiredLot) => [lot.productName, lot.label].filter(Boolean).join(" · ");
 const defaultPicks = (lots: ExpiredLot[]): Picks =>
   Object.fromEntries(lots.filter((lot) => lot.writable > 0).map((lot) => [lot.lotId, lot.writable]));
 /** The review's order: lots that look typed wrong first, then the oldest. */
@@ -174,7 +173,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
   } else if (phase.kind === "stale") {
     const lot = phase.lot;
     body = (
-      <Callout tone="warning" role="alert" title={lot ? t("staleTitle", { product: lotName(lot), code: lot.unidentified ? t("unidentified") : lot.code }) : undefined}>
+      <Callout tone="warning" role="alert" title={lot ? t("staleTitle", { product: itemName(lot), code: lotCodeText(t, lot) }) : undefined}>
         {t("staleBody")}
       </Callout>
     );
@@ -195,7 +194,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
         <ul className="grid gap-1 text-sm">
           {ticked.map((lot) => (
             <li key={lot.lotId} className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5 last:border-0">
-              <span className="min-w-0">{lotName(lot)} · <ExpiredLotCode lot={lot} /></span>
+              <span className="min-w-0">{itemName(lot)} · <ExpiredLotCode lot={lot} /></span>
               <span className="font-mono tabular-nums">−{lot.writable}</span>
             </li>
           ))}
@@ -263,7 +262,7 @@ function ReviewLot({ lot, found, onChange, onFixDate }: {
   onFixDate?: () => void;
 }) {
   const t = useTranslations("Commerce.stock.lots");
-  const code = lot.unidentified ? t("unidentified") : lot.code;
+  const code = lotCodeText(t, lot);
   const ticked = found !== undefined;
   const shown = found ?? lot.writable;
   const missing = lot.writable - shown;
@@ -273,10 +272,10 @@ function ReviewLot({ lot, found, onChange, onFixDate }: {
       <div className="flex items-start gap-3">
         {lot.writable > 0 ? (
           <SelectCheckbox checked={ticked} onChange={() => onChange(ticked ? undefined : lot.writable)}
-            label={t("select", { product: lotName(lot), code })} className="size-11 shrink-0" />
+            label={t("select", { product: itemName(lot), code })} className="size-11 shrink-0" />
         ) : null}
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-foreground">{lotName(lot)}</p>
+          <p className="font-medium text-foreground">{itemName(lot)}</p>
           <p className="text-sm text-muted-foreground">
             <ExpiredLotCode lot={lot} />
             {lot.unidentified ? null : <> · {t("expiredOn", { date: staffDate(lot.expiresAt) })}</>}

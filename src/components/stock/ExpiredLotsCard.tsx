@@ -16,8 +16,16 @@ import { cn } from "@/lib/utils";
 export type ExpiredLotsReview = FunctionReturnType<typeof api.commerce.stockLots.expiredLotsReview>;
 type ExpiredLotSummary = ExpiredLotsReview["lots"][number];
 type LotName = Pick<ExpiredLotSummary, "code" | "unidentified" | "likelyTypedWrong">;
+type LotsCopy = ReturnType<typeof useTranslations<"Commerce.stock.lots">>;
 
-/** The lot's printed code, or the placeholder name for units returned before tracking began. */
+/** The item a lot belongs to: product, then variant label. */
+export const itemName = (lot: { productName?: string; label?: string }) => [lot.productName, lot.label].filter(Boolean).join(" · ");
+
+/** The lot's printed code as text, or the placeholder name for units returned before tracking began. */
+export const lotCodeText = <Lot extends { code?: string; unidentified: boolean }>(t: LotsCopy, lot: Lot): string | Lot["code"] =>
+  lot.unidentified ? t("unidentified") : lot.code;
+
+/** The lot's printed code, or the placeholder badge for units returned before tracking began. */
 export function ExpiredLotCode({ lot }: { lot: LotName }) {
   const t = useTranslations("Commerce.stock.lots");
   return (
@@ -95,7 +103,7 @@ export function ExpiredLotsCard({ review, onReview }: { review: ExpiredLotsRevie
           <tbody>
             {review.lots.map((lot) => (
               <tr key={lot.lotId} className="border-b border-border/60 last:border-0">
-                <td className="py-1.5 pr-3">{[lot.productName, lot.label].filter(Boolean).join(" · ")}</td>
+                <td className="py-1.5 pr-3">{itemName(lot)}</td>
                 <td className="py-1.5 pr-3"><ExpiredLotCode lot={lot} /></td>
                 <td className="py-1.5 pr-3 whitespace-nowrap">{lot.unidentified ? "—" : staffDate(lot.expiresAt)}</td>
                 <td className="py-1.5 text-right font-mono tabular-nums">{lot.onHand}</td>

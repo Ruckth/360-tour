@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
-import { LotsBoundary } from "./ExpiredLotsCard";
+import { itemName, LotsBoundary } from "./ExpiredLotsCard";
 import { createOperationKey, parseStockError } from "./stock-format";
 
 export type LotCorrectionPreview = FunctionReturnType<typeof api.commerce.stockLots.previewLotCorrection>;
@@ -30,7 +30,6 @@ type Refusal = { kind: "stale"; by?: string; at?: number; current?: LotDetails }
 
 /** The lot names the sheets need from wherever they open. */
 export type LotLabel = { lotId: Id<"stockLots">; code: string; productName?: string; label?: string };
-const productOf = (lot: Pick<LotLabel, "productName" | "label">) => [lot.productName, lot.label].filter(Boolean).join(" · ");
 
 const dayOf = (ms: number) => resortMidnight(resortTodayIso(ms));
 
@@ -219,7 +218,7 @@ export function FixExpirySheet({ branchId, lot, likelyTypedWrong, onClose, onSav
   const header = (
     <>
       <SheetTitle>{t("fix.title")}</SheetTitle>
-      <SheetDescription>{t("fix.description", { product: productOf(lot), code: lot.code })}</SheetDescription>
+      <SheetDescription>{t("fix.description", { product: itemName(lot), code: lot.code })}</SheetDescription>
     </>
   );
   return (
@@ -372,7 +371,7 @@ export function CorrectLotSheet({ branchId, branchName, lot, editable = true, on
   const header = (
     <>
       <SheetTitle>{t(canCorrect ? "correct.title" : "correct.viewTitle", { code: lot.code })}</SheetTitle>
-      <SheetDescription>{productOf(lot)}</SheetDescription>
+      <SheetDescription>{itemName(lot)}</SheetDescription>
     </>
   );
   return (

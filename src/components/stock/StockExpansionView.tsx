@@ -38,6 +38,7 @@ import {
   stockReturnLabel,
 } from "./stock-format";
 import { useResolvedStockVariants, useStockDirtyGuard } from "./StockFormGuard";
+import { lotCodeText } from "./ExpiredLotsCard";
 import { LotDetailPanel } from "./StockLotDetailPanel";
 import { MovementInspectSheet } from "./MovementInspectSheet";
 import { CreateTransferSheet } from "./CreateTransferSheet";
@@ -457,9 +458,10 @@ export function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
                       <div>
                         <p className="font-medium">{[lot.name, lot.label, lot.sku].filter(Boolean).join(" · ") || t("item")}</p>
                         <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                          {lot.unidentified
-                            ? <span>{lots("unidentified")} · {t("onHand", { count: lot.onHand })}</span>
-                            : <span>{lot.code ?? t("lot")} · {t("onHand", { count: lot.onHand })} · {t(lot.expired ? "expiredOn" : "expiresOn", { date: staffDate(lot.expiresAt) })}</span>}
+                          <span>
+                            {lotCodeText(lots, lot) ?? t("lot")} · {t("onHand", { count: lot.onHand })}
+                            {lot.unidentified ? null : <> · {t(lot.expired ? "expiredOn" : "expiresOn", { date: staffDate(lot.expiresAt) })}</>}
+                          </span>
                           {lot.sellsFirst ? <StatusBadge tone="success" label={t("sellsFirst")} /> : null}
                         </p>
                       </div>

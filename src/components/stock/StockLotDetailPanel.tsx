@@ -19,6 +19,7 @@ import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { lotCodeText } from "./ExpiredLotsCard";
 import { CorrectLotSheet, type LotLabel } from "./StockLotCorrection";
 import { LotHistory } from "./StockLotHistory";
 import type { BalancePickerRow } from "./StockVariantPicker";
@@ -292,7 +293,7 @@ export function LotDetailPanel({
                 <tbody>
                   {balances.lots.map((lot) => {
                     // The placeholder lot for units returned before tracking has no real code or date.
-                    const code = lot.unidentified ? lotCopy("unidentified") : lot.code;
+                    const code = lotCodeText(lotCopy, lot);
                     return (
                     <tr key={lot.lotId} className={lot.lotId === requestedLotId ? "bg-muted/50" : undefined}>
                       <td data-label="Lot code" className={lot.unidentified ? "font-medium" : "font-mono font-medium"}>
