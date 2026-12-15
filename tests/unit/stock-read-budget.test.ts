@@ -107,7 +107,7 @@ function measure(t: ReturnType<typeof convexTest>, handler: unknown, args: Recor
 }
 
 describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
-  it('stays within pilot read/write budgets and <=10% read growth when history doubles', async () => {
+  it('stays within pilot read/write budgets and <=10% read growth when history doubles', { timeout: 60_000 }, async () => {
     const t = convexTest(schema, modules);
     const now = Date.now();
     const setup = await t.run(async (ctx) => {

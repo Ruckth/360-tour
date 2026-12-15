@@ -50,13 +50,13 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
     await page.setViewportSize(viewport);
     await page.goto(path);
     const nav = page.getByRole('navigation', { name: 'Stock pages' });
-    await expect(nav.getByRole('link')).toHaveCount(5);
+    await expect(nav.getByRole('link')).toHaveCount(6);
     await expect(nav.getByRole('link', { name: 'Purchasing' })).toHaveAttribute('aria-current', 'page');
     const pageOverflows = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(pageOverflows).toBe(false);
     const navLinks = nav.getByRole('link');
     await navLinks.first().focus();
-    for (let index = 1; index < 5; index++) {
+    for (let index = 1; index < 6; index++) {
       await page.keyboard.press('Tab');
       await expect(navLinks.nth(index)).toBeFocused();
     }
@@ -376,7 +376,7 @@ test('Stock sections stay keyboard reachable with an expanded sidebar, icon rail
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/stock\/activity/);
   await page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).first().click();
-  await expect(local.getByRole('link')).toHaveCount(5);
+  await expect(local.getByRole('link')).toHaveCount(6);
   await expect(local.getByRole('link', { name: 'Activity' })).toHaveAttribute('aria-current', 'page');
   await page.setViewportSize({ width: 390, height: 844 });
   await local.getByRole('link', { name: 'Balances' }).focus();
