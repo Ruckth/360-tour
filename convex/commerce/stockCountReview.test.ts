@@ -1158,7 +1158,9 @@ it('says only the owner can approve when every lead counted', async () => {
   await f.reasonAll(sessionId);
   await expect(f.review(sessionId)).resolves.toMatchObject({ approval: { status: 'ownerOnly', activeLeads: 2 } });
   await expect(f.approve(sessionId, f.lead2)).rejects.toMatchObject({
-    data: expect.objectContaining({ code: 'COUNT_APPROVER_COUNTED', message: 'Every lead here counted in this count, so only the owner can approve it.' }) as unknown,
+    data: expect.objectContaining({
+      code: 'COUNT_APPROVER_COUNTED', approver: 'owner', message: 'Every lead here counted in this count, so only the owner can approve it.',
+    }) as unknown,
   });
   await expect(f.approve(sessionId, f.owner)).resolves.toMatchObject({ selfApproved: false });
 });
@@ -1477,7 +1479,7 @@ it('counts the changed lines that would end below 0 at posting, from live stock,
   expect(bounded.lines).toBeGreaterThan(1);
 });
 
-it('reads a counter’s own counts and their recount lines on the server, and says only the owner may approve in the refusal', async () => {
+it('reads a counter’s own counts on the server, and how many sent-back lines wait for each viewer', async () => {
   const f = await fixture();
   const mine = async (sessionId: Id<'stockCountSessions'>, as: typeof f.lead) =>
     (await as.query(count.countLines, { branchId: f.branchId, sessionId, mine: true, paginationOpts: { numItems: 25, cursor: null } })).page.map(row => row.label.split(' ')[0]);
@@ -1498,14 +1500,4 @@ it('reads a counter’s own counts and their recount lines on the server, and sa
   await expect(f.review(sessionId)).resolves.toMatchObject({ totals: { recountLines: { lines: 2, atLeast: false } } });
   // Sent-back lines leave the counter's own counts until counted again.
   expect(await mine(sessionId, f.second)).toEqual(['Oil']);
-});
-
-it('marks the owner-only refusal so it can say only the owner may approve', async () => {
-  const f = await fixture({ twoLeads: true });
-  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.candle] } });
-  await f.countAs(sessionId, { Robe: 9 }, f.lead);
-  await f.countAs(sessionId, { Candle: 0 }, f.lead2);
-  await f.send(sessionId, f.lead);
-  await f.reasonAll(sessionId);
-  await expect(f.approve(sessionId, f.lead2)).rejects.toMatchObject({ data: expect.objectContaining({ code: 'COUNT_APPROVER_COUNTED', approver: 'owner' }) as unknown });
 });
