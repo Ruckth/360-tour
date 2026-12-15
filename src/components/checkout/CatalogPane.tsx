@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { durationList, formatOptionPrice, hasDurations, priceFrom, serviceOptions, type ServiceOption } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
+import { useCountBump } from "@/hooks/use-count-bump";
 import { MAX_PRICE, catalogKey } from "convex/shared/orderMath";
 import { STAY_ADD_ON_CHARGE_UNIT_LABELS, stayAddOnMaxForProperty } from "convex/shared/stayAddOns";
 import type { Catalog, CatalogItem, OrderId, OrderLine, StayAddOnCatalogItem, TripStay } from "./types";
@@ -133,6 +134,7 @@ function searchTiles<T extends { name: string }>(tabs: { services: T[]; rooms: T
 export function CatalogPane({
   catalog,
   lines,
+  linesLoading = false,
   onAdd,
   orderId = null,
   tripStay = null,
@@ -145,6 +147,8 @@ export function CatalogPane({
 }: {
   catalog: Catalog | undefined;
   lines: readonly OrderLine[];
+  /** The order's lines haven't loaded yet: their counts aren't known, so no badge bumps from them. */
+  linesLoading?: boolean;
   onAdd: (item: CatalogItem) => void | Promise<string | null | void>;
   orderId?: OrderId | null;
   tripStay?: TripStay | null;
@@ -230,6 +234,7 @@ export function CatalogPane({
       key={tile.key}
       tile={tile}
       count={onOrder.get(tile.key) ?? 0}
+      bumpScope={linesLoading ? null : saleId}
       onAdd={onAdd}
       onOpenStayAddOn={(addOn) => setSheetAddOn({ saleId, addOn })}
       picking={picking === tile.key}
@@ -375,14 +380,16 @@ export function CatalogPane({
   );
 }
 
-function CatalogTile({ tile, count, onAdd, onOpenStayAddOn, picking, onPick }: {
-  tile: Tile; count: number; onAdd: (item: CatalogItem) => void | Promise<string | null | void>; onOpenStayAddOn: (addOn: StayAddOnCatalogItem) => void; picking: boolean; onPick: (open: boolean) => void;
+function CatalogTile({ tile, count, bumpScope, onAdd, onOpenStayAddOn, picking, onPick }: {
+  tile: Tile; count: number; bumpScope: number | null; onAdd: (item: CatalogItem) => void | Promise<string | null | void>; onOpenStayAddOn: (addOn: StayAddOnCatalogItem) => void; picking: boolean; onPick: (open: boolean) => void;
 }) {
   // Its own id, so ids stay unique per tile (tile keys can hold spaces, so they can't be ids).
   const pickerId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const firstOption = useRef<HTMLButtonElement>(null);
+  // The badge bumps once when this tile's count goes up in the same sale (Web Animations, not Motion).
+  const badge = useCountBump<HTMLSpanElement>(bumpScope, count);
   // The picker opens at once, with no animation: Motion would push Checkout over its route bundle
   // budget. Focus moves in without a jump, then the whole picker scrolls into view, so a tile near
   // the bottom doesn't leave its lengths off-screen.
@@ -425,7 +432,7 @@ function CatalogTile({ tile, count, onAdd, onOpenStayAddOn, picking, onPick }: {
         <span className="relative self-stretch">
           <CheckoutPhoto src={tile.imageUrl} kind={tile.kind} className="h-full min-h-[3.75rem] w-full @min-[34rem]:min-h-[72px]" />
           {count ? (
-            <span className="absolute top-1 left-1 min-w-5 rounded-full bg-primary px-1 text-center text-xs leading-5 font-semibold text-primary-foreground shadow">
+            <span ref={badge} className="absolute top-1 left-1 min-w-5 rounded-full bg-primary px-1 text-center text-xs leading-5 font-semibold text-primary-foreground shadow">
               {count}<span className="sr-only"> on the order</span>
             </span>
           ) : null}
