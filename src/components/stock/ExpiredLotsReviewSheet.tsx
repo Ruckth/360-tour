@@ -13,6 +13,7 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDate } from "@/shared/format/dates";
 import { ExpiredLotCode, ExpiredLotsBoundary } from "./ExpiredLotsCard";
 import { createOperationKey, parseStockError } from "./stock-format";
+import { FixExpirySheet } from "./StockLotCorrection";
 
 export type ExpiredLot = FunctionReturnType<typeof api.commerce.stockLots.expiredLotsToWriteOff>["lots"][number];
 
@@ -31,6 +32,8 @@ const STALE_CODES = new Set(["STALE_STOCK_LOT", "STOCK_FOUND_NOT_FREE"]);
 const lotName = (lot: ExpiredLot) => [lot.productName, lot.label].filter(Boolean).join(" · ");
 const defaultPicks = (lots: ExpiredLot[]): Picks =>
   Object.fromEntries(lots.filter((lot) => lot.writable > 0).map((lot) => [lot.lotId, lot.writable]));
+/** The review's order: lots that look typed wrong first, then the oldest. */
+const reviewOrder = (a: ExpiredLot, b: ExpiredLot) => Number(b.likelyTypedWrong) - Number(a.likelyTypedWrong) || a.expiresAt - b.expiresAt;
 
 /**
  * Phone review at the shelf: tick the expired lots to write off, lower "Found on the shelf" for free units
@@ -76,10 +79,20 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [operationKey, setOperationKey] = useState(() => createOperationKey("expired-write-off"));
+  const [fixing, setFixing] = useState<ExpiredLot | null>(null);
+  /** The last date fix: the lot leaves the list, and comes back with its new date if that has passed too. */
+  const [fixed, setFixed] = useState<{ lot: ExpiredLot; sellsAgain: boolean; refreshed: boolean } | null>(null);
 
   if (pinned === null && live) {
     setPinned(live.lots);
     setPicks(defaultPicks(live.lots));
+  }
+  if (fixed && !fixed.refreshed && !fixed.sellsAgain && live && pinned) {
+    const fresh = live.lots.find((lot) => lot.lotId === fixed.lot.lotId && lot.expiresAt !== fixed.lot.expiresAt);
+    if (fresh) {
+      setFixed({ ...fixed, refreshed: true });
+      setPinned([...pinned.filter((lot) => lot.lotId !== fresh.lotId), fresh].sort(reviewOrder));
+    }
   }
   const lots = pinned ?? [];
   const ticked = lots.filter((lot) => picks[lot.lotId] !== undefined && lot.writable > 0);
@@ -98,6 +111,15 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
   function edit(next: Picks) {
     setPicks(next);
     setOperationKey(createOperationKey("expired-write-off"));
+  }
+
+  function dateFixed(lot: ExpiredLot, sellsAgain: boolean) {
+    setFixing(null);
+    setFixed({ lot, sellsAgain, refreshed: false });
+    setPinned((current) => current && current.filter((row) => row.lotId !== lot.lotId));
+    const next = { ...picks };
+    delete next[lot.lotId];
+    edit(next);
   }
 
   async function submit() {
@@ -194,7 +216,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
     body = (
       <ul className="grid gap-3">
         {lots.map((lot) => (
-          <ReviewLot key={lot.lotId} lot={lot} found={picks[lot.lotId]} onChange={(found) => {
+          <ReviewLot key={lot.lotId} lot={lot} found={picks[lot.lotId]} onFixDate={lot.unidentified ? undefined : () => setFixing(lot)} onChange={(found) => {
             const next = { ...picks };
             if (found === undefined) delete next[lot.lotId];
             else next[lot.lotId] = found;
@@ -210,9 +232,19 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
     );
   }
 
+  const fixedNotice = fixed && phase.kind === "review" ? (
+    <Callout tone="success" role="status" className="mb-3">
+      {t(fixed.sellsAgain ? "fix.doneSells" : "fix.doneStill", { code: fixed.lot.code })}
+    </Callout>
+  ) : null;
+
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">{body}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">{fixedNotice}{body}</div>
+      {fixing ? (
+        <FixExpirySheet branchId={branchId} lot={fixing} likelyTypedWrong={fixing.likelyTypedWrong}
+          onClose={() => setFixing(null)} onSaved={({ sellsAgain }) => dateFixed(fixing, sellsAgain)} />
+      ) : null}
       {footer ? (
         <div className="grid gap-2 border-t border-border px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
           {error ? <p role="alert" className="text-sm font-medium text-destructive">{error}</p> : null}
@@ -223,7 +255,13 @@ function ReviewBody({ branchId, branchName, onClose, onBusy }: {
   );
 }
 
-function ReviewLot({ lot, found, onChange }: { lot: ExpiredLot; found: number | undefined; onChange: (found: number | undefined) => void }) {
+function ReviewLot({ lot, found, onChange, onFixDate }: {
+  lot: ExpiredLot;
+  found: number | undefined;
+  onChange: (found: number | undefined) => void;
+  /** Absent for the placeholder lot, whose date can't be fixed. */
+  onFixDate?: () => void;
+}) {
   const t = useTranslations("Commerce.stock.lots");
   const code = lot.unidentified ? t("unidentified") : lot.code;
   const ticked = found !== undefined;
@@ -251,11 +289,19 @@ function ReviewLot({ lot, found, onChange }: { lot: ExpiredLot; found: number | 
           {t("typedWrongHint", { date: staffDate(lot.receivedAt), days: Math.abs(days), direction: days < 0 ? "before" : "after" })}
         </p>
       ) : null}
-      <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-        <div><dt className="text-muted-foreground">{t("onHand")}</dt><dd className="font-mono tabular-nums">{lot.onHand}</dd></div>
-        {lot.unchecked ? null : <div><dt className="text-muted-foreground">{t("held")}</dt><dd className="font-mono tabular-nums">{lot.held}</dd></div>}
-        {lot.inBins ? <div><dt className="text-muted-foreground">{t("inBins")}</dt><dd className="font-mono tabular-nums">{lot.inBins}</dd></div> : null}
-      </dl>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <div><dt className="text-muted-foreground">{t("onHand")}</dt><dd className="font-mono tabular-nums">{lot.onHand}</dd></div>
+          {lot.unchecked ? null : <div><dt className="text-muted-foreground">{t("held")}</dt><dd className="font-mono tabular-nums">{lot.held}</dd></div>}
+          {lot.inBins ? <div><dt className="text-muted-foreground">{t("inBins")}</dt><dd className="font-mono tabular-nums">{lot.inBins}</dd></div> : null}
+        </dl>
+        {/* Fix date sits in the lot's number row: a second answer beside the write-off, one tap away. */}
+        {onFixDate ? (
+          <Button type="button" size="sm" variant="outline" className="ml-auto min-h-11 sm:min-h-9" aria-label={t("fixDateFor", { code })} onClick={onFixDate}>
+            {t("fixDate")}
+          </Button>
+        ) : null}
+      </div>
       {lot.unchecked ? <Callout tone="warning">{t("unchecked")}</Callout> : null}
       {lot.held ? (
         <Callout tone="warning" action={lot.heldOrderId ? (

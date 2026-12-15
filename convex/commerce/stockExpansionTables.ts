@@ -10,6 +10,12 @@ export const transferEvidence = v.object({
 });
 export const lotReceipt = v.object({ code: v.string(), expiresAt: v.number() });
 
+/** The details a person can correct on a lot. Quantity changes only through the ledger; lots carry no cost. */
+export const lotDetails = v.object({
+  code: v.string(), supplierCode: v.optional(v.string()), expiresAt: v.number(), receivedAt: v.optional(v.number()),
+});
+export const lotCorrectionReason = v.union(v.literal('typed_wrong'), v.literal('supplier_changed'), v.literal('other'));
+
 export const lotConversionBranch = v.object({
   branchId: v.id('branches'), expectedRevision: v.number(),
   lots: v.array(v.object({ code: v.string(), expiresAt: v.number(), quantity: v.number() })),
@@ -41,6 +47,13 @@ export const stockExpansionTables = {
     .index('by_lotId', ['lotId'])
     .index('by_branchId_and_inStock_and_expiresAt', ['branchId', 'inStock', 'expiresAt'])
     .index('by_branchId_and_variantId_and_inStock_and_expiresAt', ['branchId', 'variantId', 'inStock', 'expiresAt']),
+
+  /** One row per correction of a lot's details, from the branch it was made at. Nothing is ever deleted. */
+  stockLotCorrections: defineTable({
+    lotId: v.id('stockLots'), variantId: v.id('productVariants'), branchId: v.id('branches'),
+    actor: v.string(), actorLabel: v.string(), reasonCode: lotCorrectionReason, reason: v.optional(v.string()),
+    before: lotDetails, after: lotDetails, createdAt: v.number(),
+  }).index('by_lotId_and_createdAt', ['lotId', 'createdAt']),
 
   stockLotCountSessions: defineTable({
     branchId: v.id('branches'), variantId: v.id('productVariants'), actor: v.string(),

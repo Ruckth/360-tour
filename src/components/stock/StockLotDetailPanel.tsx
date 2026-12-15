@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useRef, useState, type FormEvent } from "react";
+import { useTranslations } from "use-intl";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { Callout, ChoiceGroup, EditorSheet, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
@@ -18,6 +19,8 @@ import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { createOperationKey, parseStockError, parseWholeQuantity } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { CorrectLotSheet, type LotLabel } from "./StockLotCorrection";
+import { LotHistory } from "./StockLotHistory";
 import type { BalancePickerRow } from "./StockVariantPicker";
 
 export function LotDetailPanel({
@@ -59,6 +62,9 @@ export function LotDetailPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [linkedLotSettled, setLinkedLotSettled] = useState(false);
+  const lotCopy = useTranslations("Commerce.stock.lots");
+  const [correcting, setCorrecting] = useState<LotLabel | null>(null);
+  const [historyLot, setHistoryLot] = useState<{ lotId: Id<"stockLots">; code: string } | null>(null);
 
   const isLotDirty = qtyText.trim() !== "" || reason.trim() !== "" || lotCode.trim() !== "" || lotExpiry !== "";
   useUnsavedGuard(isLotDirty);
@@ -280,6 +286,7 @@ export function LotDetailPanel({
                     <th scope="col" className="text-right">Reserved</th>
                     {balances.assigned > 0 ? <th scope="col" className="text-right">In bins</th> : null}
                     <th scope="col" className="text-right">Sellable</th>
+                    <th scope="col"><span className="sr-only">{lotCopy("actions")}</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -303,12 +310,33 @@ export function LotDetailPanel({
                       <td data-label="Sellable" className="font-mono tabular-nums text-right">
                         {lot.available}
                       </td>
+                      <td data-label={lotCopy("actions")} className="text-right">
+                        {lot.code ? (
+                          <span className="inline-flex flex-wrap justify-end gap-1">
+                            <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8"
+                              aria-label={lotCopy(balances.canAdjust ? "correct.actionFor" : "correct.viewFor", { code: lot.code })}
+                              onClick={() => setCorrecting({ lotId: lot.lotId, code: lot.code!, productName: variant.productName, label: variant.label })}>
+                              {lotCopy(balances.canAdjust ? "correct.action" : "correct.view")}
+                            </Button>
+                            <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-8"
+                              aria-label={lotCopy("history.showFor", { code: lot.code })} aria-pressed={historyLot?.lotId === lot.lotId}
+                              onClick={() => setHistoryLot(historyLot?.lotId === lot.lotId ? null : { lotId: lot.lotId, code: lot.code! })}>
+                              {lotCopy("history.show")}
+                            </Button>
+                          </span>
+                        ) : null}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
           </Card>
+
+          {historyLot ? (
+            <LotHistory key={historyLot.lotId} branchId={branchId} lotId={historyLot.lotId} code={historyLot.code} variantId={variant.variantId}
+              onClose={() => setHistoryLot(null)} />
+          ) : null}
 
           {balances.canAdjust ? (
             <Card className="px-3">
@@ -475,6 +503,13 @@ export function LotDetailPanel({
           )}
         </>
       )}
+      {correcting ? (
+        <CorrectLotSheet branchId={branchId} branchName={branchName ?? ""} lot={correcting} onClose={() => setCorrecting(null)}
+          onSaved={(changed) => {
+            setCorrecting(null);
+            onSuccess(lotCopy("correct.saved", { count: changed }));
+          }} />
+      ) : null}
       {conversionOpen ? <LotConversionSheet
         branchId={branchId}
         variantId={variant.variantId}

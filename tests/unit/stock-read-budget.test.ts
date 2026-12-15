@@ -756,3 +756,113 @@ describe('expired lot review budgets', () => {
     expect(sheet.db.bytes).toBeLessThanOrEqual(READ_BUDGET_BYTES);
   }, 600_000);
 });
+
+describe('lot correction budgets', () => {
+  const lead = { issuer: 'test', subject: 'lot-fixer', tokenIdentifier: 'test|lot-fixer', email: 'lotfixer@example.com', emailVerified: true };
+  const day = 86_400_000;
+
+  /**
+   * One lot of a tracked item at `branches` branches (a lead at every one), each with `holds` one-unit holds on it,
+   * `bins` bin positions at the first branch, `movements` sales of the lot there and `corrections` corrections made
+   * from every branch in turn.
+   */
+  async function seedLot(shape: { branches: number; holds: number; bins: number; movements: number; corrections: number }) {
+    const t = convexTest(schema, modules);
+    const { branchId, lotId } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const branchIds: Id<'branches'>[] = [];
+      for (let b = 0; b < shape.branches; b++) branchIds.push(await seedTestBranch(ctx, b === 0 ? undefined : `branch-${b}`));
+      const staffGrantId = await ctx.db.insert('staffGrants', {
+        email: lead.email, role: 'cashier', tokenIdentifier: lead.tokenIdentifier, branchIds, createdAt: now, updatedAt: now, updatedByEmail: 'seed',
+      });
+      const roles = { requester: true, buyer: true, receiver: true, lead: true, approver: true };
+      for (const id of branchIds) await ctx.db.insert('stockGrants', { staffGrantId, branchId: id, roles, revision: 1, changedBy: 'seed', changedAt: now });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 1 });
+      const productId = await ctx.db.insert('products', { categoryId, name: 'Item', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 1, revision: 0 });
+      const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: '50 ml', productName: 'Item', price: 1000, status: 'active', revision: 0, lotTracked: true });
+      await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: now });
+      const expiresAt = now + 100 * day;
+      const lotId = await ctx.db.insert('stockLots', { variantId, code: 'L-1', expiresAt, receivedAt: now - 10 * day });
+      const onHand = shape.holds + shape.bins + 10;
+      for (const [index, id] of branchIds.entries()) {
+        await ctx.db.insert('stockLotBalances', { branchId: id, variantId, lotId, expiresAt, onHand, inStock: true, revision: 1 });
+        await ctx.db.insert('stockLevels', { branchId: id, variantId, productId, onHand, revision: 1, needsRecount: false });
+        for (let h = 0; h < shape.holds; h++) {
+          await ctx.db.insert('stockReservations', {
+            branchId: id, variantId, sourceKey: `hold-${index}-${h}`, quantity: 1, expiresAt: now + day,
+            allocations: [{ lotId, quantity: 1 }], state: 'active', actor: 'seed', createdAt: now,
+          });
+        }
+      }
+      const here = branchIds[0]!;
+      for (let b = 0; b < shape.bins; b++) {
+        const binId = await ctx.db.insert('stockBins', { branchId: here, name: `Bin ${b}`, normalizedName: `bin ${b}` });
+        await ctx.db.insert('stockBinPositions', { branchId: here, variantId, binId, lotId, quantity: 1 });
+      }
+      for (let m = 0; m < shape.movements; m++) {
+        const movementId = await ctx.db.insert('stockMovements', {
+          branchId: here, variantId, delta: -1, before: onHand, after: onHand - 1, kind: 'sale', sourceKey: `sale-${m}`,
+          actor: 'till', actorLabel: 'till@example.com', createdAt: now - m * 60_000,
+        });
+        await ctx.db.insert('stockLotMovements', { movementId, allocations: [{ lotId, quantity: 1 }] });
+      }
+      const details = { code: 'L-1', supplierCode: 'SUP-1', expiresAt, receivedAt: now - 10 * day };
+      for (let c = 0; c < shape.corrections; c++) {
+        await ctx.db.insert('stockLotCorrections', {
+          lotId, variantId, branchId: branchIds[c % branchIds.length]!, actor: lead.tokenIdentifier, actorLabel: lead.email,
+          reasonCode: 'other', reason: 'Label was smudged on arrival', before: details, after: details, createdAt: now - c * 60_000,
+        });
+      }
+      return { branchId: here, lotId };
+    });
+    return { t, branchId, lotId };
+  }
+
+  async function measure(t: ReturnType<typeof convexTest>, handler: unknown, args: Record<string, unknown>) {
+    return t.run(async (ctx) => {
+      const { db, stats } = countDb(ctx.db);
+      const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => lead } };
+      const result = await (handler as RawHandler)._handler(wrapped, args);
+      return { result, db: stats };
+    });
+  }
+
+  it('previews and lists the history of a lot on a realistic item (3 branches, 3 holds each, 5 bin positions)', async () => {
+    const { t, branchId, lotId } = await seedLot({ branches: 3, holds: 3, bins: 5, movements: 60, corrections: 5 });
+    const preview = await measure(t, stockLotEndpoints.previewLotCorrection, { branchId, lotId });
+    expect(preview.result).toMatchObject({ canCorrect: true, here: { onHand: 18, free: 10 } });
+    expect((preview.result as { holds: unknown[] }).holds).toHaveLength(9);
+    // Per branch holding it: access and that branch's holds; then the bins here. Measured 29 documents, 20 ranges, 10 KB.
+    expect(preview.db.documents).toBeLessThanOrEqual(40);
+    expect(preview.db.ranges).toBeLessThanOrEqual(30);
+    expect(preview.db.bytes).toBeLessThanOrEqual(16 * 1024);
+
+    const history = await measure(t, stockLotEndpoints.lotHistory, { branchId, lotId });
+    expect(history.result).toMatchObject({ more: true });
+    expect((history.result as { entries: unknown[] }).entries).toHaveLength(55);
+    // 51 movements and one lot record each, plus the corrections. Measured 112 documents, 59 ranges, 31 KB.
+    expect(history.db.documents).toBeLessThanOrEqual(130);
+    expect(history.db.ranges).toBeLessThanOrEqual(70);
+    expect(history.db.bytes).toBeLessThanOrEqual(48 * 1024);
+  }, 120_000);
+
+  it('stays inside the read budget for a lot at 50 branches with 100 holds each, 128 bin positions and 50 corrections', async () => {
+    const { t, branchId, lotId } = await seedLot({ branches: 50, holds: 100, bins: 128, movements: 60, corrections: 50 });
+    const preview = await measure(t, stockLotEndpoints.previewLotCorrection, { branchId, lotId });
+    expect(preview.result).toMatchObject({ canCorrect: true });
+    expect((preview.result as { branches: unknown[] }).branches).toHaveLength(50);
+    // Measured 5,331 documents, 255 ranges, 1.9 MB.
+    expect(preview.db.documents).toBeLessThanOrEqual(6_000);
+    expect(preview.db.documents).toBeLessThanOrEqual(READ_BUDGET_DOCUMENTS);
+    expect(preview.db.ranges).toBeLessThanOrEqual(READ_BUDGET_RANGES);
+    expect(preview.db.bytes).toBeLessThanOrEqual(READ_BUDGET_BYTES);
+
+    const history = await measure(t, stockLotEndpoints.lotHistory, { branchId, lotId });
+    expect((history.result as { entries: unknown[] }).entries).toHaveLength(100);
+    // Measured 204 documents, 106 ranges, 78 KB.
+    expect(history.db.documents).toBeLessThanOrEqual(250);
+    expect(history.db.documents).toBeLessThanOrEqual(READ_BUDGET_DOCUMENTS);
+    expect(history.db.ranges).toBeLessThanOrEqual(READ_BUDGET_RANGES);
+    expect(history.db.bytes).toBeLessThanOrEqual(READ_BUDGET_BYTES);
+  }, 600_000);
+});

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExpiredLotsBoundary, ExpiredLotsCard, ExpiredLotsSection, type ExpiredLotsReview } from "@/components/stock/ExpiredLotsCard";
 import { ExpiredLotsReviewSheet, type ExpiredLot } from "@/components/stock/ExpiredLotsReviewSheet";
 import { staffDate } from "@/shared/format/dates";
+import { resortMidnight, resortTodayIso } from "convex/shared/time";
 
 const branchId = "branch_1" as Id<"branches">;
 const day = 24 * 60 * 60 * 1000;
@@ -18,6 +19,8 @@ const mock = vi.hoisted(() => ({
   review: undefined as unknown,
   sheet: undefined as unknown,
   writeOff: null as unknown as ReturnType<typeof vi.fn>,
+  preview: undefined as unknown,
+  correct: null as unknown as ReturnType<typeof vi.fn>,
 }));
 
 vi.mock("convex/react", () => ({
@@ -25,13 +28,23 @@ vi.mock("convex/react", () => ({
     if (args === "skip") return undefined;
     const name = getFunctionName(ref);
     const value = name === getFunctionName(api.commerce.stockLots.expiredLotsReview) ? mock.review
-      : name === getFunctionName(api.commerce.stockLots.expiredLotsToWriteOff) ? mock.sheet : undefined;
+      : name === getFunctionName(api.commerce.stockLots.expiredLotsToWriteOff) ? mock.sheet
+      : name === getFunctionName(api.commerce.stockLots.previewLotCorrection) ? mock.preview : undefined;
     if (value instanceof Error) throw value;
     return value;
   },
   useMutation: (ref: FunctionReference<"mutation">) =>
-    getFunctionName(ref) === getFunctionName(api.commerce.stockLots.writeOffExpiredLots) ? mock.writeOff : vi.fn(),
+    getFunctionName(ref) === getFunctionName(api.commerce.stockLots.writeOffExpiredLots) ? mock.writeOff
+      : getFunctionName(ref) === getFunctionName(api.commerce.stockLots.correctLot) ? mock.correct : vi.fn(),
 }));
+
+vi.mock("@/components/ui/date-picker", async () => {
+  const { createElement: element } = await import("react");
+  return {
+    DatePicker: ({ id, value, onValueChange }: { id?: string; value?: string; onValueChange?: (value: string) => void }) =>
+      element("input", { id, value: value ?? "", onChange: (event: { target: { value: string } }) => onValueChange?.(event.target.value) }),
+  };
+});
 
 const now = Date.now();
 const lot = (over: Partial<ExpiredLot>): ExpiredLot => ({
@@ -62,6 +75,8 @@ beforeEach(() => {
   mock.review = undefined;
   mock.sheet = undefined;
   mock.writeOff = vi.fn();
+  mock.preview = undefined;
+  mock.correct = vi.fn();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 
@@ -113,7 +128,7 @@ describe("expired lots review sheet", () => {
     mock.writeOff.mockResolvedValue({ operationId: "op_1", units: 8, skipped: [] });
     await open();
     expect(text()).toContain(`Arrived ${staffDate(typo.receivedAt!)}. Expiry was 4 days later.`);
-    expect(text()).not.toContain("Fix date");
+    expect(labelled("Fix the date of L-0412")).toBeDefined();
     expect(button("Write off 2 lots · 8 units")).toBeDefined();
     await click(labelled("Write off Sunscreen SPF50 · 50 ml · L-0377"));
     expect(button("Write off 1 lot · 6 units")).toBeDefined();
@@ -184,6 +199,7 @@ describe("expired lots review sheet", () => {
       mock.writeOff.mockRejectedValue(new ConvexError({ code, message: "Stock changed.", lotId: legacy.lotId }));
       await open();
       expect(labelled("Write off Sunscreen SPF50 · 50 ml · Lot not identified")).toBeDefined();
+      expect(labelled("Fix the date of Lot not identified")).toBeUndefined();
       await click(button("Write off 2 lots"));
       await click(button("Write off 8 units"));
       expect(text()).toContain("Sunscreen SPF50 · 50 ml · Lot not identified changed while you were looking.");
@@ -218,5 +234,50 @@ describe("expired lots review sheet", () => {
     await open();
     expect(text()).toContain("Nothing has expired");
     expect(text()).toContain("Lots show here from midnight on their expiry date.");
+  });
+
+  describe("fix date", () => {
+    const preview = (over: Partial<ExpiredLot>) => ({
+      lotId: over.lotId ?? typo.lotId, variantId: typo.variantId, unidentified: false, canCorrect: true,
+      details: { code: over.code ?? typo.code, expiresAt: over.expiresAt ?? typo.expiresAt, receivedAt: typo.receivedAt },
+      here: { onHand: 6, free: 6 }, branches: [{ branchId, name: "Main resort", onHand: 6, here: true, canEdit: true }], holds: [],
+    });
+    const fixTo = async (ms: number) => {
+      await click(labelled("Fix the date of L-0412"));
+      expect((document.querySelector('input[type="radio"][value="typed_wrong"]') as HTMLInputElement).checked).toBe(true);
+      await act(async () => {
+        const input = document.getElementById("fix-expiry-date") as HTMLInputElement;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, resortTodayIso(ms));
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await click([...document.querySelectorAll('[data-testid="fix-expiry"] button')].find((item) => item.textContent === "Save new date"));
+    };
+
+    it("drops a lot that sells again from the list and keeps the rest ticked", async () => {
+      mock.sheet = sheet([typo, sunscreen]);
+      mock.preview = preview({});
+      mock.correct.mockResolvedValue({ correctionId: "c_1", changed: 1, sellsAgain: true });
+      await open();
+      await fixTo(now + 300 * day);
+      expect(mock.correct).toHaveBeenCalledWith(expect.objectContaining({ lotId: typo.lotId, reasonCode: "typed_wrong", changes: { expiresAt: resortMidnight(resortTodayIso(now + 300 * day)) } }));
+      expect(document.querySelector('[data-testid="fix-expiry"]')).toBeNull();
+      expect(text()).toContain("Date fixed · L-0412 sells again");
+      expect(labelled("Write off After-sun aloe gel · 200 ml · L-0412")).toBeUndefined();
+      expect(button("Write off 1 lot · 2 units")).toBeDefined();
+    });
+
+    it("brings a lot back with its new date when that date has passed too", async () => {
+      mock.sheet = sheet([typo, sunscreen]);
+      mock.preview = preview({});
+      mock.correct.mockImplementation(async () => {
+        mock.sheet = sheet([lot({ expiresAt: now - 2 * day, daysAfterArrival: 15, likelyTypedWrong: false }), sunscreen]);
+        return { correctionId: "c_1", changed: 1, sellsAgain: false };
+      });
+      await open();
+      await fixTo(now - 2 * day);
+      expect(text()).toContain("Date fixed · L-0412 is still expired");
+      expect(text()).toContain(`expired ${staffDate(now - 2 * day)}`);
+      expect(text()).not.toContain(`expired ${staffDate(now - 13 * day)}`);
+    });
   });
 });
