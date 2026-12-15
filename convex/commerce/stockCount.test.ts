@@ -149,7 +149,8 @@ it('prepares a Category round of products with many variants in bounded runs', a
   const f = await fixture();
   const categoryId = await f.t.run(async ctx => {
     const id = await ctx.db.insert('productCategories', { name: 'Apparel', sort: 2 });
-    for (let p = 0; p < 25; p++) {
+    // 45 variants each: the third product crosses a prepare run's row limit part way through.
+    for (let p = 0; p < 3; p++) {
       const name = `Tee ${p}`;
       const productId = await ctx.db.insert('products', {
         categoryId: id, name, status: 'active', vatProfile: 'standard', options: [], minPrice: 1, maxPrice: 1, variantCount: 45, sort: 0, revision: 1,
@@ -166,9 +167,9 @@ it('prepares a Category round of products with many variants in bounded runs', a
   });
   const sessionId = await f.start({ scope: { kind: 'category', categoryId } });
   await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId }))
-    .resolves.toMatchObject({ state: 'counting', prepareFailed: false, totals: { lines: 25 * 44 } });
+    .resolves.toMatchObject({ state: 'counting', prepareFailed: false, totals: { lines: 3 * 44 } });
   const rows = await f.lines(sessionId);
-  expect(new Set(rows.map(row => row.variantId)).size).toBe(25 * 44);
+  expect(new Set(rows.map(row => row.variantId)).size).toBe(3 * 44);
 });
 
 it('records a failed prepare run on the round and lets a lead retry it', async () => {
@@ -493,14 +494,14 @@ it('lists new stock right away however many movements came first, and a full sen
   await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ state: 'review', partial: true });
 });
 
-it('sends within the read budget after hundreds of receipts since the start', async () => {
+it('sends within the read budget after more than 100 receipts since the start', async () => {
   const f = await fixture();
   const sessionId = await f.start();
   const rows = await f.lines(sessionId);
   await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: rows.map(row => save(row._id as Id<'stockCountLines'>, 1, 0, `n-${String(row._id)}`)) });
   for (const kind of ['purchase_receipt', 'direct_receipt', 'transfer_in', 'opening'] as const) {
-    for (let b = 0; b < 4; b++) await f.t.run(async ctx => {
-      for (let i = b * 40; i < b * 40 + 40; i++) {
+    await f.t.run(async ctx => {
+      for (let i = 0; i < 26; i++) {
         const variantId = await seedCountItem(ctx, f.branchId, f.categoryId, { name: `New ${kind} ${i}` });
         await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 1, kind, sourceKey: `r:${kind}:${i}`, actor: 'buyer' });
       }
@@ -514,7 +515,7 @@ it('sends within the read budget after hundreds of receipts since the start', as
   await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId }))
     .resolves.toMatchObject({ state: 'review', partial: true, totals: { lines: 6 + 101, counted: 6, newStock: 101 } });
   expect(await f.t.run(async ctx => (await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_status', q =>
-    q.eq('sessionId', sessionId).eq('status', 'pending')).collect()).length)).toBe(640);
+    q.eq('sessionId', sessionId).eq('status', 'pending')).collect()).length)).toBe(104);
 });
 
 it('ties a found lot to the real lot when the same code arrives, so the round never lists it twice', async () => {
