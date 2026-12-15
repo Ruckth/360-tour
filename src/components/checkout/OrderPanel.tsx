@@ -22,7 +22,6 @@ import type { Catalog, OrderId, OrderMembership, OrderLine, OrderView } from "./
 import { useCheckoutActions } from "./checkout-actions";
 import { TENDER_LABELS, couponLabel } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
-import { FinancialHistory } from "./FinancialHistory";
 import { OrderCoupon, SHORT_SCREEN_ONLY, canAddCoupon } from "./OrderCoupon";
 import { OrderMembershipPanel, memberPricesStale } from "./OrderMembership";
 import { RecollectionTakeBack } from "./RecollectionTakeBack";
@@ -41,6 +40,7 @@ function preloadPayDesk() {
 }
 const PayPanel = lazy(() => import("./PayPanel").then((module) => ({ default: module.PayPanel })));
 const OrderPayNotice = lazy(() => import("./PayDeskNotices").then((module) => ({ default: module.OrderPayNotice })));
+const FinancialHistory = lazy(() => import("./FinancialHistory").then((module) => ({ default: module.FinancialHistory })));
 
 const EMPTY_LINES: OrderLine[] = [];
 const EMPTY_TOTALS: OrderTotals = { subtotal: 0, discount: 0, coupon: 0, total: 0, vat: 0, deposit: 0, due: 0 };
@@ -215,7 +215,7 @@ export function OrderPanel({
     {access.capabilities.orders && onOpenOrder ? (reviewRestore
       ? <OrderLifecycle orderId={view.order._id} onPending={setRestorePending} onDone={() => setReviewRestore(false)} onOpen={(id) => { setReviewRestore(false); onOpenOrder(id); }} />
       : <Button variant="outline" onClick={() => setReviewRestore(true)}>Review restore</Button>) : null}
-    <OrderHistory orderId={view.order._id} /><FinancialHistory orderId={view.order._id} view={view} />
+    <OrderHistory orderId={view.order._id} /><Suspense fallback={null}><FinancialHistory orderId={view.order._id} view={view} /></Suspense>
     {onClose ? <Button variant="outline" disabled={restorePending} onClick={onClose}>Close order</Button> : null}
   </div>;
 
