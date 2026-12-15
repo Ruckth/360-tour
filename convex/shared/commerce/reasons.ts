@@ -20,6 +20,7 @@ export const commerceRefusalCodes = [
   'STOCK_CONFIRM_NEEDED',
   'STOCK_SHORT',
   'STOCK_MODE_LOCKED',
+  'STOCK_BEING_COUNTED',
   'REASON_TOO_LONG',
   'OTHER_BRANCH_STOCK',
   'OVER_CAP',

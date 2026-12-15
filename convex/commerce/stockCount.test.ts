@@ -974,7 +974,7 @@ it('offers only the owner at a branch with no stock staff, and refuses a lead of
   const f = await fixture();
   const hillId = await f.t.run(ctx => seedTestBranch(ctx, 'hill-shop'));
   await expect(f.owner.query(count.countStartOptions, { branchId: hillId })).resolves.toEqual({
-    bins: [], counters: [{ staffGrantId: expect.any(String) as unknown, label: 'owner@example.com' }],
+    bins: [], counters: [{ staffGrantId: expect.any(String) as unknown, label: 'owner@example.com' }], leads: [],
   });
   await expect(f.lead.query(count.countStartOptions, { branchId: hillId })).rejects.toMatchObject(refusal('BRANCH_FORBIDDEN'));
   // Staff granted at both branches are offered at the second one too; its bins are its own.

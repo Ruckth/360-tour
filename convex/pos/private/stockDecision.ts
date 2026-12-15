@@ -1,5 +1,5 @@
 import type { Doc, Id } from '../../_generated/dataModel';
-import { maxActiveReservations, readStockAvailability } from '../../commerce/model';
+import { maxActiveReservations, readCountPause, readStockAvailability, type CountPause } from '../../commerce/model';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { paymentError, paymentRange, type PaymentCtx } from './paymentAttempt';
 
@@ -37,7 +37,32 @@ export function packedLots(rows: ReadonlyArray<{ line: Line; handover?: unknown;
   return { byVariant, invalid };
 }
 
-export type StockRefusalReason = 'bins' | 'packing' | 'protected' | 'expiring' | 'holds';
+export type StockRefusalReason = 'bins' | 'packing' | 'protected' | 'expiring' | 'holds' | 'counting';
+
+/** "Straw beach hat · Natural": the product and its option, as the cashier knows it. */
+export function variantLabel(variant: Pick<Doc<'productVariants'>, 'label' | 'productName'> | null) {
+  if (!variant) return '';
+  return variant.productName && variant.productName !== variant.label ? `${variant.productName} · ${variant.label}` : variant.label;
+}
+
+/**
+ * Pause sales: the till refuses an item an open count pauses. The same words at line add, in the pay panel and at
+ * payment; `args` lets the till say it in its own language (Commerce.refusals.stockBeingCounted).
+ */
+export function countingRefusal(label: string, { scope, leads }: CountPause) {
+  const [lead, otherLead] = leads;
+  const ask = otherLead ? `Ask ${lead} or ${otherLead}.` : lead ? `Ask ${lead}.` : 'Ask a stock lead.';
+  return {
+    code: 'stock_being_counted', message: `Being counted. ${label} can't be sold until the count at ${scope} is finished. ${ask}`,
+    args: { label, scope, leads: leads.length, ...(lead ? { lead } : {}), ...(otherLead ? { otherLead } : {}) },
+  };
+}
+
+type StockRefusal = {
+  code: string; reason: StockRefusalReason; message: string;
+  /** Pause sales only: the count's scope and leads, and the same as copy arguments. */
+  pause?: CountPause; args?: ReturnType<typeof countingRefusal>['args'];
+};
 
 /**
  * The live counts for one item at the selling branch and whether payment takes `quantity` of it.
@@ -47,7 +72,10 @@ export type StockRefusalReason = 'bins' | 'packing' | 'protected' | 'expiring' |
 export async function decideStock(ctx: PaymentCtx, input: {
   order: Pick<Doc<'orders'>, '_id' | 'stockBranchId'>; branchId: Id<'branches'>; variant: { id: Id<'productVariants'>; label: string };
   quantity: number; packed?: Packed; stockHoldUntil?: number; now: number;
-  /** Money for this sale was already taken: a full hold cap is then left to the hold itself, which refuses without ending the payment. */
+  /**
+   * Money for this sale was already taken: a full hold cap is then left to the hold itself, which refuses without
+   * ending the payment, and a count that pauses the item doesn't stop it.
+   */
   moneyTaken?: boolean;
 }) {
   const { order, branchId, variant, quantity, packed, stockHoldUntil, now, moneyTaken } = input;
@@ -63,8 +91,15 @@ export async function decideStock(ctx: PaymentCtx, input: {
   const protectedStock = availability.tracking || availability.held > 0 || availability.reservationId !== undefined;
   const holdAtArm = Boolean(order.stockBranchId || protectedStock) && before >= quantity && !availability.reservationId;
   const result = { stock, before, availability, lotAllocations, protectedStock, holdAtArm };
-  const refuse = (code: string, reason: StockRefusalReason, message: string) => ({ ...result, refusal: { code, reason, message } });
+  const refuse = (code: string, reason: StockRefusalReason, message: string, extra: Pick<StockRefusal, 'pause' | 'args'> = {}) =>
+    ({ ...result, refusal: { code, reason, message, ...extra } satisfies StockRefusal });
 
+  // A count pausing the item comes first, in every stock mode: the item can't be sold at all until the count closes.
+  const pause = moneyTaken ? null : await readCountPause(ctx, branchId, variant.id);
+  if (pause) {
+    const { code, message, args } = countingRefusal(variant.label, pause);
+    return refuse(code, 'counting', message, { pause, args });
+  }
   const { unassigned } = availability;
   if (unassigned !== null && quantity + availability.held > unassigned) {
     return refuse('stock_unavailable', 'bins', `${variant.label}: move the picked units to Unassigned before taking payment.`);

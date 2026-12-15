@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { checkoutErrorText } from "@/shared/format/errors";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { countingValues } from "./commerce-refusals";
 import { payCopy } from "./pay-desk-copy";
 import { withSwapOwner } from "./pay-desk-backend";
 import { hasGoods } from "./pay-desk-rules";
@@ -16,8 +17,9 @@ import type { InHandConfirmation, OrderId, OrderView } from "./types";
  * The pay panel's Products box: before any method, each product's demand, what the branch can sell
  * and the lot payment takes (pos.payDesk.stockLines, decided by payment's own check). The branch's
  * stock mode decides what a short line needs: nothing in Off, the cashier's tick in Warn, Reduce or
- * Remove in Block. Protected stock (lots, holds, bins, packed lots) needs a fix in every mode. Stock
- * that can't be read keeps the methods off. The server re-checks all of it when a part is armed.
+ * Remove in Block. Protected stock (lots, holds, bins, packed lots) and an item a count pauses need a
+ * fix in every mode. Stock that can't be read keeps the methods off. The server re-checks all of it
+ * when a part is armed.
  */
 
 type StockLines = NonNullable<FunctionReturnType<typeof api.pos.payDesk.stockLines>>;
@@ -120,6 +122,8 @@ const MODE_KEY: Record<SellMode, string> = { off: "pay.stock.modeOff", warn: "pa
 const REASON_KEY = {
   lots: "pay.stock.lots", held: "pay.stock.held", till: "pay.stock.till", reserved: "pay.stock.reserved", bins: "pay.stock.bins",
   expiring: "pay.stock.expiring", packing: "pay.stock.packing", holds: "pay.stock.holds",
+  // The till's refusal itself, so the panel and a refused payment say the same.
+  counting: "refusals.stockBeingCounted",
 } as const;
 const COLLAPSE_AT = 4;
 
@@ -231,16 +235,18 @@ function StockFix({ row, branch, branchId, disabled, locked, onBack }: {
   const [error, setError] = useState("");
   const [only] = row.lines;
   const line = row.lines.length === 1 && !only.package && !row.packed && !locked ? only : undefined;
-  // The item's only row: reduce never goes below one (zero is Remove).
-  const reduceTo = line ? Math.floor(row.limit) : 0;
+  // The item's only row: reduce never goes below one (zero is Remove). A paused item can only be removed.
+  const reduceTo = line && row.protectReason !== "counting" ? Math.floor(row.limit) : 0;
   async function edit(write: () => Promise<unknown>) {
     setBusy(true);
     setError("");
     try { await write(); } catch (err) { setError(checkoutErrorText(err, s("pay.stock.unknownHint"))); } finally { setBusy(false); }
   }
-  const reason = row.protectReason
-    ? s(REASON_KEY[row.protectReason], { count: row.held, time: row.heldUntil ? payCopy.time(row.heldUntil) : "", label: row.label })
-    : s("pay.stock.notEnough", { branch });
+  const reason = row.protectReason === "counting" && row.counting
+    ? s(REASON_KEY.counting, countingValues(row.label, row.counting.scope, row.counting.leads))
+    : row.protectReason
+      ? s(REASON_KEY[row.protectReason], { count: row.held, time: row.heldUntil ? payCopy.time(row.heldUntil) : "", label: row.label })
+      : s("pay.stock.notEnough", { branch });
   const packages = row.lines.filter((entry) => entry.package);
   return (
     <div className="grid gap-2 rounded-lg bg-destructive/5 p-2">

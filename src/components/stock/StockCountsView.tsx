@@ -133,6 +133,9 @@ function RoundList({ t, rounds }: { t: CountCopy; rounds: CountRoundRow[] }) {
                 {round.state === "cancelled" && round.cancelReason ? ` · “${round.cancelReason}”` : ""}
               </span>
             </span>
+            {round.salesMode === "pause" && isOpenState(round.state) ? (
+              <StatusBadge tone="warning" label={t("salesPaused")} />
+            ) : null}
             <StatusBadge tone={COUNT_STATE_TONE[round.state]} label={t(`states.${round.state}`)} />
             <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           </Link>

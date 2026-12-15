@@ -3,9 +3,10 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { requireBranchAccess } from '../../branches/model';
-import { readCommerceSettings, readSellMode, readStockAvailability } from '../../commerce/model';
+import { readCommerceSettings, readCountPause, readSellMode, readStockAvailability } from '../../commerce/model';
 import { openHandoversForOrder } from './handoverCustody';
 import { handoverLineId } from './stockDemand';
+import { countingRefusal, variantLabel } from './stockDecision';
 
 export function retailError(code: string, message: string): never {
   throw new ConvexError({ code, message });
@@ -33,6 +34,9 @@ export async function assertRetailQuantity(ctx: QueryCtx, args: {
   branchId: Id<'branches'>; orderId: Id<'orders'>; variantId: Id<'productVariants'>; demand: number;
 }) {
   const { branchId, orderId, variantId, demand } = args;
+  // A count pausing the item refuses it in every mode, as payment does.
+  const pause = await readCountPause(ctx, branchId, variantId);
+  if (pause) throw new ConvexError(countingRefusal(variantLabel(await ctx.db.get(variantId)), pause));
   const stock = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q =>
     q.eq('variantId', variantId).eq('branchId', branchId)).unique();
   const { tracking, held, sellable, reservationId, unassigned } = await readStockAvailability(ctx, { branchId, variantId, orderId, onHand: stock?.onHand ?? 0 });

@@ -14,7 +14,7 @@ import {
   retryPostingRound, sendLinesBack, setLineReasons,
 } from './private/stockCountReview';
 import { stockError } from './private/stockLedger';
-import { countEntryMode, countLineStatus, countScopeInput } from './stockValidators';
+import { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from './stockValidators';
 
 const selected = 'selectedBranch' as const;
 const round = { branchId: v.id('branches'), sessionId: v.id('stockCountSessions') };
@@ -64,7 +64,7 @@ export const previewCountStart = staffQuery({
   handler: (ctx, { branchId, scope }) => previewCountRound(ctx, ctx.staff, branchId, scope),
 });
 
-/** The start sheet's choices for a lead: the branch's bins and the staff who may be named counters. */
+/** The start sheet's choices for a lead: the branch's bins, the staff who may be named counters and the leads a paused till names. */
 export const countStartOptions = staffQuery({
   capability: 'checkout', scope: selected,
   args: { branchId: v.id('branches') },
@@ -76,6 +76,8 @@ export const startCount = staffMutation({
   args: {
     branchId: v.id('branches'), operationKey: v.string(), scope: countScopeInput,
     blind: v.optional(v.boolean()), counters: v.optional(v.array(v.id('staffGrants'))),
+    /** Keep selling (default) or pause the till for the round's items until it is posted or cancelled. */
+    salesMode: v.optional(countSalesMode),
   },
   handler: (ctx, args) => startCountRound(ctx, ctx.staff, args),
 });

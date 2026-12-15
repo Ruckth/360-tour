@@ -4,7 +4,9 @@ import type { Id } from "convex/_generated/dataModel";
 import { Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
+import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
+import { countingValues } from "@/components/checkout/commerce-refusals";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -21,6 +23,8 @@ import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantP
 
 type ScopeKind = "branch" | "items" | "bin" | "category";
 const KINDS: readonly ScopeKind[] = ["branch", "items", "bin", "category"];
+type SalesMode = "keep" | "pause";
+const SALES_MODES: readonly SalesMode[] = ["keep", "pause"];
 /** Picked items shown as chips; the rest are summed up. */
 const CHIPS_SHOWN = 6;
 /** A round names at most this many counters, as the server's MAX_COUNTERS. */
@@ -29,12 +33,16 @@ const MAX_COUNTERS = 20;
 /**
  * Start a count: one sheet, one-line choices. The scope (whole branch, picked items, one bin or one
  * category), blind (on by default), optional named counters. Starting writes nothing to stock; the
- * round prepares its lines in the background and opens for counting. Pause sales comes later.
+ * round prepares its lines in the background and opens for counting. During the count the branch keeps
+ * selling, or the till refuses the counted items until the round is posted or cancelled. The choice is
+ * fixed for the round; pausing a whole branch asks once more.
  */
 export function StartCountSheet({ branchId, branchName, canStart, recountUnits, onClose }: {
   branchId: Id<"branches">; branchName: string; canStart: boolean; recountUnits: number; onClose: () => void;
 }) {
   const t = useTranslations("Commerce.stock.count") as unknown as CountCopy;
+  const commerce = useTranslations("Commerce") as unknown as CountCopy;
+  const confirm = useConfirm();
   const router = useRouter();
   const startCount = useMutation(api.commerce.stockCount.startCount);
   const [kind, setKind] = useState<ScopeKind>("branch");
@@ -43,6 +51,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
   const [binId, setBinId] = useState<Id<"stockBins"> | null>(null);
   const [categoryId, setCategoryId] = useState<Id<"productCategories"> | null>(null);
   const [blind, setBlind] = useState(true);
+  const [salesMode, setSalesMode] = useState<SalesMode>("keep");
   const [counters, setCounters] = useState<Id<"staffGrants">[]>([]);
   const [allPicks, setAllPicks] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -91,13 +100,25 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
       setFieldError(problem);
       return;
     }
-    const payload = JSON.stringify({ scope, blind, counters });
+    if (salesMode === "pause" && kind === "branch") {
+      setStarting(true);
+      const ok = await confirm({
+        title: t("start.pauseConfirmTitle", { branch: branchName }),
+        description: t("start.pauseConfirm", { branch: branchName }),
+        confirmLabel: t("start.pauseConfirmButton"),
+        cancelLabel: t("cancelButton"),
+        destructive: true,
+      });
+      setStarting(false);
+      if (!ok) return;
+    }
+    const payload = JSON.stringify({ scope, blind, counters, salesMode });
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: createOperationKey("count-start") };
     setStarting(true);
     setFailure(null);
     try {
       const sessionId = await startCount({
-        branchId, operationKey: attempt.current.key, scope, blind, ...(counters.length ? { counters } : {}),
+        branchId, operationKey: attempt.current.key, scope, blind, salesMode, ...(counters.length ? { counters } : {}),
       });
       onClose();
       router.push(`/admin/stock/counts/${sessionId}`);
@@ -139,6 +160,18 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
   }
 
   const binName = options?.bins.find((bin) => bin.binId === binId)?.name ?? "";
+  const categoryName = categories.data?.find((category) => category._id === categoryId)?.name ?? "";
+  // The till names the bin or category, else the branch, as the server's refusal does.
+  const scopeName = kind === "bin" && binName ? binName : kind === "category" && categoryName ? categoryName : branchName;
+  const [firstPick] = picks;
+  const pauseNote = kind === "branch" ? t("start.pauseAll", { scope: scopeName })
+    : estimate !== null && estimate > 0 ? t("start.pauseItems", { count: estimate, scope: scopeName })
+      : t("start.pauseSome", { scope: scopeName });
+  const cashierLine = commerce("refusals.stockBeingCounted", countingValues(
+    firstPick ? `${firstPick.productName}${firstPick.label ? ` · ${firstPick.label}` : ""}` : t("start.cashierItem"),
+    scopeName,
+    options?.leads ?? [],
+  ));
   return (
     <EditorSheet open onClose={() => { if (!starting) onClose(); }} header={header}>
       <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-5 py-4 sm:px-6" data-testid="start-count">
@@ -263,9 +296,25 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
           <p className="text-sm text-muted-foreground">{t("start.countersHint")}</p>
         </section>
 
-        <section className="grid gap-0.5">
-          <h3 className="text-sm font-semibold">{t("start.keepSelling")}</h3>
-          <p className="text-sm text-muted-foreground">{t("start.keepSellingHint")}</p>
+        <section className="grid gap-2" aria-labelledby="count-sales">
+          <h3 id="count-sales" className="text-sm font-semibold">{t("start.during")}</h3>
+          <ToggleGroup<SalesMode> aria-labelledby="count-sales" value={salesMode} onValueChange={setSalesMode} className="grid w-full grid-cols-2">
+            {SALES_MODES.map((value) => (
+              <ToggleGroupItem key={value} value={value} disabled={starting} className="min-h-11 text-sm">
+                {t(value === "keep" ? "start.keepSelling" : "start.pause")}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <p className="text-sm text-muted-foreground">{t(salesMode === "keep" ? "start.keepSellingHint" : "start.pauseHint")}</p>
+          {salesMode === "pause" ? (
+            <>
+              <Callout tone="warning" role="status">{pauseNote}</Callout>
+              <div className="grid gap-0.5 rounded-md border border-border bg-muted/40 px-3 py-2" data-testid="cashier-sees">
+                <p className="text-xs font-medium text-muted-foreground">{t("start.cashierSees")}</p>
+                <p className="text-sm">{cashierLine}</p>
+              </div>
+            </>
+          ) : null}
         </section>
 
         <section className="grid gap-0.5">
@@ -277,7 +326,8 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
         <Button type="button" variant="outline" className="min-h-11" disabled={starting} onClick={onClose}>{t("cancelButton")}</Button>
         <Button type="button" className="min-h-11" disabled={starting || emptyBin} onClick={() => void start()}>
           {starting ? <Spinner label={t("start.submit")} className="text-current" /> : null}
-          {estimate !== null && estimate > 0 ? t("start.submitWith", { count: estimate }) : t("start.submit")}
+          {salesMode === "pause" ? t("start.submitPause")
+            : estimate !== null && estimate > 0 ? t("start.submitWith", { count: estimate }) : t("start.submit")}
         </Button>
       </div>
       <StockVariantPickerDialog

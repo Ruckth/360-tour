@@ -6,13 +6,13 @@ import { readStockGrant, readStockPolicy, type StaffActor } from '../../auth/mod
 import { appendRecordHistory } from '../../audit/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
-import type { countEntryMode, countLineStatus, countScopeInput } from '../stockValidators';
+import type { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from '../stockValidators';
 import { readStockAccess } from './stockAccess';
 import { expansionError, physicalLots, readBinPositions, readsTracking, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
 import {
   changeTotals, COUNT_LINE_CAP, NEW_STOCK_SHOWN, countItemLabel, countLineBase, countLinesForItem, countPendingNewStock, firstCountLineForItem,
-  insertCountLines, lineTotals, removeOpenRoundMarker, type CountLineSeed,
+  insertCountLines, lineTotals, readOpenRoundMarker, removeOpenRoundMarker, type CountLineSeed,
 } from './stockCountLines';
 import { legacyUnattributedLotCode } from './stockExpansionLedger';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
@@ -394,6 +394,8 @@ export async function validCounters(ctx: QueryCtx, branchId: Id<'branches'>, cou
 
 export async function startCountRound(ctx: MutationCtx, actor: StaffActor, args: {
   branchId: Id<'branches'>; operationKey: string; scope: CountScopeInput; blind?: boolean; counters?: Id<'staffGrants'>[];
+  /** 'pause': the till refuses the round's items until it is posted or cancelled. Fixed for the round's life. */
+  salesMode?: Infer<typeof countSalesMode>;
 }) {
   const { branchId, operationKey, ...payload } = args;
   const { branch } = await requireCountAccess(ctx, actor, branchId, 'canLead');
@@ -427,16 +429,19 @@ export async function startCountRound(ctx: MutationCtx, actor: StaffActor, args:
     ...(input.kind === 'bin' ? { binId: input.binId } : {}),
     ...(input.kind === 'category' ? { categoryId: input.categoryId } : {}),
   };
+  const salesMode = args.salesMode ?? 'keep';
   const sessionId = await ctx.db.insert('stockCountSessions', {
-    branchId, scope, itemIds, blind: args.blind ?? true, salesMode: 'keep', state: 'preparing', open: true, counters,
+    branchId, scope, itemIds, blind: args.blind ?? true, salesMode, state: 'preparing', open: true, counters,
     recountUnits: policy?.countRecountUnits ?? COUNT_RECOUNT_DEFAULT,
     createdBy: actor.tokenIdentifier, createdByLabel: actor.email, startedAt: now, lastActivityAt: now,
     totals: { lines: 0, counted: 0, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 0,
   });
-  await ctx.db.insert('stockCountOpenRounds', { branchId, sessionId, scopeKind: scope.kind, acceptsNewStock: true, salesMode: 'keep' });
+  await ctx.db.insert('stockCountOpenRounds', {
+    branchId, sessionId, scopeKind: scope.kind, binId: scope.binId, categoryId: scope.categoryId, acceptsNewStock: true, salesMode,
+  });
   await appendRecordHistory(ctx, {
     entityType: 'stockCount', entityId: sessionId, actor: actor.email, kind: 'count_started',
-    after: { scope: scope.kind, blind: args.blind ?? true, items: itemIds?.length, counters: counters?.length ?? 0 },
+    after: { scope: scope.kind, blind: args.blind ?? true, items: itemIds?.length, counters: counters?.length ?? 0, ...(salesMode === 'pause' ? { salesMode } : {}) },
   });
   await ctx.scheduler.runAfter(0, internal.commerce.stockCount.prepareCountPage, { sessionId, cursor: '' });
   await key.save('count', sessionId);
@@ -671,6 +676,8 @@ export async function readCountStartOptions(ctx: QueryCtx, actor: StaffActor, br
   return {
     bins: bins.map(bin => ({ binId: bin._id, name: bin.name })),
     counters: [...counters].map(([staffGrantId, label]) => ({ staffGrantId, label })).sort((a, b) => a.label.localeCompare(b.label)),
+    /** The leads a paused till names, for the sheet's "What the cashier sees". */
+    leads: await countLeadNames(ctx, branchId),
   };
 }
 
@@ -1019,4 +1026,46 @@ export async function refuseItemsInOpenCount(ctx: QueryCtx, branchId: Id<'branch
 export async function refuseItemInAnyOpenCount(ctx: QueryCtx, variantId: Id<'productVariants'>) {
   const sessions = await stockRead(ctx, () => ctx.db.query('stockCountSessions').withIndex('by_open', q => q.eq('open', true)).take(MAX_OPEN_ROUNDS));
   for (const session of sessions) await refuseItemsInRound(ctx, session, [variantId]);
+}
+
+// ── Pause sales ───────────────────────────────────────────────────────────
+
+/** Stock grants read for the leads a paused till names; past these the till says "Ask a stock lead". */
+const PAUSE_GRANTS = 50;
+/** A paused till names at most this many leads. */
+const PAUSE_LEADS = 2;
+
+/**
+ * Up to two active stock leads at the branch, by name: bound staff who are the owner or assigned to the branch,
+ * as the go-live lead check counts them. Empty when the branch has none.
+ */
+async function countLeadNames(ctx: QueryCtx, branchId: Id<'branches'>) {
+  const grants = await stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branchId)).take(PAUSE_GRANTS));
+  const names: string[] = [];
+  for (const grant of grants) {
+    if (names.length === PAUSE_LEADS) break;
+    if (!grant.roles.lead) continue;
+    const staff = await stockRead(ctx, () => ctx.db.get(grant.staffGrantId));
+    if (staff?.tokenIdentifier && (staff.role === 'owner' || staff.branchIds.includes(branchId))) names.push(staff.displayName || staff.email);
+  }
+  return names;
+}
+
+/** What a till's refusal names for a paused item: where the count is and whom to ask. */
+export type CountPause = { scope: string; leads: string[] };
+
+/**
+ * Pause sales: whether an open round at the branch pauses this item, so the till refuses it until the round is
+ * posted or cancelled. Reads the branch's open-round marker and stops there unless the round pauses sales; then a
+ * whole-branch round pauses every item, any other only the items it has a line for (one indexed read). The round
+ * document, which every count save writes, is never read. A round still preparing takes no counts yet, so an item
+ * whose line isn't built still sells until counting starts.
+ */
+export async function readCountPause(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>): Promise<CountPause | null> {
+  const marker = await readOpenRoundMarker(ctx, branchId);
+  if (marker?.salesMode !== 'pause') return null;
+  if (marker.scopeKind !== 'branch' && !await firstCountLineForItem(ctx, marker.sessionId, variantId)) return null;
+  const scope = { kind: marker.scopeKind, binId: marker.binId, categoryId: marker.categoryId };
+  const [label, leads] = await Promise.all([countScopeLabel(ctx, { branchId, scope }), countLeadNames(ctx, branchId)]);
+  return { scope: label, leads };
 }

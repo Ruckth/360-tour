@@ -105,10 +105,12 @@ export const stockCountTables = {
   /**
    * One row per open round, written only at start, on rare state changes and at close, so the stock ledger checks
    * for an open round without reading the round document that every save writes. `acceptsNewStock`: arriving stock
-   * still joins the round. `salesMode` is read by the sale path.
+   * still joins the round. `salesMode` is read by the sale path, and a paused item's refusal names the scope from
+   * `binId`/`categoryId`, so even a refused sale never reads the round.
    */
   stockCountOpenRounds: defineTable({
     branchId: v.id('branches'), sessionId: v.id('stockCountSessions'), scopeKind: countScopeKind,
+    binId: v.optional(v.id('stockBins')), categoryId: v.optional(v.id('productCategories')),
     acceptsNewStock: v.boolean(), salesMode: countSalesMode,
   }).index('by_branchId', ['branchId'])
     .index('by_sessionId', ['sessionId']),

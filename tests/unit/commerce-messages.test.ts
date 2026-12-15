@@ -59,7 +59,7 @@ function argumentNames(message: string): string[] {
 }
 
 /** A value for every argument any commerce message uses. */
-const sample = { currency: "THB", minimum: "฿300", maximum: "฿500", unit: "฿100", quantity: 2, total: "฿200", amount: "฿600", rest: "฿600", n: 2, price: "฿1,290", count: 3, units: 5, max: 2, cash: 15, card: 45, here: 0, there: 3, before: "3", after: "2", paid: 3, goodwill: 1, spent: "฿300", left: "฿200", min: "฿100", name: "Maya Lin", product: "Spa robe", service: "Thai massage 60", variant: "Blue / M", option: "Size", branch: "Beach spa", room: "12", guest: "Maya Lin", till: "Till 1", staff: "Ploy", method: "Card", time: "14:02", date: "30 Dec 2026", code: "GV-••••-Q9XD", kind: "Products", label: "Spa robe", reason: "Voucher used up", expected: 3, current: 4, what: "extend", target: "Massage 5", value: "7 days", who: "loyalty members", state: "Everyone", help: "Everyone at checkout can sell these.", status: "refused", order: "R-1042", receipt: "R-000042", part: "Massage", change: "5 → 6 sessions", seconds: "0.6", destinations: "฿700 to Card · ฿500 back to voucher GV-••••-Q9XD" };
+const sample = { currency: "THB", minimum: "฿300", maximum: "฿500", unit: "฿100", quantity: 2, total: "฿200", amount: "฿600", rest: "฿600", n: 2, price: "฿1,290", count: 3, units: 5, max: 2, cash: 15, card: 45, here: 0, there: 3, before: "3", after: "2", paid: 3, goodwill: 1, spent: "฿300", left: "฿200", min: "฿100", name: "Maya Lin", product: "Spa robe", service: "Thai massage 60", variant: "Blue / M", option: "Size", branch: "Beach spa", room: "12", guest: "Maya Lin", till: "Till 1", staff: "Ploy", method: "Card", time: "14:02", date: "30 Dec 2026", code: "GV-••••-Q9XD", kind: "Products", label: "Spa robe", reason: "Voucher used up", expected: 3, current: 4, what: "extend", target: "Massage 5", value: "7 days", who: "loyalty members", state: "Everyone", help: "Everyone at checkout can sell these.", status: "refused", order: "R-1042", receipt: "R-000042", part: "Massage", change: "5 → 6 sessions", seconds: "0.6", destinations: "฿700 to Card · ฿500 back to voucher GV-••••-Q9XD", scope: "Shop shelf B", leads: 2, lead: "Nok", otherLead: "Ploy" };
 
 /** Loanwords these languages use as is at a till: Spa, Shop, Stock, Code, Name, PromptPay; and the SI "s" for seconds. */
 const LOANWORDS = /^Commerce\.(tabs\.(spa|shop)|vouchers\.giftSlipCode|edits\.name|admin\.stock|approvals\.targets\.stock|history\.stockBeforeAfter|pay\.promptPay|hold\.seconds)$/;
@@ -164,6 +164,7 @@ const refusals: { [C in CommerceRefusalCode]: Extract<CommerceRefusal, { code: C
   STOCK_CONFIRM_NEEDED: { code: "STOCK_CONFIRM_NEEDED", variantId: id("fxvar"), variantLabel: "Blue / M", onHand: 0, quantity: 1 },
   STOCK_SHORT: { code: "STOCK_SHORT", sellable: 1 },
   STOCK_MODE_LOCKED: { code: "STOCK_MODE_LOCKED" },
+  STOCK_BEING_COUNTED: { code: "STOCK_BEING_COUNTED", label: "Sun cream", scope: "Shop shelf B", leads: 2, lead: "Nok", otherLead: "Ploy" },
   REASON_TOO_LONG: { code: "REASON_TOO_LONG", max: 200 },
   OTHER_BRANCH_STOCK: { code: "OTHER_BRANCH_STOCK" },
   OVER_CAP: { code: "OVER_CAP", cap: "packageContents", max: 20 },
@@ -215,6 +216,8 @@ describe("commerce refusals and history facts", () => {
     }
     expect(refusalText(refusals.VOUCHER_EXPIRED, copyFor("en"))).toBe("Voucher GV-••••-Q9XD expired on 30 Dec 2026.");
     expect(refusalText(refusals.SALE_SWITCH_OFF, copyFor("en"))).toBe("Gift vouchers aren't on sale yet. The owner turns them on in Settings › Checkout rules.");
+    expect(refusalText(refusals.STOCK_BEING_COUNTED, copyFor("en"))).toBe("Being counted. Sun cream can't be sold until the count at Shop shelf B is finished. Ask Nok or Ploy.");
+    expect(refusalText({ ...refusals.STOCK_BEING_COUNTED, leads: 0, lead: "", otherLead: "" }, copyFor("en"))).toBe("Being counted. Sun cream can't be sold until the count at Shop shelf B is finished. Ask a stock lead.");
     expect(refusalText(refusals.CHECK_PREVIOUS_PAYMENT, copyFor("th"))).toBe("ตรวจการชำระบัตร ฿4900.00 ครั้งก่อนให้เรียบร้อยก่อน");
   });
 

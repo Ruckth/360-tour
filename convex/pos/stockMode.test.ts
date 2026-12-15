@@ -1,17 +1,23 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
+import type { FunctionArgs } from 'convex/server';
+import { ConvexError } from 'convex/values';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Id } from '../_generated/dataModel';
 import { api } from '../_generated/api';
+import type { MutationCtx } from '../_generated/server';
 import { releaseCheckoutHolds, reserveStock, resolveCommerceSettings, writeStockMovement } from '../commerce/model';
 import schema from '../schema';
 import type { StockSellMode } from '../shared/commerce/stock';
 import { resortTodayIso } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
+import { assertRetailQuantity } from './private/retailStock';
+import { decideStock } from './private/stockDecision';
 
 /*
  * The plan's "Checkout rules by mode" table: Off, Warn and Block for an unprotected item with enough
  * stock, an unprotected short item and a protected short item, plus a mode change while paying.
+ * Then pause sales during a count, which refuses in every mode until the count closes.
  */
 
 const modules = import.meta.glob('/convex/**/*.ts');
@@ -458,4 +464,210 @@ it('a replayed Block refusal returns the same short lines', async () => {
   await expect(owner.mutation(payments.settleOrder.settlePaymentAttempt, attempt)).resolves.toMatchObject(refusal);
   await expect(owner.mutation(payments.settleOrder.settlePaymentAttempt, attempt)).resolves.toMatchObject(refusal);
   expect((await t.run(ctx => ctx.db.get(attempt.attemptId)))?.refusal).toMatchObject({ code: 'stock_short', shortages: refusal.shortages });
+});
+
+// --- Pause sales during a count ---
+
+const NAT = 'Straw beach hat · Natural';
+const being = (item: string, scope = 'Beach shop', ask = 'Ask Nok or Ploy.') =>
+  `Being counted. ${item} can't be sold until the count at ${scope} is finished. ${ask}`;
+const counting = (item = NAT, scope?: string, ask?: string) =>
+  ({ data: expect.objectContaining({ code: 'stock_being_counted', message: being(item, scope, ask) }) as unknown });
+
+/** Nok and Ploy lead stock at the branch; Mai only receives, so isn't named. The owner starts the rounds here. */
+async function addLeads({ t, branchId }: Fixture) {
+  await t.run(async ctx => {
+    await ctx.db.patch(branchId, { name: 'Beach shop' });
+    for (const [name, lead] of [['Nok', true], ['Ploy', true], ['Mai', false]] as const) {
+      const staffGrantId = await ctx.db.insert('staffGrants', {
+        email: `${name.toLowerCase()}@example.com`, displayName: name, role: 'manager', tokenIdentifier: `lead-${name}`, branchIds: [branchId],
+        createdAt: 1, updatedAt: 1, updatedByEmail: OWNER,
+      });
+      await ctx.db.insert('stockGrants', {
+        branchId, staffGrantId, roles: { requester: false, approver: false, buyer: false, receiver: true, lead }, revision: 1, changedBy: OWNER, changedAt: 1,
+      });
+    }
+  });
+}
+
+type CountScopeArg = FunctionArgs<typeof api.commerce.stockCount.startCount>['scope'];
+
+/** Starts a round (the owner leads any round) and lets it prepare its lines. */
+async function startRound(fx: Fixture, scope: CountScopeArg, key: string, salesMode: 'keep' | 'pause' = 'pause', branchId = fx.branchId) {
+  const sessionId = await fx.owner.mutation(api.commerce.stockCount.startCount, { branchId, operationKey: `pause-${key}`, scope, salesMode });
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  return sessionId;
+}
+
+const addOne = ({ owner, branchId }: Fixture, variantId: Id<'productVariants'>, key: string, orderId?: Id<'orders'>) =>
+  owner.mutation(retail.add, { branchId, orderId, variantId, quantity: 1, expectedPrice: 30000, clientKey: `stock-mode-pause-${key}` });
+
+it.each(['off', 'warn', 'block'] as const)('%s: an item a count pauses is refused at line add, line raise and arm, naming the count and its leads', async mode => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fx = await fixture(5);
+  const { owner, branchId, variantId } = fx;
+  await addLeads(fx);
+  await setMode(fx, mode);
+  const sale = await openPayment(fx, `paused-${mode}`, [{ variantId, quantity: 1 }]);
+  const editing = await owner.mutation(retail.add, { branchId, variantId, quantity: 2, expectedPrice: 30000, clientKey: `stock-mode-pause-${mode}-edit` });
+  await startRound(fx, { kind: 'items', variantIds: [variantId] }, mode);
+
+  await expect(addOne(fx, variantId, `${mode}-add`)).rejects.toMatchObject(counting());
+  await expect(addOne(fx, variantId, `${mode}-add-more`, editing.orderId)).rejects.toMatchObject(counting());
+  await expect(owner.mutation(payments.updateLine.updateLine, { lineId: editing.lineId, qtyChange: 1 })).rejects.toMatchObject(counting());
+  await expect(sale.arm('card', { stockReview: [{ variantId, quantity: 1, onHandSeen: 5 }] })).resolves.toEqual({
+    status: 'refused', code: 'stock_being_counted', message: being('Natural'),
+    args: { label: 'Natural', scope: 'Beach shop', leads: 2, lead: 'Nok', otherLead: 'Ploy' },
+  });
+  // Reducing the line is still allowed, and the item outside the count sells.
+  await expect(owner.mutation(payments.updateLine.updateLine, { lineId: editing.lineId, qtyChange: -1 })).resolves.toBeDefined();
+  const other = await openPayment(fx, `paused-${mode}-other`, [{ variantId: fx.otherVariantId, quantity: 1 }]);
+  await expect(other.arm()).resolves.toMatchObject({ status: 'instruct' });
+  expect((await readState(fx, variantId)).stock).toMatchObject({ onHand: 5 });
+});
+
+it('a pause stays at its own branch and with its own items: bin, category and items rounds', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fx = await fixture(5);
+  const { t, owner, branchId, variantId, otherVariantId } = fx;
+  await addLeads(fx);
+  const { otherBranch, chips, binId, snacks } = await t.run(async ctx => {
+    const otherBranch = await seedTestBranch(ctx, 'main-resort');
+    await writeStockMovement(ctx, { branchId: otherBranch, variantId, delta: 4, kind: 'opening', actor: 'seed', sourceKey: 'opening-main' });
+    const snacks = await ctx.db.insert('productCategories', { name: 'Snacks', sort: 1 });
+    const productId = await ctx.db.insert('products', { categoryId: snacks, name: 'Kettle chips', status: 'active', vatProfile: 'standard', options: [], minPrice: 30000, maxPrice: 30000, variantCount: 1, sort: 1, revision: 0 });
+    const chips = await ctx.db.insert('productVariants', {
+      productId, label: 'Kettle chips', sku: 'CHIPS', normalizedSku: 'chips', productName: 'Kettle chips', productStatus: 'active',
+      searchText: 'Kettle chips CHIPS', price: 30000, status: 'active', optionValueIds: [], revision: 0,
+    });
+    await writeStockMovement(ctx, { branchId, variantId: chips, delta: 6, kind: 'opening', actor: 'seed', sourceKey: 'opening-chips' });
+    const binId = await ctx.db.insert('stockBins', { branchId, name: 'Shop shelf B', normalizedName: 'shop shelf b' });
+    await ctx.db.insert('stockBinPositions', { branchId, variantId: otherVariantId, binId, quantity: 2 });
+    return { otherBranch, chips, binId, snacks };
+  });
+
+  // A whole-branch pause at the other branch leaves this one selling.
+  const main = await startRound(fx, { kind: 'branch' }, 'main', 'pause', otherBranch);
+  await expect(addOne(fx, variantId, 'other-branch')).resolves.toBeDefined();
+  await expect(owner.mutation(retail.add, { branchId: otherBranch, variantId, quantity: 1, expectedPrice: 30000, clientKey: 'stock-mode-pause-at-main' }))
+    .rejects.toMatchObject(counting(NAT, 'main-resort', 'Ask a stock lead.'));
+  await owner.mutation(api.commerce.stockCount.cancelCount, { branchId: otherBranch, sessionId: main, reason: 'Wrong branch' });
+
+  const rounds: [CountScopeArg, Id<'productVariants'>, string][] = [
+    [{ kind: 'bin', binId }, otherVariantId, 'Shop shelf B'],
+    [{ kind: 'category', categoryId: snacks }, chips, 'Snacks'],
+    [{ kind: 'items', variantIds: [chips] }, chips, 'Beach shop'],
+  ];
+  for (const [scope, inside, scopeLabel] of rounds) {
+    const sessionId = await startRound(fx, scope, scope.kind);
+    const label = inside === chips ? 'Kettle chips' : 'Straw beach hat · Black';
+    await expect(addOne(fx, inside, `${scope.kind}-inside`)).rejects.toMatchObject(counting(label, scopeLabel));
+    // The hat (Natural) is in none of these rounds.
+    await expect(addOne(fx, variantId, `${scope.kind}-outside`)).resolves.toBeDefined();
+    await owner.mutation(api.commerce.stockCount.cancelCount, { branchId, sessionId, reason: 'Practice round' });
+  }
+});
+
+it('a whole-branch pause refuses every item, and a round that keeps selling refuses none', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fx = await fixture(5);
+  await addLeads(fx);
+  const keep = await startRound(fx, { kind: 'branch' }, 'keep', 'keep');
+  await expect(addOne(fx, fx.variantId, 'keep-natural')).resolves.toBeDefined();
+  await fx.owner.mutation(api.commerce.stockCount.cancelCount, { branchId: fx.branchId, sessionId: keep, reason: 'Pause instead' });
+
+  await startRound(fx, { kind: 'branch' }, 'branch');
+  await expect(addOne(fx, fx.variantId, 'branch-natural')).rejects.toMatchObject(counting());
+  await expect(addOne(fx, fx.otherVariantId, 'branch-black')).rejects.toMatchObject(counting('Straw beach hat · Black'));
+});
+
+it('the pause lifts when the count is cancelled: the same line adds and the same payment arms', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fx = await fixture(5);
+  const { t, branchId, variantId } = fx;
+  const sale = await openPayment(fx, 'lift', [{ variantId, quantity: 2 }]);
+  const sessionId = await startRound(fx, { kind: 'items', variantIds: [variantId] }, 'lift');
+  // No stock lead at the branch: the cashier is told to ask one.
+  await expect(addOne(fx, variantId, 'lift-before')).rejects.toMatchObject({
+    data: expect.objectContaining({ code: 'stock_being_counted', message: being(NAT, 'beach-shop', 'Ask a stock lead.') }) as unknown,
+  });
+  await expect(sale.arm()).resolves.toMatchObject({ status: 'refused', code: 'stock_being_counted', args: { leads: 0 } });
+  await fx.owner.mutation(api.commerce.stockCount.cancelCount, { branchId, sessionId, reason: 'Counted after closing' });
+  expect(await t.run(ctx => ctx.db.query('stockCountOpenRounds').collect())).toEqual([]);
+  await expect(addOne(fx, variantId, 'lift-after')).resolves.toBeDefined();
+  await expect(sale.arm()).resolves.toMatchObject({ status: 'instruct' });
+  await sale.take();
+  await expect(sale.settle()).resolves.toMatchObject({ status: 'settled' });
+});
+
+it('a sale whose money was already taken finishes through a pause: the next part arms and it settles', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fx = await fixture(5);
+  await addLeads(fx);
+  const split = await openPayment(fx, 'paid-split', [{ variantId: fx.variantId, quantity: 2 }], true);
+  await expect(split.arm('card')).resolves.toMatchObject({ status: 'instruct' });
+  await split.take('card');
+  const single = await openPayment(fx, 'paid-single', [{ variantId: fx.variantId, quantity: 1 }]);
+  await expect(single.arm()).resolves.toMatchObject({ status: 'instruct' });
+  await single.take();
+
+  await startRound(fx, { kind: 'branch' }, 'paid');
+  await expect(split.arm('card-2')).resolves.toMatchObject({ status: 'instruct' });
+  await split.take('card-2');
+  await expect(split.settle()).resolves.toMatchObject({ status: 'settled' });
+  await expect(single.settle()).resolves.toMatchObject({ status: 'settled' });
+  expect((await readState(fx, fx.variantId)).stock).toMatchObject({ onHand: 2 });
+});
+
+/** Runs `read` with every count table it touches recorded. */
+async function countTablesRead(ctx: MutationCtx, read: (ctx: MutationCtx) => Promise<unknown>) {
+  const tables = new Set<string>();
+  const countTables = ['stockCountSessions', 'stockCountLines', 'stockCountEntries', 'stockCountOpenRounds'] as const;
+  const note = (args: unknown[]) => {
+    for (const arg of args) {
+      if (typeof arg !== 'string') continue;
+      for (const table of countTables) if (arg === table || ctx.db.normalizeId(table, arg)) tables.add(table);
+    }
+  };
+  const db = new Proxy(ctx.db, {
+    get(target, prop, receiver) {
+      const value: unknown = Reflect.get(target, prop, receiver);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        if (['get', 'query', 'insert', 'patch', 'replace', 'delete'].includes(String(prop))) note(args);
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+  try {
+    await read({ ...ctx, db });
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error;
+  }
+  return [...tables].sort();
+}
+
+it('the sale path reads only the open-round marker when no round pauses the item, and never the round document', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fx = await fixture(5);
+  const { t, branchId, variantId } = fx;
+  await addLeads(fx);
+  const { orderId } = await addOne(fx, variantId, 'reads');
+  const salePath = () => t.run(async ctx => {
+    const order = (await ctx.db.get(orderId))!;
+    return countTablesRead(ctx, async db => {
+      await decideStock(db, { order, branchId, variant: { id: variantId, label: 'Natural' }, quantity: 1, now: Date.now() });
+      await assertRetailQuantity(db, { branchId, orderId, variantId, demand: 1 });
+    });
+  });
+  expect(await salePath()).toEqual(['stockCountOpenRounds']);
+  const keep = await startRound(fx, { kind: 'items', variantIds: [variantId] }, 'reads-keep', 'keep');
+  expect(await salePath()).toEqual(['stockCountOpenRounds']);
+  await fx.owner.mutation(api.commerce.stockCount.cancelCount, { branchId, sessionId: keep, reason: 'Pause instead' });
+  // Paused, but not this item: one line lookup. Paused for this item: the same reads; the scope comes from the marker.
+  const other = await startRound(fx, { kind: 'items', variantIds: [fx.otherVariantId] }, 'reads-other');
+  expect(await salePath()).toEqual(['stockCountLines', 'stockCountOpenRounds']);
+  await fx.owner.mutation(api.commerce.stockCount.cancelCount, { branchId, sessionId: other, reason: 'This item too' });
+  await startRound(fx, { kind: 'items', variantIds: [variantId] }, 'reads-paused');
+  expect(await salePath()).toEqual(['stockCountLines', 'stockCountOpenRounds']);
 });

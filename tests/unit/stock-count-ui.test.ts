@@ -181,6 +181,21 @@ describe("Counts page", () => {
     await render(createElement(StockCountsView));
     expect(button(/Start a count/)).toBeDefined();
   });
+
+  it("tags an open round that pauses sales, and only while it is open", async () => {
+    query(api.commerce.stock.access, () => access({ read: true }));
+    const round = (id: string, state: string, salesMode: string) => ({
+      _id: id, state, scope: { kind: "branch" }, scopeLabel: "Whole branch", blind: true, partial: false, salesMode,
+      createdByLabel: "Ploy", startedAt: Date.UTC(2026, 11, 15, 2), totals: { lines: 3, counted: 1 },
+    });
+    mock.pages.set(getFunctionName(api.commerce.stockCount.listCounts), () => [
+      round("session_open", "counting", "pause"), round("session_old", "cancelled", "pause"), round("session_kept", "posted", "keep"),
+    ]);
+    await render(createElement(StockCountsView));
+    expect(text()).toContain("Counting");
+    expect(text().match(/Sales paused/g)).toHaveLength(1);
+    expect(document.querySelector('a[href="/admin/stock/counts/session_open"]')!.textContent).toContain("Sales paused");
+  });
 });
 
 describe("start sheet", () => {
@@ -215,9 +230,55 @@ describe("start sheet", () => {
     await render(sheet(onClose));
     expect(document.querySelector<HTMLInputElement>("#count-blind")!.checked).toBe(true);
     await click(button("Start count · 120 items")!);
-    expect(mutation(api.commerce.stockCount.startCount)).toHaveBeenCalledWith(expect.objectContaining({ branchId, scope: { kind: "branch" }, blind: true }));
+    expect(text()).toContain("Sales go on. Each difference uses the stock at the moment the item was counted.");
+    expect(document.querySelector('[data-testid="cashier-sees"]')).toBeNull();
+    expect(mutation(api.commerce.stockCount.startCount)).toHaveBeenCalledWith(expect.objectContaining({ branchId, scope: { kind: "branch" }, blind: true, salesMode: "keep" }));
     expect(onClose).toHaveBeenCalled();
     expect(mock.push).toHaveBeenCalledWith("/admin/stock/counts/session_9");
+  });
+
+  it("pauses a whole branch only after a second confirm, and shows what the cashier sees", async () => {
+    query(api.commerce.stockCount.countStartOptions, () => ({ bins: [], counters: [], leads: ["Nok", "Ploy"] }));
+    const start = mutation(api.commerce.stockCount.startCount).mockResolvedValue("session_9");
+    const confirmDialog = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')]
+      .find((node) => node.textContent?.includes("Pause every product sale at Koh Samui?"));
+    const inDialog = (name: string) => [...confirmDialog()!.querySelectorAll("button")].find((item) => item.textContent?.trim() === name)!;
+    await render(sheet());
+    await click(button("Pause counted items")!);
+    expect(text()).toContain("The till refuses these items until the count is posted or cancelled.");
+    expect(text()).toContain("The till will refuse every product at Koh Samui until a lead approves or cancels this count.");
+    const cashier = document.querySelector('[data-testid="cashier-sees"]')!.textContent;
+    expect(cashier).toContain("What the cashier sees");
+    expect(cashier).toContain("Being counted. This item can't be sold until the count at Koh Samui is finished. Ask Nok or Ploy.");
+
+    await click(button("Start count and pause sales")!);
+    expect(confirmDialog()!.textContent).toContain("A whole-branch count with Pause stops all retail at Koh Samui until a lead approves or cancels the count.");
+    await click(inDialog("Cancel"));
+    expect(confirmDialog()).toBeUndefined();
+    expect(start).not.toHaveBeenCalled();
+
+    await click(button("Start count and pause sales")!);
+    await click(inDialog("Pause all sales"));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ scope: { kind: "branch" }, salesMode: "pause" }));
+    expect(mock.push).toHaveBeenCalledWith("/admin/stock/counts/session_9");
+  });
+
+  it("pauses picked items without a second confirm, naming the first pick for the cashier", async () => {
+    query(api.commerce.stockCount.countStartOptions, () => ({ bins: [], counters: [], leads: [] }));
+    const start = mutation(api.commerce.stockCount.startCount).mockResolvedValue("session_9");
+    await render(sheet());
+    await click(button("Items")!);
+    await act(async () => mock.picker!.onSelectMany!([
+      { variantId: "variant_1", productName: "Sun cream", label: "50 ml" }, { variantId: "variant_2", productName: "Beach tote", label: "" },
+    ]));
+    await click(button("Pause counted items")!);
+    expect(text()).toContain("The till will refuse 2 items from Koh Samui until a lead approves or cancels this count.");
+    expect(document.querySelector('[data-testid="cashier-sees"]')!.textContent)
+      .toContain("Being counted. Sun cream · 50 ml can't be sold until the count at Koh Samui is finished. Ask a stock lead.");
+    await click(button("Start count and pause sales")!);
+    expect(text()).not.toContain("Pause every product sale");
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ scope: { kind: "items", variantIds: ["variant_1", "variant_2"] }, salesMode: "pause" }));
   });
 
   it("reuses the start key when a failed start is tried again", async () => {

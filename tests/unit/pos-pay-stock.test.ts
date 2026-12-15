@@ -21,7 +21,8 @@ import { createPayDeskBackend } from "../support/paydesk-backend";
 /*
  * S4 · The Products box in the pay panel, on the real backend (pos.payDesk.stockLines): each stock
  * mode's view, methods off until the Warn tick, the tick clearing when numbers move, Block's Reduce
- * and Remove as order edits, stock that can't be read keeping methods off, and the collapsed view.
+ * and Remove as order edits, stock that can't be read keeping methods off, the collapsed view, and an
+ * item a count pauses.
  */
 
 let root: Root;
@@ -207,6 +208,43 @@ describe("pay panel · Products box", () => {
     expect(count(desk, REMOVE)).toBe(1);
     expect(desk.calls.find((call) => call.name === REMOVE)?.args).toMatchObject({ expected: { qty: 1, unitPrice: 45000 } });
     expect((await desk.t.run((ctx) => ctx.db.query("orderLines").collect())).map((line) => line.variantId)).toEqual([store.variants[1]]);
+  }, 30000);
+
+  it("an item a count pauses needs a fix in Off too: the till's refusal, Remove line, and no Reduce", async () => {
+    const desk = await createPayDeskBackend();
+    const store = await shop(desk, "off", [2, 12]);
+    const orderId = await order(desk, store, [3, 1]);
+    // A whole-branch count that pauses sales starts after the lines were added; Nok leads stock here.
+    const pause = await desk.t.run(async (ctx) => {
+      const staffGrantId = await ctx.db.insert("staffGrants", {
+        email: "nok@example.com", displayName: "Nok", role: "manager", tokenIdentifier: "lead-nok", branchIds: [store.branchId],
+        createdAt: 1, updatedAt: 1, updatedByEmail: "seed",
+      });
+      await ctx.db.insert("stockGrants", {
+        branchId: store.branchId, staffGrantId, roles: { requester: false, approver: false, buyer: false, receiver: false, lead: true }, revision: 1, changedBy: "seed", changedAt: 1,
+      });
+      const sessionId = await ctx.db.insert("stockCountSessions", {
+        branchId: store.branchId, scope: { kind: "branch" }, blind: true, salesMode: "pause", state: "counting", open: true, recountUnits: 3,
+        createdBy: "seed", createdByLabel: "Nok", startedAt: 1, lastActivityAt: 1, totals: { lines: 0, counted: 0, changed: 0, overRule: 0 },
+        postedLines: 0, skippedLines: 0, revision: 0,
+      });
+      return ctx.db.insert("stockCountOpenRounds", { branchId: store.branchId, sessionId, scopeKind: "branch", acceptsNewStock: true, salesMode: "pause" });
+    });
+    await act(() => desk.refresh());
+    await mount(desk, orderId);
+    expect(boxText()).toContain("Being counted. Straw beach hat can't be sold until the count at Beach shop is finished. Ask Nok.");
+    expect(boxText()).toContain("Being counted. Coconut body scrub can't be sold");
+    expect(methodsOff()).toBe(true);
+    // Short stock would offer Reduce to 2; a paused item can only leave the order.
+    expect(button("Reduce to 2")).toBeUndefined();
+    expect(button("Remove line: Straw beach hat")).toBeDefined();
+
+    // The count ends: the same order sells again.
+    await desk.t.run((ctx) => ctx.db.delete(pause));
+    await act(() => desk.refresh());
+    await settle();
+    expect(boxText()).not.toContain("Being counted");
+    expect(methodsOff()).toBe(false);
   }, 30000);
 
   it("warn: a tick voided by new numbers stays void when they change back", async () => {

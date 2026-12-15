@@ -6,6 +6,7 @@ import { type StaffActor } from '../../auth/model';
 import { assertAttemptPaymentAdmission, paymentTillLoad, readDefaultBranch, resolveCommerceSettings } from '../../commerce/model';
 import { readBudget } from '../../lib/readBudget';
 import { canSpendVoucher, COMMERCE_LIMITS, isCredit } from '../../shared/commerce';
+import type { commerceCopyArgs } from '../../shared/commerce/reasons';
 import { assertMoney } from '../../shared/money';
 import { assertTenders, MAX_TENDERS } from '../../shared/orderMath';
 import { effectiveTime } from '../../shared/bookingMoney';
@@ -46,8 +47,12 @@ export const attemptOwnerArgs = {
   ...paymentTabArgs,
 };
 
-export function paymentError(code: string, message: string): never {
-  throw new ConvexError({ code, message });
+const copyArgs = (value: unknown) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+  && Object.values(value as object).every(item => typeof item === 'string' || typeof item === 'number');
+
+/** `args`: the refusal's copy arguments, kept with it so the till words it in its own language. */
+export function paymentError(code: string, message: string, args?: Record<string, string | number>): never {
+  throw new ConvexError({ code, message, ...(args ? { args } : {}) });
 }
 
 export function paymentRefusal(error: ConvexError<Value>) {
@@ -57,7 +62,9 @@ export function paymentRefusal(error: ConvexError<Value>) {
     const shortages = 'shortages' in data && Array.isArray(data.shortages)
       ? { shortages: (data.shortages as Infer<typeof stockShortRow>[]).map(({ variantId, label, quantity, sellable }) => ({ variantId, label, quantity, sellable })) }
       : {};
-    return { status: 'refused' as const, code: typeof data.code === 'string' ? data.code : 'review_required', message: data.message, ...shortages };
+    // Copy arguments (pause sales: the item, the count's scope and leads), stored as the refusal's `args`.
+    const args = 'args' in data && copyArgs(data.args) ? { args: data.args as Infer<typeof commerceCopyArgs> } : {};
+    return { status: 'refused' as const, code: typeof data.code === 'string' ? data.code : 'review_required', message: data.message, ...shortages, ...args };
   }
   return { status: 'refused' as const, code: 'review_required', message: typeof data === 'string' ? data : 'Review the payment again.' };
 }

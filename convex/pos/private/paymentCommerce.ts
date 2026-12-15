@@ -343,7 +343,7 @@ export async function prepareCommercePayment(
   // Check the live counts at arm (or at settlement for a zero-leg sale).
   const restock = planning ? [] : await Promise.all([...demand.values()].map(async ({ variant, quantity }) => {
     const decided = await decideStock(ctx, { order, branchId: branch!._id, variant, quantity, packed: packedByVariant.get(variant.id), stockHoldUntil, now, moneyTaken });
-    if (decided.refusal) paymentError(decided.refusal.code, decided.refusal.message);
+    if (decided.refusal) paymentError(decided.refusal.code, decided.refusal.message, decided.refusal.args);
     const { stock, before, availability, lotAllocations, protectedStock, holdAtArm } = decided;
     return {
       variant, quantity, stock, before, lotAllocations, reservationExpiresAt: availability.reservationExpiresAt, allowNegative: !protectedStock, reservationId: availability.reservationId,
