@@ -24,7 +24,7 @@ If a batch reports duplicate SKUs, inspect both reported variants. Choose which 
 
 ## Backfilling lot arrival dates
 
-Expired-lot review flags a lot as "Likely typed wrong" when its expiry is less than 7 days after the day it arrived. Lots created before arrival dates were recorded have none. After the deploy that adds them, run the internal `commerce/stockLots:backfillLotArrival` mutation once with `{"paginationOpts":{"numItems":25,"cursor":null},"continueBatches":true}`. It schedules its own next page until every lot movement has been read. It takes each lot's earliest receipt (purchase-order receipt, receipt without an order, or opening stock). Lots with no receipt, such as converted lots, stay without a date and are never flagged. It never changes a lot a person has corrected, and a second run reports zero updates on every page.
+Expired-lot review flags a lot as "Likely typed wrong" when its expiry is less than 7 days after the day it arrived. Lots created before arrival dates were recorded have none. After the deploy that adds them, run the internal `commerce/stockLots:backfillLotArrival` mutation once with `{"paginationOpts":{"numItems":25,"cursor":null},"continueBatches":true}`. It schedules its own next page until every lot movement has been read. It takes each lot's earliest receipt (purchase-order receipt, receipt without an order, or opening stock). Lots with no receipt, such as converted lots, stay without a date and are never flagged. It never changes an arrival date a person corrected, and a second run reports zero updates on every page.
 
 ## Imported staff names
 
