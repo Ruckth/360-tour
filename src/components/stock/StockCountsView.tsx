@@ -13,8 +13,7 @@ import Link from "@/platform/link";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { COUNT_STATE_TONE, countScopeText, isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
-import { CountListCards } from "./CountListCards";
-import { CountStaleCard } from "./CountStaleCard";
+import { CountListCards, CountStaleCard } from "./CountListCards";
 import { StartCountSheet } from "./StartCountSheet";
 import { STOCK_PAGE_SIZE } from "./stock-format";
 
