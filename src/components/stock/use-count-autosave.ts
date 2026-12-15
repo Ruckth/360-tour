@@ -426,7 +426,9 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     for (let start = 0; start < ready.length; start += COUNT_SAVE_BATCH) {
       // The lock moved on: the sheet holding it now sends the rest, with the same keys.
       if (!live()) break;
-      const chunk = ready.slice(start, start + COUNT_SAVE_BATCH).map((entry): OutboxEntry => ({ ...entry, sent: true }));
+      // A match that hasn't gone out goes as the number shown once the phone is offline, as its draft does (`asShown`).
+      const chunk = ready.slice(start, start + COUNT_SAVE_BATCH)
+        .map((entry): OutboxEntry => ({ ...(backend.current.online ? entry : asShown(entry)), sent: true }));
       for (const entry of chunk) {
         flight.set(entry.lineId, entry);
         const draft = drafts.get(entry.lineId);

@@ -1323,6 +1323,19 @@ describe("All lots match on the phone", () => {
     expect(entriesOf(0)).toEqual([{ lineId: "line_a", quantity: 7, mode: "replace", clientKey: expect.any(String), expectedRevision: 0 }]);
   });
 
+  it("sends a later batch as the number shown once the connection drops while the first batch is out", async () => {
+    const server = fakeServer();
+    await mount();
+    for (let index = 0; index < 51; index += 1) await match(line(`line_${index}`), 3);
+    server.mode = "hold";
+    await wait();
+    expect(current.calls).toHaveLength(1);
+    await goOffline();
+    server.mode = "answer";
+    await server.release();
+    expect(entriesOf(1)).toEqual([{ lineId: "line_50", quantity: 3, mode: "replace", clientKey: expect.any(String), expectedRevision: 0 }]);
+  });
+
   it("turns a match back from the phone that never went out into the number shown, when it opens offline", async () => {
     saveOutbox(sessionId, null, [{ lineId: lineId("line_a"), text: "7", base: 0, key: "count-kept-1", seq: 1, matchSystem: true }]);
     fakeServer();
