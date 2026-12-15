@@ -34,15 +34,16 @@ export function lineName(t: CountCopy, line: Pick<CountReviewLine, "label" | "lo
   return `${line.label} · ${lot}`;
 }
 
+/** "Whole branch · Blind · Partial": what the round counts, and how. */
+export function roundKind(t: CountCopy, header: CountHeader) {
+  return [countScopeText(t, header), header.blind ? t("blind") : t("blindOff"), ...(header.partial ? [t("partial")] : [])].join(" · ");
+}
+
 /** "Whole branch · Blind · started by Nok · sent 14:51". */
 export function roundSubtitle(t: CountCopy, header: CountHeader) {
-  return [
-    countScopeText(t, header),
-    header.blind ? t("blind") : t("blindOff"),
-    ...(header.partial ? [t("partial")] : []),
-    header.submittedAt ? t("review.sentBy", { name: header.createdByLabel, time: staffDateTime(header.submittedAt) })
-      : t("review.startedBy", { name: header.createdByLabel, time: staffDateTime(header.startedAt) }),
-  ].join(" · ");
+  const who = header.submittedAt ? t("review.sentBy", { name: header.createdByLabel, time: staffDateTime(header.submittedAt) })
+    : t("review.startedBy", { name: header.createdByLabel, time: staffDateTime(header.startedAt) });
+  return `${roundKind(t, header)} · ${who}`;
 }
 
 /** Back to Counts, the page title, what the round is, and its state. */

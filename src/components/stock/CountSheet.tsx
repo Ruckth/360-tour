@@ -1,7 +1,7 @@
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { ArrowLeft, ChevronRight, ScanLine } from "lucide-react";
+import { ChevronRight, ScanLine } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
@@ -20,8 +20,7 @@ import { cn } from "@/lib/utils";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { staffDateTime, staffTime } from "@/shared/format/dates";
 import {
-  COUNT_STATE_TONE, countScopeText, groupCountItems, isNewStockPending, lineTakesCount, newStockText, sheetSystemNumber,
-  type CountHeader, type CountItem, type CountLine,
+  groupCountItems, isNewStockPending, lineTakesCount, newStockText, sheetSystemNumber, type CountHeader, type CountItem, type CountLine,
 } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
 import { clearOutbox, loadOutbox, useKeptCounts, type OutboxEntry } from "./count-outbox";
@@ -29,7 +28,7 @@ import { countPageFor } from "./count-review";
 import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
 import { CountLotsScreen } from "./CountLotsScreen";
 import { CountReviewView } from "./CountReviewView";
-import { RoundHeading, roundSubtitle } from "./CountRoundParts";
+import { RoundHeading, roundKind } from "./CountRoundParts";
 import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./CountSheetParts";
 import { SendForReviewSheet } from "./SendForReviewSheet";
 import { STOCK_PAGE_SIZE } from "./stock-format";
@@ -158,6 +157,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   useEffect(() => () => onHeld?.(0), [onHeld]);
   const now = useNow();
   const recount = header.state === "recount";
+  const title = recount ? t("sheet.recountTitle", { branch: branchName }) : t("sheet.title", { branch: branchName });
   // Unset: a recount opens on the lines sent back, any other round on all lines.
   const [chosen, setFilter] = useState<Filter | null>(null);
   const filter: Filter = chosen === null || (chosen === "recount" && !recount) ? (recount ? "recount" : "all") : chosen;
@@ -203,10 +203,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   if (autosave.lock === "elsewhere") {
     return (
       <div className="grid gap-4" data-testid="count-elsewhere">
-        <RoundHeading
-          t={t} title={recount ? t("sheet.recountTitle", { branch: branchName }) : t("sheet.title", { branch: branchName })}
-          subtitle={roundSubtitle(t, header)} state={header.state}
-        />
+        <RoundHeading t={t} title={title} subtitle={roundKind(t, header)} state={header.state} />
         {onReview ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={onReview}>{t("review.backToReview")}</Button> : null}
         <Callout
           tone="warning" role="status"
@@ -247,26 +244,16 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
 
   return (
     <div className="grid gap-4" data-testid="count-sheet">
-      <div className="flex items-start gap-2">
-        <ButtonLink href="/admin/stock/counts" variant="ghost" size="icon" className="size-11 shrink-0" aria-label={t("send.backToCounts")}>
-          <ArrowLeft aria-hidden className="size-5" />
-        </ButtonLink>
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <h2 className="font-serif text-xl font-semibold text-foreground [overflow-wrap:anywhere]">
-            {recount ? t("sheet.recountTitle", { branch: branchName }) : t("sheet.title", { branch: branchName })}
-          </h2>
-          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-            {countScopeText(t, header)} · {blind ? t("blind") : t("blindOff")}
-            {header.partial ? ` · ${t("partial")}` : ""}
-          </p>
-        </div>
-        <StatusBadge tone={COUNT_STATE_TONE[header.state]} label={t(`states.${header.state}`)} className="mt-2.5" />
-        <MoreMenu
-          className="size-11"
-          label={t("sheet.more")}
-          items={[{ label: t("cancel.open"), onSelect: () => setCancelling(true), destructive: true, hidden: !header.permissions.canCancel }]}
-        />
-      </div>
+      <RoundHeading
+        t={t} title={title} subtitle={roundKind(t, header)} state={header.state}
+        menu={(
+          <MoreMenu
+            className="size-11"
+            label={t("sheet.more")}
+            items={[{ label: t("cancel.open"), onSelect: () => setCancelling(true), destructive: true, hidden: !header.permissions.canCancel }]}
+          />
+        )}
+      />
 
       {offline && (editable || autosave.status.pending > 0) ? (
         // Not a live region: the save status line already announces how many wait.
@@ -496,13 +483,7 @@ function Preparing({ t, branchId, header }: { t: CountCopy; branchId: Id<"branch
   }
   return (
     <div className="grid gap-4" data-testid="count-preparing">
-      <div className="flex items-start gap-2">
-        <ButtonLink href="/admin/stock/counts" variant="ghost" size="icon" className="size-11 shrink-0" aria-label={t("send.backToCounts")}>
-          <ArrowLeft aria-hidden className="size-5" />
-        </ButtonLink>
-        <h2 className="min-w-0 flex-1 font-serif text-xl font-semibold [overflow-wrap:anywhere]">{t("sheet.preparingTitle")}</h2>
-        <StatusBadge tone={COUNT_STATE_TONE.preparing} label={t("states.preparing")} className="mt-2.5" />
-      </div>
+      <RoundHeading t={t} title={t("sheet.preparingTitle")} subtitle={roundKind(t, header)} state={header.state} />
       {header.prepareFailed ? (
         <Callout
           tone="danger"
