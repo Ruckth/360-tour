@@ -1208,7 +1208,10 @@
           "notSaved": "未保存 {count}件",
           "retry": "再試行",
           "failed": "保存できませんでした。数はこの端末に残っています。",
-          "lineNotSaved": "未保存"
+          "lineNotSaved": "未保存",
+          "notTaken": "{count}件のカウントは受け付けられませんでした: この回は確認へ送られています。",
+          "lineNotTaken": "あなたの入力: {count} · 未反映",
+          "notTakenOk": "了解しました"
         },
         "conflict": {
           "theirs": "{name}が{product}をすでにカウントしています: {time}に{count}。",
@@ -1416,9 +1419,9 @@
           "negativeLabel": "反映後に0未満",
           "negativeTitle": "反映後、{name}は{count}になります。",
           "negativeBody": "{time}に{quantity}とカウント。現在ここの在庫は{current}で、カウント漏れの分と思われます。",
-          "negativeHint": "反映はそのまま進み、商品に再棚卸が必要の印が付きます。このページで読み込んだ行が対象です。",
+          "negativeHint": "反映はそのまま進み、商品に再棚卸が必要の印が付きます。",
           "negativeSendBack": "再カウントに差し戻す",
-          "negativeKeep": "反映して再棚卸が必要にする",
+          "negativeKeep": "このカウントのままにする",
           "recountTitle": "再カウント · {count, plural, other {#行}}",
           "recountBody": "カウント担当にはこれらの行だけが、ブラインドのまま最初のカウントを隠して表示されます。送信されるとここに戻ります。",
           "recountAllCounted": "差し戻した行はすべてカウント済みです。担当が送信するとここに戻ります。",
@@ -1426,7 +1429,11 @@
           "recountSomeone": "指名された担当者",
           "recountAnyone": "担当者の誰でも",
           "recountCount": "自分でカウントする",
-          "backToReview": "確認に戻る"
+          "backToReview": "確認に戻る",
+          "negativeCount": "反映後、{count}行が0未満になります。",
+          "negativeCountMany": "反映後、{count}行以上が0未満になります。",
+          "negativeMore": "残りは行をさらに読み込むと表示され、表に印が付いています。",
+          "ownerSelfApproval": "あなたはこの回でカウントしたため、承認すると履歴には自己承認と表示されます。"
         },
         "sendBack": {
           "title": "再カウントに差し戻しますか?",
@@ -1504,7 +1511,8 @@
             "bin_not_moved": "反映しましたが、棚番には移さず未割り当てのままです。",
             "other": "スキップしました。商品は再カウント待ちです。",
             "note": "変更して反映しました。商品を確認してください。"
-          }
+          },
+          "fullCountOnly": "{branch}の全体棚卸が完了しました({date})。"
         },
         "waiting": {
           "review": "{time}に確認へ送りました。在庫責任者の承認を待っています。結果はここに表示されます。",
@@ -1544,7 +1552,9 @@
           "keptForReference": "{total}件中{count}件がカウント済みでした。その数は参考としてここに残しています。",
           "changes": "反映した変更",
           "changesNone": "在庫の動きはありません: すべての行が一致しました。",
-          "openActivity": "{name}を入出庫履歴で開く"
+          "openActivity": "{name}を入出庫履歴で開く",
+          "recountCleared": "再棚卸が必要を解除",
+          "recountMarked": "再棚卸が必要に設定"
         },
         "cards": {
           "approveTitle": "{count, plural, other {#件の棚卸}}があなたの承認を待っています",

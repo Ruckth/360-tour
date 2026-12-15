@@ -64,6 +64,8 @@ export function countError(t: CountCopy, error: unknown, fallbackKey = "errors.g
   const known = code ? CODES[code] : undefined;
   if (!known) return { code, text: t(fallbackKey) };
   const data = payload as Record<string, unknown>;
+  // Every lead counted in the round: only the owner may approve it.
+  if (code === "COUNT_APPROVER_COUNTED" && data.approver === "owner") return { code, text: t("review.ownerOnly") };
   const values: Record<string, string | number> = {};
   if (known.arg) {
     const raw = data[known.arg[1]];

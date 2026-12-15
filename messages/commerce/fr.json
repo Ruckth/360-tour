@@ -1208,7 +1208,10 @@
           "notSaved": "{count} non enregistrés",
           "retry": "Réessayer",
           "failed": "Échec de l'enregistrement. Vos chiffres sont toujours sur ce téléphone.",
-          "lineNotSaved": "Non enregistré"
+          "lineNotSaved": "Non enregistré",
+          "notTaken": "{count, plural, one {# comptage n'a pas été pris} other {# comptages n'ont pas été pris}} : le tour a été envoyé.",
+          "lineNotTaken": "Le vôtre : {count} · non pris",
+          "notTakenOk": "Compris"
         },
         "conflict": {
           "theirs": "{name} a déjà compté {product} : {count} à {time}.",
@@ -1416,9 +1419,9 @@
           "negativeLabel": "Sous 0 après ajustement",
           "negativeTitle": "{name} sera à {count} après ajustement.",
           "negativeBody": "{quantity} comptés à {time}. Le stock ici est maintenant de {current}, sans doute à cause d'unités que le comptage a manquées.",
-          "negativeHint": "L'ajustement se poursuit et marque l'article Recomptage requis. Parmi les lignes chargées sur cette page.",
+          "negativeHint": "L'ajustement se poursuit et marque l'article Recomptage requis.",
           "negativeSendBack": "Renvoyer en recomptage",
-          "negativeKeep": "Ajuster et marquer Recomptage requis",
+          "negativeKeep": "Garder le comptage",
           "recountTitle": "Recomptage · {count, plural, one {# ligne} other {# lignes}}",
           "recountBody": "Les compteurs ne voient que ces lignes, toujours à l'aveugle, sans leur premier comptage. L'inventaire revient ici quand ils l'envoient.",
           "recountAllCounted": "Toutes les lignes renvoyées sont comptées. L'inventaire revient ici quand le compteur l'envoie.",
@@ -1426,7 +1429,11 @@
           "recountSomeone": "un compteur désigné",
           "recountAnyone": "Tout compteur",
           "recountCount": "Les compter vous-même",
-          "backToReview": "Retour à la revue"
+          "backToReview": "Retour à la revue",
+          "negativeCount": "{count, plural, one {# ligne sera} other {# lignes seront}} sous 0 après ajustement.",
+          "negativeCountMany": "{count} lignes ou plus seront sous 0 après ajustement.",
+          "negativeMore": "Chargez plus de lignes pour voir le reste ; chacune est signalée dans le tableau.",
+          "ownerSelfApproval": "Vous avez compté dans ce tour : si vous l'approuvez, l'historique l'indiquera comme auto-approuvé."
         },
         "sendBack": {
           "title": "Renvoyer en recomptage ?",
@@ -1504,7 +1511,8 @@
             "bin_not_moved": "Les unités ont été ajustées mais laissées dans Non attribué, pas dans l'emplacement.",
             "other": "Ignorée. Son article reste en recomptage.",
             "note": "Ajustée avec un changement. Vérifiez l'article."
-          }
+          },
+          "fullCountOnly": "{branch} est entièrement compté ({date})."
         },
         "waiting": {
           "review": "Envoyé pour revue à {time}. En attente de l'approbation d'un responsable. Le résultat apparaîtra ici.",
@@ -1544,7 +1552,9 @@
           "keptForReference": "{count} sur {total} avaient été comptés. Ces comptages sont conservés ici pour référence seulement.",
           "changes": "Changements ajustés",
           "changesNone": "Aucun mouvement de stock : chaque ligne était conforme.",
-          "openActivity": "Ouvrir {name} dans Mouvements"
+          "openActivity": "Ouvrir {name} dans Mouvements",
+          "recountCleared": "Recomptage requis levé",
+          "recountMarked": "Marqué pour recomptage"
         },
         "cards": {
           "approveTitle": "{count, plural, one {# inventaire attend} other {# inventaires attendent}} votre approbation",

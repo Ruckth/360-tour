@@ -481,6 +481,43 @@ describe("autosave on a slow connection", () => {
     expect(button("Retry")).toBeDefined();
   });
 
+  // Someone else sent the round while these counts waited to go out: the server takes none of them.
+  const refuseAll = () => saveCounts().mockImplementation(async ({ entries }: { entries: Entry[] }) => ({
+    results: entries.map((entry) => ({ kind: "refused", lineId: entry.lineId, clientKey: entry.clientKey, code: "COUNT_NOT_COUNTING", message: "x" })),
+    revision: 2,
+  }));
+  const sentBy = (canLead: boolean) => header({
+    state: "review", submittedAt: Date.UTC(2026, 11, 15, 7, 2),
+    permissions: { canCount: false, notCounter: false, canLead, canSend: false, canCancel: canLead, canAddItems: false },
+  });
+
+  it("keeps a counter's counts the round didn't take on screen, says so, then waits", async () => {
+    refuseAll();
+    await showSheet(header(), [line("Shampoo")]);
+    await act(async () => type(box("Shampoo"), "5"));
+    query(api.commerce.stockCount.countSession, () => sentBy(false));
+    await render(createElement(CountSheet, { sessionId }));
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(document.querySelector('[data-testid="count-waiting"]')).toBeNull();
+    expect(text()).toContain("1 count wasn't taken: the round was sent.");
+    expect(rowOf("variant_Shampoo")).toContain("Yours: 5 · not taken");
+    await click(button("OK")!);
+    expect(document.querySelector('[data-testid="count-waiting"]')).not.toBeNull();
+  });
+
+  it("keeps a lead on the sheet while their counts go out after someone else sent the round", async () => {
+    refuseAll();
+    await showSheet(header(), [line("Shampoo")]);
+    await act(async () => type(box("Shampoo"), "5"));
+    query(api.commerce.stockCount.countSession, () => sentBy(true));
+    await render(createElement(CountSheet, { sessionId }));
+    expect(document.querySelector('[data-testid="count-sheet"]')).not.toBeNull();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(text()).toContain("1 count wasn't taken: the round was sent.");
+    await click(button("Back to review")!);
+    expect(document.querySelector('[data-testid="count-sheet"]')).toBeNull();
+  });
+
   it("counts a lot whose save is on its way, so lot progress never steps back", async () => {
     fakeServer();
     const lots = [line("Serum", { variantId: "variant_serum", lotId: "lot_1", lotCode: "L-1" }), line("Serum", { variantId: "variant_serum", lotId: "lot_2", lotCode: "L-2" })];

@@ -29,6 +29,7 @@ const header = () => ({
   _id: "fxsession", state: counter ? "recount" : "review", scope: { kind: "branch" }, scopeLabel: "Whole branch", blind: true, salesMode: "keep",
   partial: false, recountUnits: 4, recountRound: counter ? 1 : 0, counters: [], createdByLabel: "Ploy", startedAt: start, lastActivityAt: sent,
   submittedAt: sent, selfApproved: false, lineCapReached: false, prepareFailed: false, revision: 7, totals: { lines: 148, counted: counter ? 146 : 148, newStock: 0 },
+  recountForYou: counter ? { lines: 1, atLeast: false } : null,
   permissions: counter
     ? { canCount: true, notCounter: false, canLead: false, canSend: true, canCancel: false, canAddItems: false }
     : { canCount: false, notCounter: false, canLead: true, canSend: false, canCancel: true, canAddItems: false },
@@ -39,9 +40,10 @@ const review = {
   totals: {
     lines: 148, counted: 148, changed: 3, overRule: 2, match: 145, short: { lines: 2, units: 6 }, over: { lines: 1, units: 20 },
     missingReasons: 2, newStock: 0, lotCodeTaken: 0, tooManyFoundLots: false,
+    belowZero: { lines: 0, atLeast: false }, recountLines: { lines: 0, atLeast: false },
   },
   approval: { status: "ready", selfApproval: false, counted: { lines: 0, atLeast: false }, activeLeads: 2 },
-  posting: { posted: 0, skipped: 0, selfApproved: false, stopped: false, skipsLineOnRetry: false, fullCount: false },
+  posting: { posted: 0, skipped: 0, selfApproved: false, stopped: false, skipsLineOnRetry: false, fullCount: false, unlockedBlock: false },
   permissions: { canSendBack: true, canSetReasons: true, canApprove: true, canRetryPosting: false },
 };
 let seq = 0;

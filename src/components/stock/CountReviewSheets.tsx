@@ -36,6 +36,8 @@ export function SendBackSheet({ t, branchId, branchName, header, review, lines, 
   const [assignee, setAssignee] = useState<string>(ANYONE);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // Once sent, the review moves the focus to the recount; the sheet doesn't take it back to the button.
+  const done = useRef(false);
   // A round with named counters sends back to one of them.
   const named = new Set<string>(header.counters);
   const people = (options?.counters ?? []).filter((row) => !named.size || named.has(row.staffGrantId));
@@ -48,6 +50,7 @@ export function SendBackSheet({ t, branchId, branchName, header, review, lines, 
         branchId, sessionId: review._id, lineIds: lines.map((line) => line._id), expectedRevision: review.revision,
         ...(assignee === ANYONE ? {} : { assignee: assignee as Id<"staffGrants"> }),
       });
+      done.current = true;
       onClose(true);
     } catch (error) {
       setFailure(countError(t, error).text);
@@ -60,6 +63,7 @@ export function SendBackSheet({ t, branchId, branchName, header, review, lines, 
     <EditorSheet
       open
       onClose={() => { if (!busy) onClose(false); }}
+      onCloseAutoFocus={(event) => { if (done.current) event.preventDefault(); }}
       header={<><SheetTitle>{t("sendBack.title")}</SheetTitle><SheetDescription>{t("sendBack.description", { count: lines.length, branch: branchName })}</SheetDescription></>}
     >
       <div className="grid content-start gap-4 px-5 py-4 sm:px-6" data-testid="count-send-back">
@@ -100,14 +104,19 @@ export function SendBackSheet({ t, branchId, branchName, header, review, lines, 
  * payload, so a double tap or a retry after a lost answer approves once.
  */
 export function ApproveSheet({ t, branchId, branchName, header, review, rows, onClose }: {
-  t: CountCopy; branchId: Id<"branches">; branchName: string; header: CountHeader; review: CountReview; rows: CountReviewLine[]; onClose: () => void;
+  t: CountCopy; branchId: Id<"branches">; branchName: string; header: CountHeader; review: CountReview; rows: CountReviewLine[];
+  onClose: (approved: boolean) => void;
 }) {
   const approveCount = useMutation(api.commerce.stockCount.approveCount);
   // One key per payload: a retry after a lost answer approves once; a changed round gets a new key.
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // Once approved, the review moves the focus to posting; the sheet doesn't take it back to the button.
+  const done = useRef(false);
   const self = review.approval.status === "confirmSelfApproval";
+  // The owner approves at once, but a round they counted in is still stored as self-approved.
+  const ownerSelf = review.approval.status === "ready" && review.approval.selfApproval;
   const partial = approvesAsPartial(review);
   const { totals } = review;
   const shown = rows.slice(0, CONFIRM_SHOWN);
@@ -120,7 +129,8 @@ export function ApproveSheet({ t, branchId, branchName, header, review, rows, on
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: createOperationKey("count-approve") };
     try {
       await approveCount({ branchId, sessionId: review._id, operationKey: attempt.current.key, ...args });
-      onClose();
+      done.current = true;
+      onClose(true);
     } catch (error) {
       const { code, text } = countError(t, error);
       setFailure(code === "COUNT_NEW_STOCK" ? t("review.newStockApprove") : text);
@@ -132,7 +142,8 @@ export function ApproveSheet({ t, branchId, branchName, header, review, rows, on
   return (
     <EditorSheet
       open
-      onClose={() => { if (!busy) onClose(); }}
+      onClose={() => { if (!busy) onClose(false); }}
+      onCloseAutoFocus={(event) => { if (done.current) event.preventDefault(); }}
       header={<><SheetTitle>{t("approve.title")}</SheetTitle><SheetDescription>{t("approve.description", { branch: branchName, kind: countScopeText(t, header) })}</SheetDescription></>}
     >
       <div className="grid content-start gap-4 px-5 py-4 sm:px-6" data-testid="count-approve">
@@ -149,13 +160,14 @@ export function ApproveSheet({ t, branchId, branchName, header, review, rows, on
             {totals.changed > shown.length ? <li className="text-muted-foreground">{t("approve.more", { count: totals.changed - shown.length })}</li> : null}
           </ul>
         ) : null}
-        {self ? <Callout tone="warning" role="status">{t("approve.selfApproved", { branch: branchName })}</Callout> : null}
+        {self ? <Callout tone="warning" role="status">{t("approve.selfApproved", { branch: branchName })}</Callout>
+          : ownerSelf ? <Callout tone="warning" role="status">{t("review.ownerSelfApproval")}</Callout> : null}
         {partial ? <Callout tone="warning" role="status">{t("approve.partialNew", { count: totals.newStock })}</Callout>
           : review.partial && review.scope.kind === "branch" ? <Callout role="status">{t("approve.partial")}</Callout> : null}
         <p className="text-sm text-muted-foreground">{t("approve.posts")}</p>
       </div>
       <SheetFooter>
-        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>{t("approve.back")}</Button>
+        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => onClose(false)}>{t("approve.back")}</Button>
         <Button type="button" className="min-h-11" disabled={busy} onClick={() => void submit()}>
           {busy ? <Spinner label={t("approve.confirm")} className="text-current" /> : null}
           {partial ? t("approve.confirmPartial") : self ? t("approve.confirmSelf") : t("approve.confirm")}
@@ -181,7 +193,7 @@ export function SalesSheet({ t, branchId, branchName, review, onClose }: {
       <div className="grid content-start gap-3 px-5 py-4 sm:px-6" data-testid="count-sales">
         <p className="text-sm text-muted-foreground">{t("sales.how")}</p>
         {sales.status === "LoadingFirstPage" ? <SkeletonRows label={t("sales.loading")} rows={3} /> : rows.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">{t("sales.empty")}</p>
+          sales.status === "Exhausted" ? <p className="py-6 text-center text-sm text-muted-foreground">{t("sales.empty")}</p> : null
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border">
             {rows.map((row) => (

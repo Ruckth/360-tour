@@ -1208,7 +1208,10 @@
           "notSaved": "{count}개 저장 안 됨",
           "retry": "다시 시도",
           "failed": "저장하지 못했습니다. 숫자는 이 기기에 남아 있습니다.",
-          "lineNotSaved": "저장 안 됨"
+          "lineNotSaved": "저장 안 됨",
+          "notTaken": "수량 {count}개가 반영되지 않았습니다: 이번 회차가 이미 보내졌습니다.",
+          "lineNotTaken": "내 수량: {count} · 반영 안 됨",
+          "notTakenOk": "확인"
         },
         "conflict": {
           "theirs": "{name}님이 {product}을(를) 이미 셌습니다: {time}에 {count}.",
@@ -1416,9 +1419,9 @@
           "negativeLabel": "반영 후 0 미만",
           "negativeTitle": "반영 후 {name}은(는) {count}이(가) 됩니다.",
           "negativeBody": "{time}에 {quantity}개로 셌습니다. 지금 이곳 재고는 {current}이며, 실사에서 놓친 수량 때문일 수 있습니다.",
-          "negativeHint": "반영은 계속되고 상품에 재실사 필요가 표시됩니다. 이 페이지에 불러온 줄 기준입니다.",
+          "negativeHint": "반영은 계속되고 상품에 재실사 필요가 표시됩니다.",
           "negativeSendBack": "재실사로 돌려보내기",
-          "negativeKeep": "반영하고 재실사 필요로 표시",
+          "negativeKeep": "이 수량 유지",
           "recountTitle": "재실사 · {count, plural, other {#줄}}",
           "recountBody": "실사자에게는 이 줄만 블라인드로, 첫 실사 수량을 숨긴 채 보입니다. 보내면 이 실사가 여기로 돌아옵니다.",
           "recountAllCounted": "돌려보낸 줄을 모두 세었습니다. 실사자가 보내면 여기로 돌아옵니다.",
@@ -1426,7 +1429,11 @@
           "recountSomeone": "지정된 실사자",
           "recountAnyone": "실사자 누구나",
           "recountCount": "직접 세기",
-          "backToReview": "검토로 돌아가기"
+          "backToReview": "검토로 돌아가기",
+          "negativeCount": "반영 후 {count}줄이 0 미만이 됩니다.",
+          "negativeCountMany": "반영 후 {count}줄 이상이 0 미만이 됩니다.",
+          "negativeMore": "나머지를 보려면 줄을 더 불러오세요. 표에 각각 표시되어 있습니다.",
+          "ownerSelfApproval": "이번 회차에서 직접 세었으므로 승인하면 기록에 자체 승인으로 표시됩니다."
         },
         "sendBack": {
           "title": "재실사로 돌려보낼까요?",
@@ -1504,7 +1511,8 @@
             "bin_not_moved": "반영했지만 보관 위치가 아니라 미지정 위치에 남았습니다.",
             "other": "건너뜀. 상품은 재실사 대상으로 남습니다.",
             "note": "변경 후 반영했습니다. 상품을 확인하세요."
-          }
+          },
+          "fullCountOnly": "{branch} 전체 실사가 끝났습니다({date})."
         },
         "waiting": {
           "review": "{time}에 검토로 보냈습니다. 재고 책임자의 승인을 기다리는 중이며, 결과는 여기에 표시됩니다.",
@@ -1544,7 +1552,9 @@
           "keptForReference": "{total}개 중 {count}개를 세었습니다. 그 수량은 참고용으로만 여기에 남습니다.",
           "changes": "반영된 변경",
           "changesNone": "재고 변동 없음: 모든 줄이 일치했습니다.",
-          "openActivity": "입출고 내역에서 {name} 열기"
+          "openActivity": "입출고 내역에서 {name} 열기",
+          "recountCleared": "재실사 필요 해제",
+          "recountMarked": "재실사 필요로 표시"
         },
         "cards": {
           "approveTitle": "{count, plural, other {실사 #건}}이 승인을 기다립니다",

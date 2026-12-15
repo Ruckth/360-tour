@@ -1208,7 +1208,10 @@
           "notSaved": "{count} not saved",
           "retry": "Retry",
           "failed": "Couldn't save. Your numbers are still on this phone.",
-          "lineNotSaved": "Not saved"
+          "lineNotSaved": "Not saved",
+          "notTaken": "{count, plural, one {# count wasn't taken} other {# counts weren't taken}}: the round was sent.",
+          "lineNotTaken": "Yours: {count} · not taken",
+          "notTakenOk": "OK"
         },
         "conflict": {
           "theirs": "{name} already counted {product}: {count} at {time}.",
@@ -1416,9 +1419,9 @@
           "negativeLabel": "Below 0 after posting",
           "negativeTitle": "{name} will be {count} after posting.",
           "negativeBody": "Counted {quantity} at {time}. Stock here is {current} now, probably from units the count missed.",
-          "negativeHint": "Posting goes ahead and marks the item Needs recount. Among the lines loaded on this page.",
+          "negativeHint": "Posting goes ahead and marks the item Needs recount.",
           "negativeSendBack": "Send back for recount",
-          "negativeKeep": "Post and mark Needs recount",
+          "negativeKeep": "Keep the count",
           "recountTitle": "Recount · {count, plural, one {# line} other {# lines}}",
           "recountBody": "Counters see only these lines, still blind, with their first count hidden. The count comes back here when they send it.",
           "recountAllCounted": "Every line sent back is counted. The count comes back here when the counter sends it.",
@@ -1426,7 +1429,11 @@
           "recountSomeone": "a named counter",
           "recountAnyone": "Any counter",
           "recountCount": "Count them yourself",
-          "backToReview": "Back to review"
+          "backToReview": "Back to review",
+          "negativeCount": "{count, plural, one {# line} other {# lines}} will be below 0 after posting.",
+          "negativeCountMany": "{count} or more lines will be below 0 after posting.",
+          "negativeMore": "Load more lines to see the rest; each is marked in the table.",
+          "ownerSelfApproval": "You counted in this round, so approving it will show it as self-approved in the history."
         },
         "sendBack": {
           "title": "Send back for recount?",
@@ -1504,7 +1511,8 @@
             "bin_not_moved": "The units were posted but left Unassigned, not put in the bin.",
             "other": "Skipped. Its item is left for a recount.",
             "note": "Posted with a change. Check the item."
-          }
+          },
+          "fullCountOnly": "{branch} is fully counted ({date})."
         },
         "waiting": {
           "review": "Sent for review at {time}. Waiting for a lead to approve. You'll see the result here.",
@@ -1544,7 +1552,9 @@
           "keptForReference": "{count} of {total} had been counted. Those counts are kept here for reference only.",
           "changes": "Posted changes",
           "changesNone": "No stock moved: every line matched.",
-          "openActivity": "Open {name} in Activity"
+          "openActivity": "Open {name} in Activity",
+          "recountCleared": "Needs recount cleared",
+          "recountMarked": "Marked for recount"
         },
         "cards": {
           "approveTitle": "{count, plural, one {# count} other {# counts}} waiting for your approval",

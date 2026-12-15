@@ -54,8 +54,8 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
   const header = useQueryStatus(api.commerce.stockCount.countSession, branch ? { branchId: branch.id, sessionId } : "skip");
   // A lead counting from the review: which round's sheet they opened.
   const [counting, setCounting] = useState<string | null>(null);
-  // Counts this phone hasn't saved keep the sheet, and its Retry, on screen after the round is sent.
-  const [unsaved, setUnsaved] = useState(0);
+  // Counts this phone hasn't saved, or that the round didn't take, keep the sheet on screen after the round is sent.
+  const [held, setHeld] = useState(0);
   if (!branch) return null;
   if (header.status === "pending") return <SkeletonRows label={t("sheet.loading")} rows={4} />;
   if (header.status === "error" || !header.data) {
@@ -70,10 +70,17 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
   const round = { t, branchId: branch.id, branchName: branch.name, header: header.data };
   const page = countPageFor(header.data);
   const sheetOpen = counting === key && (header.data.state === "review" || header.data.state === "recount");
-  if (page === "review" && !sheetOpen) return <CountReviewView key={key} {...round} onCount={() => setCounting(key)} />;
-  if (page === "history") return <CountHistoryView key={key} {...round} />;
-  if (page === "waiting" && unsaved === 0) return <CountWaitingView key={key} {...round} />;
-  return <CountRound key={key} {...round} onReview={page === "review" ? () => setCounting(null) : undefined} onUnsaved={setUnsaved} />;
+  const view = page === "review" && !sheetOpen && held === 0 ? <CountReviewView key={key} {...round} onCount={() => setCounting(key)} />
+    : page === "history" ? <CountHistoryView key={key} {...round} />
+    : page === "waiting" && held === 0 ? <CountWaitingView key={key} {...round} />
+    : <CountRound key={key} {...round} onReview={page === "review" ? () => setCounting(null) : undefined} onHeld={setHeld} />;
+  return (
+    <>
+      {view}
+      {/* Mounted while the round posts, so the result is announced when the page under it changes. */}
+      <p className="sr-only" role="status" data-testid="count-announce">{header.data.state === "posted" ? t("posted.title") : ""}</p>
+    </>
+  );
 }
 
 /**
@@ -93,18 +100,22 @@ function useStickyLines(results: CountLine[], key: string) {
 }
 /* eslint-enable react-hooks/refs */
 
-function CountRound({ t, branchId, branchName, header, onReview, onUnsaved }: {
+function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   t: CountCopy; branchId: Id<"branches">; branchName: string; header: CountHeader;
   /** A lead counting from the review goes back to it. */
   onReview?: () => void;
-  /** Hears how many counts this phone hasn't saved. */
-  onUnsaved?: (count: number) => void;
+  /** Hears how many counts keep this sheet on screen: not saved yet, or not taken once the round was sent. */
+  onHeld?: (count: number) => void;
 }) {
   const sessionId = header._id;
   const autosave = useCountAutosave({ branchId, sessionId });
-  const unsavedCount = autosave.status.unsaved;
-  useEffect(() => { onUnsaved?.(unsavedCount); }, [onUnsaved, unsavedCount]);
-  useEffect(() => () => onUnsaved?.(0), [onUnsaved]);
+  const editable = header.permissions.canCount;
+  // Counts that went out after the round stopped taking counts: kept in view until the person has seen why.
+  const [seen, setSeen] = useState(false);
+  const notTaken = !editable && !seen ? autosave.status.refused : 0;
+  const held = seen ? 0 : autosave.status.unsaved + notTaken;
+  useEffect(() => { onHeld?.(held); }, [onHeld, held]);
+  useEffect(() => () => onHeld?.(0), [onHeld]);
   const now = useNow();
   const recount = header.state === "recount";
   // Unset: a recount opens on the lines sent back, any other round on all lines.
@@ -117,7 +128,6 @@ function CountRound({ t, branchId, branchName, header, onReview, onUnsaved }: {
   const [find, setFind] = useState<{ code: string; result: FindResult } | null>(null);
   // A scanned item, pinned above the list with all its lines, wherever it sits in the sheet.
   const [pinned, setPinned] = useState<Variant | null>(null);
-  const editable = header.permissions.canCount;
   const canEdit = (line: CountLine) => lineTakesCount(header, line);
   const blind = header.blind;
   const status = filter === "recount" ? "recount" as const : filter === "pending" ? "pending" as const : filter === "counted" || filter === "different" ? "counted" as const : undefined;
@@ -198,7 +208,15 @@ function CountRound({ t, branchId, branchName, header, onReview, onUnsaved }: {
       </div>
 
       {onReview ? (
-        <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={onReview}>{t("review.backToReview")}</Button>
+        <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { setSeen(true); onReview(); }}>{t("review.backToReview")}</Button>
+      ) : null}
+      {notTaken > 0 ? (
+        <Callout
+          tone="danger" role="alert"
+          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setSeen(true)}>{t("save.notTakenOk")}</Button>}
+        >
+          {t("save.notTaken", { count: notTaken })}
+        </Callout>
       ) : null}
       {readOnlyNote ? <Callout role="status">{readOnlyNote}</Callout> : null}
       {nothingForYou ? <Callout role="status">{t("recount.nothingForYou")}</Callout>
@@ -267,7 +285,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onUnsaved }: {
       </div>
 
       <Card className="overflow-hidden">
-        {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("sheet.loading")} rows={4} /> : shown.length === 0 ? (
+        {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("sheet.loading")} rows={4} /> : shown.length === 0 && (query || lines.status === "Exhausted") ? (
           <p className="px-4 py-8 text-center text-sm text-muted-foreground">{query ? t("find.noLoaded") : t("sheet.empty")}</p>
         ) : (
           <ul className="divide-y divide-border">
@@ -357,6 +375,7 @@ function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, autoFocus
   const system = sheetSystemNumber(line, blind);
   const counted = autosave.countedOf(line);
   const editable = canEdit(line);
+  const draft = autosave.draftOf(line._id);
   return (
     <li data-variant={item.variantId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
       <div className="grid min-w-0 flex-1 basis-36 gap-1 text-sm">
@@ -368,8 +387,13 @@ function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, autoFocus
           {tags}
         </span>
       </div>
-      {editable ? <CountEntry t={t} line={line} label={item.label} autosave={autosave} blind={blind} autoFocus={autoFocus} />
-        : <span className="text-base font-medium tabular-nums">{counted ?? t("notCounted")}</span>}
+      {editable ? <CountEntry t={t} line={line} label={item.label} autosave={autosave} blind={blind} autoFocus={autoFocus} /> : (
+        <span className="grid justify-items-end gap-0.5">
+          <span className="text-base font-medium tabular-nums">{counted ?? t("notCounted")}</span>
+          {/* A count typed here that the round no longer took. */}
+          {draft?.state === "refused" ? <span className="text-xs text-destructive">{t("save.lineNotTaken", { count: Number(draft.text.trim()) })}</span> : null}
+        </span>
+      )}
     </li>
   );
 }

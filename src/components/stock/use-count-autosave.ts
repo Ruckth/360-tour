@@ -241,6 +241,8 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
       invalid: counted("invalid"),
       /** Counts on this phone the server doesn't have yet. */
       unsaved: counted("queued") + counted("saving") + counted("failed") + counted("conflict"),
+      /** Counts the server took no count for (the line or the round stopped taking counts). */
+      refused: counted("refused"),
       failure,
     },
   };

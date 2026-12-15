@@ -1,4 +1,3 @@
-import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ClipboardCheck, RotateCcw } from "lucide-react";
@@ -10,7 +9,6 @@ import { staffTime } from "@/shared/format/dates";
 import { isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
 import { countScopeText } from "./StockCountsView";
-import { STOCK_PAGE_SIZE } from "./stock-format";
 
 /**
  * In-page cards on the Counts list, in place of a notification inbox: "waiting for your approval" for a lead who
@@ -21,15 +19,12 @@ export function CountListCards({ t, branchId, rounds, lead }: { t: CountCopy; br
   const open = rounds.find((round) => isOpenState(round.state));
   const round = open ? { branchId, sessionId: open._id } : null;
   const review = useQueryStatus(api.commerce.stockCount.countReview, round && lead && open?.state === "review" ? round : "skip");
-  const recount = usePaginatedQuery(
-    api.commerce.stockCount.countLines,
-    round && !lead && open?.state === "recount" ? { ...round, status: "recount" as const } : "skip",
-    { initialNumItems: STOCK_PAGE_SIZE },
-  );
+  // The round's header counts the recount lines this person may count, however many lines the recount holds.
+  const recount = useQueryStatus(api.commerce.stockCount.countSession, round && !lead && open?.state === "recount" ? round : "skip");
   if (!open) return null;
   const href = `/admin/stock/counts/${open._id}` as const;
   const scope = countScopeText(t, open);
-  const mine = recount.results.filter((line) => line.canCount).length;
+  const mine = recount.status === "success" ? recount.data.recountForYou?.lines ?? 0 : 0;
   return (
     <>
       {review.status === "success" && review.data.permissions.canApprove ? (

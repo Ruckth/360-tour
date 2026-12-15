@@ -1208,7 +1208,10 @@
           "notSaved": "{count} non salvati",
           "retry": "Riprova",
           "failed": "Salvataggio non riuscito. I tuoi numeri sono ancora su questo telefono.",
-          "lineNotSaved": "Non salvato"
+          "lineNotSaved": "Non salvato",
+          "notTaken": "{count, plural, one {# conteggio non è stato preso} other {# conteggi non sono stati presi}}: il giro è stato inviato.",
+          "lineNotTaken": "Il tuo: {count} · non preso",
+          "notTakenOk": "Ho capito"
         },
         "conflict": {
           "theirs": "{name} ha già contato {product}: {count} alle {time}.",
@@ -1416,9 +1419,9 @@
           "negativeLabel": "Sotto 0 dopo la rettifica",
           "negativeTitle": "{name} sarà a {count} dopo la rettifica.",
           "negativeBody": "Contati {quantity} alle {time}. Ora qui la giacenza è {current}, probabilmente per unità sfuggite al conteggio.",
-          "negativeHint": "La rettifica prosegue e segna l'articolo Da ricontare. Tra le righe caricate in questa pagina.",
+          "negativeHint": "La rettifica prosegue e segna l'articolo Da ricontare.",
           "negativeSendBack": "Rimanda al riconteggio",
-          "negativeKeep": "Rettifica e segna Da ricontare",
+          "negativeKeep": "Tieni il conteggio",
           "recountTitle": "Riconteggio · {count, plural, one {# riga} other {# righe}}",
           "recountBody": "Chi conta vede solo queste righe, ancora alla cieca e senza il primo conteggio. L'inventario torna qui quando lo inviano.",
           "recountAllCounted": "Ogni riga rimandata è contata. L'inventario torna qui quando chi conta lo invia.",
@@ -1426,7 +1429,11 @@
           "recountSomeone": "una persona indicata",
           "recountAnyone": "Chiunque conti",
           "recountCount": "Contale tu",
-          "backToReview": "Torna alla revisione"
+          "backToReview": "Torna alla revisione",
+          "negativeCount": "{count, plural, one {# riga sarà} other {# righe saranno}} sotto 0 dopo la rettifica.",
+          "negativeCountMany": "{count} o più righe saranno sotto 0 dopo la rettifica.",
+          "negativeMore": "Carica altre righe per vedere il resto; ognuna è segnata nella tabella.",
+          "ownerSelfApproval": "Hai contato in questo giro, quindi approvandolo nella cronologia risulterà autoapprovato."
         },
         "sendBack": {
           "title": "Rimandare al riconteggio?",
@@ -1504,7 +1511,8 @@
             "bin_not_moved": "Le unità sono state rettificate ma lasciate in Non assegnato, non nell'ubicazione.",
             "other": "Saltata. Il suo articolo resta da ricontare.",
             "note": "Rettificata con una modifica. Controlla l'articolo."
-          }
+          },
+          "fullCountOnly": "{branch} è stata contata per intero ({date})."
         },
         "waiting": {
           "review": "Inviato in revisione alle {time}. In attesa dell'approvazione di un responsabile. Vedrai l'esito qui.",
@@ -1544,7 +1552,9 @@
           "keptForReference": "Ne erano stati contati {count} di {total}. Quei conteggi restano qui solo come riferimento.",
           "changes": "Modifiche rettificate",
           "changesNone": "Nessun movimento: ogni riga corrispondeva.",
-          "openActivity": "Apri {name} in Movimenti"
+          "openActivity": "Apri {name} in Movimenti",
+          "recountCleared": "Da ricontare tolto",
+          "recountMarked": "Segnato da ricontare"
         },
         "cards": {
           "approveTitle": "{count, plural, one {# inventario attende} other {# inventari attendono}} la tua approvazione",

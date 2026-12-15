@@ -1208,7 +1208,10 @@
           "notSaved": "{count} sin guardar",
           "retry": "Reintentar",
           "failed": "No se pudo guardar. Tus números siguen en este teléfono.",
-          "lineNotSaved": "Sin guardar"
+          "lineNotSaved": "Sin guardar",
+          "notTaken": "{count, plural, one {# recuento no se tomó} other {# recuentos no se tomaron}}: la ronda ya se envió.",
+          "lineNotTaken": "El tuyo: {count} · no se tomó",
+          "notTakenOk": "Entendido"
         },
         "conflict": {
           "theirs": "{name} ya contó {product}: {count} a las {time}.",
@@ -1416,9 +1419,9 @@
           "negativeLabel": "Por debajo de 0 tras ajustar",
           "negativeTitle": "{name} quedará en {count} tras ajustar.",
           "negativeBody": "Se contaron {quantity} a las {time}. Ahora hay {current} aquí, probablemente por unidades que el recuento no vio.",
-          "negativeHint": "El ajuste sigue y marca el artículo como Requiere recuento. Entre las líneas cargadas en esta página.",
+          "negativeHint": "El ajuste sigue y marca el artículo como Requiere recuento.",
           "negativeSendBack": "Devolver para recontar",
-          "negativeKeep": "Ajustar y marcar Requiere recuento",
+          "negativeKeep": "Mantener el recuento",
           "recountTitle": "Recuento · {count, plural, one {# línea} other {# líneas}}",
           "recountBody": "Quienes cuentan solo ven estas líneas, todavía a ciegas y sin su primer conteo. El recuento vuelve aquí cuando lo envían.",
           "recountAllCounted": "Todas las líneas devueltas están contadas. El recuento vuelve aquí cuando quien cuenta lo envíe.",
@@ -1426,7 +1429,11 @@
           "recountSomeone": "una persona asignada",
           "recountAnyone": "Cualquiera que cuente",
           "recountCount": "Contarlas tú",
-          "backToReview": "Volver a la revisión"
+          "backToReview": "Volver a la revisión",
+          "negativeCount": "{count, plural, one {# línea quedará} other {# líneas quedarán}} por debajo de 0 tras ajustar.",
+          "negativeCountMany": "{count} o más líneas quedarán por debajo de 0 tras ajustar.",
+          "negativeMore": "Carga más líneas para ver el resto; cada una está marcada en la tabla.",
+          "ownerSelfApproval": "Contaste en esta ronda, así que al aprobarla el historial la mostrará como autoaprobada."
         },
         "sendBack": {
           "title": "¿Devolver para recontar?",
@@ -1504,7 +1511,8 @@
             "bin_not_moved": "Las unidades se ajustaron pero quedaron en Sin asignar, no en la ubicación.",
             "other": "Omitida. Su artículo queda para recontar.",
             "note": "Ajustada con un cambio. Revisa el artículo."
-          }
+          },
+          "fullCountOnly": "{branch} está contada por completo ({date})."
         },
         "waiting": {
           "review": "Enviado a revisión a las {time}. Esperando que un responsable lo apruebe. Verás el resultado aquí.",
@@ -1544,7 +1552,9 @@
           "keptForReference": "Se habían contado {count} de {total}. Esos conteos quedan aquí solo como referencia.",
           "changes": "Cambios ajustados",
           "changesNone": "No se movió stock: todas las líneas coincidían.",
-          "openActivity": "Abrir {name} en Movimientos"
+          "openActivity": "Abrir {name} en Movimientos",
+          "recountCleared": "Requiere recuento quitado",
+          "recountMarked": "Marcado para recontar"
         },
         "cards": {
           "approveTitle": "{count, plural, one {# recuento espera} other {# recuentos esperan}} tu aprobación",

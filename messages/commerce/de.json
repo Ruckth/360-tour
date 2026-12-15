@@ -1208,7 +1208,10 @@
           "notSaved": "{count} nicht gespeichert",
           "retry": "Erneut versuchen",
           "failed": "Speichern fehlgeschlagen. Ihre Zahlen sind noch auf diesem Gerät.",
-          "lineNotSaved": "Nicht gespeichert"
+          "lineNotSaved": "Nicht gespeichert",
+          "notTaken": "{count, plural, one {# Zählung wurde nicht übernommen} other {# Zählungen wurden nicht übernommen}}: Die Runde wurde gesendet.",
+          "lineNotTaken": "Ihre: {count} · nicht übernommen",
+          "notTakenOk": "Verstanden"
         },
         "conflict": {
           "theirs": "{name} hat {product} schon gezählt: {count} um {time}.",
@@ -1416,9 +1419,9 @@
           "negativeLabel": "Unter 0 nach dem Buchen",
           "negativeTitle": "{name} steht nach dem Buchen bei {count}.",
           "negativeBody": "Um {time} {quantity} gezählt. Der Bestand hier ist jetzt {current}, vermutlich wegen Einheiten, die die Zählung übersehen hat.",
-          "negativeHint": "Das Buchen läuft weiter und markiert den Artikel mit Nachzählung nötig. Bezieht sich auf die auf dieser Seite geladenen Zeilen.",
+          "negativeHint": "Das Buchen läuft weiter und markiert den Artikel mit Nachzählung nötig.",
           "negativeSendBack": "Zum Nachzählen zurückschicken",
-          "negativeKeep": "Buchen und Nachzählung nötig markieren",
+          "negativeKeep": "Zählung behalten",
           "recountTitle": "Nachzählung · {count, plural, one {# Zeile} other {# Zeilen}}",
           "recountBody": "Zählende sehen nur diese Zeilen, weiterhin verdeckt und ohne ihre erste Zählung. Die Inventur kommt hierher zurück, wenn sie sie senden.",
           "recountAllCounted": "Jede zurückgeschickte Zeile ist gezählt. Die Inventur kommt hierher zurück, wenn die zählende Person sie sendet.",
@@ -1426,7 +1429,11 @@
           "recountSomeone": "einer benannten zählenden Person",
           "recountAnyone": "Alle Zählenden",
           "recountCount": "Selbst zählen",
-          "backToReview": "Zurück zur Prüfung"
+          "backToReview": "Zurück zur Prüfung",
+          "negativeCount": "{count, plural, one {# Zeile steht} other {# Zeilen stehen}} nach dem Buchen unter 0.",
+          "negativeCountMany": "{count} oder mehr Zeilen stehen nach dem Buchen unter 0.",
+          "negativeMore": "Laden Sie weitere Zeilen, um den Rest zu sehen; jede ist in der Tabelle markiert.",
+          "ownerSelfApproval": "Sie haben in dieser Runde mitgezählt, daher erscheint die Freigabe im Verlauf als selbst freigegeben."
         },
         "sendBack": {
           "title": "Zum Nachzählen zurückschicken?",
@@ -1504,7 +1511,8 @@
             "bin_not_moved": "Die Einheiten wurden gebucht, liegen aber unter „Nicht zugeordnet“ statt im Lagerplatz.",
             "other": "Übersprungen. Der Artikel bleibt zum Nachzählen.",
             "note": "Mit Änderung gebucht. Prüfen Sie den Artikel."
-          }
+          },
+          "fullCountOnly": "{branch} ist vollständig gezählt ({date})."
         },
         "waiting": {
           "review": "Um {time} zur Prüfung gesendet. Wartet auf die Freigabe einer Lagerleitung. Das Ergebnis sehen Sie hier.",
@@ -1544,7 +1552,9 @@
           "keptForReference": "{count} von {total} waren gezählt. Diese Zählungen bleiben hier nur zur Ansicht.",
           "changes": "Gebuchte Änderungen",
           "changesNone": "Kein Bestand bewegt: Jede Zeile stimmte.",
-          "openActivity": "{name} unter Bewegungen öffnen"
+          "openActivity": "{name} unter Bewegungen öffnen",
+          "recountCleared": "Nachzählung nötig aufgehoben",
+          "recountMarked": "Zum Nachzählen markiert"
         },
         "cards": {
           "approveTitle": "{count, plural, one {# Inventur wartet} other {# Inventuren warten}} auf Ihre Freigabe",

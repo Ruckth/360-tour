@@ -1208,7 +1208,10 @@
           "notSaved": "{count} 个未保存",
           "retry": "重试",
           "failed": "保存失败。你的数字仍在这台设备上。",
-          "lineNotSaved": "未保存"
+          "lineNotSaved": "未保存",
+          "notTaken": "有 {count} 个数量未被接收：本轮已提交审核。",
+          "lineNotTaken": "你的数量：{count} · 未接收",
+          "notTakenOk": "知道了"
         },
         "conflict": {
           "theirs": "{name} 已盘点 {product}：{time} 时为 {count}。",
@@ -1416,9 +1419,9 @@
           "negativeLabel": "过账后低于 0",
           "negativeTitle": "过账后 {name} 将为 {count}。",
           "negativeBody": "{time} 盘得 {quantity}。现在这里的库存为 {current}，可能是盘点漏掉了一些数量。",
-          "negativeHint": "过账会继续，并把商品标记为需复盘。仅限本页已加载的行。",
+          "negativeHint": "过账会继续，并把商品标记为需复盘。",
           "negativeSendBack": "退回复盘",
-          "negativeKeep": "过账并标记需复盘",
+          "negativeKeep": "保留此盘点数",
           "recountTitle": "复盘 · {count, plural, other {# 行}}",
           "recountBody": "盘点人只能看到这些行，仍为盲盘，且看不到首次盘点数。提交后盘点会回到这里。",
           "recountAllCounted": "退回的行都已盘点。盘点人提交后会回到这里。",
@@ -1426,7 +1429,11 @@
           "recountSomeone": "指定的盘点人",
           "recountAnyone": "任一盘点人",
           "recountCount": "自己盘点",
-          "backToReview": "返回审核"
+          "backToReview": "返回审核",
+          "negativeCount": "过账后将有 {count} 行低于 0。",
+          "negativeCountMany": "过账后将有 {count} 行或更多低于 0。",
+          "negativeMore": "加载更多行可查看其余各行；每行在表格中都有标记。",
+          "ownerSelfApproval": "你参与了本轮盘点，批准后历史中会显示为自行批准。"
         },
         "sendBack": {
           "title": "退回复盘？",
@@ -1504,7 +1511,8 @@
             "bin_not_moved": "已过账，但数量留在未分配位置，未放入库位。",
             "other": "已跳过。该商品留待复盘。",
             "note": "已变更过账。请检查该商品。"
-          }
+          },
+          "fullCountOnly": "{branch} 已完成全店盘点（{date}）。"
         },
         "waiting": {
           "review": "已于 {time} 提交审核，等待库存负责人批准。结果会显示在这里。",
@@ -1544,7 +1552,9 @@
           "keptForReference": "已盘 {count} / {total}。这些数量仅留作参考。",
           "changes": "已过账的变化",
           "changesNone": "库存未变动：所有行都一致。",
-          "openActivity": "在库存流水中打开 {name}"
+          "openActivity": "在库存流水中打开 {name}",
+          "recountCleared": "已取消需复盘",
+          "recountMarked": "已标记需复盘"
         },
         "cards": {
           "approveTitle": "{count, plural, other {# 次盘点}}等待你批准",

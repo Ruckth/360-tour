@@ -69,14 +69,15 @@ export function RoundHeading({ t, title, subtitle, state, tags = [], menu }: {
  * lines carry none on a blind round, and this list shows only the counted quantity.
  */
 export function OwnCounts({ t, branchId, sessionId }: { t: CountCopy; branchId: Id<"branches">; sessionId: Id<"stockCountSessions"> }) {
-  const lines = usePaginatedQuery(api.commerce.stockCount.countLines, { branchId, sessionId, status: "counted" }, { initialNumItems: STOCK_PAGE_SIZE });
-  const mine = lines.results.filter((line) => line.countedByYou);
+  // Only the lines holding this person's count, read by the server (a page of everyone's could hold none of theirs).
+  const lines = usePaginatedQuery(api.commerce.stockCount.countLines, { branchId, sessionId, mine: true }, { initialNumItems: STOCK_PAGE_SIZE });
+  const mine = lines.results;
   const more = lines.status === "CanLoadMore" || lines.status === "LoadingMore";
   return (
     <section aria-labelledby="count-own" className="grid gap-2" data-testid="count-own">
       <h3 id="count-own" className="text-sm font-semibold">{t("waiting.yourCounts")}</h3>
       <Card className="overflow-hidden">
-        {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("sheet.loading")} rows={3} /> : mine.length === 0 && !more ? (
+        {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("sheet.loading")} rows={3} /> : mine.length === 0 && lines.status === "Exhausted" ? (
           <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t("waiting.none")}</p>
         ) : (
           <ul className="divide-y divide-border">

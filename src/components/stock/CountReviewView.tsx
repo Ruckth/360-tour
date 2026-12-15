@@ -1,7 +1,7 @@
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -27,6 +27,7 @@ import { STOCK_TABLE } from "./stock-table";
 
 type LineId = Id<"stockCountLines">;
 type Sheet = "sendBack" | "approve" | "sales" | "cancel" | null;
+const NONE: ReadonlySet<LineId> = new Set();
 
 /**
  * Stock › Counts › one round, for a lead or the owner once it is sent: the units summary, the changed lines with
@@ -41,9 +42,13 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
   const sessionId = header._id;
   const review = useQueryStatus(api.commerce.stockCount.countReview, { branchId, sessionId });
   const lines = usePaginatedQuery(api.commerce.stockCount.countReviewLines, { branchId, sessionId }, { initialNumItems: STOCK_PAGE_SIZE });
-  const [ticked, setTicked] = useState<ReadonlySet<LineId>>(new Set());
-  const [kept, setKept] = useState<ReadonlySet<LineId>>(new Set());
+  // Ticks belong to one review: a recount (or its return) starts with none.
+  const [picked, setPicked] = useState<{ phase: string; ids: ReadonlySet<LineId> }>({ phase: "", ids: NONE });
+  // The below-0 count the lead already acted on (sent back or kept); a higher count warns again.
+  const [belowZeroSeen, setBelowZeroSeen] = useState(0);
   const [sheet, setSheet] = useState<Sheet>(null);
+  // After a send-back or approval, focus moves to the recount or posting status that follows.
+  const [acted, setActed] = useState(false);
 
   const heading = (
     <RoundHeading
@@ -62,31 +67,36 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
   const data = review.data;
   const rows = lines.results;
   const open = data.state === "review";
+  const phase = `${data.state}:${header.recountRound}`;
+  const ticked = data.permissions.canSendBack && picked.phase === phase ? picked.ids : NONE;
   const tickedRows = rows.filter((line) => ticked.has(line._id));
   const block = approveBlock(data, tickedRows.length);
   const netting = nettingItems(rows, lines.status === "Exhausted");
-  const negative = open ? rows.filter((line) => line.negativeAfterPosting && !kept.has(line._id) && !ticked.has(line._id)) : [];
-  const toggle = (lineId: LineId, on: boolean) => setTicked((current) => {
-    const next = new Set(current);
-    if (on) next.add(lineId);
-    else next.delete(lineId);
-    return next;
+  const belowZero = data.totals.belowZero;
+  const negative = open && belowZero.lines > belowZeroSeen ? rows.filter((line) => line.negativeAfterPosting) : [];
+  const tick = (lineIds: LineId[], on: boolean) => setPicked((current) => {
+    const next = new Set(current.phase === phase ? current.ids : NONE);
+    for (const lineId of lineIds) {
+      if (on) next.add(lineId);
+      else next.delete(lineId);
+    }
+    return { phase, ids: next };
   });
 
   return (
     <div className="grid gap-5" data-testid="count-review">
       {heading}
-      {data.state === "posting" ? <PostingPanel t={t} branchId={branchId} review={data} /> : null}
-      {data.state === "recount" ? <RecountPanel t={t} branchId={branchId} sessionId={sessionId} onCount={onCount} /> : null}
+      {data.state === "posting" ? <PostingPanel t={t} branchId={branchId} review={data} focus={acted} onFocused={() => setActed(false)} /> : null}
+      {data.state === "recount" ? <RecountPanel t={t} branchId={branchId} review={data} onCount={onCount} focus={acted} onFocused={() => setActed(false)} /> : null}
 
       <SummaryTiles t={t} review={data} />
 
       {open ? <ReviewNotices t={t} review={data} branchName={branchName} onCount={header.permissions.canCount ? onCount : undefined} /> : null}
-      {negative.length ? (
+      {open && belowZero.lines > belowZeroSeen ? (
         <NegativeCard
-          t={t} lines={negative}
-          onSendBack={() => { for (const line of negative) toggle(line._id, true); }}
-          onKeep={() => setKept((current) => new Set([...current, ...negative.map((line) => line._id)]))}
+          t={t} total={belowZero} lines={negative}
+          onSendBack={data.permissions.canSendBack && negative.length ? () => { tick(negative.map((line) => line._id), true); setBelowZeroSeen(belowZero.lines); } : undefined}
+          onKeep={() => setBelowZeroSeen(belowZero.lines)}
         />
       ) : null}
 
@@ -96,12 +106,12 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
           <Button type="button" variant="outline" className="min-h-11" onClick={() => setSheet("sales")}>{t("review.salesLink")}</Button>
         </div>
         <Card className="overflow-hidden">
-          {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("review.loading")} rows={4} /> : rows.length === 0 ? (
+          {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("review.loading")} rows={4} /> : rows.length === 0 && lines.status === "Exhausted" ? (
             <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("review.noChanges")}</p>
           ) : (
             <ReviewTable
               t={t} branchId={branchId} sessionId={sessionId} review={data} rows={rows} ticked={ticked} netting={netting}
-              onTick={toggle}
+              onTick={(lineId, on) => tick([lineId], on)}
             />
           )}
         </Card>
@@ -116,7 +126,7 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
         <div className="sticky bottom-0 z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-review-bar">
           <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <BlockText t={t} block={block} />
-            {tickedRows.length ? (
+            {data.permissions.canSendBack && tickedRows.length ? (
               <Button type="button" variant="outline" className="min-h-11" onClick={() => setSheet("sendBack")}>
                 {t("review.sendBack", { count: tickedRows.length })}
               </Button>
@@ -131,11 +141,14 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
       {sheet === "sendBack" ? (
         <SendBackSheet
           t={t} branchId={branchId} branchName={branchName} header={header} review={data} lines={tickedRows}
-          onClose={(sent) => { setSheet(null); if (sent) setTicked(new Set()); }}
+          onClose={(sent) => { setSheet(null); if (sent) { setPicked({ phase, ids: NONE }); setActed(true); } }}
         />
       ) : null}
       {sheet === "approve" ? (
-        <ApproveSheet t={t} branchId={branchId} branchName={branchName} header={header} review={data} rows={rows} onClose={() => setSheet(null)} />
+        <ApproveSheet
+          t={t} branchId={branchId} branchName={branchName} header={header} review={data} rows={rows}
+          onClose={(approved) => { setSheet(null); if (approved) setActed(true); }}
+        />
       ) : null}
       {sheet === "sales" ? <SalesSheet t={t} branchId={branchId} branchName={branchName} review={data} onClose={() => setSheet(null)} /> : null}
       {cancel}
@@ -189,6 +202,8 @@ function ReviewNotices({ t, review, branchName, onCount }: { t: CountCopy; revie
         <Callout tone="warning" role="status">{t("review.ownerOnly")}</Callout>
       ) : approval.status === "confirmSelfApproval" ? (
         <Callout tone="warning" role="status">{t("review.selfApproval", { branch: branchName })}</Callout>
+      ) : approval.status === "ready" && approval.selfApproval ? (
+        <Callout tone="warning" role="status">{t("review.ownerSelfApproval")}</Callout>
       ) : null}
     </>
   );
@@ -203,23 +218,32 @@ function BlockText({ t, block }: { t: CountCopy; block: ReturnType<typeof approv
   return text ? <span className="text-sm text-muted-foreground" role="status">{text}</span> : null;
 }
 
-/** Lines that would leave stock below 0. Posting is never blocked: the lead sends them back or posts them. */
-function NegativeCard({ t, lines, onSendBack, onKeep }: { t: CountCopy; lines: CountReviewLine[]; onSendBack: () => void; onKeep: () => void }) {
+/**
+ * Lines that would leave stock below 0, counted by the server across the round (`total`) with the loaded ones listed.
+ * Posting is never blocked: the lead sends the loaded ones back, or keeps the count.
+ */
+function NegativeCard({ t, total, lines, onSendBack, onKeep }: {
+  t: CountCopy; total: { lines: number; atLeast: boolean }; lines: CountReviewLine[]; onSendBack?: () => void; onKeep: () => void;
+}) {
   return (
     <div role="group" aria-label={t("review.negativeLabel")} className="grid gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/40" data-testid="count-negative">
-      <ul className="grid gap-2">
-        {lines.map((line) => (
-          <li key={line._id} className="grid gap-0.5">
-            <span className="font-medium [overflow-wrap:anywhere]">{t("review.negativeTitle", { name: lineName(t, line), count: line.afterPosting ?? 0 })}</span>
-            <span className="text-muted-foreground">
-              {t("review.negativeBody", { quantity: line.countedQty ?? 0, time: line.countedAt ? staffTime(line.countedAt) : "", current: line.onHandNow ?? 0 })}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <p className="font-semibold">{total.atLeast ? t("review.negativeCountMany", { count: total.lines }) : t("review.negativeCount", { count: total.lines })}</p>
+      {lines.length ? (
+        <ul className="grid gap-2">
+          {lines.map((line) => (
+            <li key={line._id} className="grid gap-0.5">
+              <span className="font-medium [overflow-wrap:anywhere]">{t("review.negativeTitle", { name: lineName(t, line), count: line.afterPosting ?? 0 })}</span>
+              <span className="text-muted-foreground">
+                {t("review.negativeBody", { quantity: line.countedQty ?? 0, time: line.countedAt ? staffTime(line.countedAt) : "", current: line.onHandNow ?? 0 })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {total.atLeast || total.lines > lines.length ? <p className="text-xs text-muted-foreground">{t("review.negativeMore")}</p> : null}
       <p className="text-xs text-muted-foreground">{t("review.negativeHint")}</p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" className="min-h-11" onClick={onSendBack}>{t("review.negativeSendBack")}</Button>
+        {onSendBack ? <Button type="button" className="min-h-11" onClick={onSendBack}>{t("review.negativeSendBack")}</Button> : null}
         <Button type="button" variant="outline" className="min-h-11" onClick={onKeep}>{t("review.negativeKeep")}</Button>
       </div>
     </div>
@@ -393,20 +417,35 @@ function ReasonPicker({ t, branchId, sessionId, line, name }: {
   );
 }
 
-/** The lines still waiting in the recount, and who has each. */
-function RecountPanel({ t, branchId, sessionId, onCount }: { t: CountCopy; branchId: Id<"branches">; sessionId: Id<"stockCountSessions">; onCount: () => void }) {
-  const lines = usePaginatedQuery(api.commerce.stockCount.countLines, { branchId, sessionId, status: "recount" }, { initialNumItems: STOCK_PAGE_SIZE });
+type Focus = { focus: boolean; onFocused: () => void };
+
+/** Takes the focus once after the lead's own send-back or approval, so what follows is read next. */
+function useFocusOn({ focus, onFocused }: Focus) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    ref.current?.focus();
+    onFocused();
+  }, [focus, onFocused]);
+  return ref;
+}
+
+/** The lines still waiting in the recount (counted by the server), and who has each. */
+function RecountPanel({ t, branchId, review, onCount, ...focus }: { t: CountCopy; branchId: Id<"branches">; review: CountReview; onCount: () => void } & Focus) {
+  const lines = usePaginatedQuery(api.commerce.stockCount.countLines, { branchId, sessionId: review._id, status: "recount" }, { initialNumItems: STOCK_PAGE_SIZE });
   const options = useQuery(api.commerce.stockCount.countStartOptions, { branchId });
   const names = new Map((options?.counters ?? []).map((row) => [row.staffGrantId as string, row.label]));
   const waiting = lines.results;
+  const total = review.totals.recountLines.lines;
+  const ref = useFocusOn(focus);
   return (
-    <Card className="grid gap-3 p-4" data-testid="count-recount">
+    <Card ref={ref} tabIndex={-1} aria-labelledby="count-recount-title" className="grid gap-3 p-4 outline-none" data-testid="count-recount">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid gap-1">
-          <h3 className="text-sm font-semibold">{t("review.recountTitle", { count: waiting.length })}</h3>
-          <p className="text-sm text-muted-foreground">{waiting.length ? t("review.recountBody") : t("review.recountAllCounted")}</p>
+          <h3 id="count-recount-title" className="text-sm font-semibold">{t("review.recountTitle", { count: total })}</h3>
+          <p className="text-sm text-muted-foreground">{total ? t("review.recountBody") : t("review.recountAllCounted")}</p>
         </div>
-        {waiting.length ? <Button type="button" variant="outline" className="min-h-11" onClick={onCount}>{t("review.recountCount")}</Button> : null}
+        {total ? <Button type="button" variant="outline" className="min-h-11" onClick={onCount}>{t("review.recountCount")}</Button> : null}
       </div>
       {waiting.length ? (
         <ul className="divide-y divide-border rounded-lg border border-border">
@@ -428,8 +467,9 @@ function RecountPanel({ t, branchId, sessionId, onCount }: { t: CountCopy; branc
 }
 
 /** Posting runs in scheduled pages. A stopped run can be retried; after a one-line failure the retry skips that line. */
-function PostingPanel({ t, branchId, review }: { t: CountCopy; branchId: Id<"branches">; review: CountReview }) {
+function PostingPanel({ t, branchId, review, ...focus }: { t: CountCopy; branchId: Id<"branches">; review: CountReview } & Focus) {
   const retryCountPosting = useMutation(api.commerce.stockCount.retryCountPosting);
+  const ref = useFocusOn(focus);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const { posting } = review;
@@ -442,7 +482,7 @@ function PostingPanel({ t, branchId, review }: { t: CountCopy; branchId: Id<"bra
   }
 
   return (
-    <Card className="grid gap-3 p-4" data-testid="count-posting">
+    <Card ref={ref} tabIndex={-1} className="grid gap-3 p-4 outline-none" data-testid="count-posting">
       {posting.approvedByLabel && posting.approvedAt ? (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           {t("posting.approvedBy", { name: posting.approvedByLabel, time: staffDateTime(posting.approvedAt) })}

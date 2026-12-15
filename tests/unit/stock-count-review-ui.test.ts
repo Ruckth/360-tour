@@ -29,6 +29,8 @@ const mock = vi.hoisted(() => ({
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
   /** Every query a view asked for, by function name. */
   asked: [] as string[],
+  /** Paged queries with more pages to load (CanLoadMore); the rest are Exhausted. */
+  more: new Set<string>(),
 }));
 
 const answer = (ref: FunctionReference<"query">, args: Args) => {
@@ -41,11 +43,12 @@ vi.mock("convex/react", () => ({
     Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => {
       try { return [key, answer(query, args)]; } catch (error) { return [key, error]; }
     })),
+  // A page answer that throws fails the hook, as a refused paged query does.
   usePaginatedQuery: (ref: FunctionReference<"query">, args: Args | "skip") => {
     if (args !== "skip") mock.asked.push(getFunctionName(ref));
     return {
       results: args === "skip" ? [] : mock.pages.get(getFunctionName(ref))?.(args) ?? [],
-      status: args === "skip" ? "LoadingFirstPage" : "Exhausted",
+      status: args === "skip" ? "LoadingFirstPage" : mock.more.has(getFunctionName(ref)) ? "CanLoadMore" : "Exhausted",
       loadMore: vi.fn(),
     };
   },
@@ -76,6 +79,7 @@ function mutation(ref: FunctionReference<"mutation">) {
 }
 const query = (ref: FunctionReference<"query">, fn: (args: Args) => unknown) => mock.queries.set(getFunctionName(ref), fn);
 const pages = (ref: FunctionReference<"query">, fn: (args: Args) => unknown[]) => mock.pages.set(getFunctionName(ref), fn);
+const moreToLoad = (ref: FunctionReference<"query">) => mock.more.add(getFunctionName(ref));
 const count = api.commerce.stockCount;
 
 let root: Root;
@@ -101,7 +105,7 @@ function header(over: Record<string, unknown> = {}): CountHeader {
     _id: sessionId, state: "review", scope: { kind: "branch" }, scopeLabel: "Whole branch", blind: true, salesMode: "keep",
     partial: false, recountUnits: 4, recountRound: 0, counters: [], createdByLabel: "nok@example.com",
     startedAt: Date.UTC(2026, 11, 15, 7, 5), lastActivityAt: sent, submittedAt: sent, selfApproved: false,
-    lineCapReached: false, prepareFailed: false, revision: 7, totals: { lines: 148, counted: 148, newStock: 0 },
+    lineCapReached: false, prepareFailed: false, revision: 7, totals: { lines: 148, counted: 148, newStock: 0 }, recountForYou: null,
     permissions: { canCount: false, notCounter: false, canLead: true, canSend: false, canCancel: true, canAddItems: false },
     ...over,
   } as unknown as CountHeader;
@@ -113,10 +117,11 @@ function review(over: Record<string, unknown> = {}, totals: Record<string, unkno
     recountUnits: 4, createdByLabel: "nok@example.com", startedAt: Date.UTC(2026, 11, 15, 7, 5), submittedAt: sent,
     totals: {
       lines: 148, counted: 148, changed: 3, overRule: 1, match: 145, short: { lines: 2, units: 6 }, over: { lines: 1, units: 20 },
-      missingReasons: 0, newStock: 0, lotCodeTaken: 0, tooManyFoundLots: false, ...totals,
+      missingReasons: 0, newStock: 0, lotCodeTaken: 0, tooManyFoundLots: false,
+      belowZero: { lines: 0, atLeast: false }, recountLines: { lines: 0, atLeast: false }, ...totals,
     },
     approval: { status: "ready", selfApproval: false, counted: { lines: 0, atLeast: false }, activeLeads: 2 },
-    posting: { posted: 0, skipped: 0, selfApproved: false, stopped: false, skipsLineOnRetry: false, fullCount: false },
+    posting: { posted: 0, skipped: 0, selfApproved: false, stopped: false, skipsLineOnRetry: false, fullCount: false, unlockedBlock: false },
     permissions: { canSendBack: true, canSetReasons: true, canApprove: true, canRetryPosting: false },
     ...over, ...extra,
   } as unknown as CountReview;
@@ -157,6 +162,7 @@ beforeEach(() => {
   mock.pages.clear();
   mock.mutations.clear();
   mock.asked.length = 0;
+  mock.more.clear();
   query(count.countStartOptions, () => ({ bins: [], counters: [{ staffGrantId: "grant_ben", label: "Ben" }, { staffGrantId: "grant_nok", label: "Nok" }] }));
   query(api.commerce.stock.access, () => ({ read: true, lead: true, blockUnlocked: false, countRecountUnits: 4, lastFullCountAt: null, canStartCount: true, canCount: true }));
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -289,12 +295,27 @@ describe("review (lead)", () => {
 
   it("warns about a line that would end below 0, and can tick it to send back", async () => {
     const water = reviewLine("Coconut water 330 ml", { systemAtCount: 4, countedQty: 0, diff: -4, onHandNow: 3, afterPosting: -1, negativeAfterPosting: true });
-    await showReview({}, review(), [water, scrub]);
+    await showReview({}, review({}, { belowZero: { lines: 1, atLeast: false } }), [water, scrub]);
     const card = document.querySelector('[data-testid="count-negative"]')!;
+    expect(card.textContent).toContain("1 line will be below 0 after posting.");
     expect(card.textContent).toContain("Coconut water 330 ml will be -1 after posting.");
+    expect(card.textContent).toContain("Posting goes ahead and marks the item Needs recount.");
+    expect(card.textContent).not.toContain("Among the lines loaded");
     await click([...card.querySelectorAll("button")].find((item) => item.textContent === "Send back for recount")!);
     expect(row("Coconut water 330 ml").querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
     expect(button("Approve and adjust stock")!.disabled).toBe(true);
+  });
+
+  it("warns from the server's count of lines below 0, not only the lines loaded, and keeps the count on request", async () => {
+    // No below-0 line on the loaded page; the review header still counts them.
+    await showReview({}, review({}, { belowZero: { lines: 15, atLeast: true } }), [scrub]);
+    const card = () => document.querySelector('[data-testid="count-negative"]');
+    expect(card()!.textContent).toContain("15 or more lines will be below 0 after posting.");
+    expect(card()!.textContent).toContain("Load more lines to see the rest; each is marked in the table.");
+    expect([...card()!.querySelectorAll("button")].map((item) => item.textContent)).toEqual(["Keep the count"]);
+    await click(button("Keep the count")!);
+    expect(card()).toBeNull();
+    expect(button("Approve and adjust stock")!.disabled).toBe(false);
   });
 
   it("lists sales made during the count, each before or after its line was counted", async () => {
@@ -313,13 +334,77 @@ describe("review (lead)", () => {
   it("shows a recount with whom each line is, and lets the lead count them", async () => {
     pages(count.countLines, (args) => (args.status === "recount"
       ? [sheetLine("Singha 330 ml", { status: "recount", recountAssignee: "grant_ben", recountRound: 1, canCount: true })] : []));
-    await showReview({ state: "recount", recountRound: 1 }, review({ state: "recount", approval: { status: "closed", selfApproval: false, counted: { lines: 0, atLeast: false }, activeLeads: 2 }, permissions: { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false } }));
+    moreToLoad(count.countLines);
+    await showReview({ state: "recount", recountRound: 1 }, review({ state: "recount", approval: { status: "closed", selfApproval: false, counted: { lines: 0, atLeast: false }, activeLeads: 2 }, permissions: { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false } }, { recountLines: { lines: 30, atLeast: false } }));
     const panel = document.querySelector('[data-testid="count-recount"]')!.textContent;
-    expect(panel).toContain("Recount · 1 line");
+    // The title counts every line the recount waits on, not the page loaded.
+    expect(panel).toContain("Recount · 30 lines");
     expect(panel).toContain("Singha 330 ml");
     expect(panel).toContain("With Ben");
     expect(button("Approve and adjust stock")!.disabled).toBe(true);
     expect(text()).toContain("Approve opens again when the recount comes back.");
+  });
+
+  it("drops the ticks once the round leaves review, and offers no send-back outside review", async () => {
+    pages(count.countLines, () => []);
+    await showReview();
+    await click(row("Singha 330 ml").querySelector('input[type="checkbox"]')!);
+    expect(button("Send 1 line back for recount")).toBeDefined();
+    // Another lead sent lines back meanwhile: the server takes no send-back in a recount.
+    await showReview({ state: "recount", recountRound: 1 }, review({ state: "recount", approval: { status: "closed", selfApproval: false, counted: { lines: 0, atLeast: false }, activeLeads: 2 }, permissions: { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false } }));
+    expect(button(/line back for recount/)).toBeUndefined();
+    // The recount came back: the earlier ticks don't come back with it.
+    await showReview({ recountRound: 1 }, review());
+    expect(button(/line back for recount/)).toBeUndefined();
+    expect(row("Singha 330 ml").querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+    expect(button("Approve and adjust stock")!.disabled).toBe(false);
+  });
+
+  it("claims no changes and no sales only once every page has loaded", async () => {
+    moreToLoad(count.countReviewLines);
+    moreToLoad(count.countSalesWindow);
+    pages(count.countSalesWindow, () => []);
+    await showReview({}, review(), []);
+    expect(text()).not.toContain("Every counted line matches the system.");
+    await click(button("See sales during the count")!);
+    expect(document.querySelector('[data-testid="count-sales"]')!.textContent).not.toContain("No sales or room bills");
+  });
+
+  it("warns the owner who counted that approving stores the round as self-approved", async () => {
+    await showReview({}, review({ approval: { status: "ready", selfApproval: true, counted: { lines: 4, atLeast: false }, activeLeads: 2 } }));
+    const note = "You counted in this round, so approving it will show it as self-approved in the history.";
+    expect(text()).toContain(note);
+    await click(button("Approve and adjust stock")!);
+    expect(document.querySelector('[data-testid="count-approve"]')!.textContent).toContain(note);
+  });
+
+  it("says only the owner can approve when the server refuses for that reason", async () => {
+    await showReview();
+    mutation(count.approveCount).mockRejectedValueOnce(new ConvexError({ code: "COUNT_APPROVER_COUNTED", message: "x", items: 3, approver: "owner" }));
+    await click(button("Approve and adjust stock")!);
+    await click([...document.querySelectorAll('[role="dialog"] button')].find((item) => item.textContent === "Approve and adjust stock")!);
+    expect(document.querySelector('[data-testid="count-approve"]')!.textContent).toContain("Every lead here counted in this count, so only the owner can approve it.");
+    expect(text()).not.toContain("You counted in this count, so another lead must approve it.");
+  });
+
+  it("moves focus to the recount after sending lines back", async () => {
+    pages(count.countLines, () => []);
+    await showReview();
+    await click(row("Singha 330 ml").querySelector('input[type="checkbox"]')!);
+    await click(button("Send 1 line back for recount")!);
+    await click(button("Send back")!);
+    await showReview({ state: "recount", recountRound: 1 }, review({ state: "recount", approval: { status: "closed", selfApproval: false, counted: { lines: 0, atLeast: false }, activeLeads: 2 }, permissions: { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false } }, { recountLines: { lines: 1, atLeast: false } }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.activeElement).toBe(document.querySelector('[data-testid="count-recount"]'));
+  });
+
+  it("moves focus to the posting status after approving", async () => {
+    await showReview();
+    await click(button("Approve and adjust stock")!);
+    await click([...document.querySelectorAll('[role="dialog"] button')].find((item) => item.textContent === "Approve and adjust stock")!);
+    await showReview({ state: "posting" }, review({ state: "posting", approval: { status: "closed", selfApproval: false, counted: { lines: 0, atLeast: false }, activeLeads: 2 }, posting: { posted: 0, skipped: 0, selfApproved: false, stopped: false, skipsLineOnRetry: false, fullCount: false, unlockedBlock: false }, permissions: { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false } }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.activeElement).toBe(document.querySelector('[data-testid="count-posting"]'));
   });
 });
 
@@ -359,17 +444,33 @@ describe("posting and the posted summary", () => {
       posting: { posted: 8, skipped: 0, selfApproved: false, stopped: false, skipsLineOnRetry: false, approvedByLabel: "ploy@example.com", approvedAt: sent, postedAt: sent, ...postingOver },
       permissions: { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false },
     }, {}, { partial: head.partial ?? false }));
-    pages(count.countReviewLines, () => []);
+    pages(count.countPostingNotes, () => []);
     pages(api.settings.recordHistory.list, () => []);
-    pages(api.commerce.stock.sourceActivity, () => []);
+    pages(count.countPostedChanges, () => []);
     return render(createElement(CountSheet, { sessionId }));
   };
 
   it("says a full count unlocked Block mode", async () => {
-    await posted({ fullCount: true });
+    await posted({ fullCount: true, unlockedBlock: true });
     expect(text()).toContain("Count posted");
     expect(text()).toContain("Koh Samui is fully counted");
     expect(text()).toContain("Block mode is now available in Stock settings.");
+  });
+
+  it("says a later full count fully counted the branch, without claiming it unlocked Block", async () => {
+    await posted({ fullCount: true, unlockedBlock: false });
+    expect(text()).toContain("Koh Samui is fully counted (");
+    expect(text()).not.toContain("Block mode is now available");
+  });
+
+  it("announces the posted round from a live region that was there while it posted", async () => {
+    await showReview({ state: "posting" }, posting({}));
+    const region = document.querySelector('[data-testid="count-announce"]');
+    expect(region).not.toBeNull();
+    expect(region!.textContent).toBe("");
+    await posted({ fullCount: false });
+    expect(document.querySelector('[data-testid="count-announce"]')).toBe(region);
+    expect(region!.textContent).toBe("Count posted");
   });
 
   it("says skipped lines keep Block locked, and never that Block is available", async () => {
@@ -391,11 +492,13 @@ describe("a counter's views", () => {
 
   it("waits for approval showing only the counter's own counts, never system numbers", async () => {
     query(count.countSession, () => header({ permissions: receiver }));
-    pages(count.countLines, () => [
+    const all = [
       sheetLine("Lemongrass massage oil 1 L", { countedQty: 5, countedByYou: true }),
       sheetLine("Shampoo amenity 30 ml", { countedQty: 230, countedByYou: true }),
       sheetLine("Singha 330 ml", { countedQty: 44, countedByYou: false }),
-    ]);
+    ];
+    // The server lists only the counter's own counts.
+    pages(count.countLines, (args) => (args.mine ? all.filter((line) => line.countedByYou) : all));
     query(count.countReview, () => { throw new Error("a counter never reads the review"); });
     await render(createElement(CountSheet, { sessionId }));
     expect(text()).toContain("Waiting for a lead to approve. You'll see the result here.");
@@ -405,6 +508,26 @@ describe("a counter's views", () => {
     expect(text()).not.toMatch(SYSTEM_NUMBERS);
     expect(mock.asked).not.toContain(getFunctionName(count.countReview));
     expect(mock.asked).not.toContain(getFunctionName(count.countReviewLines));
+  });
+
+  it("lists a counter's own counts from the server, not from a page of everyone's", async () => {
+    query(count.countSession, () => header({ permissions: receiver }));
+    pages(count.countLines, (args) => (args.mine
+      ? [sheetLine("Lemongrass massage oil 1 L", { countedQty: 5, countedByYou: true })]
+      : [sheetLine("Singha 330 ml", { countedQty: 44, countedByYou: false })]));
+    moreToLoad(count.countLines);
+    await render(createElement(CountSheet, { sessionId }));
+    const own = document.querySelector('[data-testid="count-own"]')!.textContent;
+    expect(own).toContain("Lemongrass massage oil 1 L");
+    expect(own).not.toContain("Singha 330 ml");
+  });
+
+  it("says a counter has no counts only once every page has loaded", async () => {
+    query(count.countSession, () => header({ permissions: receiver }));
+    pages(count.countLines, () => []);
+    moreToLoad(count.countLines);
+    await render(createElement(CountSheet, { sessionId }));
+    expect(text()).not.toContain("You haven't counted any items in this round.");
   });
 
   it("shows a counter the posted round of a blind count without numbers: no changes, no payloads", async () => {
@@ -420,6 +543,7 @@ describe("a counter's views", () => {
     expect(text()).toContain("Your counts");
     expect(text()).not.toMatch(SYSTEM_NUMBERS);
     expect(mock.asked).not.toContain(getFunctionName(count.countReview));
+    expect(mock.asked).not.toContain(getFunctionName(count.countPostedChanges));
     expect(mock.asked).not.toContain(getFunctionName(api.commerce.stock.sourceActivity));
   });
 
@@ -467,8 +591,9 @@ describe("history (lead)", () => {
       { _id: "h2", kind: "count_sent_back", actor: "ploy@example.com", recordedAt: sent + 30_000, after: { lines: 1, assigned: true } },
       { _id: "h1", kind: "count_sent", actor: "nok@example.com", recordedAt: sent, after: { counted: 12, lines: 12 } },
     ]);
-    pages(api.commerce.stock.sourceActivity, () => [
-      { _id: "mv1", itemLabel: "Singha 330 ml", delta: -1, reasonCode: "damaged", kind: "count", createdAt: sent + 61_000 },
+    pages(count.countPostingNotes, () => []);
+    pages(count.countPostedChanges, () => [
+      { _id: "mv1", variantId: "variant_singha", itemLabel: "Singha 330 ml", delta: -1, reasonCode: "damaged", createdAt: sent + 61_000 },
     ]);
     await render(createElement(CountSheet, { sessionId }));
     expect(text()).toContain("Self-approved");
@@ -478,6 +603,69 @@ describe("history (lead)", () => {
     const link = document.querySelector<HTMLAnchorElement>('a[href="/admin/stock/activity?movementId=mv1"]');
     expect(link).not.toBeNull();
     expect(document.querySelector('[data-testid="count-changes"]')!.textContent).toMatch(/Singha 330 ml.*−1.*Damaged \/ lost/);
+  });
+});
+
+describe("history (owner and leads)", () => {
+  const postedReview = (posting: Record<string, unknown> = {}) => review({
+    state: "posted", approval: { status: "closed", selfApproval: false, counted: { lines: 0, atLeast: false }, activeLeads: 2 },
+    posting: { posted: 3, skipped: 0, selfApproved: false, stopped: false, skipsLineOnRetry: false, fullCount: false, unlockedBlock: false, approvedByLabel: "ploy@example.com", approvedAt: sent, postedAt: sent, ...posting },
+    permissions: { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false },
+  });
+
+  it("opens a posted round for the owner, who holds no stock grant, with each zero move named", async () => {
+    query(count.countSession, () => header({ state: "posted" }));
+    query(count.countReview, () => postedReview());
+    pages(api.settings.recordHistory.list, () => []);
+    pages(count.countPostingNotes, () => []);
+    // Activity refuses the owner: the round's changes come from the round.
+    pages(api.commerce.stock.sourceActivity, () => { throw new ConvexError({ code: "STOCK_FORBIDDEN", message: "x" }); });
+    pages(count.countPostedChanges, () => [
+      { _id: "mv3", variantId: "variant_oil", itemLabel: "Lemongrass massage oil 1 L", delta: 0, recount: "cleared", createdAt: sent },
+      { _id: "mv2", variantId: "variant_balm", itemLabel: "Tiger balm", delta: 0, recount: "marked", createdAt: sent },
+      { _id: "mv1", variantId: "variant_robe", itemLabel: "Bath robe", delta: -1, reasonCode: "damaged", createdAt: sent },
+    ]);
+    await render(createElement(CountSheet, { sessionId }));
+    const changes = document.querySelector('[data-testid="count-changes"]')!.textContent;
+    expect(changes).toMatch(/Lemongrass massage oil 1 L.*Needs recount cleared/);
+    expect(changes).toMatch(/Tiger balm.*Marked for recount/);
+    expect(changes).toMatch(/Bath robe.*−1.*Damaged \/ lost/);
+    expect(changes).not.toContain("No reason");
+    expect(mock.asked).toContain(getFunctionName(count.countPostedChanges));
+  });
+
+  it("lists every line posting skipped, an unchanged one too", async () => {
+    query(count.countSession, () => header({ state: "posted" }));
+    query(count.countReview, () => postedReview({ skipped: 1 }));
+    pages(api.settings.recordHistory.list, () => []);
+    pages(count.countPostedChanges, () => []);
+    pages(count.countReviewLines, () => []);
+    pages(count.countPostingNotes, () => [reviewLine("Lemongrass massage oil 1 L", { diff: 0, countedQty: 25, postSkip: "item_missing" })]);
+    await render(createElement(CountSheet, { sessionId }));
+    expect(text()).toContain("Lines posting skipped or changed");
+    expect(text()).toContain("This item no longer exists.");
+  });
+
+  it("claims nothing happened or nothing moved only once every page has loaded", async () => {
+    query(count.countSession, () => header({ state: "posted" }));
+    query(count.countReview, () => postedReview());
+    pages(api.settings.recordHistory.list, () => []);
+    pages(count.countPostedChanges, () => []);
+    pages(count.countPostingNotes, () => []);
+    moreToLoad(api.settings.recordHistory.list);
+    moreToLoad(count.countPostedChanges);
+    await render(createElement(CountSheet, { sessionId }));
+    expect(text()).not.toContain("Nothing recorded yet.");
+    expect(text()).not.toContain("No stock moved: every line matched.");
+  });
+
+  it("reads no review for a cancelled round", async () => {
+    query(count.countSession, () => header({ state: "cancelled", cancelReason: "Started by mistake" }));
+    query(count.countReview, () => { throw new Error("a cancelled round shows no review"); });
+    pages(api.settings.recordHistory.list, () => []);
+    await render(createElement(CountSheet, { sessionId }));
+    expect(text()).toContain("Started by mistake");
+    expect(mock.asked).not.toContain(getFunctionName(count.countReview));
   });
 });
 
@@ -506,13 +694,18 @@ describe("Counts list cards", () => {
   it("tells a counter a recount is with them, and not one sent to someone else", async () => {
     query(api.commerce.stock.access, () => ({ read: true, lead: false, blockUnlocked: false, countRecountUnits: 4, lastFullCountAt: null, canStartCount: false, canCount: true }));
     pages(count.listCounts, () => [listRow("recount")]);
-    pages(count.countLines, () => [sheetLine("Singha 330 ml", { status: "recount", recountRound: 1, canCount: true })]);
+    // The first page of recount lines holds none of theirs; the round's header counts them all.
+    pages(count.countLines, () => [sheetLine("Singha 330 ml", { status: "recount", recountRound: 1, canCount: false })]);
+    moreToLoad(count.countLines);
+    query(count.countSession, () => header({ state: "recount", recountRound: 1, recountForYou: { lines: 3, atLeast: false } }));
     await render(createElement(StockCountsView));
-    expect(document.querySelector('[data-testid="count-card-recount"]')!.textContent).toContain("Recount with you");
+    const card = () => document.querySelector('[data-testid="count-card-recount"]');
+    expect(card()!.textContent).toContain("Recount with you");
+    expect(card()!.textContent).toContain("3 lines were sent back for you to count again.");
     expect(mock.asked).not.toContain(getFunctionName(count.countReview));
 
-    pages(count.countLines, () => [sheetLine("Singha 330 ml", { status: "recount", recountRound: 1, canCount: false })]);
+    query(count.countSession, () => header({ state: "recount", recountRound: 1, recountForYou: { lines: 0, atLeast: false } }));
     await render(createElement(StockCountsView));
-    expect(document.querySelector('[data-testid="count-card-recount"]')).toBeNull();
+    expect(card()).toBeNull();
   });
 });
