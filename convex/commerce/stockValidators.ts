@@ -15,3 +15,25 @@ export const stockOperationPreviewLine = {
   needsRecount: v.boolean(),
 };
 export const stockReportedStatus = v.union(v.literal('open'), v.literal('resolved'));
+
+/** Stocktake rounds (count sessions). */
+export const countScopeKind = v.union(v.literal('branch'), v.literal('items'), v.literal('bin'), v.literal('category'));
+export const countScope = v.object({
+  kind: countScopeKind, binId: v.optional(v.id('stockBins')), categoryId: v.optional(v.id('productCategories')),
+});
+/** What a lead picks when starting a round; Items carries its 1–500 variants. */
+export const countScopeInput = v.union(
+  v.object({ kind: v.literal('branch') }),
+  v.object({ kind: v.literal('items'), variantIds: v.array(v.id('productVariants')) }),
+  v.object({ kind: v.literal('bin'), binId: v.id('stockBins') }),
+  v.object({ kind: v.literal('category'), categoryId: v.id('productCategories') }),
+);
+export const countState = v.union(
+  v.literal('preparing'), v.literal('counting'), v.literal('review'), v.literal('recount'),
+  v.literal('posting'), v.literal('posted'), v.literal('cancelled'),
+);
+export const countSalesMode = v.union(v.literal('keep'), v.literal('pause'));
+export const countLineStatus = v.union(v.literal('pending'), v.literal('counted'), v.literal('recount'));
+export const countEntryMode = v.union(v.literal('replace'), v.literal('add'));
+export const countTotals = v.object({ lines: v.number(), counted: v.number(), changed: v.number(), overRule: v.number() });
+export const foundLot = v.object({ code: v.string(), expiresAt: v.number() });

@@ -19,6 +19,7 @@ import {
 } from './private/stockTransfers';
 import { canReadCheckoutOrder } from '../pos/model';
 import { appendRecordHistory } from '../audit/model';
+import { refuseItemsInOpenCount } from './private/stockCount';
 
 const scope = { branchId: v.id('branches'), variantId: v.id('productVariants') };
 const transferId = v.id('stockTransfers');
@@ -598,6 +599,7 @@ export const countLot = staffMutation({
       expansionError('STOCK_LOT_SESSION_CHANGED', 'Reopen the active lot count session.');
     }
     if (!previous) {
+      await refuseItemsInOpenCount(ctx, args.branchId, [args.variantId]);
       const lot = await ctx.db.get(args.lotId);
       const position = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId',
         q => q.eq('branchId', args.branchId).eq('lotId', args.lotId)).unique();

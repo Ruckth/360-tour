@@ -42,6 +42,10 @@ export const authTables = {
   sellMode: v.optional(stockSellMode),
   /** When a whole-branch count last made Block available. Nothing sets it before the branch stocktake exists. */
   blockUnlockedAt: v.optional(v.number()),
+  /** Stocktake recount rule: a counted line this many units off needs a recount or a reason (absent = 4). */
+  countRecountUnits: v.optional(v.number()),
+  /** When a whole-branch count last posted. */
+  lastFullCountAt: v.optional(v.number()),
   revision: v.number(), changedBy: v.string(), changedAt: v.number(),
  }).index('by_branch', ['branchId']),
 };

@@ -10,6 +10,7 @@ import { stockSearchFields } from '../../convex/commerce/private/stockCatalog';
 import * as stockEndpoints from '../../convex/commerce/stock';
 import * as purchasingEndpoints from '../../convex/commerce/purchasing';
 import * as retailEndpoints from '../../convex/pos/retail';
+import * as countEndpoints from '../../convex/commerce/stockCount';
 import { readBudget } from '../../convex/lib/readBudget';
 import schema from '../../convex/schema';
 import { seedTestBranch } from '../../convex/testing/staff.test-support';
@@ -192,7 +193,26 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           });
         }
       }
-      return { hotBranchId, coldBranchId, supplierId, variantIds };
+      // A 600-line whole-branch round (blind off, so the sheet carries every field) beside 30 older rounds.
+      const roundFields = {
+        branchId: hotBranchId, scope: { kind: 'branch' as const }, blind: false, salesMode: 'keep' as const, recountUnits: 4,
+        createdBy: 'test|buyer20', createdByLabel: 'buyer20@example.com', lastActivityAt: now,
+        totals: { lines: 600, counted: 300, changed: 100, overRule: 20 }, postedLines: 0, skippedLines: 0, revision: 1,
+      };
+      for (let i = 0; i < 30; i++) {
+        await ctx.db.insert('stockCountSessions', { ...roundFields, state: 'cancelled', open: false, startedAt: now - 1000 - i, cancelReason: 'Old' });
+      }
+      const countSessionId = await ctx.db.insert('stockCountSessions', { ...roundFields, state: 'counting', open: true, startedAt: now });
+      for (let i = 0; i < 600; i++) {
+        const counted = i % 2 === 0;
+        await ctx.db.insert('stockCountLines', {
+          sessionId: countSessionId, branchId: hotBranchId, variantId: variantIds[i % 60], label: `Item ${i} · 50ml`, sku: `SKU-${i}`,
+          status: counted ? 'counted' : 'pending', snapshotOnHand: 500, snapshotRevision: 1,
+          ...(counted ? { countedQty: 499, countedAt: now, systemAtCount: 500, diff: -1 } : {}),
+          changed: counted, overRule: false, recountRound: 0, revision: counted ? 1 : 0,
+        });
+      }
+      return { hotBranchId, coldBranchId, supplierId, variantIds, countSessionId };
     });
 
     const hotVariantId = setup.variantIds[0];
@@ -286,6 +306,10 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           activity_rare: await runProbe(stockEndpoints.listActivity as unknown as RawHandler, { branchId: setup.hotBranchId, kind: 'write_off', paginationOpts: page }),
           orders_open: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'phase', phase: 'open' }, paginationOpts: page }),
           orders_on_order: await runProbe(purchasingEndpoints.orders as unknown as RawHandler, { branchId: setup.hotBranchId, view: { kind: 'item', variantId: hotVariantId, openOnly: true }, paginationOpts: page }),
+          count_lines: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, paginationOpts: page }),
+          count_lines_counted: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, status: 'counted', paginationOpts: page }),
+          count_session: await runProbe(countEndpoints.countSession as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId }),
+          count_list: await runProbe(countEndpoints.listCounts as unknown as RawHandler, { branchId: setup.hotBranchId, paginationOpts: page }),
           retail_browse: await runProbe(retailEndpoints.browse as unknown as RawHandler, { branchId: setup.hotBranchId, search: '', paginationOpts: { numItems: 24, cursor: null } }),
         };
       });

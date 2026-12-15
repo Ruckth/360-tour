@@ -31,6 +31,9 @@ export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId
     policy: purchasingPolicy(policy),
     sellMode: sellModeOf(policy),
     blockUnlocked: policy?.blockUnlockedAt !== undefined,
+    /** Stocktake recount rule in units (absent = 4) and when a whole-branch count last posted. */
+    countRecountUnits: policy?.countRecountUnits ?? 4,
+    lastFullCountAt: policy?.lastFullCountAt ?? null,
     /** `expectedRevision` for setStockMode (and the purchasing policy, which shares the row). */
     policyRevision: policy?.revision ?? 0,
   };

@@ -1,0 +1,513 @@
+// @vitest-environment edge-runtime
+import { convexTest } from 'convex-test';
+import type { FunctionArgs } from 'convex/server';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { api } from '../_generated/api';
+import type { Id } from '../_generated/dataModel';
+import type { MutationCtx } from '../_generated/server';
+import schema from '../schema';
+import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
+import { emptyStockRoles } from './private/stockAccess';
+import { stockSearchFields } from './private/stockCatalog';
+import { writeStockMovement } from './private/stockLedger';
+
+const modules = import.meta.glob('/convex/**/*.ts');
+const count = api.commerce.stockCount;
+const stock = api.commerce.stock;
+const page = { numItems: 25, cursor: null };
+const DAY = 86_400_000;
+
+// Scheduled pages and lot-expiry timers run only when a test drains them; the clock itself stays real.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+afterEach(() => { vi.useRealTimers(); });
+
+type Item = { name: string; sku?: string; barcode?: string; onHand?: number; tracked?: { code: string; quantity: number }[];
+  status?: 'active' | 'archived'; needsRecount?: boolean; categoryId?: Id<'productCategories'> };
+
+async function seedItem(ctx: MutationCtx, branchId: Id<'branches'>, categoryId: Id<'productCategories'>, item: Item) {
+  const status = item.status ?? 'active';
+  const productId = await ctx.db.insert('products', {
+    categoryId: item.categoryId ?? categoryId, name: item.name, status, vatProfile: 'standard', options: [],
+    minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 0, revision: 1,
+  });
+  const variantId = await ctx.db.insert('productVariants', {
+    productId, optionValueIds: [], label: 'Standard', sku: item.sku, barcode: item.barcode, price: 1000, status, revision: 1,
+    ...stockSearchFields({ name: item.name, status }, { label: 'Standard', sku: item.sku, barcode: item.barcode }),
+  });
+  if (item.tracked) {
+    await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: 1 });
+    for (const lot of item.tracked) {
+      await writeStockMovement(ctx, {
+        branchId, variantId, delta: lot.quantity, kind: 'opening', sourceKey: `seed:${variantId}:${lot.code}`, actor: 'seed',
+        lotReceipt: { code: lot.code, expiresAt: Date.now() + 90 * DAY },
+      });
+    }
+  } else if (item.onHand !== undefined) {
+    await writeStockMovement(ctx, { branchId, variantId, delta: item.onHand, kind: 'opening', sourceKey: `seed:${variantId}`, actor: 'seed', allowNegative: true });
+  }
+  if (item.needsRecount) {
+    const level = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique();
+    if (level) await ctx.db.patch(level._id, { needsRecount: true });
+    else await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 0, revision: 1, needsRecount: true });
+  }
+  return variantId;
+}
+
+async function fixture() {
+  const t = convexTest(schema, modules);
+  const owner = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'owner' });
+  const lead = t.withIdentity({ email: 'ploy@example.com', emailVerified: true, tokenIdentifier: 'lead' });
+  const receiver = t.withIdentity({ email: 'nok@example.com', emailVerified: true, tokenIdentifier: 'receiver' });
+  const second = t.withIdentity({ email: 'aom@example.com', emailVerified: true, tokenIdentifier: 'second' });
+  const requester = t.withIdentity({ email: 'mai@example.com', emailVerified: true, tokenIdentifier: 'requester' });
+  const ids = await t.run(async ctx => {
+    const branchId = await seedTestBranch(ctx);
+    const otherBranchId = await seedTestBranch(ctx, 'beach-shop');
+    const grant = (email: string, tokenIdentifier: string, role: 'manager' | 'cashier') => ctx.db.insert('staffGrants', {
+      role, branchIds: [branchId, otherBranchId], email, tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com',
+    });
+    const leadId = await grant('ploy@example.com', 'lead', 'manager');
+    const receiverId = await grant('nok@example.com', 'receiver', 'cashier');
+    const secondId = await grant('aom@example.com', 'second', 'cashier');
+    const requesterId = await grant('mai@example.com', 'requester', 'cashier');
+    for (const [staffGrantId, roles] of [
+      [leadId, { ...emptyStockRoles, lead: true, receiver: true }],
+      [receiverId, { ...emptyStockRoles, receiver: true }],
+      [secondId, { ...emptyStockRoles, receiver: true }],
+      [requesterId, { ...emptyStockRoles, requester: true }],
+    ] as const) {
+      for (const b of [branchId, otherBranchId]) {
+        await ctx.db.insert('stockGrants', { branchId: b, staffGrantId, roles, revision: 1, changedBy: 'owner', changedAt: 1 });
+      }
+    }
+    const categoryId = await ctx.db.insert('productCategories', { name: 'Spa shop', sort: 0 });
+    const otherCategoryId = await ctx.db.insert('productCategories', { name: 'Snacks', sort: 1 });
+    const robe = await seedItem(ctx, branchId, categoryId, { name: 'Robe', sku: 'ROB-1', barcode: '8850001', onHand: 10 });
+    const serum = await seedItem(ctx, branchId, categoryId, { name: 'Serum', sku: 'SER-1', barcode: '8850002', tracked: [{ code: 'L-0390', quantity: 4 }, { code: 'L-0431', quantity: 6 }] });
+    const unstocked = await seedItem(ctx, branchId, otherCategoryId, { name: 'Candle', sku: 'CAN-1' });
+    const archived = await seedItem(ctx, branchId, otherCategoryId, { name: 'Old soap', sku: 'OLD-1', onHand: 3, status: 'archived' });
+    const archivedEmpty = await seedItem(ctx, branchId, otherCategoryId, { name: 'Gone tea', sku: 'TEA-1', onHand: 0, status: 'archived' });
+    const recount = await seedItem(ctx, branchId, otherCategoryId, { name: 'Oil', sku: 'OIL-1', status: 'archived', needsRecount: true });
+    const binId = await ctx.db.insert('stockBins', { branchId, name: 'Shop shelf C', normalizedName: 'shop shelf c' });
+    const emptyBinId = await ctx.db.insert('stockBins', { branchId, name: 'Back room', normalizedName: 'back room' });
+    await ctx.db.insert('stockBinPositions', { branchId, variantId: robe, binId, quantity: 4 });
+    return { branchId, otherBranchId, leadId, receiverId, secondId, requesterId, categoryId, otherCategoryId, robe, serum, unstocked, archived, archivedEmpty, recount, binId, emptyBinId };
+  });
+  const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  const start = async (args: Partial<FunctionArgs<typeof count.startCount>> = {}, as = lead) => {
+    const sessionId = await as.mutation(count.startCount, {
+      branchId: ids.branchId, operationKey: `start-${Math.random().toString(36).slice(2)}`, scope: { kind: 'branch' }, ...args,
+    });
+    await drain();
+    return sessionId;
+  };
+  const lines = async (sessionId: Id<'stockCountSessions'>, as = lead, status?: 'pending' | 'counted' | 'recount') => {
+    const rows = [];
+    let cursor: string | null = null;
+    for (;;) {
+      const result: { page: Record<string, unknown>[]; isDone: boolean; continueCursor: string } = await as.query(count.countLines, {
+        branchId: ids.branchId, sessionId, status, paginationOpts: { numItems: 25, cursor },
+      });
+      rows.push(...result.page);
+      if (result.isDone) return rows;
+      cursor = result.continueCursor;
+    }
+  };
+  const level = (variantId: Id<'productVariants'>, branchId = ids.branchId) => t.run(ctx => ctx.db.query('stockLevels')
+    .withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique());
+  return { t, owner, lead, receiver, second, requester, ...ids, drain, start, lines, level };
+}
+
+const refusal = (code: string) => ({ data: expect.objectContaining({ code }) as unknown });
+const SYSTEM_FIELDS = ['snapshotOnHand', 'snapshotRevision', 'systemAtCount', 'diff', 'changed', 'overRule', 'firstCount', 'onHand', 'frozenDelta'];
+
+/** Walks a whole response: no system quantity, at any depth. */
+function expectBlind(value: unknown, path = 'response') {
+  if (Array.isArray(value)) value.forEach((row, index) => expectBlind(row, `${path}[${index}]`));
+  else if (value && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) {
+      expect(SYSTEM_FIELDS, `${path}.${key} leaks a system number`).not.toContain(key);
+      expectBlind(child, `${path}.${key}`);
+    }
+  }
+}
+
+function lineFor(rows: Record<string, unknown>[], label: string, lotCode?: string) {
+  const row = rows.find(line => String(line.label).startsWith(label) && (lotCode === undefined || line.lotCode === lotCode));
+  if (!row) throw new Error(`No line ${label} ${lotCode ?? ''}`);
+  return row as { _id: Id<'stockCountLines'>; revision: number; label: string; lotCode?: string; status: string; countedQty?: number } & Record<string, unknown>;
+}
+
+const save = (lineId: Id<'stockCountLines'>, quantity: number, revision = 0, clientKey = `k-${lineId}-${quantity}-${revision}`, mode: 'replace' | 'add' = 'replace') =>
+  ({ lineId, quantity, mode, clientKey, expectedRevision: revision });
+
+it('builds whole-branch lines: active items, archived items with stock or recount, one line per lot', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  const rows = await f.lines(sessionId);
+  const labels = rows.map(row => `${String(row.label)}${row.lotCode ? ` ${String(row.lotCode)}` : ''}`).sort();
+  expect(labels).toEqual(['Candle · Standard', 'Oil · Standard', 'Old soap · Standard', 'Robe · Standard', 'Serum · Standard L-0390', 'Serum · Standard L-0431']);
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId }))
+    .resolves.toMatchObject({ state: 'counting', blind: true, salesMode: 'keep', recountUnits: 4, totals: { lines: 6, counted: 0 } });
+  // Starting writes nothing to stock.
+  expect((await f.level(f.robe))!.revision).toBe(1);
+});
+
+it('builds Items, Bin and Category lines and refuses an empty bin or too many items', async () => {
+  const f = await fixture();
+  const items = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
+  expect((await f.lines(items)).map(row => row.lotCode ?? row.label).sort()).toEqual(['L-0390', 'L-0431', 'Robe · Standard']);
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId: items, reason: 'Wrong items' });
+
+  const bin = await f.start({ scope: { kind: 'bin', binId: f.binId } });
+  expect((await f.lines(bin)).map(row => [row.label, row.binId])).toEqual([['Robe · Standard', f.binId]]);
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId: bin, reason: 'Done elsewhere' });
+
+  const category = await f.start({ scope: { kind: 'category', categoryId: f.categoryId } });
+  expect((await f.lines(category)).map(row => row.lotCode ?? row.label).sort()).toEqual(['L-0390', 'L-0431', 'Robe · Standard']);
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId: category, reason: 'Done elsewhere' });
+
+  await expect(f.lead.mutation(count.startCount, { branchId: f.branchId, operationKey: 'empty', scope: { kind: 'bin', binId: f.emptyBinId } }))
+    .rejects.toMatchObject({ data: { code: 'COUNT_BIN_EMPTY', message: 'Back room has no items. Choose another bin.' } });
+  await expect(f.lead.query(count.previewCountStart, { branchId: f.branchId, scope: { kind: 'bin', binId: f.emptyBinId } }))
+    .resolves.toMatchObject({ emptyBin: true, openCount: null });
+  await expect(f.lead.mutation(count.startCount, { branchId: f.branchId, operationKey: 'none', scope: { kind: 'items', variantIds: [] } }))
+    .rejects.toMatchObject({ data: { code: 'COUNT_ITEMS_REQUIRED', message: 'Pick at least one item to count.' } });
+  const tooMany = Array.from({ length: 501 }, () => f.robe);
+  await expect(f.lead.mutation(count.startCount, { branchId: f.branchId, operationKey: 'many', scope: { kind: 'items', variantIds: tooMany } }))
+    .rejects.toMatchObject(refusal('COUNT_ITEMS_LIMIT'));
+});
+
+it('prepares a round of more than 100 lines over several scheduled pages', async () => {
+  const f = await fixture();
+  await f.t.run(async ctx => {
+    for (let i = 0; i < 130; i++) await seedItem(ctx, f.branchId, f.categoryId, { name: `Bulk ${i}`, onHand: i % 3 });
+  });
+  const sessionId = await f.lead.mutation(count.startCount, { branchId: f.branchId, operationKey: 'bulk', scope: { kind: 'branch' } });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ state: 'preparing' });
+  await f.drain();
+  const session = await f.lead.query(count.countSession, { branchId: f.branchId, sessionId });
+  expect(session).toMatchObject({ state: 'counting', totals: { lines: 136 } });
+  const rows = await f.lines(sessionId);
+  expect(rows).toHaveLength(136);
+  expect(new Set(rows.map(row => `${String(row.variantId)}:${String(row.lotId)}`)).size).toBe(136);
+});
+
+it('keeps one open round per branch, replays a start key, and lets another branch count', async () => {
+  const f = await fixture();
+  const args = { branchId: f.branchId, operationKey: 'one', scope: { kind: 'branch' as const } };
+  const first = await f.lead.mutation(count.startCount, args);
+  expect(await f.lead.mutation(count.startCount, args)).toBe(first);
+  await expect(f.lead.mutation(count.startCount, { ...args, operationKey: 'two' })).rejects.toMatchObject({
+    data: { code: 'COUNT_ALREADY_OPEN', message: 'Koh Samui already has a count open. Finish or cancel it before you start another.' },
+  });
+  await expect(f.lead.mutation(count.startCount, { ...args, scope: { kind: 'items', variantIds: [f.robe] } })).rejects.toMatchObject(refusal('STOCK_KEY_CONFLICT'));
+  await expect(f.lead.query(count.previewCountStart, { branchId: f.branchId, scope: { kind: 'branch' } }))
+    .resolves.toMatchObject({ openCount: { sessionId: first } });
+  await expect(f.lead.mutation(count.startCount, { ...args, branchId: f.otherBranchId, operationKey: 'other' })).resolves.toBeTruthy();
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId: first, reason: 'Restart' });
+  await expect(f.lead.mutation(count.startCount, { ...args, operationKey: 'three' })).resolves.toBeTruthy();
+  await expect(f.lead.query(count.listCounts, { branchId: f.branchId, paginationOpts: page }))
+    .resolves.toMatchObject({ page: [{ state: 'preparing' }, { state: 'cancelled', _id: first }] });
+});
+
+it('applies stock roles and named counters', async () => {
+  const f = await fixture();
+  await expect(f.receiver.mutation(count.startCount, { branchId: f.branchId, operationKey: 'r', scope: { kind: 'branch' } }))
+    .rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
+  await expect(f.lead.query(stock.access, { branchId: f.branchId }))
+    .resolves.toMatchObject({ canStartCount: true, canCount: true, countRecountUnits: 4, lastFullCountAt: null });
+  await expect(f.receiver.query(stock.access, { branchId: f.branchId })).resolves.toMatchObject({ canStartCount: false, canCount: true });
+  await expect(f.requester.query(stock.access, { branchId: f.branchId })).resolves.toMatchObject({ canStartCount: false, canCount: false });
+  await expect(f.owner.query(stock.access, { branchId: f.branchId })).resolves.toMatchObject({ canStartCount: true, canCount: true });
+
+  const sessionId = await f.start({ counters: [f.receiverId] });
+  const [robe] = (await f.lines(sessionId, f.receiver)).filter(row => row.label === 'Robe · Standard') as { _id: Id<'stockCountLines'> }[];
+  await expect(f.receiver.query(count.countSession, { branchId: f.branchId, sessionId }))
+    .resolves.toMatchObject({ permissions: { canCount: true, canLead: false, canCancel: false } });
+  await expect(f.second.query(count.countSession, { branchId: f.branchId, sessionId }))
+    .resolves.toMatchObject({ permissions: { canCount: false, notCounter: true } });
+  await expect(f.second.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe._id, 9)] }))
+    .rejects.toMatchObject({ data: { code: 'COUNT_NOT_COUNTER', message: 'You’re not a counter on this count.' } });
+  await expect(f.lead.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe._id, 9)] }))
+    .rejects.toMatchObject(refusal('COUNT_NOT_COUNTER'));
+  await expect(f.requester.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe._id, 9)] }))
+    .rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
+  await expect(f.requester.query(count.listCounts, { branchId: f.branchId, paginationOpts: page })).resolves.toMatchObject({ page: [{ _id: sessionId }] });
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe._id, 9)] }))
+    .resolves.toMatchObject({ results: [{ kind: 'saved', countedQty: 9 }] });
+  await expect(f.receiver.mutation(count.cancelCount, { branchId: f.branchId, sessionId, reason: 'x' })).rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
+  await expect(f.receiver.mutation(count.addCountItem, { branchId: f.branchId, sessionId, variantId: f.robe })).rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
+  await expect(f.lead.mutation(count.startCount, { branchId: f.otherBranchId, operationKey: 'bad-counter', scope: { kind: 'branch' }, counters: [f.requesterId] }))
+    .rejects.toMatchObject(refusal('COUNT_COUNTER_INVALID'));
+});
+
+it('never returns a system number on the count sheet while blind: counting, after sending, and in a recount', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
+  const sheet = async (as = f.receiver) => {
+    expectBlind(await as.query(count.countSession, { branchId: f.branchId, sessionId }), 'countSession');
+    expectBlind(await f.lines(sessionId, as), 'countLines');
+    expectBlind(await as.query(count.findCountItem, { branchId: f.branchId, sessionId, code: '8850001' }), 'findCountItem');
+    expectBlind(await as.query(count.listCounts, { branchId: f.branchId, paginationOpts: page }), 'listCounts');
+  };
+  await sheet();
+  await sheet(f.lead);
+  const rows = await f.lines(sessionId);
+  const saved = await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [
+    save(lineFor(rows, 'Robe')._id, 7), save(lineFor(rows, 'Serum', 'L-0390')._id, 4), save(lineFor(rows, 'Serum', 'L-0431')._id, 1),
+  ] });
+  expectBlind(saved, 'saveCounts');
+  const conflict = await f.second.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(lineFor(rows, 'Robe')._id, 8, 0, 'late')] });
+  expect(conflict.results[0]).toMatchObject({ kind: 'conflict', theirs: { countedQty: 7, byLabel: 'nok@example.com' } });
+  expectBlind(conflict, 'conflict');
+  await sheet();
+  await f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId });
+  await sheet();
+  await sheet(f.lead);
+  // D2a sends lines back; the recount view must stay blind too.
+  await f.t.run(async ctx => {
+    const robe = await ctx.db.get(lineFor(rows, 'Robe')._id);
+    await ctx.db.patch(robe!._id, { status: 'recount', countedQty: undefined, recountRound: 1, firstCount: { qty: 7, systemAtCount: 10, by: 'receiver', at: 1 } });
+    await ctx.db.patch(sessionId, { state: 'recount' });
+  });
+  await sheet();
+  expectBlind(await f.lines(sessionId, f.receiver, 'recount'), 'recount lines');
+  expect(await f.lines(sessionId, f.receiver, 'recount')).toHaveLength(1);
+});
+
+it('shows system numbers on an open (not blind) count', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] }, blind: false });
+  const [robe] = await f.lines(sessionId);
+  expect(robe).toMatchObject({ snapshotOnHand: 10 });
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe._id as Id<'stockCountLines'>, 4)] });
+  expect((await f.lines(sessionId))[0]).toMatchObject({ countedQty: 4, systemAtCount: 10, diff: -6, changed: true, overRule: true });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ totals: { counted: 1, changed: 1, overRule: 1 } });
+});
+
+it('dedupes saves by client key, refuses a reused key with new details, and returns stale lines as conflicts while the rest saves', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
+  const rows = await f.lines(sessionId);
+  const robe = lineFor(rows, 'Robe')._id;
+  const lot = lineFor(rows, 'Serum', 'L-0390')._id;
+  const entries = [save(robe, 9, 0, 'a1')];
+  const first = await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries });
+  expect(await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries })).toMatchObject({ results: first.results });
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 8, 0, 'a1')] }))
+    .rejects.toMatchObject(refusal('STOCK_KEY_CONFLICT'));
+  const mixed = await f.second.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 5, 0, 'b1'), save(lot, 3, 0, 'b2')] });
+  expect(mixed.results).toMatchObject([{ lineId: robe, kind: 'conflict', revision: 1 }, { lineId: lot, kind: 'saved', countedQty: 3 }]);
+  const entryCount = await f.t.run(ctx => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', robe)).collect());
+  expect(entryCount).toHaveLength(1);
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, -1, 1, 'neg')] }))
+    .rejects.toMatchObject({ data: { code: 'INVALID_COUNT_QUANTITY', message: 'Enter a whole number, 0 or more.' } });
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 1_000_001, 1, 'big')] }))
+    .rejects.toMatchObject({ data: { code: 'INVALID_COUNT_QUANTITY', message: 'That number is too large.' } });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ totals: { lines: 3, counted: 2 } });
+});
+
+it('resolves two counters on one line with Add mine, Use mine or Keep theirs, keeping every entry', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } });
+  const robe = lineFor(await f.lines(sessionId), 'Robe')._id;
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 6, 0, 'r1')] });
+  const resolve = (choice: 'add' | 'use' | 'keep', quantity: number, expectedRevision: number, clientKey: string) =>
+    f.second.mutation(count.resolveCountConflict, { branchId: f.branchId, sessionId, lineId: robe, choice, quantity, expectedRevision, clientKey });
+  await expect(resolve('add', 3, 1, 's1')).resolves.toMatchObject({ kind: 'saved', countedQty: 9, revision: 2 });
+  await expect(resolve('use', 4, 2, 's2')).resolves.toMatchObject({ kind: 'saved', countedQty: 4, revision: 3 });
+  await expect(resolve('keep', 99, 3, 's3')).resolves.toMatchObject({ kind: 'kept', countedQty: 4, revision: 3 });
+  await expect(resolve('use', 5, 1, 's4')).resolves.toMatchObject({ kind: 'conflict', theirs: { countedQty: 4 } });
+  const entries = await f.t.run(ctx => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', robe)).collect());
+  expect(entries.map(entry => [entry.actorLabel, entry.mode, entry.quantity])).toEqual([
+    ['nok@example.com', 'replace', 6], ['aom@example.com', 'add', 3], ['aom@example.com', 'replace', 4],
+  ]);
+});
+
+it('measures each line against live stock at the moment it is saved', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] }, blind: false });
+  const robe = lineFor(await f.lines(sessionId), 'Robe')._id;
+  const sell = (key: string) => f.t.run(ctx => writeStockMovement(ctx, { branchId: f.branchId, variantId: f.robe, delta: -1, kind: 'sale', sourceKey: key, actor: 'till' }));
+  await sell('sale-before');
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 9, 0, 'c1')] });
+  expect((await f.lines(sessionId))[0]).toMatchObject({ snapshotOnHand: 10, systemAtCount: 9, diff: 0, changed: false });
+  await sell('sale-after');
+  expect((await f.lines(sessionId))[0]).toMatchObject({ systemAtCount: 9, diff: 0 });
+  // A later save takes a fresh reading: the latest save's moment wins.
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 8, 1, 'c2')] });
+  expect((await f.lines(sessionId))[0]).toMatchObject({ systemAtCount: 8, diff: 0, changed: false });
+});
+
+it('adds found lots by the lot rules', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
+  const found = (variantId: Id<'productVariants'>, code: string, expiresAt = Date.now() + 200 * DAY) =>
+    f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId, code, expiresAt });
+  await expect(found(f.robe, 'L-1')).rejects.toMatchObject(refusal('STOCK_LOT_TRACKING_REQUIRED'));
+  await expect(found(f.serum, ' L-0431 ')).rejects.toMatchObject({
+    data: { code: 'COUNT_LOT_ALREADY_LISTED', message: 'L-0431 is already a lot of this item. Count it in its row above.' },
+  });
+  await expect(found(f.serum, '')).rejects.toMatchObject(refusal('INVALID_STOCK_TEXT'));
+  await expect(found(f.serum, 'x'.repeat(81))).rejects.toMatchObject(refusal('INVALID_STOCK_TEXT'));
+  await expect(found(f.serum, 'Pre-tracking stock (verify lot)')).rejects.toMatchObject(refusal('INVALID_STOCK_LOT'));
+  const expiry = Date.now() + 120 * DAY;
+  const lineId = await found(f.serum, 'L-0500', expiry);
+  expect(await found(f.serum, 'L-0500', expiry)).toBe(lineId);
+  await expect(found(f.serum, 'L-0500', expiry + DAY)).rejects.toMatchObject(refusal('LOT_EXPIRY_CONFLICT'));
+  // A lot code that exists without stock here is reused only with the same expiry.
+  const emptyLot = await f.t.run(ctx => ctx.db.insert('stockLots', { variantId: f.serum, code: 'L-0200', expiresAt: expiry }));
+  await expect(found(f.serum, 'L-0200', expiry + DAY)).rejects.toMatchObject(refusal('LOT_EXPIRY_CONFLICT'));
+  const reused = await found(f.serum, 'L-0200', expiry);
+  const rows = await f.lines(sessionId);
+  expect(rows.find(row => row._id === reused)).toMatchObject({ lotId: emptyLot, foundLot: { code: 'L-0200', expiresAt: expiry } });
+  expect(rows.find(row => row._id === lineId)).toMatchObject({ foundLot: { code: 'L-0500', expiresAt: expiry }, status: 'pending' });
+  expect(await f.t.run(ctx => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', 'L-0500')).unique())).toBeNull();
+  await expect(f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.unstocked, code: 'L-9', expiresAt: expiry }))
+    .rejects.toMatchObject(refusal('COUNT_ITEM_NOT_IN_SCOPE'));
+});
+
+it('sends a full, partial or empty round by the scope rules', async () => {
+  const f = await fixture();
+  const branch = await f.start();
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId: branch }))
+    .rejects.toMatchObject({ data: { code: 'COUNT_NOTHING_COUNTED', message: 'Count at least one item before you send.' } });
+  const rows = await f.lines(branch);
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId: branch, entries: [save(lineFor(rows, 'Robe')._id, 10)] });
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId: branch }))
+    .rejects.toMatchObject({ data: { code: 'COUNT_NOT_FINISHED', message: 'Count all 6 items, or send it as a partial count.' } });
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId: branch, asPartial: true }))
+    .resolves.toMatchObject({ kind: 'sent' });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId: branch })).resolves.toMatchObject({ state: 'review', partial: true });
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId: branch, entries: [save(lineFor(rows, 'Candle')._id, 1)] }))
+    .rejects.toMatchObject(refusal('COUNT_NOT_COUNTING'));
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId: branch, reason: 'Practice round' });
+
+  const full = await f.start();
+  const all = await f.lines(full);
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId: full, entries: all.map(row => save(row._id as Id<'stockCountLines'>, 1, 0, `f-${String(row._id)}`)) });
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId: full })).resolves.toMatchObject({ kind: 'sent' });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId: full })).resolves.toMatchObject({ state: 'review', partial: false });
+  const events = await f.t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'stockCount').eq('entityId', full)).collect());
+  expect(events.map(event => event.kind)).toEqual(['count_started', 'count_sent']);
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId: full, reason: 'Practice round' });
+
+  const items = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.unstocked] } });
+  const itemRows = await f.lines(items);
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId: items, entries: [save(lineFor(itemRows, 'Robe')._id, 10)] });
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId: items })).resolves.toMatchObject({ kind: 'sent' });
+});
+
+it('adds a pending line for stock that arrives after a whole-branch count starts and refuses a full send', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  const fresh = await f.t.run(async ctx => {
+    const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Late delivery', status: 'archived' });
+    await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 5, kind: 'purchase_receipt', sourceKey: 'late', actor: 'buyer' });
+    await writeStockMovement(ctx, { branchId: f.branchId, variantId: f.serum, delta: 2, kind: 'transfer_in', sourceKey: 'late-lot', actor: 'buyer', lotReceipt: { code: 'L-0777', expiresAt: Date.now() + 100 * DAY } });
+    return variantId;
+  });
+  const rows = await f.lines(sessionId);
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: rows.map(row => save(row._id as Id<'stockCountLines'>, 1, 0, `n-${String(row._id)}`)) });
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId }))
+    .resolves.toEqual({ kind: 'newStock', added: 2 });
+  const after = await f.lines(sessionId);
+  expect(after.filter(row => row.addedAfterStart).map(row => [row.variantId, row.lotCode ?? null, row.status]).sort())
+    .toEqual([[f.serum, 'L-0777', 'pending'], [fresh, null, 'pending']].sort());
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId }))
+    .rejects.toMatchObject({ data: { code: 'COUNT_NOT_FINISHED', message: 'Count all 8 items, or send it as a partial count.' } });
+  const late = after.filter(row => row.addedAfterStart);
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: late.map(row => save(row._id as Id<'stockCountLines'>, 2, 0, `l-${String(row._id)}`)) });
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ kind: 'sent' });
+});
+
+it('refuses quick counts and lot counts for items in the open round, but lets other stock work carry on', async () => {
+  const f = await fixture();
+  await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
+  const robe = await f.level(f.robe);
+  const quick = (variantId: Id<'productVariants'>, expectedRevision: number, operationKey: string) => f.lead.mutation(stock.postOperation, {
+    branchId: f.branchId, kind: 'count', operationKey, reason: 'Shelf check', lines: [{ variantId, quantity: 1, expectedRevision }],
+  });
+  await expect(quick(f.robe, robe!.revision, 'q1')).rejects.toMatchObject({
+    data: { code: 'stock_in_open_count', message: 'Robe · Standard is in the open count at Koh Samui. Count it there.' },
+  });
+  await expect(quick(f.unstocked, 0, 'q2')).resolves.toBeTruthy();
+  const lot = await f.t.run(async ctx => {
+    const row = await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', 'L-0390')).unique();
+    const balance = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q => q.eq('branchId', f.branchId).eq('lotId', row!._id)).unique();
+    return { lotId: row!._id, revision: balance!.revision ?? 0 };
+  });
+  await expect(f.lead.mutation(api.commerce.stockExpansion.countLot, {
+    branchId: f.branchId, variantId: f.serum, lotId: lot.lotId, expectedRevision: lot.revision, expectedOnHand: 4, quantity: 3, requestId: 'lc', reason: 'Shelf',
+  })).rejects.toMatchObject(refusal('stock_in_open_count'));
+  await expect(f.lead.mutation(stock.postOperation, {
+    branchId: f.branchId, kind: 'adjust', operationKey: 'adj', reasonCode: 'damaged', reason: 'Torn', lines: [{ variantId: f.robe, quantity: -1, expectedRevision: robe!.revision }],
+  })).resolves.toBeTruthy();
+  // Another branch's items are not in this round.
+  const other = await f.level(f.robe, f.otherBranchId);
+  await expect(f.lead.mutation(stock.postOperation, {
+    branchId: f.otherBranchId, kind: 'count', operationKey: 'q3', reason: 'Shelf check', lines: [{ variantId: f.robe, quantity: 1, expectedRevision: other?.revision ?? 0 }],
+  })).resolves.toBeTruthy();
+});
+
+it('cancels only with a reason, by a lead, and changes no stock', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } });
+  const robe = lineFor(await f.lines(sessionId), 'Robe')._id;
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 2)] });
+  await expect(f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId, reason: '  ' }))
+    .rejects.toMatchObject(refusal('COUNT_REASON_REQUIRED'));
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId, reason: 'Counted the wrong shelf' });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId }))
+    .resolves.toMatchObject({ state: 'cancelled', cancelReason: 'Counted the wrong shelf', totals: { counted: 1 } });
+  expect((await f.level(f.robe))).toMatchObject({ onHand: 10, revision: 1 });
+  expect(await f.t.run(ctx => ctx.db.query('stockMovements').withIndex('by_branch_and_kind_and_date', q => q.eq('branchId', f.branchId).eq('kind', 'count')).first())).toBeNull();
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 3, 1, 'after')] }))
+    .rejects.toMatchObject(refusal('COUNT_NOT_COUNTING'));
+});
+
+it('lets only the owner set the recount rule, with a stale guard and one history row', async () => {
+  const f = await fixture();
+  await expect(f.lead.mutation(count.setCountRule, { branchId: f.branchId, units: 6, expectedRevision: 0 })).rejects.toThrow('Not authorized');
+  await expect(f.owner.mutation(count.setCountRule, { branchId: f.branchId, units: 0, expectedRevision: 0 })).rejects.toMatchObject(refusal('INVALID_COUNT_RULE'));
+  await expect(f.owner.mutation(count.setCountRule, { branchId: f.branchId, units: 2.5, expectedRevision: 0 })).rejects.toMatchObject(refusal('INVALID_COUNT_RULE'));
+  expect(await f.owner.mutation(count.setCountRule, { branchId: f.branchId, units: 6, expectedRevision: 0 })).toBe(1);
+  await expect(f.owner.mutation(count.setCountRule, { branchId: f.branchId, units: 8, expectedRevision: 0 })).rejects.toMatchObject(refusal('STALE_STOCK_POLICY'));
+  expect(await f.owner.mutation(count.setCountRule, { branchId: f.branchId, units: 6, expectedRevision: 1 })).toBe(1);
+  await expect(f.lead.query(stock.access, { branchId: f.branchId })).resolves.toMatchObject({ countRecountUnits: 6, policyRevision: 1 });
+  const rows = await f.t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'stockBranchPolicy').eq('entityId', f.branchId)).collect());
+  expect(rows.map(row => [row.kind, row.before, row.after])).toEqual([['count_rule_changed', { countRecountUnits: 4 }, { countRecountUnits: 6 }]]);
+  // The rule is copied onto a round when it starts.
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } });
+  await f.owner.mutation(count.setCountRule, { branchId: f.branchId, units: 2, expectedRevision: 1 });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ recountUnits: 6 });
+});
+
+it('finds a counted item by the barcode on its line, then by SKU', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
+  const find = (code: string) => f.receiver.query(count.findCountItem, { branchId: f.branchId, sessionId, code });
+  await expect(find('8850002')).resolves.toMatchObject({ kind: 'match', variantId: f.serum, lineIds: expect.arrayContaining([expect.any(String), expect.any(String)]) as unknown });
+  await expect(find('rob-1')).resolves.toMatchObject({ kind: 'match', variantId: f.robe });
+  await expect(find('CAN-1')).resolves.toMatchObject({ kind: 'notInCount', variantId: f.unstocked, label: 'Candle · Standard' });
+  await expect(find('nothing-here')).resolves.toEqual({ kind: 'none' });
+  await f.t.run(async ctx => {
+    const robeLine = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId', q => q.eq('sessionId', sessionId).eq('variantId', f.robe)).first();
+    await ctx.db.patch(robeLine!._id, { barcode: '8850002' });
+  });
+  await expect(find('8850002')).resolves.toMatchObject({ kind: 'choose', options: [expect.anything(), expect.anything()] as unknown });
+});
+
+it('lets a lead add an item to a partial round, with its own snapshot', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] }, blind: false });
+  const added = await f.lead.mutation(count.addCountItem, { branchId: f.branchId, sessionId, variantId: f.serum });
+  expect(added.lineIds).toHaveLength(2);
+  expect(await f.lead.mutation(count.addCountItem, { branchId: f.branchId, sessionId, variantId: f.serum })).toEqual(added);
+  const rows = await f.lines(sessionId);
+  expect(lineFor(rows, 'Serum', 'L-0431')).toMatchObject({ snapshotOnHand: 6 });
+  const branch = await f.t.run(ctx => ctx.db.patch(sessionId, { scope: { kind: 'branch' } }));
+  expect(branch).toBeNull();
+  await expect(f.lead.mutation(count.addCountItem, { branchId: f.branchId, sessionId, variantId: f.unstocked })).rejects.toMatchObject(refusal('COUNT_SCOPE_FIXED'));
+});

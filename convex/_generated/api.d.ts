@@ -132,6 +132,7 @@ import type * as commerce_private_stockAccess from "../commerce/private/stockAcc
 import type * as commerce_private_stockAvailability from "../commerce/private/stockAvailability.js";
 import type * as commerce_private_stockBins from "../commerce/private/stockBins.js";
 import type * as commerce_private_stockCatalog from "../commerce/private/stockCatalog.js";
+import type * as commerce_private_stockCount from "../commerce/private/stockCount.js";
 import type * as commerce_private_stockExceptions from "../commerce/private/stockExceptions.js";
 import type * as commerce_private_stockExpansionLedger from "../commerce/private/stockExpansionLedger.js";
 import type * as commerce_private_stockGoLive from "../commerce/private/stockGoLive.js";
@@ -146,6 +147,8 @@ import type * as commerce_purchasingTables from "../commerce/purchasingTables.js
 import type * as commerce_settings from "../commerce/settings.js";
 import type * as commerce_stock from "../commerce/stock.js";
 import type * as commerce_stockCoreTables from "../commerce/stockCoreTables.js";
+import type * as commerce_stockCount from "../commerce/stockCount.js";
+import type * as commerce_stockCountTables from "../commerce/stockCountTables.js";
 import type * as commerce_stockExpansion from "../commerce/stockExpansion.js";
 import type * as commerce_stockExpansionTables from "../commerce/stockExpansionTables.js";
 import type * as commerce_stockValidators from "../commerce/stockValidators.js";
@@ -725,6 +728,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/stockAvailability": typeof commerce_private_stockAvailability;
   "commerce/private/stockBins": typeof commerce_private_stockBins;
   "commerce/private/stockCatalog": typeof commerce_private_stockCatalog;
+  "commerce/private/stockCount": typeof commerce_private_stockCount;
   "commerce/private/stockExceptions": typeof commerce_private_stockExceptions;
   "commerce/private/stockExpansionLedger": typeof commerce_private_stockExpansionLedger;
   "commerce/private/stockGoLive": typeof commerce_private_stockGoLive;
@@ -739,6 +743,8 @@ declare const fullApi: ApiFromModules<{
   "commerce/settings": typeof commerce_settings;
   "commerce/stock": typeof commerce_stock;
   "commerce/stockCoreTables": typeof commerce_stockCoreTables;
+  "commerce/stockCount": typeof commerce_stockCount;
+  "commerce/stockCountTables": typeof commerce_stockCountTables;
   "commerce/stockExpansion": typeof commerce_stockExpansion;
   "commerce/stockExpansionTables": typeof commerce_stockExpansionTables;
   "commerce/stockValidators": typeof commerce_stockValidators;

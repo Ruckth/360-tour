@@ -27,6 +27,7 @@ import { catalogueStatus, stockMovementKind, vatProfile } from './validators';
 import { canReadCheckoutOrder } from '../pos/model';
 import { readCommerceSettings } from './private/readSettings';
 import { readGoLiveChecks, startStockSelling } from './private/stockGoLive';
+import { refuseItemsInOpenCount } from './private/stockCount';
 
 const branchIdArg = { branchId: v.id('branches') };
 const operationLine = v.object(stockOperationLine);
@@ -76,6 +77,9 @@ export const access = staffQuery({
       branchName: branch.name,
       actorEmail: ctx.staff.email,
       canChangeMode: ctx.staff.capabilities.manageTeam,
+      /** Stocktake rounds: leads start them; leads and receivers count. The owner may do both. */
+      canStartCount: access.lead || ctx.staff.role === 'owner',
+      canCount: access.lead || access.receiver || ctx.staff.role === 'owner',
       /** Set once the owner started stock selling (goLive); until then the owner sees the checklist button. */
       stockGoLive: stockGoLive ? { at: stockGoLive.at } : null,
       recountCount,
@@ -358,6 +362,7 @@ export const postOperation = staffMutation({
     if (input.lines.length > STOCK_LINE_LIMIT) stockError('INVALID_STOCK_LINES', 'Choose at most 50 different stock items.');
     const key = await stockOperationKey(ctx, ctx.staff, branchId, kind, operationKey, input);
     if (key.previous) return ctx.db.normalizeId('stockOperations', key.previous.resultId)!;
+    if (kind === 'count') await refuseItemsInOpenCount(ctx, branchId, input.lines.map(line => line.variantId));
     const preview = await previewStockOperation(ctx, branchId, kind, input.lines, input.reason, input.reasonCode);
     if (preview.requiresReason && (!preview.reason || (kind === 'adjust' && /^other\s*:?$/i.test(preview.reason.normalize('NFKC'))))) {
       stockError('STOCK_REASON_REQUIRED', 'Enter a reason for this stock change.');
