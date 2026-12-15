@@ -269,12 +269,14 @@ export function clearOutbox(sessionId: SessionId, staff: string | null) {
 }
 
 /**
- * How many counts this phone keeps for the round that the sheet still has to send or settle: no answer yet,
- * or a conflict to choose on. A count not taken is only for the counter to see, and leaves with OK.
+ * How many lines have a count this phone keeps for the round that the sheet still has to send or settle: no
+ * answer yet, or a conflict to choose on. An older save sent again first is the same line. A count not taken is
+ * only for the counter to see, and leaves with OK.
  */
 export function useKeptCounts(sessionId: SessionId, staff: string | null) {
   const subscribe = useCallback((listener: () => void) => subscribeOutbox(sessionId, staff, listener), [sessionId, staff]);
-  return useSyncExternalStore(subscribe, () => loadOutbox(sessionId, staff).filter((entry) => entry.answer?.kind !== "refused").length, () => 0);
+  const lines = () => new Set(loadOutbox(sessionId, staff).filter((entry) => entry.answer?.kind !== "refused").map((entry) => entry.lineId)).size;
+  return useSyncExternalStore(subscribe, lines, () => 0);
 }
 
 /**

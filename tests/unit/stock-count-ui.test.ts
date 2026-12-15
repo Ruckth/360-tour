@@ -1139,6 +1139,19 @@ describe("offline", () => {
     expect(document.querySelector('[data-testid="count-sheet"]')).not.toBeNull();
   });
 
+  it("counts lines, not saves, when it tells a lead about counts still on the phone", async () => {
+    const shampoo = line("Shampoo");
+    // An older number that went out with no answer, and a newer one typed over it: one line to send.
+    saveOutbox(sessionId, null, [
+      { lineId: shampoo._id, text: "5", base: 0, key: "count-older", seq: 1, sent: true },
+      { lineId: shampoo._id, text: "6", base: 0, key: "count-newer", seq: 2 },
+    ]);
+    await goOffline();
+    await showSheet(header({ state: "review", submittedAt: Date.UTC(2026, 11, 15, 3), permissions: { canCount: false, notCounter: false, canLead: true, canSend: false, canCancel: true, canAddItems: false } }), [shampoo]);
+    await click(button("Back to review")!);
+    expect(text()).toContain("1 count on this phone hasn't gone in yet.");
+  });
+
   it("says plainly how many kept counts went in when the round opens online", async () => {
     const shampoo = line("Shampoo");
     saveOutbox(sessionId, null, [{ lineId: shampoo._id, text: "5", base: 0, key: "count-kept-3", seq: 1 }]);
