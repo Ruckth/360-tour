@@ -1538,5 +1538,30 @@
     "refundPendingAnnouncement": "Выполняется возврат средств.",
     "refundedAnnouncement": "Платёж возвращён.",
     "needsHelpAnnouncement": "Платёж проверяется нашей командой."
+  },
+  "GuestReceipt": {
+    "pageTitle": "Ваш чек",
+    "eyebrow": "Ваш чек",
+    "loading": "Открываем ваш чек…",
+    "meta": "Чек {number} · {date}",
+    "paid": "Оплачено: {amount}",
+    "refundedInPart": "Частично возвращено: {amount}",
+    "refunded": "Возвращено: {amount}",
+    "refundedCopy": "По этому чеку деньги возвращены полностью.",
+    "void": "Аннулирован",
+    "voidCopy": "Этот чек аннулирован.",
+    "qtyTimes": "{qty} × {price}",
+    "lineDiscount": "скидка {amount}",
+    "coupon": "Купон {code}",
+    "total": "Итого",
+    "vatIncluded": "Включая НДС",
+    "paidInAdvance": "Оплачено заранее",
+    "refundedRow": "Возвращено",
+    "savePdf": "Сохранить PDF",
+    "share": "Поделиться",
+    "shareTitle": "Чек {number}",
+    "keepNote": "Ссылка работает год. Сохраните PDF, чтобы хранить чек дольше.",
+    "unavailableTitle": "Ссылка на чек не работает",
+    "unavailableCopy": "Возможно, в ней опечатка или ей больше года. Попросите копию чека на стойке регистрации."
   }
 }

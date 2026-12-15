@@ -1538,5 +1538,30 @@
     "refundPendingAnnouncement": "Reembolso en curso.",
     "refundedAnnouncement": "Pago reembolsado.",
     "needsHelpAnnouncement": "El pago requiere revisión de nuestro equipo."
+  },
+  "GuestReceipt": {
+    "pageTitle": "Tu recibo",
+    "eyebrow": "Tu recibo",
+    "loading": "Abriendo tu recibo…",
+    "meta": "Recibo {number} · {date}",
+    "paid": "Pagado: {amount}",
+    "refundedInPart": "Reembolso parcial: {amount}",
+    "refunded": "Reembolsado: {amount}",
+    "refundedCopy": "Este recibo se reembolsó por completo.",
+    "void": "Anulado",
+    "voidCopy": "Este recibo fue anulado.",
+    "qtyTimes": "{qty} × {price}",
+    "lineDiscount": "{amount} de descuento",
+    "coupon": "Cupón {code}",
+    "total": "Total",
+    "vatIncluded": "IVA incluido",
+    "paidInAdvance": "Pagado por adelantado",
+    "refundedRow": "Reembolsado",
+    "savePdf": "Guardar PDF",
+    "share": "Compartir",
+    "shareTitle": "Recibo {number}",
+    "keepNote": "Este enlace funciona durante un año. Guarda un PDF para conservar tu recibo más tiempo.",
+    "unavailableTitle": "Este enlace del recibo no funciona",
+    "unavailableCopy": "Puede que esté mal escrito o que tenga más de un año. Pide en recepción una copia de tu recibo."
   }
 }

@@ -1538,5 +1538,30 @@
     "refundPendingAnnouncement": "환불이 진행 중입니다.",
     "refundedAnnouncement": "환불이 완료되었습니다.",
     "needsHelpAnnouncement": "결제 확인을 위해 담당자 검토가 필요합니다."
+  },
+  "GuestReceipt": {
+    "pageTitle": "영수증",
+    "eyebrow": "고객님의 영수증",
+    "loading": "영수증을 여는 중…",
+    "meta": "영수증 {number} · {date}",
+    "paid": "결제 완료 {amount}",
+    "refundedInPart": "부분 환불 {amount}",
+    "refunded": "환불됨 {amount}",
+    "refundedCopy": "이 영수증은 전액 환불되었습니다.",
+    "void": "취소됨",
+    "voidCopy": "이 영수증은 취소되었습니다.",
+    "qtyTimes": "{qty} × {price}",
+    "lineDiscount": "{amount} 할인",
+    "coupon": "쿠폰 {code}",
+    "total": "합계",
+    "vatIncluded": "부가가치세(VAT) 포함",
+    "paidInAdvance": "선결제",
+    "refundedRow": "환불됨",
+    "savePdf": "PDF 저장",
+    "share": "공유",
+    "shareTitle": "영수증 {number}",
+    "keepNote": "이 링크는 1년 동안 사용할 수 있습니다. 영수증을 더 오래 보관하려면 PDF로 저장하세요.",
+    "unavailableTitle": "이 영수증 링크는 사용할 수 없습니다",
+    "unavailableCopy": "잘못 입력되었거나 1년이 지난 링크일 수 있습니다. 프런트 데스크에 영수증 사본을 요청해 주세요."
   }
 }

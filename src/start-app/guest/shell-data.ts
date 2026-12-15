@@ -29,6 +29,7 @@ const SECRET_ROUTE_SCOPES: Readonly<Record<string, SecretMessageScope>> = {
   "/pay/$token": "guestPay",
   "/booking/success": "success",
   "/trip/$token": "trip",
+  "/receipt/$token": "receipt",
 };
 
 /** Maps a secret-link pathname to its closed message scope enum (never returns a token). */

@@ -1538,5 +1538,30 @@
     "refundPendingAnnouncement": "Remboursement en cours.",
     "refundedAnnouncement": "Paiement remboursé.",
     "needsHelpAnnouncement": "Le paiement nécessite une vérification par notre équipe."
+  },
+  "GuestReceipt": {
+    "pageTitle": "Votre reçu",
+    "eyebrow": "Votre reçu",
+    "loading": "Ouverture de votre reçu…",
+    "meta": "Reçu {number} · {date}",
+    "paid": "Payé : {amount}",
+    "refundedInPart": "Remboursé en partie : {amount}",
+    "refunded": "Remboursé : {amount}",
+    "refundedCopy": "Ce reçu a été entièrement remboursé.",
+    "void": "Annulé",
+    "voidCopy": "Ce reçu a été annulé.",
+    "qtyTimes": "{qty} × {price}",
+    "lineDiscount": "{amount} de remise",
+    "coupon": "Code promo {code}",
+    "total": "Total",
+    "vatIncluded": "TVA incluse",
+    "paidInAdvance": "Payé à l'avance",
+    "refundedRow": "Remboursé",
+    "savePdf": "Enregistrer en PDF",
+    "share": "Partager",
+    "shareTitle": "Reçu {number}",
+    "keepNote": "Ce lien fonctionne pendant un an. Enregistrez un PDF pour garder votre reçu plus longtemps.",
+    "unavailableTitle": "Ce lien de reçu ne fonctionne pas",
+    "unavailableCopy": "Il est peut-être mal saisi ou date de plus d'un an. La réception peut vous donner une copie de votre reçu."
   }
 }

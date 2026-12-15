@@ -1538,5 +1538,30 @@
     "refundPendingAnnouncement": "Erstattung läuft.",
     "refundedAnnouncement": "Zahlung erstattet.",
     "needsHelpAnnouncement": "Zahlung wird vom Team geprüft."
+  },
+  "GuestReceipt": {
+    "pageTitle": "Ihr Beleg",
+    "eyebrow": "Ihr Beleg",
+    "loading": "Ihr Beleg wird geöffnet …",
+    "meta": "Beleg {number} · {date}",
+    "paid": "Bezahlt: {amount}",
+    "refundedInPart": "Teilweise erstattet: {amount}",
+    "refunded": "Erstattet: {amount}",
+    "refundedCopy": "Dieser Beleg wurde vollständig erstattet.",
+    "void": "Storniert",
+    "voidCopy": "Dieser Beleg wurde storniert.",
+    "qtyTimes": "{qty} × {price}",
+    "lineDiscount": "{amount} Rabatt",
+    "coupon": "Rabattcode {code}",
+    "total": "Gesamtbetrag",
+    "vatIncluded": "Inkl. MwSt.",
+    "paidInAdvance": "Vorab bezahlt",
+    "refundedRow": "Erstattet",
+    "savePdf": "Als PDF speichern",
+    "share": "Teilen",
+    "shareTitle": "Beleg {number}",
+    "keepNote": "Dieser Link funktioniert ein Jahr lang. Speichern Sie ein PDF, um Ihren Beleg länger aufzubewahren.",
+    "unavailableTitle": "Dieser Beleg-Link funktioniert nicht",
+    "unavailableCopy": "Er ist vielleicht falsch eingegeben oder älter als ein Jahr. Die Rezeption gibt Ihnen gern eine Kopie Ihres Belegs."
   }
 }

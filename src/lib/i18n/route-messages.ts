@@ -39,6 +39,8 @@ export const ROUTE_SCOPED_NAMESPACES = {
   // `Stay`: the stay text the success page's stay pass and My trip's stay card share.
   success: ["HostedPay", "Stay"],
   trip: ["GoodToKnow", "Stay", "Trip"],
+  // Receipt on phone: the guest's receipt from the customer display's QR.
+  receipt: ["GuestReceipt"],
   findTrip: ["FindTrip"],
   account: ["Account", "AccountBookingActions", "AccountContacts", "AccountSelfService"],
   experiences: ["Experiences", "ServiceCatalog"],
@@ -55,10 +57,10 @@ export type RouteMessageGroup = keyof typeof ROUTE_SCOPED_NAMESPACES;
  * Secret-link routes keep no route loader (W13a-1); `__root.tsx` passes only this closed scope
  * enum (never a token or raw path) so those documents receive their own namespaces during SSR.
  */
-export type SecretMessageScope = "pay" | "guestPay" | "success" | "trip";
+export type SecretMessageScope = "pay" | "guestPay" | "success" | "trip" | "receipt";
 
 export function isSecretMessageScope(value: unknown): value is SecretMessageScope {
-  return value === "pay" || value === "guestPay" || value === "success" || value === "trip";
+  return value === "pay" || value === "guestPay" || value === "success" || value === "trip" || value === "receipt";
 }
 
 export function isRouteMessageGroup(value: unknown): value is RouteMessageGroup {

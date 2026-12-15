@@ -1538,5 +1538,30 @@
     "refundPendingAnnouncement": "रिफंड प्रक्रिया में है।",
     "refundedAnnouncement": "भुगतान रिफंड कर दिया गया है।",
     "needsHelpAnnouncement": "इस भुगतान की हमारी टीम समीक्षा कर रही है।"
+  },
+  "GuestReceipt": {
+    "pageTitle": "आपकी रसीद",
+    "eyebrow": "आपकी रसीद",
+    "loading": "आपकी रसीद खुल रही है…",
+    "meta": "रसीद {number} · {date}",
+    "paid": "भुगतान हुआ: {amount}",
+    "refundedInPart": "आंशिक रिफ़ंड: {amount}",
+    "refunded": "रिफ़ंड किया गया: {amount}",
+    "refundedCopy": "इस रसीद का पूरा रिफ़ंड कर दिया गया है।",
+    "void": "रद्द",
+    "voidCopy": "यह रसीद रद्द कर दी गई है।",
+    "qtyTimes": "{qty} × {price}",
+    "lineDiscount": "{amount} की छूट",
+    "coupon": "कूपन {code}",
+    "total": "कुल राशि",
+    "vatIncluded": "VAT शामिल है",
+    "paidInAdvance": "पहले से भुगतान किया गया",
+    "refundedRow": "रिफ़ंड किया गया",
+    "savePdf": "PDF सेव करें",
+    "share": "शेयर करें",
+    "shareTitle": "रसीद {number}",
+    "keepNote": "यह लिंक एक साल तक काम करता है। अपनी रसीद लंबे समय तक रखने के लिए PDF सेव करें।",
+    "unavailableTitle": "रसीद का यह लिंक काम नहीं करता",
+    "unavailableCopy": "हो सकता है यह गलत लिखा गया हो या एक साल से ज़्यादा पुराना हो। अपनी रसीद की कॉपी के लिए फ़्रंट डेस्क से पूछें।"
   }
 }

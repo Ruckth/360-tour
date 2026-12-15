@@ -1538,5 +1538,30 @@
     "refundPendingAnnouncement": "กำลังดำเนินการคืนเงิน",
     "refundedAnnouncement": "คืนเงินเรียบร้อยแล้ว",
     "needsHelpAnnouncement": "รายการชำระเงินกำลังรอทีมงานตรวจสอบ"
+  },
+  "GuestReceipt": {
+    "pageTitle": "ใบเสร็จของคุณ",
+    "eyebrow": "ใบเสร็จของคุณ",
+    "loading": "กำลังเปิดใบเสร็จของคุณ…",
+    "meta": "ใบเสร็จ {number} · {date}",
+    "paid": "ชำระแล้ว {amount}",
+    "refundedInPart": "คืนเงินบางส่วน {amount}",
+    "refunded": "คืนเงินแล้ว {amount}",
+    "refundedCopy": "ใบเสร็จนี้คืนเงินเต็มจำนวนแล้ว",
+    "void": "ยกเลิกแล้ว",
+    "voidCopy": "ใบเสร็จนี้ถูกยกเลิกแล้ว",
+    "qtyTimes": "{qty} × {price}",
+    "lineDiscount": "ลด {amount}",
+    "coupon": "คูปอง {code}",
+    "total": "ยอดรวม",
+    "vatIncluded": "รวมภาษีมูลค่าเพิ่มแล้ว",
+    "paidInAdvance": "ชำระล่วงหน้าแล้ว",
+    "refundedRow": "คืนเงินแล้ว",
+    "savePdf": "บันทึก PDF",
+    "share": "แชร์",
+    "shareTitle": "ใบเสร็จ {number}",
+    "keepNote": "ลิงก์นี้ใช้ได้ 1 ปี บันทึกเป็น PDF เพื่อเก็บใบเสร็จไว้นานกว่านั้น",
+    "unavailableTitle": "ลิงก์ใบเสร็จนี้ใช้ไม่ได้",
+    "unavailableCopy": "ลิงก์อาจพิมพ์ผิดหรือมีอายุเกิน 1 ปีแล้ว ขอสำเนาใบเสร็จได้ที่แผนกต้อนรับ"
   }
 }
