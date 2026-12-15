@@ -8,15 +8,16 @@ import type { Id } from '../../convex/_generated/dataModel';
 import { reserveStock, resolveCommerceSettings, writeStockMovement } from '../../convex/commerce/model';
 import { stockSearchFields } from '../../convex/commerce/private/stockCatalog';
 import * as stockEndpoints from '../../convex/commerce/stock';
+import * as stockLotEndpoints from '../../convex/commerce/stockLots';
 import * as purchasingEndpoints from '../../convex/commerce/purchasing';
 import * as retailEndpoints from '../../convex/pos/retail';
 import * as countEndpoints from '../../convex/commerce/stockCount';
 import { prepareCountPage } from '../../convex/commerce/private/stockCountPrepare';
 import { postCountPage } from '../../convex/commerce/private/stockCountPosting';
 import type { MutationCtx } from '../../convex/_generated/server';
-import { readBudget } from '../../convex/lib/readBudget';
+import { READ_BUDGET_BYTES, READ_BUDGET_DOCUMENTS, READ_BUDGET_RANGES, readBudget } from '../../convex/lib/readBudget';
 import schema from '../../convex/schema';
-import { seedTestBranch } from '../../convex/testing/staff.test-support';
+import { asTestOwner, seedTestBranch } from '../../convex/testing/staff.test-support';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const encoder = new TextEncoder();
@@ -647,4 +648,111 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     const movements = await t.run((ctx) => ctx.db.query('stockMovements').withIndex('by_sourceKey').collect());
     expect(movements.filter((row) => row.sourceKey.startsWith(`count:${sessionId}:`))).toHaveLength(first.posted + second.posted);
   });
+});
+
+describe('expired lot review budgets', () => {
+  const lead = { issuer: 'test', subject: 'lot-lead', tokenIdentifier: 'test|lot-lead', email: 'lotlead@example.com', emailVerified: true };
+  const day = 86_400_000;
+
+  /** `items` tracked items, each with `lots` lots of 10 units (the first expired) and holds and bin positions of 1 unit on the others. */
+  async function seedBranch(shape: { items: number; lots: number; bins: number; holds: number }) {
+    const t = convexTest(schema, modules);
+    await asTestOwner(t, { email: lead.email, emailVerified: true, tokenIdentifier: lead.tokenIdentifier });
+    const { branchId, binIds } = await t.run(async (ctx) => {
+      const branchId = await seedTestBranch(ctx);
+      const grant = (await ctx.db.query('staffGrants').withIndex('by_email', (q) => q.eq('email', lead.email)).unique())!;
+      const roles = { requester: true, buyer: true, receiver: true, lead: true, approver: true };
+      await ctx.db.insert('stockGrants', { staffGrantId: grant._id, branchId, roles, revision: 1, changedBy: 'seed', changedAt: Date.now() });
+      const binIds: Id<'stockBins'>[] = [];
+      for (let b = 0; b < shape.bins; b++) binIds.push(await ctx.db.insert('stockBins', { branchId, name: `Bin ${b}`, normalizedName: `bin ${b}` }));
+      return { branchId, binIds };
+    });
+    const expired: Id<'stockLots'>[] = [];
+    for (let item = 0; item < shape.items; item++) {
+      expired.push(await t.run(async (ctx) => {
+        const now = Date.now();
+        const categoryId = await ctx.db.insert('productCategories', { name: `Shop ${item}`, sort: item });
+        const productId = await ctx.db.insert('products', { categoryId, name: `Item ${item}`, status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: item, revision: 0 });
+        const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: '50 ml', productName: `Item ${item}`, price: 1000, status: 'active', revision: 0, lotTracked: true });
+        await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: now });
+        const lotIds: Id<'stockLots'>[] = [];
+        for (let index = 0; index < shape.lots; index++) {
+          const expiresAt = index === 0 ? now - 60_000 : now + (index + 1) * day;
+          const lotId = await ctx.db.insert('stockLots', { variantId, code: `I${item}-L${index}`, expiresAt, receivedAt: now - 300 * day });
+          await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt, onHand: 10, inStock: true, revision: 1 });
+          lotIds.push(lotId);
+        }
+        await ctx.db.insert('stockLevels', { branchId, variantId, productId, onHand: 10 * shape.lots, revision: 1, needsRecount: false });
+        const live = lotIds.slice(1);
+        for (let b = 0; b < shape.bins; b++) {
+          await ctx.db.insert('stockBinPositions', { branchId, variantId, binId: binIds[b]!, lotId: live[b % live.length]!, quantity: 1 });
+        }
+        for (let h = 0; h < shape.holds; h++) {
+          await ctx.db.insert('stockReservations', {
+            branchId, variantId, sourceKey: `hold-${item}-${h}`, quantity: 1, expiresAt: now + day,
+            allocations: [{ lotId: live[(h + shape.bins) % live.length]!, quantity: 1 }], state: 'active', actor: 'seed', createdAt: now,
+          });
+        }
+        return lotIds[0]!;
+      }));
+    }
+    return { t, branchId, expired };
+  }
+
+  /** Every read the call makes. The read budget throws once passed, so a call that returns stayed inside it. */
+  async function measure(t: ReturnType<typeof convexTest>, handler: unknown, args: Record<string, unknown>) {
+    return t.run(async (ctx) => {
+      const { db, stats } = countDb(ctx.db);
+      const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => lead } };
+      const result = await (handler as RawHandler)._handler(wrapped, args);
+      return { result, db: stats };
+    });
+  }
+
+  it('reviews and writes off 50 expired lots on a realistic branch (50 items, 10 lots, 5 bin positions, 3 holds each)', async () => {
+    const { t, branchId, expired } = await seedBranch({ items: 50, lots: 10, bins: 5, holds: 3 });
+    const card = await measure(t, stockLotEndpoints.expiredLotsReview, { branchId });
+    expect((card.result as { lots: unknown[] }).lots).toHaveLength(50);
+    // One range for the lots, then one get per item and per lot. Measured 153 documents, 105 ranges, 37 KB.
+    expect(card.db.documents).toBeLessThanOrEqual(160);
+    expect(card.db.ranges).toBeLessThanOrEqual(110);
+    expect(card.db.bytes).toBeLessThanOrEqual(64 * 1024);
+
+    const sheet = await measure(t, stockLotEndpoints.expiredLotsToWriteOff, { branchId });
+    const lots = (sheet.result as { lots: { unchecked: boolean; writable: number }[] }).lots;
+    expect(lots.filter((lot) => lot.unchecked)).toEqual([]);
+    expect(lots.every((lot) => lot.writable === 10)).toBe(true);
+    // Per item: its level, tracking, holds, bin positions and lots. Measured 1,153 documents, 355 ranges, 320 KB.
+    expect(sheet.db.documents).toBeLessThanOrEqual(1_300);
+    expect(sheet.db.ranges).toBeLessThanOrEqual(400);
+    expect(sheet.db.bytes).toBeLessThanOrEqual(512 * 1024);
+
+    // 9 found and 1 lost per lot: 100 write-off movements in one transaction.
+    const writeOff = await measure(t, stockLotEndpoints.writeOffExpiredLots, {
+      branchId, operationKey: 'budget-50', lots: expired.map((lotId) => ({ lotId, expectedRevision: 1, found: 9 })),
+    });
+    expect(writeOff.result).toMatchObject({ units: 500, skipped: [] });
+    // Measured 3,153 documents, 1,005 ranges, 888 KB, 403 writes.
+    expect(writeOff.db.documents).toBeLessThanOrEqual(3_500);
+    expect(writeOff.db.ranges).toBeLessThanOrEqual(1_100);
+    expect(writeOff.db.bytes).toBeLessThanOrEqual(1024 * 1024);
+    expect(writeOff.db.writes).toBeLessThanOrEqual(450);
+  }, 300_000);
+
+  it('keeps the card and the sheet inside the read budget when every item is at its hold, bin and lot caps', async () => {
+    const { t, branchId } = await seedBranch({ items: 50, lots: 100, bins: 128, holds: 100 });
+    const card = await measure(t, stockLotEndpoints.expiredLotsReview, { branchId });
+    expect((card.result as { lots: unknown[] }).lots).toHaveLength(50);
+    expect(card.db.documents).toBeLessThanOrEqual(160);
+
+    // Items that no longer fit in the budget are marked unchecked rather than failing the sheet.
+    // Measured 48 of 50 items checked: 15,993 documents, 345 ranges, 4.6 MB.
+    const sheet = await measure(t, stockLotEndpoints.expiredLotsToWriteOff, { branchId });
+    const lots = (sheet.result as { lots: { unchecked: boolean }[] }).lots;
+    expect(lots).toHaveLength(50);
+    expect(lots.filter((lot) => !lot.unchecked).length).toBeGreaterThanOrEqual(45);
+    expect(sheet.db.documents).toBeLessThanOrEqual(READ_BUDGET_DOCUMENTS);
+    expect(sheet.db.ranges).toBeLessThanOrEqual(READ_BUDGET_RANGES);
+    expect(sheet.db.bytes).toBeLessThanOrEqual(READ_BUDGET_BYTES);
+  }, 600_000);
 });

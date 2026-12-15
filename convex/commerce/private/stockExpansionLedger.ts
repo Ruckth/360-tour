@@ -18,6 +18,13 @@ function nonSellableMovement(kind: StockMovementInput['kind']) {
 
 export const legacyUnattributedLotCode = 'Pre-tracking stock (verify lot)';
 
+/**
+ * Movements that bring stock into the business and so date a lot's arrival: purchase-order receipts,
+ * receipts without an order, and opening stock. Returns, transfers in, count gains and corrections move
+ * units that were already here, so they never set `receivedAt`.
+ */
+export const lotArrivalKinds: ReadonlySet<StockMovementInput['kind']> = new Set(['purchase_receipt', 'direct_receipt', 'opening']);
+
 async function receiptLot(ctx: MutationCtx, args: StockMovementInput, legacy = false): Promise<Id<'stockLots'>> {
   const evidence = args.lotReceipt;
   if (!evidence) expansionError('STOCK_LOT_REQUIRED', 'Choose a lot code and expiry for received units.');
@@ -34,7 +41,11 @@ async function receiptLot(ctx: MutationCtx, args: StockMovementInput, legacy = f
   }
   if (existing) return existing._id;
   reserveWrites(ctx, 1);
-  const lotId = await ctx.db.insert('stockLots', { variantId: args.variantId, code, expiresAt, receivedAt: args.createdAt ?? Date.now() });
+  const lotId = await ctx.db.insert('stockLots', {
+    variantId: args.variantId, code, expiresAt,
+    // A lot first seen in a count or found on the shelf has no known arrival, so it never looks typed wrong.
+    ...(lotArrivalKinds.has(args.kind) ? { receivedAt: args.createdAt ?? Date.now() } : {}),
+  });
   if (expiresAt > Date.now()) {
     await ctx.scheduler.runAt(expiresAt, internal.commerce.stockExpansion.notifyLotExpiry, { lotId });
   }

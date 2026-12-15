@@ -43,7 +43,7 @@ import {
 import { StockCountMode } from "./StockCountMode";
 import { StockBinPanel, type BinRelocation } from "./StockBinPanel";
 import { useResolvedStockVariants } from "./StockFormGuard";
-import { ExpiredLotsCard } from "./ExpiredLotsCard";
+import { ExpiredLotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
 import { ExpiredLotsReviewSheet } from "./ExpiredLotsReviewSheet";
 
 type BatchSession = {
@@ -156,7 +156,6 @@ export function StockBalancesView() {
   const { notice, show, clear } = useNotice();
 
   const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
-  const expiredLots = useQuery(api.commerce.stockLots.expiredLotsReview, branch && access?.read ? { branchId: branch.id } : "skip");
 
   const { results, status, loadMore } = usePaginatedQuery(
     api.commerce.stock.listBalances,
@@ -435,7 +434,11 @@ export function StockBalancesView() {
         </Callout>
       ) : (
         <>
-          {expiredLots ? <ExpiredLotsCard review={expiredLots} onReview={() => setExpiredReviewBranch(branch.id)} /> : null}
+          {access.read ? (
+            <ExpiredLotsBoundary resetKey={branch.id}>
+              <ExpiredLotsSection branchId={branch.id} onReview={() => setExpiredReviewBranch(branch.id)} />
+            </ExpiredLotsBoundary>
+          ) : null}
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedTabs
               label="Balance views"
@@ -774,7 +777,7 @@ export function StockBalancesView() {
         />
       ) : null}
 
-      {expiredReviewBranch === branch.id && expiredLots?.canWriteOff ? (
+      {expiredReviewBranch === branch.id ? (
         <ExpiredLotsReviewSheet branchId={branch.id} branchName={branch.name} onClose={() => setExpiredReviewBranch(null)} />
       ) : null}
 

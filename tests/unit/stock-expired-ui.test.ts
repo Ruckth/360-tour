@@ -8,19 +8,27 @@ import type { Id } from "convex/_generated/dataModel";
 import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ExpiredLotsCard, type ExpiredLot, type ExpiredLotsReview } from "@/components/stock/ExpiredLotsCard";
-import { ExpiredLotsReviewSheet } from "@/components/stock/ExpiredLotsReviewSheet";
+import { ExpiredLotsBoundary, ExpiredLotsCard, ExpiredLotsSection, type ExpiredLotsReview } from "@/components/stock/ExpiredLotsCard";
+import { ExpiredLotsReviewSheet, type ExpiredLot } from "@/components/stock/ExpiredLotsReviewSheet";
+import { staffDate } from "@/shared/format/dates";
 
 const branchId = "branch_1" as Id<"branches">;
 const day = 24 * 60 * 60 * 1000;
 const mock = vi.hoisted(() => ({
   review: undefined as unknown,
+  sheet: undefined as unknown,
   writeOff: null as unknown as ReturnType<typeof vi.fn>,
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (ref: FunctionReference<"query">, args: unknown) =>
-    args !== "skip" && getFunctionName(ref) === getFunctionName(api.commerce.stockLots.expiredLotsReview) ? mock.review : undefined,
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (args === "skip") return undefined;
+    const name = getFunctionName(ref);
+    const value = name === getFunctionName(api.commerce.stockLots.expiredLotsReview) ? mock.review
+      : name === getFunctionName(api.commerce.stockLots.expiredLotsToWriteOff) ? mock.sheet : undefined;
+    if (value instanceof Error) throw value;
+    return value;
+  },
   useMutation: (ref: FunctionReference<"mutation">) =>
     getFunctionName(ref) === getFunctionName(api.commerce.stockLots.writeOffExpiredLots) ? mock.writeOff : vi.fn(),
 }));
@@ -28,27 +36,31 @@ vi.mock("convex/react", () => ({
 const now = Date.now();
 const lot = (over: Partial<ExpiredLot>): ExpiredLot => ({
   lotId: "lot_a" as Id<"stockLots">, variantId: "var_a" as Id<"productVariants">, revision: 3,
-  productName: "After-sun aloe gel", label: "200 ml", sku: "AG-200", code: "L-0412", unidentified: false,
-  expiresAt: now - 13 * day, receivedAt: now - 17 * day, onHand: 6, held: 0, inBins: 0, writable: 6, likelyTypedWrong: true, heldOrderId: undefined,
+  productName: "After-sun aloe gel", label: "200 ml", code: "L-0412", unidentified: false,
+  expiresAt: now - 13 * day, receivedAt: now - 17 * day, daysAfterArrival: 4, onHand: 6, likelyTypedWrong: true,
+  held: 0, inBins: 0, writable: 6, heldOrderId: undefined, unchecked: false,
   ...over,
 });
 const typo = lot({});
 const sunscreen = lot({
   lotId: "lot_b" as Id<"stockLots">, variantId: "var_b" as Id<"productVariants">, revision: 7, productName: "Sunscreen SPF50", label: "50 ml",
-  code: "L-0377", expiresAt: now - 5 * day, receivedAt: now - 180 * day, onHand: 2, writable: 2, likelyTypedWrong: false,
+  code: "L-0377", expiresAt: now - 5 * day, receivedAt: now - 180 * day, daysAfterArrival: 175, onHand: 2, writable: 2, likelyTypedWrong: false,
 });
 const review = (lots: ExpiredLot[], canWriteOff = true): ExpiredLotsReview => ({ canWriteOff, more: false, lots });
+const sheet = (lots: ExpiredLot[]) => ({ more: false, lots });
 
 let root: Root;
 const intl = { locale: "en", messages: commerce, timeZone: "Asia/Bangkok", children: null } satisfies ComponentProps<typeof IntlProvider>;
 const render = (node: ReactNode) => act(async () => root.render(createElement(IntlProvider, intl, node)));
 const text = () => document.body.textContent ?? "";
 const button = (name: string) => [...document.querySelectorAll("button")].find((item) => item.textContent?.trim().startsWith(name));
+const labelled = (label: string) => document.querySelector(`[aria-label="${label}"]`) ?? undefined;
 const click = (element: Element | undefined) => act(async () => (element as HTMLElement).click());
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mock.review = undefined;
+  mock.sheet = undefined;
   mock.writeOff = vi.fn();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -65,22 +77,31 @@ describe("expired lots card", () => {
     expect(text()).toContain("Expired · 2 lots waiting for a check");
     expect(text()).toContain("Write them off, or fix the date if it was typed wrong.");
     expect(text()).toContain("Likely typed wrong");
-    expect(text()).toContain("Held");
+    expect(labelled("Expired lots")?.querySelector("table")).toBeTruthy();
     expect(text()).not.toContain("฿");
     await click(button("Review 2 lots"));
     expect(onReview).toHaveBeenCalledOnce();
   });
 
-  it("gives a receiver the list without buttons or the held column", async () => {
+  it("gives a receiver the list without buttons", async () => {
     await render(createElement(ExpiredLotsCard, { review: review([typo], false), onReview: vi.fn() }));
     expect(text()).toContain("A stock lead will write them off or fix the date.");
     expect(document.querySelectorAll("button")).toHaveLength(0);
-    expect(text()).not.toContain("Held");
   });
 
   it("keeps a zero tile when nothing has expired", async () => {
     await render(createElement(ExpiredLotsCard, { review: review([]), onReview: vi.fn() }));
     expect(document.querySelector('[data-testid="expired-lots-tile"]')?.textContent).toContain("Nothing waiting for a check");
+  });
+
+  it("keeps a failed read inside the card with a retry", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mock.review = new Error("Server Error");
+    await render(createElement(ExpiredLotsBoundary, { resetKey: branchId }, createElement(ExpiredLotsSection, { branchId, onReview: vi.fn() })));
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Could not load expired lots.");
+    mock.review = review([typo]);
+    await click(button("Try again"));
+    expect(text()).toContain("Expired · 1 lot waiting for a check");
   });
 });
 
@@ -88,16 +109,18 @@ describe("expired lots review sheet", () => {
   const open = () => render(createElement(ExpiredLotsReviewSheet, { branchId, branchName: "Main resort", onClose: vi.fn() }));
 
   it("ticks every writable lot, follows ticks and the shelf count, then writes off with the reviewed revisions", async () => {
-    mock.review = review([typo, sunscreen]);
+    mock.sheet = sheet([typo, sunscreen]);
     mock.writeOff.mockResolvedValue({ operationId: "op_1", units: 8, skipped: [] });
     await open();
-    expect(text()).toContain("Arrived");
+    expect(text()).toContain(`Arrived ${staffDate(typo.receivedAt!)}. Expiry was 4 days later.`);
     expect(text()).not.toContain("Fix date");
     expect(button("Write off 2 lots · 8 units")).toBeDefined();
-    await click(document.querySelector('input[aria-label="Write off Sunscreen SPF50 · 50 ml · L-0377"]') ?? undefined);
+    await click(labelled("Write off Sunscreen SPF50 · 50 ml · L-0377"));
     expect(button("Write off 1 lot · 6 units")).toBeDefined();
-    await click(document.querySelector('input[aria-label="Write off Sunscreen SPF50 · 50 ml · L-0377"]') ?? undefined);
-    await click(document.querySelector('button[aria-label="One fewer"]') ?? undefined);
+    await click(labelled("Write off Sunscreen SPF50 · 50 ml · L-0377"));
+    expect(labelled("Found on the shelf, L-0412: 6")).toBeDefined();
+    await click(labelled("One fewer of L-0412"));
+    expect(labelled("Found on the shelf, L-0412: 5")).toBeDefined();
     expect(text()).toContain("1 unit not found. It goes out as Lost, not Expired.");
     await click(button("Write off 2 lots · 8 units"));
     expect(text()).toContain("Write off 8 units?");
@@ -110,34 +133,88 @@ describe("expired lots review sheet", () => {
         { lotId: sunscreen.lotId, expectedRevision: 7, found: 2 },
       ],
     }));
-    mock.review = review([]);
+    mock.sheet = sheet([]);
     await open();
     expect(text()).toContain("2 lots written off · 8 units");
     expect(text()).toContain("Nothing else has expired at Main resort.");
   });
 
-  it("explains held and binned units and offers the order", async () => {
-    mock.review = review([lot({ ...sunscreen, held: 1, inBins: 0, writable: 1, heldOrderId: "order_1" as Id<"orders"> })]);
+  it("says when the expiry was before the lot arrived", async () => {
+    mock.sheet = sheet([lot({ receivedAt: now - 10 * day, expiresAt: now - 13 * day, daysAfterArrival: -3 })]);
     await open();
-    expect(text()).toContain("1 unit is held for an order made before the lot expired.");
-    const link = [...document.querySelectorAll("a")].find((item) => item.textContent === "Open the order");
-    expect(link?.getAttribute("href")).toBe("/admin/checkout?order=order_1");
-    expect(button("Write off 1 lot · 1 unit")).toBeDefined();
+    expect(text()).toContain(`Arrived ${staffDate(now - 10 * day)}. Expiry was 3 days before.`);
   });
 
-  it("names the lot that changed and writes nothing", async () => {
-    mock.review = review([typo, sunscreen]);
-    mock.writeOff.mockRejectedValue(new ConvexError({ code: "STALE_STOCK_LOT", message: "Stock changed.", lotId: sunscreen.lotId }));
+  it("counts only the free units, explains held and binned ones, offers the order, and reports what stayed", async () => {
+    mock.sheet = sheet([lot({ ...sunscreen, onHand: 4, held: 1, inBins: 1, writable: 2, heldOrderId: "order_1" as Id<"orders"> })]);
+    mock.writeOff.mockResolvedValue({ operationId: "op_1", units: 2, skipped: [{ lotId: sunscreen.lotId, held: 1, inBins: 1 }] });
     await open();
-    await click(button("Write off 2 lots"));
-    await click(button("Write off 8 units"));
-    expect(text()).toContain("Sunscreen SPF50 · 50 ml · L-0377 changed while you were looking.");
-    expect(text()).toContain("Nothing was written off.");
-    expect(button("Reload and check again")).toBeDefined();
+    expect(text()).toContain("1 unit is held for an order made before the lot expired.");
+    expect(text()).toContain("1 unit is in a bin. Move it to Unassigned first.");
+    const link = [...document.querySelectorAll("a")].find((item) => item.textContent === "Open the order");
+    expect(link?.getAttribute("href")).toBe("/admin/checkout?order=order_1");
+    expect(labelled("Found on the shelf, L-0377: 2")).toBeDefined();
+    expect((labelled("One more of L-0377") as HTMLButtonElement).disabled).toBe(true);
+    expect(text()).toContain("Count only the 2 free units. Held and binned units stay in stock and are counted separately.");
+    await click(button("Write off 1 lot · 2 units"));
+    await click(button("Write off 2 units"));
+    expect(mock.writeOff).toHaveBeenCalledWith(expect.objectContaining({ lots: [{ lotId: sunscreen.lotId, expectedRevision: 7, found: 2 }] }));
+    expect(text()).toContain("1 lot written off · 2 units");
+    expect(text()).toContain("2 held or binned units stayed in stock.");
+  });
+
+  it("asks to tick a lot when none is ticked, and says when nothing can be written off", async () => {
+    mock.sheet = sheet([sunscreen]);
+    await open();
+    await click(labelled("Write off Sunscreen SPF50 · 50 ml · L-0377"));
+    expect(button("Tick the lots to write off")?.disabled).toBe(true);
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    mock.sheet = sheet([lot({ ...sunscreen, held: 2, writable: 0 }), lot({ ...typo, unchecked: true, writable: 0 })]);
+    await open();
+    expect(button("Nothing here can be written off now.")?.disabled).toBe(true);
+    expect(text()).toContain("Can't check this item now. Nothing from this lot can be written off until its stock is checked.");
+    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+  });
+
+  it("names the lot that changed and writes nothing, also when fewer units are free now", async () => {
+    const legacy = lot({ ...sunscreen, code: "Pre-tracking stock (verify lot)", unidentified: true, likelyTypedWrong: false, receivedAt: undefined, daysAfterArrival: undefined });
+    for (const code of ["STALE_STOCK_LOT", "STOCK_FOUND_NOT_FREE"]) {
+      mock.sheet = sheet([typo, legacy]);
+      mock.writeOff.mockRejectedValue(new ConvexError({ code, message: "Stock changed.", lotId: legacy.lotId }));
+      await open();
+      expect(labelled("Write off Sunscreen SPF50 · 50 ml · Lot not identified")).toBeDefined();
+      await click(button("Write off 2 lots"));
+      await click(button("Write off 8 units"));
+      expect(text()).toContain("Sunscreen SPF50 · 50 ml · Lot not identified changed while you were looking.");
+      expect(text()).not.toContain("Pre-tracking stock");
+      expect(text()).toContain("Nothing was written off.");
+      expect(button("Reload and check again")).toBeDefined();
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+    }
+  });
+
+  it("shows any other refusal and stays on the confirm", async () => {
+    mock.sheet = sheet([sunscreen]);
+    mock.writeOff.mockRejectedValue(new ConvexError({ code: "STOCK_NOTHING_TO_WRITE_OFF", message: "These units are held for orders or in bins. Release or move them first." }));
+    await open();
+    await click(button("Write off 1 lot"));
+    await click(button("Write off 2 units"));
+    expect(document.querySelector('p[role="alert"]')?.textContent).toBe("These units are held for orders or in bins. Release or move them first.");
+    expect(text()).toContain("Write off 2 units?");
+    expect(text()).not.toContain("changed while you were looking");
+  });
+
+  it("keeps a failed read inside the sheet", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mock.sheet = new Error("Server Error");
+    await open();
+    expect(document.querySelector('[data-testid="expired-lots-review"] [role="alert"]')?.textContent).toContain("Could not load expired lots.");
   });
 
   it("says when nothing has expired", async () => {
-    mock.review = review([]);
+    mock.sheet = sheet([]);
     await open();
     expect(text()).toContain("Nothing has expired");
     expect(text()).toContain("Lots show here from midnight on their expiry date.");

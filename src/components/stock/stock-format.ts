@@ -178,7 +178,7 @@ export type StockErrorPayload = {
   message?: string;
   existingReceiptId?: string;
   existingReceiptReference?: string;
-  /** The lot a refused lot write named (STALE_STOCK_LOT). */
+  /** The lot a refused lot write named (STALE_STOCK_LOT, STOCK_FOUND_NOT_FREE). */
   lotId?: string;
   availableByLine?: Record<string, number>;
   details?: Record<string, unknown>;

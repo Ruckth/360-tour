@@ -35,6 +35,8 @@ export const stockCoreTables = {
   stockOperationKeys: defineTable({
     branchId: v.id('branches'), actor: v.string(), action: v.string(), key: v.string(),
     fingerprint: v.string(), resultId: v.string(), resultType: v.union(v.literal('operation'), v.literal('report'), v.literal('count')),
+    /** Expired-lot write-off: the lots whose held or binned units stayed, so a replay reports them too. */
+    skippedLots: v.optional(v.array(v.object({ lotId: v.id('stockLots'), held: v.number(), inBins: v.number() }))),
   }).index('by_branch_actor_action_key', ['branchId', 'actor', 'action', 'key']),
   stockCorrections: defineTable({
     originalMovementId: v.id('stockMovements'), reversed: v.number(), revision: v.number(),

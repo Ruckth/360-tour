@@ -25,8 +25,13 @@ export const stockExpansionTables = {
 
   stockLots: defineTable({
     variantId: v.id('productVariants'), code: v.string(), expiresAt: v.number(),
-    /** When the lot first arrived at any branch; absent on lots older than the field until the backfill runs. */
-    receivedAt: v.optional(v.number()), supplierCode: v.optional(v.string()), revision: v.optional(v.number()),
+    /**
+     * When the lot first arrived by a receipt (`lotArrivalKinds`). Absent on converted lots, lots first seen in a
+     * count, and older lots the backfill found no receipt for; those never get the "Likely typed wrong" check.
+     */
+    receivedAt: v.optional(v.number()), supplierCode: v.optional(v.string()),
+    /** Bumped only by a person's correction to the lot; the arrival backfill never touches a lot that has one. */
+    revision: v.optional(v.number()),
   }).index('by_variantId_and_code', ['variantId', 'code']),
 
   stockLotBalances: defineTable({

@@ -22,6 +22,10 @@ Stock uses a trimmed, Unicode-normalized, case-insensitive SKU for lookup and un
 
 If a batch reports duplicate SKUs, inspect both reported variants. Choose which variant keeps the code. Read the other variant’s exact stored SKU and its parent product’s current revision. Run the internal `commerce/stock:clearConflictingSku` mutation on the same deployment with `{variantId, keepVariantId, expectedSku, expectedProductRevision}`, where `variantId` identifies the variant to clear. The command checks the collision, records the cleared SKU in catalog history and increments the edited variant and product revisions. It also works for archived products and imports with more than 50 variants. Retry the failed batch from the same cursor. If the command reports stale data, inspect both variants and the product again before retrying.
 
+## Backfilling lot arrival dates
+
+Expired-lot review flags a lot as "Likely typed wrong" when its expiry is less than 7 days after the day it arrived. Lots created before arrival dates were recorded have none. After the deploy that adds them, run the internal `commerce/stockLots:backfillLotArrival` mutation once with `{"paginationOpts":{"numItems":25,"cursor":null},"continueBatches":true}`. It schedules its own next page until every lot movement has been read. It takes each lot's earliest receipt (purchase-order receipt, receipt without an order, or opening stock). Lots with no receipt, such as converted lots, stay without a date and are never flagged. It never changes a lot a person has corrected, and a second run reports zero updates on every page.
+
 ## Imported staff names
 
 New invitation claims capture the staff member’s display name. Signing in to the desk also refreshes a claimed grant from the verified Clerk identity when its name differs. Stock can still find a grant by email when it has no name.

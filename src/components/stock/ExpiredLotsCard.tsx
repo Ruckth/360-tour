@@ -1,19 +1,24 @@
+import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import type { api } from "convex/_generated/api";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
 import { CalendarX2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { TONES } from "@/components/admin/status-tones";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 
 export type ExpiredLotsReview = FunctionReturnType<typeof api.commerce.stockLots.expiredLotsReview>;
-export type ExpiredLot = ExpiredLotsReview["lots"][number];
+type ExpiredLotSummary = ExpiredLotsReview["lots"][number];
+type LotName = Pick<ExpiredLotSummary, "code" | "unidentified" | "likelyTypedWrong">;
 
 /** The lot's printed code, or the placeholder name for units returned before tracking began. */
-export function ExpiredLotCode({ lot }: { lot: ExpiredLot }) {
+export function ExpiredLotCode({ lot }: { lot: LotName }) {
   const t = useTranslations("Commerce.stock.lots");
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -21,6 +26,31 @@ export function ExpiredLotCode({ lot }: { lot: ExpiredLot }) {
       {lot.likelyTypedWrong ? <StatusBadge tone="warning" label={t("likelyTypedWrong")} /> : null}
     </span>
   );
+}
+
+/** Keeps a failed expired-lots read inside its card or sheet, with a retry, so the rest of Stock keeps working. */
+export function ExpiredLotsBoundary({ resetKey, children }: { resetKey: string; children?: ReactNode }) {
+  return (
+    <InlineErrorBoundary message="" resetKey={resetKey} renderFallback={(retry) => <ExpiredLotsFailed onRetry={retry} />}>
+      {children}
+    </InlineErrorBoundary>
+  );
+}
+
+function ExpiredLotsFailed({ onRetry }: { onRetry: () => void }) {
+  const t = useTranslations("Commerce.stock.lots");
+  return (
+    <Card role="alert" className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+      <span className="text-destructive">{t("loadFailed")}</span>
+      <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-9" onClick={onRetry}>{t("retry")}</Button>
+    </Card>
+  );
+}
+
+/** Loads the expired lots for the Balances card. */
+export function ExpiredLotsSection({ branchId, onReview }: { branchId: Id<"branches">; onReview: () => void }) {
+  const review = useQuery(api.commerce.stockLots.expiredLotsReview, { branchId });
+  return review ? <ExpiredLotsCard review={review} onReview={onReview} /> : null;
 }
 
 /** Balances card for expired lots that still hold stock. Leads get Review; everyone else only sees the list. */
@@ -51,28 +81,29 @@ export function ExpiredLotsCard({ review, onReview }: { review: ExpiredLotsRevie
           </Button>
         ) : null}
       </div>
-      <table className="w-full text-left text-sm">
-        <thead className="admin-eyebrow border-b border-border">
-          <tr>
-            <th scope="col" className="py-1.5 pr-3">{t("item")}</th>
-            <th scope="col" className="py-1.5 pr-3">{t("lot")}</th>
-            <th scope="col" className="py-1.5 pr-3">{t("expired")}</th>
-            <th scope="col" className="py-1.5 pr-3 text-right">{t("onHand")}</th>
-            {review.canWriteOff ? <th scope="col" className="py-1.5 text-right">{t("held")}</th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {review.lots.map((lot) => (
-            <tr key={lot.lotId} className="border-b border-border/60 last:border-0">
-              <td className="py-1.5 pr-3">{[lot.productName, lot.label].filter(Boolean).join(" · ")}</td>
-              <td className="py-1.5 pr-3"><ExpiredLotCode lot={lot} /></td>
-              <td className="py-1.5 pr-3 whitespace-nowrap">{lot.unidentified ? "—" : staffDate(lot.expiresAt)}</td>
-              <td className="py-1.5 pr-3 text-right font-mono tabular-nums">{lot.onHand}</td>
-              {review.canWriteOff ? <td className="py-1.5 text-right font-mono tabular-nums">{lot.held}</td> : null}
+      {/* Scrolls inside the card on a phone instead of widening the page. */}
+      <div role="region" aria-label={t("tableLabel")} tabIndex={0} className="-mx-4 overflow-x-auto px-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <table className="w-full min-w-[22rem] text-left text-sm">
+          <thead className="admin-eyebrow border-b border-border">
+            <tr>
+              <th scope="col" className="py-1.5 pr-3">{t("item")}</th>
+              <th scope="col" className="py-1.5 pr-3">{t("lot")}</th>
+              <th scope="col" className="py-1.5 pr-3">{t("expired")}</th>
+              <th scope="col" className="py-1.5 text-right">{t("onHand")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {review.lots.map((lot) => (
+              <tr key={lot.lotId} className="border-b border-border/60 last:border-0">
+                <td className="py-1.5 pr-3">{[lot.productName, lot.label].filter(Boolean).join(" · ")}</td>
+                <td className="py-1.5 pr-3"><ExpiredLotCode lot={lot} /></td>
+                <td className="py-1.5 pr-3 whitespace-nowrap">{lot.unidentified ? "—" : staffDate(lot.expiresAt)}</td>
+                <td className="py-1.5 text-right font-mono tabular-nums">{lot.onHand}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {review.more ? <p className="text-xs text-muted-foreground">{t("more")}</p> : null}
     </Card>
   );
