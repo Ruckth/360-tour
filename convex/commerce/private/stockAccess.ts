@@ -6,6 +6,7 @@ import { findStaffGrantByEmail, readStockGrant, readStockPolicy, stockGrantRoles
 import { requireBranchAccess } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
 import type { StockSellMode } from '../../shared/commerce/stock';
+import { COUNT_RECOUNT_DEFAULT } from '../../shared/commerce/stockCount';
 import { stockError, stockRead } from './stockLedger';
 import { stockPage } from './stockOperations';
 
@@ -31,8 +32,8 @@ export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId
     policy: purchasingPolicy(policy),
     sellMode: sellModeOf(policy),
     blockUnlocked: policy?.blockUnlockedAt !== undefined,
-    /** Stocktake recount rule in units (absent = 4) and when a whole-branch count last posted. */
-    countRecountUnits: policy?.countRecountUnits ?? 4,
+    /** Stocktake recount rule in units and when a whole-branch count last posted. */
+    countRecountUnits: policy?.countRecountUnits ?? COUNT_RECOUNT_DEFAULT,
     lastFullCountAt: policy?.lastFullCountAt ?? null,
     /** `expectedRevision` for setStockMode (and the purchasing policy, which shares the row). */
     policyRevision: policy?.revision ?? 0,

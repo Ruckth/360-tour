@@ -4,6 +4,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readStockPolicy, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
+import { COUNT_NOTE_MAX, COUNT_OVER_REASONS, COUNT_SHORT_REASONS } from '../../shared/commerce/stockCount';
 import { activeLeads } from './stockAccess';
 import { readLotMovement } from './stockExpansionLedger';
 import { budgetPage, countScopeLabel, readCountSession, requireCountAccess, validCounters, type readCountAccess } from './stockCount';
@@ -21,9 +22,6 @@ type Session = Doc<'stockCountSessions'>;
 type Line = Doc<'stockCountLines'>;
 type Round = { branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'> };
 
-const SHORT_REASONS = ['damaged', 'unrecorded_use', 'expired', 'entry_error', 'other'];
-const OVER_REASONS = ['found', 'entry_error', 'other'];
-const NOTE_MAX = 500;
 /** Entries read to say how many items the approver counted ("You counted 81 items"). */
 const COUNTED_SHOWN = 100;
 /** Found lots not tied to a real lot that approval checks for a taken code; a round with more can't be approved. */
@@ -415,13 +413,14 @@ export async function setLineReasons(ctx: MutationCtx, actor: StaffActor, args: 
     if (line.status !== 'counted' || !line.changed) stockError('COUNT_LINE_UNCHANGED', 'Only a line that changed needs a reason.');
     requireRevision(line.revision, entry.expectedRevision);
     const short = (line.diff ?? 0) < 0;
-    if (!(short ? SHORT_REASONS : OVER_REASONS).includes(entry.reasonCode)) {
+    const reasons: readonly string[] = short ? COUNT_SHORT_REASONS : COUNT_OVER_REASONS;
+    if (!reasons.includes(entry.reasonCode)) {
       stockError('COUNT_REASON_INVALID', short
         ? 'Choose Damaged, Used and not recorded, Expired, Entry error or Other for a line counted short.'
         : 'Choose Found, Entry error or Other for a line counted over.');
     }
     const note = entry.note?.trim() || undefined;
-    if (note && note.length > NOTE_MAX) stockError('COUNT_NOTE_TOO_LONG', `Keep the note within ${NOTE_MAX} characters.`);
+    if (note && note.length > COUNT_NOTE_MAX) stockError('COUNT_NOTE_TOO_LONG', `Keep the note within ${COUNT_NOTE_MAX} characters.`);
     if (entry.reasonCode === 'other' && !note) stockError('COUNT_NOTE_REQUIRED', 'Add a note when you choose Other.');
     if (line.reasonCode === entry.reasonCode && line.note === note) continue;
     totals = changeTotals(totals, lineTotals(line), lineTotals({ ...line, reasonCode: entry.reasonCode }));

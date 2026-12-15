@@ -1,5 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
+import { COUNT_OVER_REASONS, COUNT_SHORT_REASONS, type CountReason } from "convex/shared/commerce/stockCount";
 import type { CountHeader } from "./count-display";
 
 /** The review header (leads and the owner, once a round is sent): units summary, blockers, approver, posting. */
@@ -26,13 +27,8 @@ export function countPageFor(header: CountHeader): CountPage {
 }
 
 /** Reasons the server takes for a line counted short, or over (setCountReasons). Other needs a note. */
-const SHORT_REASONS = ["damaged", "unrecorded_use", "expired", "entry_error", "other"] as const;
-const OVER_REASONS = ["found", "entry_error", "other"] as const;
-export type CountReason = (typeof SHORT_REASONS)[number] | (typeof OVER_REASONS)[number];
-export const COUNT_NOTE_MAX = 500;
-
 export function reasonsFor(diff: number | undefined): readonly CountReason[] {
-  return (diff ?? 0) < 0 ? SHORT_REASONS : OVER_REASONS;
+  return (diff ?? 0) < 0 ? COUNT_SHORT_REASONS : COUNT_OVER_REASONS;
 }
 
 /** Why Approve waits, first match wins; null when it can go ahead (the approver state is shown on its own). */

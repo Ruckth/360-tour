@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { COUNT_ITEM_LIMIT, COUNT_MAX_COUNTERS } from "convex/shared/commerce/stockCount";
 import { Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
@@ -16,7 +17,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { useRouter } from "@/platform/navigation";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
-import { COUNT_ITEM_LIMIT } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
 import { createOperationKey } from "./stock-format";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
@@ -27,8 +27,6 @@ type SalesMode = "keep" | "pause";
 const SALES_MODES: readonly SalesMode[] = ["keep", "pause"];
 /** Picked items shown as chips; the rest are summed up. */
 const CHIPS_SHOWN = 6;
-/** A round names at most this many counters, as the server's MAX_COUNTERS. */
-const MAX_COUNTERS = 20;
 /** "Straw beach hat · Natural", or the product name alone when the item has no option of its own, as the till names it. */
 const itemName = (row: BalancePickerRow) => (row.label && row.label !== row.productName ? `${row.productName} · ${row.label}` : row.productName);
 
@@ -281,7 +279,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
                     key={row.staffGrantId}
                     type="button"
                     aria-pressed={on}
-                    disabled={starting || (!on && counters.length >= MAX_COUNTERS)}
+                    disabled={starting || (!on && counters.length >= COUNT_MAX_COUNTERS)}
                     onClick={() => setCounters(on ? counters.filter((id) => id !== row.staffGrantId) : [...counters, row.staffGrantId])}
                     className={cn(
                       "min-h-11 max-w-full rounded-full border px-3 text-sm [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -294,7 +292,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
               })}
             </div>
           ) : null}
-          {counters.length >= MAX_COUNTERS ? <p className="text-sm text-muted-foreground" role="status">{t("errors.countersLimit", { max: MAX_COUNTERS })}</p> : null}
+          {counters.length >= COUNT_MAX_COUNTERS ? <p className="text-sm text-muted-foreground" role="status">{t("errors.countersLimit", { max: COUNT_MAX_COUNTERS })}</p> : null}
           <p className="text-sm text-muted-foreground">{t("start.countersHint")}</p>
         </section>
 

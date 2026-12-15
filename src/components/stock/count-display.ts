@@ -10,8 +10,6 @@ export type CountHeader = FunctionReturnType<typeof api.commerce.stockCount.coun
 export type CountRoundRow = FunctionReturnType<typeof api.commerce.stockCount.listCounts>["page"][number];
 export type CountState = CountHeader["state"];
 
-/** The Items scope's limit, as the server's COUNT_ITEM_LIMIT. */
-export const COUNT_ITEM_LIMIT = 500;
 /** Autosave waits this long after the last change. */
 export const COUNT_SAVE_DELAY = 1000;
 /** saveCounts takes at most 50 entries per call. */

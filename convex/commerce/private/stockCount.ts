@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readStockGrant, readStockPolicy, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
+import { COUNT_ITEM_LIMIT, COUNT_MAX_COUNTERS, COUNT_RECOUNT_DEFAULT } from '../../shared/commerce/stockCount';
 import { sha256 } from '../../shared/displayTokens';
 import type { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from '../stockValidators';
 import { activeLeads, readStockAccess } from './stockAccess';
@@ -19,10 +20,7 @@ import { readStockLevel, stockError, stockRead } from './stockLedger';
 import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './stockOperations';
 import type { PaginationOptions } from 'convex/server';
 
-/** Absent branch rule: a line this many units off needs a recount or a reason. */
-export const COUNT_RECOUNT_DEFAULT = 4;
 export const COUNT_MAX_QUANTITY = 1_000_000;
-export const COUNT_ITEM_LIMIT = 500;
 export { COUNT_LINE_CAP };
 /** Lines built per scheduled prepare run; one lot-tracked item can carry a run past it by its own lots. */
 const PREPARE_LINES = 100;
@@ -30,7 +28,6 @@ const PREPARE_LINES = 100;
 const PREPARE_ROWS = 100;
 /** Products of a category read per prepare run; their variants are read from the cursor in order. */
 const PREPARE_PRODUCTS = 50;
-const MAX_COUNTERS = 20;
 /** Open rounds read across branches for the lot-tracking guard (at most one per branch). */
 const MAX_OPEN_ROUNDS = 200;
 
@@ -380,7 +377,7 @@ export async function retryPreparingRound(ctx: MutationCtx, actor: StaffActor, a
 
 export async function validCounters(ctx: QueryCtx, branchId: Id<'branches'>, counters: Id<'staffGrants'>[] | undefined) {
   const unique = [...new Set(counters ?? [])];
-  if (unique.length > MAX_COUNTERS) stockError('COUNT_COUNTERS_LIMIT', `Name at most ${MAX_COUNTERS} counters.`, { max: MAX_COUNTERS });
+  if (unique.length > COUNT_MAX_COUNTERS) stockError('COUNT_COUNTERS_LIMIT', `Name at most ${COUNT_MAX_COUNTERS} counters.`, { max: COUNT_MAX_COUNTERS });
   for (const staffGrantId of unique) {
     const [staff, grant] = await Promise.all([
       stockRead(ctx, () => ctx.db.get(staffGrantId)), stockRead(ctx, () => readStockGrant(ctx, branchId, staffGrantId)),
@@ -408,7 +405,7 @@ export async function startCountRound(ctx: MutationCtx, actor: StaffActor, args:
   let itemIds: Id<'productVariants'>[] | undefined;
   if (input.kind === 'items') {
     if (input.variantIds.length > COUNT_ITEM_LIMIT) {
-      stockError('COUNT_ITEMS_LIMIT', 'You can count up to 500 items in one round. Start another round for the rest.');
+      stockError('COUNT_ITEMS_LIMIT', `You can count up to ${COUNT_ITEM_LIMIT} items in one round. Start another round for the rest.`);
     }
     itemIds = [...new Set(input.variantIds)];
     if (!itemIds.length) stockError('COUNT_ITEMS_REQUIRED', 'Pick at least one item to count.');
@@ -857,7 +854,7 @@ export async function addItemToCount(ctx: MutationCtx, actor: StaffActor, args: 
   const variant = await stockRead(ctx, () => ctx.db.get(args.variantId));
   if (!variant) stockError('STOCK_VARIANT_NOT_FOUND', 'This stock item no longer exists.');
   if (session.scope.kind === 'items' && (session.itemIds?.length ?? 0) >= COUNT_ITEM_LIMIT) {
-    stockError('COUNT_ITEMS_LIMIT', 'You can count up to 500 items in one round. Start another round for the rest.');
+    stockError('COUNT_ITEMS_LIMIT', `You can count up to ${COUNT_ITEM_LIMIT} items in one round. Start another round for the rest.`);
   }
   const seeds = await itemLines(ctx, session, variant);
   if (!seeds.length) {

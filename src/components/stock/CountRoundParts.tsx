@@ -1,6 +1,7 @@
 import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { COUNT_OVER_REASONS, COUNT_SHORT_REASONS } from "convex/shared/commerce/stockCount";
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
@@ -18,7 +19,7 @@ export function signed(value: number) {
   return value > 0 ? `+${value}` : value < 0 ? `−${-value}` : "0";
 }
 
-const REASON_CODES = new Set(["damaged", "unrecorded_use", "expired", "entry_error", "found", "other"]);
+const REASON_CODES = new Set<string>([...COUNT_SHORT_REASONS, ...COUNT_OVER_REASONS]);
 
 /** "Damaged / lost", or "Other · the note". */
 export function reasonText(t: CountCopy, code: string, note?: string) {

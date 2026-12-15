@@ -517,6 +517,7 @@ import type * as shared_commerce_reasons from "../shared/commerce/reasons.js";
 import type * as shared_commerce_returns from "../shared/commerce/returns.js";
 import type * as shared_commerce_settings from "../shared/commerce/settings.js";
 import type * as shared_commerce_stock from "../shared/commerce/stock.js";
+import type * as shared_commerce_stockCount from "../shared/commerce/stockCount.js";
 import type * as shared_commerce_validators from "../shared/commerce/validators.js";
 import type * as shared_commerce_validity from "../shared/commerce/validity.js";
 import type * as shared_commerce_vat from "../shared/commerce/vat.js";
@@ -1116,6 +1117,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/returns": typeof shared_commerce_returns;
   "shared/commerce/settings": typeof shared_commerce_settings;
   "shared/commerce/stock": typeof shared_commerce_stock;
+  "shared/commerce/stockCount": typeof shared_commerce_stockCount;
   "shared/commerce/validators": typeof shared_commerce_validators;
   "shared/commerce/validity": typeof shared_commerce_validity;
   "shared/commerce/vat": typeof shared_commerce_vat;
