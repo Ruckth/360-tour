@@ -13,7 +13,7 @@ import { expansionError, physicalLots, readBinPositions, readsTracking, stockTex
 import { findStockSku } from './stockCatalog';
 import {
   changeTotals, COUNT_LINE_CAP, countItemLabel, countLineBase, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem,
-  insertCountLines, lineTotals, newStockMessage, readOpenRoundMarker, removeOpenRoundMarker, type CountLineSeed,
+  insertCountLines, lineTotals, lotByCode, newStockMessage, readOpenRoundMarker, removeOpenRoundMarker, type CountLineSeed,
 } from './stockCountLines';
 import { legacyUnattributedLotCode } from './stockExpansionLedger';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
@@ -897,8 +897,7 @@ export async function addFoundLotToCount(ctx: MutationCtx, actor: StaffActor, ar
     if (same.foundLot!.expiresAt !== args.expiresAt) expansionError('LOT_EXPIRY_CONFLICT', 'This lot code already has a different expiry.');
     return same._id;
   }
-  const lot = await stockRead(ctx, () => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q =>
-    q.eq('variantId', variant._id).eq('code', code)).unique());
+  const lot = await lotByCode(ctx, variant._id, code);
   if (lot && listed.some(line => line.lotId === lot._id)) {
     stockError('COUNT_LOT_ALREADY_LISTED', `${code} is already a lot of this item. Count it in its row above.`, { code });
   }

@@ -41,6 +41,11 @@ export async function removeOpenRoundMarker(ctx: MutationCtx, sessionId: Id<'sto
   if (marker) await ctx.db.delete(marker._id);
 }
 
+/** The item's lot with this code, if any (a found lot's code may be one already). */
+export function lotByCode(ctx: QueryCtx, variantId: Id<'productVariants'>, code: string) {
+  return expansionRead(ctx, () => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', variantId).eq('code', code)).unique());
+}
+
 /** Every line of one item in a round: one per lot, plus found lots. */
 export function countLinesForItem(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>, variantId: Id<'productVariants'>) {
   return expansionRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q =>

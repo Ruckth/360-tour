@@ -10,7 +10,9 @@ import { readLotMovement } from './stockExpansionLedger';
 import {
   budgetPage, countScopeLabel, liveOnHand, readCountSession, recountWaiting, requireCountAccess, validCounters, type readCountAccess,
 } from './stockCount';
-import { changeTotals, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem, lineTotals, newStockMessage, roundIsPartial } from './stockCountLines';
+import {
+  changeTotals, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem, lineTotals, lotByCode, newStockMessage, roundIsPartial,
+} from './stockCountLines';
 import { postedAsFullCount, postingStopped, restartPosting } from './stockCountPosting';
 import { stockError, stockRead } from './stockLedger';
 import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './stockOperations';
@@ -125,8 +127,7 @@ async function missingReasons(ctx: QueryCtx, session: Session) {
  */
 async function lotCodeTaken(ctx: QueryCtx, line: Line) {
   if (line.lotId || !line.foundLot || line.status !== 'counted' || !line.countedQty) return false;
-  const lot = await stockRead(ctx, () => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q =>
-    q.eq('variantId', line.variantId).eq('code', line.foundLot!.code)).unique());
+  const lot = await lotByCode(ctx, line.variantId, line.foundLot.code);
   return lot !== null && lot.expiresAt !== line.foundLot.expiresAt;
 }
 

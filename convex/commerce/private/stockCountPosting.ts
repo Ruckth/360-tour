@@ -5,10 +5,10 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readStockPolicy, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
 import { readBudget } from '../../lib/readBudget';
-import { expansionRead, maxActiveLots, maxBinPositions, physicalLots, readBinPositions, readsTracking, stockAvailability } from './stockAvailability';
+import { maxActiveLots, maxBinPositions, physicalLots, readBinPositions, readsTracking, stockAvailability } from './stockAvailability';
 import { moveBinStock } from './stockBins';
 import { budgetPage } from './stockCount';
-import { countLinesForItem, removeOpenRoundMarker, roundIsPartial } from './stockCountLines';
+import { countLinesForItem, lotByCode, removeOpenRoundMarker, roundIsPartial } from './stockCountLines';
 import { readStockLevel, stockError, stockRead, writeStockMovement } from './stockLedger';
 
 /**
@@ -45,9 +45,6 @@ function skipCode(error: unknown) {
   const code = (error.data as { code?: unknown } | undefined)?.code;
   return typeof code === 'string' ? code.toLowerCase() : 'not_posted';
 }
-
-const lotByCode = (ctx: MutationCtx, variantId: Id<'productVariants'>, code: string) =>
-  expansionRead(ctx, () => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', variantId).eq('code', code)).unique());
 
 /** Reads only: whether the ledger takes a zero `count` movement for the item now. It checks the item's holds even then. */
 async function zeroCountAllowed(ctx: MutationCtx, scope: Scope, onHand: number) {
