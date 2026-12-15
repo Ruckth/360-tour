@@ -582,6 +582,8 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     const { drafts, conflicts } = box;
     const conflict = conflicts.get(lineId);
     if (!conflict || !owning.current) return;
+    // Nothing goes out once another sheet holds the round, even before this one has heard (as each batch).
+    if (!holdsOutbox(backend.current.sessionId, backend.current.staff, token.current)) return lose();
     const at = epoch.current;
     // The same choice tapped again goes out under the key it went out with, kept on the phone before it is sent.
     const again = conflict.attempt?.choice === choice;

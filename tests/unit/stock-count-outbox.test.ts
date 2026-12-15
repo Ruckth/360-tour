@@ -1075,6 +1075,15 @@ describe("conflict choices", () => {
     expect(hook.current.status).toMatchObject({ refused: 1, unsure: 1 });
   });
 
+  it("sends no choice once another tab claimed the round, before this sheet has heard", async () => {
+    await cardOpen();
+    localStorage.setItem(outboxKey(), JSON.stringify({ at: Date.now(), holder: "other-tab", entries: [] }));
+    await choose("use");
+    expect(resolveCount()).not.toHaveBeenCalled();
+    expect(hook.current.lock).toBe("elsewhere");
+    expect(record()).toMatchObject({ holder: "other-tab", entries: [] });
+  });
+
   it("ends the card on Keep theirs once the round stopped taking counts: theirs stays either way", async () => {
     await cardOpen();
     resolveCount().mockRejectedValue(new ConvexError({ code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." }));
