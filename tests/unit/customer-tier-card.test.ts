@@ -147,8 +147,8 @@ describe("Tier card", () => {
     expect(card()!.textContent).toContain("฿1 to Gold");
   });
 
-  it("puts the pin at the tier basis, and keeps an earned tier Current when a later refund left the basis below it", async () => {
-    // Gold earned, then a partial refund outside the 30 days: the tier stays, the basis is lower.
+  it("puts the pin at the tier basis, and keeps an earned tier Current when a later void left the basis below it", async () => {
+    // Gold earned, then a void or full refund after its 30 days: the tier stays, the basis is lower. (A partial refund doesn't lower the basis.)
     state.value = value({ tier: "gold", tierSpend: 7_000_000 });
     await render();
     await openLadder();

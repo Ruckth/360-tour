@@ -1,14 +1,13 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { TIER_FROM } from "convex/shared/customerValue";
 import { Info } from "lucide-react";
 import { useLayoutEffect, useRef, type PointerEvent } from "react";
 import { pluralize } from "@/components/admin/admin-bulk";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
 import { staffDate, useResortBusinessDate } from "@/shared/format/dates";
-import { EARNED_TIERS, NEXT_TIER, spendQualifiers, type HeldTier, type ValueSummary } from "./customer-value";
+import { EARNED_TIERS, NEXT_TIER, spendQualifiers, tierStart, type HeldTier, type ValueSummary } from "./customer-value";
 import { TIER_LABEL } from "./TierBadge";
 import { metal, playOnce, reducedMotion, TierLadder } from "./TierLadder";
 
@@ -91,7 +90,7 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
   const { tierAt, tierSpend } = value;
   const label = TIER_LABEL[tier];
   const next = NEXT_TIER[tier];
-  const from = tier === "bronze" ? 0 : TIER_FROM[tier];
+  const from = tierStart(tier);
   const progress = next ? clamp01((tierSpend - from) / (next.from - from)) : 1;
   const since = [tierAt === null ? null : `${label} since ${staffDate(tierAt)}`, value.stays ? pluralize(value.stays, "stay") : null].filter(Boolean).join(" · ");
 

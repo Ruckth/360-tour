@@ -1,15 +1,13 @@
-import { CLAWBACK_MS, TIER_FROM } from "convex/shared/customerValue";
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
-import { EARNED_TIERS, type HeldTier } from "./customer-value";
+import { EARNED_TIERS, TIER_CLAWBACK_NOTE, tierStart, type HeldTier } from "./customer-value";
 import { TIER_LABEL } from "./TierBadge";
 
-/** The earned tiers in order, with the tier basis (satang) each starts at: Bronze comes with the first paid visit. */
-const STEPS = EARNED_TIERS.map((tier) => ({ tier, from: tier === "bronze" ? 0 : TIER_FROM[tier] }));
+/** The earned tiers in order, with where each starts (tierStart). */
+const STEPS = EARNED_TIERS.map((tier) => ({ tier, from: tierStart(tier) }));
 const LAST = STEPS.length - 1;
-const CLAWBACK_DAYS = Math.round(CLAWBACK_MS / 86_400_000);
 
 /** Each tier's metal, light to dark; the darkest stop keeps dark card text at 4.5:1 or more. */
 const METAL: Record<HeldTier, readonly string[]> = {
@@ -97,7 +95,7 @@ export function TierLadder({ name, tier, tierSpend, notes, onOpen, children }: {
           ))}
         </ul>
         <div className="grid gap-1 text-xs text-muted-foreground">
-          <p>Tiers are earned from lifetime spend and count stays once they start. Inactivity and partial refunds don&apos;t lower a tier; a void or full refund within {CLAWBACK_DAYS} days of reaching it can.</p>
+          <p>A tier is earned from lifetime spend and counts stays once they start. {TIER_CLAWBACK_NOTE}</p>
           {notes.map((note) => <p key={note}>{note}</p>)}
         </div>
       </SheetContent>
