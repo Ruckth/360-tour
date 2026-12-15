@@ -620,6 +620,18 @@ describe("one sheet per round on the phone", () => {
     }
   });
 
+  it("keeps the count boxes off until this sheet holds the round, so nothing typed meanwhile is lost", async () => {
+    // A Web Locks request that hasn't answered yet (the sheet that just closed still lets go).
+    Object.defineProperty(window.navigator, "locks", { configurable: true, value: { request: () => new Promise(() => {}) } });
+    try {
+      await showSheet(header(), [line("Shampoo")]);
+      expect(box("Shampoo").disabled).toBe(true);
+      expect(document.querySelector<HTMLButtonElement>('button[aria-label="One more Shampoo"]')!.disabled).toBe(true);
+    } finally {
+      Reflect.deleteProperty(window.navigator, "locks");
+    }
+  });
+
   it("names no one on a conflict card back from the phone", async () => {
     const shampoo = line("Shampoo");
     const theirs = { countedQty: 4, byLabel: null, at: Date.UTC(2026, 11, 15, 7, 2) };

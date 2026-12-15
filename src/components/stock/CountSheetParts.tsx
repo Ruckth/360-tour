@@ -29,12 +29,14 @@ function focusNextEntry(from: HTMLInputElement) {
  * total saves about a second after the last change; a bad value stays in the box with the error
  * under it and is never saved.
  */
-export function CountEntry({ t, line, label, autosave, blind, disabled = false, autoFocus = false }: {
-  t: CountCopy; line: CountLine; label: string; autosave: CountAutosave; blind: boolean; disabled?: boolean;
+export function CountEntry({ t, line, label, autosave, blind, autoFocus = false }: {
+  t: CountCopy; line: CountLine; label: string; autosave: CountAutosave; blind: boolean;
   /** A scanned item's box takes the focus, ready to count. */
   autoFocus?: boolean;
 }) {
   const id = useId();
+  // Only the sheet holding the round keeps what is typed: until the lock answers, nothing typed would be kept.
+  const disabled = autosave.lock !== "owner";
   const text = autosave.textOf(line);
   const draft = autosave.draftOf(line._id);
   const parsed = parseCount(text);
