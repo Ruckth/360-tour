@@ -718,12 +718,13 @@ export type CountSaveResult =
  * while the rest of the batch saves. Problems with the whole call (access, the round, a bad entry) throw.
  * Each saved line records the live balance at this moment, so later sales are never overwritten when the
  * round posts; "matches the system" saves that balance as the count.
+ * A replay is answered before the access and counter checks: keys belong to the caller, so it only ever
+ * returns their own saved result, even after they stopped being a counter (a recount went back to review).
  */
 export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, branchId: Id<'branches'>, sessionId: Id<'stockCountSessions'>, entries: CountEntryInput[]) {
-  const access = await requireCountAccess(ctx, actor, branchId, 'canCount');
-  const session = await readCountSession(ctx, branchId, sessionId);
-  requireCounter(session, actor, access);
   if (entries.length < 1 || entries.length > STOCK_LINE_LIMIT) stockError('INVALID_COUNT_ENTRIES', 'Save 1–50 counts at a time.');
+  const session = await readCountSession(ctx, branchId, sessionId);
+  let access: CountAccess | undefined;
   let totals = { ...session.totals };
   const results: CountSaveResult[] = [];
   const now = Date.now();
@@ -743,7 +744,11 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
       results.push({ kind: 'saved', lineId: prior.lineId, clientKey: entry.clientKey, countedQty: prior.countedQty, revision: prior.lineRevision });
       continue;
     }
-    const refuse = (refusal: CountLineRefusal) => results.push({ kind: 'refused', lineId: entry.lineId, clientKey: entry.clientKey, ...refusal });
+    if (!access) {
+      access = await requireCountAccess(ctx, actor, branchId, 'canCount');
+      requireCounter(session, actor, access);
+    }
+    const refuse =(refusal: CountLineRefusal) => results.push({ kind: 'refused', lineId: entry.lineId, clientKey: entry.clientKey, ...refusal });
     const line = await stockRead(ctx, () => ctx.db.get(entry.lineId));
     if (!line || line.sessionId !== session._id) {
       refuse({ code: 'COUNT_LINE_NOT_FOUND', message: 'This line is not in the count.' });

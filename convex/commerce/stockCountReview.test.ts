@@ -972,6 +972,30 @@ it('lets a lead or the owner recount a line sent back to a counter who left the 
   await expect(f.t.run(ctx => ctx.db.get(robe._id))).resolves.toMatchObject({ countedQty: 10, countedByLabel: 'owner@example.com', firstCount: { qty: 3 } });
 });
 
+it('answers a resent save with its stored result after the sender stopped being a counter', async () => {
+  const f = await fixture();
+  const sessionId = await f.lead.mutation(count.startCount, {
+    branchId: f.branchId, operationKey: 'start-named', scope: { kind: 'items', variantIds: [f.robe, f.candle] }, counters: [f.secondId],
+  });
+  await f.drain();
+  await f.countAs(sessionId, { Robe: 3, Candle: 0 }, f.second);
+  await f.send(sessionId, f.second);
+  await f.reasonAll(sessionId);
+  const { revision } = await f.review(sessionId);
+  const robe = (await f.reviewLines(sessionId))[0];
+  await f.lead.mutation(count.sendBackForRecount, { branchId: f.branchId, sessionId, lineIds: [robe._id], expectedRevision: revision });
+  // The lead (not a named counter) recounts; the save lands but the phone never hears back.
+  const row = await f.line(sessionId, 'Robe');
+  const entry = { lineId: row._id, quantity: 9, mode: 'replace' as const, clientKey: 'lost-reply', expectedRevision: row.revision };
+  const saveAsLead = (entries = [entry]) => f.lead.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries });
+  await expect(saveAsLead()).resolves.toMatchObject({ results: [{ kind: 'saved', countedQty: 9 }] });
+  // The named counter sends the recount back for review: the lead is no longer a counter.
+  await f.send(sessionId, f.second);
+  await expect(saveAsLead()).resolves.toMatchObject({ results: [{ kind: 'saved', countedQty: 9, revision: row.revision + 1 }] });
+  // A new save still needs a counter.
+  await expect(saveAsLead([{ ...entry, clientKey: 'new-save' }])).rejects.toMatchObject(refusal('COUNT_NOT_COUNTER'));
+});
+
 it('takes counts in a recount only on the lines sent back in it; earlier ones keep their count and reason, and the first count is kept once', async () => {
   const f = await fixture();
   const sessionId = await sentRound(f, [f.robe, f.candle], { Robe: 3, Candle: 1 });
