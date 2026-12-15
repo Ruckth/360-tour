@@ -8,7 +8,6 @@ export type CountLine = FunctionReturnType<typeof api.commerce.stockCount.countL
 export type CountHeader = FunctionReturnType<typeof api.commerce.stockCount.countSession>;
 export type CountRoundRow = FunctionReturnType<typeof api.commerce.stockCount.listCounts>["page"][number];
 export type CountState = CountHeader["state"];
-export type CountScope = CountHeader["scope"];
 
 /** The Items scope's limit, as the server's COUNT_ITEM_LIMIT. */
 export const COUNT_ITEM_LIMIT = 500;

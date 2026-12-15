@@ -21,7 +21,7 @@ export type CountDraft = {
   refusal?: CountRefusal;
 };
 /** A refusal in the shape `countError` reads. */
-export type CountRefusal = { data: { code: string; message: string } };
+type CountRefusal = { data: { code: string; message: string } };
 export type CountConflict = {
   lineId: LineId; mine: number; revision: number;
   theirs: { countedQty: number | null; byLabel: string | null; at: number | null };
