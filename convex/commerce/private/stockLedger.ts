@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
 import { readBinPositions } from './stockAvailability';
+import { addNewStockToOpenCount } from './stockCountLines';
 import { prepareStockExpansionMovement } from './stockExpansionLedger';
 
 export type StockMovementInput = {
@@ -160,8 +161,9 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
   }
   const finalizeExpansion = await prepareStockExpansionMovement(ctx, input, before, after, bins);
   const needsRecount = input.clearRecount ? false : input.markRecount || after < 0 || stock?.needsRecount;
+  const revision = (stock?.revision ?? 0) + 1;
   if (delta || input.clearRecount || input.markRecount || !stock) {
-    const patch = { onHand: after, revision: (stock?.revision ?? 0) + 1, needsRecount };
+    const patch = { onHand: after, revision, needsRecount };
     reserveWrites(ctx, 1);
     if (stock) await ctx.db.patch(stock._id, patch);
     else await ctx.db.insert('stockLevels', { branchId, variantId, productId, ...patch });
@@ -178,5 +180,9 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
     itemLabel: variant.productName ? `${variant.productName} · ${variant.label}` : undefined, sku: variant.sku,
   });
   await finalizeExpansion?.(movementId);
+  // Stock that arrives while a count round is open joins it as an uncounted line. With no round open: one indexed read.
+  await addNewStockToOpenCount(ctx, {
+    branchId, variantId, delta, kind, movementId, variant, level: { onHand: after, revision }, lotEvidence: finalizeExpansion !== undefined,
+  });
   return { movementId, before, after };
 }

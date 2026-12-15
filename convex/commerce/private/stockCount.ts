@@ -1,4 +1,4 @@
-import type { Infer } from 'convex/values';
+import { ConvexError, type Infer } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -8,9 +8,12 @@ import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
 import type { countEntryMode, countLineStatus, countScopeInput } from '../stockValidators';
 import { readStockAccess } from './stockAccess';
-import { expansionError, maxActiveLots, physicalLots, readBinPositions, readsTracking, stockText as lotText } from './stockAvailability';
+import { expansionError, physicalLots, readBinPositions, readsTracking, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
-import { legacyUnattributedLotCode, readLotMovement } from './stockExpansionLedger';
+import {
+  COUNT_LINE_CAP, countItemLabel, countLineBase, countLinesForItem, firstCountLineForItem, insertCountLines, readOpenCount, type CountLineSeed,
+} from './stockCountLines';
+import { legacyUnattributedLotCode } from './stockExpansionLedger';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
 import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './stockOperations';
 import type { PaginationOptions } from 'convex/server';
@@ -19,20 +22,19 @@ import type { PaginationOptions } from 'convex/server';
 export const COUNT_RECOUNT_DEFAULT = 4;
 export const COUNT_MAX_QUANTITY = 1_000_000;
 export const COUNT_ITEM_LIMIT = 500;
-/** A round never holds more lines than this; the rest is counted in another round. */
-export const COUNT_LINE_CAP = 5_000;
-/** Source rows read per scheduled prepare run (a lot-tracked item adds one line per lot in stock). */
-const PREPARE_PAGE = 50;
+export { COUNT_LINE_CAP };
+/** Lines built per scheduled prepare run; one lot-tracked item can carry a run past it by its own lots. */
+const PREPARE_LINES = 100;
+/** Source rows (balances, variants, picked items, bin positions, variants of a category) examined per prepare run. */
+const PREPARE_ROWS = 100;
+/** Products of a category read per prepare run; their variants are read from the cursor in order. */
+const PREPARE_PRODUCTS = 50;
 const MAX_COUNTERS = 20;
-/** Receipt-like movements read per kind when looking for stock that arrived after the start. */
-const NEW_STOCK_LIMIT = 200;
-const NEW_STOCK_KINDS = [
-  'opening', 'purchase_receipt', 'direct_receipt', 'transfer_in', 'return', 'taken_back', 'adjust', 'correction', 'lot_adjustment',
-] as const;
+/** Open rounds read across branches for the lot-tracking guard (at most one per branch). */
+const MAX_OPEN_ROUNDS = 200;
 
 type Session = Doc<'stockCountSessions'>;
 type Line = Doc<'stockCountLines'>;
-type LineSeed = Omit<Line, '_id' | '_creationTime'>;
 export type CountScopeInput = Infer<typeof countScopeInput>;
 export type CountEntryInput = {
   lineId: Id<'stockCountLines'>; quantity: number; mode: Infer<typeof countEntryMode>; clientKey: string; expectedRevision: number;
@@ -81,16 +83,6 @@ export async function readCountSession(ctx: QueryCtx, branchId: Id<'branches'>, 
   return session;
 }
 
-function readOpenSession(ctx: QueryCtx, branchId: Id<'branches'>) {
-  return stockRead(ctx, () => ctx.db.query('stockCountSessions')
-    .withIndex('by_branchId_and_open', q => q.eq('branchId', branchId).eq('open', true)).first());
-}
-
-function sessionLinesForVariant(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>, variantId: Id<'productVariants'>) {
-  return stockRead(ctx, () => ctx.db.query('stockCountLines')
-    .withIndex('by_sessionId_and_variantId', q => q.eq('sessionId', sessionId).eq('variantId', variantId)).take(maxActiveLots + 50));
-}
-
 function countQuantity(value: number) {
   if (!Number.isSafeInteger(value) || value < 0) stockError('INVALID_COUNT_QUANTITY', 'Enter a whole number, 0 or more.');
   if (value > COUNT_MAX_QUANTITY) stockError('INVALID_COUNT_QUANTITY', 'That number is too large.');
@@ -98,11 +90,6 @@ function countQuantity(value: number) {
 }
 
 // ── Labels ────────────────────────────────────────────────────────────────
-
-async function itemLabel(ctx: QueryCtx, variant: Doc<'productVariants'>) {
-  const name = variant.productName ?? (await stockRead(ctx, () => ctx.db.get(variant.productId)))?.name;
-  return name ? `${name} · ${variant.label}` : variant.label;
-}
 
 /** Where the round counts: the bin or category name, or the branch name for whole-branch and Items rounds. */
 export async function countScopeLabel(ctx: QueryCtx, session: Pick<Session, 'branchId' | 'scope'>) {
@@ -119,20 +106,12 @@ export async function countScopeLabel(ctx: QueryCtx, session: Pick<Session, 'bra
 
 // ── Building lines ────────────────────────────────────────────────────────
 
-function lineBase(session: Session, variant: Doc<'productVariants'>, label: string): LineSeed {
-  return {
-    sessionId: session._id, branchId: session.branchId, variantId: variant._id,
-    barcode: variant.barcode?.trim() || undefined, sku: variant.sku, label,
-    status: 'pending', snapshotOnHand: 0, snapshotRevision: 0, changed: false, overRule: false, recountRound: 0, revision: 0,
-  };
-}
-
 /**
  * The lines one item contributes, each with its own snapshot: one per lot in stock for a lot-tracked
  * item, otherwise one. In a bin round only that bin's positions count.
  */
-async function itemLines(ctx: QueryCtx, session: Session, variant: Doc<'productVariants'>, level?: Doc<'stockLevels'> | null): Promise<LineSeed[]> {
-  const base = lineBase(session, variant, await itemLabel(ctx, variant));
+async function itemLines(ctx: QueryCtx, session: Session, variant: Doc<'productVariants'>, level?: Doc<'stockLevels'> | null): Promise<CountLineSeed[]> {
+  const base = countLineBase(session, variant, await countItemLabel(ctx, variant));
   const tracked = Boolean(await readsTracking(ctx, variant._id));
   const scope = { branchId: session.branchId, variantId: variant._id };
   const binId = session.scope.binId;
@@ -148,99 +127,162 @@ async function itemLines(ctx: QueryCtx, session: Session, variant: Doc<'productV
   return [{ ...base, snapshotOnHand: balance?.onHand ?? 0, snapshotRevision: balance?.revision ?? 0 }];
 }
 
-async function insertLines(ctx: MutationCtx, seeds: LineSeed[]) {
-  reserveWrites(ctx, seeds.length);
-  const ids: Id<'stockCountLines'>[] = [];
-  for (const seed of seeds) ids.push(await ctx.db.insert('stockCountLines', seed));
-  return ids;
-}
-
-function splitCursor(cursor: string, kind: Session['scope']['kind']) {
-  if (!cursor) return { phase: kind === 'branch' ? 'levels' : kind, inner: null };
-  const at = cursor.indexOf('|');
-  return { phase: cursor.slice(0, at), inner: cursor.slice(at + 1) || null };
+/** Drops lines the round already has: stock that arrived while it was preparing may have added them first. */
+async function unlisted(ctx: QueryCtx, session: Session, seeds: CountLineSeed[]) {
+  if (!seeds.length) return seeds;
+  const listed = await countLinesForItem(ctx, session._id, seeds[0].variantId);
+  return seeds.filter(seed => !listed.some(line => line.lotId === seed.lotId && line.binId === seed.binId));
 }
 
 /**
- * One scheduled run of a round in `preparing`: reads one page of its source and inserts the lines,
- * then schedules the next page from the cursor kept on the round, or opens the round for counting.
- * A run whose cursor is not the round's current one does nothing, so a repeated run never adds lines twice.
+ * Where the next prepare run starts: a page cursor of the phase's source, how many rows of that page
+ * are done, and for a category the last variant read of the current product.
+ */
+type PrepareStep = { phase: 'levels' | 'variants' | 'items' | 'bin' | 'category'; page: string | null; skip: number; after?: number };
+const PREPARE_PHASES: ReadonlySet<string> = new Set(['levels', 'variants', 'items', 'bin', 'category']);
+
+function prepareStep(cursor: string, kind: Session['scope']['kind']): PrepareStep {
+  if (!cursor) return { phase: kind === 'branch' ? 'levels' : kind, page: null, skip: 0 };
+  const step = JSON.parse(cursor) as PrepareStep;
+  if (!PREPARE_PHASES.has(step.phase) || !Number.isSafeInteger(step.skip)) stockError('COUNT_PREPARE_INVALID', 'This count’s preparing step is not valid.');
+  return step;
+}
+
+/**
+ * One prepare run's reads: lines for up to PREPARE_ROWS source rows, stopping once PREPARE_LINES lines
+ * are built. Reads only, so a failure here leaves nothing half-written.
+ */
+async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareStep): Promise<{ seeds: CountLineSeed[]; next: PrepareStep | null }> {
+  const seeds: CountLineSeed[] = [];
+  const full = () => seeds.length >= PREPARE_LINES;
+  const add = async (variant: Doc<'productVariants'> | null, level?: Doc<'stockLevels'>) => {
+    if (variant) seeds.push(...await unlisted(ctx, session, await itemLines(ctx, session, variant, level)));
+  };
+  const rest = <T>(page: T[], done: boolean, continueCursor: string, index: number, after: PrepareStep | null): PrepareStep | null =>
+    index < page.length ? { ...step, skip: index } : done ? after : { phase: step.phase, page: continueCursor, skip: 0 };
+  const pageOpts = { numItems: PREPARE_ROWS, cursor: step.page };
+  const { branchId } = session;
+  if (step.phase === 'levels') {
+    // Every balance row at the branch: archived items with stock or a pending recount are counted too.
+    const result = await ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q => q.eq('branchId', branchId)).paginate(pageOpts);
+    budgetPage(ctx, result.page);
+    let index = step.skip;
+    for (; index < result.page.length && !full(); index++) {
+      const level = result.page[index];
+      if (level.onHand !== 0 || level.needsRecount) await add(await stockRead(ctx, () => ctx.db.get(level.variantId)), level);
+    }
+    return { seeds, next: rest(result.page, result.isDone, result.continueCursor, index, { phase: 'variants', page: null, skip: 0 }) };
+  }
+  if (step.phase === 'variants') {
+    const result = await ctx.db.query('productVariants').withIndex('by_active_product', q =>
+      q.eq('status', 'active').lte('productStatus', 'active')).paginate(pageOpts);
+    budgetPage(ctx, result.page);
+    let index = step.skip;
+    for (; index < result.page.length && !full(); index++) {
+      const variant = result.page[index];
+      const productStatus = variant.productStatus ?? (await stockRead(ctx, () => ctx.db.get(variant.productId)))?.status;
+      // An item listed from its balance (or by stock that arrived) already has all its lines.
+      if (productStatus === 'active' && !await firstCountLineForItem(ctx, session._id, variant._id)) seeds.push(...await itemLines(ctx, session, variant));
+    }
+    return { seeds, next: rest(result.page, result.isDone, result.continueCursor, index, null) };
+  }
+  if (step.phase === 'items') {
+    const ids = session.itemIds ?? [];
+    let index = step.skip;
+    for (; index < ids.length && index < step.skip + PREPARE_ROWS && !full(); index++) {
+      await add(await stockRead(ctx, () => ctx.db.get(ids[index])));
+    }
+    return { seeds, next: index < ids.length ? { ...step, skip: index } : null };
+  }
+  if (step.phase === 'bin') {
+    const binId = session.scope.binId!;
+    const result = await ctx.db.query('stockBinPositions').withIndex('by_branchId_and_binId', q =>
+      q.eq('branchId', branchId).eq('binId', binId)).paginate(pageOpts);
+    budgetPage(ctx, result.page);
+    let index = step.skip;
+    for (; index < result.page.length && !full(); index++) {
+      const position = result.page[index];
+      const variant = await stockRead(ctx, () => ctx.db.get(position.variantId));
+      if (!variant) continue;
+      seeds.push(...await unlisted(ctx, session, [{
+        ...countLineBase(session, variant, await countItemLabel(ctx, variant)), binId, lotId: position.lotId, snapshotOnHand: position.quantity,
+      }]));
+    }
+    return { seeds, next: rest(result.page, result.isDone, result.continueCursor, index, null) };
+  }
+  // Category: products page by page, and each product's variants in creation order, so a product
+  // with many variants spreads over several runs.
+  const result = await ctx.db.query('products').withIndex('by_categoryId_and_status', q =>
+    q.eq('categoryId', session.scope.categoryId!).eq('status', 'active')).paginate({ numItems: PREPARE_PRODUCTS, cursor: step.page });
+  budgetPage(ctx, result.page);
+  let index = step.skip;
+  let after = step.after;
+  let examined = 0;
+  while (index < result.page.length && examined < PREPARE_ROWS && !full()) {
+    const productId = result.page[index]._id;
+    const want = PREPARE_ROWS - examined;
+    const variants = await stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_productId', q => after === undefined
+      ? q.eq('productId', productId) : q.eq('productId', productId).gt('_creationTime', after)).take(want));
+    let stopped = false;
+    for (const variant of variants) {
+      if (full()) { stopped = true; break; }
+      examined++;
+      after = variant._creationTime;
+      if (variant.status === 'active') await add(variant);
+    }
+    if (!stopped && variants.length < want) { index++; after = undefined; }
+  }
+  const next: PrepareStep | null = index < result.page.length ? { phase: 'category', page: step.page, skip: index, after }
+    : result.isDone ? null : { phase: 'category', page: result.continueCursor, skip: 0 };
+  return { seeds, next };
+}
+
+function failureText(error: unknown) {
+  const data: unknown = error instanceof ConvexError ? error.data : null;
+  const message = data && typeof data === 'object' && 'message' in data && typeof data.message === 'string' ? data.message
+    : error instanceof Error ? error.message : '';
+  return message.slice(0, 300) || 'Preparing this count stopped.';
+}
+
+/**
+ * One scheduled run of a round in `preparing`: builds up to PREPARE_LINES lines from the cursor kept
+ * on the round, then schedules the next run, or opens the round for counting. A run whose cursor is
+ * not the round's current one does nothing, so a repeated run never adds lines twice. A run that
+ * fails while reading records why on the round (`prepareError`) and stops; a lead retries or cancels.
  */
 export async function prepareCountPage(ctx: MutationCtx, sessionId: Id<'stockCountSessions'>, cursor: string) {
   const session = await ctx.db.get(sessionId);
-  if (!session || session.state !== 'preparing' || (session.prepareCursor ?? '') !== cursor) return null;
-  const { phase, inner } = splitCursor(cursor, session.scope.kind);
-  const page = { numItems: PREPARE_PAGE, cursor: inner };
-  let lines = session.totals.lines;
-  let capped = false;
-  const add = async (seeds: LineSeed[]) => {
-    const room = COUNT_LINE_CAP - lines;
-    if (seeds.length > room) capped = true;
-    lines += (await insertLines(ctx, seeds.slice(0, Math.max(0, room)))).length;
-  };
-  let next: string | null = null;
-  if (phase === 'levels') {
-    // Every balance row at the branch: archived items with stock or a pending recount are counted too.
-    const result = await ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q => q.eq('branchId', session.branchId)).paginate(page);
-    for (const level of result.page) {
-      if (capped) break;
-      if (level.onHand === 0 && !level.needsRecount) continue;
-      const variant = await ctx.db.get(level.variantId);
-      if (variant) await add(await itemLines(ctx, session, variant, level));
-    }
-    next = result.isDone ? 'variants|' : `levels|${result.continueCursor}`;
-  } else if (phase === 'variants') {
-    const result = await ctx.db.query('productVariants').withIndex('by_active_product', q =>
-      q.eq('status', 'active').lte('productStatus', 'active')).paginate(page);
-    for (const variant of result.page) {
-      if (capped) break;
-      const productStatus = variant.productStatus ?? (await ctx.db.get(variant.productId))?.status;
-      if (productStatus !== 'active') continue;
-      const listed = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId', q =>
-        q.eq('sessionId', session._id).eq('variantId', variant._id)).first();
-      if (!listed) await add(await itemLines(ctx, session, variant));
-    }
-    next = result.isDone ? null : `variants|${result.continueCursor}`;
-  } else if (phase === 'items') {
-    const offset = Number(inner ?? 0);
-    const ids = (session.itemIds ?? []).slice(offset, offset + PREPARE_PAGE);
-    for (const variantId of ids) {
-      if (capped) break;
-      const variant = await ctx.db.get(variantId);
-      if (variant) await add(await itemLines(ctx, session, variant));
-    }
-    next = offset + PREPARE_PAGE < (session.itemIds?.length ?? 0) ? `items|${offset + PREPARE_PAGE}` : null;
-  } else if (phase === 'bin') {
-    const binId = session.scope.binId!;
-    const result = await ctx.db.query('stockBinPositions').withIndex('by_branchId_and_binId', q =>
-      q.eq('branchId', session.branchId).eq('binId', binId)).paginate(page);
-    for (const position of result.page) {
-      if (capped) break;
-      const variant = await ctx.db.get(position.variantId);
-      if (variant) await add([{ ...lineBase(session, variant, await itemLabel(ctx, variant)), binId, lotId: position.lotId, snapshotOnHand: position.quantity }]);
-    }
-    next = result.isDone ? null : `bin|${result.continueCursor}`;
-  } else if (phase === 'category') {
-    const result = await ctx.db.query('products').withIndex('by_categoryId_and_status', q =>
-      q.eq('categoryId', session.scope.categoryId!).eq('status', 'active')).paginate({ numItems: 25, cursor: inner });
-    for (const product of result.page) {
-      if (capped) break;
-      const variants = await ctx.db.query('productVariants').withIndex('by_productId', q => q.eq('productId', product._id)).take(100);
-      for (const variant of variants) {
-        if (variant.status === 'active' && !capped) await add(await itemLines(ctx, session, variant));
-      }
-    }
-    next = result.isDone ? null : `category|${result.continueCursor}`;
+  if (!session || session.state !== 'preparing' || session.prepareError !== undefined || (session.prepareCursor ?? '') !== cursor) return null;
+  let page: Awaited<ReturnType<typeof readPreparePage>>;
+  try {
+    page = await readPreparePage(ctx, session, prepareStep(cursor, session.scope.kind));
+  } catch (error) {
+    await ctx.db.patch(session._id, { prepareError: failureText(error) });
+    return null;
   }
-  const totals = { ...session.totals, lines };
-  if (capped || next === null) {
+  const room = Math.max(0, COUNT_LINE_CAP - session.totals.lines);
+  const capped = page.seeds.length > room;
+  const totals = { ...session.totals, lines: session.totals.lines + (await insertCountLines(ctx, page.seeds.slice(0, room))).length };
+  if (capped || page.next === null) {
     await ctx.db.patch(session._id, {
       state: 'counting', prepareCursor: undefined, totals, revision: session.revision + 1, ...(capped ? { partial: true } : {}),
     });
     return null;
   }
+  const next = JSON.stringify(page.next);
   await ctx.db.patch(session._id, { prepareCursor: next, totals });
   await ctx.scheduler.runAfter(0, internal.commerce.stockCount.prepareCountPage, { sessionId, cursor: next });
+  return null;
+}
+
+/** A lead restarts preparing from the round's cursor, after a failure or a run that never finished. */
+export async function retryPreparingRound(ctx: MutationCtx, actor: StaffActor, args: { branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'> }) {
+  await requireCountAccess(ctx, actor, args.branchId, 'canLead');
+  const session = await readCountSession(ctx, args.branchId, args.sessionId);
+  if (session.state !== 'preparing') stockError('COUNT_NOT_PREPARING', 'This count is ready. Reload to see it.');
+  if (session.prepareError !== undefined) await ctx.db.patch(session._id, { prepareError: undefined });
+  // A second run with the same cursor finds it moved on and does nothing.
+  await ctx.scheduler.runAfter(0, internal.commerce.stockCount.prepareCountPage, { sessionId: session._id, cursor: session.prepareCursor ?? '' });
   return null;
 }
 
@@ -267,7 +309,7 @@ export async function startCountRound(ctx: MutationCtx, actor: StaffActor, args:
   const { branch } = await requireCountAccess(ctx, actor, branchId, 'canLead');
   const key = await stockOperationKey(ctx, actor, branchId, 'count_start', operationKey, payload);
   if (key.previous) return ctx.db.normalizeId('stockCountSessions', key.previous.resultId)!;
-  if (await readOpenSession(ctx, branchId)) {
+  if (await readOpenCount(ctx, branchId)) {
     stockError('COUNT_ALREADY_OPEN', `${branch.name} already has a count open. Finish or cancel it before you start another.`, { branchName: branch.name });
   }
   const input = args.scope;
@@ -312,7 +354,11 @@ export async function startCountRound(ctx: MutationCtx, actor: StaffActor, args:
 
 // ── Count sheet reads (never a system number while blind) ─────────────────
 
-/** A count-sheet line. System numbers are added only for an open (not blind) round. */
+/**
+ * A count-sheet line. System numbers are added only for an open (not blind) round. Blind covers the
+ * count-sheet responses only: Balances and the lot panels still show on hand to anyone who may read
+ * stock, as the spec scopes it.
+ */
 async function sheetLine(ctx: QueryCtx, line: Line, blind: boolean) {
   const lot = line.lotId ? await stockRead(ctx, () => ctx.db.get(line.lotId!)) : null;
   return {
@@ -337,7 +383,8 @@ function budgetPage(ctx: QueryCtx, rows: unknown[]) {
 
 function sheetTotals(session: Session) {
   const { lines, counted, changed, overRule } = session.totals;
-  return session.blind ? { lines, counted } : { lines, counted, changed, overRule };
+  const newStock = session.totals.newStock ?? 0;
+  return session.blind ? { lines, counted, newStock } : { lines, counted, newStock, changed, overRule };
 }
 
 export async function listCountRounds(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, paginationOpts: PaginationOptions) {
@@ -367,6 +414,7 @@ export async function readCountHeader(ctx: QueryCtx, actor: StaffActor, branchId
     counters: session.counters ?? [], createdByLabel: session.createdByLabel, startedAt: session.startedAt,
     lastActivityAt: session.lastActivityAt, submittedAt: session.submittedAt, cancelReason: session.cancelReason,
     selfApproved: session.selfApproved ?? false, lineCapReached: session.totals.lines >= COUNT_LINE_CAP,
+    prepareFailed: session.state === 'preparing' && session.prepareError !== undefined,
     totals: sheetTotals(session), revision: session.revision,
     permissions: {
       canCount: counter && taking,
@@ -413,8 +461,8 @@ export async function findCountLine(ctx: QueryCtx, actor: StaffActor, args: {
   }
   const variant = await findStockSku(ctx, code);
   if (!variant) return { kind: 'none' as const };
-  const lines = await sessionLinesForVariant(ctx, session._id, variant._id);
-  const label = lines[0]?.label ?? await itemLabel(ctx, variant);
+  const lines = await countLinesForItem(ctx, session._id, variant._id);
+  const label = lines[0]?.label ?? await countItemLabel(ctx, variant);
   return lines.length
     ? { kind: 'match' as const, variantId: variant._id, label, lineIds: lines.map(line => line._id) }
     : { kind: 'notInCount' as const, variantId: variant._id, label };
@@ -422,7 +470,7 @@ export async function findCountLine(ctx: QueryCtx, actor: StaffActor, args: {
 
 export async function previewCountRound(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, scope: CountScopeInput) {
   await requireCountAccess(ctx, actor, branchId, 'canLead');
-  const open = await readOpenSession(ctx, branchId);
+  const open = await readOpenCount(ctx, branchId);
   const openCount = open ? { sessionId: open._id, state: open.state, scopeLabel: await countScopeLabel(ctx, open) } : null;
   let estimate: number | null = null;
   let estimateCapped = false;
@@ -448,7 +496,7 @@ export async function previewCountRound(ctx: QueryCtx, actor: StaffActor, branch
 // ── Saving counts ─────────────────────────────────────────────────────────
 
 /** The live balance a line compares against, read in the saving mutation: lot, bin position or item. */
-async function liveBalance(ctx: QueryCtx, line: Line) {
+async function liveBalance(ctx: QueryCtx, line: Pick<Line, 'branchId' | 'variantId' | 'binId' | 'lotId' | 'foundLot'>) {
   if (line.binId) {
     const position = await stockRead(ctx, () => ctx.db.query('stockBinPositions').withIndex('by_branchId_and_variantId_and_binId_and_lotId', q =>
       q.eq('branchId', line.branchId).eq('variantId', line.variantId).eq('binId', line.binId!).eq('lotId', line.lotId)).unique());
@@ -484,7 +532,6 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
   const access = await requireCountAccess(ctx, actor, branchId, 'canCount');
   const session = await readCountSession(ctx, branchId, sessionId);
   requireCounter(session, actor, access);
-  requireTakingCounts(session);
   if (entries.length < 1 || entries.length > STOCK_LINE_LIMIT) stockError('INVALID_COUNT_ENTRIES', 'Save 1–50 counts at a time.');
   const totals = { ...session.totals };
   const results: CountSaveResult[] = [];
@@ -494,13 +541,15 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
     countQuantity(entry.quantity);
     if (!/^[A-Za-z0-9:_-]{1,100}$/.test(entry.clientKey)) stockError('INVALID_STOCK_KEY', 'Use a valid operation key.');
     const fingerprint = await sha256(JSON.stringify([entry.lineId, entry.quantity, entry.mode, entry.expectedRevision]));
-    const prior = await stockRead(ctx, () => ctx.db.query('stockCountEntries').withIndex('by_sessionId_and_clientKey', q =>
-      q.eq('sessionId', session._id).eq('clientKey', entry.clientKey)).unique());
+    // Keys belong to one counter. A replay returns the stored result, even after the round was sent.
+    const prior = await stockRead(ctx, () => ctx.db.query('stockCountEntries').withIndex('by_sessionId_and_actor_and_clientKey', q =>
+      q.eq('sessionId', session._id).eq('actor', actor.tokenIdentifier).eq('clientKey', entry.clientKey)).unique());
     if (prior) {
       if (prior.fingerprint !== fingerprint) stockError('STOCK_KEY_CONFLICT', 'This operation key was already used for different details.');
       results.push({ kind: 'saved', lineId: prior.lineId, clientKey: entry.clientKey, countedQty: prior.countedQty, revision: prior.lineRevision });
       continue;
     }
+    requireTakingCounts(session);
     const line = await stockRead(ctx, () => ctx.db.get(entry.lineId));
     if (!line || line.sessionId !== session._id) stockError('COUNT_LINE_NOT_FOUND', 'This line is not in the count.');
     if (session.state === 'recount' && line.status !== 'recount' && !line.firstCount) {
@@ -517,6 +566,7 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
     const overRule = changed && Math.abs(diff) >= session.recountUnits;
     const wasCounted = line.status === 'counted';
     totals.counted += wasCounted ? 0 : 1;
+    if (line.addedAfterStart && line.status === 'pending') totals.newStock = Math.max(0, (totals.newStock ?? 0) - 1);
     totals.changed += Number(changed) - Number(wasCounted && line.changed);
     totals.overRule += Number(overRule) - Number(wasCounted && line.overRule);
     const revision = line.revision + 1;
@@ -563,7 +613,7 @@ export async function resolveCountLine(ctx: MutationCtx, actor: StaffActor, args
 
 async function inCountScope(ctx: QueryCtx, session: Session, variant: Doc<'productVariants'>) {
   if (session.scope.kind === 'branch') return true;
-  if ((await sessionLinesForVariant(ctx, session._id, variant._id)).length) return true;
+  if ((await countLinesForItem(ctx, session._id, variant._id)).length) return true;
   if (session.scope.kind === 'items') return session.itemIds?.includes(variant._id) ?? false;
   if (session.scope.kind === 'category') {
     return (await stockRead(ctx, () => ctx.db.get(variant.productId)))?.categoryId === session.scope.categoryId;
@@ -585,23 +635,32 @@ export async function addItemToCount(ctx: MutationCtx, actor: StaffActor, args: 
   const session = await readCountSession(ctx, args.branchId, args.sessionId);
   if (session.state !== 'counting') stockError('COUNT_NOT_COUNTING', 'This count isn’t taking counts now.');
   if (session.scope.kind === 'branch') stockError('COUNT_SCOPE_FIXED', 'A whole-branch count already lists every item.');
-  const listed = await sessionLinesForVariant(ctx, session._id, args.variantId);
+  const listed = await countLinesForItem(ctx, session._id, args.variantId);
   if (listed.length) return { lineIds: listed.map(line => line._id) };
   const variant = await stockRead(ctx, () => ctx.db.get(args.variantId));
   if (!variant) stockError('STOCK_VARIANT_NOT_FOUND', 'This stock item no longer exists.');
   if (session.scope.kind === 'items' && (session.itemIds?.length ?? 0) >= COUNT_ITEM_LIMIT) {
     stockError('COUNT_ITEMS_LIMIT', 'You can count up to 500 items in one round. Start another round for the rest.');
   }
-  if (session.totals.lines >= COUNT_LINE_CAP) stockError('COUNT_LINE_CAP', 'This count is full. Count the rest in another round.');
-  const lineIds = await insertLines(ctx, await itemLines(ctx, session, variant));
+  const seeds = await itemLines(ctx, session, variant);
+  if (!seeds.length) {
+    const item = await countItemLabel(ctx, variant);
+    stockError('COUNT_ITEM_NO_LOTS', `${item} has no lots in stock here. Add the lot you find as a found lot.`, { item });
+  }
+  // Every line the item brings must fit: an item is never half added.
+  if (session.totals.lines + seeds.length > COUNT_LINE_CAP) stockError('COUNT_LINE_CAP', 'This count is full. Count the rest in another round.');
+  const lineIds = await insertCountLines(ctx, seeds);
   if (session.scope.kind === 'items') await ctx.db.patch(session._id, { itemIds: [...(session.itemIds ?? []), variant._id] });
   await touchSession(ctx, session, lineIds.length);
   return { lineIds };
 }
 
 /**
- * A counter found a lot the round doesn't list. Its code and expiry are fixed once added; it
- * becomes a real lot only when the round posts.
+ * A counter found a lot the round doesn't list. A new code is fixed once added and becomes a real lot
+ * only when the round posts. A code that is already a lot of the item gets a line for that lot: its
+ * bin position in a Bin round, or its balance here (found again, or received after a partial round
+ * started). A lot the round already lists is counted in its own row. Leads may add a found lot of an
+ * item outside a partial round's scope, as they may add items.
  */
 export async function addFoundLotToCount(ctx: MutationCtx, actor: StaffActor, args: {
   branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'>; variantId: Id<'productVariants'>; code: string; expiresAt: number;
@@ -612,74 +671,42 @@ export async function addFoundLotToCount(ctx: MutationCtx, actor: StaffActor, ar
   if (session.state !== 'counting') stockError('COUNT_NOT_COUNTING', 'This count isn’t taking counts now.');
   const variant = await stockRead(ctx, () => ctx.db.get(args.variantId));
   if (!variant) stockError('STOCK_VARIANT_NOT_FOUND', 'This stock item no longer exists.');
-  if (!await inCountScope(ctx, session, variant)) stockError('COUNT_ITEM_NOT_IN_SCOPE', 'This item isn’t in this count.');
+  if (!access.canLead && !await inCountScope(ctx, session, variant)) stockError('COUNT_ITEM_NOT_IN_SCOPE', 'This item isn’t in this count.');
   if (!await readsTracking(ctx, variant._id)) stockError('STOCK_LOT_TRACKING_REQUIRED', 'This item isn’t counted by lot.');
   const code = lotText(args.code, 80, 'a lot code');
   if (code === legacyUnattributedLotCode) expansionError('INVALID_STOCK_LOT', 'Enter the lot code printed on the stock.');
   if (!Number.isSafeInteger(args.expiresAt) || args.expiresAt <= 0) expansionError('INVALID_LOT_EXPIRY', 'Enter a valid lot expiry date.');
-  const listed = (await sessionLinesForVariant(ctx, session._id, variant._id)).find(line => line.foundLot?.code === code);
-  if (listed) {
-    if (listed.foundLot!.expiresAt !== args.expiresAt) expansionError('LOT_EXPIRY_CONFLICT', 'This lot code already has a different expiry.');
-    return listed._id;
+  const listed = await countLinesForItem(ctx, session._id, variant._id);
+  const same = listed.find(line => line.foundLot?.code === code);
+  if (same) {
+    if (same.foundLot!.expiresAt !== args.expiresAt) expansionError('LOT_EXPIRY_CONFLICT', 'This lot code already has a different expiry.');
+    return same._id;
   }
   const lot = await stockRead(ctx, () => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q =>
     q.eq('variantId', variant._id).eq('code', code)).unique());
-  if (lot) {
-    const balance = await stockRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q =>
-      q.eq('branchId', session.branchId).eq('lotId', lot._id)).unique());
-    if (balance?.inStock) {
-      stockError('COUNT_LOT_ALREADY_LISTED', `${code} is already a lot of this item. Count it in its row above.`, { code });
-    }
-    if (lot.expiresAt !== args.expiresAt) expansionError('LOT_EXPIRY_CONFLICT', 'This lot code already has a different expiry.');
+  if (lot && listed.some(line => line.lotId === lot._id)) {
+    stockError('COUNT_LOT_ALREADY_LISTED', `${code} is already a lot of this item. Count it in its row above.`, { code });
   }
+  if (lot && lot.expiresAt !== args.expiresAt) expansionError('LOT_EXPIRY_CONFLICT', 'This lot code already has a different expiry.');
   if (session.totals.lines >= COUNT_LINE_CAP) stockError('COUNT_LINE_CAP', 'This count is full. Count the rest in another round.');
-  const [lineId] = await insertLines(ctx, [{
-    ...lineBase(session, variant, await itemLabel(ctx, variant)),
-    foundLot: { code, expiresAt: args.expiresAt }, lotId: lot?._id, binId: session.scope.binId,
-  }]);
+  const balance = lot ? await stockRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q =>
+    q.eq('branchId', session.branchId).eq('lotId', lot._id)).unique()) : null;
+  const seed: CountLineSeed = {
+    ...countLineBase(session, variant, await countItemLabel(ctx, variant)), lotId: lot?._id, binId: session.scope.binId,
+    ...(balance?.inStock ? { snapshotRevision: balance.revision ?? 0 } : { foundLot: { code, expiresAt: args.expiresAt } }),
+  };
+  const [lineId] = await insertCountLines(ctx, [{ ...seed, snapshotOnHand: await liveBalance(ctx, seed) }]);
   await touchSession(ctx, session, 1);
   return lineId;
 }
 
-/**
- * Items and lots that got stock after a whole-branch round started (receipt-like movements since
- * the start, never sales) and have no line yet join it as pending lines.
- */
-async function addNewStockLines(ctx: MutationCtx, session: Session) {
-  const seeds: LineSeed[] = [];
-  const seen = new Set<string>();
-  for (const kind of NEW_STOCK_KINDS) {
-    const movements = await stockRead(ctx, () => ctx.db.query('stockMovements').withIndex('by_branch_and_kind_and_date', q =>
-      q.eq('branchId', session.branchId).eq('kind', kind).gte('createdAt', session.startedAt)).take(NEW_STOCK_LIMIT));
-    for (const movement of movements) {
-      if (movement.delta <= 0) continue;
-      const evidence = await readLotMovement(ctx, movement._id);
-      const lotIds = evidence ? evidence.allocations.map(row => row.lotId) : [undefined];
-      for (const lotId of lotIds) {
-        const key = `${movement.variantId}:${lotId ?? ''}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const listed = await sessionLinesForVariant(ctx, session._id, movement.variantId);
-        if (listed.some(line => line.lotId === lotId)) continue;
-        const variant = await stockRead(ctx, () => ctx.db.get(movement.variantId));
-        if (!variant) continue;
-        const base = { ...lineBase(session, variant, await itemLabel(ctx, variant)), addedAfterStart: true };
-        if (lotId) {
-          const balance = await stockRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q =>
-            q.eq('branchId', session.branchId).eq('lotId', lotId)).unique());
-          if (balance?.inStock) seeds.push({ ...base, lotId, snapshotOnHand: balance.onHand, snapshotRevision: balance.revision ?? 0 });
-        } else {
-          const level = await readStockLevel(ctx, session.branchId, variant._id);
-          seeds.push({ ...base, snapshotOnHand: level?.onHand ?? 0, snapshotRevision: level?.revision ?? 0 });
-        }
-      }
-    }
-  }
-  return (await insertLines(ctx, seeds.slice(0, Math.max(0, COUNT_LINE_CAP - session.totals.lines)))).length;
-}
-
 // ── Send and cancel ───────────────────────────────────────────────────────
 
+/**
+ * Sends a round for review. A whole-branch round sent in full needs every line counted, including
+ * lines that stock arriving after the start added; sent as partial, uncounted items stay as they are.
+ * A round cut at the line cap stays partial.
+ */
 export async function sendCountRound(ctx: MutationCtx, actor: StaffActor, args: {
   branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'>; asPartial?: boolean;
 }) {
@@ -696,23 +723,23 @@ export async function sendCountRound(ctx: MutationCtx, actor: StaffActor, args: 
     await appendRecordHistory(ctx, { entityType: 'stockCount', entityId: session._id, actor: actor.email, kind: 'count_recount_sent' });
     return { kind: 'sent' as const };
   }
-  if (session.totals.counted === 0) stockError('COUNT_NOTHING_COUNTED', 'Count at least one item before you send.');
-  let partial: boolean | undefined;
-  let totals = session.totals;
+  const { totals } = session;
+  if (totals.counted === 0) stockError('COUNT_NOTHING_COUNTED', 'Count at least one item before you send.');
+  let partial = session.partial;
   if (session.scope.kind === 'branch') {
-    const added = await addNewStockLines(ctx, session);
-    totals = { ...totals, lines: totals.lines + added };
-    if (added && !args.asPartial) {
-      await ctx.db.patch(session._id, { totals, lastActivityAt: now, revision: session.revision + 1 });
-      return { kind: 'newStock' as const, added };
-    }
-    if (!args.asPartial && (session.partial || totals.counted < totals.lines)) {
-      stockError('COUNT_NOT_FINISHED', `Count all ${totals.lines} items, or send it as a partial count.`, { lines: totals.lines });
+    if (!args.asPartial) {
+      const newStock = totals.newStock ?? 0;
+      if (newStock) {
+        stockError('COUNT_NEW_STOCK', `${newStock === 1 ? '1 item' : `${newStock} items`} got stock after the count started. Count them, or send it as a partial count.`, { items: newStock });
+      }
+      if (session.partial || totals.counted < totals.lines) {
+        stockError('COUNT_NOT_FINISHED', `Count all ${totals.lines} items, or send it as a partial count.`, { lines: totals.lines });
+      }
     }
     partial = args.asPartial === true || session.partial === true;
   }
   await ctx.db.patch(session._id, {
-    state: 'review', partial, totals, submittedBy: actor.tokenIdentifier, submittedAt: now, lastActivityAt: now, revision: session.revision + 1,
+    state: 'review', partial, submittedBy: actor.tokenIdentifier, submittedAt: now, lastActivityAt: now, revision: session.revision + 1,
   });
   await appendRecordHistory(ctx, {
     entityType: 'stockCount', entityId: session._id, actor: actor.email, kind: 'count_sent',
@@ -742,23 +769,45 @@ export async function cancelCountRound(ctx: MutationCtx, actor: StaffActor, args
   return null;
 }
 
-// ── Guard for the quick count and lot counts ──────────────────────────────
+// ── Guard for the quick count, lot counts and lot tracking ───────────────
+
+/** Whether a round holds the item: its scope, its picked items, a line, or while still preparing, its bin or category. */
+async function roundHoldsItem(ctx: QueryCtx, session: Session, variantId: Id<'productVariants'>) {
+  if (session.scope.kind === 'branch' || session.itemIds?.includes(variantId)) return true;
+  if (await firstCountLineForItem(ctx, session._id, variantId)) return true;
+  if (session.state !== 'preparing') return false;
+  if (session.scope.kind === 'bin') {
+    return (await readBinPositions(ctx, { branchId: session.branchId, variantId })).some(row => row.binId === session.scope.binId);
+  }
+  if (session.scope.kind === 'category') {
+    const variant = await stockRead(ctx, () => ctx.db.get(variantId));
+    const product = variant ? await stockRead(ctx, () => ctx.db.get(variant.productId)) : null;
+    return product?.categoryId === session.scope.categoryId;
+  }
+  return false;
+}
+
+async function refuseItemsInRound(ctx: QueryCtx, session: Session, variantIds: Id<'productVariants'>[]) {
+  for (const variantId of variantIds) {
+    if (!await roundHoldsItem(ctx, session, variantId)) continue;
+    const variant = await stockRead(ctx, () => ctx.db.get(variantId));
+    const item = variant ? await countItemLabel(ctx, variant) : 'This item';
+    const scope = await countScopeLabel(ctx, session);
+    stockError('stock_in_open_count', `${item} is in the open count at ${scope}. Count it there.`, { item, scope });
+  }
+}
 
 /**
  * While a round is open, quick counts and lot counts refuse its items so two counts never compete.
  * Sales, receipts, transfers and adjustments carry on.
  */
 export async function refuseItemsInOpenCount(ctx: QueryCtx, branchId: Id<'branches'>, variantIds: Id<'productVariants'>[]) {
-  const session = await readOpenSession(ctx, branchId);
-  if (!session) return;
-  for (const variantId of variantIds) {
-    const inRound = session.scope.kind === 'branch' || session.itemIds?.includes(variantId) ||
-      Boolean(await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId', q =>
-        q.eq('sessionId', session._id).eq('variantId', variantId)).first()));
-    if (!inRound) continue;
-    const variant = await stockRead(ctx, () => ctx.db.get(variantId));
-    const item = variant ? await itemLabel(ctx, variant) : 'This item';
-    const scope = await countScopeLabel(ctx, session);
-    stockError('stock_in_open_count', `${item} is in the open count at ${scope}. Count it there.`, { item, scope });
-  }
+  const session = await readOpenCount(ctx, branchId);
+  if (session) await refuseItemsInRound(ctx, session, variantIds);
+}
+
+/** Lot tracking changes an item at every branch, so it waits for every open round that holds the item. */
+export async function refuseItemInAnyOpenCount(ctx: QueryCtx, variantId: Id<'productVariants'>) {
+  const sessions = await stockRead(ctx, () => ctx.db.query('stockCountSessions').withIndex('by_open', q => q.eq('open', true)).take(MAX_OPEN_ROUNDS));
+  for (const session of sessions) await refuseItemsInRound(ctx, session, [variantId]);
 }

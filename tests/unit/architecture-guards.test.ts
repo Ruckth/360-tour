@@ -427,6 +427,7 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stockCount:sendCountForReview": "Staged: stock batch 2 D1b send-for-review sheet sends a round.",
   "commerce/stockCount:cancelCount": "Staged: stock batch 2 D1b cancel sheet cancels a round with a reason.",
   "commerce/stockCount:setCountRule": "Staged: stock batch 2 D1b Stock settings saves the recount rule.",
+  "commerce/stockCount:retryCountPrepare": "Staged: stock batch 2 D1b Counts page retries a round stuck in preparing.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

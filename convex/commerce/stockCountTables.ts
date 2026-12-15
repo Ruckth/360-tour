@@ -22,6 +22,8 @@ export const stockCountTables = {
     recountUnits: v.number(),
     createdBy: v.string(), createdByLabel: v.string(), startedAt: v.number(), lastActivityAt: v.number(),
     prepareCursor: v.optional(v.string()),
+    /** Why the last prepare run stopped; the header shows it and a lead can retry. */
+    prepareError: v.optional(v.string()),
     submittedBy: v.optional(v.string()), submittedAt: v.optional(v.number()),
     approvedBy: v.optional(v.string()), approvedByLabel: v.optional(v.string()), approvedAt: v.optional(v.number()),
     selfApproved: v.optional(v.boolean()),
@@ -30,7 +32,9 @@ export const stockCountTables = {
     postCursor: v.optional(v.string()), postedLines: v.number(), skippedLines: v.number(),
     revision: v.number(),
   }).index('by_branchId_and_open', ['branchId', 'open'])
-    .index('by_branchId_and_startedAt', ['branchId', 'startedAt']),
+    .index('by_branchId_and_startedAt', ['branchId', 'startedAt'])
+    /** Open rounds at every branch: lot tracking is company-wide, so it checks them all (at most one per branch). */
+    .index('by_open', ['open']),
 
   stockCountLines: defineTable({
     sessionId: v.id('stockCountSessions'), branchId: v.id('branches'), variantId: v.id('productVariants'),
@@ -48,11 +52,11 @@ export const stockCountTables = {
     frozenDelta: v.optional(v.number()), movementId: v.optional(v.id('stockMovements')), postSkip: v.optional(v.string()),
     revision: v.number(), addedAfterStart: v.optional(v.boolean()),
   }).index('by_sessionId_and_status', ['sessionId', 'status'])
-    .index('by_sessionId_and_variantId', ['sessionId', 'variantId'])
+    .index('by_sessionId_and_variantId_and_lotId', ['sessionId', 'variantId', 'lotId'])
     .index('by_sessionId_and_changed', ['sessionId', 'changed'])
     .index('by_sessionId_and_barcode', ['sessionId', 'barcode']),
 
-  /** One row per save, kept for who-counted-what and the approver rule. `clientKey` dedupes retries. */
+  /** One row per save, kept for who-counted-what and the approver rule. `clientKey` dedupes one counter's retries. */
   stockCountEntries: defineTable({
     sessionId: v.id('stockCountSessions'), lineId: v.id('stockCountLines'),
     actor: v.string(), actorLabel: v.string(), staffGrantId: v.optional(v.id('staffGrants')),
@@ -60,7 +64,6 @@ export const stockCountTables = {
     /** The line's count and revision after this save, returned when the same key is replayed. */
     countedQty: v.number(), lineRevision: v.number(),
     recountRound: v.number(), at: v.number(),
-  }).index('by_sessionId_and_clientKey', ['sessionId', 'clientKey'])
-    .index('by_sessionId_and_actor', ['sessionId', 'actor'])
+  }).index('by_sessionId_and_actor_and_clientKey', ['sessionId', 'actor', 'clientKey'])
     .index('by_lineId', ['lineId']),
 };

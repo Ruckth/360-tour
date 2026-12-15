@@ -11,6 +11,8 @@ import * as stockEndpoints from '../../convex/commerce/stock';
 import * as purchasingEndpoints from '../../convex/commerce/purchasing';
 import * as retailEndpoints from '../../convex/pos/retail';
 import * as countEndpoints from '../../convex/commerce/stockCount';
+import { prepareCountPage } from '../../convex/commerce/private/stockCount';
+import type { MutationCtx } from '../../convex/_generated/server';
 import { readBudget } from '../../convex/lib/readBudget';
 import schema from '../../convex/schema';
 import { seedTestBranch } from '../../convex/testing/staff.test-support';
@@ -335,80 +337,40 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       }
     }
 
-    // Full 50-line receipt budget proof (<= 350 docs read, <= 225 ranges, <= 350 writes).
-    const receiptStats = await t.run(async (ctx) => {
+    const identity = { issuer: 'test', subject: 'buyer20', tokenIdentifier: 'test|buyer20', email: 'buyer20@example.com', emailVerified: true };
+    const setRoundOpen = (open: boolean) => t.run(async (ctx) => { await ctx.db.patch(setup.countSessionId, { open }); });
+
+    // 50 untracked lines of items the hot branch already stocks.
+    const untrackedReceipt = (tag: string) => t.run(async (ctx) => {
       const orderId = await ctx.db.insert('purchaseOrders', {
-        branchId: setup.hotBranchId,
-        reference: 'PO-50-BUDGET',
-        referenceCode: 'UDGET',
-        status: 'ordered',
-        phase: 'open',
-        supplierId: setup.supplierId,
-        supplier: { name: 'Coastal Supply' },
-        issuedRevision: 1,
-        revision: 2,
-        lineCount: 50,
-        openLineCount: 50,
-        orderedUnits: 250,
-        acceptedUnits: 0,
-        dueUnits: 250,
-        totalCost: 1_250_000,
-        createdByKey: 'test|buyer20',
-        createdByLabel: 'buyer20@example.com',
-        issuedAt: now,
-        createdAt: now,
-        updatedAt: now,
+        branchId: setup.hotBranchId, reference: `PO-50-${tag}`, referenceCode: tag.slice(-5), status: 'ordered', phase: 'open',
+        supplierId: setup.supplierId, supplier: { name: 'Coastal Supply' }, issuedRevision: 1, revision: 2, lineCount: 50, openLineCount: 50,
+        orderedUnits: 250, acceptedUnits: 0, dueUnits: 250, totalCost: 1_250_000, createdByKey: 'test|buyer20', createdByLabel: 'buyer20@example.com',
+        issuedAt: now, createdAt: now, updatedAt: now,
       });
       const lines: { orderLineId: Id<'purchaseOrderLines'>; accepted: number }[] = [];
       for (const [sort, variantId] of fiftyVariants.entries()) {
         const orderLineId = await ctx.db.insert('purchaseOrderLines', {
-          orderId,
-          branchId: setup.hotBranchId,
-          variantId,
-          item: { productName: 'Item', variantLabel: '50ml' },
-          ordered: 5,
-          cancelled: 0,
-          accepted: 0,
-          rejected: 0,
-          acceptedValue: 0,
-          corrected: 0,
-          returned: 0,
-          unitCost: 5000,
-          open: true,
-          sort,
+          orderId, branchId: setup.hotBranchId, variantId, item: { productName: 'Item', variantLabel: '50ml' },
+          ordered: 5, cancelled: 0, accepted: 0, rejected: 0, acceptedValue: 0, corrected: 0, returned: 0, unitCost: 5000, open: true, sort,
         });
-        await ctx.db.insert('stockIncoming', { branchId: setup.hotBranchId, variantId, quantity: 5 });
+        const incoming = await ctx.db.query('stockIncoming').withIndex('by_branch_variant', q => q.eq('branchId', setup.hotBranchId).eq('variantId', variantId)).unique();
+        if (incoming) await ctx.db.patch(incoming._id, { quantity: incoming.quantity + 5 });
+        else await ctx.db.insert('stockIncoming', { branchId: setup.hotBranchId, variantId, quantity: 5 });
         lines.push({ orderLineId, accepted: 5 });
       }
       const { db, stats } = countDb(ctx.db);
-      const identity = {
-        issuer: 'test',
-        subject: 'buyer20',
-        tokenIdentifier: 'test|buyer20',
-        email: 'buyer20@example.com',
-        emailVerified: true,
-      };
       const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
       await (purchasingEndpoints.receivePurchaseOrder as unknown as RawHandler)._handler(wrapped, {
-        orderId,
-        expectedIssuedRevision: 1,
-        operationKey: 'synthetic-50-line-receipt',
-        lines,
+        orderId, expectedIssuedRevision: 1, operationKey: `synthetic-50-line-receipt-${tag}`, lines,
       });
       return stats;
     });
 
-    expect(receiptStats.documents, '50-line receipt docs read').toBeLessThanOrEqual(350);
-    expect(receiptStats.ranges, '50-line receipt ranges').toBeLessThanOrEqual(225);
-    expect(receiptStats.writes, '50-line receipt writes').toBeLessThanOrEqual(350);
-
-    // 50 tracked lines, one new lot each, with tracking on and every lot recorded. Each lot entry adds a bounded core cost
-    // (tracking/lot reads, lot, lot balance and lot movement writes); PURCHASING_MAX_RECEIPT_LOTS caps entries at 100.
-    // Documented bound: the untracked gate (350 docs, 225 ranges, 350 writes) plus 5 ranges and 3 writes per lot entry,
-    // rounded: <= 350 docs read, <= 500 ranges, <= 500 writes. Measured 255 / 458 / 455.
-    const trackedStats = await t.run(async (ctx) => {
+    // 50 tracked lines of new items, one new lot each.
+    const trackedReceipt = (tag: string) => t.run(async (ctx) => {
       const orderId = await ctx.db.insert('purchaseOrders', {
-        branchId: setup.hotBranchId, reference: 'PO-50-TRACKED', referenceCode: 'ACKED', status: 'ordered', phase: 'open', supplierId: setup.supplierId,
+        branchId: setup.hotBranchId, reference: `PO-50-TRACKED-${tag}`, referenceCode: tag.slice(-5), status: 'ordered', phase: 'open', supplierId: setup.supplierId,
         supplier: { name: 'Coastal Supply' }, issuedRevision: 1, revision: 2, lineCount: 50, openLineCount: 50, orderedUnits: 250,
         acceptedUnits: 0, dueUnits: 250, totalCost: 1_250_000, createdByKey: 'test|buyer20', createdByLabel: 'buyer20@example.com',
         issuedAt: now, createdAt: now, updatedAt: now,
@@ -418,7 +380,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       for (let sort = 0; sort < 50; sort++) {
         // Fresh tracked items: tracking an item that already has untracked On hand needs a lot count first.
         const productId = await ctx.db.insert('products', {
-          categoryId, name: `Tracked ${sort}`, status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort, revision: 1,
+          categoryId, name: `Tracked ${tag} ${sort}`, status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort, revision: 1,
         });
         const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: '50ml', price: 100, status: 'active', revision: 1 });
         await ctx.db.insert('stockTracking', { variantId, enabledBy: 'owner', enabledAt: now });
@@ -430,17 +392,89 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         lines.push({ orderLineId, accepted: 5, lotReceipt: { code: `LOT-${sort}`, expiresAt: now + 90 * 86_400_000 } });
       }
       const { db, stats } = countDb(ctx.db);
-      const identity = { issuer: 'test', subject: 'buyer20', tokenIdentifier: 'test|buyer20', email: 'buyer20@example.com', emailVerified: true };
       const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
       await (purchasingEndpoints.receivePurchaseOrder as unknown as RawHandler)._handler(wrapped, {
-        orderId, expectedIssuedRevision: 1, operationKey: 'synthetic-50-tracked-receipt', lines,
+        orderId, expectedIssuedRevision: 1, operationKey: `synthetic-50-tracked-receipt-${tag}`, lines,
       });
       const lots = await ctx.db.query('stockLotMovements').collect();
-      return { ...stats, lotMovements: lots.length };
+      const countLines = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_status', q => q.eq('sessionId', setup.countSessionId).eq('status', 'pending')).collect();
+      return { ...stats, lotMovements: lots.length, pendingCountLines: countLines.length };
     });
+
+    // The receipt gates are measured first with no count round open at the branch, then with one.
+    await setRoundOpen(false);
+    const receiptStats = await untrackedReceipt('BUDGET');
+    const trackedStats = await trackedReceipt('A');
+    await setRoundOpen(true);
+    const duringCount = await untrackedReceipt('COUNT');
+    const trackedDuringCount = await trackedReceipt('B');
+
+    // Full 50-line receipt budget proof (<= 350 docs read, <= 275 ranges, <= 350 writes). Each line that adds stock
+    // checks for an open count round at the branch (1 range, no document when none is open), hence 225 + 50 ranges.
+    expect(receiptStats.documents, '50-line receipt docs read').toBeLessThanOrEqual(350);
+    expect(receiptStats.ranges, '50-line receipt ranges').toBeLessThanOrEqual(275);
+    expect(receiptStats.writes, '50-line receipt writes').toBeLessThanOrEqual(350);
+
+    // 50 tracked lines, one new lot each, with tracking on and every lot recorded. Each lot entry adds a bounded core cost
+    // (tracking/lot reads, lot, lot balance and lot movement writes); PURCHASING_MAX_RECEIPT_LOTS caps entries at 100.
+    // Documented bound: the untracked gate (350 docs, 275 ranges, 350 writes) plus 5 ranges and 3 writes per lot entry,
+    // rounded: <= 350 docs read, <= 550 ranges, <= 500 writes.
     expect(trackedStats.lotMovements, 'every tracked line keeps its lot evidence').toBeGreaterThanOrEqual(50);
     expect(trackedStats.documents, '50-line tracked receipt docs read').toBeLessThanOrEqual(350);
-    expect(trackedStats.ranges, '50-line tracked receipt ranges').toBeLessThanOrEqual(500);
+    expect(trackedStats.ranges, '50-line tracked receipt ranges').toBeLessThanOrEqual(550);
     expect(trackedStats.writes, '50-line tracked receipt writes').toBeLessThanOrEqual(500);
+
+    // While a whole-branch count is open, each line also reads the round and looks up its count line (+1 range, +2 docs).
+    // Items the round already lists write nothing more. Bound: <= 450 docs, <= 325 ranges, <= 350 writes.
+    expect(duringCount.documents, '50-line receipt during a count docs read').toBeLessThanOrEqual(450);
+    expect(duringCount.ranges, '50-line receipt during a count ranges').toBeLessThanOrEqual(325);
+    expect(duringCount.writes, '50-line receipt during a count writes').toBeLessThanOrEqual(350);
+
+    // Worst case: every line is a new lot of a new item, so each one also reads its lot movement and lot balance, and
+    // adds a pending count line and a round update (+4 ranges, +4 docs, +2 writes per line).
+    // Bound: the tracked gate plus that: <= 550 docs, <= 750 ranges, <= 600 writes.
+    expect(trackedDuringCount.pendingCountLines, 'every new lot joins the open whole-branch round').toBeGreaterThanOrEqual(50);
+    expect(trackedDuringCount.documents, '50-line tracked receipt during a count docs read').toBeLessThanOrEqual(550);
+    expect(trackedDuringCount.ranges, '50-line tracked receipt during a count ranges').toBeLessThanOrEqual(750);
+    expect(trackedDuringCount.writes, '50-line tracked receipt during a count writes').toBeLessThanOrEqual(600);
+
+    // One scheduled prepare run: at most 100 source rows and about 100 lines (one item's lots can carry it past).
+    // Documented bound per run: <= 800 docs, <= 600 ranges, <= 210 writes, well inside the invocation read budget
+    // (2,000 ranges, 16,000 docs). Measured: 100 untracked lines in 502 ranges, 501 docs, 101 writes.
+    const prepareStats = await t.run(async (ctx) => {
+      const categoryId = (await ctx.db.query('productCategories').first())!._id;
+      const fields = {
+        branchId: setup.hotBranchId, blind: true, salesMode: 'keep' as const, state: 'preparing' as const, open: false, recountUnits: 4,
+        createdBy: 'test|buyer20', createdByLabel: 'buyer20@example.com', startedAt: now, lastActivityAt: now,
+        totals: { lines: 0, counted: 0, changed: 0, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 0,
+      };
+      const rounds = {
+        branch: await ctx.db.insert('stockCountSessions', { ...fields, scope: { kind: 'branch' } }),
+        category: await ctx.db.insert('stockCountSessions', { ...fields, scope: { kind: 'category', categoryId } }),
+      };
+      const runs: Record<string, { documents: number; ranges: number; writes: number; lines: number; budgetRanges: number }> = {};
+      for (const [name, sessionId] of Object.entries(rounds)) {
+        for (let run = 0; run < 3; run++) {
+          const before = (await ctx.db.get(sessionId))!;
+          if (before.state !== 'preparing') break;
+          const { db, stats } = countDb(ctx.db);
+          const wrapped = { ...ctx, db } as unknown as MutationCtx;
+          await prepareCountPage(wrapped, sessionId, before.prepareCursor ?? '');
+          const after = (await ctx.db.get(sessionId))!;
+          expect(after.prepareError, `${name} run ${run} failed`).toBeUndefined();
+          runs[`${name}_${run}`] = { ...stats, lines: after.totals.lines - before.totals.lines, budgetRanges: readBudget(wrapped).ranges };
+        }
+        // The scheduled follow-up runs find the round closed and do nothing.
+        await ctx.db.patch(sessionId, { state: 'cancelled' });
+      }
+      return runs;
+    });
+    expect(Object.keys(prepareStats).length).toBeGreaterThanOrEqual(4);
+    for (const [name, run] of Object.entries(prepareStats)) {
+      expect(run.lines, `${name} lines`).toBeLessThanOrEqual(200);
+      expect(run.documents, `${name} docs read`).toBeLessThanOrEqual(800);
+      expect(run.ranges, `${name} ranges`).toBeLessThanOrEqual(600);
+      expect(run.writes, `${name} writes`).toBeLessThanOrEqual(210);
+    }
   });
 });

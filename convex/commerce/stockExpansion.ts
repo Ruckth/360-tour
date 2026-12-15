@@ -19,7 +19,7 @@ import {
 } from './private/stockTransfers';
 import { canReadCheckoutOrder } from '../pos/model';
 import { appendRecordHistory } from '../audit/model';
-import { refuseItemsInOpenCount } from './private/stockCount';
+import { refuseItemInAnyOpenCount, refuseItemsInOpenCount } from './private/stockCount';
 
 const scope = { branchId: v.id('branches'), variantId: v.id('productVariants') };
 const transferId = v.id('stockTransfers');
@@ -244,6 +244,7 @@ export const enableLotTracking = staffMutation({
       if (variant && !variant.lotTracked) await ctx.db.patch(variant._id, { lotTracked: true });
       return config._id;
     }
+    await refuseItemInAnyOpenCount(ctx, args.variantId);
     const blocker = await lotEnablement(ctx, args.variantId);
     if (blocker) expansionError('STOCK_LOT_ONBOARDING_REQUIRED', blocker.reason);
     await ctx.db.patch(args.variantId, { lotTracked: true });
@@ -300,6 +301,7 @@ export const convertLotTracking = staffMutation({
       if (previous.fingerprint !== fingerprint) expansionError('STOCK_KEY_CONFLICT', 'This conversion reference was already used for different stock.');
       return tracking._id;
     }
+    await refuseItemInAnyOpenCount(ctx, args.variantId);
     const [variant, levels] = await Promise.all([
       ctx.db.get(args.variantId),
       ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', args.variantId)).take(101),

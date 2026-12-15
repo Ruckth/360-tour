@@ -5,8 +5,8 @@ import { appendRecordHistory } from '../audit/model';
 import { requireBranchAccess } from '../branches/model';
 import {
   addFoundLotToCount, addItemToCount, cancelCountRound, COUNT_MAX_QUANTITY, COUNT_RECOUNT_DEFAULT, findCountLine, listCountRounds,
-  prepareCountPage as prepareCountRoundPage, previewCountRound, readCountHeader, readCountLines, resolveCountLine, saveCountEntries,
-  sendCountRound, startCountRound,
+  prepareCountPage as prepareCountRoundPage, previewCountRound, readCountHeader, readCountLines, resolveCountLine, retryPreparingRound,
+  saveCountEntries, sendCountRound, startCountRound,
 } from './private/stockCount';
 import { stockError } from './private/stockLedger';
 import { countEntryMode, countLineStatus, countScopeInput } from './stockValidators';
@@ -91,6 +91,14 @@ export const sendCountForReview = staffMutation({
   capability: 'checkout', scope: selected,
   args: { ...round, asPartial: v.optional(v.boolean()) },
   handler: (ctx, args) => sendCountRound(ctx, ctx.staff, args),
+});
+
+/** A lead restarts a round stuck in preparing (the header shows `prepareFailed`). Safe to repeat. */
+export const retryCountPrepare = staffMutation({
+  capability: 'checkout', scope: selected,
+  args: round,
+  returns: v.null(),
+  handler: (ctx, args) => retryPreparingRound(ctx, ctx.staff, args),
 });
 
 export const cancelCount = staffMutation({

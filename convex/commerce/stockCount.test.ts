@@ -193,6 +193,63 @@ it('prepares a round of more than 100 lines over several scheduled pages', async
   expect(new Set(rows.map(row => `${String(row.variantId)}:${String(row.lotId)}`)).size).toBe(136);
 });
 
+it('prepares a Category round of products with many variants in bounded runs', async () => {
+  const f = await fixture();
+  const categoryId = await f.t.run(async ctx => {
+    const id = await ctx.db.insert('productCategories', { name: 'Apparel', sort: 2 });
+    for (let p = 0; p < 25; p++) {
+      const name = `Tee ${p}`;
+      const productId = await ctx.db.insert('products', {
+        categoryId: id, name, status: 'active', vatProfile: 'standard', options: [], minPrice: 1, maxPrice: 1, variantCount: 45, sort: 0, revision: 1,
+      });
+      for (let i = 0; i < 45; i++) {
+        const status = i === 44 ? 'archived' as const : 'active' as const;
+        await ctx.db.insert('productVariants', {
+          productId, optionValueIds: [], label: `V${i}`, price: 1, status, revision: 1,
+          ...stockSearchFields({ name, status: 'active' }, { label: `V${i}`, sku: undefined, barcode: undefined }),
+        });
+      }
+    }
+    return id;
+  });
+  const sessionId = await f.start({ scope: { kind: 'category', categoryId } });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId }))
+    .resolves.toMatchObject({ state: 'counting', prepareFailed: false, totals: { lines: 25 * 44 } });
+  const rows = await f.lines(sessionId);
+  expect(new Set(rows.map(row => row.variantId)).size).toBe(25 * 44);
+});
+
+it('records a failed prepare run on the round and lets a lead retry it', async () => {
+  const f = await fixture();
+  const crowded = await f.t.run(async ctx => {
+    const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Crowded', tracked: [] });
+    const { productId } = (await ctx.db.get(variantId))!;
+    // More lots in stock than one item may hold: reading them fails until the data is repaired.
+    for (let i = 0; i < 101; i++) {
+      const expiresAt = Date.now() + 90 * DAY;
+      const lotId = await ctx.db.insert('stockLots', { variantId, code: `C-${i}`, expiresAt });
+      await ctx.db.insert('stockLotBalances', { branchId: f.branchId, variantId, lotId, expiresAt, onHand: 1, inStock: true, revision: 1 });
+    }
+    await ctx.db.insert('stockLevels', { branchId: f.branchId, productId, variantId, onHand: 101, revision: 1 });
+    return variantId;
+  });
+  const sessionId = await f.start();
+  const header = () => f.lead.query(count.countSession, { branchId: f.branchId, sessionId });
+  await expect(header()).resolves.toMatchObject({ state: 'preparing', prepareFailed: true });
+  await expect(f.receiver.mutation(count.retryCountPrepare, { branchId: f.branchId, sessionId })).rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
+  await f.t.run(async ctx => {
+    const row = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_variantId_and_inStock_and_expiresAt', q =>
+      q.eq('branchId', f.branchId).eq('variantId', crowded).eq('inStock', true)).first();
+    await ctx.db.patch(row!._id, { onHand: 0, inStock: false });
+  });
+  await f.lead.mutation(count.retryCountPrepare, { branchId: f.branchId, sessionId });
+  await f.lead.mutation(count.retryCountPrepare, { branchId: f.branchId, sessionId });
+  await f.drain();
+  await expect(header()).resolves.toMatchObject({ state: 'counting', prepareFailed: false, totals: { lines: 106 } });
+  expect(await f.lines(sessionId)).toHaveLength(106);
+  await expect(f.lead.mutation(count.retryCountPrepare, { branchId: f.branchId, sessionId })).rejects.toMatchObject(refusal('COUNT_NOT_PREPARING'));
+});
+
 it('keeps one open round per branch, replays a start key, and lets another branch count', async () => {
   const f = await fixture();
   const args = { branchId: f.branchId, operationKey: 'one', scope: { kind: 'branch' as const } };
@@ -402,24 +459,155 @@ it('sends a full, partial or empty round by the scope rules', async () => {
 it('adds a pending line for stock that arrives after a whole-branch count starts and refuses a full send', async () => {
   const f = await fixture();
   const sessionId = await f.start();
+  const rows = await f.lines(sessionId);
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: rows.map(row => save(row._id as Id<'stockCountLines'>, 1, 0, `n-${String(row._id)}`)) });
   const fresh = await f.t.run(async ctx => {
     const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Late delivery', status: 'archived' });
     await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 5, kind: 'purchase_receipt', sourceKey: 'late', actor: 'buyer' });
+    await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 1, kind: 'purchase_receipt', sourceKey: 'late-2', actor: 'buyer' });
     await writeStockMovement(ctx, { branchId: f.branchId, variantId: f.serum, delta: 2, kind: 'transfer_in', sourceKey: 'late-lot', actor: 'buyer', lotReceipt: { code: 'L-0777', expiresAt: Date.now() + 100 * DAY } });
+    // Listed items and sales add nothing.
+    await writeStockMovement(ctx, { branchId: f.branchId, variantId: f.robe, delta: 3, kind: 'purchase_receipt', sourceKey: 'robe-more', actor: 'buyer' });
+    await writeStockMovement(ctx, { branchId: f.branchId, variantId: f.robe, delta: -1, kind: 'sale', sourceKey: 'robe-sale', actor: 'till' });
     return variantId;
   });
-  const rows = await f.lines(sessionId);
-  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: rows.map(row => save(row._id as Id<'stockCountLines'>, 1, 0, `n-${String(row._id)}`)) });
-  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId }))
-    .resolves.toEqual({ kind: 'newStock', added: 2 });
   const after = await f.lines(sessionId);
   expect(after.filter(row => row.addedAfterStart).map(row => [row.variantId, row.lotCode ?? null, row.status]).sort())
     .toEqual([[f.serum, 'L-0777', 'pending'], [fresh, null, 'pending']].sort());
-  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId }))
-    .rejects.toMatchObject({ data: { code: 'COUNT_NOT_FINISHED', message: 'Count all 8 items, or send it as a partial count.' } });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ totals: { lines: 8, counted: 6, newStock: 2 } });
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId })).rejects.toMatchObject({
+    data: { code: 'COUNT_NEW_STOCK', items: 2, message: '2 items got stock after the count started. Count them, or send it as a partial count.' },
+  });
   const late = after.filter(row => row.addedAfterStart);
   await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: late.map(row => save(row._id as Id<'stockCountLines'>, 2, 0, `l-${String(row._id)}`)) });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ totals: { lines: 8, counted: 8, newStock: 0 } });
   await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ kind: 'sent' });
+  // A round that is not whole-branch gains no lines from new stock.
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId, reason: 'Practice round' });
+  const items = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } });
+  await f.t.run(ctx => writeStockMovement(ctx, { branchId: f.branchId, variantId: fresh, delta: 1, kind: 'purchase_receipt', sourceKey: 'late-3', actor: 'buyer' }));
+  expect(await f.lines(items)).toHaveLength(1);
+});
+
+it('lists new stock right away however many movements came first, and a full send waits for it', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  const rows = await f.lines(sessionId);
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: rows.map(row => save(row._id as Id<'stockCountLines'>, 1, 0, `n-${String(row._id)}`)) });
+  const late = await f.t.run(async ctx => {
+    for (let i = 0; i < 200; i++) await writeStockMovement(ctx, { branchId: f.branchId, variantId: f.robe, delta: 1, kind: 'purchase_receipt', sourceKey: `robe:${i}`, actor: 'buyer' });
+    const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Late item', status: 'archived' });
+    await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 7, kind: 'purchase_receipt', sourceKey: 'late', actor: 'buyer' });
+    return variantId;
+  });
+  const after = await f.lines(sessionId);
+  expect(after.filter(row => row.variantId === late)).toMatchObject([{ status: 'pending', addedAfterStart: true }]);
+  expect(after.filter(row => row.variantId === f.robe)).toHaveLength(1);
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId })).rejects.toMatchObject({
+    data: { code: 'COUNT_NEW_STOCK', message: '1 item got stock after the count started. Count them, or send it as a partial count.' },
+  });
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId, asPartial: true })).resolves.toEqual({ kind: 'sent' });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ state: 'review', partial: true });
+});
+
+it('sends within the read budget after hundreds of receipts since the start', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  const rows = await f.lines(sessionId);
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: rows.map(row => save(row._id as Id<'stockCountLines'>, 1, 0, `n-${String(row._id)}`)) });
+  for (const kind of ['purchase_receipt', 'direct_receipt', 'transfer_in', 'opening'] as const) {
+    for (let b = 0; b < 4; b++) await f.t.run(async ctx => {
+      for (let i = b * 40; i < b * 40 + 40; i++) {
+        const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: `New ${kind} ${i}` });
+        await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 1, kind, sourceKey: `r:${kind}:${i}`, actor: 'buyer' });
+      }
+    });
+  }
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId })).rejects.toMatchObject({ data: { code: 'COUNT_NEW_STOCK', items: 640 } });
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId, asPartial: true })).resolves.toEqual({ kind: 'sent' });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ state: 'review', partial: true, totals: { lines: 646, counted: 6 } });
+});
+
+it('ties a found lot to the real lot when the same code arrives, so the round never lists it twice', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ blind: false });
+  const expiresAt = Date.now() + 120 * DAY;
+  const found = await f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code: 'L-9000', expiresAt });
+  const rows = await f.lines(sessionId);
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: rows.map(row => save(row._id as Id<'stockCountLines'>, row._id === found ? 5 : 1, 0, `n-${String(row._id)}`)) });
+  await f.t.run(ctx => writeStockMovement(ctx, { branchId: f.branchId, variantId: f.serum, delta: 5, kind: 'transfer_in', sourceKey: 'same-code', actor: 'buyer', lotReceipt: { code: 'L-9000', expiresAt } }));
+  const lotId = await f.t.run(async ctx => (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', 'L-9000')).unique())!._id);
+  expect((await f.lines(sessionId)).filter(row => row.lotCode === 'L-9000')).toMatchObject([{ _id: found, lotId, countedQty: 5, systemAtCount: 0 }]);
+  // From now on the line measures against the lot's live balance.
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(found, 9, 1, 'again')] });
+  expect((await f.lines(sessionId)).find(row => row._id === found)).toMatchObject({ systemAtCount: 5, diff: 4 });
+  await expect(f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code: 'L-9000', expiresAt })).resolves.toBe(found);
+  await expect(f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId })).resolves.toEqual({ kind: 'sent' });
+});
+
+it('refuses a found lot for a lot the round already lists, even after it sold out', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  const lot = await f.t.run(async ctx => {
+    const row = await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', 'L-0390')).unique();
+    await writeStockMovement(ctx, { branchId: f.branchId, variantId: f.serum, delta: -4, kind: 'sale', sourceKey: 'sell-out', actor: 'till', lotAllocations: [{ lotId: row!._id, quantity: 4 }] });
+    return row!;
+  });
+  await expect(f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code: 'L-0390', expiresAt: lot.expiresAt }))
+    .rejects.toMatchObject({ data: { code: 'COUNT_LOT_ALREADY_LISTED', message: 'L-0390 is already a lot of this item. Count it in its row above.' } });
+  expect((await f.lines(sessionId)).filter(row => row.lotId === lot._id)).toHaveLength(1);
+});
+
+it('counts a lot that the system places in another bin as a new line of a Bin round', async () => {
+  const f = await fixture();
+  const lots = await f.t.run(async ctx => {
+    const byCode = async (code: string) => (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', code)).unique())!;
+    const [elsewhere, here] = [await byCode('L-0390'), await byCode('L-0431')];
+    await ctx.db.insert('stockBinPositions', { branchId: f.branchId, variantId: f.serum, binId: f.binId, lotId: here._id, quantity: 2 });
+    return { elsewhere, here };
+  });
+  const sessionId = await f.start({ scope: { kind: 'bin', binId: f.binId }, blind: false });
+  expect((await f.lines(sessionId)).map(row => row.lotCode ?? row.label).sort()).toEqual(['L-0431', 'Robe · Standard']);
+  const add = (code: string, expiresAt: number) => f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code, expiresAt });
+  await expect(add('L-0390', lots.elsewhere.expiresAt + DAY)).rejects.toMatchObject(refusal('LOT_EXPIRY_CONFLICT'));
+  const lineId = await add('L-0390', lots.elsewhere.expiresAt);
+  const line = (await f.lines(sessionId)).find(row => row._id === lineId);
+  expect(line).toMatchObject({ lotId: lots.elsewhere._id, binId: f.binId, snapshotOnHand: 0, lotCode: 'L-0390' });
+  expect(line?.foundLot).toBeUndefined();
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(lineId, 3, 0, 'in-bin')] });
+  expect((await f.lines(sessionId)).find(row => row._id === lineId)).toMatchObject({ systemAtCount: 0, diff: 3 });
+  await expect(add('L-0431', lots.here.expiresAt)).rejects.toMatchObject(refusal('COUNT_LOT_ALREADY_LISTED'));
+});
+
+it('returns the stored result when a save is replayed after the round was sent', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } });
+  const robe = lineFor(await f.lines(sessionId), 'Robe')._id;
+  const entry = save(robe, 9, 0, 'once');
+  const first = await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [entry] });
+  await f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId });
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [entry] })).resolves.toMatchObject({ results: first.results });
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [entry, save(robe, 4, 1, 'new')] }))
+    .rejects.toMatchObject(refusal('COUNT_NOT_COUNTING'));
+});
+
+it('keeps each counter’s client keys to themselves', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
+  const rows = await f.lines(sessionId);
+  const robe = lineFor(rows, 'Robe')._id;
+  const lot = lineFor(rows, 'Serum', 'L-0390')._id;
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 3, 0, 'line-1')] });
+  // The same key from another counter is their own save: here a stale one, so a conflict.
+  await expect(f.second.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 3, 0, 'line-1')] }))
+    .resolves.toMatchObject({ results: [{ kind: 'conflict', theirs: { countedQty: 3, byLabel: 'nok@example.com' } }] });
+  await expect(f.second.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(lot, 4, 0, 'lot-a'), save(robe, 5, 1, 'line-1')] }))
+    .resolves.toMatchObject({ results: [{ kind: 'saved', lineId: lot, countedQty: 4 }, { kind: 'saved', lineId: robe, countedQty: 5 }] });
+  const entries = await f.t.run(ctx => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', robe)).collect());
+  expect(entries.map(entry => entry.actorLabel)).toEqual(['nok@example.com', 'aom@example.com']);
+  // The first counter's replay still returns their own result.
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 3, 0, 'line-1')] }))
+    .resolves.toMatchObject({ results: [{ kind: 'saved', countedQty: 3, revision: 1 }] });
 });
 
 it('refuses quick counts and lot counts for items in the open round, but lets other stock work carry on', async () => {
@@ -449,6 +637,80 @@ it('refuses quick counts and lot counts for items in the open round, but lets ot
   await expect(f.lead.mutation(stock.postOperation, {
     branchId: f.otherBranchId, kind: 'count', operationKey: 'q3', reason: 'Shelf check', lines: [{ variantId: f.robe, quantity: 1, expectedRevision: other?.revision ?? 0 }],
   })).resolves.toBeTruthy();
+});
+
+it('refuses a quick count for an item of a Bin or Category round that is still preparing', async () => {
+  const f = await fixture();
+  const quick = (variantId: Id<'productVariants'>, expectedRevision: number, operationKey: string) => f.lead.mutation(stock.postOperation, {
+    branchId: f.branchId, kind: 'count', operationKey, reason: 'Shelf check', lines: [{ variantId, quantity: 8, expectedRevision }],
+  });
+  const category = await f.lead.mutation(count.startCount, { branchId: f.branchId, operationKey: 'c', scope: { kind: 'category', categoryId: f.categoryId } });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId: category })).resolves.toMatchObject({ state: 'preparing' });
+  await expect(quick(f.robe, 1, 'q1')).rejects.toMatchObject(refusal('stock_in_open_count'));
+  await expect(quick(f.unstocked, 0, 'q2')).resolves.toBeTruthy();
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId: category, reason: 'Wrong shelf' });
+  await f.lead.mutation(count.startCount, { branchId: f.branchId, operationKey: 'b', scope: { kind: 'bin', binId: f.binId } });
+  await expect(quick(f.robe, 1, 'q3')).rejects.toMatchObject(refusal('stock_in_open_count'));
+  await expect(quick(f.unstocked, 1, 'q4')).resolves.toBeTruthy();
+});
+
+it('refuses to switch lot tracking on for an item in an open round at any branch', async () => {
+  const f = await fixture();
+  await f.t.run(async ctx => {
+    const owner = await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', 'owner')).unique();
+    await ctx.db.insert('stockGrants', { branchId: f.branchId, staffGrantId: owner!._id, roles: { ...emptyStockRoles, lead: true }, revision: 1, changedBy: 'owner', changedAt: 1 });
+  });
+  await f.start({ branchId: f.otherBranchId, scope: { kind: 'items', variantIds: [f.unstocked] } });
+  await expect(f.owner.mutation(api.commerce.stockExpansion.enableLotTracking, { branchId: f.branchId, variantId: f.unstocked }))
+    .rejects.toMatchObject(refusal('stock_in_open_count'));
+  await f.start({ scope: { kind: 'items', variantIds: [f.robe] } });
+  const robe = await f.level(f.robe);
+  await expect(f.owner.mutation(api.commerce.stockExpansion.convertLotTracking, {
+    branchId: f.branchId, variantId: f.robe, requestId: 'convert-robe',
+    branches: [{ branchId: f.branchId, expectedRevision: robe!.revision, lots: [{ code: 'R-1', expiresAt: Date.now() + 90 * DAY, quantity: 10 }] }],
+  })).rejects.toMatchObject(refusal('stock_in_open_count'));
+});
+
+it('keeps a round within the line cap: items whole, partial when new stock is cut, partial kept on send', async () => {
+  const f = await fixture();
+  const items = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } });
+  const full = { lines: 4_999, counted: 0, changed: 0, overRule: 0 };
+  await f.t.run(ctx => ctx.db.patch(items, { totals: full }));
+  // Serum brings two lots and only one fits.
+  await expect(f.lead.mutation(count.addCountItem, { branchId: f.branchId, sessionId: items, variantId: f.serum }))
+    .rejects.toMatchObject({ data: { code: 'COUNT_LINE_CAP', message: 'This count is full. Count the rest in another round.' } });
+  expect(await f.t.run(async ctx => (await ctx.db.get(items))!.itemIds)).toEqual([f.robe]);
+  // A round cut at the cap stays partial when it is sent.
+  await f.t.run(ctx => ctx.db.patch(items, { partial: true, totals: { ...full, lines: 1 } }));
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId: items, entries: [save(lineFor(await f.lines(items), 'Robe')._id, 10)] });
+  await f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId: items });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId: items })).resolves.toMatchObject({ state: 'review', partial: true });
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId: items, reason: 'Practice round' });
+  // A whole-branch round at the cap: new stock gets no line and the round turns partial.
+  const branch = await f.start();
+  await f.t.run(ctx => ctx.db.patch(branch, { totals: { ...full, lines: 5_000 } }));
+  await f.t.run(async ctx => {
+    const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Over the cap', status: 'archived' });
+    await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 2, kind: 'purchase_receipt', sourceKey: 'over-cap', actor: 'buyer' });
+  });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId: branch }))
+    .resolves.toMatchObject({ partial: true, lineCapReached: true, totals: { lines: 5_000 } });
+});
+
+it('refuses to add an item that brings no lines and leaves the round as it was', async () => {
+  const f = await fixture();
+  const gel = await f.t.run(ctx => seedItem(ctx, f.branchId, f.categoryId, { name: 'Gel', tracked: [] }));
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } });
+  const before = await f.lead.query(count.countSession, { branchId: f.branchId, sessionId });
+  await expect(f.lead.mutation(count.addCountItem, { branchId: f.branchId, sessionId, variantId: gel })).rejects.toMatchObject({
+    data: { code: 'COUNT_ITEM_NO_LOTS', message: 'Gel · Standard has no lots in stock here. Add the lot you find as a found lot.' },
+  });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ revision: before.revision, totals: { lines: 1 } });
+  expect(await f.t.run(async ctx => (await ctx.db.get(sessionId))!.itemIds)).toEqual([f.robe]);
+  // A lead adds it as a found lot instead; a receiver can't add an item outside the round.
+  await expect(f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: gel, code: 'G-1', expiresAt: Date.now() + 90 * DAY }))
+    .rejects.toMatchObject(refusal('COUNT_ITEM_NOT_IN_SCOPE'));
+  await expect(f.lead.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: gel, code: 'G-1', expiresAt: Date.now() + 90 * DAY })).resolves.toBeTruthy();
 });
 
 it('cancels only with a reason, by a lead, and changes no stock', async () => {
@@ -493,7 +755,7 @@ it('finds a counted item by the barcode on its line, then by SKU', async () => {
   await expect(find('CAN-1')).resolves.toMatchObject({ kind: 'notInCount', variantId: f.unstocked, label: 'Candle · Standard' });
   await expect(find('nothing-here')).resolves.toEqual({ kind: 'none' });
   await f.t.run(async ctx => {
-    const robeLine = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId', q => q.eq('sessionId', sessionId).eq('variantId', f.robe)).first();
+    const robeLine = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q => q.eq('sessionId', sessionId).eq('variantId', f.robe)).first();
     await ctx.db.patch(robeLine!._id, { barcode: '8850002' });
   });
   await expect(find('8850002')).resolves.toMatchObject({ kind: 'choose', options: [expect.anything(), expect.anything()] as unknown });
