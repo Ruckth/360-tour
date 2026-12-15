@@ -26,8 +26,8 @@ export function countPageFor(header: CountHeader): CountPage {
 }
 
 /** Reasons the server takes for a line counted short, or over (setCountReasons). Other needs a note. */
-export const SHORT_REASONS = ["damaged", "unrecorded_use", "expired", "entry_error", "other"] as const;
-export const OVER_REASONS = ["found", "entry_error", "other"] as const;
+const SHORT_REASONS = ["damaged", "unrecorded_use", "expired", "entry_error", "other"] as const;
+const OVER_REASONS = ["found", "entry_error", "other"] as const;
 export type CountReason = (typeof SHORT_REASONS)[number] | (typeof OVER_REASONS)[number];
 export const COUNT_NOTE_MAX = 500;
 
