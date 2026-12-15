@@ -231,7 +231,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         });
         if (counted && i < 400) {
           await ctx.db.insert('stockCountEntries', {
-            sessionId: reviewSessionId, lineId, actor: 'test|buyer20', actorLabel: 'buyer20@example.com', quantity: 499, mode: 'replace',
+            sessionId: reviewSessionId, lineId, variantId: variantIds[i % 60], actor: 'test|buyer20', actorLabel: 'buyer20@example.com', quantity: 499, mode: 'replace',
             clientKey: `k${i}`, fingerprint: `f${i}`, countedQty: 499, lineRevision: 1, recountRound: 0, at: now - 500,
           });
         }

@@ -95,6 +95,8 @@ export const stockCountTables = {
   /** One row per save, kept for who-counted-what and the approver rule. `clientKey` dedupes one counter's retries. */
   stockCountEntries: defineTable({
     sessionId: v.id('stockCountSessions'), lineId: v.id('stockCountLines'),
+    /** The line's item: "You counted N items" counts an item's lots once. */
+    variantId: v.id('productVariants'),
     actor: v.string(), actorLabel: v.string(), staffGrantId: v.optional(v.id('staffGrants')),
     quantity: v.number(), mode: countEntryMode, clientKey: v.string(), fingerprint: v.string(),
     /** The line's count and revision after this save, returned when the same key is replayed. */

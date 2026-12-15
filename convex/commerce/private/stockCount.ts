@@ -790,7 +790,7 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
       reasonCode: undefined, note: undefined, newStockPending: undefined,
     });
     await ctx.db.insert('stockCountEntries', {
-      sessionId: session._id, lineId: line._id, actor: actor.tokenIdentifier, actorLabel: actor.email, staffGrantId: actor.grantId,
+      sessionId: session._id, lineId: line._id, variantId: line.variantId, actor: actor.tokenIdentifier, actorLabel: actor.email, staffGrantId: actor.grantId,
       quantity: matchSystem ? countedQty : entry.quantity, mode: entry.mode, clientKey: entry.clientKey, fingerprint, countedQty, lineRevision: revision,
       recountRound: line.recountRound, at: now, ...(matchSystem ? { matchSystem } : {}),
     });

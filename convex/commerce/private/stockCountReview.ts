@@ -57,11 +57,14 @@ function requireRevision(actual: number, expected: number) {
   if (actual !== expected) stockError('STALE_COUNT', 'This count changed since you opened it. Reload to see the latest.');
 }
 
-/** How many lines the actor saved in this round (bounded). Any save at all makes them a counter of the round. */
-async function linesCountedBy(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>, actor: StaffActor) {
+/**
+ * How many items the actor saved counts for in this round (bounded; an item's lots count once), as `lines`. Any save
+ * at all makes them a counter of the round.
+ */
+async function itemsCountedBy(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>, actor: StaffActor) {
   const entries = await stockRead(ctx, () => ctx.db.query('stockCountEntries').withIndex('by_sessionId_and_actor_and_clientKey', q =>
     q.eq('sessionId', sessionId).eq('actor', actor.tokenIdentifier)).take(COUNTED_SHOWN + 1));
-  return { lines: Math.min(new Set(entries.map(entry => entry.lineId)).size, COUNTED_SHOWN), atLeast: entries.length > COUNTED_SHOWN };
+  return { lines: Math.min(new Set(entries.map(entry => entry.variantId)).size, COUNTED_SHOWN), atLeast: entries.length > COUNTED_SHOWN };
 }
 
 type Leads = Awaited<ReturnType<typeof activeLeads>>;
@@ -84,7 +87,7 @@ async function otherLeadMayApprove(ctx: QueryCtx, sessionId: Id<'stockCountSessi
  * and the round is marked self-approved.
  */
 async function approvalFor(ctx: QueryCtx, session: Session, actor: StaffActor, access: Awaited<ReturnType<typeof readCountAccess>>) {
-  const [counted, leads] = await Promise.all([linesCountedBy(ctx, session._id, actor), activeLeads(ctx, session.branchId)]);
+  const [counted, leads] = await Promise.all([itemsCountedBy(ctx, session._id, actor), activeLeads(ctx, session.branchId)]);
   const selfApproval = counted.lines > 0;
   const status = session.state !== 'review' ? 'closed' as const
     : access.owner || !selfApproval ? 'ready' as const

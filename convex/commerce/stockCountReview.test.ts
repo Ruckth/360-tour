@@ -284,10 +284,11 @@ it('lets a counter recount and keeps totals right when a changed line goes back 
 
 it('makes another lead approve when two leads look after the branch and the approver counted', async () => {
   const f = await fixture({ twoLeads: true });
-  const sessionId = await sentRound(f, [f.robe, f.candle], { Robe: 9, Candle: 0 }, f.lead);
-  await expect(f.review(sessionId)).resolves.toMatchObject({ approval: { status: 'anotherLead', activeLeads: 2, counted: { lines: 2 } } });
+  // Serum's two lots are one item.
+  const sessionId = await sentRound(f, [f.robe, f.candle, f.serum], { Robe: 9, Candle: 0, 'Serum L-0390': 4, 'Serum L-0431': 5 }, f.lead);
+  await expect(f.review(sessionId)).resolves.toMatchObject({ approval: { status: 'anotherLead', activeLeads: 2, counted: { lines: 3 } } });
   await expect(f.approve(sessionId)).rejects.toMatchObject({
-    data: { code: 'COUNT_APPROVER_COUNTED', message: 'You counted 2 items in this count, so another lead must approve it.' },
+    data: { code: 'COUNT_APPROVER_COUNTED', message: 'You counted 3 items in this count, so another lead must approve it.' },
   });
   await expect(f.approve(sessionId, f.lead, { confirmSelfApproval: true })).rejects.toMatchObject(refusal('COUNT_APPROVER_COUNTED'));
   await expect(f.review(sessionId, f.lead2)).resolves.toMatchObject({ approval: { status: 'ready', counted: { lines: 0 } } });
