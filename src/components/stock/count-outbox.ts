@@ -9,8 +9,13 @@ type SessionId = Id<"stockCountSessions">;
  * took none. `unsure`: the count went out before and may have landed, though this answer says it wasn't taken.
  */
 export type OutboxAnswer =
-  | { kind: "conflict"; revision: number; theirs: { countedQty: number | null; byLabel: string | null; at: number | null } }
+  | {
+    kind: "conflict"; revision: number; theirs: { countedQty: number | null; byLabel: string | null; at: number | null };
+    /** The choice last sent on this card, with its client key: the same choice tapped again resends that key. */
+    attempt?: ConflictAttempt;
+  }
   | { kind: "refused"; code: string; message: string; unsure?: true };
+export type ConflictAttempt = { choice: "add" | "use" | "keep"; key: string };
 
 /**
  * A count waiting on this phone: the text the counter typed, the line revision it was typed against,
@@ -93,8 +98,10 @@ const isAnswer = (value: unknown): value is OutboxAnswer => {
     return typeof answer.code === "string" && typeof answer.message === "string" && (answer.unsure === undefined || answer.unsure === true);
   }
   const theirs = answer?.theirs as Partial<Record<string, unknown>> | null | undefined;
+  const attempt = answer?.attempt as Partial<Record<string, unknown>> | undefined;
   return answer?.kind === "conflict" && Number.isSafeInteger(answer.revision) && isCount(theirs?.countedQty)
-    && (theirs?.byLabel === null || typeof theirs?.byLabel === "string") && isCount(theirs?.at);
+    && (theirs?.byLabel === null || typeof theirs?.byLabel === "string") && isCount(theirs?.at)
+    && (attempt === undefined || (["add", "use", "keep"].includes(attempt?.choice as string) && typeof attempt?.key === "string"));
 };
 const isEntry = (value: unknown): value is OutboxEntry => {
   const entry = value as Partial<OutboxEntry> | null;

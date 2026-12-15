@@ -7,7 +7,7 @@ import { useConnected } from "@/components/checkout/pay-desk-backend";
 import { COUNT_SAVE_BATCH, COUNT_SAVE_DELAY, parseCount, type CountEntryProblem } from "./count-display";
 import {
   answerOutbox, asShown, holdsOutbox, loadOutbox, releaseOutbox, restoreOutbox, saveOutbox, sheetLockName, watchOutbox,
-  type OutboxEntry,
+  type ConflictAttempt, type OutboxEntry,
 } from "./count-outbox";
 import { claimSheet } from "./count-sheet-lock";
 import { createOperationKey } from "./stock-format";
@@ -44,6 +44,11 @@ export type CountConflict = {
   restored?: boolean;
   /** Why the last choice on this card was refused, shown inside the card. */
   failure?: unknown;
+  /**
+   * The choice sent last with no answer heard (lost, or the page went away): tapped again, it resends the same key,
+   * so the server's dedupe returns what it saved and an addition never counts twice.
+   */
+  attempt?: ConflictAttempt;
 };
 type Saved = { countedQty: number; revision: number };
 type Store = {
@@ -126,7 +131,8 @@ function adopt(store: Store, entry: OutboxEntry, due: OutboxEntry | undefined) {
   if (answer?.kind === "conflict") {
     // Who counted isn't kept on the phone (a set kept before that was still carries a name): the card names no one.
     const theirs = { ...answer.theirs, byLabel: null };
-    store.conflicts.set(lineId, { lineId, mine: Number(text), revision: answer.revision, theirs, key, seq, restored: true });
+    const attempt = answer.attempt ? { attempt: answer.attempt } : {};
+    store.conflicts.set(lineId, { lineId, mine: Number(text), revision: answer.revision, theirs, key, seq, restored: true, ...attempt });
   }
   if (due) store.due.set(lineId, due);
   store.seq = Math.max(store.seq, seq, due?.seq ?? 0);
@@ -141,8 +147,9 @@ function restored(entries: OutboxEntry[], online: boolean): Store {
 }
 
 /** A conflict card as the phone keeps it. Who counted stays off the phone: the card back from it names no one. */
-const conflictEntry = ({ lineId, mine, revision, theirs, key, seq }: CountConflict): OutboxEntry => ({
-  lineId, text: String(mine), base: revision, key, seq, sent: true, answer: { kind: "conflict", revision, theirs: { ...theirs, byLabel: null } },
+const conflictEntry = ({ lineId, mine, revision, theirs, key, seq, attempt }: CountConflict): OutboxEntry => ({
+  lineId, text: String(mine), base: revision, key, seq, sent: true,
+  answer: { kind: "conflict", revision, theirs: { ...theirs, byLabel: null }, ...(attempt ? { attempt } : {}) },
 });
 
 /**
@@ -542,7 +549,8 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
       // Offline, a match is kept as the number shown (see `asShown`).
       ...(matchSystem && state === "queued" && online ? { matchSystem } : {}),
     });
-    if (conflict && parsed.kind === "value") conflicts.set(line._id, { ...conflict, mine: parsed.value });
+    // A choice sent for the old number is a different save: the next tap makes a new key.
+    if (conflict && parsed.kind === "value" && parsed.value !== conflict.mine) conflicts.set(line._id, { ...conflict, mine: parsed.value, attempt: undefined });
     if (state === "queued") schedule();
     publish();
   }
@@ -573,26 +581,29 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     const conflict = conflicts.get(lineId);
     if (!conflict || !owning.current) return;
     const at = epoch.current;
-    conflicts.set(lineId, { ...conflict, failure: undefined });
+    // The same choice tapped again goes out under the key it went out with, kept on the phone before it is sent.
+    const again = conflict.attempt?.choice === choice;
+    const attempt = again ? conflict.attempt! : { choice, key: createOperationKey("count") };
+    conflicts.set(lineId, { ...conflict, failure: undefined, attempt });
     publish();
     const { branchId, sessionId, staff, resolveCountConflict } = backend.current;
     // The line or the round takes no count now: the card goes, and the count shows as not taken until the counter
-    // has seen it (OK). Keep theirs needs nothing taken, so it just ends.
-    const notTaken = (refusal: CountRefusal) => {
+    // has seen it (OK). Keep theirs needs nothing taken, so it just ends. `unsure`: it went out before, and may have landed.
+    const notTaken = (refusal: CountRefusal, unsure = false) => {
       conflicts.delete(lineId);
       if (choice === "keep") drafts.delete(lineId);
-      else drafts.set(lineId, { text: String(conflict.mine), base: conflict.revision, key: conflict.key, seq: conflict.seq, sent: true, state: "refused", refusal });
+      else drafts.set(lineId, { text: String(conflict.mine), base: conflict.revision, key: conflict.key, seq: conflict.seq, sent: true, state: "refused", refusal, ...(unsure ? { unsure } : {}) });
     };
     try {
       const result = await resolveCountConflict({
-        branchId, sessionId, lineId, choice,
-        quantity: conflict.mine, expectedRevision: conflict.revision, clientKey: createOperationKey("count"),
+        branchId, sessionId, lineId, choice, quantity: conflict.mine, expectedRevision: conflict.revision, clientKey: attempt.key,
       });
+      // Answered: the key is spent, and the next choice gets a new one.
       if (result.kind === "conflict") {
-        conflicts.set(lineId, { ...conflict, revision: result.revision, theirs: result.theirs });
+        conflicts.set(lineId, { ...conflict, revision: result.revision, theirs: result.theirs, attempt: undefined });
       } else if (result.kind === "refused") {
         const refusal = { data: { code: result.code, message: result.message } } satisfies CountRefusal;
-        if (CHOICE_REFUSALS.has(result.code)) conflicts.set(lineId, { ...conflict, failure: refusal });
+        if (CHOICE_REFUSALS.has(result.code)) conflicts.set(lineId, { ...conflict, failure: refusal, attempt: undefined });
         else notTaken(refusal);
       } else {
         if (result.countedQty !== null) keep(store.current, lineId, { countedQty: result.countedQty, revision: result.revision });
@@ -603,8 +614,9 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
     } catch (error) {
       const code = codeOf(error);
       const message = errorData(error)?.message;
-      if (code && NEVER_TAKEN.has(code)) notTaken({ data: { code, message: typeof message === "string" ? message : "" } });
-      else conflicts.set(lineId, { ...conflict, failure: error });
+      // Refused before the server looks the key up: a choice that went out before may have landed all the same.
+      if (code && NEVER_TAKEN.has(code)) notTaken({ data: { code, message: typeof message === "string" ? message : "" } }, again && choice !== "keep");
+      else conflicts.set(lineId, { ...conflict, failure: error, attempt });
     }
     if (owning.current && epoch.current === at) {
       publish();

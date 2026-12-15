@@ -1028,6 +1028,53 @@ describe("conflict choices", () => {
     expect(stored()).toEqual([expect.objectContaining({ text: "4", answer: { kind: "refused", code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." } })]);
   });
 
+  it("sends a choice tapped again after a lost answer under the same key, so Add mine never counts twice", async () => {
+    const server = await cardOpen();
+    // Like the server: a key it holds returns its stored result; a stale revision is a conflict; `add` adds.
+    resolveCount().mockImplementation((args: { lineId: string; choice: string; quantity: number; expectedRevision: number; clientKey: string }) => {
+      const prior = server.results.get(args.clientKey);
+      if (prior) return Promise.resolve(prior.result);
+      const row = server.rows.get(args.lineId)!;
+      if (row.rev !== args.expectedRevision) {
+        return Promise.resolve({ kind: "conflict", lineId: args.lineId, clientKey: args.clientKey, revision: row.rev, theirs: { countedQty: row.qty, byLabel: "me@example.com", at: 2 } });
+      }
+      const qty = args.choice === "add" ? (row.qty ?? 0) + args.quantity : args.quantity;
+      server.rows.set(args.lineId, { rev: row.rev + 1, qty });
+      const result = { kind: "saved", lineId: args.lineId, clientKey: args.clientKey, countedQty: qty, revision: row.rev + 1 };
+      server.results.set(args.clientKey, { fingerprint: "", result });
+      // The first one lands, and the page goes away before its answer.
+      return resolveCount().mock.calls.length === 1 ? new Promise(() => {}) : Promise.resolve(result);
+    });
+    await act(async () => { void hook.current.resolve(lineId("line_a"), "add"); });
+    expect(server.rows.get("line_a")).toEqual({ rev: 2, qty: 13 });
+    await reload();
+    expect(hook.current.conflicts).toEqual([expect.objectContaining({ mine: 4, revision: 1 })]);
+    await choose("add");
+    const keys = resolveCount().mock.calls.map(([args]) => (args as { clientKey: string }).clientKey);
+    expect(keys).toEqual([keys[0], keys[0]]);
+    expect(hook.current.conflicts).toEqual([]);
+    expect(hook.current.countedOf(line("line_a", 1))).toBe(13);
+    expect(server.rows.get("line_a")).toEqual({ rev: 2, qty: 13 });
+    expect(stored()).toEqual([]);
+  });
+
+  it("makes a new key once a choice is answered, and says a resent choice the round refuses may have landed", async () => {
+    await cardOpen();
+    resolveCount()
+      .mockResolvedValueOnce({ kind: "conflict", lineId: "line_a", clientKey: "k", revision: 2, theirs: { countedQty: 10, byLabel: "nok@example.com", at: 2 } })
+      .mockRejectedValueOnce(new Error("connection lost"))
+      .mockRejectedValueOnce(new ConvexError({ code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." }));
+    await choose("add");
+    await choose("add");
+    expect(hook.current.conflicts).toEqual([expect.objectContaining({ revision: 2, failure: expect.anything() })]);
+    await choose("add");
+    const keys = resolveCount().mock.calls.map(([args]) => (args as { clientKey: string }).clientKey);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[1]);
+    expect(hook.current.draftOf(lineId("line_a"))).toMatchObject({ state: "refused", unsure: true });
+    expect(hook.current.status).toMatchObject({ refused: 1, unsure: 1 });
+  });
+
   it("ends the card on Keep theirs once the round stopped taking counts: theirs stays either way", async () => {
     await cardOpen();
     resolveCount().mockRejectedValue(new ConvexError({ code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." }));
