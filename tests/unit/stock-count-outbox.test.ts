@@ -989,6 +989,56 @@ describe("a tab that lost the round and hasn't heard yet", () => {
   });
 });
 
+describe("conflict choices", () => {
+  const resolveCount = () => mutation(api.commerce.stockCount.resolveCountConflict);
+  const choose = (choice: "add" | "use" | "keep") => act(async () => { await hook.current.resolve(lineId("line_a"), choice); });
+  /** Someone else counted 9 on the line first: this counter's 4 comes back as a card. */
+  async function cardOpen() {
+    const server = fakeServer();
+    server.rows.set("line_a", { rev: 1, qty: 9 });
+    await mount();
+    await edit(line("line_a"), "4");
+    await wait();
+    expect(hook.current.conflicts).toEqual([expect.objectContaining({ lineId: "line_a", mine: 4 })]);
+    return server;
+  }
+
+  it.each(["add", "use"] as const)("turns the card into a count not taken when the line refuses %s mine, until OK", async (choice) => {
+    await cardOpen();
+    resolveCount().mockResolvedValue({ kind: "refused", lineId: "line_a", clientKey: "k", code: "COUNT_LINE_LOCKED", message: "Only the lines sent back can be counted now." });
+    await choose(choice);
+    expect(hook.current.conflicts).toEqual([]);
+    expect(hook.current.draftOf(lineId("line_a"))).toMatchObject({ text: "4", state: "refused", refusal: { data: { code: "COUNT_LINE_LOCKED" } } });
+    expect(hook.current.status).toMatchObject({ unsaved: 0, refused: 1 });
+    // Kept on the phone until the counter has seen it, never as a card again.
+    await reload();
+    expect(hook.current.conflicts).toEqual([]);
+    expect(hook.current.status).toMatchObject({ unsaved: 0, refused: 1 });
+    await act(async () => hook.current.dismissRefused());
+    expect(hook.current.status.refused).toBe(0);
+    expect(stored()).toEqual([]);
+  });
+
+  it("turns the card into a count not taken when the round stopped taking counts", async () => {
+    await cardOpen();
+    resolveCount().mockRejectedValue(new ConvexError({ code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." }));
+    await choose("use");
+    expect(hook.current.conflicts).toEqual([]);
+    expect(hook.current.status).toMatchObject({ unsaved: 0, refused: 1 });
+    expect(stored()).toEqual([expect.objectContaining({ text: "4", answer: { kind: "refused", code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." } })]);
+  });
+
+  it("ends the card on Keep theirs once the round stopped taking counts: theirs stays either way", async () => {
+    await cardOpen();
+    resolveCount().mockRejectedValue(new ConvexError({ code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." }));
+    await choose("keep");
+    expect(hook.current.conflicts).toEqual([]);
+    expect(hook.current.draftOf(lineId("line_a"))).toBeUndefined();
+    expect(hook.current.status).toMatchObject({ unsaved: 0, refused: 0 });
+    expect(stored()).toEqual([]);
+  });
+});
+
 describe("Web Locks hand-offs", () => {
   beforeEach(() => setLocks(webLocks()));
   afterEach(() => Reflect.deleteProperty(window.navigator, "locks"));

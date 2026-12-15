@@ -69,6 +69,8 @@ type Delivery = { keys: Set<string>; lines: Set<LineId>; back: boolean };
 const WAITING: ReadonlySet<CountDraftState> = new Set(["queued", "saving", "failed"]);
 /** Batch errors no resend fixes: the round, the counter or their access. The counts weren't taken. */
 const NEVER_TAKEN: ReadonlySet<string> = new Set(["COUNT_NOT_COUNTER", "STOCK_FORBIDDEN", "COUNT_NOT_COUNTING", "COUNT_NOT_FOUND"]);
+/** A line's refusal of one conflict choice that another choice gets past (Add mine past the cap): the card stays. */
+const CHOICE_REFUSALS: ReadonlySet<string> = new Set(["COUNT_TOO_LARGE"]);
 /** A conflict answered by a save of the counter's own: the server names who saved by their email. */
 const ownSave = (label: string | null, staff: string | null) => !!label && !!staff && label.toLowerCase() === staff.toLowerCase();
 const errorData = (error: unknown) => (error as { data?: { code?: unknown; message?: unknown } } | null)?.data;
@@ -566,13 +568,21 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
   }
 
   async function resolve(lineId: LineId, choice: "add" | "use" | "keep") {
-    const { drafts, conflicts } = store.current;
+    const box = store.current;
+    const { drafts, conflicts } = box;
     const conflict = conflicts.get(lineId);
     if (!conflict || !owning.current) return;
     const at = epoch.current;
     conflicts.set(lineId, { ...conflict, failure: undefined });
     publish();
     const { branchId, sessionId, staff, resolveCountConflict } = backend.current;
+    // The line or the round takes no count now: the card goes, and the count shows as not taken until the counter
+    // has seen it (OK). Keep theirs needs nothing taken, so it just ends.
+    const notTaken = (refusal: CountRefusal) => {
+      conflicts.delete(lineId);
+      if (choice === "keep") drafts.delete(lineId);
+      else drafts.set(lineId, { text: String(conflict.mine), base: conflict.revision, key: conflict.key, seq: conflict.seq, sent: true, state: "refused", refusal });
+    };
     try {
       const result = await resolveCountConflict({
         branchId, sessionId, lineId, choice,
@@ -581,7 +591,9 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
       if (result.kind === "conflict") {
         conflicts.set(lineId, { ...conflict, revision: result.revision, theirs: result.theirs });
       } else if (result.kind === "refused") {
-        conflicts.set(lineId, { ...conflict, failure: { data: { code: result.code, message: result.message } } satisfies CountRefusal });
+        const refusal = { data: { code: result.code, message: result.message } } satisfies CountRefusal;
+        if (CHOICE_REFUSALS.has(result.code)) conflicts.set(lineId, { ...conflict, failure: refusal });
+        else notTaken(refusal);
       } else {
         if (result.countedQty !== null) keep(store.current, lineId, { countedQty: result.countedQty, revision: result.revision });
         conflicts.delete(lineId);
@@ -589,15 +601,17 @@ export function useCountAutosave({ branchId, sessionId, delay = COUNT_SAVE_DELAY
         if (result.kind === "saved") setSavedAt(Date.now());
       }
     } catch (error) {
-      conflicts.set(lineId, { ...conflict, failure: error });
+      const code = codeOf(error);
+      const message = errorData(error)?.message;
+      if (code && NEVER_TAKEN.has(code)) notTaken({ data: { code, message: typeof message === "string" ? message : "" } });
+      else conflicts.set(lineId, { ...conflict, failure: error });
     }
     if (owning.current && epoch.current === at) {
       publish();
       return;
     }
     // The round moved to another sheet meanwhile: the phone still learns how this card ended.
-    const now = conflicts.get(lineId);
-    answerOutbox(sessionId, staff, new Map([[conflict.key, now ? conflictEntry(now) : null]]));
+    answerOutbox(sessionId, staff, new Map([[conflict.key, outbox(box).find((entry) => entry.key === conflict.key) ?? null]]));
   }
 
   const all = [...view.drafts.values()];

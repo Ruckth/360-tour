@@ -484,15 +484,40 @@ describe("two counters on one line", () => {
       revision: 4,
     }));
     const resolve = mutation(api.commerce.stockCount.resolveCountConflict);
-    resolve.mockRejectedValueOnce(new ConvexError({ code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." }));
+    resolve.mockRejectedValueOnce(new ConvexError({ code: "STALE_COUNT", message: "This count changed since you opened it." }));
     await showSheet(header(), [line("Shampoo")]);
     await typeAndWait(box("Shampoo"), "7");
     expect(conflictCard()!.closest('[aria-live="polite"]')).not.toBeNull();
     await click(button("Add mine · total 11")!);
-    expect(conflictCard()!.querySelector('[role="alert"]')!.textContent).toBe("This count isn't taking counts now.");
+    expect(conflictCard()!.querySelector('[role="alert"]')!.textContent).toBe("This count changed since you opened it. Reload to see the latest.");
     resolve.mockResolvedValueOnce({ kind: "refused", lineId: "line_1", clientKey: "k", code: "COUNT_TOO_LARGE", message: "That number is too large." });
     await click(button("Add mine · total 11")!);
     expect(conflictCard()!.querySelector('[role="alert"]')!.textContent).toBe("That number is too large.");
+  });
+
+  it("turns a counter's card into a count not taken once the round is sent, so OK lets them wait", async () => {
+    saveCounts().mockImplementation(async ({ entries }: { entries: Entry[] }) => ({
+      results: [{ kind: "conflict", lineId: entries[0].lineId, clientKey: entries[0].clientKey, revision: 3, theirs: { countedQty: 4, byLabel: "Nok", at: 1 } }],
+      revision: 4,
+    }));
+    mutation(api.commerce.stockCount.resolveCountConflict).mockImplementation(async (args: { lineId: string; clientKey: string }) => (
+      { kind: "refused", lineId: args.lineId, clientKey: args.clientKey, code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." }
+    ));
+    const counter = { canCount: true, notCounter: false, canLead: false, canSend: false, canCancel: false, canAddItems: false };
+    await showSheet(header({ permissions: counter }), [line("Shampoo")]);
+    await typeAndWait(box("Shampoo"), "7");
+    expect(conflictCard()).not.toBeNull();
+    // A lead sends the round for review while the card is open.
+    query(api.commerce.stockCount.countSession, () => header({ state: "review", submittedAt: 1, permissions: { ...counter, canCount: false } }));
+    await render(createElement(CountSheet, { sessionId }));
+    await click(button("Add mine · total 11")!);
+    expect(conflictCard()).toBeNull();
+    expect(text()).toContain("1 count wasn't taken: the round was sent.");
+    expect(rowOf("variant_Shampoo")).toContain("Yours: 7 · not taken");
+    expect(hasDirtyUnsavedGuard()).toBe(false);
+    await click(button("OK")!);
+    expect(document.querySelector('[data-testid="count-waiting"]')).not.toBeNull();
+    expect(loadOutbox(sessionId, null)).toEqual([]);
   });
 });
 
