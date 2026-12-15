@@ -1152,7 +1152,7 @@
           "countersHint": "Leer lassen, dann kann jede Person mit Wareneingangs- oder Leitungsrolle zählen. Benannte Zählende verhindern Eingaben anderer.",
           "keepSelling": "Weiter verkaufen",
           "keepSellingHint": "Der Verkauf läuft weiter. Jede Differenz nutzt den Bestand zum Zeitpunkt der Zählung des Artikels.",
-          "rule": "Nachzählregel · ab {count} Einheiten",
+          "rule": "Nachzählregel · ab {count, plural, one {# Einheit} other {# Einheiten}}",
           "ruleHint": "Zeilen mit so vielen Einheiten Abweichung werden bei der Prüfung markiert. Der Inhaber ändert das in den Lagereinstellungen.",
           "submit": "Inventur starten",
           "submitWith": "Inventur starten · {count, plural, one {# Artikel} other {# Artikel}}",
@@ -1307,7 +1307,9 @@
           "unitsOrMore": "Einheiten oder mehr",
           "help": "Eine gezählte Zeile mit so vielen Einheiten Abweichung wird bei der Prüfung markiert: Die Lagerleitung gibt sie zur Nachzählung zurück oder nennt einen Grund. Später gestartete Inventuren nutzen die neue Regel.",
           "invalid": "Geben Sie eine ganze Zahl von 1 bis 1.000.000 Einheiten ein.",
-          "saved": "{branch}: Nachzählregel jetzt ab {count} Einheiten"
+          "saved": "{branch}: Nachzählregel jetzt ab {count, plural, one {# Einheit} other {# Einheiten}}",
+          "bothSaved": "{branch}: {state} · gilt jetzt für neue Zahlungen. Nachzählregel jetzt ab {count, plural, one {# Einheit} other {# Einheiten}}.",
+          "partSaved": "{branch}: {state} ist gespeichert. Die Nachzählregel wurde nicht gespeichert und gilt weiter ab {count, plural, one {# Einheit} other {# Einheiten}}. Versuchen Sie es erneut."
         },
         "errors": {
           "generic": "Etwas ist schiefgelaufen. Versuchen Sie es erneut.",
@@ -1332,7 +1334,8 @@
           "recountPending": "Zählen Sie zuerst alle zurückgegebenen Zeilen.",
           "notCancellable": "Diese Inventur wird bereits gebucht und kann nicht abgebrochen werden.",
           "notPreparing": "Diese Inventur ist bereit. Laden Sie neu, um sie zu sehen.",
-          "forbidden": "Ihnen fehlt dafür die Lagerberechtigung an diesem Standort."
+          "forbidden": "Ihnen fehlt dafür die Lagerberechtigung an diesem Standort.",
+          "countersLimit": "Benennen Sie höchstens {max} Zählende."
         }
       }
     },

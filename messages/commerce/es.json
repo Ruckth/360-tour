@@ -1152,7 +1152,7 @@
           "countersHint": "Déjalo vacío y cualquiera con rol de recepción o responsable puede contar. Nombrar contadores impide que otros escriban en este recuento.",
           "keepSelling": "Seguir vendiendo",
           "keepSellingHint": "Las ventas siguen. Cada diferencia usa el stock del momento en que se contó el artículo.",
-          "rule": "Regla de recuento · {count}+ unidades",
+          "rule": "Regla de recuento · {count, plural, one {#+ unidad} other {#+ unidades}}",
           "ruleHint": "Las líneas con esa diferencia se marcan al revisar. El propietario puede cambiarla en los ajustes de stock.",
           "submit": "Iniciar recuento",
           "submitWith": "Iniciar recuento · {count, plural, one {# artículo} other {# artículos}}",
@@ -1307,7 +1307,9 @@
           "unitsOrMore": "unidades o más",
           "help": "Una línea contada con esa diferencia se marca al revisar: el responsable la devuelve para recontar o da un motivo. Los recuentos iniciados después usan la nueva regla.",
           "invalid": "Introduce un número entero de unidades de 1 a 1.000.000.",
-          "saved": "{branch}: la regla de recuento ahora es {count}+ unidades"
+          "saved": "{branch}: la regla de recuento ahora es {count, plural, one {#+ unidad} other {#+ unidades}}",
+          "bothSaved": "{branch}: {state} · ya se aplica a los pagos nuevos. La regla de recuento ahora es {count, plural, one {#+ unidad} other {#+ unidades}}.",
+          "partSaved": "{branch}: {state} está guardado. La regla de recuento no se guardó, así que sigue en {count, plural, one {#+ unidad} other {#+ unidades}}. Inténtalo de nuevo."
         },
         "errors": {
           "generic": "Algo salió mal. Inténtalo de nuevo.",
@@ -1332,7 +1334,8 @@
           "recountPending": "Primero cuenta todas las líneas devueltas.",
           "notCancellable": "Este recuento ya se está ajustando y no se puede cancelar.",
           "notPreparing": "Este recuento está listo. Recarga para verlo.",
-          "forbidden": "No tienes el permiso de stock necesario en esta sede."
+          "forbidden": "No tienes el permiso de stock necesario en esta sede.",
+          "countersLimit": "Indica como máximo {max} contadores."
         }
       }
     },

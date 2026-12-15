@@ -8,10 +8,12 @@ import type { Id } from "convex/_generated/dataModel";
 import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { CountSheet } from "@/components/stock/CountSheet";
 import type { CountHeader, CountLine } from "@/components/stock/count-display";
 import { StartCountSheet } from "@/components/stock/StartCountSheet";
 import { StockCountsView } from "@/components/stock/StockCountsView";
+import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 
 const branchId = "branch_1" as Id<"branches">;
 const sessionId = "session_1" as Id<"stockCountSessions">;
@@ -22,6 +24,9 @@ const mock = vi.hoisted(() => ({
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
   picker: null as null | { onSelectMany?: (rows: unknown[]) => void },
   push: vi.fn(),
+  /** The sheet's paging: Exhausted unless a test says there is more. */
+  status: "Exhausted" as string,
+  loadMore: vi.fn(),
 }));
 
 const answer = (ref: FunctionReference<"query">, args: Record<string, unknown>) => mock.queries.get(getFunctionName(ref))?.(args);
@@ -31,8 +36,8 @@ vi.mock("convex/react", () => ({
     Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => [key, answer(query, args)])),
   usePaginatedQuery: (ref: FunctionReference<"query">, args: Record<string, unknown> | "skip") => ({
     results: args === "skip" ? [] : mock.pages.get(getFunctionName(ref))?.(args) ?? [],
-    status: args === "skip" ? "LoadingFirstPage" : "Exhausted",
-    loadMore: vi.fn(),
+    status: args === "skip" ? "LoadingFirstPage" : mock.status,
+    loadMore: mock.loadMore,
   }),
   useConvex: () => ({ query: async (ref: FunctionReference<"query">, args: Record<string, unknown>) => answer(ref, args) }),
   useConvexConnectionState: () => ({ hasEverConnected: true, isWebSocketConnected: true }),
@@ -70,7 +75,7 @@ const saveCounts = () => mutation(api.commerce.stockCount.saveCounts);
 
 let root: Root;
 const intl = { locale: "en", messages: commerce, timeZone: "Asia/Bangkok", children: null } satisfies ComponentProps<typeof IntlProvider>;
-const render = (node: ReactNode) => act(async () => root.render(createElement(IntlProvider, intl, node)));
+const render = (node: ReactNode) => act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, node))));
 const text = () => document.body.textContent ?? "";
 const button = (name: string | RegExp) => [...document.querySelectorAll("button")].find((item) =>
   typeof name === "string" ? item.textContent?.trim() === name : name.test(item.textContent?.trim() ?? ""));
@@ -109,7 +114,33 @@ function line(label: string, over: Record<string, unknown> = {}): CountLine {
 function showSheet(head: CountHeader, lines: CountLine[]) {
   query(api.commerce.stockCount.countSession, () => head);
   mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => lines);
+  query(api.commerce.stockCount.countItemLines, (args) => lines.filter((row) => row.variantId === args.variantId));
   return render(createElement(CountSheet, { sessionId }));
+}
+
+type Entry = { lineId: string; quantity: number; mode: string; clientKey: string; expectedRevision: number; matchSystem?: boolean };
+const entriesOf = (call: number) => (saveCounts().mock.calls[call] as [{ entries: Entry[] }])[0].entries;
+const conflictCard = () => document.querySelector('[data-testid="count-conflict"]');
+const rowOf = (variantId: string) => document.querySelector(`[data-variant="${variantId}"]`)!.textContent ?? "";
+
+/** A server that keeps one revision per line and answers each save, in order, when the test says so. */
+function fakeServer() {
+  const lines = new Map<string, { rev: number; qty: number | null }>();
+  const waiting: (() => void)[] = [];
+  saveCounts().mockImplementation(({ entries }: { entries: Entry[] }) => new Promise((resolve) => {
+    waiting.push(() => resolve({
+      revision: 0,
+      results: entries.map((entry) => {
+        const row = lines.get(entry.lineId) ?? { rev: 0, qty: null };
+        if (entry.expectedRevision !== row.rev) {
+          return { kind: "conflict", lineId: entry.lineId, clientKey: entry.clientKey, revision: row.rev, theirs: { countedQty: row.qty, byLabel: "me@example.com", at: 1 } };
+        }
+        lines.set(entry.lineId, { rev: row.rev + 1, qty: entry.quantity });
+        return { kind: "saved", lineId: entry.lineId, clientKey: entry.clientKey, countedQty: entry.quantity, revision: row.rev + 1 };
+      }),
+    }));
+  }));
+  return { lines, answerNext: () => act(async () => waiting.shift()!()) };
 }
 
 beforeEach(() => {
@@ -119,6 +150,8 @@ beforeEach(() => {
   mock.mutations.clear();
   mock.picker = null;
   mock.push.mockReset();
+  mock.status = "Exhausted";
+  mock.loadMore = vi.fn();
   lineSeq = 0;
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -185,6 +218,42 @@ describe("start sheet", () => {
     expect(mutation(api.commerce.stockCount.startCount)).toHaveBeenCalledWith(expect.objectContaining({ branchId, scope: { kind: "branch" }, blind: true }));
     expect(onClose).toHaveBeenCalled();
     expect(mock.push).toHaveBeenCalledWith("/admin/stock/counts/session_9");
+  });
+
+  it("reuses the start key when a failed start is tried again", async () => {
+    const start = mutation(api.commerce.stockCount.startCount).mockRejectedValueOnce(new Error("offline")).mockResolvedValue("session_9");
+    await render(sheet());
+    await click(button("Start count · 120 items")!);
+    expect(text()).toContain("Couldn't start the count. Try again.");
+    await click(button("Start count · 120 items")!);
+    const keys = start.mock.calls.map((call) => (call[0] as { operationKey: string }).operationKey);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("shows every picked item for review once +N more is opened", async () => {
+    await render(sheet());
+    await click(button("Items")!);
+    await act(async () => mock.picker!.onSelectMany!(Array.from({ length: 8 }, (_, index) => ({ variantId: `variant_${index}`, productName: `Item ${index}`, label: "" }))));
+    expect(document.querySelector('button[aria-label="Remove Item 7"]')).toBeNull();
+    await click(button("+ 2 more")!);
+    expect(document.querySelector('button[aria-label="Remove Item 7"]')).not.toBeNull();
+  });
+
+  it("names at most 20 counters and says why the rest are off", async () => {
+    const counters = Array.from({ length: 21 }, (_, index) => ({ staffGrantId: `grant_${index}`, label: `Staff ${String(index).padStart(2, "0")}` }));
+    query(api.commerce.stockCount.countStartOptions, () => ({ bins: [], counters }));
+    await render(sheet());
+    for (const row of counters.slice(0, 20)) await click(button(row.label)!);
+    expect(button("Staff 20")!.disabled).toBe(true);
+    expect(text()).toContain("Name at most 20 counters.");
+  });
+
+  it("says when the server refuses too many counters", async () => {
+    mutation(api.commerce.stockCount.startCount).mockRejectedValue(new ConvexError({ code: "COUNT_COUNTERS_LIMIT", message: "Name at most 20 counters.", max: 20 }));
+    await render(sheet());
+    await click(button("Start count · 120 items")!);
+    expect(document.querySelector('[data-testid="start-count"] [role="alert"]')!.textContent).toBe("Name at most 20 counters.");
   });
 
   it("points to the open count instead of starting another", async () => {
@@ -262,6 +331,13 @@ describe("blind count", () => {
     expect(text()).not.toMatch(/Short|Over|Matches/);
   });
 
+  it("shows no Different chip or difference totals on a blind count, even if the totals carry them", async () => {
+    await showSheet(header({ blind: true, totals: { lines: 3, counted: 3, newStock: 0, changed: 2, overRule: 1 } }), [line("Shampoo", { status: "counted", countedQty: 1 })]);
+    expect(button(/^Different/)).toBeUndefined();
+    await click(button("Review and send")!);
+    expect(document.querySelector('[data-testid="send-count"]')!.textContent).not.toContain("different");
+  });
+
   it("offers no All lots match on a blind count", async () => {
     const lots = [line("Serum", { variantId: "variant_serum", lotId: "lot_1", lotCode: "L-1", systemAtCount: 3 }), line("Serum", { variantId: "variant_serum", lotId: "lot_2", lotCode: "L-2", systemAtCount: 2 })];
     await showSheet(header({ blind: true }), lots);
@@ -305,27 +381,223 @@ describe("two counters on one line", () => {
     expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ lineId: shampoo._id, choice, quantity: 7, expectedRevision: 3, clientKey: expect.stringMatching(/^count/) }));
     expect(document.querySelector('[data-testid="count-conflict"]')).toBeNull();
   });
+
+  it("says inside the card why a choice was refused, and announces cards politely", async () => {
+    saveCounts().mockImplementation(async ({ entries }: { entries: Entry[] }) => ({
+      results: [{ kind: "conflict", lineId: entries[0].lineId, clientKey: entries[0].clientKey, revision: 3, theirs: { countedQty: 4, byLabel: "Nok", at: 1 } }],
+      revision: 4,
+    }));
+    const resolve = mutation(api.commerce.stockCount.resolveCountConflict);
+    resolve.mockRejectedValueOnce(new ConvexError({ code: "COUNT_NOT_COUNTING", message: "This count isn’t taking counts now." }));
+    await showSheet(header(), [line("Shampoo")]);
+    await typeAndWait(box("Shampoo"), "7");
+    expect(conflictCard()!.closest('[aria-live="polite"]')).not.toBeNull();
+    await click(button("Add mine · total 11")!);
+    expect(conflictCard()!.querySelector('[role="alert"]')!.textContent).toBe("This count isn't taking counts now.");
+    resolve.mockResolvedValueOnce({ kind: "refused", lineId: "line_1", clientKey: "k", code: "COUNT_TOO_LARGE", message: "That number is too large." });
+    await click(button("Add mine · total 11")!);
+    expect(conflictCard()!.querySelector('[role="alert"]')!.textContent).toBe("That number is too large.");
+  });
+});
+
+describe("autosave on a slow connection", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] }); });
+  const status = () => document.querySelector('[data-testid="count-save-status"]')!.textContent;
+
+  it("sends one save per line at a time, so typing on never conflicts with your own save", async () => {
+    const shampoo = line("Shampoo");
+    const server = fakeServer();
+    await showSheet(header(), [shampoo]);
+    await typeAndWait(box("Shampoo"), "1");
+    await typeAndWait(box("Shampoo"), "12");
+    expect(saveCounts()).toHaveBeenCalledTimes(1);
+    await server.answerNext();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(entriesOf(1)).toMatchObject([{ quantity: 12, expectedRevision: 1 }]);
+    await server.answerNext();
+    expect(conflictCard()).toBeNull();
+    expect(server.lines.get(shampoo._id)).toEqual({ rev: 2, qty: 12 });
+    expect(box("Shampoo").value).toBe("12");
+  });
+
+  it("turns two + taps a second apart into two saves, one after the other", async () => {
+    const shampoo = line("Shampoo");
+    const server = fakeServer();
+    await showSheet(header(), [shampoo]);
+    const more = () => document.querySelector<HTMLButtonElement>('button[aria-label="One more Shampoo"]')!;
+    await click(more());
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    await click(more());
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(saveCounts()).toHaveBeenCalledTimes(1);
+    await server.answerNext();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    await server.answerNext();
+    expect(entriesOf(1)).toMatchObject([{ quantity: 2, expectedRevision: 1 }]);
+    expect(conflictCard()).toBeNull();
+    expect(server.lines.get(shampoo._id)?.qty).toBe(2);
+  });
+
+  it("marks only the line the server refused and saves the rest of the batch", async () => {
+    saveCounts().mockImplementation(async ({ entries }: { entries: Entry[] }) => ({
+      results: [
+        { kind: "saved", lineId: entries[0].lineId, clientKey: entries[0].clientKey, countedQty: 3, revision: 1 },
+        { kind: "refused", lineId: entries[1].lineId, clientKey: entries[1].clientKey, code: "COUNT_LINE_LOCKED", message: "Only the lines sent back can be counted now." },
+      ],
+      revision: 2,
+    }));
+    await showSheet(header(), [line("Shampoo"), line("Serum")]);
+    await act(async () => { type(box("Shampoo"), "3"); type(box("Serum"), "4"); });
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(rowOf("variant_Serum")).toContain("Only the lines sent back can be counted now.");
+    expect(rowOf("variant_Shampoo")).not.toContain("Only the lines sent back");
+    expect(box("Serum").value).toBe("4");
+    expect(status()).toMatch(/^Saved/);
+  });
+
+  it("resends a failed count when the sheet closes, and guards leaving while counts aren't saved", async () => {
+    const shampoo = line("Shampoo");
+    saveCounts().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ results: [], revision: 1 });
+    await showSheet(header(), [shampoo]);
+    expect(hasDirtyUnsavedGuard()).toBe(false);
+    await typeAndWait(box("Shampoo"), "5");
+    expect(status()).toContain("1 not saved");
+    expect(hasDirtyUnsavedGuard()).toBe(true);
+    await act(async () => root.unmount());
+    expect(saveCounts()).toHaveBeenCalledTimes(2);
+    expect(entriesOf(1)[0].clientKey).toBe(entriesOf(0)[0].clientKey);
+    expect(hasDirtyUnsavedGuard()).toBe(false);
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+  });
+
+  it("keeps N not saved · Retry on screen after the round stops taking counts", async () => {
+    saveCounts().mockRejectedValueOnce(new Error("offline"));
+    await showSheet(header(), [line("Shampoo")]);
+    await typeAndWait(box("Shampoo"), "5");
+    query(api.commerce.stockCount.countSession, () => header({ state: "review", permissions: { canCount: false, notCounter: false, canLead: false, canSend: false, canCancel: false, canAddItems: false } }));
+    await render(createElement(CountSheet, { sessionId }));
+    expect(box("Shampoo")).toBeNull();
+    expect(status()).toContain("1 not saved");
+    expect(button("Retry")).toBeDefined();
+  });
+
+  it("counts a lot whose save is on its way, so lot progress never steps back", async () => {
+    fakeServer();
+    const lots = [line("Serum", { variantId: "variant_serum", lotId: "lot_1", lotCode: "L-1" }), line("Serum", { variantId: "variant_serum", lotId: "lot_2", lotCode: "L-2" })];
+    await showSheet(header(), lots);
+    await click(button(/Count lots/)!);
+    await act(async () => type(document.querySelector<HTMLInputElement>('input[aria-label="Count of Serum · L-1"]')!, "3"));
+    expect(text()).toContain("Counted 1 of 2 lots");
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(saveCounts()).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("Counted 1 of 2 lots");
+  });
+});
+
+describe("open count", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] }); });
+
+  it("shows stock as it is now as System, and measures the difference from it", async () => {
+    saveCounts().mockResolvedValue({ results: [], revision: 1 });
+    await showSheet(header({ blind: false }), [line("Robe", { snapshotOnHand: 10, onHand: 9 })]);
+    expect(text()).toContain("System 9");
+    expect(text()).not.toContain("System 10");
+    await typeAndWait(box("Robe"), "9");
+    expect(rowOf("variant_Robe")).toContain("Matches");
+  });
+
+  it("saves All lots match as matching the system, so the server records stock at the save", async () => {
+    saveCounts().mockResolvedValue({ results: [], revision: 1 });
+    const lots = [
+      line("Serum", { variantId: "variant_serum", lotId: "lot_1", lotCode: "L-1", snapshotOnHand: 5, onHand: 3 }),
+      line("Serum", { variantId: "variant_serum", lotId: "lot_2", lotCode: "L-2", snapshotOnHand: 5, onHand: 2 }),
+    ];
+    await showSheet(header({ blind: false }), lots);
+    await click(button(/Count lots/)!);
+    await click(button("All lots match the system")!);
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(entriesOf(0)).toEqual([
+      expect.objectContaining({ lineId: lots[0]._id, quantity: 3, mode: "replace", matchSystem: true }),
+      expect.objectContaining({ lineId: lots[1]._id, quantity: 2, mode: "replace", matchSystem: true }),
+    ]);
+  });
+});
+
+describe("scan", () => {
+  const scan = async (code: string) => {
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => type(search, code));
+    await act(async () => { search.form!.requestSubmit(); });
+    for (let i = 0; i < 5; i += 1) await act(async () => {});
+  };
+
+  it("pins a scanned item from far down the sheet, ready to count, without paging through the sheet", async () => {
+    mock.status = "CanLoadMore";
+    const far = line("Far item", { variantId: "variant_far" });
+    await showSheet(header(), [line("Shampoo")]);
+    query(api.commerce.stockCount.findCountItem, () => ({ kind: "match", variantId: "variant_far", label: "Far item", lineIds: [far._id], lots: false }));
+    query(api.commerce.stockCount.countItemLines, (args) => (args.variantId === "variant_far" ? [far] : []));
+    await scan("8850009");
+    expect(mock.loadMore).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="count-pinned"]')!.textContent).toContain("Far item");
+    expect(document.activeElement).toBe(box("Far item"));
+  });
+
+  it("opens a scanned lot item on the lot screen", async () => {
+    const lots = [line("Serum", { variantId: "variant_serum", lotId: "lot_1", lotCode: "L-1" }), line("Serum", { variantId: "variant_serum", lotId: "lot_2", lotCode: "L-2" })];
+    await showSheet(header(), [line("Shampoo")]);
+    query(api.commerce.stockCount.findCountItem, () => ({ kind: "match", variantId: "variant_serum", label: "Serum", lineIds: lots.map((row) => row._id), lots: true }));
+    query(api.commerce.stockCount.countItemLines, () => lots);
+    await scan("8850002");
+    expect(document.querySelector('[data-testid="count-lots"]')!.textContent).toContain("L-2");
+  });
+
+  it("builds the lot screen from every lot of the item, not only the rows the filter loaded", async () => {
+    const first = line("Serum", { variantId: "variant_serum", lotId: "lot_1", lotCode: "L-1" });
+    const counted = line("Serum", { variantId: "variant_serum", lotId: "lot_2", lotCode: "L-2", status: "counted", countedQty: 2 });
+    await showSheet(header(), [first]);
+    query(api.commerce.stockCount.countItemLines, () => [first, counted]);
+    await click(button(/Count lots/)!);
+    expect(document.querySelector('[data-testid="count-lots"]')!.textContent).toContain("L-2");
+    expect(text()).toContain("Counted 1 of 2 lots");
+  });
 });
 
 describe("which lines take a count", () => {
-  it("lets a counter count new stock while the round waits for review, and nothing else", async () => {
+  const sent = { state: "review", submittedAt: Date.UTC(2026, 11, 15, 7, 2), totals: { lines: 2, counted: 1, newStock: 1 } };
+  const reviewing = (canCount: boolean) => ({ canCount, notCounter: false, canLead: false, canSend: false, canCancel: false, canAddItems: false });
+
+  it("takes no counts in review while the header says canCount is off (the header D1a sends)", async () => {
     const fresh = line("Toner", { addedAfterStart: true, newStockPending: true });
-    const done = line("Shampoo", { status: "counted", countedQty: 4 });
-    await showSheet(header({ state: "review", submittedAt: Date.UTC(2026, 11, 15, 7, 2), totals: { lines: 2, counted: 1, newStock: 1 } }), [fresh, done]);
-    expect(box("Toner")).not.toBeNull();
-    expect(box("Shampoo")).toBeNull();
+    await showSheet(header({ ...sent, permissions: reviewing(false) }), [fresh, line("Shampoo", { status: "counted", countedQty: 4 })]);
+    expect(box("Toner")).toBeNull();
     expect(text()).toContain("Sent for review at 14:02.");
+    expect(text()).toContain("Not counted · new stock");
+  });
+
+  // Depends on D2a's header: canCount stays on in review while new stock waits, and a line new stock added
+  // stays countable after its first save until the lead approves it or sends it back.
+  it("lets a counter count new stock in review, before and after its first save, and nothing else", async () => {
+    const fresh = line("Toner", { addedAfterStart: true, newStockPending: true });
+    const savedFresh = line("Mask", { addedAfterStart: true, status: "counted", countedQty: 1 });
+    const done = line("Shampoo", { status: "counted", countedQty: 4 });
+    await showSheet(header({ ...sent, permissions: reviewing(true) }), [fresh, savedFresh, done]);
+    expect(box("Toner")).not.toBeNull();
+    expect(box("Mask")).not.toBeNull();
+    expect(box("Shampoo")).toBeNull();
     expect(text()).toContain("Not counted · new stock");
   });
 
   it("opens a recount on the lines sent back, keeps new stock countable and the rest read-only", async () => {
     const sentBack = line("Shampoo", { status: "recount", recountRound: 1 });
     const fresh = line("Toner", { addedAfterStart: true, newStockPending: true });
+    const savedFresh = line("Mask", { addedAfterStart: true, status: "counted", countedQty: 1 });
     const kept = line("Serum", { status: "counted", countedQty: 2 });
-    await showSheet(header({ state: "recount", totals: { lines: 3, counted: 2, newStock: 1 } }), [sentBack, fresh, kept]);
+    await showSheet(header({ state: "recount", totals: { lines: 4, counted: 3, newStock: 1 } }), [sentBack, fresh, savedFresh, kept]);
     expect(button("Recount")!.getAttribute("aria-pressed")).toBe("true");
     expect(box("Shampoo")).not.toBeNull();
     expect(box("Toner")).not.toBeNull();
+    expect(box("Mask")).not.toBeNull();
     expect(box("Serum")).toBeNull();
     expect(text()).toContain("New stock arrived after the count started: 1 not counted yet.");
   });

@@ -1152,7 +1152,7 @@
           "countersHint": "비워 두면 입고 담당이나 재고 책임자 역할이 있는 누구나 셀 수 있습니다. 실사자를 지정하면 다른 사람은 입력할 수 없습니다.",
           "keepSelling": "판매 계속",
           "keepSellingHint": "판매는 계속됩니다. 차이는 각 상품을 센 시점의 재고로 계산합니다.",
-          "rule": "재실사 기준 · {count}개 이상",
+          "rule": "재실사 기준 · {count, plural, other {#개 이상}}",
           "ruleHint": "이만큼 차이 나는 줄은 검토 때 표시됩니다. 소유자는 재고 설정에서 바꿀 수 있습니다.",
           "submit": "실사 시작",
           "submitWith": "실사 시작 · 상품 {count}개",
@@ -1307,7 +1307,9 @@
           "unitsOrMore": "개 이상",
           "help": "이만큼 차이 나는 줄은 검토 때 표시되어, 재고 책임자가 재실사로 돌려보내거나 사유를 적습니다. 변경 후 시작한 실사부터 새 기준을 씁니다.",
           "invalid": "1부터 1,000,000까지의 정수를 입력하세요.",
-          "saved": "{branch}: 재실사 기준이 이제 {count}개 이상입니다"
+          "saved": "{branch}: 재실사 기준이 이제 {count, plural, other {#개 이상}}입니다",
+          "bothSaved": "{branch}: {state} · 이제 새 결제에 적용됩니다. 재실사 기준이 이제 {count, plural, other {#개 이상}}입니다.",
+          "partSaved": "{branch}: {state}은(는) 저장했습니다. 재실사 기준은 저장되지 않아 {count, plural, other {#개 이상}} 그대로입니다. 다시 시도하세요."
         },
         "errors": {
           "generic": "문제가 생겼습니다. 다시 시도하세요.",
@@ -1332,7 +1334,8 @@
           "recountPending": "돌려받은 줄을 먼저 모두 세세요.",
           "notCancellable": "이 실사는 이미 반영 중이라 취소할 수 없습니다.",
           "notPreparing": "이 실사는 준비되었습니다. 새로 고쳐서 보세요.",
-          "forbidden": "이 지점에서 필요한 재고 권한이 없습니다."
+          "forbidden": "이 지점에서 필요한 재고 권한이 없습니다.",
+          "countersLimit": "실사자는 최대 {max}명까지 지정할 수 있습니다."
         }
       }
     },

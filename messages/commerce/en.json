@@ -1152,7 +1152,7 @@
           "countersHint": "Leave empty and anyone with the receiver or lead role can count. Naming counters stops others typing into this count.",
           "keepSelling": "Keep selling",
           "keepSellingHint": "Sales go on. Each difference uses the stock at the moment the item was counted.",
-          "rule": "Recount rule · {count}+ units",
+          "rule": "Recount rule · {count, plural, one {#+ unit} other {#+ units}}",
           "ruleHint": "Lines this many units off are flagged at review. The owner can change it in Stock settings.",
           "submit": "Start count",
           "submitWith": "Start count · {count, plural, one {# item} other {# items}}",
@@ -1307,7 +1307,9 @@
           "unitsOrMore": "units or more",
           "help": "A counted line this many units off is flagged at review: the lead sends it back for a recount or gives a reason. Counts started after a change use the new rule.",
           "invalid": "Enter a whole number of units from 1 to 1,000,000.",
-          "saved": "{branch}: recount rule is now {count}+ units"
+          "saved": "{branch}: recount rule is now {count, plural, one {#+ unit} other {#+ units}}",
+          "bothSaved": "{branch}: {state} · applies to new payments now. Recount rule is now {count, plural, one {#+ unit} other {#+ units}}.",
+          "partSaved": "{branch}: {state} is saved. The recount rule wasn't saved, so it's still {count, plural, one {#+ unit} other {#+ units}}. Try again."
         },
         "errors": {
           "generic": "Something went wrong. Try again.",
@@ -1332,7 +1334,8 @@
           "recountPending": "Count every line sent back first.",
           "notCancellable": "This count is already posting, so it can't be cancelled.",
           "notPreparing": "This count is ready. Reload to see it.",
-          "forbidden": "You don't have the stock permission this needs at this branch."
+          "forbidden": "You don't have the stock permission this needs at this branch.",
+          "countersLimit": "Name at most {max} counters."
         }
       }
     },

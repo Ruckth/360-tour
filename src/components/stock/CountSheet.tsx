@@ -1,8 +1,8 @@
-import { useConvex, useMutation, usePaginatedQuery } from "convex/react";
+import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, ChevronRight, ScanLine } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -12,6 +12,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { MoreMenu } from "@/components/ui/more-menu";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useNow } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -37,9 +38,6 @@ type FindResult =
   | { kind: "notInCount"; variantId: Variant; label: string }
   | { kind: "noLots"; variantId: Variant; label: string; text: string }
   | { kind: "choose"; options: { variantId: Variant; label: string }[] };
-
-/** How many pages a scan may load while looking for its item in the sheet. */
-const FIND_PAGES = 20;
 
 /** Stock › Counts › one round. On a phone this is the count sheet; it is read-only once sent. */
 export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
@@ -90,7 +88,8 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [find, setFind] = useState<{ code: string; result: FindResult } | null>(null);
-  const [want, setWant] = useState<{ variantId: Id<"productVariants">; pages: number } | null>(null);
+  // A scanned item, pinned above the list with all its lines, wherever it sits in the sheet.
+  const [pinned, setPinned] = useState<Variant | null>(null);
   const editable = header.permissions.canCount;
   const canEdit = (line: CountLine) => lineTakesCount(header, line);
   const blind = header.blind;
@@ -100,31 +99,19 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
     header.state === "preparing" ? "skip" : { branchId, sessionId, ...(status ? { status } : {}) },
     { initialNumItems: STOCK_PAGE_SIZE },
   );
+  const itemLines = (variantId: Variant | null | undefined) => variantId ? { branchId, sessionId, variantId } : "skip" as const;
+  const pinnedLines = useQuery(api.commerce.stockCount.countItemLines, itemLines(pinned));
+  // The lot screen counts from every line of its item, not only the rows the filter loaded.
+  const lotLines = useQuery(api.commerce.stockCount.countItemLines, itemLines(lotsOpen?.variantId));
+  // Counts this phone hasn't saved: leaving asks first (in-app links, Back, reload, closing the tab).
+  useUnsavedGuard(autosave.status.unsaved > 0);
   const rows = useStickyLines(lines.results, `${status ?? "all"}`);
-  const items = groupCountItems(filter === "different" && !blind ? rows.filter((line) => line.changed) : rows);
+  const pinnedItem = pinnedLines?.length ? groupCountItems(pinnedLines)[0] : undefined;
+  const items = groupCountItems(filter === "different" && !blind ? rows.filter((line) => line.changed) : rows)
+    .filter((item) => item.variantId !== pinnedItem?.variantId);
   const query = search.trim().toLowerCase();
   const shown = query ? items.filter((item) => item.lines.some((line) => [line.label, line.sku, line.barcode].some((text) => text?.toLowerCase().includes(query)))) : items;
-  const labelOf = (lineId: Id<"stockCountLines">) => rows.find((line) => line._id === lineId)?.label ?? t("conflict.thisItem");
-
-  // A scan found an item the sheet hasn't loaded yet: load pages until it shows (bounded).
-  const wanted = want && items.find((item) => item.variantId === want.variantId);
-  /* eslint-disable react-hooks/set-state-in-effect -- steps the paginated line loader a page at a time until the scanned item arrives */
-  useEffect(() => {
-    if (!want) return;
-    if (wanted) {
-      setWant(null);
-      if (wanted.lots) setLotsOpen({ variantId: wanted.variantId, label: wanted.label });
-      else document.querySelector<HTMLInputElement>(`[data-variant="${wanted.variantId}"] input[data-count-entry]`)?.focus();
-      return;
-    }
-    if (lines.status === "CanLoadMore" && want.pages < FIND_PAGES) {
-      lines.loadMore(STOCK_PAGE_SIZE);
-      setWant({ ...want, pages: want.pages + 1 });
-    } else if (lines.status === "Exhausted" || want.pages >= FIND_PAGES) {
-      setWant(null);
-    }
-  }, [want, wanted, lines]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  const labelOf = (lineId: Id<"stockCountLines">) => [...rows, ...(pinnedLines ?? [])].find((line) => line._id === lineId)?.label ?? t("conflict.thisItem");
 
   if (header.state === "preparing") return <Preparing t={t} branchId={branchId} header={header} />;
 
@@ -135,7 +122,7 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
     ...(recount ? [{ value: "recount" as const, label: t("states.recount") }] : []),
     { value: "pending", label: t("filters.pending", { count: Math.max(0, totals.lines - totals.counted) }) },
     { value: "counted", label: t("filters.counted", { count: totals.counted }) },
-    ...(totals.changed !== undefined ? [{ value: "different" as const, label: t("filters.different", { count: totals.changed }) }] : []),
+    ...(!blind && totals.changed !== undefined ? [{ value: "different" as const, label: t("filters.different", { count: totals.changed }) }] : []),
     { value: "all", label: t("filters.all") },
   ];
 
@@ -149,16 +136,14 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
     setLotsOpen(null);
     const from = items.findIndex((item) => item.variantId === current);
     const order = [...items.slice(from + 1), ...items.slice(0, Math.max(0, from))];
-    const next = order.find((item) => item.lines.some((line) => canEdit(line) && autosave.countedOf(line) === undefined && !autosave.draftOf(line._id)));
+    const next = order.find((item) => item.lines.some((line) => canEdit(line) && !autosave.hasCount(line) && !autosave.draftOf(line._id)));
     if (!next) return;
     if (next.lots) setLotsOpen({ variantId: next.variantId, label: next.label });
     else requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-variant="${next.variantId}"] input[data-count-entry]`)?.focus());
   }
 
-  const lotItem = lotsOpen ? groupCountItems(rows).find((item) => item.variantId === lotsOpen.variantId) : undefined;
-
   return (
-    <div className="grid gap-4 pb-24" data-testid="count-sheet">
+    <div className="grid gap-4" data-testid="count-sheet">
       <div className="flex items-start gap-2">
         <ButtonLink href="/admin/stock/counts" variant="ghost" size="icon" className="size-11 shrink-0" aria-label={t("send.backToCounts")}>
           <ArrowLeft aria-hidden className="size-5" />
@@ -186,7 +171,8 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p className="text-sm font-medium" data-testid="count-progress">{t("sheet.progress", { count: totals.counted, total: totals.lines, n: percent })}</p>
-          {editable ? <SaveStatusLine t={t} autosave={autosave} /> : null}
+          {/* Counts that didn't save stay in view (with Retry) after the round stops taking counts. */}
+          {editable || autosave.status.unsaved > 0 ? <SaveStatusLine t={t} autosave={autosave} /> : null}
         </div>
         <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
           <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${percent}%` }} />
@@ -197,15 +183,34 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
       {totals.newStock > 0 ? <Callout tone="warning" role="status">{t("sheet.newStock", { total: newStockText(totals.newStock) })}</Callout> : null}
       {header.lineCapReached ? <Callout tone="warning" role="status">{t("errors.lineCap")}</Callout> : null}
 
-      {autosave.conflicts.map((conflict) => (
-        <ConflictCard key={conflict.lineId} t={t} conflict={conflict} label={labelOf(conflict.lineId)} autosave={autosave} />
-      ))}
+      {/* Present before any card arrives, so a new conflict is announced. */}
+      <div aria-live="polite" className={autosave.conflicts.length ? "grid gap-4" : "sr-only"}>
+        {autosave.conflicts.map((conflict) => (
+          <ConflictCard key={conflict.lineId} t={t} conflict={conflict} label={labelOf(conflict.lineId)} autosave={autosave} />
+        ))}
+      </div>
 
       <FindBox
         t={t} branchId={branchId} header={header} search={search} onSearch={setSearch} find={find} onFind={setFind}
-        onMatch={(variantId) => { setSearch(""); setFind(null); if (filter !== "all") setFilter("all"); setWant({ variantId, pages: 0 }); }}
+        onMatch={(variantId, label, lots) => {
+          setSearch("");
+          setFind(null);
+          if (lots) setLotsOpen({ variantId, label });
+          else setPinned(variantId);
+        }}
         onFoundLot={(variantId, label) => { setFind(null); setLotsOpen({ variantId, label, foundFirst: true }); }}
       />
+
+      {pinnedItem ? (
+        <Card className="overflow-hidden" data-testid="count-pinned" aria-label={pinnedItem.label}>
+          <ul>
+            <ItemRow
+              key={pinnedItem.variantId} t={t} item={pinnedItem} now={now} blind={blind} canEdit={canEdit} autosave={autosave}
+              onOpenLots={() => openItem(pinnedItem)} autoFocus
+            />
+          </ul>
+        </Card>
+      ) : null}
 
       <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t("filters.label")}>
         {chips.map((chip) => (
@@ -241,9 +246,10 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
         </Button>
       ) : null}
 
+      {/* Sticky inside the page, so it never covers the admin sidebar on a wide screen. */}
       {header.permissions.canSend ? (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80">
-          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-end gap-x-3 gap-y-1">
+        <div className="sticky bottom-0 z-20 border-t border-border bg-background/95 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80" data-testid="count-send-bar">
+          <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
             {autosave.status.invalid ? <span className="text-sm text-destructive">{t("send.fixFirst", { count: autosave.status.invalid })}</span> : null}
             <Button
               type="button" className="min-h-11" disabled={autosave.status.invalid > 0}
@@ -258,7 +264,7 @@ function CountRound({ t, branchId, branchName, header }: { t: CountCopy; branchI
       {lotsOpen ? (
         <CountLotsScreen
           t={t} branchId={branchId} sessionId={sessionId} variantId={lotsOpen.variantId} label={lotsOpen.label}
-          lines={lotItem ? lotItem.lines : []} blind={blind} canEdit={canEdit} canAddLots={editable && header.state === "counting"}
+          lines={lotLines} blind={blind} canEdit={canEdit} canAddLots={editable && header.state === "counting"}
           autosave={autosave} foundFirst={lotsOpen.foundFirst}
           onDone={() => nextItem(lotsOpen.variantId)} onClose={() => { void autosave.flush(); setLotsOpen(null); }}
         />
@@ -280,14 +286,15 @@ function readOnlyText(t: CountCopy, header: CountHeader) {
   return null;
 }
 
-function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots }: {
+function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, autoFocus = false }: {
   t: CountCopy; item: CountItem; now: number; blind: boolean; canEdit: (line: CountLine) => boolean; autosave: CountAutosave; onOpenLots: () => void;
+  autoFocus?: boolean;
 }) {
   const line = item.lines[0];
   const fresh = item.lines.some(isNewStockPending);
   const tags = fresh ? <StatusBadge tone="warning" label={t("sheet.newStockTag")} /> : null;
   if (item.lots) {
-    const done = item.lines.filter((row) => autosave.countedOf(row) !== undefined).length;
+    const done = item.lines.filter((row) => autosave.hasCount(row)).length;
     const expired = item.lines.filter((row) => (row.lotExpiresAt ?? Infinity) <= now).length;
     return (
       <li data-variant={item.variantId}>
@@ -324,7 +331,7 @@ function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots }: {
           {tags}
         </span>
       </div>
-      {editable ? <CountEntry t={t} line={line} label={item.label} autosave={autosave} blind={blind} />
+      {editable ? <CountEntry t={t} line={line} label={item.label} autosave={autosave} blind={blind} autoFocus={autoFocus} />
         : <span className="text-base font-medium tabular-nums">{counted ?? t("notCounted")}</span>}
     </li>
   );
@@ -375,7 +382,7 @@ function Preparing({ t, branchId, header }: { t: CountCopy; branchId: Id<"branch
 function FindBox({ t, branchId, header, search, onSearch, find, onFind, onMatch, onFoundLot }: {
   t: CountCopy; branchId: Id<"branches">; header: CountHeader; search: string; onSearch: (value: string) => void;
   find: { code: string; result: FindResult } | null; onFind: (value: { code: string; result: FindResult } | null) => void;
-  onMatch: (variantId: Id<"productVariants">) => void; onFoundLot: (variantId: Id<"productVariants">, label: string) => void;
+  onMatch: (variantId: Id<"productVariants">, label: string, lots?: boolean) => void; onFoundLot: (variantId: Id<"productVariants">, label: string) => void;
 }) {
   const convex = useConvex();
   const addCountItem = useMutation(api.commerce.stockCount.addCountItem);
@@ -388,7 +395,7 @@ function FindBox({ t, branchId, header, search, onSearch, find, onFind, onMatch,
     setBusy(true);
     try {
       const result = await convex.query(api.commerce.stockCount.findCountItem, { branchId, sessionId: header._id, code });
-      if (result.kind === "match") onMatch(result.variantId);
+      if (result.kind === "match") onMatch(result.variantId, result.label, result.lots);
       else onFind({ code, result });
     } catch (error) {
       onFind({ code, result: { kind: "error", text: countError(t, error).text } });
@@ -401,7 +408,7 @@ function FindBox({ t, branchId, header, search, onSearch, find, onFind, onMatch,
     setBusy(true);
     try {
       await addCountItem({ branchId, sessionId: header._id, variantId });
-      onMatch(variantId);
+      onMatch(variantId, label);
     } catch (error) {
       const { code, text } = countError(t, error);
       onFind({ code: find?.code ?? "", result: code === "COUNT_ITEM_NO_LOTS" ? { kind: "noLots", variantId, label, text } : { kind: "error", text } });
@@ -450,7 +457,7 @@ function FindBox({ t, branchId, header, search, onSearch, find, onFind, onMatch,
               <ul className="grid gap-1">
                 {result.options.map((option) => (
                   <li key={option.variantId}>
-                    <Button type="button" variant="outline" className="min-h-11 w-full justify-start whitespace-normal text-start" onClick={() => onMatch(option.variantId)}>
+                    <Button type="button" variant="outline" className="min-h-11 w-full justify-start whitespace-normal text-start" onClick={() => onMatch(option.variantId, option.label)}>
                       {option.label}
                     </Button>
                   </li>

@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 /*
  * Stock › Counts: the phone count sheet at 380 px. Every target 44 × 44 px, no sideways scroll, a total
- * typed on the keyboard saves (Enter moves on), and a blind round shows no system number.
+ * typed on the keyboard saves (Enter moves on), a blind round shows no system number, and the send bar
+ * stays inside the page column (so on a wide screen it never covers the admin sidebar).
  */
 
 test.use({ viewport: { width: 380, height: 780 }, hasTouch: true, isMobile: true });
@@ -66,12 +67,40 @@ test("a blind round shows no system number or All lots match", async ({ page }) 
   expect(await page.locator("body").innerText()).not.toMatch(/System \d/);
 });
 
-test("an open round fills every lot from All lots match", async ({ page }) => {
+test("an open round shows stock now and saves All lots match as matching the system", async ({ page }) => {
   await open(page, "&open");
   await expect(page.getByText("System 12")).toBeVisible();
+  // The oil sold one since the start: System shows 6, not the start's 7.
+  await expect(page.getByText("System 6")).toBeVisible();
+  await expect(page.getByText("System 7")).toHaveCount(0);
   await page.getByRole("button", { name: /Vitamin C serum 30 ml/ }).click();
   await page.getByRole("button", { name: "All lots match the system" }).click();
   await expect(page.getByRole("textbox", { name: "Count of Vitamin C serum 30 ml · L-0412" })).toHaveValue("2");
   await expect(page.getByRole("textbox", { name: "Count of Vitamin C serum 30 ml · L-0440" })).toHaveValue("9");
-  await expect.poll(() => saves(page), { timeout: 3000 }).toHaveLength(2);
+  await expect.poll(() => saves(page), { timeout: 3000 }).toEqual([
+    expect.objectContaining({ lineId: "fxline-serum-1", matchSystem: true }), expect.objectContaining({ lineId: "fxline-serum-2", matchSystem: true }),
+  ]);
+});
+
+/** How far the send bar reaches past the count sheet's column, left and right (0 = inside it). */
+const sendBarOverhang = (page: Page) => page.evaluate(() => {
+  const sheet = document.querySelector('[data-testid="count-sheet"]')!.getBoundingClientRect();
+  const bar = document.querySelector('[data-testid="count-send-bar"]')!.getBoundingClientRect();
+  return { left: Math.max(0, sheet.left - bar.left), right: Math.max(0, bar.right - sheet.right) };
+});
+
+test("keeps the send bar inside the page column on a phone", async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole("button", { name: "Review and send" })).toBeVisible();
+  expect(await sendBarOverhang(page)).toEqual({ left: 0, right: 0 });
+});
+
+test.describe("on a wide screen", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, hasTouch: false, isMobile: false });
+
+  test("keeps the send bar inside the page column, clear of a sidebar", async ({ page }) => {
+    await open(page);
+    await expect(page.getByRole("button", { name: "Review and send" })).toBeVisible();
+    expect(await sendBarOverhang(page)).toEqual({ left: 0, right: 0 });
+  });
 });

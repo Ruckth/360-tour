@@ -23,6 +23,8 @@ type ScopeKind = "branch" | "items" | "bin" | "category";
 const KINDS: readonly ScopeKind[] = ["branch", "items", "bin", "category"];
 /** Picked items shown as chips; the rest are summed up. */
 const CHIPS_SHOWN = 6;
+/** A round names at most this many counters, as the server's MAX_COUNTERS. */
+const MAX_COUNTERS = 20;
 
 /**
  * Start a count: one sheet, one-line choices. The scope (whole branch, picked items, one bin or one
@@ -42,10 +44,12 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
   const [categoryId, setCategoryId] = useState<Id<"productCategories"> | null>(null);
   const [blind, setBlind] = useState(true);
   const [counters, setCounters] = useState<Id<"staffGrants">[]>([]);
+  const [allPicks, setAllPicks] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
-  // One key per start attempt; a retry of the same choices reuses it, so a double tap starts one round.
+  // One key per set of choices, kept until a start succeeds: a double tap or a retry after a lost answer
+  // starts one round. A refused start wrote nothing, so the same key is safe to send again.
   const attempt = useRef<{ payload: string; key: string } | null>(null);
 
   const scope = kind === "items" ? { kind, variantIds: picks.map((row) => row.variantId) }
@@ -103,7 +107,6 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
       if (code === "COUNT_ALREADY_OPEN") setFailure(null);
       else if (code === "COUNT_ITEMS_LIMIT" || code === "COUNT_ITEMS_REQUIRED" || code === "COUNT_BIN_EMPTY") setFieldError(text);
       else setFailure(text);
-      attempt.current = null;
     } finally {
       setStarting(false);
     }
@@ -159,7 +162,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
               <p className="text-sm text-muted-foreground" data-testid="picked-count">{t("start.picked", { count: picks.length, max: COUNT_ITEM_LIMIT })}</p>
               {picks.length ? (
                 <ul className="flex flex-wrap gap-1.5" aria-label={t("start.pickedLabel")}>
-                  {picks.slice(0, CHIPS_SHOWN).map((row) => (
+                  {(allPicks ? picks : picks.slice(0, CHIPS_SHOWN)).map((row) => (
                     <li key={row.variantId} className="flex min-h-11 max-w-full items-center gap-1 rounded-full border border-border bg-muted/40 ps-3 text-sm">
                       <span className="min-w-0 [overflow-wrap:anywhere]">{row.productName}{row.label ? ` · ${row.label}` : ""}</span>
                       <Button
@@ -171,7 +174,13 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
                       </Button>
                     </li>
                   ))}
-                  {picks.length > CHIPS_SHOWN ? <li className="flex min-h-11 items-center px-2 text-sm text-muted-foreground">{t("start.more", { count: picks.length - CHIPS_SHOWN })}</li> : null}
+                  {!allPicks && picks.length > CHIPS_SHOWN ? (
+                    <li>
+                      <Button type="button" variant="ghost" className="min-h-11 rounded-full px-3" onClick={() => setAllPicks(true)}>
+                        {t("start.more", { count: picks.length - CHIPS_SHOWN })}
+                      </Button>
+                    </li>
+                  ) : null}
                 </ul>
               ) : null}
               {atLimit && !fieldError ? <p className="text-sm text-muted-foreground" role="status">{t("errors.itemsLimit")}</p> : null}
@@ -237,11 +246,11 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
                     key={row.staffGrantId}
                     type="button"
                     aria-pressed={on}
-                    disabled={starting}
+                    disabled={starting || (!on && counters.length >= MAX_COUNTERS)}
                     onClick={() => setCounters(on ? counters.filter((id) => id !== row.staffGrantId) : [...counters, row.staffGrantId])}
                     className={cn(
                       "min-h-11 max-w-full rounded-full border px-3 text-sm [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      on ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:bg-muted",
+                      on ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:bg-muted disabled:opacity-50",
                     )}
                   >
                     {row.label}
@@ -250,6 +259,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
               })}
             </div>
           ) : null}
+          {counters.length >= MAX_COUNTERS ? <p className="text-sm text-muted-foreground" role="status">{t("errors.countersLimit", { max: MAX_COUNTERS })}</p> : null}
           <p className="text-sm text-muted-foreground">{t("start.countersHint")}</p>
         </section>
 

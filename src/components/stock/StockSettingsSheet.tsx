@@ -104,10 +104,13 @@ export function StockSettingsSheet({
     }
     setSaving(true);
     setFailure(null);
+    // Two saves: when the rule's fails after the mode's, say which one stuck.
+    let modeSaved = false;
     try {
       let revision = read.revision;
       if (modeChanged) {
         revision = await setStockMode({ branchId, sellMode: choice, expectedRevision: revision, ...(loosening ? { reason: why } : {}) });
+        modeSaved = true;
         // The sheet now reads its own save, so the live update isn't taken for someone else's.
         setRead({ mode: choice, revision, units: read.units });
       }
@@ -115,12 +118,14 @@ export function StockSettingsSheet({
         revision = await setCountRule({ branchId, units: units.value, expectedRevision: revision });
         setRead({ mode: choice, revision, units: units.value });
       }
-      onSaved(modeChanged
-        ? t("saved", { branch: branchName, state: t(choice) })
-        : countT("rule.saved", { branch: branchName, count: units.kind === "value" ? units.value : 0 }));
+      const count = units.kind === "value" ? units.value : 0;
+      onSaved(modeChanged && ruleChanged ? countT("rule.bothSaved", { branch: branchName, state: t(choice), count })
+        : modeChanged ? t("saved", { branch: branchName, state: t(choice) })
+          : countT("rule.saved", { branch: branchName, count }));
       onClose();
     } catch (err) {
-      setFailure(failureOf(err));
+      const failed = failureOf(err);
+      setFailure(modeSaved ? { ...failed, message: countT("rule.partSaved", { branch: branchName, state: t(choice), count: read.units }) } : failed);
     } finally {
       setSaving(false);
     }

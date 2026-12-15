@@ -4,6 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { resortMidnight } from "convex/shared/time";
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout, EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -27,14 +28,16 @@ function foundLine(lineId: Id<"stockCountLines">, variantId: Id<"productVariants
 }
 
 /**
- * One item, lot by lot. Expired lots come first and carry a red badge. "All lots match" fills the
- * empty lots with the system quantity, so it exists only on an open (not blind) count. A lot the
- * round doesn't list is added with its code and expiry while the round is counting; those lock once
- * saved. Each lot takes a count only when `canEdit` says so (a recount, new stock during review).
+ * One item, lot by lot, from every line the round has for it (`lines`; undefined while loading).
+ * Expired lots come first and carry a red badge. "All lots match" saves each empty lot as matching
+ * the system (the server records the balance when the save lands), so it exists only on an open (not
+ * blind) count. A lot the round doesn't list is added with its code and expiry while the round is
+ * counting; those lock once saved. Each lot takes a count only when `canEdit` says so (a recount, new
+ * stock during review).
  */
 export function CountLotsScreen({ t, branchId, sessionId, variantId, label, lines, blind, canEdit, canAddLots, autosave, foundFirst = false, onDone, onClose }: {
   t: CountCopy; branchId: Id<"branches">; sessionId: Id<"stockCountSessions">; variantId: Id<"productVariants">; label: string;
-  lines: CountLine[]; blind: boolean; canEdit: (line: CountLine) => boolean; canAddLots: boolean; autosave: CountAutosave;
+  lines: CountLine[] | undefined; blind: boolean; canEdit: (line: CountLine) => boolean; canAddLots: boolean; autosave: CountAutosave;
   foundFirst?: boolean; onDone: () => void; onClose: () => void;
 }) {
   const addFoundLot = useMutation(api.commerce.stockCount.addFoundLot);
@@ -48,15 +51,15 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
   const [savedNote, setSavedNote] = useState(false);
   const [now] = useState(() => Date.now());
 
-  const listed = new Set(lines.map((line) => line._id));
-  const all = orderLotsForCounting([...lines, ...found.filter((line) => !listed.has(line._id))], now);
+  const listed = new Set((lines ?? []).map((line) => line._id));
+  const all = orderLotsForCounting([...(lines ?? []), ...found.filter((line) => !listed.has(line._id))], now);
   const editable = canAddLots || all.some(canEdit);
-  const counted = all.filter((line) => autosave.countedOf(line) !== undefined || autosave.draftOf(line._id)?.state === "queued").length;
+  const counted = all.filter((line) => autosave.hasCount(line)).length;
   const empty = all.filter((line) => canEdit(line) && autosave.textOf(line).trim() === "");
   const matchable = blind ? [] : empty.filter((line) => (sheetSystemNumber(line, blind) ?? -1) >= 0);
 
   function matchAll() {
-    for (const line of matchable) autosave.edit(line, String(sheetSystemNumber(line, blind)));
+    for (const line of matchable) autosave.match(line, sheetSystemNumber(line, blind)!);
   }
 
   async function saveLot() {
@@ -105,7 +108,8 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
             {empty.length === all.length ? t("lots.allMatch") : t("lots.remainingMatch")}
           </Button>
         ) : null}
-        {all.length === 0 ? <p className="text-sm text-muted-foreground">{t("lots.none")}</p> : null}
+        {lines === undefined ? <SkeletonRows label={t("sheet.loading")} rows={2} />
+          : all.length === 0 ? <p className="text-sm text-muted-foreground">{t("lots.none")}</p> : null}
         <ul className="divide-y divide-border rounded-lg border border-border">
           {all.map((line) => {
             const expired = (line.lotExpiresAt ?? Infinity) <= now;

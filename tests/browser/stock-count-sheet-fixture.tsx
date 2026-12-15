@@ -14,7 +14,7 @@ import "@/app.css";
 
 /*
  * Stock › Counts › one round on the phone count sheet, on an in-memory round. Query parameters:
- *   open         blind off (system numbers, Different, All lots match)
+ *   open         blind off (system numbers as stock is now, Different, All lots match)
  *   theme=dark   the dark theme
  * Each save lands on `window.countSaves` (the entries sent), and the round's lines and totals update.
  */
@@ -26,12 +26,14 @@ type Line = {
   _id: string; variantId: string; lotId?: string; label: string; sku?: string; barcode?: string; status: "pending" | "counted" | "recount";
   countedQty?: number; countedAt?: number; recountRound: number; revision: number; addedAfterStart?: boolean; newStockPending?: boolean;
   lotCode?: string; lotExpiresAt?: number; foundLot?: undefined; systemAtCount?: number; snapshotOnHand: number;
+  /** Stock now, when a sale moved it since the start. */
+  onHand?: number;
 };
 const day = 86_400_000;
 const start = Date.UTC(2026, 11, 15, 2);
 const lines: Line[] = [
   { _id: "fxline-robe", variantId: "fxvariant-robe", label: "Spa robe · White / M", sku: "ROBE-WM", barcode: "8850001", status: "pending", recountRound: 0, revision: 0, snapshotOnHand: 12 },
-  { _id: "fxline-oil", variantId: "fxvariant-oil", label: "Lemongrass massage oil 250 ml", sku: "OIL-LG-250", status: "pending", recountRound: 0, revision: 0, snapshotOnHand: 7 },
+  { _id: "fxline-oil", variantId: "fxvariant-oil", label: "Lemongrass massage oil 250 ml", sku: "OIL-LG-250", status: "pending", recountRound: 0, revision: 0, snapshotOnHand: 7, onHand: 6 },
   { _id: "fxline-serum-1", variantId: "fxvariant-serum", lotId: "fxlot-1", lotCode: "L-0412", lotExpiresAt: start - 3 * day, label: "Vitamin C serum 30 ml", sku: "SERUM-C30", status: "pending", recountRound: 0, revision: 0, snapshotOnHand: 2 },
   { _id: "fxline-serum-2", variantId: "fxvariant-serum", lotId: "fxlot-2", lotCode: "L-0440", lotExpiresAt: start + 90 * day, label: "Vitamin C serum 30 ml", sku: "SERUM-C30", status: "pending", recountRound: 0, revision: 0, snapshotOnHand: 9 },
   { _id: "fxline-toner", variantId: "fxvariant-toner", label: "Rose water toner 100 ml", sku: "TONER-R100", status: "pending", recountRound: 0, revision: 0, snapshotOnHand: 4, addedAfterStart: true, newStockPending: true },
@@ -39,9 +41,10 @@ const lines: Line[] = [
 const saves: unknown[] = [];
 Object.assign(window, { countSaves: saves });
 
+const stockNow = (line: Line) => line.onHand ?? line.snapshotOnHand;
 const sheetLine = (line: Line) => {
-  const { snapshotOnHand, ...rest } = line;
-  return blind ? { ...rest, systemAtCount: undefined } : { ...rest, snapshotOnHand, systemAtCount: line.systemAtCount ?? snapshotOnHand };
+  const { snapshotOnHand, onHand, ...rest } = line;
+  return blind ? rest : { ...rest, snapshotOnHand, systemAtCount: line.systemAtCount, onHand: onHand ?? snapshotOnHand };
 };
 const totals = () => {
   const counted = lines.filter((line) => line.status === "counted").length;
@@ -61,16 +64,21 @@ registerFixtureFunctions({
       const status = (args as { status?: string }).status;
       return lines.filter((line) => !status || line.status === status).map(sheetLine);
     },
+    "commerce/stockCount:countItemLines": (args) => lines.filter((line) => line.variantId === (args as { variantId: string }).variantId).map(sheetLine),
   },
   mutations: {
     "commerce/stockCount:saveCounts": (args) => {
-      const { entries } = args as { entries: { lineId: string; quantity: number; clientKey: string }[] };
+      const { entries } = args as { entries: { lineId: string; quantity: number; clientKey: string; matchSystem?: boolean }[] };
       saves.push(...entries);
       return {
         results: entries.map((entry) => {
           const line = lines.find((row) => row._id === entry.lineId)!;
-          Object.assign(line, { countedQty: entry.quantity, status: "counted", countedAt: Date.now(), revision: line.revision + 1, newStockPending: undefined });
-          return { kind: "saved", lineId: line._id, clientKey: entry.clientKey, countedQty: entry.quantity, revision: line.revision };
+          // "Matches the system" counts the balance at the save.
+          const countedQty = entry.matchSystem ? stockNow(line) : entry.quantity;
+          Object.assign(line, {
+            countedQty, status: "counted", countedAt: Date.now(), revision: line.revision + 1, newStockPending: undefined, systemAtCount: stockNow(line),
+          });
+          return { kind: "saved", lineId: line._id, clientKey: entry.clientKey, countedQty, revision: line.revision };
         }),
         revision: 2,
       };

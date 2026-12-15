@@ -89,7 +89,7 @@ export function SendForReviewSheet({ t, branchId, branchName, header, autosave, 
     body = (
       <div className="grid gap-2 text-sm">
         <p className="font-medium">{t("send.allCounted", { count: totals.lines })}</p>
-        {totals.changed !== undefined ? <p className="text-muted-foreground">{t("send.differences", { count: totals.changed, total: totals.overRule ?? 0 })}</p> : null}
+        {!header.blind && totals.changed !== undefined ? <p className="text-muted-foreground">{t("send.differences", { count: totals.changed, total: totals.overRule ?? 0 })}</p> : null}
         <p className="text-muted-foreground">{t("send.locks")}</p>
       </div>
     );

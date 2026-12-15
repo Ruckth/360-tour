@@ -1152,7 +1152,7 @@
           "countersHint": "Lascia vuoto e chiunque abbia il ruolo di ricevimento o responsabile può contare. Indicare gli addetti impedisce agli altri di inserire dati.",
           "keepSelling": "Continua a vendere",
           "keepSellingHint": "Le vendite continuano. Ogni differenza usa la giacenza del momento in cui l'articolo è stato contato.",
-          "rule": "Regola di riconteggio · {count}+ unità",
+          "rule": "Regola di riconteggio · {count, plural, one {#+ unità} other {#+ unità}}",
           "ruleHint": "Le righe con questa differenza vengono segnalate in revisione. Il titolare può cambiarla nelle impostazioni di magazzino.",
           "submit": "Avvia inventario",
           "submitWith": "Avvia inventario · {count, plural, one {# articolo} other {# articoli}}",
@@ -1307,7 +1307,9 @@
           "unitsOrMore": "unità o più",
           "help": "Una riga contata con questa differenza viene segnalata in revisione: il responsabile la rimanda a riconteggio o indica un motivo. Gli inventari avviati dopo usano la nuova regola.",
           "invalid": "Inserisci un numero intero di unità da 1 a 1.000.000.",
-          "saved": "{branch}: ora la regola di riconteggio è {count}+ unità"
+          "saved": "{branch}: ora la regola di riconteggio è {count, plural, one {#+ unità} other {#+ unità}}",
+          "bothSaved": "{branch}: {state} · vale ora per i nuovi pagamenti. Ora la regola di riconteggio è {count, plural, one {#+ unità} other {#+ unità}}.",
+          "partSaved": "{branch}: {state} è salvato. La regola di riconteggio non è stata salvata e resta {count, plural, one {#+ unità} other {#+ unità}}. Riprova."
         },
         "errors": {
           "generic": "Qualcosa è andato storto. Riprova.",
@@ -1332,7 +1334,8 @@
           "recountPending": "Conta prima tutte le righe rimandate.",
           "notCancellable": "Questo inventario è già in rettifica e non può essere annullato.",
           "notPreparing": "Questo inventario è pronto. Ricarica per vederlo.",
-          "forbidden": "Non hai il permesso di magazzino necessario in questa sede."
+          "forbidden": "Non hai il permesso di magazzino necessario in questa sede.",
+          "countersLimit": "Indica al massimo {max} addetti al conteggio."
         }
       }
     },

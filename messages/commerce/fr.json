@@ -1152,7 +1152,7 @@
           "countersHint": "Laissez vide et toute personne avec le rôle réception ou responsable peut compter. Nommer des compteurs empêche les autres de saisir.",
           "keepSelling": "Continuer à vendre",
           "keepSellingHint": "Les ventes continuent. Chaque écart utilise le stock au moment où l'article a été compté.",
-          "rule": "Règle de recomptage · {count}+ unités",
+          "rule": "Règle de recomptage · {count, plural, one {#+ unité} other {#+ unités}}",
           "ruleHint": "Les lignes avec cet écart sont signalées à la revue. Le propriétaire peut la modifier dans les réglages du stock.",
           "submit": "Lancer l'inventaire",
           "submitWith": "Lancer l'inventaire · {count, plural, one {# article} other {# articles}}",
@@ -1307,7 +1307,9 @@
           "unitsOrMore": "unités ou plus",
           "help": "Une ligne comptée avec cet écart est signalée à la revue : le responsable la renvoie au recomptage ou donne un motif. Les inventaires lancés après utilisent la nouvelle règle.",
           "invalid": "Saisissez un nombre entier d'unités de 1 à 1 000 000.",
-          "saved": "{branch} : la règle de recomptage est maintenant {count}+ unités"
+          "saved": "{branch} : la règle de recomptage est maintenant {count, plural, one {#+ unité} other {#+ unités}}",
+          "bothSaved": "{branch} : {state} · s'applique dès maintenant aux nouveaux paiements. La règle de recomptage est maintenant {count, plural, one {#+ unité} other {#+ unités}}.",
+          "partSaved": "{branch} : {state} est enregistré. La règle de recomptage n'a pas été enregistrée : elle reste à {count, plural, one {#+ unité} other {#+ unités}}. Réessayez."
         },
         "errors": {
           "generic": "Un problème est survenu. Réessayez.",
@@ -1332,7 +1334,8 @@
           "recountPending": "Comptez d'abord toutes les lignes renvoyées.",
           "notCancellable": "Cet inventaire est déjà en cours d'ajustement et ne peut pas être annulé.",
           "notPreparing": "Cet inventaire est prêt. Rechargez pour le voir.",
-          "forbidden": "Vous n'avez pas l'autorisation de stock nécessaire sur ce site."
+          "forbidden": "Vous n'avez pas l'autorisation de stock nécessaire sur ce site.",
+          "countersLimit": "Désignez au plus {max} compteurs."
         }
       }
     },

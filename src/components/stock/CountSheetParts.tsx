@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { staffTime } from "@/shared/format/dates";
-import { parseCount, sheetSystemNumber, type CountLine } from "./count-display";
+import { countDifference, parseCount, type CountLine } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
 import { STOCK_MAX_QUANTITY } from "./stock-format";
 import type { CountAutosave, CountConflict } from "./use-count-autosave";
@@ -29,17 +29,19 @@ function focusNextEntry(from: HTMLInputElement) {
  * total saves about a second after the last change; a bad value stays in the box with the error
  * under it and is never saved.
  */
-export function CountEntry({ t, line, label, autosave, blind, disabled = false }: {
+export function CountEntry({ t, line, label, autosave, blind, disabled = false, autoFocus = false }: {
   t: CountCopy; line: CountLine; label: string; autosave: CountAutosave; blind: boolean; disabled?: boolean;
+  /** A scanned item's box takes the focus, ready to count. */
+  autoFocus?: boolean;
 }) {
   const id = useId();
   const text = autosave.textOf(line);
   const draft = autosave.draftOf(line._id);
   const parsed = parseCount(text);
   const value = parsed.kind === "value" ? parsed.value : undefined;
-  const system = sheetSystemNumber(line, blind);
-  const diff = value !== undefined && system !== undefined ? value - system : undefined;
-  const problem = draft?.state === "invalid" && draft.problem ? t(`entry.${draft.problem}`) : null;
+  const diff = countDifference(line, value, !draft && autosave.countedOf(line) === line.countedQty, blind);
+  const problem = draft?.state === "invalid" && draft.problem ? t(`entry.${draft.problem}`)
+    : draft?.state === "refused" && draft.refusal ? countError(t, draft.refusal).text : null;
   const notSaved = draft?.state === "failed";
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -72,6 +74,7 @@ export function CountEntry({ t, line, label, autosave, blind, disabled = false }
           placeholder="–"
           value={text}
           disabled={disabled}
+          autoFocus={autoFocus}
           onChange={(event) => autosave.edit(line, event.target.value)}
           onBlur={() => autosave.settle(line._id)}
           onKeyDown={onKeyDown}
@@ -122,6 +125,7 @@ export function SaveStatusLine({ t, autosave }: { t: CountCopy; autosave: CountA
  * Add mine (the same item kept in two places), Use mine, or Keep theirs.
  */
 export function ConflictCard({ t, conflict, label, autosave }: { t: CountCopy; conflict: CountConflict; label: string; autosave: CountAutosave }) {
+  const refused = conflict.failure ? countError(t, conflict.failure).text : null;
   const [busy, setBusy] = useState(false);
   const theirs = conflict.theirs.countedQty;
   const name = conflict.theirs.byLabel ?? t("conflict.someone");
@@ -155,6 +159,7 @@ export function ConflictCard({ t, conflict, label, autosave }: { t: CountCopy; c
           {theirs === null ? t("conflict.discard") : t("conflict.keep", { count: theirs })}
         </Button>
       </div>
+      {refused ? <p role="alert" className="text-sm text-destructive">{refused}</p> : null}
       {theirs !== null ? <p className="text-xs text-muted-foreground">{t("conflict.until", { name })}</p> : null}
     </div>
   );

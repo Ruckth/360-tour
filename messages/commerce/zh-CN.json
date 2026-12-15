@@ -1152,7 +1152,7 @@
           "countersHint": "留空则任何有收货或负责人角色的人都能盘点。指定盘点人后，其他人不能录入。",
           "keepSelling": "继续销售",
           "keepSellingHint": "销售照常进行。每个差异按该商品被盘点那一刻的库存计算。",
-          "rule": "复盘规则 · {count} 件及以上",
+          "rule": "复盘规则 · {count, plural, other {# 件及以上}}",
           "ruleHint": "差异达到该数量的行会在审核时标记。店主可在库存设置中修改。",
           "submit": "开始盘点",
           "submitWith": "开始盘点 · {count} 个商品",
@@ -1307,7 +1307,9 @@
           "unitsOrMore": "件及以上",
           "help": "差异达到该数量的已盘行会在审核时标记：库存负责人退回复盘或填写原因。修改后开始的盘点使用新规则。",
           "invalid": "请输入 1 到 1,000,000 之间的整数。",
-          "saved": "{branch}：复盘规则现为 {count} 件及以上"
+          "saved": "{branch}：复盘规则现为 {count, plural, other {# 件及以上}}",
+          "bothSaved": "{branch}：{state} · 已对新付款生效。复盘规则现为 {count, plural, other {# 件及以上}}。",
+          "partSaved": "{branch}：{state} 已保存。复盘规则未保存，仍为 {count, plural, other {# 件及以上}}。请重试。"
         },
         "errors": {
           "generic": "出了点问题，请重试。",
@@ -1332,7 +1334,8 @@
           "recountPending": "请先盘点所有被退回的行。",
           "notCancellable": "这次盘点已在过账，无法取消。",
           "notPreparing": "这次盘点已准备好。请刷新查看。",
-          "forbidden": "你在此门店没有所需的库存权限。"
+          "forbidden": "你在此门店没有所需的库存权限。",
+          "countersLimit": "最多指定 {max} 名盘点人。"
         }
       }
     },

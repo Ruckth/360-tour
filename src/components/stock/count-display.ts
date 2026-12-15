@@ -76,13 +76,15 @@ export function isNewStockPending(line: CountLine) {
 
 /**
  * Whether this person can type a count on this line now: any line while counting; in a recount, the
- * lines sent back; and a line new stock added, until its first count, even while the round waits
- * for review or a recount. Follows the header's canCount; the server has the last word.
+ * lines sent back; and a line new stock added after the start, while the round waits for review or a
+ * recount, until the lead approves it or sends it back (it stays countable after its first save).
+ * Follows the header's canCount; the server has the last word, and refuses a line on its own.
  */
 export function lineTakesCount(header: CountHeader, line: CountLine) {
   if (!header.permissions.canCount) return false;
   if (header.state === "counting") return true;
-  if (isNewStockPending(line)) return header.state === "review" || header.state === "recount";
+  if (header.state !== "review" && header.state !== "recount") return false;
+  if (line.addedAfterStart && line.status !== "recount") return true;
   return header.state === "recount" && (line.status === "recount" || line.recountRound > 0);
 }
 
@@ -92,10 +94,22 @@ export function newStockText(count: number) {
 }
 
 /**
- * The system number a count-sheet row may show. A blind round never shows one, even if a response
+ * The system number a count-sheet row may show: stock as it is now (`onHand`, on an open round), so a
+ * sale since the start never shows as a difference. A blind round never shows one, even if a response
  * carried it: blind belongs to the count sheet, and this is the only place it reads system numbers.
  */
 export function sheetSystemNumber(line: CountLine, blind: boolean): number | undefined {
   if (blind) return undefined;
-  return line.systemAtCount ?? line.snapshotOnHand;
+  return line.onHand ?? line.systemAtCount ?? line.snapshotOnHand;
+}
+
+/**
+ * A count's difference from the system: a saved count shown as saved keeps the server's (measured
+ * when it was saved); a number on this phone measures against stock now. Never on a blind round.
+ */
+export function countDifference(line: CountLine, value: number | undefined, savedAsShown: boolean, blind: boolean) {
+  if (blind || value === undefined) return undefined;
+  if (savedAsShown && line.diff !== undefined) return line.diff;
+  const system = sheetSystemNumber(line, blind);
+  return system === undefined ? undefined : value - system;
 }
