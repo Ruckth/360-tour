@@ -1029,7 +1029,7 @@
         "reload": "Neu laden und erneut prüfen",
         "close": "Schließen",
         "failed": "Diese Chargen konnten nicht abgeschrieben werden. Bitte erneut versuchen.",
-        "loadFailed": "Abgelaufene Chargen konnten nicht geladen werden.",
+        "loadFailed": "Die Chargendetails konnten nicht geladen werden.",
         "retry": "Erneut versuchen",
         "actions": "Aktionen für die Charge",
         "fixDate": "Datum korrigieren",

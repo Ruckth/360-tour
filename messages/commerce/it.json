@@ -1029,7 +1029,7 @@
         "reload": "Ricarica e controlla di nuovo",
         "close": "Chiudi",
         "failed": "Impossibile eliminare questi lotti. Riprova.",
-        "loadFailed": "Impossibile caricare i lotti scaduti.",
+        "loadFailed": "Impossibile caricare i dettagli del lotto.",
         "retry": "Riprova",
         "actions": "Azioni sul lotto",
         "fixDate": "Correggi data",

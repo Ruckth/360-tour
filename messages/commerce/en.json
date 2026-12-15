@@ -1029,7 +1029,7 @@
         "reload": "Reload and check again",
         "close": "Close",
         "failed": "Could not write off these lots. Try again.",
-        "loadFailed": "Could not load expired lots.",
+        "loadFailed": "Could not load the lot details.",
         "retry": "Try again",
         "actions": "Lot actions",
         "fixDate": "Fix date",

@@ -8,7 +8,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ExpiredLotsBoundary, ExpiredLotsCard, ExpiredLotsSection, type ExpiredLotsReview } from "@/components/stock/ExpiredLotsCard";
+import { LotsBoundary, ExpiredLotsCard, ExpiredLotsSection, type ExpiredLotsReview } from "@/components/stock/ExpiredLotsCard";
 import { ExpiredLotsReviewSheet, type ExpiredLot } from "@/components/stock/ExpiredLotsReviewSheet";
 import { staffDate } from "@/shared/format/dates";
 import { resortMidnight, resortTodayIso } from "convex/shared/time";
@@ -112,8 +112,8 @@ describe("expired lots card", () => {
   it("keeps a failed read inside the card with a retry", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     mock.review = new Error("Server Error");
-    await render(createElement(ExpiredLotsBoundary, { resetKey: branchId }, createElement(ExpiredLotsSection, { branchId, onReview: vi.fn() })));
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Could not load expired lots.");
+    await render(createElement(LotsBoundary, { resetKey: branchId }, createElement(ExpiredLotsSection, { branchId, onReview: vi.fn() })));
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Could not load the lot details.");
     mock.review = review([typo]);
     await click(button("Try again"));
     expect(text()).toContain("Expired · 1 lot waiting for a check");
@@ -227,7 +227,7 @@ describe("expired lots review sheet", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     mock.sheet = new Error("Server Error");
     await open();
-    expect(document.querySelector('[data-testid="expired-lots-review"] [role="alert"]')?.textContent).toContain("Could not load expired lots.");
+    expect(document.querySelector('[data-testid="expired-lots-review"] [role="alert"]')?.textContent).toContain("Could not load the lot details.");
   });
 
   it("says when nothing has expired", async () => {

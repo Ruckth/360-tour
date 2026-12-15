@@ -28,16 +28,16 @@ export function ExpiredLotCode({ lot }: { lot: LotName }) {
   );
 }
 
-/** Keeps a failed expired-lots read inside its card or sheet, with a retry, so the rest of Stock keeps working. */
-export function ExpiredLotsBoundary({ resetKey, children }: { resetKey: string; children?: ReactNode }) {
+/** Keeps a failed lot read (expired lots, a lot's correction preview or history) inside its card or sheet, with a retry. */
+export function LotsBoundary({ resetKey, children }: { resetKey: string; children?: ReactNode }) {
   return (
-    <InlineErrorBoundary message="" resetKey={resetKey} renderFallback={(retry) => <ExpiredLotsFailed onRetry={retry} />}>
+    <InlineErrorBoundary message="" resetKey={resetKey} renderFallback={(retry) => <LotsFailed onRetry={retry} />}>
       {children}
     </InlineErrorBoundary>
   );
 }
 
-function ExpiredLotsFailed({ onRetry }: { onRetry: () => void }) {
+function LotsFailed({ onRetry }: { onRetry: () => void }) {
   const t = useTranslations("Commerce.stock.lots");
   return (
     <Card role="alert" className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">

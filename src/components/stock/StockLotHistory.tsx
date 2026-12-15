@@ -8,7 +8,7 @@ import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { staffDateTime } from "@/shared/format/dates";
-import { ExpiredLotsBoundary } from "./ExpiredLotsCard";
+import { LotsBoundary } from "./ExpiredLotsCard";
 import { formatSignedDelta } from "./stock-format";
 import { detailChanges } from "./StockLotCorrection";
 import type { StockMovementKind } from "./stock-types";
@@ -69,9 +69,9 @@ export function LotHistory({ branchId, lotId, code, variantId, onClose }: {
           <X aria-hidden className="size-4" />
         </Button>
       </div>
-      <ExpiredLotsBoundary resetKey={lotId}>
+      <LotsBoundary resetKey={lotId}>
         <HistoryList branchId={branchId} lotId={lotId} variantId={variantId} />
-      </ExpiredLotsBoundary>
+      </LotsBoundary>
     </Card>
   );
 }

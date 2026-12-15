@@ -1029,7 +1029,7 @@
         "reload": "重新加载并再次检查",
         "close": "关闭",
         "failed": "无法报废这些批次。请重试。",
-        "loadFailed": "无法加载已过期批次。",
+        "loadFailed": "无法加载批次详情。",
         "retry": "重试",
         "actions": "批次操作",
         "fixDate": "修正日期",

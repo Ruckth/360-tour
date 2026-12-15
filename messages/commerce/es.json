@@ -1029,7 +1029,7 @@
         "reload": "Recargar y revisar de nuevo",
         "close": "Cerrar",
         "failed": "No se pudieron dar de baja estos lotes. Inténtalo de nuevo.",
-        "loadFailed": "No se pudieron cargar los lotes caducados.",
+        "loadFailed": "No se pudieron cargar los datos del lote.",
         "retry": "Reintentar",
         "actions": "Acciones del lote",
         "fixDate": "Corregir fecha",

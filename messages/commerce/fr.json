@@ -1029,7 +1029,7 @@
         "reload": "Recharger et vérifier à nouveau",
         "close": "Fermer",
         "failed": "Impossible de sortir ces lots. Réessayez.",
-        "loadFailed": "Impossible de charger les lots expirés.",
+        "loadFailed": "Impossible de charger les détails du lot.",
         "retry": "Réessayer",
         "actions": "Actions sur le lot",
         "fixDate": "Corriger la date",

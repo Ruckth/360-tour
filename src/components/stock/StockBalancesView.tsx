@@ -43,7 +43,7 @@ import {
 import { StockCountMode } from "./StockCountMode";
 import { StockBinPanel, type BinRelocation } from "./StockBinPanel";
 import { useResolvedStockVariants } from "./StockFormGuard";
-import { ExpiredLotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
+import { LotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
 import { ExpiredLotsReviewSheet } from "./ExpiredLotsReviewSheet";
 
 type BatchSession = {
@@ -435,9 +435,9 @@ export function StockBalancesView() {
       ) : (
         <>
           {access.read ? (
-            <ExpiredLotsBoundary resetKey={branch.id}>
+            <LotsBoundary resetKey={branch.id}>
               <ExpiredLotsSection branchId={branch.id} onReview={() => setExpiredReviewBranch(branch.id)} />
-            </ExpiredLotsBoundary>
+            </LotsBoundary>
           ) : null}
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedTabs

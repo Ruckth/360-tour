@@ -11,7 +11,7 @@ import { orderPath } from "@/components/checkout/checkout-source";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDate } from "@/shared/format/dates";
-import { ExpiredLotCode, ExpiredLotsBoundary } from "./ExpiredLotsCard";
+import { ExpiredLotCode, LotsBoundary } from "./ExpiredLotsCard";
 import { createOperationKey, parseStockError } from "./stock-format";
 import { FixExpirySheet } from "./StockLotCorrection";
 
@@ -56,9 +56,9 @@ export function ExpiredLotsReviewSheet({ branchId, branchName, onClose }: {
   return (
     <EditorSheet open onClose={busy ? () => undefined : onClose} header={header}>
       <div data-testid="expired-lots-review" className="flex min-h-0 flex-1 flex-col">
-        <ExpiredLotsBoundary resetKey={branchId}>
+        <LotsBoundary resetKey={branchId}>
           <ReviewBody branchId={branchId} branchName={branchName} onClose={onClose} onBusy={setBusy} />
-        </ExpiredLotsBoundary>
+        </LotsBoundary>
       </div>
     </EditorSheet>
   );

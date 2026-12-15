@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
-import { ExpiredLotsBoundary } from "./ExpiredLotsCard";
+import { LotsBoundary } from "./ExpiredLotsCard";
 import { createOperationKey, parseStockError } from "./stock-format";
 
 export type LotCorrectionPreview = FunctionReturnType<typeof api.commerce.stockLots.previewLotCorrection>;
@@ -225,9 +225,9 @@ export function FixExpirySheet({ branchId, lot, likelyTypedWrong, onClose, onSav
   return (
     <EditorSheet open onClose={busy ? () => undefined : onClose} header={header}>
       <div data-testid="fix-expiry" className="flex min-h-0 flex-1 flex-col">
-        <ExpiredLotsBoundary resetKey={lot.lotId}>
+        <LotsBoundary resetKey={lot.lotId}>
           <FixExpiryBody branchId={branchId} lot={lot} likelyTypedWrong={likelyTypedWrong} onClose={onClose} onSaved={onSaved} onBusy={setBusy} />
-        </ExpiredLotsBoundary>
+        </LotsBoundary>
       </div>
     </EditorSheet>
   );
@@ -378,10 +378,10 @@ export function CorrectLotSheet({ branchId, branchName, lot, editable = true, on
   return (
     <EditorSheet open onClose={busy ? () => undefined : onClose} header={header}>
       <div data-testid="correct-lot" className="flex min-h-0 flex-1 flex-col">
-        <ExpiredLotsBoundary resetKey={lot.lotId}>
+        <LotsBoundary resetKey={lot.lotId}>
           <CorrectLotBody branchId={branchId} branchName={branchName} lot={lot} onClose={onClose} onSaved={onSaved} onBusy={setBusy}
             onLoaded={setCanCorrect} />
-        </ExpiredLotsBoundary>
+        </LotsBoundary>
       </div>
     </EditorSheet>
   );
