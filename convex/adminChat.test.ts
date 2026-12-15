@@ -1045,8 +1045,8 @@ describe("adminChat inbox lifecycle", () => {
     const sessionId = await insertAdminSession(t, { visitorName: "Guest" });
 
     await admin.mutation(api.messaging.adminChat.setSessionStatus, { sessionId, status: "archived" });
-    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: "r-1", content: "Following up" });
-    await admin.mutation(api.messaging.adminReply.complete, { requestId: "r-1" });
+    await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: "4bafb3d0-c486-4848-8592-99854e083290", content: "Following up" });
+    await admin.mutation(api.messaging.adminReply.complete, { requestId: "4bafb3d0-c486-4848-8592-99854e083290" });
     expect((await t.run((ctx) => ctx.db.get(sessionId)))?.adminStatus).toBe("resolved");
 
     await recordTestGuest(t, { sessionId,  content: "Hello again" });

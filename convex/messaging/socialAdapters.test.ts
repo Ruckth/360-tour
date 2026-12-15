@@ -211,7 +211,7 @@ describe('WhatsApp BSUID, optional phone, account scope and legacy continuity', 
     // Staff reply claim resolves the exact same BSUID and accountId.
     const claim = await admin.mutation(api.messaging.adminReply.claim, {
       sessionId: session._id,
-      requestId: 'wa-staff-bsuid-1',
+      requestId: '9a799f46-f3a7-455e-8e5c-58b9e6200191',
       content: 'Welcome to the resort!',
     });
     expect(claim).toMatchObject({ state: 'new', channel: 'whatsapp', recipient: bsuid, accountId: 'wa-account-1' });

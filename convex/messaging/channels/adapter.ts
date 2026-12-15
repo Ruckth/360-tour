@@ -133,9 +133,9 @@ function parseRetryAfterSecondsMs(raw: string | null): number | undefined {
 }
 
 /** LINE's push and reply API; Meta Graph sends go through `graphSend`. A network failure or server error cannot prove that delivery did not occur. */
-export async function providerRequest(url: string, token: string, body: object, transport: typeof fetch = fetch): Promise<SendResult> {
+export async function providerRequest(url: string, token: string, body: object, transport: typeof fetch = fetch, headers: Record<string, string> = {}): Promise<SendResult> {
   try {
-    const response = await transport(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+    const response = await transport(url, { method: 'POST', headers: { ...headers, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
     if (response.ok) {
       let providerMessageId: string | undefined;
       try {

@@ -56,7 +56,7 @@ describe('B5 evidence for automatic replies', () => {
     const admin = await asAdmin(t);
     const guest = await guestSession(t);
     const { sessionId } = guest;
-    const requestId = 'staff-check-out-reply';
+    const requestId = '5ba4ca21-f800-4c65-8613-b209f0df0bad';
     const content = 'Your late check-out is confirmed.';
     await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId, content });
     await admin.mutation(api.messaging.adminReply.complete, { requestId });
@@ -137,7 +137,7 @@ describe('B6 staff drafts for needs_staff turns', () => {
       .toMatchObject({ guestMessageId: second.userMessageId, draft: null, withheld: null, uncertain: null });
     await expect(admin.mutation(api.messaging.aiAssist.resolveDraft, { sessionId: guest.sessionId, guestMessageId: first.userMessageId, resolution: 'used' }))
       .rejects.toThrow('A new guest message arrived');
-    await expect(admin.mutation(api.messaging.adminReply.claim, { sessionId: guest.sessionId, requestId: 'stale-draft', content: before!.draft!.text, replyToMessageId: first.userMessageId }))
+    await expect(admin.mutation(api.messaging.adminReply.claim, { sessionId: guest.sessionId, requestId: '321adece-b859-4d7a-856e-f41ecdd6000a', content: before!.draft!.text, replyToMessageId: first.userMessageId }))
       .rejects.toThrow('A new guest message arrived');
     expect(await t.run(ctx => ctx.db.query('adminReplyAttempts').take(1))).toHaveLength(0);
   });
@@ -214,7 +214,7 @@ describe('B7 withheld replies after a takeover', () => {
     expect(await t.mutation(internal.messaging.worker.beginDispatch, { eventId, claimToken })).toBe(true);
     expect(await t.mutation(internal.messaging.worker.authorizeDispatch, { eventId, claimToken })).toBe(true);
     await takeOver();
-    const args = { sessionId, content: 'We can also arrange towels.', requestId:'manual-after-ai' };
+    const args = { sessionId, content: 'We can also arrange towels.', requestId:'6559cee6-6c66-4f9d-82a8-988123ee97ec' };
     await expect(admin.mutation(api.messaging.adminReply.claim, args)).rejects.toThrow(/being delivered/);
     await t.mutation(internal.messaging.worker.commitTurn, { eventId, claimToken });
     expect(await admin.mutation(api.messaging.adminReply.claim, args)).toMatchObject({state:'new'});

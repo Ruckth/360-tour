@@ -388,13 +388,13 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
     // Thailand shortened URL rejected at claim before touching Twilio.
     await expect(admin.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: 'req-short-url',
+      requestId: '185ffc23-8ed4-4319-80c8-51c10083533d',
       content: 'See villa: https://bit.ly/villa',
     })).rejects.toThrow(/Shortened URLs/i);
     expect(twilioFetch).not.toHaveBeenCalled();
 
     // Valid full registered HTTPS URL claims and delivers once via Twilio.
-    const requestId = 'req-sms-ok-1';
+    const requestId = '25a9dc48-d0c7-40ee-8d5a-906227e3ad3c';
     const content = 'Auralis Cove: Your pool villa is ready. Tour: https://auraliscove.example/rooms/pool-villa';
     const claimed = await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId, content });
     expect(claimed).toMatchObject({ state: 'new', channel: 'sms', recipient: GUEST_TH });
@@ -424,7 +424,7 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
     });
     await expect(admin.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: 'req-after-stop',
+      requestId: 'a7b8bbbb-9079-4e5d-8c4a-27ee720c366c',
       content: 'Following up again.',
     })).rejects.toThrow(/opted out/i);
   });
@@ -459,7 +459,7 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
 
     await expect(admin.mutation(api.messaging.adminReply.claim, {
       sessionId: cachedSessionId,
-      requestId: 'req-missing-ledger',
+      requestId: '3a61d4f7-8341-41f9-8500-18637e75decd',
       content: 'Hello from resort',
     })).rejects.toThrow(/SMS consent is not recorded/i);
 
@@ -476,7 +476,7 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
     });
     await expect(admin.mutation(api.messaging.adminReply.claim, {
       sessionId: cachedSessionId,
-      requestId: 'req-mismatched-handle',
+      requestId: '68a75af3-8e3f-4b75-8f5b-354b11e51b21',
       content: 'Hello from resort',
     })).rejects.toThrow(/does not match|not recorded/i);
   });
@@ -497,7 +497,7 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
     // Missing visible opt-out route on one-way sender -> blocked.
     await expect(admin.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: 'req-oneway-no-optout',
+      requestId: '1f9aa3e4-1b38-4a72-85c9-09eca29ac0c3',
       content: 'Your room is ready at 3 PM.',
     })).rejects.toThrow(/opt-out route/i);
 
@@ -507,10 +507,10 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
     const okContent = `Your room is ready at 3 PM. To opt out of SMS, contact ${HELP_CONTACT}.`;
     await admin.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: 'req-oneway-ok',
+      requestId: 'aebdbcdc-03c7-4e8f-8bb6-96b71f38f228',
       content: okContent,
     });
-    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'req-oneway-ok' });
+    await admin.action(api.messaging.staffInbox.deliverReply, { requestId: 'aebdbcdc-03c7-4e8f-8bb6-96b71f38f228' });
     expect(twilioFetch).toHaveBeenCalledTimes(1);
 
     // Desk records opt-out for one-way route -> immediately blocks future sends & follow-ups.
@@ -525,7 +525,7 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
       .rejects.toThrow(/opted out/i);
     await expect(admin.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: 'req-oneway-after-optout',
+      requestId: '2ef10096-ca64-4407-8639-4a960b99636e',
       content: okContent,
     })).rejects.toThrow(/opted out/i);
   });
@@ -544,7 +544,7 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
     const session = (await t.run((ctx) => ctx.db.get('conversations', sessionId)))!;
 
     await expect(sendSmsReply({
-      requestId: 'req-timeout',
+      requestId: 'd2b58ec6-c9a8-4c45-8ecc-2c92337c6f2e',
       to: GUEST_TH,
       from: TWO_WAY_NUMBER,
       text: 'Hello',
@@ -554,7 +554,7 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
     })).rejects.toBeInstanceOf(SmsUncertainError);
 
     await expect(sendSmsReply({
-      requestId: 'req-503',
+      requestId: '83017e09-af5d-440a-8237-48d15dc96593',
       to: GUEST_TH,
       from: TWO_WAY_NUMBER,
       text: 'Hello',
@@ -564,7 +564,7 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
     })).rejects.toThrow(/Check the Twilio message log before resending/i);
 
     await expect(sendSmsReply({
-      requestId: 'req-21610',
+      requestId: 'e755526d-6fe1-4dce-8d08-47480453d3d9',
       to: GUEST_TH,
       from: TWO_WAY_NUMBER,
       text: 'Hello',
@@ -616,7 +616,7 @@ describe('Staff SMS pilot consent ledger, fail-closed guards and Twilio delivery
 
     await expect(admin.mutation(api.messaging.adminReply.claim, {
       sessionId,
-      requestId: 'req-prop-mismatch',
+      requestId: '338403cb-bfa0-40a6-86c0-c2b61096d3b8',
       content: 'Hello from Villa B',
     })).rejects.toThrow(/SMS consent is not recorded/i);
   });

@@ -48,7 +48,7 @@ it('fences an old staff draft when a newer guest turn arrives', async () => {
 
   await expect(admin.mutation(api.messaging.adminReply.claim, {
     sessionId: guest.sessionId,
-    requestId: 'attempt-on-first-question',
+    requestId: '14508480-54e9-4b54-85c3-cf0ce0a647e0',
     content: 'Here are the late check-out options.',
     replyToMessageId: first.userMessageId,
   })).rejects.toThrow('A new guest message arrived');

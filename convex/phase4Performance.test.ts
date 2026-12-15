@@ -60,9 +60,9 @@ it('keeps inbox snapshots exact through durable retries, failure, profile change
   const newer = await acceptTestEvent(t, 'line', { eventKey: 'two', recipient: 'phase4-guest', eventType: 'message', messageText: 'Another question' });
   expect(newer.sessionId).toBe(sessionId);
   await check();
-  await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'staff', content: 'We can help' });
+  await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: '12532084-65b1-4fa8-86f9-82d8a9e73eef', content: 'We can help' });
   await check();
-  await admin.mutation(api.messaging.adminReply.complete, { requestId: 'staff' });
+  await admin.mutation(api.messaging.adminReply.complete, { requestId: '12532084-65b1-4fa8-86f9-82d8a9e73eef' });
   await check();
   const listed = await admin.query(api.messaging.adminChat.listSessions, { status: 'all', empty: 'non_empty' });
   expect(listed.sessions[0].latestMessage?.content).toBe('We can help');

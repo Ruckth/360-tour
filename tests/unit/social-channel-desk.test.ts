@@ -1,87 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { adminReplyCounterText } from "convex/shared/adminReply";
-import { deliverAdminReply, PartialReplyDeliveryError } from "@/lib/admin/reply-delivery";
 import { LinePushQuotaView } from "@/components/admin/LinePushQuotaNotice";
 
-describe("staff reply delivery addressing and Instagram UTF-8 part tracking", () => {
-  it("addresses WhatsApp BSUID via recipient and uses conversation accountId over env default", async () => {
-    const send = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
-    await deliverAdminReply(
-      {
-        channel: "whatsapp",
-        recipient: "TH.1234567890123456",
-        accountId: "phone-id-from-session",
-        content: "We checked availability for you.",
-        requestId: "req-wa-bsuid",
-      },
-      { WHATSAPP_ACCESS_TOKEN: "wa-tok", WHATSAPP_PHONE_NUMBER_ID: "fallback-phone-id" },
-      send,
-    );
-
-    expect(send).toHaveBeenCalledOnce();
-    const [url, init] = send.mock.calls[0];
-    expect(url).toContain("/phone-id-from-session/messages");
-    const body = JSON.parse(String(init?.body));
-    expect(body).toEqual({
-      messaging_product: "whatsapp",
-      recipient_type: "individual",
-      recipient: "TH.1234567890123456",
-      type: "text",
-      text: { preview_url: true, body: "We checked availability for you." },
-    });
-    expect(body.to).toBeUndefined();
-  });
-
-  it("addresses legacy WhatsApp phone numbers via to", async () => {
-    const send = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
-    await deliverAdminReply(
-      {
-        channel: "whatsapp",
-        recipient: "66812345678",
-        content: "Hello!",
-        requestId: "req-wa-phone",
-      },
-      { WHATSAPP_ACCESS_TOKEN: "wa-tok", WHATSAPP_PHONE_NUMBER_ID: "default-phone-id" },
-      send,
-    );
-
-    const [url, init] = send.mock.calls[0];
-    expect(url).toContain("/default-phone-id/messages");
-    const body = JSON.parse(String(init?.body));
-    expect(body.to).toBe("66812345678");
-    expect(body.recipient).toBeUndefined();
-  });
-
-  it("reports PartialReplyDeliveryError when Instagram accepts part 1 and fails on part 2", async () => {
-    const content = `${"ก".repeat(332)}🏖️${"ข".repeat(68)}`;
-    const send = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response("{}"))
-      .mockResolvedValueOnce(new Response("server error", { status: 500 }));
-
-    let caught: unknown;
-    try {
-      await deliverAdminReply(
-        { channel: "instagram", recipient: "ig-user-1", content, requestId: "req-ig-partial" },
-        { INSTAGRAM_ACCESS_TOKEN: "ig-tok" },
-        send,
-      );
-    } catch (error) {
-      caught = error;
-    }
-
-    expect(caught).toBeInstanceOf(PartialReplyDeliveryError);
-    expect(caught).toMatchObject({
-      channel: "instagram",
-      acceptedParts: 1,
-      totalParts: 2,
-    });
-    expect((caught as Error).message).toContain("accepted 1 of 2");
-    expect(send).toHaveBeenCalledTimes(2);
-  });
-
+describe("staff reply composer counters", () => {
   it("formats Instagram UTF-8 byte counter and multi-part notice for Thai drafts", () => {
     expect(adminReplyCounterText("instagram", "Hello")).toBeNull();
     expect(adminReplyCounterText("instagram", "ก".repeat(300))).toBe("900 of 1,000 UTF-8 bytes");

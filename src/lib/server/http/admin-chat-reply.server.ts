@@ -1,10 +1,10 @@
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { deliverAdminReply, PartialReplyDeliveryError } from "@/lib/admin/reply-delivery";
+import { errorText } from "@/shared/format/errors";
+import { REPLY_REQUEST_ID_PATTERN } from "convex/shared/adminReply";
 
 const MAX_REPLY_LENGTH = 1000;
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function sendAdminReply(request: Request) {
   const authorization = request.headers.get("authorization");
@@ -28,7 +28,7 @@ export async function sendAdminReply(request: Request) {
   if (
     typeof sessionId !== "string" ||
     typeof requestId !== "string" ||
-    !UUID_PATTERN.test(requestId) ||
+    !REPLY_REQUEST_ID_PATTERN.test(requestId) ||
     typeof content !== "string" ||
     (replyToMessageId !== undefined && typeof replyToMessageId !== "string") ||
     content.trim().length < 1 ||
@@ -48,9 +48,7 @@ export async function sendAdminReply(request: Request) {
   client.setAuth(token);
 
   let claimed = false;
-  let delivered = false;
-  let deliveredIds: string[] = [];
-  let staffChannel = false;
+  let transportOwned = false;
   try {
     const reply = await client.mutation(api.messaging.adminReply.claim, {
       sessionId: sessionId as Id<"conversations">,
@@ -68,45 +66,25 @@ export async function sendAdminReply(request: Request) {
     claimed = true;
     if (reply.channel === "email" || reply.channel === "sms") {
       // Staff-owned channels send from Convex (Convex env holds the provider keys) and complete or fail the attempt there.
-      staffChannel = true;
+      transportOwned = true;
       await client.action(api.messaging.staffInbox.deliverReply, { requestId });
       return Response.json({ ok: true, channel: reply.channel });
     }
-    const delivery = await deliverAdminReply({
-      channel: reply.channel,
-      recipient: reply.recipient,
-      accountId: reply.accountId,
-      content: content.trim(),
-      requestId,
-    });
-    delivered = true;
-    deliveredIds = delivery.providerMessageIds;
-    await client.mutation(api.messaging.adminReply.complete, {
-      requestId,
-      ...(delivery.providerMessageIds.length ? { providerMessageIds: delivery.providerMessageIds } : {}),
-    });
-    return Response.json({
-      ok: true,
-      channel: reply.channel,
-      ...(delivery && delivery.partsSent > 1 ? { parts: delivery.partsSent } : {}),
-    });
+    // Web, LINE and Meta replies also send from Convex, which records the outcome and any accepted provider ids.
+    const delivery = await client.action(api.messaging.adminReply.deliverChannel, { requestId });
+    if (!delivery.ok) return Response.json({ error: delivery.error }, { status: 502 });
+    return Response.json({ ok: true, channel: reply.channel, ...(delivery.parts ? { parts: delivery.parts } : {}) });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to send reply";
-    if (claimed && !staffChannel) {
-      // Accepted ids still reach the record: the whole reply when only the completion failed, or a partial send's parts.
-      const accepted = delivered ? deliveredIds : error instanceof PartialReplyDeliveryError ? error.providerMessageIds : [];
+    // The action may not have started the send (e.g. it never ran): this closes the attempt now, and Convex
+    // refuses it once its own transport started. Otherwise the 90 s expiry closes it as unconfirmed.
+    if (claimed && !transportOwned) {
       await client.mutation(api.messaging.adminReply.fail, {
         requestId,
-        error: delivered ? 'Channel accepted the reply; transcript confirmation failed. Check before resending.' : message,
-        ...(accepted.length ? { providerMessageIds: accepted } : {}),
+        error: "Reply delivery could not be confirmed. Check the channel before resending.",
       }).catch(() => null);
     }
     return Response.json(
-      {
-        error: delivered
-          ? "The channel accepted the reply, but the transcript did not update. Check before resending."
-          : message,
-      },
+      { error: errorText(error, claimed ? "Reply delivery could not be confirmed. Check the channel before resending." : "Unable to send reply") },
       { status: claimed ? 502 : 403 },
     );
   }
