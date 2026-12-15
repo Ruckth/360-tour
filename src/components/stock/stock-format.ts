@@ -19,7 +19,7 @@ import type {
 export const STOCK_MAX_LINES = 50;
 export const STOCK_PAGE_SIZE = 25;
 /** Receiving warns about a lot that expires within this many days (the expiry list's 30-day window). */
-export const LOT_SHORT_DATE_DAYS = 30;
+const LOT_SHORT_DATE_DAYS = 30;
 
 /**
  * Receiving check for a picked lot expiry (YYYY-MM-DD, stored as that day's resort midnight): already expired, which the

@@ -20,7 +20,7 @@ import { lotCorrectionReason, lotDetails } from './stockExpansionTables';
 import { stockMovementKind } from './validators';
 
 /** An expiry less than this many days after the day the lot arrived is more likely a typo than a real date. */
-export const LIKELY_TYPED_WRONG_DAYS = 7;
+const LIKELY_TYPED_WRONG_DAYS = 7;
 
 /**
  * Worst case for checking one item's free units: its stock level, tracking, holds, bin positions and lots,
