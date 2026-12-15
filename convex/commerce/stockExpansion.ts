@@ -10,8 +10,10 @@ import { sha256 } from '../shared/displayTokens';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, transferEventKind, transferState } from './stockExpansionTables';
 import { requireStockAccess } from './private/stockAccess';
-import { activeReservations, allocateStockLots, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, physicalLots, readBinPositions, readsTracking, stockAvailability, stockText, stockUnits } from './private/stockAvailability';
-import { nextSaleLot } from './private/stockAvailability';
+import {
+  activeReservations, allocateStockLots, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, physicalLots, readBinPositions, readsTracking,
+  saleLotHint, stockAvailability, stockText, stockUnits,
+} from './private/stockAvailability';
 import { invalidateLotExpiry, isPlaceholderLot, readLotMovement } from './private/stockExpansionLedger';
 import { readStockLevel, writeStockMovement } from './private/stockLedger';
 import { STOCK_LINE_LIMIT, stockPage } from './private/stockOperations';
@@ -422,7 +424,7 @@ export const lotBalances = staffQuery({
       tracking, sellable, held, assigned, onHand, canAdjust: access.lead, canCorrect: access.lead || ctx.staff.role === 'owner',
       expired: lots.reduce((sum, row) => sum + (row.expiresAt <= now ? row.available : 0), 0),
       canEnable: mayEnable && !blocker, canConvert: blocker?.canConvert ?? false, enableBlocker: blocker?.reason,
-      sellsFirst: nextSaleLot(lots, now + CHECKOUT_STOCK_HOLD_MS)?.lotId,
+      sellsFirst: saleLotHint(lots, now),
       lots: await Promise.all(lots.map(async row => {
         const code = (await ctx.db.get(row.lotId))?.code;
         return {
@@ -464,7 +466,7 @@ const expiryCountCap = 100;
 async function sellsFirstLot(ctx: QueryCtx, scope: { branchId: Id<'branches'>; variantId: Id<'productVariants'> }, now: number) {
   try {
     const onHand = (await readStockLevel(ctx, scope.branchId, scope.variantId))?.onHand ?? 0;
-    return nextSaleLot((await stockAvailability(ctx, scope, onHand, now)).lots, now + CHECKOUT_STOCK_HOLD_MS)?.lotId;
+    return saleLotHint((await stockAvailability(ctx, scope, onHand, now)).lots, now);
   } catch (error) {
     // A hint never hides the list: lot limits and reconciliation problems show on the item's own lot panel.
     if (error instanceof ConvexError) return undefined;

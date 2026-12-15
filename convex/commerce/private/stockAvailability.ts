@@ -2,6 +2,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { readBudget } from '../../lib/readBudget';
+import { CHECKOUT_STOCK_HOLD_MS } from '../../shared/commerce/caps';
 
 export type StockScope = { branchId: Id<'branches'>; variantId: Id<'productVariants'> };
 export type Allocation = { lotId: Id<'stockLots'>; quantity: number };
@@ -126,9 +127,12 @@ type LotChoice = Pick<Doc<'stockLotBalances'>, 'lotId' | 'expiresAt'> & { availa
 /** Whether a sale may take units from this lot: free units that are still good after `expiresAfter`. */
 const sellsFrom = (lot: LotChoice, expiresAfter: number) => lot.expiresAt > expiresAfter && lot.available > 0;
 
-/** The lot the till sells from next: lots arrive earliest expiry first, so it is the first one `allocateStockLots` takes. */
-export function nextSaleLot<T extends LotChoice>(lots: T[], now: number) {
-  return lots.find(lot => sellsFrom(lot, now));
+/**
+ * The lot the till sells from next for a paid sale, the "sells first" hint: lots arrive earliest expiry first, so it is
+ * the first one `allocateStockLots` takes past the checkout hold a card payment places.
+ */
+export function saleLotHint(lots: LotChoice[], now: number) {
+  return lots.find(lot => sellsFrom(lot, now + CHECKOUT_STOCK_HOLD_MS))?.lotId;
 }
 
 export function allocateStockLots(lots: LotChoice[], quantity: number, expiresAfter: number) {
