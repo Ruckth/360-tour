@@ -668,7 +668,7 @@
       "stockShort": "In dieser Filiale ist nicht genug Bestand. Menge verringern oder die Zeile entfernen.",
       "stockModeLocked": "Erst den gesamten Bestand der Filiale zählen, dann Sperren verwenden.",
       "stockModeLockedAt": "Erst den gesamten Bestand von {branch} zählen, dann Sperren verwenden.",
-      "stockBeingCounted": "Wird gezählt. {label} kann erst verkauft werden, wenn die Inventur in {scope} abgeschlossen ist. {leads, plural, =0 {Frag eine Lagerleitung.} =1 {Frag {lead}.} other {Frag {lead} oder {otherLead}.}}",
+      "stockBeingCounted": "Wird gezählt. {label} kann erst verkauft werden, wenn die Inventur in {scope} abgeschlossen ist. {leads, plural, =0 {Bitte eine Lagerleitung fragen.} =1 {Bitte {lead} fragen.} other {Bitte {lead} oder {otherLead} fragen.}}",
       "reasonTooLong": "Der Grund darf höchstens {max} Zeichen lang sein.",
       "otherBranchStock": "Bestand einer anderen Filiale kann hier nicht verkauft werden.",
       "overCap": "Zu viele Artikel auf einmal (höchstens {max}).",

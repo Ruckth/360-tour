@@ -668,7 +668,7 @@
       "stockShort": "Le stock de cette succursale est insuffisant. Réduisez la quantité ou retirez la ligne.",
       "stockModeLocked": "Comptez tout le stock de la succursale avant d’utiliser Bloquer.",
       "stockModeLockedAt": "Comptez tout le stock de {branch} avant d’utiliser Bloquer.",
-      "stockBeingCounted": "Inventaire en cours. {label} ne peut pas être vendu tant que l’inventaire de {scope} n’est pas terminé. {leads, plural, =0 {Demande à un responsable du stock.} =1 {Demande à {lead}.} other {Demande à {lead} ou {otherLead}.}}",
+      "stockBeingCounted": "Inventaire en cours. {label} ne peut pas être vendu tant que l’inventaire de {scope} n’est pas terminé. {leads, plural, =0 {Demandez à un responsable du stock.} =1 {Demandez à {lead}.} other {Demandez à {lead} ou {otherLead}.}}",
       "reasonTooLong": "Le motif ne doit pas dépasser {max} caractères.",
       "otherBranchStock": "Le stock d’une autre succursale ne peut pas être vendu ici.",
       "overCap": "Trop d’articles en une fois ({max} maximum).",
