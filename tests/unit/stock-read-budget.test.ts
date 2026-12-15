@@ -3,7 +3,7 @@
  * Fast synthetic Stock read-budget & 1x/2x invariance regression probe (convex-test).
  */
 import { convexTest } from 'convex-test';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Id } from '../../convex/_generated/dataModel';
 import { reserveStock, resolveCommerceSettings, writeStockMovement } from '../../convex/commerce/model';
 import { stockSearchFields } from '../../convex/commerce/private/stockCatalog';
@@ -22,6 +22,10 @@ import { asTestOwner, seedTestBranch } from '../../convex/testing/staff.test-sup
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const encoder = new TextEncoder();
+
+// Scheduled pages and lot-expiry timers run only when a test drains them; the clock itself stays real.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+afterEach(() => { vi.useRealTimers(); });
 
 type RawHandler = { _handler: (ctx: unknown, args: unknown) => Promise<unknown> };
 

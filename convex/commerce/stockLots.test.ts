@@ -1,6 +1,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
@@ -16,7 +16,9 @@ const expansion = api.commerce.stockExpansion;
 const minute = 60_000;
 const day = 24 * 60 * minute;
 
-afterEach(() => vi.useRealTimers());
+// Scheduled pages and lot-expiry timers run only when a test drains them; the clock itself stays real.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+afterEach(() => { vi.useRealTimers(); });
 
 async function setup() {
   const t = convexTest(schema, modules);
