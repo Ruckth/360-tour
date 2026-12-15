@@ -222,7 +222,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
 
           {kind === "bin" ? (
             <div className="grid gap-1.5">
-              <label htmlFor="count-bin" className="text-sm font-medium">{t("start.bin")}</label>
+              <label htmlFor="count-bin" className="text-sm font-medium">{t("scope.bin")}</label>
               <SelectField
                 id="count-bin"
                 value={binId ?? ""}
@@ -239,7 +239,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
 
           {kind === "category" ? (
             <div className="grid gap-1.5">
-              <label htmlFor="count-category" className="text-sm font-medium">{t("start.category")}</label>
+              <label htmlFor="count-category" className="text-sm font-medium">{t("scope.category")}</label>
               <SelectField
                 id="count-category"
                 value={categoryId ?? ""}

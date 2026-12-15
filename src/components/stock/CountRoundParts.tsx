@@ -100,7 +100,7 @@ export function OwnCounts({ t, branchId, sessionId }: { t: CountCopy; branchId: 
       </Card>
       {more ? (
         <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={lines.status === "LoadingMore"} onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>
-          {t("waiting.loadMore")}
+          {t("history.loadMore")}
         </Button>
       ) : null}
     </section>

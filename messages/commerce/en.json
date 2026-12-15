@@ -1146,9 +1146,7 @@
           "more": "+ {count} more",
           "pickTitle": "Pick items to count",
           "pickDescription": "Search by product name or SKU. Picks stay when you search again.",
-          "bin": "Bin",
           "noBins": "This branch has no bins yet.",
-          "category": "Category",
           "blind": "Blind count",
           "recommended": "Recommended",
           "blindHint": "Counters don't see system quantities. Leads see them at review.",
@@ -1288,7 +1286,6 @@
         "send": {
           "title": "Send for review?",
           "recountTitle": "Send recount?",
-          "description": "Count · {branch}",
           "review": "Review and send",
           "send": "Send for review",
           "sendSome": "Send {count} for review",
@@ -1506,7 +1503,6 @@
           "stoppedBody": "{count, plural, one {# line is} other {# lines are}} posted. Retry carries on from where it stopped; no line posts twice.",
           "skipWarning": "The last try stopped on one line. Retry skips that line and leaves its item for a recount.",
           "skipWarningFull": "The last try stopped on one line. Retry skips that line and leaves its item for a recount, so this count won't count as a full count for Block mode.",
-          "retry": "Retry",
           "retrySkip": "Retry and skip that line"
         },
         "posted": {
@@ -1542,8 +1538,7 @@
           "reviewPlain": "Waiting for a lead to approve. You'll see the result here.",
           "yourCounts": "Your counts",
           "yourCount": "Your count",
-          "none": "You haven't counted any items in this round.",
-          "loadMore": "Load more"
+          "none": "You haven't counted any items in this round."
         },
         "recount": {
           "othersHidden": "Lines sent back to another counter aren't shown here.",

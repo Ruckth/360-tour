@@ -1146,9 +1146,7 @@
           "more": "+ {count} de plus",
           "pickTitle": "Choisir les articles à compter",
           "pickDescription": "Cherchez par nom de produit ou SKU. La sélection reste quand vous cherchez à nouveau.",
-          "bin": "Emplacement",
           "noBins": "Ce site n'a pas encore d'emplacements.",
-          "category": "Catégorie",
           "blind": "Comptage à l'aveugle",
           "recommended": "Recommandé",
           "blindHint": "Les compteurs ne voient pas les quantités du système. Les responsables les voient à la revue.",
@@ -1288,7 +1286,6 @@
         "send": {
           "title": "Envoyer pour revue ?",
           "recountTitle": "Envoyer le recomptage ?",
-          "description": "Inventaire · {branch}",
           "review": "Vérifier et envoyer",
           "send": "Envoyer pour revue",
           "sendSome": "Envoyer {count} pour revue",
@@ -1506,7 +1503,6 @@
           "stoppedBody": "{count, plural, one {# ligne ajustée} other {# lignes ajustées}}. Réessayer reprend là où cela s'est arrêté ; aucune ligne n'est ajustée deux fois.",
           "skipWarning": "La dernière tentative s'est arrêtée sur une ligne. Réessayer ignore cette ligne et laisse son article en recomptage.",
           "skipWarningFull": "La dernière tentative s'est arrêtée sur une ligne. Réessayer ignore cette ligne et laisse son article en recomptage : cet inventaire ne vaudra donc pas inventaire complet pour Bloquer.",
-          "retry": "Réessayer",
           "retrySkip": "Réessayer en ignorant cette ligne"
         },
         "posted": {
@@ -1542,8 +1538,7 @@
           "reviewPlain": "En attente de l'approbation d'un responsable. Le résultat apparaîtra ici.",
           "yourCounts": "Vos comptages",
           "yourCount": "Votre comptage",
-          "none": "Vous n'avez compté aucun article dans ce tour.",
-          "loadMore": "Charger plus"
+          "none": "Vous n'avez compté aucun article dans ce tour."
         },
         "recount": {
           "othersHidden": "Les lignes renvoyées à un autre compteur ne sont pas affichées ici.",

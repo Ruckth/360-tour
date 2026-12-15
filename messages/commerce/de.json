@@ -1146,9 +1146,7 @@
           "more": "+ {count} weitere",
           "pickTitle": "Artikel zum Zählen wählen",
           "pickDescription": "Suchen Sie nach Produktname oder SKU. Die Auswahl bleibt bei einer neuen Suche erhalten.",
-          "bin": "Lagerplatz",
           "noBins": "Dieser Standort hat noch keine Lagerplätze.",
-          "category": "Kategorie",
           "blind": "Verdeckte Zählung",
           "recommended": "Empfohlen",
           "blindHint": "Zählende sehen keine Systemmengen. Lagerleitungen sehen sie bei der Prüfung.",
@@ -1288,7 +1286,6 @@
         "send": {
           "title": "Zur Prüfung senden?",
           "recountTitle": "Nachzählung senden?",
-          "description": "Inventur · {branch}",
           "review": "Prüfen und senden",
           "send": "Zur Prüfung senden",
           "sendSome": "{count} zur Prüfung senden",
@@ -1506,7 +1503,6 @@
           "stoppedBody": "{count, plural, one {# Zeile ist} other {# Zeilen sind}} gebucht. Erneut versuchen macht dort weiter, wo es stoppte; keine Zeile wird doppelt gebucht.",
           "skipWarning": "Der letzte Versuch blieb an einer Zeile hängen. Erneut versuchen überspringt diese Zeile und lässt ihren Artikel zum Nachzählen.",
           "skipWarningFull": "Der letzte Versuch blieb an einer Zeile hängen. Erneut versuchen überspringt diese Zeile und lässt ihren Artikel zum Nachzählen, daher zählt diese Inventur nicht als vollständige Inventur für Sperren.",
-          "retry": "Erneut versuchen",
           "retrySkip": "Erneut versuchen und Zeile überspringen"
         },
         "posted": {
@@ -1542,8 +1538,7 @@
           "reviewPlain": "Wartet auf die Freigabe einer Lagerleitung. Das Ergebnis sehen Sie hier.",
           "yourCounts": "Ihre Zählungen",
           "yourCount": "Ihre Zählung",
-          "none": "Sie haben in dieser Runde keine Artikel gezählt.",
-          "loadMore": "Mehr laden"
+          "none": "Sie haben in dieser Runde keine Artikel gezählt."
         },
         "recount": {
           "othersHidden": "Zeilen, die an eine andere zählende Person gingen, werden hier nicht angezeigt.",

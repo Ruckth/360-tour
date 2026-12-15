@@ -1146,9 +1146,7 @@
           "more": "+ 另外 {count} 个",
           "pickTitle": "选择要盘点的商品",
           "pickDescription": "按商品名称或 SKU 搜索。重新搜索时已选的会保留。",
-          "bin": "库位",
           "noBins": "此门店还没有库位。",
-          "category": "分类",
           "blind": "盲盘",
           "recommended": "推荐",
           "blindHint": "盘点人看不到系统数量。库存负责人在审核时可以看到。",
@@ -1288,7 +1286,6 @@
         "send": {
           "title": "提交审核？",
           "recountTitle": "提交复盘？",
-          "description": "盘点 · {branch}",
           "review": "检查并提交",
           "send": "提交审核",
           "sendSome": "提交 {count} 个审核",
@@ -1506,7 +1503,6 @@
           "stoppedBody": "已过账 {count, plural, other {# 行}}。重试会从停止处继续，不会重复过账任何行。",
           "skipWarning": "上次在某一行停止。重试会跳过该行，并把该商品留待复盘。",
           "skipWarningFull": "上次在某一行停止。重试会跳过该行，并把该商品留待复盘，因此本次盘点不算作阻止所需的全店盘点。",
-          "retry": "重试",
           "retrySkip": "重试并跳过该行"
         },
         "posted": {
@@ -1542,8 +1538,7 @@
           "reviewPlain": "等待库存负责人批准。结果会显示在这里。",
           "yourCounts": "你的盘点",
           "yourCount": "你的数量",
-          "none": "你在本轮没有盘点任何商品。",
-          "loadMore": "加载更多"
+          "none": "你在本轮没有盘点任何商品。"
         },
         "recount": {
           "othersHidden": "退回给其他盘点人的行不在这里显示。",

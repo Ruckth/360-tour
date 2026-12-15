@@ -494,8 +494,8 @@ function PostingPanel({ t, branchId, review, ...focus }: { t: CountCopy; branchI
           tone="danger" role="alert" title={t("posting.stopped")}
           action={review.permissions.canRetryPosting ? (
             <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void retry()}>
-              {busy ? <Spinner label={t("posting.retry")} className="text-current" /> : null}
-              {posting.skipsLineOnRetry ? t("posting.retrySkip") : t("posting.retry")}
+              {busy ? <Spinner label={t("save.retry")} className="text-current" /> : null}
+              {posting.skipsLineOnRetry ? t("posting.retrySkip") : t("save.retry")}
             </Button>
           ) : undefined}
         >

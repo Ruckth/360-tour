@@ -1146,9 +1146,7 @@
           "more": "+ altri {count}",
           "pickTitle": "Scegli gli articoli da contare",
           "pickDescription": "Cerca per nome prodotto o SKU. La selezione resta quando cerchi di nuovo.",
-          "bin": "Ubicazione",
           "noBins": "Questa sede non ha ancora ubicazioni.",
-          "category": "Categoria",
           "blind": "Conteggio alla cieca",
           "recommended": "Consigliato",
           "blindHint": "Chi conta non vede le quantità di sistema. I responsabili le vedono in revisione.",
@@ -1288,7 +1286,6 @@
         "send": {
           "title": "Inviare in revisione?",
           "recountTitle": "Inviare il riconteggio?",
-          "description": "Inventario · {branch}",
           "review": "Controlla e invia",
           "send": "Invia in revisione",
           "sendSome": "Invia {count} in revisione",
@@ -1506,7 +1503,6 @@
           "stoppedBody": "{count, plural, one {# riga rettificata} other {# righe rettificate}}. Riprova continua da dove si è fermata; nessuna riga viene rettificata due volte.",
           "skipWarning": "L'ultimo tentativo si è fermato su una riga. Riprova salta quella riga e lascia il suo articolo da ricontare.",
           "skipWarningFull": "L'ultimo tentativo si è fermato su una riga. Riprova salta quella riga e lascia il suo articolo da ricontare, quindi questo inventario non varrà come completo per Blocca.",
-          "retry": "Riprova",
           "retrySkip": "Riprova e salta quella riga"
         },
         "posted": {
@@ -1542,8 +1538,7 @@
           "reviewPlain": "In attesa dell'approvazione di un responsabile. Vedrai l'esito qui.",
           "yourCounts": "I tuoi conteggi",
           "yourCount": "Il tuo conteggio",
-          "none": "Non hai contato articoli in questo giro.",
-          "loadMore": "Carica altro"
+          "none": "Non hai contato articoli in questo giro."
         },
         "recount": {
           "othersHidden": "Le righe rimandate a un'altra persona non sono mostrate qui.",

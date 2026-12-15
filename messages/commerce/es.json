@@ -1146,9 +1146,7 @@
           "more": "+ {count} más",
           "pickTitle": "Elegir artículos para contar",
           "pickDescription": "Busca por nombre de producto o SKU. La selección se mantiene al buscar de nuevo.",
-          "bin": "Ubicación",
           "noBins": "Esta sede aún no tiene ubicaciones.",
-          "category": "Categoría",
           "blind": "Recuento a ciegas",
           "recommended": "Recomendado",
           "blindHint": "Quienes cuentan no ven las cantidades del sistema. Los responsables las ven al revisar.",
@@ -1288,7 +1286,6 @@
         "send": {
           "title": "¿Enviar a revisión?",
           "recountTitle": "¿Enviar el recuento repetido?",
-          "description": "Recuento · {branch}",
           "review": "Revisar y enviar",
           "send": "Enviar a revisión",
           "sendSome": "Enviar {count} a revisión",
@@ -1506,7 +1503,6 @@
           "stoppedBody": "{count, plural, one {# línea ajustada} other {# líneas ajustadas}}. Reintentar sigue desde donde se detuvo; ninguna línea se ajusta dos veces.",
           "skipWarning": "El último intento se detuvo en una línea. Reintentar omite esa línea y deja su artículo para recontar.",
           "skipWarningFull": "El último intento se detuvo en una línea. Reintentar omite esa línea y deja su artículo para recontar, así que este recuento no contará como completo para Bloquear.",
-          "retry": "Reintentar",
           "retrySkip": "Reintentar y omitir esa línea"
         },
         "posted": {
@@ -1542,8 +1538,7 @@
           "reviewPlain": "Esperando que un responsable lo apruebe. Verás el resultado aquí.",
           "yourCounts": "Tus conteos",
           "yourCount": "Tu conteo",
-          "none": "No contaste ningún artículo en esta ronda.",
-          "loadMore": "Cargar más"
+          "none": "No contaste ningún artículo en esta ronda."
         },
         "recount": {
           "othersHidden": "Las líneas devueltas a otra persona no se muestran aquí.",

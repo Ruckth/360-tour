@@ -155,7 +155,7 @@ export function SendForReviewSheet({ t, branchId, branchName, header: live, auto
     <EditorSheet
       open
       onClose={() => { if (!busy) onClose(); }}
-      header={<><SheetTitle>{title}</SheetTitle><SheetDescription>{t("send.description", { branch: branchName })}</SheetDescription></>}
+      header={<><SheetTitle>{title}</SheetTitle><SheetDescription>{t("sheet.title", { branch: branchName })}</SheetDescription></>}
     >
       <div className="grid content-start gap-3 px-5 py-4 sm:px-6" data-testid="send-count">
         {offline ? <Callout tone="warning" role="alert">{t("offline.sendBlocked")}</Callout> : null}
