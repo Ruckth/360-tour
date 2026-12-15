@@ -1225,7 +1225,7 @@
           "retry": "Réessayer",
           "failed": "Échec de l'enregistrement. Vos chiffres sont toujours sur ce téléphone.",
           "lineNotSaved": "Non enregistré",
-          "notTaken": "{count, plural, one {# comptage n'a pas été pris} other {# comptages n'ont pas été pris}} : le tour a été envoyé.",
+          "notTaken": "{count, plural, one {# comptage n'a pas été pris} other {# comptages n'ont pas été pris}} : {reason, select, cancelled {le tour a été annulé} approved {le tour a été approuvé} access {vous ne pouvez pas compter dans ce tour pour le moment} other {le tour a été envoyé}}.",
           "lineNotTaken": "Le vôtre : {count} · non pris",
           "notTakenOk": "Compris",
           "notTakenHere": "{count, plural, one {# comptage n'a pas été pris. Sa ligne indique pourquoi.} other {# comptages n'ont pas été pris. Leurs lignes indiquent pourquoi.}}",

@@ -1225,7 +1225,7 @@
           "retry": "Retry",
           "failed": "Couldn't save. Your numbers are still on this phone.",
           "lineNotSaved": "Not saved",
-          "notTaken": "{count, plural, one {# count wasn't taken} other {# counts weren't taken}}: the round was sent.",
+          "notTaken": "{count, plural, one {# count wasn't taken} other {# counts weren't taken}}: {reason, select, cancelled {the round was cancelled} approved {the round was approved} access {you can't count in this round now} other {the round was sent}}.",
           "lineNotTaken": "Yours: {count} · not taken",
           "notTakenOk": "OK",
           "notTakenHere": "{count, plural, one {# count wasn't taken. Its row says why.} other {# counts weren't taken. Their rows say why.}}",

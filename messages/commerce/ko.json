@@ -1225,7 +1225,7 @@
           "retry": "다시 시도",
           "failed": "저장하지 못했습니다. 숫자는 이 기기에 남아 있습니다.",
           "lineNotSaved": "저장 안 됨",
-          "notTaken": "수량 {count}개가 반영되지 않았습니다: 이번 회차가 이미 보내졌습니다.",
+          "notTaken": "수량 {count}개가 반영되지 않았습니다: {reason, select, cancelled {이번 회차가 취소되었습니다.} approved {이번 회차가 이미 승인되었습니다.} access {지금은 이번 회차에서 실사할 수 없습니다.} other {이번 회차가 이미 보내졌습니다.}}",
           "lineNotTaken": "내 수량: {count} · 반영 안 됨",
           "notTakenOk": "확인",
           "notTakenHere": "수량 {count}개가 반영되지 않았습니다. 이유는 각 행에 있습니다.",

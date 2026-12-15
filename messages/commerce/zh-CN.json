@@ -1225,7 +1225,7 @@
           "retry": "重试",
           "failed": "保存失败。你的数字仍在这台设备上。",
           "lineNotSaved": "未保存",
-          "notTaken": "有 {count} 个数量未被接收：本轮已提交审核。",
+          "notTaken": "有 {count} 个数量未被接收：{reason, select, cancelled {本轮已取消。} approved {本轮已批准。} access {你现在不能在本轮录入。} other {本轮已提交审核。}}",
           "lineNotTaken": "你的数量：{count} · 未接收",
           "notTakenOk": "知道了",
           "notTakenHere": "有 {count} 个数量未被接收，原因见各行。",

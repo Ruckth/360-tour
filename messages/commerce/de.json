@@ -1225,7 +1225,7 @@
           "retry": "Erneut versuchen",
           "failed": "Speichern fehlgeschlagen. Ihre Zahlen sind noch auf diesem Gerät.",
           "lineNotSaved": "Nicht gespeichert",
-          "notTaken": "{count, plural, one {# Zählung wurde nicht übernommen} other {# Zählungen wurden nicht übernommen}}: Die Runde wurde gesendet.",
+          "notTaken": "{count, plural, one {# Zählung wurde nicht übernommen} other {# Zählungen wurden nicht übernommen}}: {reason, select, cancelled {Die Runde wurde abgebrochen} approved {Die Runde wurde freigegeben} access {Sie können in dieser Runde gerade nicht zählen} other {Die Runde wurde gesendet}}.",
           "lineNotTaken": "Ihre: {count} · nicht übernommen",
           "notTakenOk": "Verstanden",
           "notTakenHere": "{count, plural, one {# Zählung wurde nicht übernommen. Die Zeile nennt den Grund.} other {# Zählungen wurden nicht übernommen. Die Zeilen nennen den Grund.}}",

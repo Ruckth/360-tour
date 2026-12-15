@@ -1225,7 +1225,7 @@
           "retry": "再試行",
           "failed": "保存できませんでした。数はこの端末に残っています。",
           "lineNotSaved": "未保存",
-          "notTaken": "{count}件のカウントは受け付けられませんでした: この回は確認へ送られています。",
+          "notTaken": "{count}件のカウントは受け付けられませんでした: {reason, select, cancelled {この回は取り消されています。} approved {この回は承認済みです。} access {今はこの回でカウントできません。} other {この回は確認へ送られています。}}",
           "lineNotTaken": "あなたの入力: {count} · 未反映",
           "notTakenOk": "了解しました",
           "notTakenHere": "{count}件のカウントは受け付けられませんでした。理由は各行に表示されています。",

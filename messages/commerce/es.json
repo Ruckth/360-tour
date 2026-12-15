@@ -1225,7 +1225,7 @@
           "retry": "Reintentar",
           "failed": "No se pudo guardar. Tus números siguen en este teléfono.",
           "lineNotSaved": "Sin guardar",
-          "notTaken": "{count, plural, one {# recuento no se tomó} other {# recuentos no se tomaron}}: la ronda ya se envió.",
+          "notTaken": "{count, plural, one {# recuento no se tomó} other {# recuentos no se tomaron}}: {reason, select, cancelled {la ronda se canceló} approved {la ronda ya se aprobó} access {ahora no puedes contar en esta ronda} other {la ronda ya se envió}}.",
           "lineNotTaken": "El tuyo: {count} · no se tomó",
           "notTakenOk": "Entendido",
           "notTakenHere": "{count, plural, one {# recuento no se tomó. Su fila dice por qué.} other {# recuentos no se tomaron. Sus filas dicen por qué.}}",

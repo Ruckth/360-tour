@@ -1225,7 +1225,7 @@
           "retry": "Riprova",
           "failed": "Salvataggio non riuscito. I tuoi numeri sono ancora su questo telefono.",
           "lineNotSaved": "Non salvato",
-          "notTaken": "{count, plural, one {# conteggio non è stato preso} other {# conteggi non sono stati presi}}: il giro è stato inviato.",
+          "notTaken": "{count, plural, one {# conteggio non è stato preso} other {# conteggi non sono stati presi}}: {reason, select, cancelled {il giro è stato annullato} approved {il giro è stato approvato} access {ora non puoi contare in questo giro} other {il giro è stato inviato}}.",
           "lineNotTaken": "Il tuo: {count} · non preso",
           "notTakenOk": "Ho capito",
           "notTakenHere": "{count, plural, one {# conteggio non è stato preso. La sua riga dice perché.} other {# conteggi non sono stati presi. Le loro righe dicono perché.}}",

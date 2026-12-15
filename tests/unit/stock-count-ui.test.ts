@@ -765,6 +765,18 @@ describe("autosave on a slow connection", () => {
     expect(document.querySelector('[data-testid="count-waiting"]')).not.toBeNull();
   });
 
+  it("says why a count wasn't taken from someone who can't count in the round now", async () => {
+    saveCounts().mockRejectedValue(new ConvexError({ code: "COUNT_NOT_COUNTER", message: "You’re not a counter on this count." }));
+    await showSheet(header(), [line("Shampoo")]);
+    await act(async () => type(box("Shampoo"), "5"));
+    // A lead names the counters, without this person, while the count waits for the pause.
+    query(api.commerce.stockCount.countSession, () => header({ permissions: { canCount: false, notCounter: true, canLead: false, canSend: false, canCancel: false, canAddItems: false } }));
+    await render(createElement(CountSheet, { sessionId }));
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(text()).toContain("1 count wasn't taken: you can't count in this round now.");
+    expect(text()).not.toContain("the round was sent");
+  });
+
   it("keeps a lead on the sheet while their counts go out after someone else sent the round", async () => {
     refuseAll();
     await showSheet(header(), [line("Shampoo")]);
@@ -1174,7 +1186,7 @@ describe("offline", () => {
     sent("posting");
     await show();
     expect(loadOutbox(id, null)).toEqual([]);
-    expect(text()).toContain("1 count wasn't taken: the round was sent.");
+    expect(text()).toContain("1 count wasn't taken: the round was approved.");
     expect(rowOf("variant_Shampoo")).toContain("Yours: 5 · not taken");
     await click(button("OK")!);
     expect(document.querySelector('[data-testid="count-waiting"]')).not.toBeNull();

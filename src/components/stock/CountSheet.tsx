@@ -266,7 +266,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
           action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={autosave.dismissRefused}>{t("save.notTakenOk")}</Button>}
         >
           {/* Counts that went out before may have landed all the same: the server checks access before it dedupes. */}
-          {t(autosave.status.unsure === notTaken ? "save.maybeNotTaken" : editable ? "save.notTakenHere" : "save.notTaken", { count: notTaken })}
+          {t(autosave.status.unsure === notTaken ? "save.maybeNotTaken" : editable ? "save.notTakenHere" : "save.notTaken", { count: notTaken, reason: notTakenReason(header) })}
         </Callout>
       ) : null}
       {readOnlyNote ? <Callout role="status">{readOnlyNote}</Callout> : null}
@@ -382,6 +382,13 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       <Toast current={toast.current} dismiss={toast.dismiss} className="bottom-[calc(var(--admin-tab-bar,0px)+5.5rem)]" />
     </div>
   );
+}
+
+/** Why counts on lines this person can't type on now weren't taken (`save.notTaken`). */
+function notTakenReason(header: CountHeader) {
+  if (header.state === "cancelled") return "cancelled";
+  if (header.state === "posting" || header.state === "posted") return "approved";
+  return header.state === "review" ? "sent" : "access";
 }
 
 /** Why the sheet takes no counts from this person now, if it doesn't. */
