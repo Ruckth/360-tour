@@ -14,6 +14,7 @@ export const COUNT_LINE_CAP = 5_000;
 /** New stock is counted up to one past this, so the check stays one bounded read: past it, "more than 100". */
 export const NEW_STOCK_SHOWN = 100;
 
+type Session = Doc<'stockCountSessions'>;
 type Line = Doc<'stockCountLines'>;
 export type CountLineSeed = Omit<Line, '_id' | '_creationTime'>;
 type RoundRef = { _id: Id<'stockCountSessions'>; branchId: Id<'branches'> };
@@ -62,6 +63,33 @@ export function countLineBase(round: RoundRef, variant: Doc<'productVariants'>, 
     barcode: variant.barcode?.trim() || undefined, sku: variant.sku, label,
     status: 'pending', snapshotOnHand: 0, snapshotRevision: 0, changed: false, overRule: false, recountRound: 0, revision: 0,
   };
+}
+
+/**
+ * Sent or approved as partial, or past the line cap. A partial round never sets `lastFullCountAt` or unlocks Block,
+ * and a full approve of a whole-branch round waits for its new stock.
+ */
+export function roundIsPartial(session: Pick<Session, 'partial' | 'totals'>) {
+  return session.partial === true || session.totals.lines > COUNT_LINE_CAP;
+}
+
+type TotalsKey = 'counted' | 'changed' | 'overRule' | 'reasoned' | 'overLines' | 'shortUnits' | 'overUnits';
+
+/** What one line adds to its round's totals. A save or a send-back applies the difference between two states of a line. */
+export function lineTotals(line: Pick<Line, 'status' | 'changed' | 'overRule' | 'diff' | 'reasonCode'>): Record<TotalsKey, number> {
+  const counted = line.status === 'counted';
+  const diff = counted ? line.diff ?? 0 : 0;
+  return {
+    counted: Number(counted), changed: Number(counted && line.changed), overRule: Number(counted && line.overRule),
+    reasoned: Number(counted && line.changed && line.reasonCode !== undefined),
+    overLines: Number(diff > 0), shortUnits: Math.max(0, -diff), overUnits: Math.max(0, diff),
+  };
+}
+
+export function changeTotals(totals: Session['totals'], before: ReturnType<typeof lineTotals>, after: ReturnType<typeof lineTotals>): Session['totals'] {
+  const next = { ...totals };
+  for (const key of Object.keys(after) as TotalsKey[]) next[key] = (totals[key] ?? 0) + after[key] - before[key];
+  return next;
 }
 
 export async function insertCountLines(ctx: MutationCtx, seeds: CountLineSeed[]) {

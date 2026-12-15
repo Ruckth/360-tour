@@ -115,6 +115,16 @@ export async function otherApproverCount(ctx: QueryCtx, branchId: Id<'branches'>
   return staff.filter(row => row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branchId))).length;
 }
 
+/**
+ * Active stock leads at the branch (bounded), for the stocktake approver rule. Same eligibility as the go-live
+ * lead check: bound staff who are the owner or assigned to the branch; invitations and removed staff don't count.
+ */
+export async function activeLeadCount(ctx: QueryCtx, branchId: Id<'branches'>) {
+  const grants = await stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branchId)).take(200));
+  const staff = await Promise.all(grants.filter(grant => grant.roles.lead).map(grant => stockRead(ctx, () => ctx.db.get(grant.staffGrantId))));
+  return staff.filter(row => row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branchId))).length;
+}
+
 export async function requireStockAccess(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, permission: StockPermission) {
   const access = await readStockAccess(ctx, actor, branchId);
   if (!access[permission]) {

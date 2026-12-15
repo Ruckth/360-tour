@@ -11,8 +11,8 @@ import { readStockAccess } from './stockAccess';
 import { expansionError, physicalLots, readBinPositions, readsTracking, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
 import {
-  COUNT_LINE_CAP, NEW_STOCK_SHOWN, countItemLabel, countLineBase, countLinesForItem, countPendingNewStock, firstCountLineForItem,
-  insertCountLines, removeOpenRoundMarker, type CountLineSeed,
+  changeTotals, COUNT_LINE_CAP, NEW_STOCK_SHOWN, countItemLabel, countLineBase, countLinesForItem, countPendingNewStock, firstCountLineForItem,
+  insertCountLines, lineTotals, removeOpenRoundMarker, type CountLineSeed,
 } from './stockCountLines';
 import { legacyUnattributedLotCode } from './stockExpansionLedger';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
@@ -82,22 +82,40 @@ function requireTakingCounts(session: Session) {
 
 /** Why one line of a batch takes no count now; the rest of the batch still saves. */
 export type CountLineRefusal = {
-  code: 'COUNT_LINE_NOT_FOUND' | 'COUNT_LINE_LOCKED' | 'COUNT_NOT_COUNTING' | 'COUNT_TOO_LARGE' | 'INVALID_COUNT_QUANTITY'; message: string;
+  code: 'COUNT_LINE_NOT_FOUND' | 'COUNT_LINE_LOCKED' | 'COUNT_RECOUNT_NOT_YOURS' | 'COUNT_NOT_COUNTING' | 'COUNT_TOO_LARGE' | 'INVALID_COUNT_QUANTITY';
+  message: string;
 };
 
 /**
- * A line takes a count while the round is counting; in a recount, only the lines sent back. A line that new
- * stock added stays countable until its first save while the round waits for review or a recount. A round
- * that takes no counts at all (preparing, posting, closed) throws instead.
+ * A line new stock added, not sent back, while the round waits for review or a recount: counters keep editing it
+ * until the lead approves the round or sends the line back, and each save replaces the count.
  */
-function lineRefusal(session: Session, line: Line): CountLineRefusal | null {
-  if (line.newStockPending && (session.state === 'review' || session.state === 'recount')) return null;
+function newStockEditable(session: Session, line: Line) {
+  return line.addedAfterStart === true && line.status !== 'recount' && line.firstCount === undefined &&
+    (session.state === 'review' || session.state === 'recount');
+}
+
+/**
+ * A line takes a count while the round is counting; in a recount, only the lines sent back, and only by their
+ * assignee. New-stock lines stay countable in review and recount (`newStockEditable`). A round that takes no
+ * counts at all (preparing, posting, closed) throws instead.
+ */
+function lineRefusal(session: Session, line: Line, actor: StaffActor): CountLineRefusal | null {
+  if (newStockEditable(session, line)) return null;
   if (session.state === 'review') return { code: 'COUNT_NOT_COUNTING', message: 'This count isn’t taking counts now.' };
   requireTakingCounts(session);
   if (session.state === 'recount' && line.status !== 'recount' && !line.firstCount) {
     return { code: 'COUNT_LINE_LOCKED', message: 'Only the lines sent back can be counted now.' };
   }
+  if (session.state === 'recount' && line.recountAssignee !== undefined && line.recountAssignee !== actor.grantId) {
+    return { code: 'COUNT_RECOUNT_NOT_YOURS', message: 'This line was sent back to another counter.' };
+  }
   return null;
+}
+
+async function hasNewStockLines(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>) {
+  return (await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_addedAfterStart', q =>
+    q.eq('sessionId', sessionId).eq('addedAfterStart', true)).first())) !== null;
 }
 
 /** The branch's open round (at most one). The stock ledger reads the round's marker instead. */
@@ -331,7 +349,7 @@ export async function retryPreparingRound(ctx: MutationCtx, actor: StaffActor, a
 
 // ── Start ─────────────────────────────────────────────────────────────────
 
-async function validCounters(ctx: QueryCtx, branchId: Id<'branches'>, counters: Id<'staffGrants'>[] | undefined) {
+export async function validCounters(ctx: QueryCtx, branchId: Id<'branches'>, counters: Id<'staffGrants'>[] | undefined) {
   const unique = [...new Set(counters ?? [])];
   if (unique.length > MAX_COUNTERS) stockError('COUNT_COUNTERS_LIMIT', `Name at most ${MAX_COUNTERS} counters.`, { max: MAX_COUNTERS });
   for (const staffGrantId of unique) {
@@ -413,7 +431,7 @@ async function sheetLine(ctx: QueryCtx, line: Line, session: Session) {
     lotCode: lot?.code ?? line.foundLot?.code, lotExpiresAt: lot?.expiresAt ?? line.foundLot?.expiresAt,
     label: line.label, sku: line.sku, barcode: line.barcode, status: line.status,
     countedQty: line.countedQty, countedAt: line.countedAt, recountRound: line.recountRound, revision: line.revision,
-    addedAfterStart: line.addedAfterStart, newStockPending: line.newStockPending,
+    addedAfterStart: line.addedAfterStart, newStockPending: line.newStockPending, recountAssignee: line.recountAssignee,
     ...(blind ? {} : {
       snapshotOnHand: line.snapshotOnHand, systemAtCount: line.systemAtCount, diff: line.diff, changed: line.changed, overRule: line.overRule,
       ...(onHand === undefined ? {} : { onHand }),
@@ -422,7 +440,7 @@ async function sheetLine(ctx: QueryCtx, line: Line, session: Session) {
 }
 
 /** Counts a paged read against the invocation's read budget, as the other stock lists do. */
-function budgetPage(ctx: QueryCtx, rows: unknown[]) {
+export function budgetPage(ctx: QueryCtx, rows: unknown[]) {
   const budget = readBudget(ctx);
   budget.range();
   for (const row of rows) budget.document(row);
@@ -476,7 +494,8 @@ export async function readCountHeader(ctx: QueryCtx, actor: StaffActor, branchId
     prepareFailed: session.state === 'preparing' && session.prepareError !== undefined,
     totals, revision: session.revision,
     permissions: {
-      canCount: counter && taking,
+      // In review, counters still count the lines new stock added (a recount takes counts anyway).
+      canCount: counter && (taking || (session.state === 'review' && await hasNewStockLines(ctx, session._id))),
       notCounter: access.canCount && !counter,
       canLead: access.canLead,
       canSend: taking && (counter || access.canLead),
@@ -643,7 +662,7 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
   const session = await readCountSession(ctx, branchId, sessionId);
   requireCounter(session, actor, access);
   if (entries.length < 1 || entries.length > STOCK_LINE_LIMIT) stockError('INVALID_COUNT_ENTRIES', 'Save 1–50 counts at a time.');
-  const totals = { ...session.totals };
+  let totals = { ...session.totals };
   const results: CountSaveResult[] = [];
   const now = Date.now();
   let saved = 0;
@@ -668,7 +687,7 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
       refuse({ code: 'COUNT_LINE_NOT_FOUND', message: 'This line is not in the count.' });
       continue;
     }
-    const refusal = lineRefusal(session, line);
+    const refusal = lineRefusal(session, line, actor);
     if (refusal) {
       refuse(refusal);
       continue;
@@ -678,7 +697,9 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
       continue;
     }
     const systemAtCount = await liveBalance(ctx, line);
-    const countedQty = matchSystem ? systemAtCount : entry.mode === 'add' ? (line.countedQty ?? 0) + entry.quantity : entry.quantity;
+    // A new-stock line still editable in review or a recount: each save replaces the count, even an addition.
+    const add = entry.mode === 'add' && !newStockEditable(session, line);
+    const countedQty = matchSystem ? systemAtCount : add ? (line.countedQty ?? 0) + entry.quantity : entry.quantity;
     // An addition past the cap, or "matches the system" where stock is below 0, takes no count.
     if (countedQty > COUNT_MAX_QUANTITY) {
       refuse({ code: 'COUNT_TOO_LARGE', message: TOO_LARGE });
@@ -691,16 +712,15 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
     const diff = countedQty - systemAtCount;
     const changed = diff !== 0;
     const overRule = changed && Math.abs(diff) >= session.recountUnits;
-    const wasCounted = line.status === 'counted';
-    totals.counted += wasCounted ? 0 : 1;
     // A new-stock line joins the round's lines at its first save, whatever its status.
     totals.lines += Number(line.newStockPending === true);
-    totals.changed += Number(changed) - Number(wasCounted && line.changed);
-    totals.overRule += Number(overRule) - Number(wasCounted && line.overRule);
+    // A new count drops the line's reason: a lead gives one for the number now on the line.
+    totals = changeTotals(totals, lineTotals(line), lineTotals({ status: 'counted', changed, overRule, diff, reasonCode: undefined }));
     const revision = line.revision + 1;
     reserveWrites(ctx, 2);
     await ctx.db.patch(line._id, {
-      status: 'counted', countedQty, countedAt: now, systemAtCount, diff, changed, overRule, revision, newStockPending: undefined,
+      status: 'counted', countedQty, countedAt: now, countedByLabel: actor.email, systemAtCount, diff, changed, overRule, revision,
+      reasonCode: undefined, note: undefined, newStockPending: undefined,
     });
     await ctx.db.insert('stockCountEntries', {
       sessionId: session._id, lineId: line._id, actor: actor.tokenIdentifier, actorLabel: actor.email, staffGrantId: actor.grantId,

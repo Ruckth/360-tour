@@ -30,6 +30,8 @@ export const stockCountTables = {
     cancelledBy: v.optional(v.string()), cancelledAt: v.optional(v.number()), cancelReason: v.optional(v.string()),
     totals: countTotals,
     postCursor: v.optional(v.string()), postedLines: v.number(), skippedLines: v.number(),
+    /** When the last posting page finished. */
+    postedAt: v.optional(v.number()),
     revision: v.number(),
   }).index('by_branchId_and_open', ['branchId', 'open'])
     .index('by_branchId_and_startedAt', ['branchId', 'startedAt'])
@@ -44,12 +46,20 @@ export const stockCountTables = {
     status: countLineStatus,
     snapshotOnHand: v.number(), snapshotRevision: v.number(),
     countedQty: v.optional(v.number()), countedAt: v.optional(v.number()),
+    /** Who saved the current count, shown at review and kept in the first count when a line goes back. */
+    countedByLabel: v.optional(v.string()),
     systemAtCount: v.optional(v.number()), diff: v.optional(v.number()),
     changed: v.boolean(), overRule: v.boolean(), recountRound: v.number(),
     firstCount: v.optional(v.object({ qty: v.number(), systemAtCount: v.number(), by: v.string(), at: v.number() })),
     recountAssignee: v.optional(v.id('staffGrants')),
     reasonCode: v.optional(v.string()), note: v.optional(v.string()),
-    frozenDelta: v.optional(v.number()), movementId: v.optional(v.id('stockMovements')), postSkip: v.optional(v.string()),
+    /**
+     * Posting: `frozenDelta` is the counted difference (fixed since approval, when counting closed), `postedDelta`
+     * what the movement wrote. `postSkip` says why a line was skipped (no movement) or posted differently
+     * (a lot clamped at 0, units left Unassigned).
+     */
+    frozenDelta: v.optional(v.number()), postedDelta: v.optional(v.number()),
+    movementId: v.optional(v.id('stockMovements')), postSkip: v.optional(v.string()),
     revision: v.number(), addedAfterStart: v.optional(v.boolean()),
     /**
      * Added by stock that arrived after the start; true until the line's first save. The round's `totals.lines`
@@ -58,6 +68,10 @@ export const stockCountTables = {
     newStockPending: v.optional(v.boolean()),
   }).index('by_sessionId_and_status', ['sessionId', 'status'])
     .index('by_sessionId_and_newStockPending', ['sessionId', 'newStockPending'])
+    /** New-stock lines stay countable in review and recount; the header asks whether a round has any. */
+    .index('by_sessionId_and_addedAfterStart', ['sessionId', 'addedAfterStart'])
+    /** Found lots, checked at review for a code a real lot of the item took with another expiry. */
+    .index('by_sessionId_and_foundLotCode', ['sessionId', 'foundLot.code'])
     .index('by_sessionId_and_variantId_and_lotId', ['sessionId', 'variantId', 'lotId'])
     .index('by_sessionId_and_changed', ['sessionId', 'changed'])
     .index('by_sessionId_and_barcode', ['sessionId', 'barcode']),

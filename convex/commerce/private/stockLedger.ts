@@ -23,6 +23,11 @@ export type StockMovementInput = {
   allowNegative?: boolean;
   markRecount?: boolean;
   clearRecount?: boolean;
+  /**
+   * A count a person verified (stocktake posting): it may release holds the counted stock can no longer cover,
+   * even when the line ends below 0 and so can't clear Needs recount. Count movements only.
+   */
+  verifiedCount?: boolean;
   createdAt?: number;
   lotAllocations?: { lotId: Id<'stockLots'>; quantity: number }[];
   lotReceipt?: { code: string; expiresAt: number };
@@ -105,6 +110,8 @@ async function movementFingerprint(input: StockMovementInput) {
     !!input.allowNegative, !!input.markRecount, !!input.clearRecount,
     input.lotReceipt && [input.lotReceipt.code, input.lotReceipt.expiresAt],
     input.lotAllocations?.map(({ lotId, quantity }) => [lotId, quantity]), input.reservationId,
+    // Added only when set, so every movement written before the flag keeps its fingerprint.
+    ...(input.verifiedCount ? ['verifiedCount'] : []),
   ]));
 }
 
@@ -154,6 +161,7 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
   if (input.clearRecount && (kind !== 'count' || after < 0)) {
     stockError('INVALID_RECOUNT', 'Only a verified count can clear Needs recount.');
   }
+  if (input.verifiedCount && kind !== 'count') stockError('INVALID_RECOUNT', 'Only a count can be a verified count.');
   const bins = delta < 0 ? await readBinPositions(ctx, { branchId, variantId }) : undefined;
   const unassigned = bins?.length ? before - bins.reduce((sum, position) => sum + position.quantity, 0) : null;
   if (unassigned !== null && unassigned + delta < 0) {

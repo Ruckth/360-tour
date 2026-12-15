@@ -238,7 +238,7 @@ export async function prepareStockExpansionMovement(ctx: MutationCtx, args: Stoc
       reservation.orderId && args.sourceId !== reservation.orderId)) {
     expansionError('INVALID_STOCK_RESERVATION', 'This hold does not match the sale, or has expired.');
   }
-  const verifiedCount = args.kind === 'count' && (args.clearRecount || args.reasonCode === 'verified_lot_count');
+  const verifiedCount = args.kind === 'count' && (args.verifiedCount || args.clearRecount || args.reasonCode === 'verified_lot_count');
   const availableAfter = availability.unassigned === null ? after : availability.unassigned + args.delta;
   const invalidated = verifiedCount && args.delta < 0 ? holdsToInvalidate(availability, availableAfter, args.lotAllocations) : [];
   const invalidatedQuantity = invalidated.reduce((sum, row) => sum + row.quantity, 0);

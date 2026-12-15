@@ -1,0 +1,367 @@
+import type { PaginationOptions } from 'convex/server';
+import { internal } from '../../_generated/api';
+import type { Doc, Id } from '../../_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import type { StaffActor } from '../../auth/model';
+import { appendRecordHistory } from '../../audit/model';
+import { activeLeadCount } from './stockAccess';
+import { readLotMovement } from './stockExpansionLedger';
+import { budgetPage, countScopeLabel, readCountSession, requireCountAccess, validCounters, type readCountAccess } from './stockCount';
+import { changeTotals, countPendingNewStock, firstCountLineForItem, lineTotals, roundIsPartial } from './stockCountLines';
+import { readStockLevel, stockError, stockRead } from './stockLedger';
+import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './stockOperations';
+
+/**
+ * Stocktake review: system numbers for leads (never on the count sheet), recounts, reasons and the approver rule.
+ * Approval hands the round to posting (stockCountPosting.ts).
+ */
+
+type Session = Doc<'stockCountSessions'>;
+type Line = Doc<'stockCountLines'>;
+type Round = { branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'> };
+
+const SHORT_REASONS = ['damaged', 'unrecorded_use', 'expired', 'entry_error', 'other'];
+const OVER_REASONS = ['found', 'entry_error', 'other'];
+const NOTE_MAX = 500;
+/** Entries read to say how many items the approver counted ("You counted 81 items"). */
+const COUNTED_SHOWN = 100;
+/** Found lots checked for a taken code before approval; a round has few. Posting still skips any past this. */
+const FOUND_CHECKED = 50;
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** System numbers appear once a round has been sent: under review, in a recount, posting or posted (or cancelled after sending). */
+function requireReviewable(session: Session) {
+  const sent = session.state === 'review' || session.state === 'recount' || session.state === 'posting' || session.state === 'posted' ||
+    (session.state === 'cancelled' && session.submittedAt !== undefined);
+  if (!sent) stockError('COUNT_REVIEW_NOT_READY', 'This count hasn’t been sent for review yet.');
+}
+
+function requireInReview(session: Session) {
+  if (session.state !== 'review') stockError('COUNT_NOT_IN_REVIEW', 'This count isn’t waiting for approval.');
+}
+
+function requireRevision(actual: number, expected: number) {
+  if (actual !== expected) stockError('STALE_COUNT', 'This count changed since you opened it. Reload to see the latest.');
+}
+
+/** How many lines the actor saved in this round (bounded). Any save at all makes them a counter of the round. */
+async function linesCountedBy(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>, actor: StaffActor) {
+  const entries = await stockRead(ctx, () => ctx.db.query('stockCountEntries').withIndex('by_sessionId_and_actor_and_clientKey', q =>
+    q.eq('sessionId', sessionId).eq('actor', actor.tokenIdentifier)).take(COUNTED_SHOWN + 1));
+  return { lines: Math.min(new Set(entries.map(entry => entry.lineId)).size, COUNTED_SHOWN), atLeast: entries.length > COUNTED_SHOWN };
+}
+
+/**
+ * The approver rule. The owner may always approve. A lead who counted in the round may not when the branch has
+ * two or more active leads; with one, they may after confirming, and the round is marked self-approved.
+ */
+async function approvalFor(ctx: QueryCtx, session: Session, actor: StaffActor, access: Awaited<ReturnType<typeof readCountAccess>>) {
+  const [counted, activeLeads] = await Promise.all([linesCountedBy(ctx, session._id, actor), activeLeadCount(ctx, session.branchId)]);
+  const selfApproval = counted.lines > 0;
+  const status = session.state !== 'review' ? 'closed' as const
+    : access.owner || !selfApproval ? 'ready' as const
+    : activeLeads >= 2 ? 'anotherLead' as const : 'confirmSelfApproval' as const;
+  return { status, selfApproval, counted, activeLeads };
+}
+
+/**
+ * A found lot nobody received is created when the round posts. Once a real lot of the item has taken its code with
+ * another expiry it can't be: the lead sends the line back to be counted as 0, and its units go in that lot's row.
+ */
+async function lotCodeTaken(ctx: QueryCtx, line: Line) {
+  if (line.lotId || !line.foundLot || line.status !== 'counted' || !line.countedQty) return false;
+  const lot = await stockRead(ctx, () => ctx.db.query('stockLots').withIndex('by_variantId_and_code', q =>
+    q.eq('variantId', line.variantId).eq('code', line.foundLot!.code)).unique());
+  return lot !== null && lot.expiresAt !== line.foundLot.expiresAt;
+}
+
+async function takenFoundLots(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>) {
+  const found = await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_foundLotCode', q =>
+    q.eq('sessionId', sessionId).gte('foundLot.code', '')).take(FOUND_CHECKED));
+  const taken: Line[] = [];
+  for (const line of found) if (await lotCodeTaken(ctx, line)) taken.push(line);
+  return taken;
+}
+
+// ── Reads (leads and the owner) ───────────────────────────────────────────
+
+/** The review header: units summary, what blocks approval, the approver's state and posting progress. */
+export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branchId, sessionId }: Round) {
+  const access = await requireCountAccess(ctx, actor, branchId, 'canLead');
+  const session = await readCountSession(ctx, branchId, sessionId);
+  requireReviewable(session);
+  const { totals } = session;
+  const overLines = totals.overLines ?? 0;
+  const open = session.state === 'review' || session.state === 'recount';
+  const approval = await approvalFor(ctx, session, actor, access);
+  return {
+    _id: session._id, state: session.state, revision: session.revision, scope: session.scope, scopeLabel: await countScopeLabel(ctx, session),
+    blind: session.blind, partial: roundIsPartial(session), recountUnits: session.recountUnits, createdByLabel: session.createdByLabel,
+    startedAt: session.startedAt, submittedAt: session.submittedAt,
+    totals: {
+      lines: totals.lines, counted: totals.counted, changed: totals.changed, overRule: totals.overRule,
+      match: totals.counted - totals.changed,
+      short: { lines: totals.changed - overLines, units: totals.shortUnits ?? 0 },
+      over: { lines: overLines, units: totals.overUnits ?? 0 },
+      missingReasons: totals.changed - (totals.reasoned ?? 0),
+      newStock: open && session.scope.kind === 'branch' ? await countPendingNewStock(ctx, session._id) : 0,
+      /** Found lots whose code another lot took with a different expiry: approval waits until they count 0. */
+      lotCodeTaken: open ? (await takenFoundLots(ctx, session._id)).length : 0,
+    },
+    approval,
+    posting: {
+      posted: session.postedLines, skipped: session.skippedLines, selfApproved: session.selfApproved ?? false,
+      approvedByLabel: session.approvedByLabel, approvedAt: session.approvedAt, postedAt: session.postedAt,
+    },
+    permissions: {
+      canSendBack: session.state === 'review', canSetReasons: session.state === 'review',
+      canApprove: approval.status === 'ready' || approval.status === 'confirmSelfApproval',
+      canRetryPosting: session.state === 'posting',
+    },
+  };
+}
+
+/** A changed line with its system numbers, the first count of a recount, and what posting would leave (live). */
+async function reviewLine(ctx: QueryCtx, line: Line, live: boolean) {
+  const lot = line.lotId ? await stockRead(ctx, () => ctx.db.get(line.lotId!)) : null;
+  let onHandNow: number | null = null;
+  if (live) {
+    if (line.lotId) {
+      onHandNow = (await stockRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q =>
+        q.eq('branchId', line.branchId).eq('lotId', line.lotId!)).unique()))?.onHand ?? 0;
+    } else {
+      onHandNow = line.foundLot ? 0 : (await readStockLevel(ctx, line.branchId, line.variantId))?.onHand ?? 0;
+    }
+  }
+  const afterPosting = onHandNow === null ? null : onHandNow + (line.diff ?? 0);
+  return {
+    _id: line._id, variantId: line.variantId, lotId: line.lotId, binId: line.binId, foundLot: line.foundLot,
+    lotCode: lot?.code ?? line.foundLot?.code, lotExpiresAt: lot?.expiresAt ?? line.foundLot?.expiresAt,
+    label: line.label, sku: line.sku, status: line.status, addedAfterStart: line.addedAfterStart,
+    countedQty: line.countedQty, countedAt: line.countedAt, countedByLabel: line.countedByLabel,
+    snapshotOnHand: line.snapshotOnHand, systemAtCount: line.systemAtCount, diff: line.diff, overRule: line.overRule,
+    reasonCode: line.reasonCode, note: line.note, firstCount: line.firstCount, recountRound: line.recountRound,
+    recountAssignee: line.recountAssignee, revision: line.revision,
+    /** Live stock (the lot for a lot line) and what it would be after posting; below 0 posts and marks Needs recount (a lot stops at 0). */
+    onHandNow, afterPosting, negativeAfterPosting: afterPosting !== null && afterPosting < 0,
+    /** Blocks approval until resolved: `lot_code_taken` (see `lotCodeTaken`). */
+    blocking: live && await lotCodeTaken(ctx, line) ? 'lot_code_taken' as const : undefined,
+    posted: line.movementId !== undefined, postSkip: line.postSkip, frozenDelta: line.frozenDelta, postedDelta: line.postedDelta,
+  };
+}
+
+/** Changed lines, paged. */
+export async function readCountReviewLines(ctx: QueryCtx, actor: StaffActor, args: Round & { paginationOpts: PaginationOptions }) {
+  await requireCountAccess(ctx, actor, args.branchId, 'canLead');
+  const session = await readCountSession(ctx, args.branchId, args.sessionId);
+  requireReviewable(session);
+  const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_changed', q =>
+    q.eq('sessionId', session._id).eq('changed', true)).paginate(stockPage(args.paginationOpts));
+  budgetPage(ctx, result.page);
+  const live = session.state === 'review' || session.state === 'recount';
+  return { ...result, page: await Promise.all(result.page.map(line => reviewLine(ctx, line, live))) };
+}
+
+type SalesCursor = { kind: 0 | 1; cursor: string | null };
+const SALE_KINDS = ['sale', 'room_bill'] as const;
+
+function salesCursor(cursor: string | null): SalesCursor {
+  if (cursor === null) return { kind: 0, cursor: null };
+  try {
+    const parsed = JSON.parse(cursor) as SalesCursor;
+    if ((parsed.kind === 0 || parsed.kind === 1) && (parsed.cursor === null || typeof parsed.cursor === 'string')) return parsed;
+  } catch { /* refused below */ }
+  return stockError('INVALID_STOCK_CURSOR', 'This list changed. Reload it.');
+}
+
+/** Whether the item was counted before or after the sale; for a lot sale, by the lots it took. Null when the item isn't in the round. */
+async function saleTiming(ctx: QueryCtx, session: Session, movement: Doc<'stockMovements'>) {
+  const first = await firstCountLineForItem(ctx, session._id, movement.variantId);
+  if (!first) return null;
+  let lines: (Line | null)[] = [first];
+  if (first.lotId || first.foundLot) {
+    const evidence = await readLotMovement(ctx, movement._id);
+    lines = evidence ? await Promise.all(evidence.allocations.map(({ lotId }) => stockRead(ctx, () => ctx.db.query('stockCountLines')
+      .withIndex('by_sessionId_and_variantId_and_lotId', q => q.eq('sessionId', session._id).eq('variantId', movement.variantId).eq('lotId', lotId)).first()))) : [];
+  }
+  const times = lines.map(line => line?.status === 'counted' ? line.countedAt ?? null : null);
+  if (!times.length || times.every(time => time === null)) return 'notCounted' as const;
+  if (times.every(time => time !== null && time > movement.createdAt)) return 'afterSale' as const;
+  if (times.every(time => time !== null && time <= movement.createdAt)) return 'beforeSale' as const;
+  return 'mixed' as const;
+}
+
+/**
+ * Sales and room bills since the round started, newest first, for the round's items: sales and then room bills,
+ * each paged by date. A sale the item was counted after is inside the count; one after the count is kept.
+ */
+export async function readCountSalesWindow(ctx: QueryCtx, actor: StaffActor, args: Round & { paginationOpts: PaginationOptions }) {
+  await requireCountAccess(ctx, actor, args.branchId, 'canLead');
+  const session = await readCountSession(ctx, args.branchId, args.sessionId);
+  requireReviewable(session);
+  const at = salesCursor(args.paginationOpts.cursor);
+  const end = session.postedAt ?? session.cancelledAt;
+  const result = await ctx.db.query('stockMovements').withIndex('by_branch_and_kind_and_date', q => {
+    const range = q.eq('branchId', session.branchId).eq('kind', SALE_KINDS[at.kind]).gte('createdAt', session.startedAt);
+    return end === undefined ? range : range.lte('createdAt', end);
+  }).order('desc').paginate(stockPage({ numItems: args.paginationOpts.numItems, cursor: at.cursor }));
+  budgetPage(ctx, result.page);
+  const page = [];
+  for (const movement of result.page) {
+    const counted = await saleTiming(ctx, session, movement);
+    if (counted === null) continue;
+    page.push({
+      _id: movement._id, variantId: movement.variantId, itemLabel: movement.itemLabel, sku: movement.sku, kind: movement.kind,
+      delta: movement.delta, createdAt: movement.createdAt, sourceId: movement.sourceId, counted,
+    });
+  }
+  const lastKind = at.kind === SALE_KINDS.length - 1;
+  const next: SalesCursor | null = !result.isDone ? { kind: at.kind, cursor: result.continueCursor } : lastKind ? null : { kind: 1, cursor: null };
+  return { page, isDone: next === null, continueCursor: next === null ? '' : JSON.stringify(next) };
+}
+
+// ── Review actions (leads and the owner) ─────────────────────────────────
+
+/**
+ * Sends counted lines back to be counted again: the first count is kept (once), the count and its reason are
+ * cleared, and the round waits for the recount. The counter stays blind. Without an assignee, any counter may recount.
+ */
+export async function sendLinesBack(ctx: MutationCtx, actor: StaffActor, args: Round & {
+  lineIds: Id<'stockCountLines'>[]; assignee?: Id<'staffGrants'>; expectedRevision: number;
+}) {
+  await requireCountAccess(ctx, actor, args.branchId, 'canLead');
+  const session = await readCountSession(ctx, args.branchId, args.sessionId);
+  requireInReview(session);
+  requireRevision(session.revision, args.expectedRevision);
+  const lineIds = [...new Set(args.lineIds)];
+  if (lineIds.length < 1 || lineIds.length > STOCK_LINE_LIMIT) stockError('INVALID_COUNT_LINES', 'Send back 1–50 lines at a time.');
+  if (args.assignee) {
+    await validCounters(ctx, session.branchId, [args.assignee]);
+    if (session.counters?.length && !session.counters.includes(args.assignee)) stockError('COUNT_COUNTER_INVALID', 'Choose one of this count’s counters.');
+  }
+  let totals = session.totals;
+  for (const lineId of lineIds) {
+    const line = await stockRead(ctx, () => ctx.db.get(lineId));
+    if (!line || line.sessionId !== session._id) stockError('COUNT_LINE_NOT_FOUND', 'This line is not in the count.');
+    if (line.status !== 'counted') stockError('COUNT_LINE_NOT_COUNTED', 'Send back only lines that were counted.');
+    const by = line.countedByLabel ?? (await stockRead(ctx, () => ctx.db.query('stockCountEntries').withIndex('by_lineId', q =>
+      q.eq('lineId', line._id)).order('desc').first()))?.actorLabel ?? '';
+    const firstCount = line.firstCount ?? { qty: line.countedQty!, systemAtCount: line.systemAtCount!, by, at: line.countedAt! };
+    totals = changeTotals(totals, lineTotals(line), lineTotals({ status: 'recount', changed: false, overRule: false, diff: undefined, reasonCode: undefined }));
+    await ctx.db.patch(line._id, {
+      status: 'recount', countedQty: undefined, countedAt: undefined, countedByLabel: undefined, systemAtCount: undefined, diff: undefined,
+      changed: false, overRule: false, reasonCode: undefined, note: undefined, firstCount,
+      recountRound: line.recountRound + 1, recountAssignee: args.assignee, revision: line.revision + 1,
+    });
+  }
+  const revision = session.revision + 1;
+  await ctx.db.patch(session._id, { state: 'recount', totals, lastActivityAt: Date.now(), revision });
+  await appendRecordHistory(ctx, {
+    entityType: 'stockCount', entityId: session._id, actor: actor.email, kind: 'count_sent_back',
+    after: { lines: lineIds.length, assigned: args.assignee !== undefined },
+  });
+  return { revision };
+}
+
+/** Reasons for changed lines (≤50): short and over lines have their own reasons, and Other needs a note. */
+export async function setLineReasons(ctx: MutationCtx, actor: StaffActor, args: Round & {
+  entries: { lineId: Id<'stockCountLines'>; reasonCode: string; note?: string; expectedRevision: number }[];
+}) {
+  await requireCountAccess(ctx, actor, args.branchId, 'canLead');
+  const session = await readCountSession(ctx, args.branchId, args.sessionId);
+  requireInReview(session);
+  if (args.entries.length < 1 || args.entries.length > STOCK_LINE_LIMIT) stockError('INVALID_COUNT_ENTRIES', 'Set 1–50 reasons at a time.');
+  let totals = session.totals;
+  let changed = 0;
+  for (const entry of args.entries) {
+    const line = await stockRead(ctx, () => ctx.db.get(entry.lineId));
+    if (!line || line.sessionId !== session._id) stockError('COUNT_LINE_NOT_FOUND', 'This line is not in the count.');
+    if (line.status !== 'counted' || !line.changed) stockError('COUNT_LINE_UNCHANGED', 'Only a line that changed needs a reason.');
+    requireRevision(line.revision, entry.expectedRevision);
+    const short = (line.diff ?? 0) < 0;
+    if (!(short ? SHORT_REASONS : OVER_REASONS).includes(entry.reasonCode)) {
+      stockError('COUNT_REASON_INVALID', short
+        ? 'Choose Damaged, Used and not recorded, Expired, Entry error or Other for a line counted short.'
+        : 'Choose Found, Entry error or Other for a line counted over.');
+    }
+    const note = entry.note?.trim() || undefined;
+    if (note && note.length > NOTE_MAX) stockError('COUNT_NOTE_TOO_LONG', `Keep the note within ${NOTE_MAX} characters.`);
+    if (entry.reasonCode === 'other' && !note) stockError('COUNT_NOTE_REQUIRED', 'Add a note when you choose Other.');
+    if (line.reasonCode === entry.reasonCode && line.note === note) continue;
+    totals = changeTotals(totals, lineTotals(line), lineTotals({ ...line, reasonCode: entry.reasonCode }));
+    await ctx.db.patch(line._id, { reasonCode: entry.reasonCode, note, revision: line.revision + 1 });
+    changed++;
+  }
+  if (!changed) return { revision: session.revision };
+  const revision = session.revision + 1;
+  await ctx.db.patch(session._id, { totals, lastActivityAt: Date.now(), revision });
+  return { revision };
+}
+
+type ApproveArgs = Round & { operationKey: string; expectedRevision: number; confirmSelfApproval?: boolean; asPartial?: boolean };
+
+/**
+ * Approves a round under review and starts posting it. Every changed line needs a reason. A whole-branch round
+ * approved in full waits until stock that arrived after the start is counted. Idempotent by operation key.
+ */
+export async function approveCountRound(ctx: MutationCtx, actor: StaffActor, args: ApproveArgs) {
+  const { branchId, sessionId, operationKey, ...payload } = args;
+  const access = await requireCountAccess(ctx, actor, branchId, 'canLead');
+  const key = await stockOperationKey(ctx, actor, branchId, 'count_approve', operationKey, { sessionId, ...payload });
+  const session = await readCountSession(ctx, branchId, sessionId);
+  if (key.previous) return { sessionId, selfApproved: session.selfApproved ?? false, partial: session.partial ?? false };
+  requireInReview(session);
+  requireRevision(session.revision, args.expectedRevision);
+  const missing = session.totals.changed - (session.totals.reasoned ?? 0);
+  if (missing > 0) {
+    stockError('COUNT_REASONS_REQUIRED', `Choose a reason for ${plural(missing, 'line', 'lines')} before approving.`, { lines: missing });
+  }
+  const taken = await takenFoundLots(ctx, session._id);
+  if (taken.length) {
+    const code = taken[0].foundLot!.code;
+    stockError('COUNT_LOT_CODE_TAKEN', taken.length === 1
+      ? `Lot ${code} already exists with another expiry, so this found lot can’t be added. Send it back to be counted as 0, and count its units in that lot’s row.`
+      : `${taken.length} found lots use a code that already exists with another expiry. Send them back to be counted as 0, and count their units in those lots’ rows.`,
+    { lines: taken.length, lotCode: code });
+  }
+  const partial = roundIsPartial(session) || args.asPartial === true;
+  if (session.scope.kind === 'branch' && !partial) {
+    const items = await countPendingNewStock(ctx, session._id);
+    if (items) {
+      stockError('COUNT_NEW_STOCK', `${plural(items, 'item', 'items')} got stock after the count started. ${items === 1 ? 'Count it' : 'Count them'}, or approve it as a partial count.`, { items });
+    }
+  }
+  const approval = await approvalFor(ctx, session, actor, access);
+  if (approval.status === 'anotherLead') {
+    const counted = `${approval.counted.lines}${approval.counted.atLeast ? '+' : ''}`;
+    stockError('COUNT_APPROVER_COUNTED', `You counted ${counted} ${approval.counted.lines === 1 && !approval.counted.atLeast ? 'item' : 'items'} in this count, so another lead must approve it.`, { items: approval.counted.lines });
+  }
+  if (approval.status === 'confirmSelfApproval' && !args.confirmSelfApproval) {
+    stockError('COUNT_SELF_APPROVAL', 'You counted in this count and you’re the only stock lead here. Confirm to approve it as self-approved.');
+  }
+  const now = Date.now();
+  await ctx.db.patch(session._id, {
+    state: 'posting', ...(partial ? { partial: true } : {}), approvedBy: actor.tokenIdentifier, approvedByLabel: actor.email, approvedAt: now,
+    selfApproved: approval.selfApproval, postCursor: '', lastActivityAt: now, revision: session.revision + 1,
+  });
+  // From posting on, the round takes no more new-stock lines.
+  const marker = await stockRead(ctx, () => ctx.db.query('stockCountOpenRounds').withIndex('by_sessionId', q => q.eq('sessionId', session._id)).unique());
+  if (marker) await ctx.db.patch(marker._id, { acceptsNewStock: false });
+  await appendRecordHistory(ctx, {
+    entityType: 'stockCount', entityId: session._id, actor: actor.email, kind: 'count_approved',
+    after: { selfApproved: approval.selfApproval, partial, changed: session.totals.changed },
+  });
+  await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId: session._id, cursor: '' });
+  await key.save('count', session._id);
+  return { sessionId, selfApproved: approval.selfApproval, partial };
+}
+
+/** A lead restarts a posting round from its current page. Every line posts at most once, so a repeat is safe. */
+export async function retryPostingRound(ctx: MutationCtx, actor: StaffActor, args: Round) {
+  await requireCountAccess(ctx, actor, args.branchId, 'canLead');
+  const session = await readCountSession(ctx, args.branchId, args.sessionId);
+  if (session.state !== 'posting') stockError('COUNT_NOT_POSTING', 'This count isn’t posting now. Reload to see it.');
+  await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId: session._id, cursor: session.postCursor ?? '' });
+  return null;
+}

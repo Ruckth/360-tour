@@ -12,6 +12,7 @@ import * as purchasingEndpoints from '../../convex/commerce/purchasing';
 import * as retailEndpoints from '../../convex/pos/retail';
 import * as countEndpoints from '../../convex/commerce/stockCount';
 import { prepareCountPage } from '../../convex/commerce/private/stockCount';
+import { postCountPage } from '../../convex/commerce/private/stockCountPosting';
 import type { MutationCtx } from '../../convex/_generated/server';
 import { readBudget } from '../../convex/lib/readBudget';
 import schema from '../../convex/schema';
@@ -215,7 +216,33 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           changed: counted, overRule: false, recountRound: 0, revision: counted ? 1 : 0,
         });
       }
-      return { hotBranchId, coldBranchId, supplierId, variantIds, countSessionId };
+      // A sent 600-line round for the review probes (not the branch's open round): 300 changed lines, 200 saves by the
+      // lead reading it, and 200 sales of its items since it started.
+      const reviewSessionId = await ctx.db.insert('stockCountSessions', {
+        ...roundFields, state: 'review', open: false, startedAt: now - 1000, submittedAt: now, totals: { lines: 600, counted: 300, changed: 300, overRule: 0 },
+      });
+      for (let i = 0; i < 600; i++) {
+        const counted = i % 2 === 0;
+        const lineId = await ctx.db.insert('stockCountLines', {
+          sessionId: reviewSessionId, branchId: hotBranchId, variantId: variantIds[i % 60], label: `Item ${i} · 50ml`, sku: `SKU-${i}`,
+          status: counted ? 'counted' : 'pending', snapshotOnHand: 500, snapshotRevision: 1,
+          ...(counted ? { countedQty: 499, countedAt: now - 500, countedByLabel: 'buyer20@example.com', systemAtCount: 500, diff: -1 } : {}),
+          changed: counted, overRule: false, recountRound: 0, revision: counted ? 1 : 0,
+        });
+        if (counted && i < 400) {
+          await ctx.db.insert('stockCountEntries', {
+            sessionId: reviewSessionId, lineId, actor: 'test|buyer20', actorLabel: 'buyer20@example.com', quantity: 499, mode: 'replace',
+            clientKey: `k${i}`, fingerprint: `f${i}`, countedQty: 499, lineRevision: 1, recountRound: 0, at: now - 500,
+          });
+        }
+      }
+      for (let i = 0; i < 200; i++) {
+        await ctx.db.insert('stockMovements', {
+          branchId: hotBranchId, variantId: variantIds[(i % 58) + 2], delta: -1, before: 500, after: 499, kind: 'sale',
+          sourceKey: `sale:review:${i}`, actor: 'test|buyer20', actorLabel: 'buyer20@example.com', createdAt: now - 900 + i,
+        });
+      }
+      return { hotBranchId, coldBranchId, supplierId, variantIds, countSessionId, reviewSessionId };
     });
 
     const hotVariantId = setup.variantIds[0];
@@ -315,6 +342,9 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           count_item_lines: await runProbe(countEndpoints.countItemLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, variantId: hotVariantId }),
           count_start_options: await runProbe(countEndpoints.countStartOptions as unknown as RawHandler, { branchId: setup.hotBranchId }),
           count_list: await runProbe(countEndpoints.listCounts as unknown as RawHandler, { branchId: setup.hotBranchId, paginationOpts: page }),
+          count_review: await runProbe(countEndpoints.countReview as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId }),
+          count_review_lines: await runProbe(countEndpoints.countReviewLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, paginationOpts: page }),
+          count_sales_window: await runProbe(countEndpoints.countSalesWindow as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.reviewSessionId, paginationOpts: page }),
           retail_browse: await runProbe(retailEndpoints.browse as unknown as RawHandler, { branchId: setup.hotBranchId, search: '', paginationOpts: { numItems: 24, cursor: null } }),
         };
       });
@@ -488,5 +518,39 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       expect(run.ranges, `${name} ranges`).toBeLessThanOrEqual(600);
       expect(run.writes, `${name} writes`).toBeLessThanOrEqual(210);
     }
+
+    // One scheduled posting page of a 600-line approved round: 50 lines, every other one a count movement of -1, items
+    // in Needs recount cleared on their last line. Documented bound per page of plain lines: <= 600 ranges, <= 500 docs,
+    // <= 200 writes (measured: 357 ranges, 246 docs, 111 writes). Items with many lots, holds or bins read more per line,
+    // so a page stops early past 8,000 docs or 1,000 ranges and runs again from the same cursor, staying inside the
+    // invocation budget (2,000 ranges, 16,000 docs).
+    const postStats = await t.run(async (ctx) => {
+      const sessionId = await ctx.db.insert('stockCountSessions', {
+        branchId: setup.hotBranchId, scope: { kind: 'branch' }, blind: false, salesMode: 'keep', state: 'posting', open: false, recountUnits: 4,
+        createdBy: 'test|buyer20', createdByLabel: 'buyer20@example.com', startedAt: now, lastActivityAt: now, submittedAt: now,
+        approvedBy: 'test|buyer20', approvedByLabel: 'buyer20@example.com', approvedAt: now, postCursor: '',
+        totals: { lines: 600, counted: 600, changed: 300, overRule: 0 }, postedLines: 0, skippedLines: 0, revision: 2,
+      });
+      for (let i = 0; i < 600; i++) {
+        const changed = i % 2 === 0;
+        await ctx.db.insert('stockCountLines', {
+          sessionId, branchId: setup.hotBranchId, variantId: setup.variantIds[(i % 58) + 2], label: `Item ${i} · 50ml`, sku: `SKU-${i}`,
+          status: 'counted', snapshotOnHand: 500, snapshotRevision: 1, countedQty: changed ? 499 : 500, countedAt: now, systemAtCount: 500,
+          diff: changed ? -1 : 0, changed, overRule: false, recountRound: 0, revision: 1, ...(changed ? { reasonCode: 'entry_error' } : {}),
+        });
+      }
+      const { db, stats } = countDb(ctx.db);
+      const wrapped = { ...ctx, db } as unknown as MutationCtx;
+      await postCountPage(wrapped, sessionId, '');
+      const after = (await ctx.db.get(sessionId))!;
+      return { ...stats, posted: after.postedLines, state: after.state, cursor: after.postCursor, budgetRanges: readBudget(wrapped).ranges };
+    });
+    expect(postStats.state).toBe('posting');
+    expect(postStats.cursor).toBeTruthy();
+    // 25 changed lines, plus a zero movement on each Needs-recount item's last line.
+    expect(postStats.posted).toBeGreaterThanOrEqual(25);
+    expect(postStats.ranges, 'posting page ranges').toBeLessThanOrEqual(600);
+    expect(postStats.documents, 'posting page docs read').toBeLessThanOrEqual(500);
+    expect(postStats.writes, 'posting page writes').toBeLessThanOrEqual(200);
   });
 });

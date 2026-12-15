@@ -8,6 +8,10 @@ import {
   prepareCountPage as prepareCountRoundPage, previewCountRound, readCountHeader, readCountItemLines, readCountLines, readCountStartOptions, resolveCountLine,
   retryPreparingRound, saveCountEntries, sendCountRound, startCountRound,
 } from './private/stockCount';
+import { postCountPage as postCountRoundPage } from './private/stockCountPosting';
+import {
+  approveCountRound, readCountReview, readCountReviewLines, readCountSalesWindow, retryPostingRound, sendLinesBack, setLineReasons,
+} from './private/stockCountReview';
 import { stockError } from './private/stockLedger';
 import { countEntryMode, countLineStatus, countScopeInput } from './stockValidators';
 
@@ -157,4 +161,66 @@ export const prepareCountPage = internalMutation({
   args: { sessionId: v.id('stockCountSessions'), cursor: v.string() },
   returns: v.null(),
   handler: (ctx, { sessionId, cursor }) => prepareCountRoundPage(ctx, sessionId, cursor),
+});
+
+// ── Review, approval and posting (leads and the owner) ───────────────────
+
+/** The review header once a round is sent: totals in units, what blocks approval, the approver's state, posting progress. */
+export const countReview = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: round,
+  handler: (ctx, args) => readCountReview(ctx, ctx.staff, args),
+});
+
+/** Changed lines with their system numbers, first counts and live stock after posting, paged. */
+export const countReviewLines = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...round, paginationOpts: paginationOptsValidator },
+  handler: (ctx, args) => readCountReviewLines(ctx, ctx.staff, args),
+});
+
+/** Sales and room bills of the round's items since it started, newest first, each before or after its count. */
+export const countSalesWindow = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...round, paginationOpts: paginationOptsValidator },
+  handler: (ctx, args) => readCountSalesWindow(ctx, ctx.staff, args),
+});
+
+export const sendBackForRecount = staffMutation({
+  capability: 'checkout', scope: selected,
+  args: { ...round, lineIds: v.array(v.id('stockCountLines')), assignee: v.optional(v.id('staffGrants')), expectedRevision: v.number() },
+  handler: (ctx, args) => sendLinesBack(ctx, ctx.staff, args),
+});
+
+export const setCountReasons = staffMutation({
+  capability: 'checkout', scope: selected,
+  args: {
+    ...round,
+    entries: v.array(v.object({ lineId: v.id('stockCountLines'), reasonCode: v.string(), note: v.optional(v.string()), expectedRevision: v.number() })),
+  },
+  handler: (ctx, args) => setLineReasons(ctx, ctx.staff, args),
+});
+
+export const approveCount = staffMutation({
+  capability: 'checkout', scope: selected,
+  args: {
+    ...round, operationKey: v.string(), expectedRevision: v.number(),
+    confirmSelfApproval: v.optional(v.boolean()), asPartial: v.optional(v.boolean()),
+  },
+  handler: (ctx, args) => approveCountRound(ctx, ctx.staff, args),
+});
+
+/** A lead restarts a round stuck in posting from its current page. Safe to repeat: every line posts once. */
+export const retryCountPosting = staffMutation({
+  capability: 'checkout', scope: selected,
+  args: round,
+  returns: v.null(),
+  handler: (ctx, args) => retryPostingRound(ctx, ctx.staff, args),
+});
+
+/** One scheduled posting page of an approved round (self-scheduling until every line is handled). */
+export const postCountPage = internalMutation({
+  args: { sessionId: v.id('stockCountSessions'), cursor: v.string() },
+  returns: v.null(),
+  handler: (ctx, { sessionId, cursor }) => postCountRoundPage(ctx, sessionId, cursor),
 });
