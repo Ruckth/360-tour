@@ -697,17 +697,17 @@ async function liveBalance(ctx: QueryCtx, line: Pick<Line, 'branchId' | 'variant
   return (await readStockLevel(ctx, line.branchId, line.variantId))?.onHand ?? 0;
 }
 
-async function conflictResult(ctx: QueryCtx, line: Line, clientKey: string) {
-  const last = await stockRead(ctx, () => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', line._id)).order('desc').first());
+/** The line as it is now, for a save made on an older revision: their count, who saved it and when (all null once sent back). */
+function conflictResult(line: Line, clientKey: string) {
   return {
     kind: 'conflict' as const, lineId: line._id, clientKey, revision: line.revision,
-    theirs: { countedQty: line.countedQty ?? null, byLabel: last?.actorLabel ?? null, at: line.countedAt ?? null },
+    theirs: { countedQty: line.countedQty ?? null, byLabel: line.countedByLabel ?? null, at: line.countedAt ?? null },
   };
 }
 
 export type CountSaveResult =
   | { kind: 'saved'; lineId: Id<'stockCountLines'>; clientKey: string; countedQty: number; revision: number }
-  | Awaited<ReturnType<typeof conflictResult>>
+  | ReturnType<typeof conflictResult>
   | ({ kind: 'refused'; lineId: Id<'stockCountLines'>; clientKey: string } & CountLineRefusal);
 
 /**
@@ -758,7 +758,7 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
       continue;
     }
     if (line.revision !== entry.expectedRevision) {
-      results.push(await conflictResult(ctx, line, entry.clientKey));
+      results.push(conflictResult(line, entry.clientKey));
       continue;
     }
     const systemAtCount = await liveBalance(ctx, line);

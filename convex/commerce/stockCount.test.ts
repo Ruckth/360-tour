@@ -163,6 +163,10 @@ async function touchedTables(ctx: MutationCtx, write: (ctx: MutationCtx) => Prom
   return [...tables];
 }
 
+/** A line's saves, oldest first. */
+const entriesOf = (f: { t: Awaited<ReturnType<typeof fixture>>['t'] }, lineId: Id<'stockCountLines'>) =>
+  f.t.run(async ctx => (await ctx.db.query('stockCountEntries').collect()).filter(entry => entry.lineId === lineId));
+
 const save = (lineId: Id<'stockCountLines'>, quantity: number, revision = 0, clientKey = `k-${lineId}-${quantity}-${revision}`, mode: 'replace' | 'add' = 'replace') =>
   ({ lineId, quantity, mode, clientKey, expectedRevision: revision });
 
@@ -410,7 +414,7 @@ it('dedupes saves by client key, refuses a reused key with new details, and retu
     .rejects.toMatchObject(refusal('STOCK_KEY_CONFLICT'));
   const mixed = await f.second.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 5, 0, 'b1'), save(lot, 3, 0, 'b2')] });
   expect(mixed.results).toMatchObject([{ lineId: robe, kind: 'conflict', revision: 1 }, { lineId: lot, kind: 'saved', countedQty: 3 }]);
-  const entryCount = await f.t.run(ctx => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', robe)).collect());
+  const entryCount = await entriesOf(f, robe);
   expect(entryCount).toHaveLength(1);
   await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, -1, 1, 'neg')] }))
     .rejects.toMatchObject({ data: { code: 'INVALID_COUNT_QUANTITY', message: 'Enter a whole number, 0 or more.' } });
@@ -430,7 +434,7 @@ it('resolves two counters on one line with Add mine, Use mine or Keep theirs, ke
   await expect(resolve('use', 4, 2, 's2')).resolves.toMatchObject({ kind: 'saved', countedQty: 4, revision: 3 });
   await expect(resolve('keep', 99, 3, 's3')).resolves.toMatchObject({ kind: 'kept', countedQty: 4, revision: 3 });
   await expect(resolve('use', 5, 1, 's4')).resolves.toMatchObject({ kind: 'conflict', theirs: { countedQty: 4 } });
-  const entries = await f.t.run(ctx => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', robe)).collect());
+  const entries = await entriesOf(f, robe);
   expect(entries.map(entry => [entry.actorLabel, entry.mode, entry.quantity])).toEqual([
     ['nok@example.com', 'replace', 6], ['aom@example.com', 'add', 3], ['aom@example.com', 'replace', 4],
   ]);
@@ -780,7 +784,7 @@ it('keeps each counter’s client keys to themselves', async () => {
     .resolves.toMatchObject({ results: [{ kind: 'conflict', theirs: { countedQty: 3, byLabel: 'nok@example.com' } }] });
   await expect(f.second.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(lot, 4, 0, 'lot-a'), save(robe, 5, 1, 'line-1')] }))
     .resolves.toMatchObject({ results: [{ kind: 'saved', lineId: lot, countedQty: 4 }, { kind: 'saved', lineId: robe, countedQty: 5 }] });
-  const entries = await f.t.run(ctx => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', robe)).collect());
+  const entries = await entriesOf(f, robe);
   expect(entries.map(entry => entry.actorLabel)).toEqual(['nok@example.com', 'aom@example.com']);
   // The first counter's replay still returns their own result.
   await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 3, 0, 'line-1')] }))
@@ -1003,7 +1007,7 @@ it('shows current stock on an open count, and "matches the system" saves the bal
   expect(saved.results).toMatchObject([{ kind: 'saved', lineId: robe, countedQty: 8, revision: 1 }]);
   expect(lineFor(await f.lines(sessionId), 'Robe')).toMatchObject({ countedQty: 8, systemAtCount: 8, diff: 0, changed: false, onHand: 8 });
   await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ totals: { counted: 1, changed: 0 } });
-  const entries = await f.t.run(ctx => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', robe)).collect());
+  const entries = await entriesOf(f, robe);
   expect(entries.map(entry => [entry.mode, entry.quantity, entry.countedQty, entry.matchSystem])).toEqual([['replace', 8, 8, true]]);
   // A replay returns the stored result; the same key as a typed count is a different operation.
   await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [match] })).resolves.toMatchObject({ results: saved.results });

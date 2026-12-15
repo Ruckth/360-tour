@@ -104,8 +104,7 @@ export const stockCountTables = {
     recountRound: v.number(), at: v.number(),
     /** Saved with "matches the system": `quantity` is the live balance the save recorded. */
     matchSystem: v.optional(v.boolean()),
-  }).index('by_sessionId_and_actor_and_clientKey', ['sessionId', 'actor', 'clientKey'])
-    .index('by_lineId', ['lineId']),
+  }).index('by_sessionId_and_actor_and_clientKey', ['sessionId', 'actor', 'clientKey']),
 
   /**
    * One row per open round, written only at start, on rare state changes and at close, so the stock ledger checks

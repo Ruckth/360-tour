@@ -382,9 +382,7 @@ export async function sendLinesBack(ctx: MutationCtx, actor: StaffActor, args: R
     const line = await stockRead(ctx, () => ctx.db.get(lineId));
     if (!line || line.sessionId !== session._id) stockError('COUNT_LINE_NOT_FOUND', 'This line is not in the count.');
     if (line.status !== 'counted') stockError('COUNT_LINE_NOT_COUNTED', 'Send back only lines that were counted.');
-    const by = line.countedByLabel ?? (await stockRead(ctx, () => ctx.db.query('stockCountEntries').withIndex('by_lineId', q =>
-      q.eq('lineId', line._id)).order('desc').first()))?.actorLabel ?? '';
-    const firstCount = line.firstCount ?? { qty: line.countedQty!, systemAtCount: line.systemAtCount!, by, at: line.countedAt! };
+    const firstCount = line.firstCount ?? { qty: line.countedQty!, systemAtCount: line.systemAtCount!, by: line.countedByLabel!, at: line.countedAt! };
     totals = changeTotals(totals, lineTotals(line), lineTotals({ status: 'recount', changed: false, overRule: false, diff: undefined, reasonCode: undefined }));
     await ctx.db.patch(line._id, {
       status: 'recount', countedQty: undefined, countedAt: undefined, countedByLabel: undefined, systemAtCount: undefined, diff: undefined,

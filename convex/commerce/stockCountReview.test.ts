@@ -262,6 +262,10 @@ it('sends lines back for a recount: keeps the first count, stays blind, only the
   await expect(f.countAs(sessionId, { Robe: 9 }, f.receiver)).resolves.toMatchObject(lineRefused('COUNT_RECOUNT_NOT_YOURS', 'This line was sent back to another counter.'));
   await expect(f.countAs(sessionId, { 'Serum L-0390': 2 }, f.second)).resolves.toMatchObject(lineRefused('COUNT_LINE_LOCKED'));
   await expect(f.send(sessionId, f.second)).rejects.toMatchObject(refusal('COUNT_RECOUNT_PENDING'));
+  // A save typed before the send-back meets a line nobody has counted since: no count, no name.
+  await expect(f.second.mutation(count.saveCounts, {
+    branchId: f.branchId, sessionId, entries: [{ lineId: robe._id, quantity: 9, mode: 'replace', clientKey: 'old', expectedRevision: robe.revision }],
+  })).resolves.toMatchObject({ results: [{ kind: 'conflict', theirs: { countedQty: null, byLabel: null, at: null } }] });
   await f.countAs(sessionId, { Robe: 10 }, f.second);
   await f.send(sessionId, f.second);
   const after = await f.review(sessionId);
@@ -1132,7 +1136,7 @@ it('saves “matches the system” in a recount as stock then, and posts nothing
   expect(await f.t.run(ctx => ctx.db.get(robeId))).toMatchObject({
     status: 'counted', countedQty: 8, systemAtCount: 8, diff: 0, changed: false, recountRound: 1, firstCount: { qty: 7, systemAtCount: 10 },
   });
-  const entry = await f.t.run(ctx => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', robeId)).order('desc').first());
+  const entry = (await f.t.run(ctx => ctx.db.query('stockCountEntries').order('desc').collect())).find(row => row.lineId === robeId);
   expect(entry).toMatchObject({ matchSystem: true, quantity: 8, countedQty: 8, recountRound: 1 });
   await f.send(sessionId);
   // One more sells after the recount: posting keeps that sale and writes no count movement.
