@@ -10,6 +10,7 @@ import { Dialog, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useCountBump } from "@/hooks/use-count-bump";
 import { ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { Catalog, CatalogItem, OrderId } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
@@ -203,6 +204,9 @@ function CheckoutContent({
   const title = view?.order.title ?? (orderId && view === undefined ? "Loading order…" : "New order");
   const lines = view?.lines ?? [];
   const count = lines.reduce((n, line) => n + line.qty, 0);
+  // While an order loads, its count isn't known yet: neither the bar nor the tiles bump from it.
+  const linesLoading = orderId !== null && view === undefined;
+  const countBump = useCountBump<HTMLSpanElement>(linesLoading ? null : saleId, count);
   const settled = view && (view.order.state === "paid" || view.order.state === "void");
   const due = view?.totals.due ?? 0;
   // The phone bar offers exact cash once the order could be paid with it.
@@ -295,7 +299,7 @@ function CheckoutContent({
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} linesLoading={linesLoading} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside
@@ -337,7 +341,8 @@ function CheckoutContent({
               {/* "View order" never truncates; a long total shrinks the Cash amount instead. */}
               <span className="min-w-0 flex-1 leading-tight">
                 <span className={cn("block text-sm font-semibold", count ? "whitespace-nowrap" : "truncate")}>{count ? "View order" : request ? `${requestLabel} · View` : emptyOrderAction}</span>{" "}
-                {count ? <span className="block truncate text-xs opacity-80">{`${count} ${count === 1 ? "item" : "items"}`}</span> : null}{" "}
+                {/* Bumps once when the count goes up, growing from its left edge. */}
+                {count ? <span ref={countBump} className="block origin-left truncate text-xs opacity-80">{`${count} ${count === 1 ? "item" : "items"}`}</span> : null}{" "}
               </span>
               {count && !quickCash ? <span className={cn("shrink-0 leading-none font-semibold font-sans whitespace-nowrap tabular-nums", cashAmountSize(formatMoney(due), "text-2xl"))}>{formatMoney(due)}</span> : null}
               <ChevronUp aria-hidden className="size-5 shrink-0" />
