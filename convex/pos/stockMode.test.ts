@@ -4,7 +4,7 @@ import type { FunctionArgs } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Id } from '../_generated/dataModel';
-import { api } from '../_generated/api';
+import { api, internal } from '../_generated/api';
 import type { MutationCtx } from '../_generated/server';
 import { releaseCheckoutHolds, reserveStock, resolveCommerceSettings, writeStockMovement } from '../commerce/model';
 import schema from '../schema';
@@ -760,6 +760,138 @@ it('a whole-branch pause reads the scope and leads once for the whole panel, not
   const paused = await documentsRead();
   // Per item: the marker and the item's own name for its refusal. Once: the branch, the grants and the leads.
   expect(paused - selling).toBeLessThanOrEqual(2 * ITEMS + 60);
+});
+
+// --- A paused round through review, recount and posting ---
+
+const counts = api.commerce.stockCount;
+
+/** Counts every line of the round as the owner: `changed` items at the given number, the rest as the system has them. */
+async function countRound(fx: Fixture, sessionId: Id<'stockCountSessions'>, tag: string, changed: Partial<Record<Id<'productVariants'>, number>> = {}) {
+  const lines = await fx.t.run(ctx => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q => q.eq('sessionId', sessionId)).collect());
+  const open = lines.filter(line => line.status === 'pending' || line.status === 'recount');
+  for (let i = 0; i < open.length; i += 50) {
+    await fx.owner.mutation(counts.saveCounts, {
+      branchId: fx.branchId, sessionId, entries: open.slice(i, i + 50).map(line => ({
+        lineId: line._id, quantity: changed[line.variantId] ?? line.snapshotOnHand, mode: 'replace' as const, clientKey: `${tag}-${line._id}`, expectedRevision: line.revision,
+      })),
+    });
+  }
+}
+
+/** Gives each changed line a reason and approves as the owner; posting is scheduled, not run. */
+async function approveRound(fx: Fixture, sessionId: Id<'stockCountSessions'>) {
+  const where = { branchId: fx.branchId, sessionId };
+  const changed = await fx.t.run(ctx => ctx.db.query('stockCountLines')
+    .withIndex('by_sessionId_and_changed_and_reasonCode', q => q.eq('sessionId', sessionId).eq('changed', true)).collect());
+  if (changed.length) {
+    await fx.owner.mutation(counts.setCountReasons, { ...where, entries: changed.map(line => ({ lineId: line._id, reasonCode: 'entry_error', expectedRevision: line.revision })) });
+  }
+  const { revision } = (await fx.t.run(ctx => ctx.db.get(sessionId)))!;
+  await fx.owner.mutation(counts.approveCount, { ...where, operationKey: `approve-${sessionId}`, expectedRevision: revision });
+}
+
+const roundState = (fx: Fixture, sessionId: Id<'stockCountSessions'>) => fx.t.run(async ctx => (await ctx.db.get(sessionId))!);
+const markers = (fx: Fixture) => fx.t.run(ctx => ctx.db.query('stockCountOpenRounds').collect());
+
+it('a paused item stays paused in review, in a recount, and while posting runs between pages', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fx = await fixture(5);
+  const { t, owner, branchId, variantId } = fx;
+  await addLeads(fx);
+  // More lines than one posting page, so posting stops between pages.
+  await t.run(async ctx => {
+    const categoryId = await ctx.db.insert('productCategories', { name: 'Shelf', sort: 3 });
+    for (let index = 0; index < 55; index++) {
+      const productId = await ctx.db.insert('products', { categoryId, name: `Shelf item ${index}`, status: 'active', vatProfile: 'standard', options: [], minPrice: 30000, maxPrice: 30000, variantCount: 1, sort: index, revision: 0 });
+      const id = await ctx.db.insert('productVariants', { productId, label: `Shelf item ${index}`, productName: `Shelf item ${index}`, price: 30000, status: 'active', optionValueIds: [], revision: 0 });
+      await writeStockMovement(ctx, { branchId, variantId: id, delta: 1, kind: 'opening', actor: 'seed', sourceKey: `opening-shelf-${index}` });
+    }
+  });
+  const sale = await openPayment(fx, 'life', [{ variantId, quantity: 1 }]);
+  const sessionId = await startRound(fx, { kind: 'branch' }, 'life');
+  const stillPaused = async (state: string, key: string) => {
+    expect((await roundState(fx, sessionId)).state).toBe(state);
+    await expect(addOne(fx, variantId, `life-${key}`)).rejects.toMatchObject(counting());
+    await expect(sale.arm()).resolves.toMatchObject({ status: 'refused', code: 'stock_being_counted' });
+  };
+
+  await countRound(fx, sessionId, 'first', { [variantId]: 4 });
+  await owner.mutation(counts.sendCountForReview, { branchId, sessionId });
+  await stillPaused('review', 'review');
+
+  const natural = (await t.run(ctx => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q => q.eq('sessionId', sessionId).eq('variantId', variantId)).unique()))!;
+  await owner.mutation(counts.sendBackForRecount, { branchId, sessionId, lineIds: [natural._id], expectedRevision: (await roundState(fx, sessionId)).revision });
+  await stillPaused('recount', 'recount');
+  await countRound(fx, sessionId, 'recount', { [variantId]: 4 });
+  await owner.mutation(counts.sendCountForReview, { branchId, sessionId });
+
+  await approveRound(fx, sessionId);
+  await stillPaused('posting', 'approved');
+  // The first page runs; the rest waits for the next run.
+  await t.mutation(internal.commerce.stockCount.postCountPage, { sessionId, cursor: '' });
+  expect((await roundState(fx, sessionId)).postCursor).toBeTruthy();
+  await stillPaused('posting', 'between-pages');
+
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await roundState(fx, sessionId)).toMatchObject({ state: 'posted', open: false });
+  expect(await markers(fx)).toEqual([]);
+  expect((await readState(fx, variantId)).stock).toMatchObject({ onHand: 4 });
+  await expect(addOne(fx, variantId, 'life-posted')).resolves.toBeDefined();
+  await expect(sale.arm()).resolves.toMatchObject({ status: 'instruct' });
+}, 60000);
+
+it.each(['off', 'warn', 'block'] as const)('%s: once the round posts, the paused item sells again at line add and at arm', async mode => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fx = await fixture(5);
+  const { owner, branchId, variantId } = fx;
+  await addLeads(fx);
+  await setMode(fx, mode);
+  const sale = await openPayment(fx, `posted-${mode}`, [{ variantId, quantity: 1 }]);
+  const sessionId = await startRound(fx, { kind: 'items', variantIds: [variantId] }, `posted-${mode}`);
+  await countRound(fx, sessionId, mode);
+  await owner.mutation(counts.sendCountForReview, { branchId, sessionId });
+  await approveRound(fx, sessionId);
+  await expect(addOne(fx, variantId, `posted-${mode}-posting`)).rejects.toMatchObject(counting());
+
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await roundState(fx, sessionId)).toMatchObject({ state: 'posted', open: false });
+  expect(await markers(fx)).toEqual([]);
+  await expect(addOne(fx, variantId, `posted-${mode}-after`)).resolves.toBeDefined();
+  await expect(sale.arm()).resolves.toMatchObject({ status: 'instruct' });
+  await sale.take();
+  await expect(sale.settle()).resolves.toMatchObject({ status: 'settled' });
+});
+
+it('a posting stuck on a line stays paused, and lifts once the retry skips that line and the round posts', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fx = await fixture(5);
+  const { t, owner, branchId, variantId } = fx;
+  await addLeads(fx);
+  const sessionId = await startRound(fx, { kind: 'items', variantIds: [variantId, fx.otherVariantId] }, 'stuck');
+  await countRound(fx, sessionId, 'stuck', { [variantId]: 4 });
+  await owner.mutation(counts.sendCountForReview, { branchId, sessionId });
+  await approveRound(fx, sessionId);
+  // Another branch already used the Natural line's movement key, so the ledger refuses that line.
+  const natural = (await t.run(ctx => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q => q.eq('sessionId', sessionId).eq('variantId', variantId)).unique()))!;
+  await t.run(async ctx => {
+    const elsewhere = await seedTestBranch(ctx, 'main-resort');
+    await writeStockMovement(ctx, { branchId: elsewhere, variantId, delta: 1, kind: 'count', sourceKey: `count:${sessionId}:${natural._id}`, actor: 'other' });
+  });
+  const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  const retry = () => owner.mutation(counts.retryCountPosting, { branchId, sessionId });
+  await drain();
+  expect((await roundState(fx, sessionId)).state).toBe('posting');
+  await expect(addOne(fx, variantId, 'stuck-posting')).rejects.toMatchObject(counting());
+  // Line by line, then the line is skipped and the round posts.
+  await retry();
+  await drain();
+  await expect(addOne(fx, variantId, 'stuck-single')).rejects.toMatchObject(counting());
+  await retry();
+  await drain();
+  expect(await roundState(fx, sessionId)).toMatchObject({ state: 'posted', open: false, skippedLines: 1 });
+  expect(await markers(fx)).toEqual([]);
+  await expect(addOne(fx, variantId, 'stuck-after')).resolves.toBeDefined();
 });
 
 /** Runs `read` with every count table it touches recorded. */

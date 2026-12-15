@@ -7,7 +7,7 @@ import { appendRecordHistory } from '../../audit/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
 import type { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from '../stockValidators';
-import { readStockAccess } from './stockAccess';
+import { activeLeads, readStockAccess } from './stockAccess';
 import { expansionError, physicalLots, readBinPositions, readsTracking, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
 import {
@@ -1030,25 +1030,13 @@ export async function refuseItemInAnyOpenCount(ctx: QueryCtx, variantId: Id<'pro
 
 // ── Pause sales ───────────────────────────────────────────────────────────
 
-/** Stock grants read for the leads a paused till names; past these the till says "Ask a stock lead". */
-const PAUSE_GRANTS = 50;
 /** A paused till names at most this many leads. */
 const PAUSE_LEADS = 2;
 
-/**
- * Up to two active stock leads at the branch, by name: bound staff who are the owner or assigned to the branch,
- * as the go-live lead check counts them. Empty when the branch has none.
- */
+/** Up to two active stock leads at the branch, by name, as the approver rule counts them. Empty when the branch has none. */
 async function countLeadNames(ctx: QueryCtx, branchId: Id<'branches'>) {
-  const grants = await stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branchId)).take(PAUSE_GRANTS));
-  const names: string[] = [];
-  for (const grant of grants) {
-    if (names.length === PAUSE_LEADS) break;
-    if (!grant.roles.lead) continue;
-    const staff = await stockRead(ctx, () => ctx.db.get(grant.staffGrantId));
-    if (staff?.tokenIdentifier && (staff.role === 'owner' || staff.branchIds.includes(branchId))) names.push(staff.displayName || staff.email);
-  }
-  return names;
+  const { staff } = await activeLeads(ctx, branchId);
+  return staff.slice(0, PAUSE_LEADS).map(row => row.displayName || row.email);
 }
 
 /** What a till's refusal names for a paused item: where the count is and whom to ask. */
