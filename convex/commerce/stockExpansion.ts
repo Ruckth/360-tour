@@ -497,16 +497,15 @@ export const branchExpiry = staffQuery({
   scope: 'selectedBranch',
   args: {
     branchId: scope.branchId, paginationOpts: paginationOptsValidator,
-    window: v.optional(v.union(v.literal('expired'), v.literal('week'), v.literal('month'))),
+    window: v.union(v.literal('expired'), v.literal('week'), v.literal('month')),
   },
   handler: async (ctx, args) => {
     await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');
     const now = Date.now();
-    const end = now + (args.window === 'expired' ? 0 : args.window === 'week' ? 7 : 30) * DAY_MS;
-    const upcomingOnly = args.window === 'week' || args.window === 'month';
     const page = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt', q => {
       const range = q.eq('branchId', args.branchId).eq('inStock', true);
-      return upcomingOnly ? range.gt('expiresAt', now).lte('expiresAt', end) : range.lte('expiresAt', end);
+      return args.window === 'expired' ? range.lte('expiresAt', now)
+        : range.gt('expiresAt', now).lte('expiresAt', now + (args.window === 'week' ? 7 : 30) * DAY_MS);
     }).paginate(stockPage(args.paginationOpts));
     // One availability read per item on the page (at most 25), shared by its rows. A row expiring inside the checkout
     // hold can never sell first, so the expired tab reads no item stock.

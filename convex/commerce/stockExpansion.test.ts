@@ -519,7 +519,7 @@ it('handles lot count ABA, depleted lookup and per-session completion', async ()
   ]));
   await expect(owner.mutation(endpoints.finishLotCountSession, { ...scope, sessionId })).rejects.toThrow('pending');
   await count(second, 0, 'clear-second');
-  expect((await owner.query(endpoints.branchExpiry, { branchId, paginationOpts: { cursor: null, numItems: 10 } })).page.map(lot => lot.code)).toEqual(['first']);
+  expect((await owner.query(endpoints.branchExpiry, { branchId, window: 'month', paginationOpts: { cursor: null, numItems: 10 } })).page.map(lot => lot.code)).toEqual(['first']);
   const recovered = await owner.query(endpoints.findCountLot, { ...scope, code: 'second' });
   expect(recovered).toMatchObject({ lotId: second.lotId, onHand: 0 });
   await count(recovered!, 2, 'found-second');
