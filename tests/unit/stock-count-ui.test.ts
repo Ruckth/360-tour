@@ -1187,9 +1187,35 @@ describe("offline", () => {
     await show();
     expect(loadOutbox(id, null)).toEqual([]);
     expect(text()).toContain("1 count wasn't taken: the round was approved.");
+    // Said once: by the sheet still on screen, not again for the phone it was cleared from.
+    expect(text().split("wasn't taken")).toHaveLength(2);
     expect(rowOf("variant_Shampoo")).toContain("Yours: 5 · not taken");
     await click(button("OK")!);
     expect(document.querySelector('[data-testid="count-waiting"]')).not.toBeNull();
+  });
+
+  it.each([
+    ["cancelled", "the round was cancelled"],
+    ["posted", "the round was approved"],
+  ])("says once, until OK, how many counts kept on the phone a %s round never took", async (state, why) => {
+    const id = `session_dropped_${state}` as Id<"stockCountSessions">;
+    const [shampoo, robe, towel] = [line("Shampoo"), line("Robe"), line("Towel")];
+    saveOutbox(id, null, [
+      { lineId: shampoo._id, text: "5", base: 0, key: "count-kept-a", seq: 1 },
+      { lineId: shampoo._id, text: "6", base: 0, key: "count-kept-b", seq: 2 },
+      { lineId: robe._id, text: "2", base: 0, key: "count-kept-c", seq: 3, sent: true, answer: { kind: "conflict", revision: 1, theirs: { countedQty: 4, byLabel: null, at: 1 } } },
+      // It went out before, so it may be in the round: not one to name.
+      { lineId: towel._id, text: "1", base: 0, key: "count-kept-d", seq: 4, sent: true },
+    ]);
+    query(api.commerce.stockCount.countSession, () => header({ _id: id, state, cancelReason: "Started by mistake", postedAt: 1 }));
+    mock.pages.set(getFunctionName(api.commerce.stockCount.countLines), () => [shampoo, robe, towel]);
+    await render(createElement(CountSheet, { sessionId: id }));
+    expect(loadOutbox(id, null)).toEqual([]);
+    expect(text()).toContain(`2 counts weren't taken: ${why}.`);
+    await click(button("OK")!);
+    expect(text()).not.toContain("weren't taken");
+    await render(createElement(CountSheet, { sessionId: id }));
+    expect(text()).not.toContain("weren't taken");
   });
 
   it("clears a cancelled round's outbox and sends nothing into it", async () => {

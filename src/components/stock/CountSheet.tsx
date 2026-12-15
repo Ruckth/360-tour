@@ -24,7 +24,7 @@ import {
   type CountHeader, type CountItem, type CountLine,
 } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
-import { clearOutbox, loadOutbox, useKeptCounts } from "./count-outbox";
+import { clearOutbox, loadOutbox, useKeptCounts, type OutboxEntry } from "./count-outbox";
 import { countPageFor } from "./count-review";
 import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
 import { CountLotsScreen } from "./CountLotsScreen";
@@ -65,6 +65,10 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
   const keptNow = useKeptCounts(sessionId, staff);
   const state = header.data?.state;
   const closed = state === "posting" || state === "posted" || state === "cancelled";
+  // Counts kept on this phone that the round closed without, read before they are cleared below and said once, until
+  // OK. A sheet still on screen (a round posting) shows its own.
+  const [dropped, setDropped] = useState<number | null>(null);
+  if (closed && dropped === null) setDropped(state === "posting" && (held ?? 0) > 0 ? 0 : linesNotTaken(loadOutbox(sessionId, staff)));
   // A round that takes no more counts: nothing kept on this phone is replayed into it after a reload.
   useEffect(() => { if (closed) clearOutbox(sessionId, staff); }, [closed, sessionId, staff]);
   if (!branch) return null;
@@ -96,6 +100,14 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
           action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setCounting(key)}>{t("offline.openSheet")}</Button>}
         >
           {t("offline.keptOnPhone", { count: keptNow })}
+        </Callout>
+      ) : null}
+      {dropped ? (
+        <Callout
+          tone="danger" role="alert" className="mb-3"
+          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setDropped(0)}>{t("save.notTakenOk")}</Button>}
+        >
+          {t("save.notTaken", { count: dropped, reason: notTakenReason(header.data) })}
         </Callout>
       ) : null}
       {view}
@@ -382,6 +394,12 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       <Toast current={toast.current} dismiss={toast.dismiss} className="bottom-[calc(var(--admin-tab-bar,0px)+5.5rem)]" />
     </div>
   );
+}
+
+/** Lines with a count kept on this phone that surely never went in: never sent, or answered as not taken. */
+function linesNotTaken(entries: OutboxEntry[]) {
+  const lost = entries.filter(({ sent, answer }) => !sent || answer?.kind === "conflict" || (answer?.kind === "refused" && !answer.unsure));
+  return new Set(lost.map((entry) => entry.lineId)).size;
 }
 
 /** Why counts on lines this person can't type on now weren't taken (`save.notTaken`). */
