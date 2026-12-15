@@ -11,7 +11,7 @@ import { activeLeads, readStockAccess } from './stockAccess';
 import { expansionError, physicalLots, readBinPositions, readsTracking, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
 import {
-  changeTotals, COUNT_LINE_CAP, countItemLabel, countLineBase, countLinesForItem, countPendingNewStock, firstCountLineForItem,
+  changeTotals, COUNT_LINE_CAP, countItemLabel, countLineBase, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem,
   insertCountLines, lineTotals, newStockMessage, readOpenRoundMarker, removeOpenRoundMarker, type CountLineSeed,
 } from './stockCountLines';
 import { legacyUnattributedLotCode } from './stockExpansionLedger';
@@ -458,11 +458,9 @@ export async function startCountRound(ctx: MutationCtx, actor: StaffActor, args:
  */
 async function sheetLine(ctx: QueryCtx, line: Line, session: Session, viewer: { actor: StaffActor; access: CountAccess }) {
   const { blind } = session;
-  const lot = line.lotId ? await stockRead(ctx, () => ctx.db.get(line.lotId!)) : null;
   const onHand = !blind && session.open ? await liveBalance(ctx, line) : undefined;
   return {
-    _id: line._id, variantId: line.variantId, lotId: line.lotId, binId: line.binId, foundLot: line.foundLot,
-    lotCode: lot?.code ?? line.foundLot?.code, lotExpiresAt: lot?.expiresAt ?? line.foundLot?.expiresAt,
+    _id: line._id, variantId: line.variantId, lotId: line.lotId, binId: line.binId, foundLot: line.foundLot, ...await countLineLot(ctx, line),
     label: line.label, sku: line.sku, barcode: line.barcode, status: line.status,
     countedQty: line.countedQty, countedAt: line.countedAt, recountRound: line.recountRound, revision: line.revision,
     addedAfterStart: line.addedAfterStart, newStockPending: line.newStockPending, recountAssignee: line.recountAssignee,

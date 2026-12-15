@@ -1261,6 +1261,7 @@
           "expiredCount": "만료 {count}",
           "new": "새 로트",
           "unnamed": "로트",
+          "unidentified": "확인되지 않은 로트",
           "none": "아직 목록에 로트가 없습니다. 찾은 로트를 추가하세요.",
           "allMatch": "모든 로트가 시스템과 일치",
           "remainingMatch": "남은 로트 일치",

@@ -291,7 +291,9 @@ function ReviewTable({ t, branchId, sessionId, review, rows, ticked, netting, on
               <td data-label={t("review.colItem")} className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled)}>
                 <span className="block font-medium [overflow-wrap:anywhere]">{line.label}</span>
                 <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  {line.lotCode ? <span>{line.lotId ? t("review.lot", { code: line.lotCode }) : t("review.foundLot", { code: line.lotCode })}</span> : null}
+                  {line.lotCode ? (
+                    <span>{line.unidentified ? t("lots.unidentified") : line.lotId ? t("review.lot", { code: line.lotCode }) : t("review.foundLot", { code: line.lotCode })}</span>
+                  ) : null}
                   {line.sku ? <span className="[overflow-wrap:anywhere]">{line.sku}</span> : null}
                   {line.overRule ? <StatusBadge tone="warning" label={t("review.overRuleTag")} /> : null}
                   {line.firstCount ? <StatusBadge tone="info" label={t("review.recounted")} /> : null}
@@ -451,7 +453,7 @@ function RecountPanel({ t, branchId, review, onCount, ...focus }: { t: CountCopy
         <ul className="divide-y divide-border rounded-lg border border-border">
           {waiting.map((line) => (
             <li key={line._id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-sm">
-              <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{line.lotCode ? `${line.label} · ${line.lotCode}` : line.label}</span>
+              <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{lineName(t, line)}</span>
               <span className="text-muted-foreground">
                 {line.recountAssignee ? t("review.recountWith", { name: names.get(line.recountAssignee) ?? t("review.recountSomeone") }) : t("review.recountAnyone")}
               </span>

@@ -345,6 +345,20 @@ describe("review (lead)", () => {
     expect(text()).toContain("Approve opens again when the recount comes back.");
   });
 
+  it("names the lot of units returned before lot tracking as not identified, and a found lot as found", async () => {
+    const placeholder = { lotId: "lot_9", lotCode: "Pre-tracking stock (verify lot)", unidentified: true };
+    pages(count.countLines, (args) => (args.status === "recount" ? [
+      sheetLine("Serum", { status: "recount", recountRound: 1, ...placeholder }),
+      sheetLine("Oil", { status: "recount", recountRound: 1, foundLot: { code: "L-0440", expiresAt: sent }, lotCode: "L-0440" }),
+    ] : []));
+    await showReview({ state: "recount", recountRound: 1 }, review({ state: "recount", approval: { status: "closed", selfApproval: false, counted: { lines: 0, atLeast: false }, activeLeads: 2 }, permissions: { canSendBack: false, canSetReasons: false, canApprove: false, canRetryPosting: false } }, { recountLines: { lines: 2, atLeast: false } }), [reviewLine("Serum", placeholder)]);
+    const panel = document.querySelector('[data-testid="count-recount"]')!.textContent;
+    expect(panel).toContain("Serum · Lot not identified");
+    expect(panel).toContain("Oil · found lot L-0440");
+    expect(row("Serum").textContent).toContain("Lot not identified");
+    expect(text()).not.toContain("Pre-tracking");
+  });
+
   it("drops the ticks once the round leaves review, and offers no send-back outside review", async () => {
     pages(count.countLines, () => []);
     await showReview();

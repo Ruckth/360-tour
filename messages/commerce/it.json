@@ -1261,6 +1261,7 @@
           "expiredCount": "{count} scaduti",
           "new": "Nuovo",
           "unnamed": "Lotto",
+          "unidentified": "Lotto non identificato",
           "none": "Ancora nessun lotto in elenco. Aggiungi il lotto che trovi.",
           "allMatch": "Tutti i lotti corrispondono al sistema",
           "remainingMatch": "I lotti restanti corrispondono",

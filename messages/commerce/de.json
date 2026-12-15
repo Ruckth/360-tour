@@ -1261,6 +1261,7 @@
           "expiredCount": "{count} abgelaufen",
           "new": "Neu",
           "unnamed": "Charge",
+          "unidentified": "Charge nicht bestimmt",
           "none": "Noch keine Chargen gelistet. Fügen Sie die gefundene Charge hinzu.",
           "allMatch": "Alle Chargen stimmen mit dem System überein",
           "remainingMatch": "Restliche Chargen stimmen",

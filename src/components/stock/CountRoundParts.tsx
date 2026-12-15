@@ -26,10 +26,11 @@ export function reasonText(t: CountCopy, code: string, note?: string) {
   return note ? `${label} · ${note}` : label;
 }
 
-/** "Serum · L-0415", "Serum · found lot L-0440", or the item. */
-export function lineName(t: CountCopy, line: Pick<CountReviewLine, "label" | "lotCode" | "lotId">) {
+/** "Serum · L-0415", "Serum · found lot L-0440", "Serum · Lot not identified", or the item. */
+export function lineName(t: CountCopy, line: Pick<CountReviewLine, "label" | "lotCode" | "lotId" | "unidentified">) {
   if (!line.lotCode) return line.label;
-  return `${line.label} · ${line.lotId ? line.lotCode : t("review.foundLot", { code: line.lotCode })}`;
+  const lot = line.unidentified ? t("lots.unidentified") : line.lotId ? line.lotCode : t("review.foundLot", { code: line.lotCode });
+  return `${line.label} · ${lot}`;
 }
 
 /** "Whole branch · Blind · started by Nok · sent 14:51". */
@@ -83,7 +84,7 @@ export function OwnCounts({ t, branchId, sessionId }: { t: CountCopy; branchId: 
             {mine.map((line) => (
               <li key={line._id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                 <span className="grid min-w-0 gap-0.5">
-                  <span className="font-medium [overflow-wrap:anywhere]">{line.lotCode ? `${line.label} · ${line.lotCode}` : line.label}</span>
+                  <span className="font-medium [overflow-wrap:anywhere]">{lineName(t, line)}</span>
                   {line.countedAt ? <span className="text-xs text-muted-foreground">{t("sheet.countedAt", { time: staffDateTime(line.countedAt) })}</span> : null}
                 </span>
                 <span className="shrink-0 text-right">

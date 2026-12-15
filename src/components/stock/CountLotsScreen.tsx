@@ -21,7 +21,7 @@ import type { CountAutosave } from "./use-count-autosave";
 /** A found lot shown at once, until the sheet's lines catch up with the new line. */
 function foundLine(lineId: Id<"stockCountLines">, variantId: Id<"productVariants">, label: string, code: string, expiresAt: number): CountLine {
   return {
-    _id: lineId, variantId, lotId: undefined, binId: undefined, foundLot: { code, expiresAt }, lotCode: code, lotExpiresAt: expiresAt,
+    _id: lineId, variantId, lotId: undefined, binId: undefined, foundLot: { code, expiresAt }, lotCode: code, lotExpiresAt: expiresAt, unidentified: false,
     label, sku: undefined, barcode: undefined, status: "pending", countedQty: undefined, countedAt: undefined, recountRound: 0, revision: 0,
     addedAfterStart: undefined, newStockPending: undefined, recountAssignee: undefined, canCount: true, countedByYou: false,
   };
@@ -115,7 +115,9 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
             const expired = (line.lotExpiresAt ?? Infinity) <= now;
             const isFound = Boolean(line.foundLot && !line.lotId);
             const system = sheetSystemNumber(line, blind);
-            const lotLabel = line.lotCode ?? t("lots.unnamed");
+            // Units returned before lot tracking: no lot code and no date (the server sends none).
+            const lotLabel = line.unidentified ? t("lots.unidentified") : line.lotCode ?? t("lots.unnamed");
+            const date = line.unidentified ? "—" : !expired && line.lotExpiresAt !== undefined ? t("lots.expires", { date: staffDate(line.lotExpiresAt) }) : null;
             return (
               <li key={line._id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-3">
                 <div className="grid min-w-0 flex-1 basis-32 gap-1">
@@ -125,8 +127,8 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
                     {expired && !isFound ? <StatusBadge tone="danger" label={t("lots.expired", { date: staffDate(line.lotExpiresAt!) })} /> : null}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {!expired && line.lotExpiresAt !== undefined ? t("lots.expires", { date: staffDate(line.lotExpiresAt) }) : null}
-                    {system !== undefined ? `${!expired && line.lotExpiresAt !== undefined ? " · " : ""}${t("system", { count: system })}` : null}
+                    {date}
+                    {system !== undefined ? `${date ? " · " : ""}${t("system", { count: system })}` : null}
                   </span>
                 </div>
                 {canEdit(line) ? (

@@ -11,6 +11,7 @@ import { stockSearchFields } from './private/stockCatalog';
 import { writeStockMovement } from './private/stockLedger';
 import { reserveStock } from './private/stockReservations';
 import { stockAvailability } from './private/stockAvailability';
+import { legacyUnattributedLotCode } from './private/stockExpansionLedger';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const count = api.commerce.stockCount;
@@ -1157,6 +1158,28 @@ it('needs reasons only where the item’s total changed: lot lines netting to ze
   await f.approve(sessionId);
   await f.drain();
   expect((await f.countMovements()).map(row => [row.delta, row.reasonCode ?? null]).sort()).toEqual([[-1, 'damaged'], [-2, null], [2, null]]);
+});
+
+it('names the placeholder lot of units returned before lot tracking as not identified, with no date', async () => {
+  const f = await fixture();
+  await f.t.run(async ctx => {
+    await ctx.db.patch(f.lot0390, { code: legacyUnattributedLotCode, expiresAt: 1 });
+    const balance = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q => q.eq('branchId', f.branchId).eq('lotId', f.lot0390)).unique();
+    await ctx.db.patch(balance!._id, { expiresAt: 1 });
+  });
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.serum] } });
+  const sheet = await f.lines(sessionId);
+  const placeholder = sheet.find(row => row.lotId === f.lot0390)!;
+  expect(placeholder).toMatchObject({ unidentified: true });
+  expect(placeholder.lotExpiresAt).toBeUndefined();
+  expect(sheet.find(row => row.lotId === f.lot0431)).toMatchObject({ unidentified: false, lotCode: 'L-0431', lotExpiresAt: expect.any(Number) });
+  await f.receiver.mutation(count.saveCounts, {
+    branchId: f.branchId, sessionId, entries: [{ lineId: placeholder._id, quantity: 3, mode: 'replace', clientKey: 'p', expectedRevision: placeholder.revision }],
+  });
+  await f.send(sessionId);
+  const [line] = await f.reviewLines(sessionId);
+  expect(line).toMatchObject({ lotId: f.lot0390, unidentified: true });
+  expect(line.lotExpiresAt).toBeUndefined();
 });
 
 it('needs a reason on each lot line when the item’s lots don’t net to zero', async () => {

@@ -2,7 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { reserveWrites } from '../../lib/readBudget';
 import { expansionRead, maxActiveLots } from './stockAvailability';
-import { readLotMovement } from './stockExpansionLedger';
+import { legacyUnattributedLotCode, readLotMovement } from './stockExpansionLedger';
 
 /**
  * Count-round line helpers shared by the round endpoints and the stock ledger. The ledger calls
@@ -56,6 +56,18 @@ export function firstCountLineForItem(ctx: QueryCtx, sessionId: Id<'stockCountSe
 export async function countPendingNewStock(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>): Promise<number> {
   return (await expansionRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_newStockPending', q =>
     q.eq('sessionId', sessionId).eq('newStockPending', true)).take(NEW_STOCK_SHOWN + 1))).length;
+}
+
+/**
+ * A line's lot as the count screens show it. Units returned before lot tracking sit in a placeholder lot
+ * (`unidentified`): it has no real code, and no date to show.
+ */
+export async function countLineLot(ctx: QueryCtx, line: Pick<Line, 'lotId' | 'foundLot'>) {
+  const lot = line.lotId ? await expansionRead(ctx, () => ctx.db.get(line.lotId!)) : null;
+  const unidentified = lot?.code === legacyUnattributedLotCode;
+  return {
+    lotCode: lot?.code ?? line.foundLot?.code, lotExpiresAt: unidentified ? undefined : lot?.expiresAt ?? line.foundLot?.expiresAt, unidentified,
+  };
 }
 
 export async function countItemLabel(ctx: QueryCtx, variant: Doc<'productVariants'>) {

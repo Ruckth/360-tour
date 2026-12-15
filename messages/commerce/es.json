@@ -1261,6 +1261,7 @@
           "expiredCount": "{count} caducados",
           "new": "Nuevo",
           "unnamed": "Lote",
+          "unidentified": "Lote sin identificar",
           "none": "Aún no hay lotes en la lista. Añade el lote que encuentres.",
           "allMatch": "Todos los lotes coinciden con el sistema",
           "remainingMatch": "Los lotes restantes coinciden",

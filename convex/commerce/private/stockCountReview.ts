@@ -7,7 +7,7 @@ import { appendRecordHistory } from '../../audit/model';
 import { activeLeads } from './stockAccess';
 import { readLotMovement } from './stockExpansionLedger';
 import { budgetPage, countScopeLabel, readCountSession, requireCountAccess, validCounters, type readCountAccess } from './stockCount';
-import { changeTotals, countLinesForItem, countPendingNewStock, firstCountLineForItem, lineTotals, newStockMessage, roundIsPartial } from './stockCountLines';
+import { changeTotals, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem, lineTotals, newStockMessage, roundIsPartial } from './stockCountLines';
 import { postedAsFullCount, postingStopped, restartPosting } from './stockCountPosting';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
 import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './stockOperations';
@@ -231,12 +231,10 @@ export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branch
 
 /** A changed line with its system numbers, the first count of a recount, and what posting would leave (live). */
 async function reviewLine(ctx: QueryCtx, line: Line, live: boolean) {
-  const lot = line.lotId ? await stockRead(ctx, () => ctx.db.get(line.lotId!)) : null;
   const onHandNow = live ? await liveOnHand(ctx, line) : null;
   const afterPosting = onHandNow === null ? null : onHandNow + (line.diff ?? 0);
   return {
-    _id: line._id, variantId: line.variantId, lotId: line.lotId, binId: line.binId, foundLot: line.foundLot,
-    lotCode: lot?.code ?? line.foundLot?.code, lotExpiresAt: lot?.expiresAt ?? line.foundLot?.expiresAt,
+    _id: line._id, variantId: line.variantId, lotId: line.lotId, binId: line.binId, foundLot: line.foundLot, ...await countLineLot(ctx, line),
     label: line.label, sku: line.sku, status: line.status, addedAfterStart: line.addedAfterStart,
     countedQty: line.countedQty, countedAt: line.countedAt, countedByLabel: line.countedByLabel,
     snapshotOnHand: line.snapshotOnHand, systemAtCount: line.systemAtCount, diff: line.diff, overRule: line.overRule,

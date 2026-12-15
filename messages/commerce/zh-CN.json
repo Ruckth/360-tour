@@ -1261,6 +1261,7 @@
           "expiredCount": "{count} 个已过期",
           "new": "新批次",
           "unnamed": "批次",
+          "unidentified": "批次未确认",
           "none": "还没有列出批次。请添加你找到的批次。",
           "allMatch": "所有批次与系统一致",
           "remainingMatch": "其余批次一致",

@@ -1261,6 +1261,7 @@
           "expiredCount": "期限切れ {count}",
           "new": "新規",
           "unnamed": "ロット",
+          "unidentified": "ロット未特定",
           "none": "まだロットがありません。見つけたロットを追加してください。",
           "allMatch": "すべてのロットがシステムと一致",
           "remainingMatch": "残りのロットは一致",

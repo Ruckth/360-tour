@@ -1261,6 +1261,7 @@
           "expiredCount": "{count} expirés",
           "new": "Nouveau",
           "unnamed": "Lot sans code",
+          "unidentified": "Lot non identifié",
           "none": "Aucun lot listé pour l'instant. Ajoutez le lot que vous trouvez.",
           "allMatch": "Tous les lots correspondent au système",
           "remainingMatch": "Les lots restants correspondent",

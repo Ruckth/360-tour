@@ -425,6 +425,20 @@ describe("blind count", () => {
     expect(text()).toContain("System 3");
     expect(button("All lots match the system")).toBeDefined();
   });
+
+  it("names the lot of units returned before lot tracking as not identified, with no date", async () => {
+    const lots = [
+      line("Serum", { variantId: "variant_serum", lotId: "lot_1", lotCode: "Pre-tracking stock (verify lot)", unidentified: true }),
+      line("Serum", { variantId: "variant_serum", lotId: "lot_2", lotCode: "L-2", lotExpiresAt: Date.UTC(2030, 0, 1) }),
+    ];
+    await showSheet(header({ blind: true }), lots);
+    await click(button(/Count lots/)!);
+    const screen = document.querySelector('[data-testid="count-lots"]')!.textContent;
+    expect(screen).toContain("Lot not identified—");
+    expect(screen).toContain("L-2");
+    expect(screen).not.toContain("Pre-tracking");
+    expect(screen).not.toContain("Expired");
+  });
 });
 
 describe("two counters on one line", () => {
