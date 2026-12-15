@@ -41,8 +41,8 @@ vi.mock("convex/react", () => ({
 vi.mock("@/components/ui/date-picker", async () => {
   const { createElement: element } = await import("react");
   return {
-    DatePicker: ({ id, value, onValueChange }: { id?: string; value?: string; onValueChange?: (value: string) => void }) =>
-      element("input", { id, value: value ?? "", onChange: (event: { target: { value: string } }) => onValueChange?.(event.target.value) }),
+    DatePicker: ({ value, onValueChange, ...props }: { id?: string; value?: string; onValueChange?: (value: string) => void; "aria-invalid"?: boolean; "aria-describedby"?: string }) =>
+      element("input", { ...props, value: value ?? "", onChange: (event: { target: { value: string } }) => onValueChange?.(event.target.value) }),
   };
 });
 
@@ -128,7 +128,7 @@ describe("expired lots review sheet", () => {
     mock.writeOff.mockResolvedValue({ operationId: "op_1", units: 8, skipped: [] });
     await open();
     expect(text()).toContain(`Arrived ${staffDate(typo.receivedAt!)}. Expiry was 4 days later.`);
-    expect(labelled("Fix the date of L-0412")).toBeDefined();
+    expect(labelled("Fix date · L-0412")).toBeDefined();
     expect(button("Write off 2 lots · 8 units")).toBeDefined();
     await click(labelled("Write off Sunscreen SPF50 · 50 ml · L-0377"));
     expect(button("Write off 1 lot · 6 units")).toBeDefined();
@@ -194,12 +194,13 @@ describe("expired lots review sheet", () => {
 
   it("names the lot that changed and writes nothing, also when fewer units are free now", async () => {
     const legacy = lot({ ...sunscreen, code: "Pre-tracking stock (verify lot)", unidentified: true, likelyTypedWrong: false, receivedAt: undefined, daysAfterArrival: undefined });
-    for (const code of ["STALE_STOCK_LOT", "STOCK_FOUND_NOT_FREE"]) {
+    // A date fixed meanwhile at another branch means the lot is no longer expired: the same reload.
+    for (const code of ["STALE_STOCK_LOT", "STOCK_FOUND_NOT_FREE", "STOCK_LOT_NOT_EXPIRED"]) {
       mock.sheet = sheet([typo, legacy]);
       mock.writeOff.mockRejectedValue(new ConvexError({ code, message: "Stock changed.", lotId: legacy.lotId }));
       await open();
       expect(labelled("Write off Sunscreen SPF50 · 50 ml · Lot not identified")).toBeDefined();
-      expect(labelled("Fix the date of Lot not identified")).toBeUndefined();
+      expect(labelled("Fix date · Lot not identified")).toBeUndefined();
       await click(button("Write off 2 lots"));
       await click(button("Write off 8 units"));
       expect(text()).toContain("Sunscreen SPF50 · 50 ml · Lot not identified changed while you were looking.");
@@ -243,7 +244,7 @@ describe("expired lots review sheet", () => {
       here: { onHand: 6, free: 6 }, branches: [{ branchId, name: "Main resort", onHand: 6, here: true, canEdit: true }], holds: [],
     });
     const fixTo = async (ms: number) => {
-      await click(labelled("Fix the date of L-0412"));
+      await click(labelled("Fix date · L-0412"));
       expect((document.querySelector('input[type="radio"][value="typed_wrong"]') as HTMLInputElement).checked).toBe(true);
       await act(async () => {
         const input = document.getElementById("fix-expiry-date") as HTMLInputElement;

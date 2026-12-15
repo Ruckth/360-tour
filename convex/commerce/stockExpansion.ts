@@ -400,8 +400,12 @@ export const lotBalances = staffQuery({
   args: scope,
   returns: v.object({
     tracking: v.boolean(), sellable: v.number(), held: v.number(), assigned: v.number(), expired: v.number(), onHand: v.number(), canAdjust: v.boolean(), canEnable: v.boolean(), canConvert: v.boolean(), enableBlocker: v.optional(v.string()),
+    /** A lead here or the owner: may open a lot correction. Whether a given lot can change is up to its preview. */
+    canCorrect: v.boolean(),
     lots: v.array(v.object({
       lotId: v.id('stockLots'), code: v.optional(v.string()), expiresAt: v.number(), onHand: v.number(), available: v.number(), reserved: v.number(), assigned: v.number(), expired: v.boolean(), revision: v.number(),
+      /** The placeholder lot for units returned before tracking: no real code or date. */
+      unidentified: v.boolean(),
     })),
   }),
   handler: async (ctx, args) => {
@@ -412,14 +416,18 @@ export const lotBalances = staffQuery({
     const mayEnable = ctx.staff.companyScope && access.lead && !tracking;
     const blocker = mayEnable ? await lotEnablement(ctx, args.variantId) : undefined;
     return {
-      tracking, sellable, held, assigned, onHand, canAdjust: access.lead,
+      tracking, sellable, held, assigned, onHand, canAdjust: access.lead, canCorrect: access.lead || ctx.staff.role === 'owner',
       expired: lots.reduce((sum, row) => sum + (row.expiresAt <= now ? row.available : 0), 0),
       canEnable: mayEnable && !blocker, canConvert: blocker?.canConvert ?? false, enableBlocker: blocker?.reason,
-      lots: await Promise.all(lots.map(async row => ({
-        lotId: row.lotId, code: (await ctx.db.get(row.lotId))?.code, expiresAt: row.expiresAt,
-        onHand: row.onHand, available: row.expiresAt > now ? row.available : 0,
-        reserved: row.reserved, assigned: row.assigned, expired: row.expiresAt <= now, revision: row.revision ?? 0,
-      }))),
+      lots: await Promise.all(lots.map(async row => {
+        const code = (await ctx.db.get(row.lotId))?.code;
+        return {
+          lotId: row.lotId, code, expiresAt: row.expiresAt,
+          onHand: row.onHand, available: row.expiresAt > now ? row.available : 0,
+          reserved: row.reserved, assigned: row.assigned, expired: row.expiresAt <= now, revision: row.revision ?? 0,
+          unidentified: code === legacyUnattributedLotCode,
+        };
+      })),
     };
   },
 });

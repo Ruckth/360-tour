@@ -121,7 +121,8 @@ it('fixes an expired date: the lot sells again at once, at every branch, and its
     branchId, lotId, operationKey: 'fix-1', expected: before, changes: { expiresAt: next }, reasonCode: 'typed_wrong',
   });
   expect(result).toMatchObject({ sellsAgain: true });
-  expect((await lot(lotId))).toMatchObject({ expiresAt: next, revision: 1, code: 'L-0412' });
+  expect((await lot(lotId))).toMatchObject({ expiresAt: next, expiryCorrectedAt: expect.any(Number), code: 'L-0412' });
+  expect((await lot(lotId)).arrivalCorrectedAt).toBeUndefined();
   expect((await balances(lotId)).map(row => row.expiresAt)).toEqual([next, next]);
   // Sellable straight away: the card clears, the panel counts the units, and the till takes them.
   expect((await nok.query(lots.expiredLotsReview, { branchId })).lots).toEqual([]);
@@ -159,7 +160,7 @@ it('moves a date earlier into the past: the lot stops selling at once and expiry
   expect((await nok.query(lots.expiredLotsReview, { branchId })).lots.map(row => row.lotId)).toEqual([soon]);
   // The till now skips the corrected lot.
   expect(await sell(1)).toEqual([{ lotId: later, quantity: 1 }]);
-  expect((await lot(soon)).revision).toBe(1);
+  expect((await lot(soon)).expiryCorrectedAt).toBeDefined();
 });
 
 it('makes the till pick by the new date, at every branch holding the lot', async () => {
@@ -179,7 +180,7 @@ it('makes the till pick by the new date, at every branch holding the lot', async
   expect(await sell(1, beachId)).toEqual([{ lotId: second, quantity: 1 }]);
 });
 
-it('corrects the code, supplier code and arrival together, bumping the revision every time', async () => {
+it('corrects the code, supplier code and arrival together; only an arrival change marks the arrival as corrected', async () => {
   const { nok, receive, lot, details, branchId } = await setup();
   const lotId = await receive('L-0412', Date.now() + 100 * day, 6);
   const arrived = resortMidnight(resortTodayIso(Date.now() - 3 * day));
@@ -188,7 +189,8 @@ it('corrects the code, supplier code and arrival together, bumping the revision 
     changes: { code: '  L-0413 ', supplierCode: ' AG-27-1130 ', receivedAt: arrived }, reasonCode: 'other', reason: 'Label was smudged',
   });
   expect(first).toMatchObject({ sellsAgain: false, changed: 3 });
-  expect(await lot(lotId)).toMatchObject({ code: 'L-0413', supplierCode: 'AG-27-1130', receivedAt: arrived, revision: 1 });
+  expect(await lot(lotId)).toMatchObject({ code: 'L-0413', supplierCode: 'AG-27-1130', receivedAt: arrived, arrivalCorrectedAt: expect.any(Number) });
+  expect((await lot(lotId)).expiryCorrectedAt).toBeUndefined();
   // An empty supplier code clears it.
   await nok.mutation(lots.correctLot, {
     branchId, lotId, operationKey: 'clear', expected: await details(lotId),
@@ -196,7 +198,6 @@ it('corrects the code, supplier code and arrival together, bumping the revision 
   });
   const row = await lot(lotId);
   expect(row.supplierCode).toBeUndefined();
-  expect(row.revision).toBe(2);
 });
 
 it('refuses a code another lot of the item uses, the placeholder code and empty or long codes; another item may share it', async () => {
@@ -284,7 +285,10 @@ it('needs a change, a reason text for Other, current values, and a lead', async 
   const stale = nok.mutation(lots.correctLot, {
     branchId, lotId, operationKey: 'nok', expected, changes: { code: 'L-0413' }, reasonCode: 'typed_wrong',
   });
-  await expect(stale).rejects.toMatchObject({ data: { code: 'STALE_STOCK_LOT_DETAILS', changedBy: 'ploy@example.com', changedAt: expect.any(Number) } });
+  // The refusal carries the lot as it is now, so the sheet can show what changed.
+  await expect(stale).rejects.toMatchObject({ data: {
+    code: 'STALE_STOCK_LOT_DETAILS', changedBy: 'ploy@example.com', changedAt: expect.any(Number), current: await details(lotId),
+  } });
 });
 
 it('lets a lead correct a lot only where every branch holding it is theirs; the owner always can', async () => {
@@ -327,6 +331,9 @@ it('refuses a date that would stop held units selling before their hold ends; ea
     .rejects.toMatchObject({ data: { code: 'STOCK_LOT_HELD', units: 2 } });
   await expect(nok.mutation(lots.correctLot, { ...base, operationKey: 'held-past', expected: await details(lotId), changes: { expiresAt: Date.now() - day } }))
     .rejects.toMatchObject({ data: { code: 'STOCK_LOT_HELD', units: 2 } });
+  // A lot is only kept for a hold when it expires after the hold ends, so the hold's own end is refused too.
+  await expect(nok.mutation(lots.correctLot, { ...base, operationKey: 'held-edge', expected: await details(lotId), changes: { expiresAt: holdEnds } }))
+    .rejects.toMatchObject({ data: { code: 'STOCK_LOT_HELD', units: 2 } });
   const preview = await nok.query(lots.previewLotCorrection, { branchId, lotId });
   expect(preview.holds).toEqual([{ quantity: 2, expiresAt: holdEnds }]);
   // Earlier, but still after the hold ends.
@@ -337,7 +344,7 @@ it('refuses a date that would stop held units selling before their hold ends; ea
 });
 
 it('replays the same key without a second correction, and refuses the key with other details', async () => {
-  const { t, nok, receive, details, lot, branchId } = await setup();
+  const { t, nok, receive, details, branchId } = await setup();
   const lotId = await receive('L-0412', Date.now() - day, 6);
   const request = {
     branchId, lotId, operationKey: 'replay', expected: await details(lotId),
@@ -345,10 +352,22 @@ it('replays the same key without a second correction, and refuses the key with o
   };
   const first = await nok.mutation(lots.correctLot, request);
   await expect(nok.mutation(lots.correctLot, request)).resolves.toEqual(first);
-  expect((await lot(lotId)).revision).toBe(1);
   expect(await t.run(async ctx => (await ctx.db.query('stockLotCorrections').collect()).length)).toBe(1);
   await expect(nok.mutation(lots.correctLot, { ...request, changes: { expiresAt: Date.now() + 101 * day } }))
     .rejects.toMatchObject({ data: { code: 'STOCK_KEY_CONFLICT' } });
+});
+
+it('fills the arrival of an older lot corrected before the backfill, when the correction left the arrival alone', async () => {
+  const { t, nok, receive, details, lot, branchId } = await setup();
+  const lotId = await receive('OLD-1', Date.now() + 100 * day, 5);
+  const receipt = await t.run(async ctx => (await ctx.db.query('stockMovements').collect()).find(row => row.kind === 'direct_receipt')!);
+  // A lot made before arrival dates were recorded.
+  await t.run(ctx => ctx.db.patch(lotId, { receivedAt: undefined }));
+  await nok.mutation(lots.correctLot, {
+    branchId, lotId, operationKey: 'code-only', expected: await details(lotId), changes: { code: 'OLD-1A' }, reasonCode: 'typed_wrong',
+  });
+  await t.mutation(internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 25, cursor: null } });
+  expect((await lot(lotId)).receivedAt).toBe(receipt.createdAt);
 });
 
 it('keeps a corrected arrival when the backfill runs again', async () => {
@@ -358,7 +377,7 @@ it('keeps a corrected arrival when the backfill runs again', async () => {
   await nok.mutation(lots.correctLot, {
     branchId, lotId, operationKey: 'arrival', expected: await details(lotId), changes: { receivedAt: arrived }, reasonCode: 'typed_wrong',
   });
-  // The receipt is later than the corrected arrival, so only the correction's revision keeps it.
+  // The receipt is later than the corrected arrival, so only the arrival correction keeps it.
   await t.run(ctx => ctx.db.patch(lotId, { receivedAt: arrived }));
   await t.mutation(internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 25, cursor: null } });
   expect((await lot(lotId)).receivedAt).toBe(arrived);
@@ -432,4 +451,96 @@ it('shows the 50 latest movements of the item here and points older lines to Act
   expect(history.more).toBe(true);
   expect(history.entries).toHaveLength(50);
   expect(history.entries.every(entry => entry.type === 'movement' && entry.movementKind === 'sale')).toBe(true);
+});
+
+it('stops flagging a lot as likely typed wrong once a person has corrected its expiry', async () => {
+  const { t, nok, receive, details, branchId } = await setup();
+  const lotId = await receive('L-0412', Date.now() - 8 * day, 6);
+  await t.run(ctx => ctx.db.patch(lotId, { receivedAt: Date.now() - 10 * day }));
+  const flagged = async () => (await nok.query(lots.expiredLotsReview, { branchId })).lots.find(row => row.lotId === lotId)?.likelyTypedWrong;
+  expect(await flagged()).toBe(true);
+  // A code fix says nothing about the date.
+  await nok.mutation(lots.correctLot, {
+    branchId, lotId, operationKey: 'code', expected: await details(lotId), changes: { code: 'L-0413' }, reasonCode: 'typed_wrong',
+  });
+  expect(await flagged()).toBe(true);
+  // The box really says five days after arrival: it stays expired, and is no longer flagged.
+  await nok.mutation(lots.correctLot, {
+    branchId, lotId, operationKey: 'date', expected: await details(lotId), changes: { expiresAt: Date.now() - 5 * day }, reasonCode: 'other', reason: 'Checked the box',
+  });
+  expect(await flagged()).toBe(false);
+});
+
+it('refuses a write-off of a lot whose date was fixed meanwhile at another branch, naming the lot', async () => {
+  const { nok, receive, details, branchId, beachId } = await setup();
+  const expired = Date.now() - day;
+  const fixed = await receive('A', expired, 3);
+  await receive('A', expired, 2, beachId);
+  const other = await receive('B', expired - day, 4);
+  const review = await nok.query(lots.expiredLotsToWriteOff, { branchId });
+  const picks = review.lots.map(row => ({ lotId: row.lotId, expectedRevision: row.revision, found: row.writable }));
+  expect(picks.map(pick => pick.lotId).sort()).toEqual([fixed, other].sort());
+  await nok.mutation(lots.correctLot, {
+    branchId: beachId, lotId: fixed, operationKey: 'fix-at-beach', expected: await details(fixed), changes: { expiresAt: Date.now() + 300 * day }, reasonCode: 'typed_wrong',
+  });
+  await expect(nok.mutation(lots.writeOffExpiredLots, { branchId, operationKey: 'write-off', lots: picks }))
+    .rejects.toMatchObject({ data: { code: 'STOCK_LOT_NOT_EXPIRED', lotId: fixed } });
+});
+
+it('lets a lead correct a lot from a branch with none of it, when they lead every branch holding it', async () => {
+  const { nok, receive, details, lot, branchId, beachId } = await setup();
+  const lotId = await receive('ONLY-BEACH', Date.now() + 100 * day, 2, beachId);
+  const preview = await nok.query(lots.previewLotCorrection, { branchId, lotId });
+  expect(preview).toMatchObject({ canCorrect: true, here: { onHand: 0, free: 0 } });
+  expect(preview.branches.map(row => [row.name, row.here])).toEqual([['beach', false]]);
+  await nok.mutation(lots.correctLot, {
+    branchId, lotId, operationKey: 'from-main', expected: await details(lotId), changes: { supplierCode: 'S-1' }, reasonCode: 'supplier_changed',
+  });
+  expect((await lot(lotId)).supplierCode).toBe('S-1');
+});
+
+it('shows an expiry only at a branch that held the lot when it expired', async () => {
+  const { nok, receive, branchId, beachId } = await setup();
+  const lotId = await receive('LATE', Date.now() - 10 * day, 2, beachId);
+  expect((await nok.query(lots.lotHistory, { branchId, lotId })).entries).toEqual([]);
+  // Beach got it already expired: its history starts with the receipt.
+  expect((await nok.query(lots.lotHistory, { branchId: beachId, lotId })).entries.map(entry => entry.type)).toEqual(['movement']);
+});
+
+it('works out expiry moments only for the time its latest 50 corrections cover, and says when older ones exist', async () => {
+  const { t, nok, receive, details, branchId } = await setup();
+  const lotId = await receive('L-1', Date.now() + 100 * day, 2);
+  await t.run(ctx => ctx.db.patch(lotId, { receivedAt: Date.now() - 30 * day }));
+  // A date already past when it was set never shows as a separate expiry.
+  await nok.mutation(lots.correctLot, {
+    branchId, lotId, operationKey: 'past', expected: await details(lotId), changes: { expiresAt: Date.now() - 5 * day }, reasonCode: 'typed_wrong',
+  });
+  for (let index = 0; index < 50; index++) {
+    await nok.mutation(lots.correctLot, {
+      branchId, lotId, operationKey: `code-${index}`, expected: await details(lotId), changes: { code: `L-${index + 2}` }, reasonCode: 'typed_wrong',
+    });
+  }
+  const history = await nok.query(lots.lotHistory, { branchId, lotId });
+  expect(history.more).toBe(true);
+  expect(history.entries.filter(entry => entry.type === 'correction')).toHaveLength(50);
+  expect(history.entries.some(entry => entry.type === 'expired')).toBe(false);
+});
+
+it('marks the placeholder lot in the lot panel, and lets an owner without the lead role correct lots', async () => {
+  const { t, owner, ben, receive, branchId, variantId } = await setup();
+  await receive('L-1', Date.now() + 100 * day, 2);
+  await t.run(async ctx => {
+    const lotId = await ctx.db.insert('stockLots', { variantId, code: legacyUnattributedLotCode, expiresAt: 1 });
+    await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt: 1, onHand: 1, inStock: true, revision: 1 });
+    const level = (await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique())!;
+    await ctx.db.patch(level._id, { onHand: level.onHand + 1 });
+    // The owner only receives stock here.
+    const grant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'lotowner@example.com')).unique())!;
+    const stockGrant = (await ctx.db.query('stockGrants').collect()).find(row => row.staffGrantId === grant._id)!;
+    await ctx.db.patch(stockGrant._id, { roles: receiverRoles });
+  });
+  const panel = await owner.query(expansion.lotBalances, { branchId, variantId });
+  expect(panel).toMatchObject({ canAdjust: false, canCorrect: true });
+  expect(panel.lots.map(row => [row.code, row.unidentified])).toEqual(expect.arrayContaining([['L-1', false], [legacyUnattributedLotCode, true]]));
+  expect(await ben.query(expansion.lotBalances, { branchId, variantId })).toMatchObject({ canAdjust: false, canCorrect: false });
 });

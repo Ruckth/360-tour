@@ -1033,7 +1033,7 @@
         "retry": "다시 시도",
         "actions": "로트 작업",
         "fixDate": "날짜 수정",
-        "fixDateFor": "{code} 날짜 수정",
+        "fixDateFor": "날짜 수정 · {code}",
         "why": "이유",
         "reasons": {
           "typed_wrong": "잘못 입력함",
@@ -1065,6 +1065,7 @@
           "view": "상세",
           "viewFor": "로트 {code} 상세",
           "title": "로트 {code} 수정",
+          "viewTitle": "로트 상세 · {code}",
           "code": "로트 코드",
           "supplierCode": "공급업체 로트",
           "expiry": "유통기한",

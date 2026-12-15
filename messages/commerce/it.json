@@ -1033,7 +1033,7 @@
         "retry": "Riprova",
         "actions": "Azioni sul lotto",
         "fixDate": "Correggi data",
-        "fixDateFor": "Correggi la data di {code}",
+        "fixDateFor": "Correggi data · {code}",
         "why": "Motivo",
         "reasons": {
           "typed_wrong": "Digitato male",
@@ -1065,6 +1065,7 @@
           "view": "Dettagli",
           "viewFor": "Dettagli del lotto {code}",
           "title": "Correggi il lotto {code}",
+          "viewTitle": "Dettagli del lotto · {code}",
           "code": "Codice lotto",
           "supplierCode": "Lotto del fornitore",
           "expiry": "Scadenza",

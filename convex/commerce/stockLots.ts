@@ -66,7 +66,8 @@ async function readExpiredLots(ctx: QueryCtx, branchId: Id<'branches'>, now: num
       lotId: lot._id, variantId: row.variantId, revision: row.revision ?? 0,
       productName: variant?.productName, label: variant?.label,
       code: lot.code, unidentified, expiresAt: lot.expiresAt, receivedAt: lot.receivedAt, onHand: row.onHand,
-      likelyTypedWrong: arrivalDay !== undefined && lot.expiresAt < arrivalDay + LIKELY_TYPED_WRONG_DAYS * DAY_MS,
+      // A person who corrected the expiry has checked it: it stands, however soon after arrival.
+      likelyTypedWrong: arrivalDay !== undefined && lot.expiryCorrectedAt === undefined && lot.expiresAt < arrivalDay + LIKELY_TYPED_WRONG_DAYS * DAY_MS,
       daysAfterArrival: arrivalDay === undefined ? undefined : Math.round((resortMidnight(resortTodayIso(lot.expiresAt)) - arrivalDay) / DAY_MS),
     }];
   }))).flat();
@@ -233,9 +234,8 @@ export const writeOffExpiredLots = staffMutation({
 /**
  * One-time operator command: fills `receivedAt` on lots made before the field existed, from each lot's
  * earliest receipt (`lotArrivalKinds`). Lots with no receipt stay empty and never get the typed-wrong check.
- * Taking the earliest receipt keeps pages order-independent and a rerun a no-op. A lot with a `revision`
- * was corrected by a person, so its arrival date stands: only corrections set `revision`, so skipping
- * those lots doesn't depend on which page runs first either.
+ * Taking the earliest receipt keeps pages order-independent and a rerun a no-op. A lot whose arrival a
+ * person corrected (`arrivalCorrectedAt`) keeps it; a correction to anything else doesn't stop the fill.
  * Run once with `continueBatches: true`; it schedules its own next page.
  */
 export const backfillLotArrival = internalMutation({
@@ -259,7 +259,7 @@ export const backfillLotArrival = internalMutation({
     let updated = 0;
     for (const [lotId, at] of earliest) {
       const lot = await expansionRead(ctx, () => ctx.db.get(lotId));
-      if (!lot || lot.revision !== undefined || (lot.receivedAt !== undefined && lot.receivedAt <= at)) continue;
+      if (!lot || lot.arrivalCorrectedAt !== undefined || (lot.receivedAt !== undefined && lot.receivedAt <= at)) continue;
       await ctx.db.patch(lotId, { receivedAt: at });
       updated++;
     }
@@ -320,16 +320,18 @@ function lastCorrection(ctx: QueryCtx, lotId: Id<'stockLots'>) {
 }
 
 /**
- * The lot, every branch's copy of it, and who may correct it from `branchId`: the owner, or a stock lead at
- * this branch who also leads every other branch where the lot has stock.
+ * The lot, its copies, and who may correct it from `branchId`: the owner, or a stock lead at this branch who also
+ * leads every other branch where the lot has stock. Only someone who may correct lots reads the other branches.
  */
 async function readLotScope(ctx: QueryCtx, staff: StaffActor, branchId: Id<'branches'>, lotId: Id<'stockLots'>) {
   const access = await readStockAccess(ctx, staff, branchId);
   const owner = staff.role === 'owner';
+  const editor = owner || access.lead;
   const lot = await expansionRead(ctx, () => ctx.db.get(lotId));
   if (!lot) stockError('STOCK_LOT_NOT_FOUND', 'This lot no longer exists.', { lotId });
-  const copies = await expansionRead(ctx, () => ctx.db.query('stockLotBalances')
-    .withIndex('by_lotId', q => q.eq('lotId', lotId)).take(MAX_LOT_BRANCHES + 1));
+  const copies = editor
+    ? await expansionRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_lotId', q => q.eq('lotId', lotId)).take(MAX_LOT_BRANCHES + 1))
+    : [await readLotHere(ctx, branchId, lotId)].filter(row => row !== null);
   if (copies.length > MAX_LOT_BRANCHES) stockError('STOCK_LOT_BRANCH_LIMIT', 'This lot is at too many branches to correct here.');
   const holding = await Promise.all(copies.filter(row => row.onHand > 0).map(async row => {
     const here = row.branchId === branchId;
@@ -338,16 +340,24 @@ async function readLotScope(ctx: QueryCtx, staff: StaffActor, branchId: Id<'bran
       canEdit: owner || (here ? access.lead : await leadsAt(ctx, staff, row.branchId)),
     };
   }));
-  return { access, owner, lot, copies, holding, unidentified: lot.code === legacyUnattributedLotCode };
+  return { access, owner, editor, lot, copies, holding, unidentified: lot.code === legacyUnattributedLotCode };
 }
 
-/** Active holds on this lot at every branch where it has stock, with when each ends. */
+function readLotHere(ctx: QueryCtx, branchId: Id<'branches'>, lotId: Id<'stockLots'>) {
+  return expansionRead(ctx, () => ctx.db.query('stockLotBalances')
+    .withIndex('by_branchId_and_lotId', q => q.eq('branchId', branchId).eq('lotId', lotId)).unique());
+}
+
+/**
+ * Active holds on this lot at every branch where it has stock. `expiresAt` is when the lot must still be good:
+ * the hold's end, or later for a hold whose lots were picked to last longer (a range order's pickup).
+ */
 async function readLotHolds(ctx: QueryCtx, lot: Doc<'stockLots'>, holding: { row: Doc<'stockLotBalances'> }[], now: number) {
   const holds = [];
   for (const { row } of holding) {
     for (const hold of await activeReservations(ctx, { branchId: row.branchId, variantId: lot.variantId }, now)) {
       const quantity = hold.allocations.reduce((sum, line) => sum + (line.lotId === lot._id ? line.quantity : 0), 0);
-      if (quantity) holds.push({ branchId: row.branchId, expiresAt: hold.expiresAt, quantity });
+      if (quantity) holds.push({ branchId: row.branchId, expiresAt: Math.max(hold.expiresAt, hold.protectUntil ?? 0), quantity });
     }
   }
   return holds;
@@ -397,7 +407,7 @@ export const previewLotCorrection = staffQuery({
     lastChange: v.optional(v.object({ actorLabel: v.string(), at: v.number() })),
   }),
   handler: async (ctx, { branchId, lotId }) => {
-    const { access, owner, lot, holding, unidentified } = await readLotScope(ctx, ctx.staff, branchId, lotId);
+    const { access, owner, editor, lot, holding, unidentified } = await readLotScope(ctx, ctx.staff, branchId, lotId);
     if (!access.read && !owner) forbidden();
     const now = Date.now();
     const [variant, holds, last] = await Promise.all([
@@ -413,7 +423,7 @@ export const previewLotCorrection = staffQuery({
     }
     const elsewhere = holding.find(branch => !branch.canEdit);
     const blocked = unidentified ? 'unidentified' as const
-      : !owner && !access.lead ? 'role' as const
+      : !editor ? 'role' as const
       : elsewhere ? 'otherBranch' as const : undefined;
     return {
       lotId, variantId: lot.variantId, productName: variant?.productName, label: variant?.label, unidentified, details: detailsOf(lot),
@@ -440,8 +450,8 @@ export const correctLot = staffMutation({
   returns: v.object({ correctionId: v.id('stockLotCorrections'), changed: v.number(), sellsAgain: v.boolean() }),
   handler: async (ctx, { operationKey, ...input }) => {
     const { branchId, lotId } = input;
-    const { access, owner, lot, copies, holding, unidentified } = await readLotScope(ctx, ctx.staff, branchId, lotId);
-    if (!owner && !access.lead) forbidden();
+    const { editor, lot, copies, holding, unidentified } = await readLotScope(ctx, ctx.staff, branchId, lotId);
+    if (!editor) forbidden();
     const key = await stockOperationKey(ctx, ctx.staff, branchId, 'lot_correction', operationKey, input);
     if (key.previous) {
       const stored = await ctx.db.get(ctx.db.normalizeId('stockLotCorrections', key.previous.resultId)!);
@@ -459,8 +469,11 @@ export const correctLot = staffMutation({
     const before = detailsOf(lot);
     if (changedFields(before, input.expected)) {
       const last = await lastCorrection(ctx, lotId);
-      stockError('STALE_STOCK_LOT_DETAILS', 'This lot changed after you opened it. Reload to see the latest, then make your change again.',
-        last ? { changedBy: last.actorLabel, changedAt: last.createdAt } : {});
+      // Carries the lot as it is now, so the sheet can say what changed; `stockError` takes flat values only.
+      throw new ConvexError({
+        code: 'STALE_STOCK_LOT_DETAILS', message: 'This lot changed after you opened it. Reload to see the latest, then make your change again.',
+        current: before, ...(last ? { changedBy: last.actorLabel, changedAt: last.createdAt } : {}),
+      });
     }
     const now = Date.now();
     const after = correctedDetails(before, input.changes, now);
@@ -473,26 +486,29 @@ export const correctLot = staffMutation({
       if (taken) stockError('LOT_CODE_TAKEN', 'Another lot of this item already uses this code.', { lotCode: after.code });
     }
     const dateChanged = after.expiresAt !== before.expiresAt;
-    if (after.receivedAt !== undefined && (dateChanged || after.receivedAt !== before.receivedAt)) {
+    const arrivalChanged = after.receivedAt !== before.receivedAt;
+    if (after.receivedAt !== undefined && (dateChanged || arrivalChanged)) {
       // Lots without an arrival date (converted, or first seen in a count) skip this check.
       const arrivedAt = resortMidnight(resortTodayIso(after.receivedAt));
       if (after.expiresAt < arrivedAt) stockError('LOT_EXPIRY_BEFORE_ARRIVAL', "The expiry can't be before the day this lot arrived.", { arrivedAt });
     }
     if (after.expiresAt < before.expiresAt) {
-      // An earlier date must not stop held units selling while their hold still runs.
+      // An earlier date must not stop held units selling while their hold still needs them. A lot only serves a
+      // hold when it expires after the hold ends, as when the hold was placed.
       const units = (await readLotHolds(ctx, lot, holding, now))
-        .reduce((sum, hold) => sum + (hold.expiresAt > after.expiresAt ? hold.quantity : 0), 0);
+        .reduce((sum, hold) => sum + (hold.expiresAt >= after.expiresAt ? hold.quantity : 0), 0);
       if (units) {
         stockError('STOCK_LOT_HELD', 'Units of this lot are held for an order. This date would stop them being sold. Release the hold first, or pick a later date.',
           { units });
       }
     }
 
-    reserveWrites(ctx, 2 + (dateChanged ? copies.length + 1 : 0));
+    // The lot, the correction and the request key; with a new date also every copy and its expiry job.
+    reserveWrites(ctx, 3 + (dateChanged ? copies.length + 1 : 0));
     await ctx.db.patch(lotId, {
       code: after.code, supplierCode: after.supplierCode, expiresAt: after.expiresAt, receivedAt: after.receivedAt,
-      // Only a person's correction sets the revision; the arrival backfill leaves such lots alone.
-      revision: (lot.revision ?? 0) + 1,
+      ...(dateChanged ? { expiryCorrectedAt: now } : {}),
+      ...(arrivalChanged ? { arrivalCorrectedAt: now } : {}),
     });
     if (dateChanged) {
       // Every branch's copy moves together, so the till's first-expiry-first-out order follows the new date at once.
@@ -529,14 +545,16 @@ const historyEntry = v.union(
 
 /**
  * The moments the lot expired under the date it carried then. A date that stood until a correction replaced it
- * counts if it passed first; a correction to a date already past shows only as that correction.
+ * counts if it passed first; a correction to a date already past shows only as that correction. When older
+ * corrections aren't shown (`cut`), the date before the oldest shown one may not have stood alone, so that time is left out.
  */
-function expiryMoments(lot: Doc<'stockLots'>, corrections: Doc<'stockLotCorrections'>[], now: number) {
+function expiryMoments(lot: Doc<'stockLots'>, corrections: Doc<'stockLotCorrections'>[], cut: boolean, now: number) {
   const oldestFirst = [...corrections].sort((a, b) => a.createdAt - b.createdAt);
   const moments: number[] = [];
-  let expiresAt = oldestFirst[0]?.before.expiresAt ?? lot.expiresAt;
-  let from = -Infinity;
-  for (const correction of oldestFirst) {
+  const first = oldestFirst[0];
+  let expiresAt = first ? (cut ? first.after.expiresAt : first.before.expiresAt) : lot.expiresAt;
+  let from = first && cut ? first.createdAt : -Infinity;
+  for (const correction of cut ? oldestFirst.slice(1) : oldestFirst) {
     if (expiresAt >= from && expiresAt < correction.createdAt) moments.push(expiresAt);
     expiresAt = correction.after.expiresAt;
     from = correction.createdAt;
@@ -545,7 +563,10 @@ function expiryMoments(lot: Doc<'stockLots'>, corrections: Doc<'stockLotCorrecti
   return moments;
 }
 
-/** A lot's story at this branch, newest first: corrections, its movements among the item's latest 50 here, and when it expired. */
+/**
+ * A lot's story at this branch, newest first: its latest 50 corrections, its movements among the item's latest 50
+ * here, and when it expired. `more` when either list goes further back.
+ */
 export const lotHistory = staffQuery({
   capability: 'checkout', scope: 'selectedBranch',
   args: { branchId: v.id('branches'), lotId: v.id('stockLots') },
@@ -555,14 +576,20 @@ export const lotHistory = staffQuery({
     if (!access.read && ctx.staff.role !== 'owner') forbidden();
     const lot = await expansionRead(ctx, () => ctx.db.get(lotId));
     if (!lot) stockError('STOCK_LOT_NOT_FOUND', 'This lot no longer exists.', { lotId });
-    const [corrections, movements] = await Promise.all([
+    const [latestCorrections, movements, here] = await Promise.all([
       expansionRead(ctx, () => ctx.db.query('stockLotCorrections')
-        .withIndex('by_lotId_and_createdAt', q => q.eq('lotId', lotId)).order('desc').take(HISTORY_LIMIT)),
+        .withIndex('by_lotId_and_createdAt', q => q.eq('lotId', lotId)).order('desc').take(HISTORY_LIMIT + 1)),
       expansionRead(ctx, () => ctx.db.query('stockMovements')
         .withIndex('by_variantId_and_branchId_and_createdAt', q => q.eq('variantId', lot.variantId).eq('branchId', branchId))
         .order('desc').take(HISTORY_LIMIT + 1)),
+      readLotHere(ctx, branchId, lotId),
     ]);
+    const corrections = latestCorrections.slice(0, HISTORY_LIMIT);
+    const cut = latestCorrections.length > HISTORY_LIMIT;
     const shown = movements.slice(0, HISTORY_LIMIT);
+    // The lot expired here only if this branch held it then: from when its stock row here was made.
+    const expired = here && lot.code !== legacyUnattributedLotCode
+      ? expiryMoments(lot, corrections, cut, Date.now()).filter(at => at >= here._creationTime) : [];
     const evidence = await Promise.all(shown.map(movement => readLotMovement(ctx, movement._id)));
     const names = new Map(await Promise.all([...new Set(corrections.map(row => row.branchId).filter(id => id !== branchId))]
       .map(async id => [id, await branchName(ctx, id)] as const)));
@@ -571,7 +598,7 @@ export const lotHistory = staffQuery({
         type: 'correction' as const, at: row.createdAt, actorLabel: row.actorLabel, branchName: names.get(row.branchId),
         reasonCode: row.reasonCode, reason: row.reason, before: row.before, after: row.after,
       })),
-      ...(lot.code === legacyUnattributedLotCode ? [] : expiryMoments(lot, corrections, Date.now())).map(at => ({ type: 'expired' as const, at })),
+      ...expired.map(at => ({ type: 'expired' as const, at })),
       ...shown.flatMap((movement, index) => {
         const units = (evidence[index]?.allocations ?? []).reduce((sum, line) => sum + (line.lotId === lotId ? line.quantity : 0), 0);
         return units ? [{
@@ -581,6 +608,6 @@ export const lotHistory = staffQuery({
       }),
     ];
     entries.sort((a, b) => b.at - a.at);
-    return { more: movements.length > HISTORY_LIMIT, entries };
+    return { more: movements.length > HISTORY_LIMIT || cut, entries };
   },
 });

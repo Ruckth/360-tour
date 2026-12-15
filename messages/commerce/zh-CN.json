@@ -1033,7 +1033,7 @@
         "retry": "重试",
         "actions": "批次操作",
         "fixDate": "修正日期",
-        "fixDateFor": "修正 {code} 的日期",
+        "fixDateFor": "修正日期 · {code}",
         "why": "原因",
         "reasons": {
           "typed_wrong": "输入错误",
@@ -1065,6 +1065,7 @@
           "view": "详情",
           "viewFor": "批次 {code} 详情",
           "title": "修正批次 {code}",
+          "viewTitle": "批次详情 · {code}",
           "code": "批次号",
           "supplierCode": "供应商批次",
           "expiry": "有效期",

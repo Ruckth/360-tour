@@ -7,13 +7,13 @@ import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { staffDate, staffDateTime } from "@/shared/format/dates";
+import { staffDateTime } from "@/shared/format/dates";
 import { ExpiredLotsBoundary } from "./ExpiredLotsCard";
 import { formatSignedDelta } from "./stock-format";
+import { detailChanges } from "./StockLotCorrection";
 import type { StockMovementKind } from "./stock-types";
 
 type Entry = FunctionReturnType<typeof api.commerce.stockLots.lotHistory>["entries"][number];
-type Translate = ReturnType<typeof useTranslations<"Commerce.stock.lots">>;
 
 /** Movement kinds as a lot's history says them. */
 const KIND: Record<StockMovementKind, string> = {
@@ -23,25 +23,6 @@ const KIND: Record<StockMovementKind, string> = {
   supplier_return: "supplierReturn",
 };
 const MOVEMENT_REASONS = new Set(["expired", "lost", "damaged", "found"]);
-
-function changeSummary(t: Translate, entry: Extract<Entry, { type: "correction" }>) {
-  const { before, after } = entry;
-  const lines = [];
-  if (before.code !== after.code) lines.push(t("correct.change", { label: t("correct.code"), before: before.code, after: after.code }));
-  if (before.supplierCode !== after.supplierCode) {
-    lines.push(t("correct.change", { label: t("correct.supplierCode"), before: before.supplierCode ?? "—", after: after.supplierCode ?? "—" }));
-  }
-  if (before.expiresAt !== after.expiresAt) {
-    lines.push(t("correct.change", { label: t("correct.expiry"), before: staffDate(before.expiresAt), after: staffDate(after.expiresAt) }));
-  }
-  if (before.receivedAt !== after.receivedAt) {
-    lines.push(t("correct.change", {
-      label: t("correct.arrived"), before: before.receivedAt === undefined ? "—" : staffDate(before.receivedAt),
-      after: after.receivedAt === undefined ? "—" : staffDate(after.receivedAt),
-    }));
-  }
-  return lines.join(" · ");
-}
 
 function HistoryLine({ entry }: { entry: Entry }) {
   const t = useTranslations("Commerce.stock.lots");
@@ -55,7 +36,7 @@ function HistoryLine({ entry }: { entry: Entry }) {
             ? t("history.correctedAt", { name: entry.actorLabel, branch: entry.branchName, reason })
             : t("history.corrected", { name: entry.actorLabel, reason })}
         </p>
-        <p className="text-muted-foreground">{changeSummary(t, entry)}</p>
+        <p className="text-muted-foreground">{detailChanges(t, entry.before, entry.after).join(" · ")}</p>
         {entry.reason ? <p className="text-muted-foreground">“{entry.reason}”</p> : null}
       </>
     );

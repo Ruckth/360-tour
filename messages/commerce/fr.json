@@ -1033,7 +1033,7 @@
         "retry": "Réessayer",
         "actions": "Actions sur le lot",
         "fixDate": "Corriger la date",
-        "fixDateFor": "Corriger la date de {code}",
+        "fixDateFor": "Corriger la date · {code}",
         "why": "Motif",
         "reasons": {
           "typed_wrong": "Erreur de saisie",
@@ -1065,6 +1065,7 @@
           "view": "Détails",
           "viewFor": "Détails du lot {code}",
           "title": "Corriger le lot {code}",
+          "viewTitle": "Détails du lot · {code}",
           "code": "Code du lot",
           "supplierCode": "Lot fournisseur",
           "expiry": "Péremption",

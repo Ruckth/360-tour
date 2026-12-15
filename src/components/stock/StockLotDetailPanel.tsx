@@ -290,13 +290,16 @@ export function LotDetailPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {balances.lots.map((lot) => (
+                  {balances.lots.map((lot) => {
+                    // The placeholder lot for units returned before tracking has no real code or date.
+                    const code = lot.unidentified ? lotCopy("unidentified") : lot.code;
+                    return (
                     <tr key={lot.lotId} className={lot.lotId === requestedLotId ? "bg-muted/50" : undefined}>
-                      <td data-label="Lot code" className="font-mono font-medium">
-                        {lot.code ?? lot.lotId}
+                      <td data-label="Lot code" className={lot.unidentified ? "font-medium" : "font-mono font-medium"}>
+                        {code ?? lot.lotId}
                       </td>
                       <td data-label="Expires" className="tabular-nums text-xs">
-                        {staffDate(lot.expiresAt)}{lot.expired ? " · Expired" : ""}
+                        {lot.unidentified ? "—" : <>{staffDate(lot.expiresAt)}{lot.expired ? " · Expired" : ""}</>}
                       </td>
                       <td data-label="On hand" className="font-mono tabular-nums text-right">
                         {lot.onHand}
@@ -311,23 +314,26 @@ export function LotDetailPanel({
                         {lot.available}
                       </td>
                       <td data-label={lotCopy("actions")} className="text-right">
-                        {lot.code ? (
+                        {code ? (
                           <span className="inline-flex flex-wrap justify-end gap-1">
-                            <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8"
-                              aria-label={lotCopy(balances.canAdjust ? "correct.actionFor" : "correct.viewFor", { code: lot.code })}
-                              onClick={() => setCorrecting({ lotId: lot.lotId, code: lot.code!, productName: variant.productName, label: variant.label })}>
-                              {lotCopy(balances.canAdjust ? "correct.action" : "correct.view")}
-                            </Button>
+                            {lot.unidentified ? null : (
+                              <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8"
+                                aria-label={lotCopy(balances.canCorrect ? "correct.actionFor" : "correct.viewFor", { code })}
+                                onClick={() => setCorrecting({ lotId: lot.lotId, code, productName: variant.productName, label: variant.label })}>
+                                {lotCopy(balances.canCorrect ? "correct.action" : "correct.view")}
+                              </Button>
+                            )}
                             <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-8"
-                              aria-label={lotCopy("history.showFor", { code: lot.code })} aria-pressed={historyLot?.lotId === lot.lotId}
-                              onClick={() => setHistoryLot(historyLot?.lotId === lot.lotId ? null : { lotId: lot.lotId, code: lot.code! })}>
+                              aria-label={lotCopy("history.showFor", { code })} aria-pressed={historyLot?.lotId === lot.lotId}
+                              onClick={() => setHistoryLot(historyLot?.lotId === lot.lotId ? null : { lotId: lot.lotId, code })}>
                               {lotCopy("history.show")}
                             </Button>
                           </span>
                         ) : null}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -504,7 +510,8 @@ export function LotDetailPanel({
         </>
       )}
       {correcting ? (
-        <CorrectLotSheet branchId={branchId} branchName={branchName ?? ""} lot={correcting} onClose={() => setCorrecting(null)}
+        <CorrectLotSheet branchId={branchId} branchName={branchName ?? ""} lot={correcting} editable={balances?.canCorrect}
+          onClose={() => setCorrecting(null)}
           onSaved={(changed) => {
             setCorrecting(null);
             onSuccess(lotCopy("correct.saved", { count: changed }));

@@ -456,7 +456,7 @@ it('never changes an arrival date a person corrected', async () => {
   const { t, receive } = await setup();
   const lotId = await receive('L-0412', Date.now() + 25 * day, 6);
   const corrected = Date.now() + day;
-  await t.run(ctx => ctx.db.patch(lotId, { receivedAt: corrected, revision: 1 }));
+  await t.run(ctx => ctx.db.patch(lotId, { receivedAt: corrected, arrivalCorrectedAt: Date.now() }));
   const result = await t.mutation(internal.commerce.stockLots.backfillLotArrival, { paginationOpts: { numItems: 25, cursor: null } });
   expect(result).toMatchObject({ updated: 0, isDone: true });
   expect((await t.run(ctx => ctx.db.get(lotId)))!.receivedAt).toBe(corrected);

@@ -3,7 +3,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { resortMidnight, resortTodayIso } from "convex/shared/time";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout, ChoiceGroup, EditorSheet, SheetForm } from "@/components/admin/marketing/MarketingBits";
@@ -17,7 +17,7 @@ import { ExpiredLotsBoundary } from "./ExpiredLotsCard";
 import { createOperationKey, parseStockError } from "./stock-format";
 
 export type LotCorrectionPreview = FunctionReturnType<typeof api.commerce.stockLots.previewLotCorrection>;
-type Details = LotCorrectionPreview["details"];
+export type LotDetails = LotCorrectionPreview["details"];
 type CorrectLotArgs = FunctionArgs<typeof api.commerce.stockLots.correctLot>;
 export type LotReason = CorrectLotArgs["reasonCode"];
 type Translate = ReturnType<typeof useTranslations<"Commerce.stock.lots">>;
@@ -26,7 +26,7 @@ const REASONS: readonly LotReason[] = ["typed_wrong", "supplier_changed", "other
 const CODE_LIMIT = 80;
 
 /** What the sheet shows instead of saving: a lot changed meanwhile (reload), or a refusal to read. */
-type Refusal = { kind: "stale"; by?: string; at?: number } | { kind: "message"; text: string };
+type Refusal = { kind: "stale"; by?: string; at?: number; current?: LotDetails } | { kind: "message"; text: string };
 
 /** The lot names the sheets need from wherever they open. */
 export type LotLabel = { lotId: Id<"stockLots">; code: string; productName?: string; label?: string };
@@ -34,10 +34,31 @@ const productOf = (lot: Pick<LotLabel, "productName" | "label">) => [lot.product
 
 const dayOf = (ms: number) => resortMidnight(resortTodayIso(ms));
 
-/** Units held past a new expiry: an earlier date must not stop them selling while their hold runs. */
+/** "Expiry: 30 Nov 2026 → 30 Nov 2027", one line per detail that differs. */
+export function detailChanges(t: Translate, before: LotDetails, after: LotDetails) {
+  const date = (ms: number | undefined) => (ms === undefined ? "—" : staffDate(ms));
+  const lines: { label: string; before: string; after: string }[] = [];
+  if (before.code !== after.code) lines.push({ label: t("correct.code"), before: before.code, after: after.code });
+  if ((before.supplierCode ?? "") !== (after.supplierCode ?? "")) {
+    lines.push({ label: t("correct.supplierCode"), before: before.supplierCode || "—", after: after.supplierCode || "—" });
+  }
+  if (before.expiresAt !== after.expiresAt) lines.push({ label: t("correct.expiry"), before: date(before.expiresAt), after: date(after.expiresAt) });
+  if (before.receivedAt !== after.receivedAt) lines.push({ label: t("correct.arrived"), before: date(before.receivedAt), after: date(after.receivedAt) });
+  return lines.map((line) => t("correct.change", line));
+}
+
+/**
+ * Units held past a new expiry: an earlier date must not stop them selling while their hold still needs the lot.
+ * A lot only serves a hold that ends before the lot expires.
+ */
 function heldPast(preview: LotCorrectionPreview, expiresAt: number) {
   if (expiresAt >= preview.details.expiresAt) return 0;
-  return preview.holds.reduce((sum, hold) => sum + (hold.expiresAt > expiresAt ? hold.quantity : 0), 0);
+  return preview.holds.reduce((sum, hold) => sum + (hold.expiresAt >= expiresAt ? hold.quantity : 0), 0);
+}
+
+function currentDetails(value: unknown): LotDetails | undefined {
+  const row = value as Partial<LotDetails> | undefined;
+  return row && typeof row.code === "string" && typeof row.expiresAt === "number" ? (row as LotDetails) : undefined;
 }
 
 /** Turns a refusal from correctLot into what the sheet shows. Field-level checks the sheet runs itself come back the same way. */
@@ -46,7 +67,10 @@ function refusalFor(t: Translate, cause: unknown, code: string): Refusal {
   const data = (payload ?? {}) as Record<string, unknown>;
   switch (payload?.code) {
     case "STALE_STOCK_LOT_DETAILS":
-      return { kind: "stale", by: typeof data.changedBy === "string" ? data.changedBy : undefined, at: typeof data.changedAt === "number" ? data.changedAt : undefined };
+      return {
+        kind: "stale", by: typeof data.changedBy === "string" ? data.changedBy : undefined,
+        at: typeof data.changedAt === "number" ? data.changedAt : undefined, current: currentDetails(data.current),
+      };
     case "LOT_CODE_TAKEN":
       return { kind: "message", text: t("errors.codeTaken", { code: typeof data.lotCode === "string" ? data.lotCode : code }) };
     case "INVALID_STOCK_LOT":
@@ -97,6 +121,7 @@ function ReasonPicker({ reason, onReason, text, onText, error }: {
   error: string;
 }) {
   const t = useTranslations("Commerce.stock.lots");
+  const errorId = error ? "lot-correction-reason-error" : undefined;
   return (
     <div className="grid gap-3">
       <ChoiceGroup<LotReason | "">
@@ -104,26 +129,42 @@ function ReasonPicker({ reason, onReason, text, onText, error }: {
         label={t("why")}
         value={reason}
         columns="grid-cols-3"
+        describedBy={errorId}
         onChange={(next) => next && onReason(next)}
         options={REASONS.map((value) => ({ value, label: t(`reasons.${value}`) }))}
       />
       {reason === "other" ? (
         <div className="grid gap-1.5">
           <Label htmlFor="lot-correction-text">{t("whatHappened")}</Label>
-          <Input id="lot-correction-text" value={text} maxLength={500} aria-invalid={Boolean(error)} onChange={(event) => onText(event.target.value)} />
+          <Input id="lot-correction-text" value={text} maxLength={500} aria-invalid={Boolean(error)} aria-describedby={errorId}
+            onChange={(event) => onText(event.target.value)} />
         </div>
       ) : null}
-      {error ? <p role="alert" className="text-sm font-medium text-destructive">{error}</p> : null}
+      <FieldError id={errorId}>{error}</FieldError>
     </div>
   );
 }
 
-function StaleNotice({ refusal, onReload, canReload }: { refusal: Extract<Refusal, { kind: "stale" }>; onReload: () => void; canReload: boolean }) {
+/** An error under its field; `id` is what the field's aria-describedby points to. */
+function FieldError({ id, children }: { id: string | undefined; children: ReactNode }) {
+  if (!id || !children) return null;
+  return <p id={id} role="alert" className="text-sm font-medium text-destructive">{children}</p>;
+}
+
+/** Who changed the lot and what, against the details this sheet showed. */
+function StaleNotice({ refusal, shown, onReload, canReload }: {
+  refusal: Extract<Refusal, { kind: "stale" }>;
+  shown: LotDetails;
+  onReload: () => void;
+  canReload: boolean;
+}) {
   const t = useTranslations("Commerce.stock.lots");
+  const changes = refusal.current ? detailChanges(t, shown, refusal.current) : [];
   return (
     <Callout tone="warning" role="alert"
       title={refusal.by && refusal.at !== undefined ? t("errors.staleTitle", { name: refusal.by, time: staffDateTime(refusal.at) }) : t("errors.staleTitleUnknown")}
       action={<Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-9" disabled={!canReload} onClick={onReload}>{t("errors.reload")}</Button>}>
+      {changes.map((line) => <span key={line} className="block font-medium">{line}</span>)}
       {t("errors.staleBody")}
     </Callout>
   );
@@ -226,9 +267,11 @@ function FixExpiryBody({ branchId, lot, likelyTypedWrong, onClose, onSaved, onBu
   const iso = date || resortTodayIso(details.expiresAt);
   const expiresAt = resortMidnight(iso);
   const same = iso === resortTodayIso(details.expiresAt);
-  const beforeArrival = details.receivedAt !== undefined && expiresAt < dayOf(details.receivedAt);
+  // Checked once a date is picked, so a lot whose wrong date is before its arrival opens on the hint.
+  const beforeArrival = !same && details.receivedAt !== undefined && expiresAt < dayOf(details.receivedAt);
   const held = same ? 0 : heldPast(preview, expiresAt);
-  const others = preview.branches.filter((branch) => !branch.here).length;
+  // Every branch holding the lot, this one included if it has any.
+  const branches = preview.branches.length;
   const reasonMissing = !reason || (reason === "other" && !text.trim());
 
   async function submit(event: FormEvent) {
@@ -254,10 +297,10 @@ function FixExpiryBody({ branchId, lot, likelyTypedWrong, onClose, onSaved, onBu
   return (
     <SheetForm onSubmit={(event) => void submit(event)} onCancel={onClose} saving={saving} compact
       error={refusal?.kind === "message" ? refusal.text : ""}
-      submitLabel={others ? t("fix.saveAll", { count: others + 1 }) : t("fix.save")}
+      submitLabel={branches > 1 ? t("fix.saveAll", { count: branches }) : t("fix.save")}
       submitDisabled={same || beforeArrival || held > 0 || refusal?.kind === "stale"}>
       {refusal?.kind === "stale" ? (
-        <StaleNotice refusal={refusal} canReload={canReload} onReload={() => {
+        <StaleNotice refusal={refusal} shown={details} canReload={canReload} onReload={() => {
           reload();
           setDate("");
           setRefusal(null);
@@ -273,11 +316,11 @@ function FixExpiryBody({ branchId, lot, likelyTypedWrong, onClose, onSaved, onBu
         <DatePicker id="fix-expiry-date" value={iso} onValueChange={(value) => {
           setDate(value);
           setRefusal(null);
-        }} aria-invalid={beforeArrival || held > 0} />
+        }} aria-invalid={beforeArrival || held > 0} aria-describedby={beforeArrival || held ? "fix-expiry-date-error" : undefined} />
         {beforeArrival ? (
-          <p role="alert" className="text-sm font-medium text-destructive">{t("errors.beforeArrival", { date: staffDate(details.receivedAt!) })}</p>
+          <FieldError id="fix-expiry-date-error">{t("errors.beforeArrival", { date: staffDate(details.receivedAt!) })}</FieldError>
         ) : held ? (
-          <p role="alert" className="text-sm font-medium text-destructive">{t("errors.held", { count: held })}</p>
+          <FieldError id="fix-expiry-date-error">{t("errors.held", { count: held })}</FieldError>
         ) : same ? (
           <p className="text-sm text-muted-foreground">{t("fix.dateHint")}</p>
         ) : expiresAt <= now ? (
@@ -294,13 +337,13 @@ function FixExpiryBody({ branchId, lot, likelyTypedWrong, onClose, onSaved, onBu
 }
 
 type Draft = { code: string; supplierCode: string; expiry: string; arrived: string };
-const draftOf = (details: Details): Draft => ({
+const draftOf = (details: LotDetails): Draft => ({
   code: details.code, supplierCode: details.supplierCode ?? "", expiry: resortTodayIso(details.expiresAt),
   arrived: details.receivedAt === undefined ? "" : resortTodayIso(details.receivedAt),
 });
 
 /** The fields a draft changes. Dates compare by day, so an unchanged arrival time is never sent as a change. */
-function changesOf(details: Details, draft: Draft) {
+function changesOf(details: LotDetails, draft: Draft) {
   const original = draftOf(details);
   const changes: CorrectLotArgs["changes"] = {};
   if (draft.code.trim() !== details.code) changes.code = draft.code.trim();
@@ -314,18 +357,21 @@ function changesOf(details: Details, draft: Draft) {
  * Correct a lot's code, supplier code, expiry or arrival from the lot panel. The before → after builds as staff type,
  * so Save saves at once; a confirm comes first only when the change also applies at another branch.
  */
-export function CorrectLotSheet({ branchId, branchName, lot, onClose, onSaved }: {
+export function CorrectLotSheet({ branchId, branchName, lot, editable = true, onClose, onSaved }: {
   branchId: Id<"branches">;
   branchName: string;
   lot: LotLabel;
+  /** Whether the opener expects a correction; the lot's preview decides once it loads. */
+  editable?: boolean;
   onClose: () => void;
   onSaved: (changed: number) => void;
 }) {
   const t = useTranslations("Commerce.stock.lots");
   const [busy, setBusy] = useState(false);
+  const [canCorrect, setCanCorrect] = useState(editable);
   const header = (
     <>
-      <SheetTitle>{t("correct.title", { code: lot.code })}</SheetTitle>
+      <SheetTitle>{t(canCorrect ? "correct.title" : "correct.viewTitle", { code: lot.code })}</SheetTitle>
       <SheetDescription>{productOf(lot)}</SheetDescription>
     </>
   );
@@ -333,20 +379,23 @@ export function CorrectLotSheet({ branchId, branchName, lot, onClose, onSaved }:
     <EditorSheet open onClose={busy ? () => undefined : onClose} header={header}>
       <div data-testid="correct-lot" className="flex min-h-0 flex-1 flex-col">
         <ExpiredLotsBoundary resetKey={lot.lotId}>
-          <CorrectLotBody branchId={branchId} branchName={branchName} lot={lot} onClose={onClose} onSaved={onSaved} onBusy={setBusy} />
+          <CorrectLotBody branchId={branchId} branchName={branchName} lot={lot} onClose={onClose} onSaved={onSaved} onBusy={setBusy}
+            onLoaded={setCanCorrect} />
         </ExpiredLotsBoundary>
       </div>
     </EditorSheet>
   );
 }
 
-function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy }: {
+function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy, onLoaded }: {
   branchId: Id<"branches">;
   branchName: string;
   lot: LotLabel;
   onClose: () => void;
   onSaved: (changed: number) => void;
   onBusy: (busy: boolean) => void;
+  /** Tells the sheet whether this person can correct the lot, for its title. */
+  onLoaded: (canCorrect: boolean) => void;
 }) {
   const t = useTranslations("Commerce.stock.lots");
   const { pinned, reload, canReload } = usePinnedPreview(branchId, lot.lotId);
@@ -359,6 +408,10 @@ function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy }:
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [now] = useState(() => Date.now());
+  const loaded = pinned?.canCorrect;
+  useEffect(() => {
+    if (loaded !== undefined) onLoaded(loaded);
+  }, [loaded, onLoaded]);
 
   if (pinned === null) return <SkeletonRows label={t("correct.title", { code: lot.code })} rows={4} />;
   const preview = pinned;
@@ -386,10 +439,12 @@ function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy }:
     setConfirming(false);
   };
   const changes = changesOf(details, form);
-  const after = {
-    code: changes.code ?? details.code,
-    expiresAt: changes.expiresAt ?? details.expiresAt,
-    receivedAt: changes.receivedAt ?? details.receivedAt,
+  const supplierCode = changes.supplierCode === undefined ? details.supplierCode : changes.supplierCode || undefined;
+  const receivedAt = changes.receivedAt ?? details.receivedAt;
+  const after: LotDetails = {
+    code: changes.code ?? details.code, expiresAt: changes.expiresAt ?? details.expiresAt,
+    ...(supplierCode === undefined ? {} : { supplierCode }),
+    ...(receivedAt === undefined ? {} : { receivedAt }),
   };
   const code = form.code.trim();
   const codeError = !code ? t("errors.codeRequired") : code.length > CODE_LIMIT ? t("errors.codeTooLong") : "";
@@ -402,13 +457,7 @@ function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy }:
   const others = preview.branches.filter((branch) => !branch.here);
   const sellsAgain = changes.expiresAt !== undefined && details.expiresAt <= now && changes.expiresAt > now ? preview.here.free : 0;
 
-  const lines: { label: string; before: string; after: string }[] = [];
-  if (changes.code !== undefined) lines.push({ label: t("correct.code"), before: details.code, after: changes.code });
-  if (changes.supplierCode !== undefined) lines.push({ label: t("correct.supplierCode"), before: details.supplierCode ?? "—", after: changes.supplierCode || "—" });
-  if (changes.expiresAt !== undefined) lines.push({ label: t("correct.expiry"), before: staffDate(details.expiresAt), after: staffDate(changes.expiresAt) });
-  if (changes.receivedAt !== undefined) {
-    lines.push({ label: t("correct.arrived"), before: details.receivedAt === undefined ? "—" : staffDate(details.receivedAt), after: staffDate(changes.receivedAt) });
-  }
+  const lines = detailChanges(t, details, after);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -438,7 +487,7 @@ function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy }:
       <h3 className="text-sm font-medium text-foreground">{t("correct.beforeAfter")}</h3>
       {lines.length ? (
         <ul className="grid gap-1 text-sm">
-          {lines.map((line) => <li key={line.label}>{t("correct.change", line)}</li>)}
+          {lines.map((line) => <li key={line}>{line}</li>)}
         </ul>
       ) : <p className="text-sm text-muted-foreground">{t("correct.noChanges")}</p>}
       {sellsAgain ? <p className="text-sm text-emerald-700 dark:text-emerald-300">{t("fix.sellsAgain", { count: sellsAgain })}</p> : null}
@@ -462,7 +511,7 @@ function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy }:
       error={refusal?.kind === "message" ? refusal.text : ""} submitLabel={t("correct.save")}
       submitDisabled={refusal?.kind === "stale"}>
       {refusal?.kind === "stale" ? (
-        <StaleNotice refusal={refusal} canReload={canReload} onReload={() => {
+        <StaleNotice refusal={refusal} shown={details} canReload={canReload} onReload={() => {
           reload();
           setDraft(null);
           setRefusal(null);
@@ -472,8 +521,9 @@ function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy }:
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor="correct-lot-code">{t("correct.code")}</Label>
-          <Input id="correct-lot-code" value={form.code} aria-invalid={submitted && Boolean(codeError)} onChange={(event) => edit({ code: event.target.value })} />
-          {submitted && codeError ? <p role="alert" className="text-sm font-medium text-destructive">{codeError}</p> : null}
+          <Input id="correct-lot-code" value={form.code} aria-invalid={submitted && Boolean(codeError)}
+            aria-describedby={submitted && codeError ? "correct-lot-code-error" : undefined} onChange={(event) => edit({ code: event.target.value })} />
+          <FieldError id="correct-lot-code-error">{submitted && codeError}</FieldError>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="correct-lot-supplier">{t("correct.supplierCode")}</Label>
@@ -481,17 +531,19 @@ function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy }:
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="correct-lot-expiry">{t("correct.expiry")}</Label>
-          <DatePicker id="correct-lot-expiry" value={form.expiry} aria-invalid={beforeArrival || held > 0} onValueChange={(value) => edit({ expiry: value })} />
+          <DatePicker id="correct-lot-expiry" value={form.expiry} aria-invalid={beforeArrival || held > 0}
+            aria-describedby={beforeArrival || held ? "correct-lot-expiry-error" : undefined} onValueChange={(value) => edit({ expiry: value })} />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="correct-lot-arrived">{t("correct.arrived")}</Label>
           <DatePicker id="correct-lot-arrived" value={form.arrived} placeholder={t("correct.notRecorded")} aria-invalid={arrivalFuture}
-            onValueChange={(value) => edit({ arrived: value })} />
+            aria-describedby={arrivalFuture ? "correct-lot-arrived-error" : undefined} onValueChange={(value) => edit({ arrived: value })} />
         </div>
       </div>
-      {beforeArrival ? <p role="alert" className="text-sm font-medium text-destructive">{t("errors.beforeArrival", { date: staffDate(after.receivedAt!) })}</p> : null}
-      {arrivalFuture ? <p role="alert" className="text-sm font-medium text-destructive">{t("errors.arrivalFuture")}</p> : null}
-      {held ? <p role="alert" className="text-sm font-medium text-destructive">{t("errors.held", { count: held })}</p> : null}
+      <FieldError id="correct-lot-expiry-error">
+        {beforeArrival ? t("errors.beforeArrival", { date: staffDate(after.receivedAt!) }) : held ? t("errors.held", { count: held }) : null}
+      </FieldError>
+      <FieldError id="correct-lot-arrived-error">{arrivalFuture && t("errors.arrivalFuture")}</FieldError>
       {quantity}
       {beforeAfter}
       {submitted && !changed ? <p role="alert" className="text-sm font-medium text-destructive">{t("errors.noChange")}</p> : null}

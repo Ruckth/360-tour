@@ -759,6 +759,7 @@ describe('expired lot review budgets', () => {
 
 describe('lot correction budgets', () => {
   const lead = { issuer: 'test', subject: 'lot-fixer', tokenIdentifier: 'test|lot-fixer', email: 'lotfixer@example.com', emailVerified: true };
+  const receiver = { issuer: 'test', subject: 'lot-receiver', tokenIdentifier: 'test|lot-receiver', email: 'lotreceiver@example.com', emailVerified: true };
   const day = 86_400_000;
 
   /**
@@ -777,6 +778,12 @@ describe('lot correction budgets', () => {
       });
       const roles = { requester: true, buyer: true, receiver: true, lead: true, approver: true };
       for (const id of branchIds) await ctx.db.insert('stockGrants', { staffGrantId, branchId: id, roles, revision: 1, changedBy: 'seed', changedAt: now });
+      const receiverGrantId = await ctx.db.insert('staffGrants', {
+        email: receiver.email, role: 'cashier', tokenIdentifier: receiver.tokenIdentifier, branchIds: [branchIds[0]!], createdAt: now, updatedAt: now, updatedByEmail: 'seed',
+      });
+      await ctx.db.insert('stockGrants', {
+        staffGrantId: receiverGrantId, branchId: branchIds[0]!, roles: { ...roles, lead: false, approver: false, buyer: false }, revision: 1, changedBy: 'seed', changedAt: now,
+      });
       const categoryId = await ctx.db.insert('productCategories', { name: 'Shop', sort: 1 });
       const productId = await ctx.db.insert('products', { categoryId, name: 'Item', status: 'active', vatProfile: 'standard', options: [], minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 1, revision: 0 });
       const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: '50 ml', productName: 'Item', price: 1000, status: 'active', revision: 0, lotTracked: true });
@@ -818,10 +825,10 @@ describe('lot correction budgets', () => {
     return { t, branchId, lotId };
   }
 
-  async function measure(t: ReturnType<typeof convexTest>, handler: unknown, args: Record<string, unknown>) {
+  async function measure(t: ReturnType<typeof convexTest>, handler: unknown, args: Record<string, unknown>, identity = lead) {
     return t.run(async (ctx) => {
       const { db, stats } = countDb(ctx.db);
-      const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => lead } };
+      const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
       const result = await (handler as RawHandler)._handler(wrapped, args);
       return { result, db: stats };
     });
@@ -856,6 +863,13 @@ describe('lot correction budgets', () => {
     expect(preview.db.documents).toBeLessThanOrEqual(READ_BUDGET_DOCUMENTS);
     expect(preview.db.ranges).toBeLessThanOrEqual(READ_BUDGET_RANGES);
     expect(preview.db.bytes).toBeLessThanOrEqual(READ_BUDGET_BYTES);
+
+    // Someone who can't correct lots sees this branch only: no other branch's stock, holds or leads are read.
+    const viewOnly = await measure(t, stockLotEndpoints.previewLotCorrection, { branchId, lotId }, receiver);
+    expect(viewOnly.result).toMatchObject({ canCorrect: false, blocked: 'role', here: { onHand: 238, free: 10 } });
+    expect((viewOnly.result as { branches: unknown[] }).branches).toHaveLength(1);
+    // This branch's 100 holds and 128 bin positions are most of it.
+    expect(viewOnly.db.documents).toBeLessThanOrEqual(300);
 
     const history = await measure(t, stockLotEndpoints.lotHistory, { branchId, lotId });
     expect((history.result as { entries: unknown[] }).entries).toHaveLength(100);

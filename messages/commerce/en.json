@@ -1033,7 +1033,7 @@
         "retry": "Try again",
         "actions": "Lot actions",
         "fixDate": "Fix date",
-        "fixDateFor": "Fix the date of {code}",
+        "fixDateFor": "Fix date · {code}",
         "why": "Why",
         "reasons": {
           "typed_wrong": "Typed wrong",
@@ -1065,6 +1065,7 @@
           "view": "Details",
           "viewFor": "Details of lot {code}",
           "title": "Correct lot {code}",
+          "viewTitle": "Lot details · {code}",
           "code": "Lot code",
           "supplierCode": "Supplier lot",
           "expiry": "Expiry",

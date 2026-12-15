@@ -36,8 +36,10 @@ export const stockExpansionTables = {
      * count, and older lots the backfill found no receipt for; those never get the "Likely typed wrong" check.
      */
     receivedAt: v.optional(v.number()), supplierCode: v.optional(v.string()),
-    /** Bumped only by a person's correction to the lot; the arrival backfill never touches a lot that has one. */
-    revision: v.optional(v.number()),
+    /** When a person last corrected the expiry: the date was checked, so it is never flagged as likely typed wrong. */
+    expiryCorrectedAt: v.optional(v.number()),
+    /** When a person last corrected the arrival: the arrival backfill leaves such a lot alone. */
+    arrivalCorrectedAt: v.optional(v.number()),
   }).index('by_variantId_and_code', ['variantId', 'code']),
 
   stockLotBalances: defineTable({
@@ -74,6 +76,11 @@ export const stockExpansionTables = {
     state: v.union(v.literal('active'), v.literal('released'), v.literal('consumed'), v.literal('expired')),
     actor: v.string(), createdAt: v.number(), closedAt: v.optional(v.number()), closedBy: v.optional(v.string()),
     movementId: v.optional(v.id('stockMovements')), closedReason: v.optional(v.literal('verified_count')),
+    /**
+     * Its lots were picked to last until then, past the hold's own end: a range order's pickup, which paying the
+     * deposit extends the hold to. A lot correction keeps their expiry after it.
+     */
+    protectUntil: v.optional(v.number()),
   }).index('by_sourceKey', ['sourceKey'])
     .index('by_orderId_and_state_and_expiresAt', ['orderId', 'state', 'expiresAt'])
     .index('by_orderId_and_branchId_and_variantId', ['orderId', 'branchId', 'variantId'])

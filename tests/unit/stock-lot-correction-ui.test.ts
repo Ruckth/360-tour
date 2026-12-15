@@ -41,8 +41,8 @@ vi.mock("convex/react", () => ({
 vi.mock("@/components/ui/date-picker", async () => {
   const { createElement: element } = await import("react");
   return {
-    DatePicker: ({ id, value, onValueChange }: { id?: string; value?: string; onValueChange?: (value: string) => void }) =>
-      element("input", { id, value: value ?? "", onChange: (event: { target: { value: string } }) => onValueChange?.(event.target.value) }),
+    DatePicker: ({ value, onValueChange, ...props }: { id?: string; value?: string; onValueChange?: (value: string) => void; "aria-invalid"?: boolean; "aria-describedby"?: string }) =>
+      element("input", { ...props, value: value ?? "", onChange: (event: { target: { value: string } }) => onValueChange?.(event.target.value) }),
   };
 });
 
@@ -165,11 +165,13 @@ describe("fix expiry sheet", () => {
   it("names who changed the lot meanwhile, saves nothing, and starts again from the latest on Reload", async () => {
     mock.preview = preview();
     const changedAt = now - 60_000;
-    mock.correct.mockRejectedValue(new ConvexError({ code: "STALE_STOCK_LOT_DETAILS", message: "Changed.", changedBy: "nok@example.com", changedAt }));
+    const current = { code: "L-0412", expiresAt: resortMidnight(iso(now + 200 * day)), receivedAt: now - 17 * day };
+    mock.correct.mockRejectedValue(new ConvexError({ code: "STALE_STOCK_LOT_DETAILS", message: "Changed.", changedBy: "nok@example.com", changedAt, current }));
     await open();
     await type("fix-expiry-date", iso(now + 300 * day));
     await click(button("Save new date"));
     expect(text()).toContain(`nok@example.com changed this lot at ${staffDateTime(changedAt)}.`);
+    expect(text()).toContain(`Expiry: ${staffDate(now - 13 * day)} → ${staffDate(now + 200 * day)}`);
     expect(text()).toContain("Your change wasn't saved.");
     expect(button("Save new date")?.disabled).toBe(true);
     expect(onSaved).not.toHaveBeenCalled();
@@ -179,6 +181,39 @@ describe("fix expiry sheet", () => {
     await click(button("Reload"));
     expect(text()).not.toContain("changed this lot");
     expect(text()).toContain(`Expiry now${staffDate(now + 200 * day)}`);
+  });
+
+  it("opens a lot whose expiry is before its arrival on the hint, and checks the arrival once a date is picked", async () => {
+    mock.preview = preview({ details: { code: "L-0412", expiresAt: resortMidnight(iso(now - 20 * day)), receivedAt: now - 17 * day } });
+    await open();
+    expect(alerts()).toEqual([]);
+    expect(text()).toContain("Pick the date printed on the box.");
+    expect(document.getElementById("fix-expiry-date")?.getAttribute("aria-invalid")).not.toBe("true");
+    await type("fix-expiry-date", iso(now - 19 * day));
+    expect(alerts()).toEqual([`The expiry can't be before the day this lot arrived (${staffDate(now - 17 * day)}).`]);
+  });
+
+  it("ties each error to its field", async () => {
+    mock.preview = preview();
+    await open(false);
+    await type("fix-expiry-date", iso(now - 20 * day));
+    const field = document.getElementById("fix-expiry-date")!;
+    expect(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent).toContain("can't be before the day this lot arrived");
+    await type("fix-expiry-date", iso(now + 300 * day));
+    await click(radio("Other"));
+    await click(button("Save new date"));
+    const reason = document.getElementById("lot-correction-text")!;
+    expect(document.getElementById(reason.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Enter a reason for this correction.");
+    expect(document.getElementById(radio("Other").closest("fieldset")?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Enter a reason for this correction.");
+  });
+
+  it("counts every branch holding the lot, also when this branch has none", async () => {
+    mock.preview = preview({ here: { onHand: 0, free: 0 }, branches: [beach] });
+    await open();
+    await type("fix-expiry-date", iso(now + 300 * day));
+    expect(text()).toContain("L-0412 also has 3 units at Beach shop.");
+    expect(button("Save new date")).toBeDefined();
+    expect(text()).not.toContain("Save for both branches");
   });
 
   it("shows a refusal from the server in words", async () => {
@@ -206,6 +241,8 @@ describe("correct lot sheet", () => {
     await click(radio("Typed wrong"));
     await click(button("Save correction"));
     expect(alerts()).toContain("Enter the lot code printed on the stock.");
+    expect(document.getElementById(document.getElementById("correct-lot-code")!.getAttribute("aria-describedby") ?? "")?.textContent)
+      .toBe("Enter the lot code printed on the stock.");
     await type("correct-lot-code", " L-0421 ");
     await type("correct-lot-supplier", "S-9");
     expect(text()).toContain("Lot code: L-0412 → L-0421");
@@ -254,6 +291,13 @@ describe("correct lot sheet", () => {
     expect(text()).toContain("Only stock leads can correct lots. If a detail looks wrong, tell a stock lead.");
     expect(document.querySelectorAll("input")).toHaveLength(0);
     expect(button("Save correction")).toBeUndefined();
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Lot details · L-0412");
+  });
+
+  it("titles the sheet for correcting when the lot can be corrected", async () => {
+    mock.preview = preview({ details: future });
+    await open();
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Correct lot L-0412");
   });
 });
 

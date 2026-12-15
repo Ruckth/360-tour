@@ -26,8 +26,8 @@ type Phase =
 /** Free units found on the shelf, per ticked lot. A lot is ticked when it has an entry. */
 type Picks = Partial<Record<Id<"stockLots">, number>>;
 
-/** Refusals that mean a lot changed after the review: reload instead of retrying. */
-const STALE_CODES = new Set(["STALE_STOCK_LOT", "STOCK_FOUND_NOT_FREE"]);
+/** Refusals that mean a lot changed after the review (also its date fixed elsewhere): reload instead of retrying. */
+const STALE_CODES = new Set(["STALE_STOCK_LOT", "STOCK_FOUND_NOT_FREE", "STOCK_LOT_NOT_EXPIRED"]);
 
 const lotName = (lot: ExpiredLot) => [lot.productName, lot.label].filter(Boolean).join(" · ");
 const defaultPicks = (lots: ExpiredLot[]): Picks =>

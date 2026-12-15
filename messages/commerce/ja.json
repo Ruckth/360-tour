@@ -1033,7 +1033,7 @@
         "retry": "再試行",
         "actions": "ロットの操作",
         "fixDate": "日付を修正",
-        "fixDateFor": "{code} の日付を修正",
+        "fixDateFor": "日付を修正 · {code}",
         "why": "理由",
         "reasons": {
           "typed_wrong": "入力ミス",
@@ -1065,6 +1065,7 @@
           "view": "詳細",
           "viewFor": "ロット {code} の詳細",
           "title": "ロット {code} を修正",
+          "viewTitle": "ロットの詳細 · {code}",
           "code": "ロットコード",
           "supplierCode": "仕入先ロット",
           "expiry": "使用期限",

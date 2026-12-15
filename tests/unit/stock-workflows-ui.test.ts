@@ -966,7 +966,7 @@ describe("Stock UI components and workflow regressions", () => {
     const expiresAt = Date.now() + 90 * 86_400_000;
     const lot = { lotId: "track-10", code: "Batch", onHand: 10, available: 10, reserved: 0, revision: 1, expired: false, expiresAt };
     mockConvex.query.mockImplementation(name => {
-      if (name === "commerce/stockExpansion:lotBalances") return { tracking: true, canAdjust: true, onHand: 10, held: 0, expired: 0, sellable: 10, lots: [lot] };
+      if (name === "commerce/stockExpansion:lotBalances") return { tracking: true, canAdjust: true, canCorrect: true, onHand: 10, held: 0, expired: 0, sellable: 10, lots: [lot] };
       if (name === "commerce/stockExpansion:readLotCountSession") return null;
       if (name === getFunctionName(api.commerce.stockLots.previewLotCorrection)) {
         return {
@@ -1002,6 +1002,32 @@ describe("Stock UI components and workflow regressions", () => {
     }));
     expect(onSuccess).toHaveBeenCalledWith("Lot corrected · 1 change saved");
     expect(document.querySelector('[data-testid="correct-lot"]')).toBeNull();
+  });
+
+  it("names the placeholder lot instead of its code and date, offers it no correction, and labels the action by who may correct", async () => {
+    const branchId = mockBranch.current!.id;
+    const expiresAt = Date.now() + 90 * 86_400_000;
+    const batch = { lotId: "track-10", code: "Batch", onHand: 10, available: 10, reserved: 0, assigned: 0, revision: 1, expired: false, expiresAt, unidentified: false };
+    const placeholder = { lotId: "track-0", code: "Pre-tracking stock (verify lot)", onHand: 1, available: 0, reserved: 0, assigned: 0, revision: 1, expired: true, expiresAt: 1, unidentified: true };
+    mockConvex.query.mockImplementation(name => {
+      // An owner who only receives stock here: no count or adjust, but lot corrections.
+      if (name === "commerce/stockExpansion:lotBalances") {
+        return { tracking: true, canAdjust: false, canCorrect: true, onHand: 11, held: 0, assigned: 0, expired: 1, sellable: 10, lots: [batch, placeholder] };
+      }
+    });
+    const variant = {
+      variantId: "variant1" as Id<"productVariants">, productId: "product1" as Id<"products">, productName: "Product",
+      label: "Variant", sku: undefined, status: "active" as const, price: 100, onHand: 11, onOrder: 0,
+      revision: 0, needsRecount: false, lotTracked: true, hasBalance: true,
+    };
+    await act(async () => root.render(wrap(createElement(LotDetailPanel, { branchId, variant, onSuccess: vi.fn() }))));
+    expect(document.querySelector('[aria-label="Correct lot Batch"]')?.textContent).toBe("Correct");
+    const row = [...document.querySelectorAll("tbody tr")].find(item => item.textContent?.includes("Lot not identified"));
+    expect(row).toBeDefined();
+    expect(row!.textContent).not.toContain("Pre-tracking stock");
+    expect(row!.textContent).not.toContain("1970");
+    expect(row!.querySelector('[aria-label^="Correct"], [aria-label^="Details"]')).toBeNull();
+    expect(row!.querySelector('[aria-label="History of lot Lot not identified"]')).not.toBeNull();
   });
 
   it("keeps decimal and over-limit return lot input editable while blocking preview", async () => {

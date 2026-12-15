@@ -1033,7 +1033,7 @@
         "retry": "फिर से कोशिश करें",
         "actions": "लॉट के काम",
         "fixDate": "तारीख ठीक करें",
-        "fixDateFor": "{code} की तारीख ठीक करें",
+        "fixDateFor": "तारीख ठीक करें · {code}",
         "why": "कारण",
         "reasons": {
           "typed_wrong": "गलत टाइप हुआ",
@@ -1065,6 +1065,7 @@
           "view": "विवरण",
           "viewFor": "लॉट {code} का विवरण",
           "title": "लॉट {code} सुधारें",
+          "viewTitle": "लॉट का विवरण · {code}",
           "code": "लॉट कोड",
           "supplierCode": "सप्लायर लॉट",
           "expiry": "एक्सपायरी",

@@ -1033,7 +1033,7 @@
         "retry": "Erneut versuchen",
         "actions": "Aktionen für die Charge",
         "fixDate": "Datum korrigieren",
-        "fixDateFor": "Datum von {code} korrigieren",
+        "fixDateFor": "Datum korrigieren · {code}",
         "why": "Grund",
         "reasons": {
           "typed_wrong": "Falsch eingegeben",
@@ -1065,6 +1065,7 @@
           "view": "Ansehen",
           "viewFor": "Charge {code} ansehen",
           "title": "Charge {code} korrigieren",
+          "viewTitle": "Chargendetails · {code}",
           "code": "Chargencode",
           "supplierCode": "Lieferantencharge",
           "expiry": "Ablaufdatum",

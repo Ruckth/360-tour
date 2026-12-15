@@ -1033,7 +1033,7 @@
         "retry": "Reintentar",
         "actions": "Acciones del lote",
         "fixDate": "Corregir fecha",
-        "fixDateFor": "Corregir la fecha de {code}",
+        "fixDateFor": "Corregir fecha · {code}",
         "why": "Motivo",
         "reasons": {
           "typed_wrong": "Mal escrito",
@@ -1065,6 +1065,7 @@
           "view": "Detalles",
           "viewFor": "Detalles del lote {code}",
           "title": "Corregir el lote {code}",
+          "viewTitle": "Detalles del lote · {code}",
           "code": "Código de lote",
           "supplierCode": "Lote del proveedor",
           "expiry": "Caducidad",
