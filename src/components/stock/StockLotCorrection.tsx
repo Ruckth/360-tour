@@ -19,7 +19,7 @@ import { createOperationKey, parseStockError } from "./stock-format";
 export type LotCorrectionPreview = FunctionReturnType<typeof api.commerce.stockLots.previewLotCorrection>;
 export type LotDetails = LotCorrectionPreview["details"];
 type CorrectLotArgs = FunctionArgs<typeof api.commerce.stockLots.correctLot>;
-export type LotReason = CorrectLotArgs["reasonCode"];
+type LotReason = CorrectLotArgs["reasonCode"];
 type Translate = ReturnType<typeof useTranslations<"Commerce.stock.lots">>;
 
 const REASONS: readonly LotReason[] = ["typed_wrong", "supplier_changed", "other"];
