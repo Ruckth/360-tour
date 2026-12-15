@@ -1,7 +1,7 @@
 import { unsafeHref, withSearch, type AppHref, type Href } from "@/platform/href";
 import { isLowStock } from "convex/shared/commerce/stock";
 import { bahtToSatang, MAX_MONEY } from "convex/shared/money";
-import { resortMidnight, resortTodayIso } from "convex/shared/time";
+import { DAY_MS, resortDay, resortMidnight } from "convex/shared/time";
 import type { Tone } from "@/components/admin/status-tones";
 import { errorText } from "@/shared/format/errors";
 import { formatMoney, formatNumber } from "@/shared/format";
@@ -30,7 +30,7 @@ export function lotExpiryCheck(date: string, now = Date.now()): { kind: "expired
   const expiresAt = resortMidnight(date);
   if (!Number.isFinite(expiresAt)) return null;
   if (expiresAt <= now) return { kind: "expired" };
-  const days = Math.round((expiresAt - resortMidnight(resortTodayIso(now))) / 86_400_000);
+  const days = Math.round((expiresAt - resortDay(now)) / DAY_MS);
   return days <= LOT_SHORT_DATE_DAYS ? { kind: "short", days } : null;
 }
 export const STOCK_MAX_QUANTITY = 1_000_000;
@@ -391,7 +391,7 @@ export function invoiceVariance(invoiceTotal: number | undefined, acceptedValue:
 
 /** Whole days a hold has been open, with the queue's amber (>3 d) and red (>7 d) thresholds. */
 export function holdAge(createdAt: number, now = Date.now()) {
-  const days = Math.max(0, Math.floor((now - createdAt) / 86_400_000));
+  const days = Math.max(0, Math.floor((now - createdAt) / DAY_MS));
   const tone: Tone = days > 7 ? "danger" : days > 3 ? "warning" : "neutral";
   return { days, label: `Held ${days} d`, tone };
 }

@@ -3,6 +3,7 @@ import { reserveWrites } from '../lib/readBudget';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { CHECKOUT_STOCK_HOLD_MS, MAX_TRANSFER_LINES } from '../shared/commerce/caps';
+import { DAY_MS } from '../shared/time';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { sha256 } from '../shared/displayTokens';
@@ -453,7 +454,6 @@ export const findCountLot = staffQuery({
   },
 });
 
-const expiryDay = 24 * 60 * 60 * 1000;
 /** Tab counts stop at 101 rows; the list shows "100+" past 100. */
 const expiryCountCap = 100;
 
@@ -484,7 +484,7 @@ export const branchExpiryCounts = staffQuery({
     const count = async (from: number, to: number) => (await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt',
       q => q.eq('branchId', branchId).eq('inStock', true).gte('expiresAt', from).lte('expiresAt', to)).take(expiryCountCap + 1)).length;
     const [expired, week, month] = await Promise.all([
-      count(Number.MIN_SAFE_INTEGER, now), count(now + 1, now + 7 * expiryDay), count(now + 1, now + 30 * expiryDay),
+      count(Number.MIN_SAFE_INTEGER, now), count(now + 1, now + 7 * DAY_MS), count(now + 1, now + 30 * DAY_MS),
     ]);
     return { expired, week, month };
   },
@@ -500,7 +500,7 @@ export const branchExpiry = staffQuery({
   handler: async (ctx, args) => {
     await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');
     const now = Date.now();
-    const end = now + (args.window === 'expired' ? 0 : args.window === 'week' ? 7 : 30) * expiryDay;
+    const end = now + (args.window === 'expired' ? 0 : args.window === 'week' ? 7 : 30) * DAY_MS;
     const upcomingOnly = args.window === 'week' || args.window === 'month';
     const page = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt', q => {
       const range = q.eq('branchId', args.branchId).eq('inStock', true);

@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { resortMidnight, resortTodayIso } from "convex/shared/time";
+import { resortDay, resortMidnight, resortTodayIso } from "convex/shared/time";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
@@ -30,8 +30,6 @@ type Refusal = { kind: "stale"; by?: string; at?: number; current?: LotDetails }
 
 /** The lot names the sheets need from wherever they open. */
 export type LotLabel = { lotId: Id<"stockLots">; code: string; productName?: string; label?: string };
-
-const dayOf = (ms: number) => resortMidnight(resortTodayIso(ms));
 
 /** "Expiry: 30 Nov 2026 → 30 Nov 2027", one line per detail that differs. */
 export function detailChanges(t: Translate, before: LotDetails, after: LotDetails) {
@@ -267,7 +265,7 @@ function FixExpiryBody({ branchId, lot, likelyTypedWrong, onClose, onSaved, onBu
   const expiresAt = resortMidnight(iso);
   const same = iso === resortTodayIso(details.expiresAt);
   // Checked once a date is picked, so a lot whose wrong date is before its arrival opens on the hint.
-  const beforeArrival = !same && details.receivedAt !== undefined && expiresAt < dayOf(details.receivedAt);
+  const beforeArrival = !same && details.receivedAt !== undefined && expiresAt < resortDay(details.receivedAt);
   const held = same ? 0 : heldPast(preview, expiresAt);
   // Every branch holding the lot, this one included if it has any.
   const branches = preview.branches.length;
@@ -449,7 +447,7 @@ function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy, o
   const codeError = !code ? t("errors.codeRequired") : code.length > CODE_LIMIT ? t("errors.codeTooLong") : "";
   const arrivalFuture = changes.receivedAt !== undefined && changes.receivedAt > now;
   const datesChanged = changes.expiresAt !== undefined || changes.receivedAt !== undefined;
-  const beforeArrival = datesChanged && after.receivedAt !== undefined && after.expiresAt < dayOf(after.receivedAt);
+  const beforeArrival = datesChanged && after.receivedAt !== undefined && after.expiresAt < resortDay(after.receivedAt);
   const held = changes.expiresAt === undefined ? 0 : heldPast(preview, changes.expiresAt);
   const reasonMissing = !reason || (reason === "other" && !text.trim());
   const changed = Object.keys(changes).length;

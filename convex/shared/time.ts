@@ -26,4 +26,6 @@ export function resortLocalParts(instant: number): { date: string; time: string;
 /** Date/time input interpreted on the resort clock; never the browser clock. */
 export const resortDateTime = (date: string, time: string) => Date.parse(`${date}T${time}:00Z`) - RESORT_OFFSET_MS;
 export const resortMidnight = (date: string) => resortDateTime(date, '00:00');
+/** The resort midnight that starts the day an instant falls on. */
+export const resortDay = (instant: number) => resortMidnight(resortTodayIso(instant));
 export const resortTime24 = (instant: number) => resortLocalParts(instant).time;

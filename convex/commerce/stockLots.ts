@@ -7,7 +7,7 @@ import { internalMutation, staffMutation, staffQuery, type StaffActor } from '..
 import { readBranch } from '../branches/model';
 import { readBudget, reserveWrites } from '../lib/readBudget';
 import { canReadCheckoutOrder } from '../pos/model';
-import { DAY_MS, resortMidnight, resortTodayIso } from '../shared/time';
+import { DAY_MS, resortDay } from '../shared/time';
 import { readStockAccess, requireStockAccess } from './private/stockAccess';
 import {
   activeReservations, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, maxActiveReservations, maxBinPositions, readBinPositions, stockAvailability,
@@ -61,14 +61,14 @@ async function readExpiredLots(ctx: QueryCtx, branchId: Id<'branches'>, now: num
     if (!lot) return [];
     const variant = variants.get(row.variantId);
     const unidentified = isPlaceholderLot(lot.code);
-    const arrivalDay = lot.receivedAt === undefined || unidentified ? undefined : resortMidnight(resortTodayIso(lot.receivedAt));
+    const arrivalDay = lot.receivedAt === undefined || unidentified ? undefined : resortDay(lot.receivedAt);
     return [{
       lotId: lot._id, variantId: row.variantId, revision: row.revision ?? 0,
       productName: variant?.productName, label: variant?.label,
       code: lot.code, unidentified, expiresAt: lot.expiresAt, receivedAt: lot.receivedAt, onHand: row.onHand,
       // A person who corrected the expiry has checked it: it stands, however soon after arrival.
       likelyTypedWrong: arrivalDay !== undefined && lot.expiryCorrectedAt === undefined && lot.expiresAt < arrivalDay + LIKELY_TYPED_WRONG_DAYS * DAY_MS,
-      daysAfterArrival: arrivalDay === undefined ? undefined : Math.round((resortMidnight(resortTodayIso(lot.expiresAt)) - arrivalDay) / DAY_MS),
+      daysAfterArrival: arrivalDay === undefined ? undefined : Math.round((resortDay(lot.expiresAt) - arrivalDay) / DAY_MS),
     }];
   }))).flat();
   lots.sort((a, b) => Number(b.likelyTypedWrong) - Number(a.likelyTypedWrong) || a.expiresAt - b.expiresAt);
@@ -483,7 +483,7 @@ export const correctLot = staffMutation({
     const arrivalChanged = after.receivedAt !== before.receivedAt;
     if (after.receivedAt !== undefined && (dateChanged || arrivalChanged)) {
       // Lots without an arrival date (converted, or first seen in a count) skip this check.
-      const arrivedAt = resortMidnight(resortTodayIso(after.receivedAt));
+      const arrivedAt = resortDay(after.receivedAt);
       if (after.expiresAt < arrivedAt) stockError('LOT_EXPIRY_BEFORE_ARRIVAL', "The expiry can't be before the day this lot arrived.", { arrivedAt });
     }
     if (after.expiresAt < before.expiresAt) {
