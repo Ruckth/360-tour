@@ -79,7 +79,7 @@ export function countLineBase(round: RoundRef, variant: Doc<'productVariants'>, 
   return {
     sessionId: round._id, branchId: round.branchId, variantId: variant._id,
     barcode: variant.barcode?.trim() || undefined, sku: variant.sku, label,
-    status: 'pending', snapshotOnHand: 0, snapshotRevision: 0, changed: false, overRule: false, recountRound: 0, revision: 0,
+    status: 'pending', snapshotOnHand: 0, changed: false, overRule: false, recountRound: 0, revision: 0,
   };
 }
 
@@ -128,7 +128,7 @@ export async function insertCountLines(ctx: MutationCtx, seeds: CountLineSeed[])
  */
 export async function addNewStockToOpenCount(ctx: MutationCtx, movement: {
   branchId: Id<'branches'>; variantId: Id<'productVariants'>; delta: number; kind: Doc<'stockMovements'>['kind'];
-  movementId: Id<'stockMovements'>; variant: Doc<'productVariants'>; level: { onHand: number; revision: number };
+  movementId: Id<'stockMovements'>; variant: Doc<'productVariants'>; level: { onHand: number };
   /** The ledger wrote lot allocations for this movement (only lot-tracked stock has them). */
   lotEvidence: boolean;
 }) {
@@ -149,7 +149,7 @@ export async function addNewStockToOpenCount(ctx: MutationCtx, movement: {
   const seeds: CountLineSeed[] = [];
   if (!evidence) {
     if (await firstCountLineForItem(ctx, sessionId, variantId)) return;
-    seeds.push({ ...await seed(), snapshotOnHand: movement.level.onHand, snapshotRevision: movement.level.revision });
+    seeds.push({ ...await seed(), snapshotOnHand: movement.level.onHand });
   } else {
     for (const lotId of new Set(evidence.allocations.map(row => row.lotId))) {
       if (await expansionRead(ctx, () => lotLines(lotId).first())) continue;
@@ -165,7 +165,7 @@ export async function addNewStockToOpenCount(ctx: MutationCtx, movement: {
       if (!wholeBranch) continue;
       const balance = await expansionRead(ctx, () => ctx.db.query('stockLotBalances')
         .withIndex('by_branchId_and_lotId', q => q.eq('branchId', branchId).eq('lotId', lotId)).unique());
-      seeds.push({ ...await seed(), lotId, snapshotOnHand: balance?.onHand ?? 0, snapshotRevision: balance?.revision ?? 0 });
+      seeds.push({ ...await seed(), lotId, snapshotOnHand: balance?.onHand ?? 0 });
     }
   }
   if (seeds.length) await insertCountLines(ctx, seeds);

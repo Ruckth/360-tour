@@ -688,7 +688,7 @@ it('says more than 100 items got stock when approve finds more new stock than it
   await f.t.run(async ctx => {
     for (let i = 0; i < 101; i++) {
       await ctx.db.insert('stockCountLines', {
-        sessionId, branchId: f.branchId, variantId: f.robe, label: `New ${i}`, status: 'pending', snapshotOnHand: 1, snapshotRevision: 0,
+        sessionId, branchId: f.branchId, variantId: f.robe, label: `New ${i}`, status: 'pending', snapshotOnHand: 1,
         changed: false, overRule: false, recountRound: 0, revision: 0, addedAfterStart: true, newStockPending: true,
       });
     }
@@ -983,7 +983,7 @@ it('skips a found lot that turns out to be a lot the round lists in its own row'
     const lot = (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', f.serum).eq('code', 'L-0800')).unique())!;
     await ctx.db.insert('stockCountLines', {
       sessionId, branchId: f.branchId, variantId: f.serum, lotId: lot._id, label: 'Serum · Standard', status: 'counted',
-      snapshotOnHand: 0, snapshotRevision: 0, countedQty: 0, countedAt: Date.now(), systemAtCount: 0, diff: 0,
+      snapshotOnHand: 0, countedQty: 0, countedAt: Date.now(), systemAtCount: 0, diff: 0,
       changed: false, overRule: false, recountRound: 0, revision: 1,
     });
   });
@@ -1199,7 +1199,7 @@ it('finds a found lot whose code was taken among many tied found lots, and refus
   const expiresAt = Date.now() + 60 * DAY;
   const found = (code: string, countedQty: number, lotId?: Id<'stockLots'>) => ({
     sessionId, branchId: f.branchId, variantId: f.serum, lotId, foundLot: { code, expiresAt }, label: 'Serum · Standard', status: 'counted' as const,
-    snapshotOnHand: 0, snapshotRevision: 0, countedQty, countedAt: Date.now(), systemAtCount: 0, diff: countedQty,
+    snapshotOnHand: 0, countedQty, countedAt: Date.now(), systemAtCount: 0, diff: countedQty,
     changed: false, overRule: false, recountRound: 0, revision: 1,
   });
   // 60 found lots already tied to real lots (codes sorting first), then one whose code another lot took with another expiry.
@@ -1544,7 +1544,7 @@ it('counts the changed lines that would end below 0 at posting, from live stock,
   await f.t.run(async ctx => {
     const robe = (await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q => q.eq('sessionId', sessionId).eq('variantId', f.robe)).first())!;
     const fields = {
-      sessionId, branchId: robe.branchId, variantId: robe.variantId, status: 'counted' as const, snapshotOnHand: 10, snapshotRevision: robe.snapshotRevision,
+      sessionId, branchId: robe.branchId, variantId: robe.variantId, status: 'counted' as const, snapshotOnHand: 10,
       countedQty: 0, systemAtCount: 10, changed: true, overRule: false, recountRound: 0, revision: 1,
     };
     for (let i = 0; i < 60; i++) await ctx.db.insert('stockCountLines', { ...fields, label: `Robe copy ${i}`, diff: -10 });

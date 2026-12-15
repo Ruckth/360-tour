@@ -198,10 +198,10 @@ async function itemLines(ctx: QueryCtx, session: Session, variant: Doc<'productV
     return [{ ...base, binId, snapshotOnHand: positions[0]?.quantity ?? 0 }];
   }
   if (tracked) {
-    return (await physicalLots(ctx, scope)).map(row => ({ ...base, lotId: row.lotId, snapshotOnHand: row.onHand, snapshotRevision: row.revision ?? 0 }));
+    return (await physicalLots(ctx, scope)).map(row => ({ ...base, lotId: row.lotId, snapshotOnHand: row.onHand }));
   }
   const balance = level === undefined ? await readStockLevel(ctx, session.branchId, variant._id) : level;
-  return [{ ...base, snapshotOnHand: balance?.onHand ?? 0, snapshotRevision: balance?.revision ?? 0 }];
+  return [{ ...base, snapshotOnHand: balance?.onHand ?? 0 }];
 }
 
 /** Drops lines the round already has: stock that arrived while it was preparing may have added them first. */
@@ -910,7 +910,7 @@ export async function addFoundLotToCount(ctx: MutationCtx, actor: StaffActor, ar
     q.eq('branchId', session.branchId).eq('lotId', lot._id)).unique()) : null;
   const seed: CountLineSeed = {
     ...countLineBase(session, variant, await countItemLabel(ctx, variant)), lotId: lot?._id, binId: session.scope.binId,
-    ...(balance?.inStock ? { snapshotRevision: balance.revision ?? 0 } : { foundLot: { code, expiresAt: args.expiresAt } }),
+    ...(balance?.inStock ? {} : { foundLot: { code, expiresAt: args.expiresAt } }),
   };
   const [lineId] = await insertCountLines(ctx, [{ ...seed, snapshotOnHand: await liveBalance(ctx, seed) }]);
   await touchSession(ctx, session, 1);

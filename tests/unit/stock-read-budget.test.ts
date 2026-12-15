@@ -211,7 +211,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         const counted = i % 2 === 0;
         await ctx.db.insert('stockCountLines', {
           sessionId: countSessionId, branchId: hotBranchId, variantId: variantIds[i % 60], label: `Item ${i} · 50ml`, sku: `SKU-${i}`,
-          status: counted ? 'counted' : 'pending', snapshotOnHand: 500, snapshotRevision: 1,
+          status: counted ? 'counted' : 'pending', snapshotOnHand: 500,
           ...(counted ? { countedQty: 499, countedAt: now, systemAtCount: 500, diff: -1 } : {}),
           changed: counted, overRule: false, recountRound: 0, revision: counted ? 1 : 0,
         });
@@ -225,7 +225,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         const counted = i % 2 === 0;
         const lineId = await ctx.db.insert('stockCountLines', {
           sessionId: reviewSessionId, branchId: hotBranchId, variantId: variantIds[i % 60], label: `Item ${i} · 50ml`, sku: `SKU-${i}`,
-          status: counted ? 'counted' : 'pending', snapshotOnHand: 500, snapshotRevision: 1,
+          status: counted ? 'counted' : 'pending', snapshotOnHand: 500,
           ...(counted ? { countedQty: 499, countedAt: now - 500, countedByLabel: 'buyer20@example.com', systemAtCount: 500, diff: -1 } : {}),
           changed: counted, overRule: false, recountRound: 0, revision: counted ? 1 : 0,
         });
@@ -538,7 +538,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
         const changed = i % 2 === 0;
         await ctx.db.insert('stockCountLines', {
           sessionId, branchId: setup.hotBranchId, variantId: setup.variantIds[(i % 58) + 2], label: `Item ${i} · 50ml`, sku: `SKU-${i}`,
-          status: 'counted', snapshotOnHand: 500, snapshotRevision: 1, countedQty: changed ? 499 : 500, countedAt: now, systemAtCount: 500,
+          status: 'counted', snapshotOnHand: 500, countedQty: changed ? 499 : 500, countedAt: now, systemAtCount: 500,
           diff: changed ? -1 : 0, changed, overRule: false, recountRound: 0, revision: 1, ...(changed ? { reasonCode: 'entry_error' } : {}),
         });
       }
@@ -610,7 +610,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       // Every lot counted one short: each line moves units out of a bin and may release a hold before its movement.
       for (const line of lines) {
         await ctx.db.insert('stockCountLines', {
-          sessionId, branchId, ...line, status: 'counted', snapshotOnHand: 5, snapshotRevision: 1, countedQty: 4, countedAt: now,
+          sessionId, branchId, ...line, status: 'counted', snapshotOnHand: 5, countedQty: 4, countedAt: now,
           systemAtCount: 5, diff: -1, changed: true, overRule: false, recountRound: 0, revision: 1, reasonCode: 'damaged',
         });
       }

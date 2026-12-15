@@ -54,7 +54,7 @@ export const stockCountTables = {
     foundLot: v.optional(foundLot),
     barcode: v.optional(v.string()), sku: v.optional(v.string()), label: v.string(),
     status: countLineStatus,
-    snapshotOnHand: v.number(), snapshotRevision: v.number(),
+    snapshotOnHand: v.number(),
     countedQty: v.optional(v.number()), countedAt: v.optional(v.number()),
     /** Who saved the current count, shown at review and kept in the first count when a line goes back. */
     countedByLabel: v.optional(v.string()),

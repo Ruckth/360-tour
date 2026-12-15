@@ -190,7 +190,7 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
   await finalizeExpansion?.(movementId);
   // Stock that arrives while a count round is open joins it as an uncounted line. With no round open: one indexed read.
   await addNewStockToOpenCount(ctx, {
-    branchId, variantId, delta, kind, movementId, variant, level: { onHand: after, revision }, lotEvidence: finalizeExpansion !== undefined,
+    branchId, variantId, delta, kind, movementId, variant, level: { onHand: after }, lotEvidence: finalizeExpansion !== undefined,
   });
   return { movementId, before, after };
 }

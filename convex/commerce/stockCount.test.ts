@@ -120,7 +120,7 @@ async function fixture() {
 }
 
 const refusal = (code: string) => ({ data: expect.objectContaining({ code }) as unknown });
-const SYSTEM_FIELDS = ['snapshotOnHand', 'snapshotRevision', 'systemAtCount', 'diff', 'changed', 'overRule', 'firstCount', 'onHand', 'frozenDelta'];
+const SYSTEM_FIELDS = ['snapshotOnHand', 'systemAtCount', 'diff', 'changed', 'overRule', 'firstCount', 'onHand', 'frozenDelta'];
 
 /** Walks a whole response: no system quantity, at any depth. */
 function expectBlind(value: unknown, path = 'response') {
@@ -635,7 +635,7 @@ it('finds a lot’s own line however many lines the item has, so new stock never
       lotId = await ctx.db.insert('stockLots', { variantId: f.serum, code: `X-${i}`, expiresAt });
       await ctx.db.insert('stockCountLines', {
         sessionId, branchId: f.branchId, variantId: f.serum, lotId, label: 'Serum · Standard', status: 'pending',
-        snapshotOnHand: 0, snapshotRevision: 0, changed: false, overRule: false, recountRound: 0, revision: 0,
+        snapshotOnHand: 0, changed: false, overRule: false, recountRound: 0, revision: 0,
       });
     }
     return lotId!;
