@@ -1,125 +1,48 @@
 // @vitest-environment edge-runtime
-import { convexTest } from 'convex-test';
-import type { FunctionArgs } from 'convex/server';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
-import schema from '../schema';
-import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
+import { seedTestBranch } from '../testing/staff.test-support';
+import { addCountStaff, countBase, refusal, seedCountItem, fakeCountTimers } from '../testing/stockCount.test-support';
 import { emptyStockRoles } from './private/stockAccess';
 import { prepareCountPage } from './private/stockCount';
 import { stockSearchFields } from './private/stockCatalog';
 import { writeStockMovement } from './private/stockLedger';
 
-const modules = import.meta.glob('/convex/**/*.ts');
 const count = api.commerce.stockCount;
 const stock = api.commerce.stock;
 const page = { numItems: 25, cursor: null };
 const DAY = 86_400_000;
 
-// Scheduled pages and lot-expiry timers run only when a test drains them; the clock itself stays real.
-beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
-afterEach(() => { vi.useRealTimers(); });
-
-type Item = { name: string; sku?: string; barcode?: string; onHand?: number; tracked?: { code: string; quantity: number }[];
-  status?: 'active' | 'archived'; needsRecount?: boolean; categoryId?: Id<'productCategories'> };
-
-async function seedItem(ctx: MutationCtx, branchId: Id<'branches'>, categoryId: Id<'productCategories'>, item: Item) {
-  const status = item.status ?? 'active';
-  const productId = await ctx.db.insert('products', {
-    categoryId: item.categoryId ?? categoryId, name: item.name, status, vatProfile: 'standard', options: [],
-    minPrice: 1000, maxPrice: 1000, variantCount: 1, sort: 0, revision: 1,
-  });
-  const variantId = await ctx.db.insert('productVariants', {
-    productId, optionValueIds: [], label: 'Standard', sku: item.sku, barcode: item.barcode, price: 1000, status, revision: 1,
-    ...stockSearchFields({ name: item.name, status }, { label: 'Standard', sku: item.sku, barcode: item.barcode }),
-  });
-  if (item.tracked) {
-    await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: 1 });
-    for (const lot of item.tracked) {
-      await writeStockMovement(ctx, {
-        branchId, variantId, delta: lot.quantity, kind: 'opening', sourceKey: `seed:${variantId}:${lot.code}`, actor: 'seed',
-        lotReceipt: { code: lot.code, expiresAt: Date.now() + 90 * DAY },
-      });
-    }
-  } else if (item.onHand !== undefined) {
-    await writeStockMovement(ctx, { branchId, variantId, delta: item.onHand, kind: 'opening', sourceKey: `seed:${variantId}`, actor: 'seed', allowNegative: true });
-  }
-  if (item.needsRecount) {
-    const level = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique();
-    if (level) await ctx.db.patch(level._id, { needsRecount: true });
-    else await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 0, revision: 1, needsRecount: true });
-  }
-  return variantId;
-}
+fakeCountTimers();
 
 async function fixture() {
-  const t = convexTest(schema, modules);
-  const owner = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'owner' });
-  const lead = t.withIdentity({ email: 'ploy@example.com', emailVerified: true, tokenIdentifier: 'lead' });
-  const receiver = t.withIdentity({ email: 'nok@example.com', emailVerified: true, tokenIdentifier: 'receiver' });
-  const second = t.withIdentity({ email: 'aom@example.com', emailVerified: true, tokenIdentifier: 'second' });
-  const requester = t.withIdentity({ email: 'mai@example.com', emailVerified: true, tokenIdentifier: 'requester' });
+  const base = await countBase();
+  const { t, branchId, otherBranchId } = base;
   const ids = await t.run(async ctx => {
-    const branchId = await seedTestBranch(ctx);
-    const otherBranchId = await seedTestBranch(ctx, 'beach-shop');
-    const grant = (email: string, tokenIdentifier: string, role: 'manager' | 'cashier') => ctx.db.insert('staffGrants', {
-      role, branchIds: [branchId, otherBranchId], email, tokenIdentifier, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com',
-    });
-    const leadId = await grant('ploy@example.com', 'lead', 'manager');
-    const receiverId = await grant('nok@example.com', 'receiver', 'cashier');
-    const secondId = await grant('aom@example.com', 'second', 'cashier');
-    const requesterId = await grant('mai@example.com', 'requester', 'cashier');
-    for (const [staffGrantId, roles] of [
-      [leadId, { ...emptyStockRoles, lead: true, receiver: true }],
-      [receiverId, { ...emptyStockRoles, receiver: true }],
-      [secondId, { ...emptyStockRoles, receiver: true }],
-      [requesterId, { ...emptyStockRoles, requester: true }],
-    ] as const) {
-      for (const b of [branchId, otherBranchId]) {
-        await ctx.db.insert('stockGrants', { branchId: b, staffGrantId, roles, revision: 1, changedBy: 'owner', changedAt: 1 });
-      }
-    }
+    const staff = (email: string, tokenIdentifier: string, role: 'manager' | 'cashier', roles: Parameters<typeof addCountStaff>[1]['roles']) =>
+      addCountStaff(ctx, { email, tokenIdentifier, role, branchIds: [branchId, otherBranchId], roles });
+    const leadId = await staff('ploy@example.com', 'lead', 'manager', { lead: true, receiver: true });
+    const receiverId = await staff('nok@example.com', 'receiver', 'cashier', { receiver: true });
+    const secondId = await staff('aom@example.com', 'second', 'cashier', { receiver: true });
+    const requesterId = await staff('mai@example.com', 'requester', 'cashier', { requester: true });
     const categoryId = await ctx.db.insert('productCategories', { name: 'Spa shop', sort: 0 });
     const otherCategoryId = await ctx.db.insert('productCategories', { name: 'Snacks', sort: 1 });
-    const robe = await seedItem(ctx, branchId, categoryId, { name: 'Robe', sku: 'ROB-1', barcode: '8850001', onHand: 10 });
-    const serum = await seedItem(ctx, branchId, categoryId, { name: 'Serum', sku: 'SER-1', barcode: '8850002', tracked: [{ code: 'L-0390', quantity: 4 }, { code: 'L-0431', quantity: 6 }] });
-    const unstocked = await seedItem(ctx, branchId, otherCategoryId, { name: 'Candle', sku: 'CAN-1' });
-    const archived = await seedItem(ctx, branchId, otherCategoryId, { name: 'Old soap', sku: 'OLD-1', onHand: 3, status: 'archived' });
-    const archivedEmpty = await seedItem(ctx, branchId, otherCategoryId, { name: 'Gone tea', sku: 'TEA-1', onHand: 0, status: 'archived' });
-    const recount = await seedItem(ctx, branchId, otherCategoryId, { name: 'Oil', sku: 'OIL-1', status: 'archived', needsRecount: true });
+    const robe = await seedCountItem(ctx, branchId, categoryId, { name: 'Robe', sku: 'ROB-1', barcode: '8850001', onHand: 10 });
+    const serum = await seedCountItem(ctx, branchId, categoryId, { name: 'Serum', sku: 'SER-1', barcode: '8850002', tracked: [{ code: 'L-0390', quantity: 4 }, { code: 'L-0431', quantity: 6 }] });
+    const unstocked = await seedCountItem(ctx, branchId, otherCategoryId, { name: 'Candle', sku: 'CAN-1' });
+    const archived = await seedCountItem(ctx, branchId, otherCategoryId, { name: 'Old soap', sku: 'OLD-1', onHand: 3, status: 'archived' });
+    const archivedEmpty = await seedCountItem(ctx, branchId, otherCategoryId, { name: 'Gone tea', sku: 'TEA-1', onHand: 0, status: 'archived' });
+    const recount = await seedCountItem(ctx, branchId, otherCategoryId, { name: 'Oil', sku: 'OIL-1', status: 'archived', needsRecount: true });
     const binId = await ctx.db.insert('stockBins', { branchId, name: 'Shop shelf C', normalizedName: 'shop shelf c' });
     const emptyBinId = await ctx.db.insert('stockBins', { branchId, name: 'Back room', normalizedName: 'back room' });
     await ctx.db.insert('stockBinPositions', { branchId, variantId: robe, binId, quantity: 4 });
-    return { branchId, otherBranchId, leadId, receiverId, secondId, requesterId, categoryId, otherCategoryId, robe, serum, unstocked, archived, archivedEmpty, recount, binId, emptyBinId };
+    return { leadId, receiverId, secondId, requesterId, categoryId, otherCategoryId, robe, serum, unstocked, archived, archivedEmpty, recount, binId, emptyBinId };
   });
-  const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);
-  const start = async (args: Partial<FunctionArgs<typeof count.startCount>> = {}, as = lead) => {
-    const sessionId = await as.mutation(count.startCount, {
-      branchId: ids.branchId, operationKey: `start-${Math.random().toString(36).slice(2)}`, scope: { kind: 'branch' }, ...args,
-    });
-    await drain();
-    return sessionId;
-  };
-  const lines = async (sessionId: Id<'stockCountSessions'>, as = lead, status?: 'pending' | 'counted' | 'recount') => {
-    const rows = [];
-    let cursor: string | null = null;
-    for (;;) {
-      const result: { page: Record<string, unknown>[]; isDone: boolean; continueCursor: string } = await as.query(count.countLines, {
-        branchId: ids.branchId, sessionId, status, paginationOpts: { numItems: 25, cursor },
-      });
-      rows.push(...result.page);
-      if (result.isDone) return rows;
-      cursor = result.continueCursor;
-    }
-  };
-  const level = (variantId: Id<'productVariants'>, branchId = ids.branchId) => t.run(ctx => ctx.db.query('stockLevels')
-    .withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique());
-  return { t, owner, lead, receiver, second, requester, ...ids, drain, start, lines, level };
+  return { ...base, requester: base.as('mai@example.com', 'requester'), ...ids };
 }
 
-const refusal = (code: string) => ({ data: expect.objectContaining({ code }) as unknown });
 const SYSTEM_FIELDS = ['snapshotOnHand', 'systemAtCount', 'diff', 'changed', 'overRule', 'firstCount', 'onHand', 'frozenDelta'];
 
 /** Walks a whole response: no system quantity, at any depth. */
@@ -210,7 +133,7 @@ it('builds Items, Bin and Category lines and refuses an empty bin or too many it
 it('prepares a round of more than 100 lines over several scheduled pages', async () => {
   const f = await fixture();
   await f.t.run(async ctx => {
-    for (let i = 0; i < 130; i++) await seedItem(ctx, f.branchId, f.categoryId, { name: `Bulk ${i}`, onHand: i % 3 });
+    for (let i = 0; i < 130; i++) await seedCountItem(ctx, f.branchId, f.categoryId, { name: `Bulk ${i}`, onHand: i % 3 });
   });
   const sessionId = await f.lead.mutation(count.startCount, { branchId: f.branchId, operationKey: 'bulk', scope: { kind: 'branch' } });
   await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ state: 'preparing' });
@@ -251,7 +174,7 @@ it('prepares a Category round of products with many variants in bounded runs', a
 it('records a failed prepare run on the round and lets a lead retry it', async () => {
   const f = await fixture();
   const crowded = await f.t.run(async ctx => {
-    const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Crowded', tracked: [] });
+    const variantId = await seedCountItem(ctx, f.branchId, f.categoryId, { name: 'Crowded', tracked: [] });
     const { productId } = (await ctx.db.get(variantId))!;
     // More lots in stock than one item may hold: reading them fails until the data is repaired.
     for (let i = 0; i < 101; i++) {
@@ -284,10 +207,10 @@ it('lists every item with stock when a sale moves a balance row between prepare 
   const shelf = await f.t.run(async ctx => {
     // With the fixture's 4 lines, 48 items of two lots fill the first run right before the archived items.
     for (let i = 0; i < 48; i++) {
-      await seedItem(ctx, f.branchId, f.categoryId, { name: `Kit ${i}`, tracked: [{ code: `K${i}-A`, quantity: 1 }, { code: `K${i}-B`, quantity: 1 }] });
+      await seedCountItem(ctx, f.branchId, f.categoryId, { name: `Kit ${i}`, tracked: [{ code: `K${i}-A`, quantity: 1 }, { code: `K${i}-B`, quantity: 1 }] });
     }
     const ids: Id<'productVariants'>[] = [];
-    for (let i = 0; i < 5; i++) ids.push(await seedItem(ctx, f.branchId, f.otherCategoryId, { name: `Shelf ${i}`, onHand: 1, status: 'archived' }));
+    for (let i = 0; i < 5; i++) ids.push(await seedCountItem(ctx, f.branchId, f.otherCategoryId, { name: `Shelf ${i}`, onHand: 1, status: 'archived' }));
     return ids;
   });
   const sessionId = await f.lead.mutation(count.startCount, { branchId: f.branchId, operationKey: 'moved-row', scope: { kind: 'branch' } });
@@ -520,7 +443,7 @@ it('adds a pending line for stock that arrives after a whole-branch count starts
   const rows = await f.lines(sessionId);
   await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: rows.map(row => save(row._id as Id<'stockCountLines'>, 1, 0, `n-${String(row._id)}`)) });
   const fresh = await f.t.run(async ctx => {
-    const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Late delivery', status: 'archived' });
+    const variantId = await seedCountItem(ctx, f.branchId, f.categoryId, { name: 'Late delivery', status: 'archived' });
     await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 5, kind: 'purchase_receipt', sourceKey: 'late', actor: 'buyer' });
     await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 1, kind: 'purchase_receipt', sourceKey: 'late-2', actor: 'buyer' });
     await writeStockMovement(ctx, { branchId: f.branchId, variantId: f.serum, delta: 2, kind: 'transfer_in', sourceKey: 'late-lot', actor: 'buyer', lotReceipt: { code: 'L-0777', expiresAt: Date.now() + 100 * DAY } });
@@ -556,7 +479,7 @@ it('lists new stock right away however many movements came first, and a full sen
   await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: rows.map(row => save(row._id as Id<'stockCountLines'>, 1, 0, `n-${String(row._id)}`)) });
   const late = await f.t.run(async ctx => {
     for (let i = 0; i < 200; i++) await writeStockMovement(ctx, { branchId: f.branchId, variantId: f.robe, delta: 1, kind: 'purchase_receipt', sourceKey: `robe:${i}`, actor: 'buyer' });
-    const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Late item', status: 'archived' });
+    const variantId = await seedCountItem(ctx, f.branchId, f.categoryId, { name: 'Late item', status: 'archived' });
     await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 7, kind: 'purchase_receipt', sourceKey: 'late', actor: 'buyer' });
     return variantId;
   });
@@ -578,7 +501,7 @@ it('sends within the read budget after hundreds of receipts since the start', as
   for (const kind of ['purchase_receipt', 'direct_receipt', 'transfer_in', 'opening'] as const) {
     for (let b = 0; b < 4; b++) await f.t.run(async ctx => {
       for (let i = b * 40; i < b * 40 + 40; i++) {
-        const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: `New ${kind} ${i}` });
+        const variantId = await seedCountItem(ctx, f.branchId, f.categoryId, { name: `New ${kind} ${i}` });
         await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 1, kind, sourceKey: `r:${kind}:${i}`, actor: 'buyer' });
       }
     });
@@ -659,7 +582,7 @@ it('adds new stock to an open round without reading or writing the round documen
   await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: rows.map(row => save(row._id as Id<'stockCountLines'>, 1, 0, `n-${String(row._id)}`)) });
   const expiresAt = Date.now() + 120 * DAY;
   const found = await f.receiver.mutation(count.addFoundLot, { branchId: f.branchId, sessionId, variantId: f.serum, code: 'L-9100', expiresAt });
-  const fresh = await f.t.run(ctx => seedItem(ctx, f.branchId, f.categoryId, { name: 'Late kit', status: 'archived' }));
+  const fresh = await f.t.run(ctx => seedCountItem(ctx, f.branchId, f.categoryId, { name: 'Late kit', status: 'archived' }));
   const round = await f.t.run(ctx => ctx.db.get(sessionId));
   const movements: [string, (ctx: MutationCtx) => Promise<unknown>][] = [
     ['receipt of a new item', ctx => writeStockMovement(ctx, { branchId: f.branchId, variantId: fresh, delta: 3, kind: 'purchase_receipt', sourceKey: 'rs-1', actor: 'buyer' })],
@@ -693,7 +616,7 @@ it('lets new stock be counted while the round waits for review or a recount, and
   await f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId });
   const header = () => f.lead.query(count.countSession, { branchId: f.branchId, sessionId });
   const receive = (name: string) => f.t.run(async ctx => {
-    const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name, status: 'archived' });
+    const variantId = await seedCountItem(ctx, f.branchId, f.categoryId, { name, status: 'archived' });
     await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 2, kind: 'purchase_receipt', sourceKey: name, actor: 'buyer' });
   });
   const robe = lineFor(rows, 'Robe');
@@ -871,7 +794,7 @@ it('keeps a round within the line cap: items whole, partial when new stock is cu
   const branch = await f.start();
   await f.t.run(ctx => ctx.db.patch(branch, { totals: { ...full, lines: 5_000, counted: 5_000 } }));
   await f.t.run(async ctx => {
-    const variantId = await seedItem(ctx, f.branchId, f.categoryId, { name: 'Over the cap', status: 'archived' });
+    const variantId = await seedCountItem(ctx, f.branchId, f.categoryId, { name: 'Over the cap', status: 'archived' });
     await writeStockMovement(ctx, { branchId: f.branchId, variantId, delta: 2, kind: 'purchase_receipt', sourceKey: 'over-cap', actor: 'buyer' });
   });
   const header = () => f.lead.query(count.countSession, { branchId: f.branchId, sessionId: branch });
@@ -888,7 +811,7 @@ it('keeps a round within the line cap: items whole, partial when new stock is cu
 
 it('refuses to add an item that brings no lines and leaves the round as it was', async () => {
   const f = await fixture();
-  const gel = await f.t.run(ctx => seedItem(ctx, f.branchId, f.categoryId, { name: 'Gel', tracked: [] }));
+  const gel = await f.t.run(ctx => seedCountItem(ctx, f.branchId, f.categoryId, { name: 'Gel', tracked: [] }));
   const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } });
   const before = await f.lead.query(count.countSession, { branchId: f.branchId, sessionId });
   await expect(f.lead.mutation(count.addCountItem, { branchId: f.branchId, sessionId, variantId: gel })).rejects.toMatchObject({
