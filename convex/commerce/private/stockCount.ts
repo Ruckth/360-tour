@@ -33,8 +33,8 @@ const MAX_OPEN_ROUNDS = 200;
 
 type Session = Doc<'stockCountSessions'>;
 type Line = Doc<'stockCountLines'>;
-export type CountScopeInput = Infer<typeof countScopeInput>;
-export type CountEntryInput = {
+type CountScopeInput = Infer<typeof countScopeInput>;
+type CountEntryInput = {
   lineId: Id<'stockCountLines'>; quantity: number; mode: Infer<typeof countEntryMode>; clientKey: string; expectedRevision: number;
   /** "Matches the system": the count is the line's live balance when the save lands (open rounds only). */
   matchSystem?: boolean;
@@ -95,7 +95,7 @@ function requireTakingCounts(session: Session) {
 }
 
 /** Why one line of a batch takes no count now; the rest of the batch still saves. */
-export type CountLineRefusal = {
+type CountLineRefusal = {
   code: 'COUNT_LINE_NOT_FOUND' | 'COUNT_LINE_LOCKED' | 'COUNT_RECOUNT_NOT_YOURS' | 'COUNT_NOT_COUNTING' | 'COUNT_TOO_LARGE' | 'INVALID_COUNT_QUANTITY';
   message: string;
 };
@@ -692,7 +692,7 @@ function conflictResult(line: Line, clientKey: string) {
   };
 }
 
-export type CountSaveResult =
+type CountSaveResult =
   | { kind: 'saved'; lineId: Id<'stockCountLines'>; clientKey: string; countedQty: number; revision: number }
   | ReturnType<typeof conflictResult>
   | ({ kind: 'refused'; lineId: Id<'stockCountLines'>; clientKey: string } & CountLineRefusal);
