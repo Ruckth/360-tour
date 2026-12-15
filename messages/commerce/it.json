@@ -1142,7 +1142,7 @@
             "month": "Prossimi 30 giorni"
           },
           "loading": "Caricamento scadenze dei lotti",
-          "empty": "Nessun lotto con giacenza in questo periodo.",
+          "empty": "Nessun lotto con giacenza scade in questo periodo.",
           "item": "Articolo",
           "lot": "Lotto senza codice",
           "onHand": "{count} in giacenza",

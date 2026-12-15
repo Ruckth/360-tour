@@ -1142,7 +1142,7 @@
             "month": "Próximos 30 días"
           },
           "loading": "Cargando caducidad de lotes",
-          "empty": "No hay lotes con existencias en este periodo.",
+          "empty": "Ningún lote con existencias caduca en este periodo.",
           "item": "Artículo",
           "lot": "Lote sin código",
           "onHand": "{count} en existencia",

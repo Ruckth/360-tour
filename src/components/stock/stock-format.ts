@@ -200,6 +200,15 @@ export type StockErrorPayload = {
   details?: Record<string, unknown>;
 };
 
+/** The line a `LOT_ALREADY_EXPIRED` refusal names (an order line, or an item on a direct receipt), else null. */
+export function expiredLotRefusal(error: unknown): { orderLineId: string } | { variantId: string } | null {
+  const data = error && typeof error === "object" && "data" in error ? (error as { data?: unknown }).data : undefined;
+  if (!data || typeof data !== "object" || (data as { code?: unknown }).code !== "LOT_ALREADY_EXPIRED") return null;
+  const { orderLineId, variantId } = data as { orderLineId?: unknown; variantId?: unknown };
+  if (typeof orderLineId === "string") return { orderLineId };
+  return typeof variantId === "string" ? { variantId } : null;
+}
+
 export function parseStockError(error: unknown, fallback: string): { message: string; payload: StockErrorPayload | null } {
   if (error && typeof error === "object" && "data" in error) {
     const data = (error as { data?: unknown }).data;

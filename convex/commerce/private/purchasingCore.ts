@@ -198,7 +198,7 @@ export async function runOnce<R extends PurchasingResult | CorrectionResult = Pu
  * Bound and normalize optional lot evidence for `units` posted units. Core `writeStockMovement` decides whether the
  * item is tracked and checks lots against balances and the original movement.
  */
-export function lotEvidence(evidence: ReceiptLotEvidence, units: number, allowReceipt = true, now = Date.now()): ReceiptLotEvidence {
+export function lotEvidence(evidence: ReceiptLotEvidence, units: number, allowReceipt = true): ReceiptLotEvidence {
   const { lotReceipt, lotAllocations } = evidence;
   if (!lotReceipt && !lotAllocations) return {};
   if (!allowReceipt && lotReceipt) fail('INVALID_LOT_EVIDENCE', 'Choose the lots these units came from.');
@@ -208,8 +208,6 @@ export function lotEvidence(evidence: ReceiptLotEvidence, units: number, allowRe
     const code = lotReceipt.code.trim();
     if (!code || code.length > 80) fail('INVALID_LOT_EVIDENCE', 'Lot code must contain 1–80 characters.');
     if (!Number.isSafeInteger(lotReceipt.expiresAt) || lotReceipt.expiresAt <= 0) fail('INVALID_LOT_EVIDENCE', 'Enter a valid lot expiry.');
-    // A date picked on the receive sheet is stored as that day's resort midnight, so a lot dated today has expired too.
-    if (lotReceipt.expiresAt <= now) fail('LOT_ALREADY_EXPIRED', 'This lot has already expired. Check the date on the box.');
     return { lotReceipt: { code, expiresAt: lotReceipt.expiresAt } };
   }
   const lots = lotAllocations!;
@@ -221,6 +219,25 @@ export function lotEvidence(evidence: ReceiptLotEvidence, units: number, allowRe
   for (const lot of lots) total += quantity(lot.quantity, 'Lot quantity');
   if (total !== units) fail('INVALID_LOT_EVIDENCE', 'Lot quantities must add up to the units on the line.', { units, total });
   return { lotAllocations: lots.map(({ lotId, quantity }) => ({ lotId, quantity })) };
+}
+
+/**
+ * Lot evidence for units received from a supplier: `lotEvidence`, then refuse a lot whose expiry has passed, whether a new
+ * lot or a named one (the pre-tracking placeholder included). A date picked on the receive sheet is stored as that day's
+ * resort midnight, so a lot dated today has expired too. `line` (orderLineId or variantId) goes in the refusal.
+ */
+export async function receiptLotEvidence(
+  ctx: QueryCtx, evidence: ReceiptLotEvidence, units: number, line: Record<string, string>, now = Date.now(),
+): Promise<ReceiptLotEvidence> {
+  const lots = lotEvidence(evidence, units);
+  const expiries = lots.lotReceipt
+    ? [lots.lotReceipt.expiresAt]
+    : await Promise.all((lots.lotAllocations ?? []).map(async ({ lotId }) => (await ctx.db.get(lotId))?.expiresAt));
+  // A missing lot is refused by the stock ledger when the movement posts.
+  if (expiries.some(expiresAt => expiresAt !== undefined && expiresAt <= now)) {
+    fail('LOT_ALREADY_EXPIRED', 'This lot has already expired. Check the date on the box.', line);
+  }
+  return lots;
 }
 
 // ---------- References ----------

@@ -10,6 +10,7 @@ import { stockSearchFields } from '../../convex/commerce/private/stockCatalog';
 import * as stockEndpoints from '../../convex/commerce/stock';
 import * as stockLotEndpoints from '../../convex/commerce/stockLots';
 import * as purchasingEndpoints from '../../convex/commerce/purchasing';
+import * as expansionEndpoints from '../../convex/commerce/stockExpansion';
 import * as retailEndpoints from '../../convex/pos/retail';
 import * as countEndpoints from '../../convex/commerce/stockCount';
 import { prepareCountPage } from '../../convex/commerce/private/stockCountPrepare';
@@ -647,6 +648,69 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     expect(second.posted).toBeGreaterThan(0);
     const movements = await t.run((ctx) => ctx.db.query('stockMovements').withIndex('by_sourceKey').collect());
     expect(movements.filter((row) => row.sourceKey.startsWith(`count:${sessionId}:`))).toHaveLength(first.posted + second.posted);
+  });
+
+  it('keeps the lot expiry list and its tab counts bounded with 25 items at the lot limit', async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const day = 86_400_000;
+    const branchId = await t.run(async (ctx) => {
+      const branchId = await seedTestBranch(ctx, 'koh-samui');
+      const staffGrantId = await ctx.db.insert('staffGrants', {
+        email: 'lead@example.com', role: 'manager', branchIds: [branchId], tokenIdentifier: 'test|lead',
+        revision: 1, createdAt: now, updatedAt: now, updatedByEmail: 'owner@example.com',
+      });
+      await ctx.db.insert('stockGrants', {
+        branchId, staffGrantId, roles: { requester: true, approver: true, buyer: true, receiver: true, lead: true }, revision: 1, changedBy: 'owner', changedAt: now,
+      });
+      const categoryId = await ctx.db.insert('productCategories', { name: 'Retail', sort: 0 });
+      // 25 tracked items, each at the 100-lot limit: one expired lot and 99 upcoming, interleaved by expiry so a page of
+      // 25 upcoming rows names 25 different items.
+      for (let item = 0; item < 25; item++) {
+        const productId = await ctx.db.insert('products', {
+          categoryId, name: `Lot item ${item}`, status: 'active', vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort: item, revision: 1,
+        });
+        const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: '50ml', price: 100, status: 'active', revision: 1 });
+        await ctx.db.insert('stockTracking', { variantId, enabledBy: 'owner', enabledAt: now });
+        await ctx.db.insert('stockLevels', { branchId, productId, variantId, onHand: 100, revision: 1 });
+        for (let lot = 0; lot < 100; lot++) {
+          const expiresAt = lot === 0 ? now - day : now + day + (lot * 25 + item) * 60_000;
+          const lotId = await ctx.db.insert('stockLots', { variantId, code: `L-${item}-${lot}`, expiresAt });
+          await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt, onHand: 1, inStock: true, revision: 1 });
+        }
+      }
+      return branchId;
+    });
+    const identity = { issuer: 'test', subject: 'lead', tokenIdentifier: 'test|lead', email: 'lead@example.com', emailVerified: true };
+    const probe = (handler: unknown, args: unknown) => t.run(async (ctx) => {
+      const { db, stats } = countDb(ctx.db);
+      const wrapped = { ...ctx, db, auth: { ...ctx.auth, getUserIdentity: async () => identity } };
+      const result = await (handler as RawHandler)._handler(wrapped, args);
+      return { result, ...stats };
+    });
+    const paginationOpts = { cursor: null, numItems: 25 };
+
+    // Upcoming: one stock read per item on the page (level, tracking, holds, bins, up to 101 lots).
+    const month = await probe(expansionEndpoints.branchExpiry, { branchId, window: 'month', paginationOpts });
+    const rows = (month.result as { page: { variantId: string; sellsFirst: boolean }[] }).page;
+    expect(new Set(rows.map(row => row.variantId)).size).toBe(25);
+    expect(rows.filter(row => row.sellsFirst)).toHaveLength(25);
+    expect(month.documents, 'upcoming page docs read').toBeLessThanOrEqual(2_700);
+    expect(month.ranges, 'upcoming page ranges').toBeLessThanOrEqual(200);
+    expect(month.documents).toBeLessThan(READ_BUDGET_DOCUMENTS);
+    expect(month.ranges).toBeLessThan(READ_BUDGET_RANGES);
+
+    // Expired rows can never sell first, so the expired tab reads no item stock at all: 25 rows, their lot and item, and
+    // the access check.
+    const expired = await probe(expansionEndpoints.branchExpiry, { branchId, window: 'expired', paginationOpts });
+    expect((expired.result as { page: unknown[] }).page).toHaveLength(25);
+    expect(expired.documents, 'expired page docs read').toBeLessThanOrEqual(85);
+    expect(expired.ranges, 'expired page ranges').toBeLessThanOrEqual(80);
+
+    const counts = await probe(expansionEndpoints.branchExpiryCounts, { branchId });
+    expect(counts.result).toEqual({ expired: 25, week: 101, month: 101 });
+    expect(counts.documents, 'tab count docs read').toBeLessThanOrEqual(3 * 101 + 5);
+    expect(counts.ranges, 'tab count ranges').toBeLessThanOrEqual(10);
   });
 });
 

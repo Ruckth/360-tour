@@ -14,7 +14,7 @@ import {
 import type { Infer } from 'convex/values';
 import type { holdHandoff, returnOutcome } from '../purchasingTables';
 import {
-  actorOf, adjustIncoming, correctionClosesRemainder, deliveryKey, expectRevision, fail, ISSUED_OPEN, lineDue, lotEvidence, newReference,
+  actorOf, adjustIncoming, correctionClosesRemainder, deliveryKey, expectRevision, fail, ISSUED_OPEN, lineDue, lotEvidence, newReference, receiptLotEvidence,
   orderSummary, purchasingAccess, quantity, readItem, readOrderLines, reason, receiptEntryCount, receiptLotCount, recordEvent, requireActiveItems,
   refreshFullyOrdered, replacementCoverage, requireSupplier, runOnce, shiftCommitment, supplierSnapshot, text, uniqueBy, unitCost, type Actor,
 } from './purchasingCore';
@@ -339,7 +339,7 @@ export async function receiveOrder(ctx: MutationCtx, staff: StaffActor, args: Re
         ...(input.holdId && input.accepted > 0 ? { holdQuantity: input.accepted } : {}),
         variantId: line.variantId, item: line.item, accepted: input.accepted, rejected, rejectReason,
         ...(rejectReasonCode ? { rejectReasonCode } : {}), unitCost: line.unitCost,
-        lot: lotEvidence(input, input.accepted),
+        lot: await receiptLotEvidence(ctx, input, input.accepted, { orderLineId: line._id }),
       });
     }
     // Competing receipts: whoever commits second sees the reduced due quantity here.
@@ -442,7 +442,12 @@ export async function receiveDirect(ctx: MutationCtx, staff: StaffActor, args: R
     receiptEntryCount(args.lines, args.held);
     receiptLotCount(args.lines);
     uniqueBy(args.lines, line => line.variantId, 'Each item can appear once per receipt.');
-    const lots = args.lines.map(line => { quantity(line.accepted, 'Accepted quantity'); unitCost(line.unitCost); return lotEvidence(line, line.accepted); });
+    const lots: ReceiptLotEvidence[] = [];
+    for (const line of args.lines) {
+      quantity(line.accepted, 'Accepted quantity');
+      unitCost(line.unitCost);
+      lots.push(await receiptLotEvidence(ctx, line, line.accepted, { variantId: line.variantId }));
+    }
     const reads = await requireActiveItems(ctx, args.lines.map(line => line.variantId));
     const supplier = args.supplierId ? await requireSupplier(ctx, args.supplierId, false) : undefined;
     // Missing units of a recorded direct delivery belong to that delivery, not to an open order for the item.

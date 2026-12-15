@@ -2,7 +2,7 @@ import { internal } from '../_generated/api';
 import { reserveWrites } from '../lib/readBudget';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
-import { MAX_TRANSFER_LINES } from '../shared/commerce/caps';
+import { CHECKOUT_STOCK_HOLD_MS, MAX_TRANSFER_LINES } from '../shared/commerce/caps';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { sha256 } from '../shared/displayTokens';
@@ -421,7 +421,7 @@ export const lotBalances = staffQuery({
       tracking, sellable, held, assigned, onHand, canAdjust: access.lead, canCorrect: access.lead || ctx.staff.role === 'owner',
       expired: lots.reduce((sum, row) => sum + (row.expiresAt <= now ? row.available : 0), 0),
       canEnable: mayEnable && !blocker, canConvert: blocker?.canConvert ?? false, enableBlocker: blocker?.reason,
-      sellsFirst: nextSaleLot(lots, now)?.lotId,
+      sellsFirst: nextSaleLot(lots, now + CHECKOUT_STOCK_HOLD_MS)?.lotId,
       lots: await Promise.all(lots.map(async row => {
         const code = (await ctx.db.get(row.lotId))?.code;
         return {
@@ -457,11 +457,14 @@ const expiryDay = 24 * 60 * 60 * 1000;
 /** Tab counts stop at 101 rows; the list shows "100+" past 100. */
 const expiryCountCap = 100;
 
-/** The lot the till's own allocator takes next for this item, or none when its stock can't be read cleanly. */
+/**
+ * The lot the till's own allocator takes next for a paid sale of this item (past the checkout hold), or none when its
+ * stock can't be read cleanly. Needs the item's holds and bins too: both take units out of a lot's free count.
+ */
 async function sellsFirstLot(ctx: QueryCtx, scope: { branchId: Id<'branches'>; variantId: Id<'productVariants'> }, now: number) {
   try {
     const onHand = (await readStockLevel(ctx, scope.branchId, scope.variantId))?.onHand ?? 0;
-    return nextSaleLot((await stockAvailability(ctx, scope, onHand, now)).lots, now)?.lotId;
+    return nextSaleLot((await stockAvailability(ctx, scope, onHand, now)).lots, now + CHECKOUT_STOCK_HOLD_MS)?.lotId;
   } catch (error) {
     // A hint never hides the list: lot limits and reconciliation problems show on the item's own lot panel.
     if (error instanceof ConvexError) return undefined;
@@ -492,7 +495,7 @@ export const branchExpiry = staffQuery({
   scope: 'selectedBranch',
   args: {
     branchId: scope.branchId, paginationOpts: paginationOptsValidator,
-    window: v.optional(v.union(v.literal('due'), v.literal('expired'), v.literal('week'), v.literal('month'))),
+    window: v.optional(v.union(v.literal('expired'), v.literal('week'), v.literal('month'))),
   },
   handler: async (ctx, args) => {
     await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');
@@ -503,10 +506,13 @@ export const branchExpiry = staffQuery({
       const range = q.eq('branchId', args.branchId).eq('inStock', true);
       return upcomingOnly ? range.gt('expiresAt', now).lte('expiresAt', end) : range.lte('expiresAt', end);
     }).paginate(stockPage(args.paginationOpts));
-    // One availability read per item on the page (at most 25), shared by its rows.
+    // One availability read per item on the page (at most 25), shared by its rows. A row expiring inside the checkout
+    // hold can never sell first, so the expired tab reads no item stock.
     const nextLots = new Map<Id<'productVariants'>, Promise<Id<'stockLots'> | undefined>>();
     for (const row of page.page) {
-      if (!nextLots.has(row.variantId)) nextLots.set(row.variantId, sellsFirstLot(ctx, { branchId: args.branchId, variantId: row.variantId }, now));
+      if (row.expiresAt > now + CHECKOUT_STOCK_HOLD_MS && !nextLots.has(row.variantId)) {
+        nextLots.set(row.variantId, sellsFirstLot(ctx, { branchId: args.branchId, variantId: row.variantId }, now));
+      }
     }
     return { ...page, page: await Promise.all(page.page.map(async (row) => {
       const [lot, item, next] = await Promise.all([ctx.db.get(row.lotId), ctx.db.get(row.variantId), nextLots.get(row.variantId)]);

@@ -5,6 +5,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { PackageCheck, ShieldAlert, Truck, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useTranslations } from "use-intl";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -19,7 +20,8 @@ import { resortMidnight } from "convex/shared/time";
 import { staffDateTime } from "@/shared/format/dates";
 import Link from "@/platform/link";
 import { DeclineHoldSheet } from "./PurchasingEditorSheets";
-import { createOperationKey, HOLD_STATUS_META, holdAge, parseStockError, parseWholeQuantity, STOCK_PAGE_SIZE } from "./stock-format";
+import { LotExpiryNotice } from "./ReceiveDeliverySections";
+import { createOperationKey, expiredLotRefusal, HOLD_STATUS_META, holdAge, lotExpiryCheck, parseStockError, parseWholeQuantity, STOCK_PAGE_SIZE } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 
 export type HeldGoodsRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
@@ -316,6 +318,7 @@ function AcceptHoldSheet({
   onDone: (receiptReference: string) => void;
 }) {
   const accept = useMutation(api.commerce.purchasing.acceptHeldGoods);
+  const expiredLotMessage = useTranslations("Commerce.stock.lots.receiving")("alreadyExpired");
   const tracked = useQuery(api.commerce.stockExpansion.trackedItems, { branchId, variantIds: [hold.variantId] });
   const isTracked = tracked?.includes(hold.variantId) ?? false;
   const path = hold.acceptPath?.kind === "own_order" ? hold.acceptPath : null;
@@ -348,6 +351,11 @@ function AcceptHoldSheet({
       document.getElementById(lotCode.trim() ? "hold-acc-lot-exp" : "hold-acc-lot")?.focus();
       return;
     }
+    if (isTracked && lotExpiryCheck(lotExpiry)?.kind === "expired") {
+      setError(expiredLotMessage);
+      document.getElementById("hold-acc-lot-exp")?.focus();
+      return;
+    }
     if (isStale) {
       setError("This held goods record changed while open. Review the updated hold above before accepting.");
       return;
@@ -363,7 +371,7 @@ function AcceptHoldSheet({
       });
       onDone(result.reference ?? "the order");
     } catch (cause) {
-      setError(parseStockError(cause, "Could not accept the held goods.").message);
+      setError(expiredLotRefusal(cause) ? expiredLotMessage : parseStockError(cause, "Could not accept the held goods.").message);
       setOpKey(createOperationKey("hold-acc"));
       setSaving(false);
     }
@@ -412,6 +420,7 @@ function AcceptHoldSheet({
             <div className="grid gap-1.5">
               <Label htmlFor="hold-acc-lot-exp">Lot expiry (required)</Label>
               <DatePicker id="hold-acc-lot-exp" value={lotExpiry} onValueChange={(value) => { setLotExpiry(value); setOpKey(createOperationKey("hold-acc")); }} placeholder="Select expiry date" />
+              <LotExpiryNotice date={lotExpiry} />
             </div>
           </div>
         ) : null}

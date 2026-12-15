@@ -22,14 +22,16 @@ import { StockStaleBanner } from "./StockFormGuard";
 import { StockLineEditor, type StockLineFieldErrors } from "./StockLineEditor";
 import { SupplierPickerField } from "./SupplierPicker";
 
-/** Short-date warning under a lot expiry picker; a date already past is also refused when the receipt posts. */
+/**
+ * Short-date or already-expired warning under a lot expiry picker. The live region stays mounted (empty when there is
+ * nothing to say) so a warning that appears is announced. Pass no date while the field shows its own error.
+ */
 export function LotExpiryNotice({ date, now }: { date: string; now?: number }) {
   const t = useTranslations("Commerce.stock.lots.receiving");
   const check = lotExpiryCheck(date, now);
-  if (!check) return null;
   return (
-    <p role="status" className="text-xs text-amber-800 dark:text-amber-300">
-      {check.kind === "expired" ? t("alreadyExpired") : t("expiresSoon", { count: check.days })}
+    <p role="status" className="text-xs text-amber-800 empty:hidden dark:text-amber-300">
+      {!check ? null : check.kind === "expired" ? t("alreadyExpired") : t("expiresSoon", { count: check.days })}
     </p>
   );
 }
@@ -448,7 +450,7 @@ export function ReceivePurchaseOrderSection({
                           aria-describedby={lineErr?.lotExpiry ? `po-lot-exp-${line._id}-err` : undefined}
                         />
                         <FieldError id={`po-lot-exp-${line._id}-err`}>{lineErr?.lotExpiry}</FieldError>
-                        <LotExpiryNotice date={lotExpiryByKey[line._id] ?? ""} />
+                        <LotExpiryNotice date={lineErr?.lotExpiry ? "" : lotExpiryByKey[line._id] ?? ""} />
                       </div>
                     </div>
                   ) : null}
@@ -572,7 +574,7 @@ export function ReceiveDirectSection({
                   aria-describedby={err?.lotExpiry ? `${expId}-err` : undefined}
                 />
                 <FieldError id={`${expId}-err`}>{err?.lotExpiry}</FieldError>
-                <LotExpiryNotice date={lotExpiryByKey[line.variantId] ?? ""} />
+                <LotExpiryNotice date={err?.lotExpiry ? "" : lotExpiryByKey[line.variantId] ?? ""} />
               </div>
             </div>
           );

@@ -1142,7 +1142,7 @@
             "month": "Next 30 days"
           },
           "loading": "Loading lot expiry",
-          "empty": "No lots with stock in this window.",
+          "empty": "No lots with stock expire within this window.",
           "item": "Item",
           "lot": "Lot without a code",
           "onHand": "{count} on hand",

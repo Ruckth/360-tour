@@ -69,6 +69,8 @@ describe("receiving lot expiry check", () => {
     expect(text()).toBe("This lot has already expired. Check the date on the box.");
     await render(createElement(LotExpiryNotice, { date: inDays(90), now }));
     expect(text()).toBe("");
+    // The live region stays mounted, so a warning that appears later is announced.
+    expect(document.querySelector('[role="status"]')).not.toBeNull();
   });
 });
 
@@ -84,6 +86,7 @@ describe("lot expiry list", () => {
     const onSelect = vi.fn();
     await render(createElement(BranchExpiry, { branchId: "branch_1" as Id<"branches">, initiallyOpen: true, onSelect }));
     expect(text()).toContain("Lot expiry");
+    expect(commerce.Commerce.stock.lots.expiry.empty).toBe("No lots with stock expire within this window.");
     const tabs = [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
     expect(tabs).toEqual(["Expired 100+", "Next 7 days 2", "Next 30 days 3"]);
     expect(mockConvex.paginated).toHaveBeenLastCalledWith("commerce/stockExpansion:branchExpiry", { branchId: "branch_1", window: "month" });

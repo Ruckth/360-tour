@@ -3,6 +3,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMemo, useState, type FormEvent } from "react";
+import { useTranslations } from "use-intl";
 import {
   Callout,
   ChoiceGroup,
@@ -14,6 +15,8 @@ import { resortMidnight } from "convex/shared/time";
 import { isStockWriteConflict, postStockWithRetry } from "@/lib/stock-posting";
 import {
   createOperationKey,
+  expiredLotRefusal,
+  lotExpiryCheck,
   parseOptionalSatang,
   parseStockError,
   type RejectReasonCodeValue,
@@ -92,6 +95,7 @@ export function ReceiveDeliverySheet({
   onClose: () => void;
   onPosted: (receiptId: Id<"supplierReceipts">) => void;
 }) {
+  const expiredLotMessage = useTranslations("Commerce.stock.lots.receiving")("alreadyExpired");
   const [mode, setMode] = useState<"po" | "direct">(() => {
     if (initialOrderId) return "po";
     if (initialMode === "direct" && allowDirectReceipt) return "direct";
@@ -486,7 +490,7 @@ export function ReceiveDeliverySheet({
       }
       const { lineInputs, acceptedSummary, errors: nextPoErrors, firstInvalidId } = buildOrderReceiptLines(orderDetail, {
         acceptedByLine, rejectedByLine, rejectReasonByLine, rejectCodeByLine, selectedHoldByLine,
-        lotCodeByKey, lotExpiryByKey, trackedVariantIds, eligibleHoldsByLine,
+        lotCodeByKey, lotExpiryByKey, trackedVariantIds, eligibleHoldsByLine, expiredLotMessage,
       });
 
       if (Object.keys(nextPoErrors).length > 0) {
@@ -562,6 +566,9 @@ export function ReceiveDeliverySheet({
         if (!lotExpiry) {
           errs[line.variantId] = { ...(errs[line.variantId] ?? {}), lotExpiry: `Select an expiry date for ${line.productName}.` };
           firstDirectInvalidId ??= `direct-lot-exp-${line.variantId}`;
+        } else if (lotExpiryCheck(lotExpiry)?.kind === "expired") {
+          errs[line.variantId] = { ...(errs[line.variantId] ?? {}), lotExpiry: expiredLotMessage };
+          firstDirectInvalidId ??= `direct-lot-exp-${line.variantId}`;
         }
       }
       if (qtyParsed.ok && qtyParsed.value && costParsed.ok && !errs[line.variantId]) {
@@ -625,7 +632,10 @@ export function ReceiveDeliverySheet({
       return;
     }
     const parsed = parseStockError(cause, "Could not post receipt. Your typed values have been preserved.");
-    setError(parsed.message);
+    const expiredLine = expiredLotRefusal(cause);
+    setError(expiredLine ? expiredLotMessage : parsed.message);
+    if (expiredLine && "orderLineId" in expiredLine) setPoLineErrors({ [expiredLine.orderLineId]: { lotExpiry: expiredLotMessage } });
+    if (expiredLine && "variantId" in expiredLine) setDirectLineErrors({ [expiredLine.variantId]: { lotExpiry: expiredLotMessage } });
     if (cause && typeof cause === "object" && "data" in cause) {
       const data = (cause as { data?: Record<string, unknown> }).data;
       if (data?.code === "DUPLICATE_DELIVERY" && typeof data.receiptId === "string") {

@@ -2,6 +2,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
+import { CHECKOUT_STOCK_HOLD_MS } from '../shared/commerce/caps';
 import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { allocateStockLots, readStockAvailability } from './private/stockAvailability';
@@ -595,7 +596,8 @@ it('counts the expiry tabs within a bound and marks the lot the till sells next'
   const now = Date.now();
   await owner.mutation(endpoints.enableLotTracking, scope);
   for (const [code, expiresAt, quantity] of [
-    ['placeholder', 1, 1], ['expired', now - minute, 2], ['held', now + 2 * day, 3], ['next', now + 3 * day, 4],
+    ['placeholder', 1, 1], ['expired', now - minute, 2], ['edge', now + 1, 1], ['minutes', now + 5 * minute, 1],
+    ['held', now + 2 * day, 3], ['next', now + 3 * day, 4],
     ['later', now + 20 * day, 5], ['far', now + 60 * day, 6],
   ] as const) {
     await owner.mutation(endpoints.adjustLot, { ...scope, requestId: code, reason: 'Receipt', quantity, change: { kind: 'add', lot: { code, expiresAt } } });
@@ -605,21 +607,25 @@ it('counts the expiry tabs within a bound and marks the lot the till sells next'
     const lot = (await ctx.db.query('stockLots').withIndex('by_variantId_and_code', q => q.eq('variantId', variantId).eq('code', 'placeholder')).unique())!;
     await ctx.db.patch(lot._id, { code: legacyUnattributedLotCode });
   });
-  // A checkout hold takes every unit of the earliest good lot, so the till's next sale comes from the lot after it.
+  // 'edge' and 'minutes' expire inside the till's ten-minute hold, so a paid sale skips them. A checkout hold then takes
+  // every unit of the earliest good lot, so the till's next sale comes from the lot after it.
   await t.run(ctx => reserveStock(ctx, { ...scope, sourceKey: 'hold-held', quantity: 3, expiresAt: now + 10 * minute, checkout: true, actor: 'till' }));
   const paginationOpts = { cursor: null, numItems: 10 };
 
-  expect(await owner.query(endpoints.branchExpiryCounts, { branchId })).toEqual({ expired: 2, week: 2, month: 3 });
+  // 'edge' sits 1 ms after now: the lower bound of the 7- and 30-day counts.
+  expect(await owner.query(endpoints.branchExpiryCounts, { branchId })).toEqual({ expired: 2, week: 4, month: 5 });
   const month = await owner.query(endpoints.branchExpiry, { branchId, window: 'month', paginationOpts });
-  expect(month.page.map(row => [row.code, row.sellsFirst])).toEqual([['held', false], ['next', true], ['later', false]]);
+  expect(month.page.map(row => [row.code, row.sellsFirst])).toEqual([
+    ['edge', false], ['minutes', false], ['held', false], ['next', true], ['later', false],
+  ]);
   expect(month.page[0]).not.toHaveProperty('value');
   const expired = await owner.query(endpoints.branchExpiry, { branchId, window: 'expired', paginationOpts });
   expect(expired.page.map(row => [row.code, row.sellsFirst])).toEqual([[legacyUnattributedLotCode, false], ['expired', false]]);
 
-  // The hint names the lot the till's own allocator picks for a one-unit sale.
+  // The hint names the lot the till's own allocator picks for a one-unit paid sale (past the checkout hold).
   const tillPick = await t.run(async ctx => {
     const stock = await readStockAvailability(ctx, { ...scope, onHand: (await readStockLevel(ctx, branchId, variantId))!.onHand });
-    return allocateStockLots(stock.lots, 1, Date.now())[0]!.lotId;
+    return allocateStockLots(stock.lots, 1, Date.now() + CHECKOUT_STOCK_HOLD_MS)[0]!.lotId;
   });
   const hinted = month.page.find(row => row.sellsFirst)!;
   expect(await t.run(async ctx => (await ctx.db.get(hinted._id))!.lotId)).toBe(tillPick);

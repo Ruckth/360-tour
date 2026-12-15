@@ -1142,7 +1142,7 @@
             "month": "Nächste 30 Tage"
           },
           "loading": "Chargenablauf wird geladen",
-          "empty": "Keine Chargen mit Bestand in diesem Zeitraum.",
+          "empty": "In diesem Zeitraum läuft keine Charge mit Bestand ab.",
           "item": "Artikel",
           "lot": "Charge ohne Code",
           "onHand": "{count} auf Lager",

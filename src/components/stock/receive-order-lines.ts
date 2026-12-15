@@ -3,7 +3,7 @@ import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { resortMidnight } from "convex/shared/time";
 import type { PoLineFieldErrors, ReceiveAcceptableHold, ReceiveOrderDetail } from "./ReceiveDeliverySections";
-import { overReceiptAllowance, parseWholeQuantity, type RejectReasonCodeValue } from "./stock-format";
+import { lotExpiryCheck, overReceiptAllowance, parseWholeQuantity, type RejectReasonCodeValue } from "./stock-format";
 
 type ReceiveOrderArgs = FunctionArgs<typeof api.commerce.purchasing.receivePurchaseOrder>;
 
@@ -17,6 +17,8 @@ export type OrderReceiptInputs = {
   lotExpiryByKey: Record<string, string>;
   trackedVariantIds: ReadonlySet<Id<"productVariants">>;
   eligibleHoldsByLine: ReadonlyMap<Id<"purchaseOrderLines">, ReceiveAcceptableHold[]>;
+  /** Translated refusal for a lot dated today or earlier (the server refuses it too). */
+  expiredLotMessage: string;
 };
 
 /**
@@ -27,7 +29,7 @@ export type OrderReceiptInputs = {
 export function buildOrderReceiptLines(orderDetail: ReceiveOrderDetail, inputs: OrderReceiptInputs) {
   const {
     acceptedByLine, rejectedByLine, rejectReasonByLine, rejectCodeByLine, selectedHoldByLine,
-    lotCodeByKey, lotExpiryByKey, trackedVariantIds, eligibleHoldsByLine,
+    lotCodeByKey, lotExpiryByKey, trackedVariantIds, eligibleHoldsByLine, expiredLotMessage,
   } = inputs;
   const lineInputs: ReceiveOrderArgs["lines"] = [];
   const acceptedSummary: { variantId: Id<"productVariants">; accepted: number }[] = [];
@@ -92,6 +94,9 @@ export function buildOrderReceiptLines(orderDetail: ReceiveOrderDetail, inputs: 
       }
       if (!lotExpiry) {
         nextPoErrors[line._id] = { ...(nextPoErrors[line._id] ?? {}), lotExpiry: `Select an expiry date for ${line.item.productName}.` };
+        firstInvalidId ??= `po-lot-exp-${line._id}`;
+      } else if (lotExpiryCheck(lotExpiry)?.kind === "expired") {
+        nextPoErrors[line._id] = { ...(nextPoErrors[line._id] ?? {}), lotExpiry: expiredLotMessage };
         firstInvalidId ??= `po-lot-exp-${line._id}`;
       }
     }

@@ -1142,7 +1142,7 @@
             "month": "30 prochains jours"
           },
           "loading": "Chargement de la péremption des lots",
-          "empty": "Aucun lot en stock sur cette période.",
+          "empty": "Aucun lot en stock ne périme sur cette période.",
           "item": "Article",
           "lot": "Lot sans code",
           "onHand": "{count} en stock",
