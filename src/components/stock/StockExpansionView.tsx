@@ -5,6 +5,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { flushSync } from "react-dom";
 import { ArrowRightLeft, ArrowLeft, Filter, Layers, Plus, Send } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
+import { useTranslations } from "use-intl";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -37,6 +38,7 @@ import {
   stockReturnLabel,
 } from "./stock-format";
 import { useResolvedStockVariants, useStockDirtyGuard } from "./StockFormGuard";
+import { lotCodeText } from "./ExpiredLotsCard";
 import { LotDetailPanel } from "./StockLotDetailPanel";
 import { MovementInspectSheet } from "./MovementInspectSheet";
 import { CreateTransferSheet } from "./CreateTransferSheet";
@@ -328,6 +330,8 @@ export function StockExpansionView() {
               That stock item could not be loaded for {branch.name} — it may be archived or unavailable. Choose another item above.
             </Callout>
           ) : selectedLotVariant ? (
+            <>
+            <SellsFirstHint branchId={branch.id} variantId={selectedLotVariant.variantId} />
             <LotDetailPanel
               key={`${branch.id}:${selectedLotVariant.variantId}:${lotIdParam ?? ""}`}
               branchId={branch.id}
@@ -336,6 +340,7 @@ export function StockExpansionView() {
               requestedLotId={lotIdParam}
               onSuccess={(msg) => show(msg, "success")}
             />
+            </>
           ) : null}
           <BranchExpiry
             key={`${branch.id}:${variantIdParam ?? ""}`}
@@ -403,43 +408,69 @@ export function StockExpansionView() {
   );
 }
 
-function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
+/** The shelf line above an item's lots: the lot the till sells next. Shares the lot panel's subscription. */
+function SellsFirstHint({ branchId, variantId }: { branchId: Id<"branches">; variantId: Id<"productVariants"> }) {
+  const t = useTranslations("Commerce.stock.lots.expiry");
+  const balances = useQuery(api.commerce.stockExpansion.lotBalances, { branchId, variantId });
+  const lot = balances?.lots.find((row) => row.lotId === balances.sellsFirst);
+  if (!lot) return null;
+  return <Callout tone="info">{t("shelfHint", { code: lot.code ?? t("lot") })}</Callout>;
+}
+
+type ExpiryWindow = "expired" | "week" | "month";
+
+const expiryCount = (count: number | undefined) => (count === undefined ? "" : count > 100 ? "100+" : String(count));
+
+export function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
   branchId: Id<"branches">;
   initiallyOpen: boolean;
   onSelect: (id: Id<"productVariants">) => void;
 }) {
-  const [expiryWindow, setExpiryWindow] = useState<"due" | "expired" | "week" | "month">("due");
+  const t = useTranslations("Commerce.stock.lots.expiry");
+  const lots = useTranslations("Commerce.stock.lots");
+  const [expiryWindow, setExpiryWindow] = useState<ExpiryWindow>("month");
   const [open, setOpen] = useState(initiallyOpen);
+  const counts = useQuery(api.commerce.stockExpansion.branchExpiryCounts, open ? { branchId } : "skip");
   const { results, status, loadMore } = usePaginatedQuery(api.commerce.stockExpansion.branchExpiry,
     open ? { branchId, window: expiryWindow } : "skip", { initialNumItems: STOCK_PAGE_SIZE });
   return (
     <Card className="px-3">
       <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary className="cursor-pointer py-2.5 text-sm font-semibold pointer-coarse:min-h-11 pointer-coarse:content-center">Branch lot expiry queue</summary>
+        <summary className="cursor-pointer py-2.5 text-sm font-semibold pointer-coarse:min-h-11 pointer-coarse:content-center">{t("title")}</summary>
         <div className="grid gap-3 border-t pb-3 pt-2">
-          <Select value={expiryWindow} onValueChange={(value) => setExpiryWindow(value as typeof expiryWindow)}>
-            <SelectTrigger aria-label="Expiry window" className="w-52"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="due">Expired + next 30 days</SelectItem>
-              <SelectItem value="expired">Expired only</SelectItem>
-              <SelectItem value="week">Next 7 days</SelectItem>
-              <SelectItem value="month">Next 30 days</SelectItem>
-            </SelectContent>
-          </Select>
-          {status === "LoadingFirstPage" ? <SkeletonRows label="Loading expiry queue" rows={2} /> :
-            !results.length ? <EmptyState compact>No lots with stock expire within this window.</EmptyState> :
-              <ul className="divide-y divide-border">
-                {results.map((lot) => (
-                  <li key={lot._id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                    <div>
-                      <p className="font-medium">{[lot.name, lot.label, lot.sku].filter(Boolean).join(" · ") || "Item"}</p>
-                      <p className="text-xs text-muted-foreground">{lot.code ?? "Lot"} · {lot.onHand} on hand · {lot.expired ? "Expired" : "Expires"} {staffDate(lot.expiresAt)}</p>
-                    </div>
-                    <Button type="button" variant="outline" size="sm" onClick={() => onSelect(lot.variantId)}>View item lots</Button>
-                  </li>
-                ))}
-              </ul>}
-          {status === "CanLoadMore" ? <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>Load more lots</Button> : null}
+          <SegmentedTabs
+            id="lot-expiry"
+            label={t("tabsLabel")}
+            value={expiryWindow}
+            onValueChange={setExpiryWindow}
+            controls="lot-expiry-list"
+            tabs={(["expired", "week", "month"] as const).map((value) => ({
+              value,
+              label: <>{t(`tabs.${value}`)} <span className="tabular-nums text-muted-foreground">{expiryCount(counts?.[value])}</span></>,
+            }))}
+          />
+          <div id="lot-expiry-list">
+            {status === "LoadingFirstPage" ? <SkeletonRows label={t("loading")} rows={2} /> :
+              !results.length ? <EmptyState compact>{t("empty")}</EmptyState> :
+                <ul className="divide-y divide-border">
+                  {results.map((lot) => (
+                    <li key={lot._id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                      <div>
+                        <p className="font-medium">{[lot.name, lot.label, lot.sku].filter(Boolean).join(" · ") || t("item")}</p>
+                        <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                          <span>
+                            {lotCodeText(lots, lot) ?? t("lot")} · {t("onHand", { count: lot.onHand })}
+                            {lot.unidentified ? null : <> · {t(lot.expired ? "expiredOn" : "expiresOn", { date: staffDate(lot.expiresAt) })}</>}
+                          </span>
+                          {lot.sellsFirst ? <StatusBadge tone="success" label={t("sellsFirst")} /> : null}
+                        </p>
+                      </div>
+                      <Button type="button" variant="outline" size="sm" onClick={() => onSelect(lot.variantId)}>{t("viewLots")}</Button>
+                    </li>
+                  ))}
+                </ul>}
+          </div>
+          {status === "CanLoadMore" ? <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("loadMore")}</Button> : null}
         </div>
       </details>
     </Card>

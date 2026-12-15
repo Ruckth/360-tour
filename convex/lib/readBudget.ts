@@ -87,6 +87,15 @@ export async function readRangeWithinBudget<T>(ctx: object, range: AsyncIterable
 	return rows;
 }
 
+/** Counts one paged read (a range and its documents) against the invocation's budget; throws once it is spent. */
+export function budgetPage<T extends { page: unknown[] }>(ctx: object, result: T): T {
+	const budget = readBudget(ctx);
+	budget.range();
+	for (const row of result.page) budget.document(row);
+	budget.assert();
+	return result;
+}
+
 /** Writes one invocation may make, with headroom under Convex's 16,000 documents written. */
 export const WRITE_BUDGET_DOCUMENTS = 12_000;
 const writes = new WeakMap<object, number>();

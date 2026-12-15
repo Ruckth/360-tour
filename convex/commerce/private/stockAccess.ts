@@ -6,6 +6,7 @@ import { findStaffGrantByEmail, readStockGrant, readStockPolicy, stockGrantRoles
 import { requireBranchAccess } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
 import type { StockSellMode } from '../../shared/commerce/stock';
+import { COUNT_RECOUNT_DEFAULT } from '../../shared/commerce/stockCount';
 import { stockError, stockRead } from './stockLedger';
 import { stockPage } from './stockOperations';
 
@@ -31,6 +32,9 @@ export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId
     policy: purchasingPolicy(policy),
     sellMode: sellModeOf(policy),
     blockUnlocked: policy?.blockUnlockedAt !== undefined,
+    /** Stocktake recount rule in units and when a whole-branch count last posted. */
+    countRecountUnits: policy?.countRecountUnits ?? COUNT_RECOUNT_DEFAULT,
+    lastFullCountAt: policy?.lastFullCountAt ?? null,
     /** `expectedRevision` for setStockMode (and the purchasing policy, which shares the row). */
     policyRevision: policy?.revision ?? 0,
   };
@@ -103,13 +107,36 @@ export function purchasingPolicyPatch(input: PolicyInput): Partial<Doc<'stockBra
   return patch;
 }
 
+/** Bound staff who are the owner or assigned to the branch; invitations and removed staff don't count. */
+export function activeAtBranch(staff: Doc<'staffGrants'> | null | undefined, branchId: Id<'branches'>): staff is Doc<'staffGrants'> {
+  return !!staff?.tokenIdentifier && (staff.role === 'owner' || staff.branchIds.includes(branchId));
+}
+
 /** Other active approvers at the branch (bounded), for the single-approver warning. */
 export async function otherApproverCount(ctx: QueryCtx, branchId: Id<'branches'>, exceptGrantId: Id<'staffGrants'> | undefined) {
   const grants = await ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branchId)).take(200);
   const candidates = grants.filter(grant => grant.roles.approver && grant.staffGrantId !== exceptGrantId);
   const staff = await Promise.all(candidates.map(grant => ctx.db.get(grant.staffGrantId)));
   // Only bound, assigned staff count; invitations and removed staff cannot approve.
-  return staff.filter(row => row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branchId))).length;
+  return staff.filter(row => activeAtBranch(row, branchId)).length;
+}
+
+/** Lead grants read for the approver rule. Past this many, the rule takes it that another lead can approve. */
+const LEADS_READ = 50;
+
+/**
+ * Active stock leads at the branch, for the stocktake approver rule. Same eligibility as the go-live lead check:
+ * bound staff who are the owner or assigned to the branch; invitations and removed staff don't count. `more`: the
+ * branch has more lead grants than were read.
+ */
+export async function activeLeads(ctx: QueryCtx, branchId: Id<'branches'>) {
+  const grants = await stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_lead', q =>
+    q.eq('branchId', branchId).eq('roles.lead', true)).take(LEADS_READ + 1));
+  const staff = await Promise.all(grants.slice(0, LEADS_READ).map(grant => stockRead(ctx, () => ctx.db.get(grant.staffGrantId))));
+  return {
+    staff: staff.filter(row => activeAtBranch(row, branchId)),
+    more: grants.length > LEADS_READ,
+  };
 }
 
 export async function requireStockAccess(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, permission: StockPermission) {

@@ -457,3 +457,41 @@ it('the answer says when it next changes by time alone: a lot crossing the hold\
   await expect(owner.query(stockLines, { orderId })).resolves.toMatchObject({ recheckAt: expiresAt - 10 * 60_000 });
   await expect(owner.query(stockLines, { orderId, charge: false })).resolves.toMatchObject({ recheckAt: expiresAt });
 });
+
+it('an item a count pauses: the panel names the count and its leads as payment refuses it, in every mode, until the count is cancelled', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fx = await fixture(5);
+  const { t, owner, branchId, variantId, otherVariantId } = fx;
+  await t.run(async ctx => {
+    await ctx.db.patch(branchId, { name: 'Beach shop' });
+    const staffGrantId = await ctx.db.insert('staffGrants', {
+      email: 'nok@example.com', displayName: 'Nok', role: 'manager', tokenIdentifier: 'lead-nok', branchIds: [branchId], createdAt: 1, updatedAt: 1, updatedByEmail: OWNER,
+    });
+    await ctx.db.insert('stockGrants', { branchId, staffGrantId, roles: { requester: false, approver: false, buyer: false, receiver: false, lead: true }, revision: 1, changedBy: OWNER, changedAt: 1 });
+  });
+  const orderId = await addLines(fx, 'paused', [{ variantId, quantity: 1 }, { variantId: otherVariantId, quantity: 1 }]);
+  const sessionId = await owner.mutation(api.commerce.stockCount.startCount, {
+    branchId, operationKey: 'pay-desk-pause', scope: { kind: 'items', variantIds: [variantId] }, salesMode: 'pause',
+  });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  const sale = await payOrder(fx, orderId, 'paused');
+  for (const mode of ['off', 'warn', 'block'] as const) {
+    await setMode(fx, mode);
+    const panel = (await owner.query(stockLines, { orderId }))!;
+    expect(panel.rows.find(row => row.variantId === variantId)).toMatchObject({
+      label: 'Straw beach hat · Natural', sellable: 5, limit: 5, protectReason: 'counting', counting: { scope: 'Beach shop', leads: ['Nok'] }, confirm: false,
+    });
+    const other = panel.rows.find(row => row.variantId === otherVariantId)!;
+    expect(other.protectReason).toBeUndefined();
+    expect(other).not.toHaveProperty('counting');
+    await expect(sale.arm()).resolves.toMatchObject({
+      status: 'refused', code: 'stock_being_counted', message: 'Being counted. Straw beach hat · Natural can\'t be sold until the count at Beach shop is finished. Ask Nok.',
+    });
+  }
+  await owner.mutation(api.commerce.stockCount.cancelCount, { branchId, sessionId, reason: 'Counted after closing' });
+  const row = await rowOf(fx, orderId);
+  expect(row.protectReason).toBeUndefined();
+  expect(row).not.toHaveProperty('counting');
+  await expect(sale.arm()).resolves.toMatchObject({ status: 'instruct' });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+});

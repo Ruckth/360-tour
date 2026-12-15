@@ -43,6 +43,8 @@ import {
 import { StockCountMode } from "./StockCountMode";
 import { StockBinPanel, type BinRelocation } from "./StockBinPanel";
 import { useResolvedStockVariants } from "./StockFormGuard";
+import { LotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
+import { ExpiredLotsReviewSheet } from "./ExpiredLotsReviewSheet";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -133,6 +135,7 @@ export function StockBalancesView() {
   const [receivePrefillItems, setReceivePrefillItems] = useState<BalanceRow[] | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [expansionRedirectId, setExpansionRedirectId] = useState<Id<"productVariants"> | null>(null);
+  const [expiredReviewBranch, setExpiredReviewBranch] = useState<Id<"branches"> | null>(null);
 
   // Consumed one-shot route prefill flags (stripped from URL with replace so Back doesn't reopen)
   const [pendingRouteAction, setPendingRouteAction] = useState<{
@@ -431,6 +434,11 @@ export function StockBalancesView() {
         </Callout>
       ) : (
         <>
+          {access.read ? (
+            <LotsBoundary resetKey={branch.id}>
+              <ExpiredLotsSection branchId={branch.id} onReview={() => setExpiredReviewBranch(branch.id)} />
+            </LotsBoundary>
+          ) : null}
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedTabs
               label="Balance views"
@@ -767,6 +775,10 @@ export function StockBalancesView() {
           onClose={() => setBatchSession(null)}
           onSuccess={() => completeBatch(batchSession, "Opening stock recorded.")}
         />
+      ) : null}
+
+      {expiredReviewBranch === branch.id ? (
+        <ExpiredLotsReviewSheet branchId={branch.id} branchName={branch.name} onClose={() => setExpiredReviewBranch(null)} />
       ) : null}
 
       {settingsOpen && access.canManageGrants ? (

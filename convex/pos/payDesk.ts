@@ -1,5 +1,5 @@
 import { ConvexError, v, type Infer } from 'convex/values';
-import type { Doc, Id } from '../_generated/dataModel';
+import type { Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { staffQuery } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
@@ -13,7 +13,7 @@ import { paymentCreditBranch } from './private/creditSpend';
 import { orderLines } from './private/orderLines';
 import { holdsInstruction } from './private/paymentAttempt';
 import { readOrderStockRows, sumStockDemand } from './private/stockDemand';
-import { decideStock, packedLots, paymentSellsAt, type StockRefusalReason } from './private/stockDecision';
+import { decideStock, packedLots, paymentSellsAt, variantLabel, type StockRefusalReason } from './private/stockDecision';
 
 /*
  * The pay panel's Products box: the order's stock demand per item (the same rows payment counts),
@@ -24,11 +24,12 @@ import { decideStock, packedLots, paymentSellsAt, type StockRefusalReason } from
 
 /**
  * Why payment refuses a line in every mode: lots, holds (another order's, a till's, too many to add
- * one), the order's own hold, bins, packed lots, or lots expiring within the checkout hold.
+ * one), the order's own hold, bins, packed lots, lots expiring within the checkout hold, or an open
+ * count that pauses the item.
  */
 const protectReason = v.union(
   v.literal('lots'), v.literal('held'), v.literal('till'), v.literal('reserved'), v.literal('bins'), v.literal('expiring'),
-  v.literal('packing'), v.literal('holds'),
+  v.literal('packing'), v.literal('holds'), v.literal('counting'),
 );
 const stockLine = v.object({
   variantId: v.id('productVariants'), label: v.string(),
@@ -45,6 +46,8 @@ const stockLine = v.object({
   packed: v.boolean(),
   /** For a till's hold: when the earliest one ends. */
   heldUntil: v.optional(v.number()),
+  /** For a paused item: where the count is and up to two leads to ask. */
+  counting: v.optional(v.object({ scope: v.string(), leads: v.array(v.string()) })),
   /** Warn asks the in-hand question for this line, with `onHand` as the number seen. */
   confirm: v.boolean(),
   nextLot: v.optional(v.object({ code: v.string(), expiresAt: v.number() })),
@@ -66,12 +69,6 @@ async function counted<T>(ctx: QueryCtx, read: () => Promise<T>) {
   for (const row of Array.isArray(result) ? result : [result]) if (row) budget.document(row);
   budget.assert();
   return result;
-}
-
-/** "Straw beach hat · Natural": the product and its option, as the cashier knows it. */
-function variantLabel(variant: Doc<'productVariants'> | null) {
-  if (!variant) return '';
-  return variant.productName && variant.productName !== variant.label ? `${variant.productName} · ${variant.label}` : variant.label;
 }
 
 type Availability = Awaited<ReturnType<typeof decideStock>>['availability'];
@@ -162,6 +159,7 @@ export const stockLines = staffQuery({
         : Infinity;
       const limit = Math.max(0, Math.min(sellable, unassigned === null ? Infinity : unassigned - held, survivesHold));
       const heldUntil = reason === 'till' ? Math.min(...stock.holds.map(hold => hold.expiresAt)) : undefined;
+      const counting = reason === 'counting' ? decided.refusal?.pause : undefined;
 
       // The lot payment takes first: the order's own hold, the packed lot, else first-expiry-first-out past the hold.
       let lotId = stock.reservationAllocations?.[0]?.lotId ?? decided.lotAllocations?.[0]?.lotId;
@@ -174,6 +172,7 @@ export const stockLines = staffQuery({
       result.push({
         variantId, label, quantity, onHand, held, sellable, limit, packed: packed !== undefined,
         protected: protectedStock, ...(reason ? { protectReason: reason } : {}), ...(heldUntil !== undefined ? { heldUntil } : {}),
+        ...(counting ? { counting } : {}),
         confirm: !protectedStock && !reason && onHand < quantity,
         ...(lot ? { nextLot: { code: lot.code, expiresAt: lot.expiresAt } } : {}),
         lines: from,

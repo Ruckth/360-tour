@@ -4,6 +4,7 @@ import { stockExpansionTables } from './stockExpansionTables';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { stockCoreTables } from './stockCoreTables';
+import { stockCountTables } from './stockCountTables';
 import {
   adjustmentConsent, adjustmentEffect, adjustmentFields, adjustmentKind, adjustmentTargets,
   benefitBalances, benefitBucket, benefitPause, catalogueStatus, commerceSaleSource,
@@ -46,6 +47,7 @@ export const commerceTables = {
   ...purchasingTables,
   ...stockExpansionTables,
   ...stockCoreTables,
+  ...stockCountTables,
 
   productCategories: defineTable({
     name: v.string(), parentId: v.optional(v.id('productCategories')), sort: v.number(),
@@ -65,6 +67,7 @@ export const commerceTables = {
     revision: v.number(),
   })
     .index('by_status_and_sort', ['status', 'sort'])
+    .index('by_categoryId_and_status', ['categoryId', 'status'])
     .searchIndex('search_name', { searchField: 'name', filterFields: ['status', 'categoryId'] }),
 
   productVariants: defineTable({

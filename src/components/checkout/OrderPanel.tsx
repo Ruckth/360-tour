@@ -24,7 +24,6 @@ import { TENDER_LABELS, couponLabel } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { OrderCoupon, SHORT_SCREEN_ONLY, canAddCoupon } from "./OrderCoupon";
 import { OrderMembershipPanel, memberPricesStale } from "./OrderMembership";
-import { RecollectionTakeBack } from "./RecollectionTakeBack";
 import { OrderHistory } from "./OrderHistory";
 import { DiscardOrderDialog } from "./OrderLifecycle";
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
@@ -41,6 +40,7 @@ function preloadPayDesk() {
 const PayPanel = lazy(() => import("./PayPanel").then((module) => ({ default: module.PayPanel })));
 const OrderPayNotice = lazy(() => import("./PayDeskNotices").then((module) => ({ default: module.OrderPayNotice })));
 const FinancialHistory = lazy(() => import("./FinancialHistory").then((module) => ({ default: module.FinancialHistory })));
+const RecollectionTakeBack = lazy(() => import("./RecollectionTakeBack").then((module) => ({ default: module.RecollectionTakeBack })));
 
 const EMPTY_LINES: OrderLine[] = [];
 const EMPTY_TOTALS: OrderTotals = { subtotal: 0, discount: 0, coupon: 0, total: 0, vat: 0, deposit: 0, due: 0 };
@@ -362,8 +362,11 @@ export function OrderPanel({
                     waiting={waiting}
                     request={shownLine === line._id ? shown : null}
                     onSent={() => setExpanded(null)}
-                    takeBack={recollection && access.capabilities.approve ? <RecollectionTakeBack handover={recollection} line={line}
-                      disabled={attemptActive || paymentSubmitting || busy} /> : null}
+                    takeBack={recollection && access.capabilities.approve ? (
+                      <Suspense fallback={null}>
+                        <RecollectionTakeBack handover={recollection} line={line} disabled={attemptActive || paymentSubmitting || busy} />
+                      </Suspense>
+                    ) : null}
                   />;
                 })}
               </ul>

@@ -1,5 +1,6 @@
 export * from './validators';
 export { ensureDefaultBranch, readDefaultBranch } from './ensureDefaultBranch';
+export { stockCountHistoryAccess } from './private/stockCount';
 export { readCommerceSettings, termsOf as commerceTermsOf } from './private/readSettings';
 export { assertAttemptPaymentAdmission, assertDirectPaymentAdmission, cutoverRevision, cutoverStarted, paymentTillLoad } from './private/paymentAdmission';
 export { bumpOrderCommerceRevision } from './private/orderRevision';
@@ -13,4 +14,5 @@ export { placeCheckoutHolds, releaseCheckoutHolds, reserveStock, consumeStock, r
 export { allocateStockLots, maxActiveReservations, readStockAvailability } from './private/stockAvailability';
 export { readStockReturnLots } from './private/stockExpansionLedger';
 export { canReadStockPolicyHistory, readSellMode } from './private/stockAccess';
+export { readCountPause, type CountPause } from './private/stockCount';
 export { recordOversell } from './private/stockExceptions';

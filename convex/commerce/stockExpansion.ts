@@ -1,16 +1,20 @@
 import { internal } from '../_generated/api';
 import { reserveWrites } from '../lib/readBudget';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
-import { v } from 'convex/values';
-import { MAX_TRANSFER_LINES } from '../shared/commerce/caps';
+import { ConvexError, v } from 'convex/values';
+import { CHECKOUT_STOCK_HOLD_MS, MAX_TRANSFER_LINES } from '../shared/commerce/caps';
+import { DAY_MS } from '../shared/time';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { sha256 } from '../shared/displayTokens';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, transferEventKind, transferState } from './stockExpansionTables';
 import { requireStockAccess } from './private/stockAccess';
-import { activeReservations, allocateStockLots, expansionError, expansionRead, maxActiveLots, physicalLots, readBinPositions, readsTracking, stockAvailability, stockText, stockUnits } from './private/stockAvailability';
-import { invalidateLotExpiry, legacyUnattributedLotCode, readLotMovement } from './private/stockExpansionLedger';
+import {
+  activeReservations, allocateStockLots, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, physicalLots, readBinPositions, readsTracking,
+  saleLotHint, stockAvailability, stockText, stockUnits,
+} from './private/stockAvailability';
+import { invalidateLotExpiry, isPlaceholderLot, readLotMovement } from './private/stockExpansionLedger';
 import { readStockLevel, writeStockMovement } from './private/stockLedger';
 import { STOCK_LINE_LIMIT, stockPage } from './private/stockOperations';
 import { expireStockReservation, reserveCheckoutHolds } from './private/stockReservations';
@@ -19,6 +23,7 @@ import {
 } from './private/stockTransfers';
 import { canReadCheckoutOrder } from '../pos/model';
 import { appendRecordHistory } from '../audit/model';
+import { refuseItemInAnyOpenCount, refuseItemsInOpenCount } from './private/stockCount';
 
 const scope = { branchId: v.id('branches'), variantId: v.id('productVariants') };
 const transferId = v.id('stockTransfers');
@@ -243,6 +248,7 @@ export const enableLotTracking = staffMutation({
       if (variant && !variant.lotTracked) await ctx.db.patch(variant._id, { lotTracked: true });
       return config._id;
     }
+    await refuseItemInAnyOpenCount(ctx, args.variantId);
     const blocker = await lotEnablement(ctx, args.variantId);
     if (blocker) expansionError('STOCK_LOT_ONBOARDING_REQUIRED', blocker.reason);
     await ctx.db.patch(args.variantId, { lotTracked: true });
@@ -299,6 +305,7 @@ export const convertLotTracking = staffMutation({
       if (previous.fingerprint !== fingerprint) expansionError('STOCK_KEY_CONFLICT', 'This conversion reference was already used for different stock.');
       return tracking._id;
     }
+    await refuseItemInAnyOpenCount(ctx, args.variantId);
     const [variant, levels] = await Promise.all([
       ctx.db.get(args.variantId),
       ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', args.variantId)).take(101),
@@ -329,7 +336,7 @@ export const convertLotTracking = staffMutation({
       const positions = [];
       for (const lot of lots) {
         const { code } = lot;
-        if (code === legacyUnattributedLotCode || codes.has(code) || !Number.isSafeInteger(lot.expiresAt) || lot.expiresAt <= 1) {
+        if (isPlaceholderLot(code) || codes.has(code) || !Number.isSafeInteger(lot.expiresAt) || lot.expiresAt <= 1) {
           expansionError('STOCK_LOT_CONVERSION_LOT', 'Enter distinct lot codes and valid expiry dates for each branch.');
         }
         codes.add(code);
@@ -354,8 +361,8 @@ export const convertLotTracking = staffMutation({
       const active = await activeReservations(ctx, level, now);
       heldRows += active.length;
       if (heldRows > 100) expansionError('STOCK_LOT_CONVERSION_LIMIT', 'This item has too many active holds to convert in one operation.');
-      for (const hold of active.sort((a, b) => b.expiresAt - a.expiresAt)) {
-        const allocations = allocateStockLots(positions, hold.quantity, hold.expiresAt);
+      for (const hold of active.sort((a, b) => holdNeedsLotsUntil(b) - holdNeedsLotsUntil(a))) {
+        const allocations = allocateStockLots(positions, hold.quantity, holdNeedsLotsUntil(hold));
         for (const allocation of allocations) {
           const position = positions.find(row => row.lotId === allocation.lotId)!;
           position.available -= allocation.quantity;
@@ -397,8 +404,13 @@ export const lotBalances = staffQuery({
   args: scope,
   returns: v.object({
     tracking: v.boolean(), sellable: v.number(), held: v.number(), assigned: v.number(), expired: v.number(), onHand: v.number(), canAdjust: v.boolean(), canEnable: v.boolean(), canConvert: v.boolean(), enableBlocker: v.optional(v.string()),
+    /** A lead here or the owner: may open a lot correction. Whether a given lot can change is up to its preview. */
+    canCorrect: v.boolean(),
+    sellsFirst: v.optional(v.id('stockLots')),
     lots: v.array(v.object({
       lotId: v.id('stockLots'), code: v.optional(v.string()), expiresAt: v.number(), onHand: v.number(), available: v.number(), reserved: v.number(), assigned: v.number(), expired: v.boolean(), revision: v.number(),
+      /** The placeholder lot for units returned before tracking: no real code or date. */
+      unidentified: v.boolean(),
     })),
   }),
   handler: async (ctx, args) => {
@@ -409,14 +421,19 @@ export const lotBalances = staffQuery({
     const mayEnable = ctx.staff.companyScope && access.lead && !tracking;
     const blocker = mayEnable ? await lotEnablement(ctx, args.variantId) : undefined;
     return {
-      tracking, sellable, held, assigned, onHand, canAdjust: access.lead,
+      tracking, sellable, held, assigned, onHand, canAdjust: access.lead, canCorrect: access.lead || ctx.staff.role === 'owner',
       expired: lots.reduce((sum, row) => sum + (row.expiresAt <= now ? row.available : 0), 0),
       canEnable: mayEnable && !blocker, canConvert: blocker?.canConvert ?? false, enableBlocker: blocker?.reason,
-      lots: await Promise.all(lots.map(async row => ({
-        lotId: row.lotId, code: (await ctx.db.get(row.lotId))?.code, expiresAt: row.expiresAt,
-        onHand: row.onHand, available: row.expiresAt > now ? row.available : 0,
-        reserved: row.reserved, assigned: row.assigned, expired: row.expiresAt <= now, revision: row.revision ?? 0,
-      }))),
+      sellsFirst: saleLotHint(lots, now),
+      lots: await Promise.all(lots.map(async row => {
+        const code = (await ctx.db.get(row.lotId))?.code;
+        return {
+          lotId: row.lotId, code, expiresAt: row.expiresAt,
+          onHand: row.onHand, available: row.expiresAt > now ? row.available : 0,
+          reserved: row.reserved, assigned: row.assigned, expired: row.expiresAt <= now, revision: row.revision ?? 0,
+          unidentified: isPlaceholderLot(code),
+        };
+      })),
     };
   },
 });
@@ -439,26 +456,71 @@ export const findCountLot = staffQuery({
   },
 });
 
+/** Tab counts stop at 101 rows; the list shows "100+" past 100. */
+const expiryCountCap = 100;
+
+/**
+ * The lot the till's own allocator takes next for a paid sale of this item (past the checkout hold), or none when its
+ * stock can't be read cleanly. Needs the item's holds and bins too: both take units out of a lot's free count.
+ */
+async function sellsFirstLot(ctx: QueryCtx, scope: { branchId: Id<'branches'>; variantId: Id<'productVariants'> }, now: number) {
+  try {
+    const onHand = (await readStockLevel(ctx, scope.branchId, scope.variantId))?.onHand ?? 0;
+    return saleLotHint((await stockAvailability(ctx, scope, onHand, now)).lots, now);
+  } catch (error) {
+    // A hint never hides the list: lot limits and reconciliation problems show on the item's own lot panel.
+    if (error instanceof ConvexError) return undefined;
+    throw error;
+  }
+}
+
+export const branchExpiryCounts = staffQuery({
+  capability: 'checkout',
+  scope: 'selectedBranch',
+  args: { branchId: scope.branchId },
+  returns: v.object({ expired: v.number(), week: v.number(), month: v.number() }),
+  handler: async (ctx, { branchId }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    const now = Date.now();
+    // Index ranges only: each count reads at most 101 rows.
+    const count = async (from: number, to: number) => (await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt',
+      q => q.eq('branchId', branchId).eq('inStock', true).gte('expiresAt', from).lte('expiresAt', to)).take(expiryCountCap + 1)).length;
+    const [expired, week, month] = await Promise.all([
+      count(Number.MIN_SAFE_INTEGER, now), count(now + 1, now + 7 * DAY_MS), count(now + 1, now + 30 * DAY_MS),
+    ]);
+    return { expired, week, month };
+  },
+});
+
 export const branchExpiry = staffQuery({
   capability: 'checkout',
   scope: 'selectedBranch',
   args: {
     branchId: scope.branchId, paginationOpts: paginationOptsValidator,
-    window: v.optional(v.union(v.literal('due'), v.literal('expired'), v.literal('week'), v.literal('month'))),
+    window: v.union(v.literal('expired'), v.literal('week'), v.literal('month')),
   },
   handler: async (ctx, args) => {
     await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');
     const now = Date.now();
-    const end = now + (args.window === 'expired' ? 0 : args.window === 'week' ? 7 : 30) * 24 * 60 * 60 * 1000;
-    const upcomingOnly = args.window === 'week' || args.window === 'month';
     const page = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt', q => {
       const range = q.eq('branchId', args.branchId).eq('inStock', true);
-      return upcomingOnly ? range.gt('expiresAt', now).lte('expiresAt', end) : range.lte('expiresAt', end);
+      return args.window === 'expired' ? range.lte('expiresAt', now)
+        : range.gt('expiresAt', now).lte('expiresAt', now + (args.window === 'week' ? 7 : 30) * DAY_MS);
     }).paginate(stockPage(args.paginationOpts));
+    // One availability read per item on the page (at most 25), shared by its rows. A row expiring inside the checkout
+    // hold can never sell first, so the expired tab reads no item stock.
+    const nextLots = new Map<Id<'productVariants'>, Promise<Id<'stockLots'> | undefined>>();
+    for (const row of page.page) {
+      if (row.expiresAt > now + CHECKOUT_STOCK_HOLD_MS && !nextLots.has(row.variantId)) {
+        nextLots.set(row.variantId, sellsFirstLot(ctx, { branchId: args.branchId, variantId: row.variantId }, now));
+      }
+    }
     return { ...page, page: await Promise.all(page.page.map(async (row) => {
-      const [lot, item] = await Promise.all([ctx.db.get(row.lotId), ctx.db.get(row.variantId)]);
+      const [lot, item, next] = await Promise.all([ctx.db.get(row.lotId), ctx.db.get(row.variantId), nextLots.get(row.variantId)]);
       return { _id: row._id, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
-        code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now };
+        code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now, sellsFirst: next === row.lotId,
+        /** The placeholder lot for units returned before tracking: no real code or date. */
+        unidentified: isPlaceholderLot(lot?.code) };
     })) };
   },
 });
@@ -598,6 +660,7 @@ export const countLot = staffMutation({
       expansionError('STOCK_LOT_SESSION_CHANGED', 'Reopen the active lot count session.');
     }
     if (!previous) {
+      await refuseItemsInOpenCount(ctx, args.branchId, [args.variantId]);
       const lot = await ctx.db.get(args.lotId);
       const position = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId',
         q => q.eq('branchId', args.branchId).eq('lotId', args.lotId)).unique();

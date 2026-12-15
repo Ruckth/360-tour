@@ -68,6 +68,7 @@ export async function reserveStock(ctx: MutationCtx, args: StockScope & {
   const reservationId = await ctx.db.insert('stockReservations', {
     branchId: args.branchId, variantId: args.variantId, orderId: args.orderId, checkout: args.checkout,
     sourceKey, actor, quantity, expiresAt: args.expiresAt, state: 'active', allocations, createdAt: now,
+    ...(args.protectLotsUntil === undefined ? {} : { protectUntil: args.protectLotsUntil }),
   });
   await ctx.scheduler.runAt(args.expiresAt, internal.commerce.stockExpansion.expireReservation, { reservationId });
   return reservationId;

@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { authenticatedQuery, requireAdmin, requireMarketingPermission, requireOwner, requireStaff } from '../auth/model';
-import { canReadStockPolicyHistory } from '../commerce/model';
+import { canReadStockPolicyHistory, stockCountHistoryAccess } from '../commerce/model';
 import { canSeeCustomerStays, requireCompanyScope, withoutStayCounts } from '../pos/model';
 import { canReadMarketingPersonalData, redactMarketingHistoryValue } from '../shared/marketingPrivacy';
 import { refuse } from '../shared/refuse';
@@ -11,6 +11,8 @@ export const list = authenticatedQuery({
  handler: async (ctx, args) => {
   const marketing = ['marketingCampaign','marketingLink','coupon','marketingSpend','marketingAffiliate'].includes(args.entityType);
   let fullDetail = true;
+  // A blind stock count's rows keep who and when for staff who aren't leads, not their payloads.
+  let countPayloads = true;
   if (marketing) fullDetail = canReadMarketingPersonalData(await requireMarketingPermission(ctx, 'view'));
   // Guest payment settings hold the resort's bank account, owner-only like the settings themselves (W1a).
   else if (['staffGrant', 'cashierRules', 'marketingGrant', 'branch', 'guestPayments'].includes(args.entityType)) await requireOwner(ctx);
@@ -20,6 +22,12 @@ export const list = authenticatedQuery({
   // Stock mode reasons and actors: the owner, or a stock role at that branch.
   else if (args.entityType === 'stockBranchPolicy') {
    if (!await canReadStockPolicyHistory(ctx, await requireStaff(ctx, 'checkout'), args.entityId)) refuse('not_authorized', 'Not authorized');
+  }
+  // A stock count's history: the owner, or a stock role at the round's branch.
+  else if (args.entityType === 'stockCount') {
+   const access = await stockCountHistoryAccess(ctx, await requireStaff(ctx, 'checkout'), args.entityId);
+   if (!access) refuse('not_authorized', 'Not authorized');
+   countPayloads = access.payloads;
   }
   else await requireAdmin(ctx);
   // Merge rows on a customer carry how many stays moved; staff without company scope don't see it.
@@ -33,6 +41,7 @@ export const list = authenticatedQuery({
    : await ctx.db.query('recordChanges')
     .withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', args.entityType).eq('entityId', entityId))
     .order('desc').paginate(args.paginationOpts);
+  if (!countPayloads) return { ...page, page: page.page.map(row => ({ ...row, before: undefined, after: undefined })) };
   if (hideStays) return { ...page, page: page.page.map(row => ({ ...row, before: withoutStayCounts(row.before), after: withoutStayCounts(row.after) })) };
   if (fullDetail) return page;
   return { ...page, page: page.page.map(row => ({

@@ -432,6 +432,8 @@ type RefusalArgs = {
   /** Block: the line or lines past what the branch can sell (server code stock_short). */
   STOCK_SHORT: { sellable?: number; shortages?: { variantId: Id<"productVariants">; label: string; quantity: number; sellable: number }[] };
   STOCK_MODE_LOCKED: { branchName?: string };
+  /** An open count pauses the item (server code stock_being_counted): where the count is and up to two leads to ask. */
+  STOCK_BEING_COUNTED: { label: string; scope: string; leads: number; lead: string; otherLead: string };
   REASON_TOO_LONG: { max: number };
   OTHER_BRANCH_STOCK: object;
   OVER_CAP: { cap: "variantsPerProduct" | "packageContents" | "orderRows" | "pins"; max: number };

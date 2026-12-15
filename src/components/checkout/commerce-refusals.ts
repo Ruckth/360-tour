@@ -28,6 +28,7 @@ export const COMMERCE_REFUSAL_MESSAGES = {
   STOCK_CONFIRM_NEEDED: "stockConfirmNeeded",
   STOCK_SHORT: "stockShort",
   STOCK_MODE_LOCKED: "stockModeLocked",
+  STOCK_BEING_COUNTED: "stockBeingCounted",
   REASON_TOO_LONG: "reasonTooLong",
   OTHER_BRANCH_STOCK: "otherBranchStock",
   OVER_CAP: "overCap",
@@ -61,9 +62,19 @@ const STOCK_CODES: Record<string, (data: Record<string, unknown>) => CommerceRef
     ...(Array.isArray(shortages) ? { shortages: shortages as Extract<CommerceRefusal, { code: "STOCK_SHORT" }>["shortages"] } : {}),
   }),
   stock_mode_locked: ({ branchName }) => ({ code: "STOCK_MODE_LOCKED", ...(typeof branchName === "string" ? { branchName } : {}) }),
+  // Line edits and payment both send the copy arguments as `args`.
+  stock_being_counted: ({ args }) => {
+    const { label, scope, lead, otherLead } = (args ?? {}) as Partial<Record<string, string>>;
+    return { code: "STOCK_BEING_COUNTED", ...countingValues(label ?? "", scope ?? "", [lead, otherLead].filter((name): name is string => Boolean(name))) };
+  },
   reason_required: () => ({ code: "REASON_REQUIRED" }),
   reason_too_long: () => ({ code: "REASON_TOO_LONG", max: STOCK_MODE_REASON_MAX }),
 };
+/** Pause sales' words (Commerce.refusals.stockBeingCounted): the item, where the count is and up to two leads to ask. */
+export function countingValues(label: string, scope: string, leads: readonly string[]) {
+  return { label, scope, leads: Math.min(leads.length, 2), lead: leads[0] ?? "", otherLead: leads[1] ?? "" };
+}
+
 /** A server error's data as a commerce refusal, or null when it isn't one. */
 export function refusalFromData(data: unknown): CommerceRefusal | null {
   if (!data || typeof data !== "object") return null;
@@ -119,6 +130,8 @@ export function refusalText(refusal: CommerceRefusal, { t, money, date }: Commer
       return t(key, { room: refusal.roomLabel });
     case "STOCK_MODE_LOCKED":
       return refusal.branchName ? t("refusals.stockModeLockedAt", { branch: refusal.branchName }) : t(key);
+    case "STOCK_BEING_COUNTED":
+      return t(key, countingValues(refusal.label, refusal.scope, [refusal.lead, refusal.otherLead].slice(0, refusal.leads)));
     default:
       return t(key);
   }

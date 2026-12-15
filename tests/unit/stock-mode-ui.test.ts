@@ -49,6 +49,11 @@ vi.mock("@/platform/navigation", () => ({
   crossesSecretBoundary: () => false,
 }));
 
+const mutationNamed = (ref: FunctionReference<"mutation">) => {
+  const name = getFunctionName(ref);
+  if (!mock.mutations.has(name)) mock.mutations.set(name, vi.fn());
+  return mock.mutations.get(name)!;
+};
 const setStockMode = () => {
   const name = getFunctionName(api.commerce.stock.setStockMode);
   if (!mock.mutations.has(name)) mock.mutations.set(name, vi.fn());
@@ -71,7 +76,7 @@ function type(input: HTMLInputElement, value: string) {
 }
 
 const access = (over: Partial<StockModeAccess & { read: boolean }> = {}): StockModeAccess & { read: boolean } => ({
-  read: true, sellMode: "warn", blockUnlocked: false, canChangeMode: true, policyRevision: 3, ...over,
+  read: true, sellMode: "warn", blockUnlocked: false, canChangeMode: true, policyRevision: 3, countRecountUnits: 4, ...over,
 });
 
 beforeEach(() => {
@@ -360,6 +365,29 @@ describe("stock settings sheet", () => {
     expect(document.querySelector('[role="alert"]')!.textContent).toContain("This branch policy changed. Reload and try again.");
     await click(button("Reload")!);
     expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("says the mode saved and the recount rule didn't when only the rule save fails", async () => {
+    setStockMode().mockResolvedValue(4);
+    const setCountRule = mutationNamed(api.commerce.stockCount.setCountRule).mockRejectedValue(new Error("offline"));
+    await sheet({ blockUnlocked: true });
+    await click(modeItem("Block"));
+    await act(async () => type(document.querySelector<HTMLInputElement>("#count-rule")!, "6"));
+    await click(button("Save")!);
+    expect(setCountRule).toHaveBeenCalledWith({ branchId, units: 6, expectedRevision: 4 });
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("Koh Samui: Block is saved. The recount rule wasn't saved, so it's still 4+ units. Try again.");
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("names both changes when the mode and the recount rule both save", async () => {
+    setStockMode().mockResolvedValue(4);
+    mutationNamed(api.commerce.stockCount.setCountRule).mockResolvedValue(5);
+    await sheet({ blockUnlocked: true });
+    await click(modeItem("Block"));
+    await act(async () => type(document.querySelector<HTMLInputElement>("#count-rule")!, "1"));
+    await click(button("Save")!);
+    expect(onSaved).toHaveBeenCalledWith("Koh Samui: Block · applies to new payments now. Recount rule is now 1+ unit.");
   });
 
   it("shows the existing refusal copy for a server refusal", async () => {

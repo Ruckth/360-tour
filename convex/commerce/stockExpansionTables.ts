@@ -10,6 +10,12 @@ export const transferEvidence = v.object({
 });
 export const lotReceipt = v.object({ code: v.string(), expiresAt: v.number() });
 
+/** The details a person can correct on a lot. Quantity changes only through the ledger; lots carry no cost. */
+export const lotDetails = v.object({
+  code: v.string(), supplierCode: v.optional(v.string()), expiresAt: v.number(), receivedAt: v.optional(v.number()),
+});
+export const lotCorrectionReason = v.union(v.literal('typed_wrong'), v.literal('supplier_changed'), v.literal('other'));
+
 export const lotConversionBranch = v.object({
   branchId: v.id('branches'), expectedRevision: v.number(),
   lots: v.array(v.object({ code: v.string(), expiresAt: v.number(), quantity: v.number() })),
@@ -25,14 +31,31 @@ export const stockExpansionTables = {
 
   stockLots: defineTable({
     variantId: v.id('productVariants'), code: v.string(), expiresAt: v.number(),
+    /**
+     * When the lot first arrived by a receipt (`lotArrivalKinds`). Absent on converted lots, lots first seen in a
+     * count, and older lots the backfill found no receipt for; those never get the "Likely typed wrong" check.
+     */
+    receivedAt: v.optional(v.number()), supplierCode: v.optional(v.string()),
+    /** When a person last corrected the expiry: the date was checked, so it is never flagged as likely typed wrong. */
+    expiryCorrectedAt: v.optional(v.number()),
+    /** When a person last corrected the arrival: the arrival backfill leaves such a lot alone. */
+    arrivalCorrectedAt: v.optional(v.number()),
   }).index('by_variantId_and_code', ['variantId', 'code']),
 
   stockLotBalances: defineTable({
     branchId: v.id('branches'), variantId: v.id('productVariants'), lotId: v.id('stockLots'),
     expiresAt: v.number(), onHand: v.number(), inStock: v.boolean(), revision: v.optional(v.number()),
   }).index('by_branchId_and_lotId', ['branchId', 'lotId'])
+    .index('by_lotId', ['lotId'])
     .index('by_branchId_and_inStock_and_expiresAt', ['branchId', 'inStock', 'expiresAt'])
     .index('by_branchId_and_variantId_and_inStock_and_expiresAt', ['branchId', 'variantId', 'inStock', 'expiresAt']),
+
+  /** One row per correction of a lot's details, from the branch it was made at. Nothing is ever deleted. */
+  stockLotCorrections: defineTable({
+    lotId: v.id('stockLots'), variantId: v.id('productVariants'), branchId: v.id('branches'),
+    actor: v.string(), actorLabel: v.string(), reasonCode: lotCorrectionReason, reason: v.optional(v.string()),
+    before: lotDetails, after: lotDetails, createdAt: v.number(),
+  }).index('by_lotId_and_createdAt', ['lotId', 'createdAt']),
 
   stockLotCountSessions: defineTable({
     branchId: v.id('branches'), variantId: v.id('productVariants'), actor: v.string(),
@@ -53,6 +76,11 @@ export const stockExpansionTables = {
     state: v.union(v.literal('active'), v.literal('released'), v.literal('consumed'), v.literal('expired')),
     actor: v.string(), createdAt: v.number(), closedAt: v.optional(v.number()), closedBy: v.optional(v.string()),
     movementId: v.optional(v.id('stockMovements')), closedReason: v.optional(v.literal('verified_count')),
+    /**
+     * Its lots were picked to last until then, past the hold's own end: a range order's pickup, which paying the
+     * deposit extends the hold to. A lot correction keeps their expiry after it.
+     */
+    protectUntil: v.optional(v.number()),
   }).index('by_sourceKey', ['sourceKey'])
     .index('by_orderId_and_state_and_expiresAt', ['orderId', 'state', 'expiresAt'])
     .index('by_orderId_and_branchId_and_variantId', ['orderId', 'branchId', 'variantId'])

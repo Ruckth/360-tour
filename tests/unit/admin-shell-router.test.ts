@@ -43,6 +43,8 @@ vi.mock('convex/react', async (importOriginal) => {
       // The real Stock balances page: a stock reader with nothing in stock.
       if (name === 'commerce/stock:access') return { read: true, receiver: stock.receiver, canManageGrants: false, recountCount: 0 };
       if (name === 'commerce/stock:selectedBalances') return stock.lookup;
+      // Expired lots still loading: the card stays out of these router checks.
+      if (name === 'commerce/stockLots:expiredLotsReview') return undefined;
       return shell.useQuery(ref, args);
     },
   };

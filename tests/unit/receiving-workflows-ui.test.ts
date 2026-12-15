@@ -3,9 +3,13 @@ import { unsafeHref } from "@/platform/href";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resortTodayIso } from "convex/shared/time";
+import english from "../../messages/commerce/en.json";
+import thai from "../../messages/commerce/th.json";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { HeldGoodsPanel, type HeldGoodsRow } from "@/components/stock/HeldGoodsPanel";
 import { buildOrderReceiptLines, overReceiptErrors } from "@/components/stock/receive-order-lines";
@@ -13,7 +17,7 @@ import type { ReceiveOrderDetail } from "@/components/stock/ReceiveDeliverySecti
 import { CorrectReceiptLineSheet, ReturnToSupplierSheet } from "@/components/stock/SupplierReceiptAdjustmentSheets";
 import { SupplierReceiptDetailView } from "@/components/stock/SupplierReceiptDetailView";
 import {
-  CORRECTION_REASON_CHIPS, holdAge, invoiceVariance, overReceiptAllowance, REJECT_REASON_OPTIONS, rejectReasonLabel,
+  CORRECTION_REASON_CHIPS, expiredLotRefusal, holdAge, invoiceVariance, overReceiptAllowance, REJECT_REASON_OPTIONS, rejectReasonLabel,
 } from "@/components/stock/stock-format";
 
 // Receiving UI regressions: P26–P34 and T23–T25.
@@ -42,6 +46,14 @@ vi.mock("@/platform/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
+// A plain date input stands in for the calendar popover.
+vi.mock("@/components/ui/date-picker", async () => {
+  const { createElement: h } = await import("react");
+  return {
+    DatePicker: ({ id, value, onValueChange }: { id?: string; value?: string; onValueChange: (value: string) => void }) =>
+      h("input", { id, value: value ?? "", onChange: (event: { target: { value: string } }) => onValueChange(event.target.value) }),
+  };
+});
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({ current: mockBranch.current, branches: [mockBranch.current], select: vi.fn() }),
 }));
@@ -102,6 +114,7 @@ describe("order receipt line builder", () => {
   const inputs = (accepted: string, rejected = "", code?: "damaged") => ({
     acceptedByLine: { ol_1: accepted }, rejectedByLine: { ol_1: rejected }, rejectReasonByLine: {}, rejectCodeByLine: { ol_1: code },
     selectedHoldByLine: {}, lotCodeByKey: {}, lotExpiryByKey: {}, trackedVariantIds: new Set<Id<"productVariants">>(), eligibleHoldsByLine: new Map(),
+    expiredLotMessage: "Lot expired (translated)",
   });
 
   it("accepts an overage inside the tolerance, refuses a larger one and requires a rejection code", () => {
@@ -114,11 +127,32 @@ describe("order receipt line builder", () => {
       .toEqual([{ orderLineId: "ol_1", accepted: 2, rejected: 1, rejectReasonCode: "damaged" }]);
     expect(overReceiptErrors([{ orderLineId: "ol_1", due: 12, allowance: 1 }]).errors.ol_1?.accepted).toContain("12 due + 1 tolerance");
   });
+
+  it("blocks a tracked line whose lot is dated today or earlier, with the translated message", () => {
+    const tracked = (date: string) => ({
+      ...inputs("2"), lotCodeByKey: { ol_1: "L-1" }, lotExpiryByKey: { ol_1: date }, trackedVariantIds: new Set(["variant_1" as Id<"productVariants">]),
+    });
+    const today = buildOrderReceiptLines(detail, tracked(resortTodayIso()));
+    expect(today.errors.ol_1?.lotExpiry).toBe("Lot expired (translated)");
+    expect(today.firstInvalidId).toBe("po-lot-exp-ol_1");
+    expect(today.lineInputs).toEqual([]);
+    expect(buildOrderReceiptLines(detail, tracked(resortTodayIso(Date.now() + 40 * DAY))).errors.ol_1).toBeUndefined();
+  });
+
+  it("reads the line a lot-date refusal names", () => {
+    const refusal = (data: Record<string, unknown>) => Object.assign(new Error("refused"), { data });
+    expect(expiredLotRefusal(refusal({ code: "LOT_ALREADY_EXPIRED", orderLineId: "ol_1" }))).toEqual({ orderLineId: "ol_1" });
+    expect(expiredLotRefusal(refusal({ code: "LOT_ALREADY_EXPIRED", variantId: "variant_1" }))).toEqual({ variantId: "variant_1" });
+    expect(expiredLotRefusal(refusal({ code: "OVER_RECEIPT" }))).toBeNull();
+    expect(expiredLotRefusal(new Error("network"))).toBeNull();
+  });
 });
 
 describe("receiving sheets and queue", () => {
   let root: Root;
-  const render = (node: ReactNode) => act(async () => root.render(createElement(ConfirmProvider, null, node)));
+  const intl = (messages: typeof english) => ({ locale: "en", messages, timeZone: "Asia/Bangkok" }) as unknown as ComponentProps<typeof IntlProvider>;
+  const render = (node: ReactNode, messages = english) =>
+    act(async () => root.render(createElement(IntlProvider, intl(messages), createElement(ConfirmProvider, null, node))));
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -231,6 +265,37 @@ describe("receiving sheets and queue", () => {
     await act(async () => button("Accept into On hand")!.click());
     expect(accept).toHaveBeenCalledWith(expect.objectContaining({ holdId: "hold_1", expectedRevision: 3, quantity: 4 }));
     expect(onNotice).toHaveBeenCalledWith("Held goods accepted into On hand on GR-261128-DDDDD.");
+  });
+
+  it("warns about the lot date while accepting held goods, blocks a past date and shows the server refusal in Thai", async () => {
+    const accept = mutation(api.commerce.purchasing.acceptHeldGoods)
+      .mockRejectedValue(Object.assign(new Error("refused"), { data: { code: "LOT_ALREADY_EXPIRED", message: "This lot has already expired. Check the date on the box.", orderLineId: "ol_1" } }));
+    mockConvex.query.mockImplementation((name) => (name === getFunctionName(api.commerce.stockExpansion.trackedItems) ? ["variant_1"] : undefined));
+    const row = {
+      _id: "hold_1" as Id<"purchaseHolds">, _creationTime: 1, branchId: "branch_1" as Id<"branches">, status: "open" as const,
+      receiptId: "receipt_1" as Id<"supplierReceipts">, receiptReference: "GR-1", orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-1",
+      variantId: "variant_1" as Id<"productVariants">, item: { productName: "Sunscreen", variantLabel: "50 ml" }, quantity: 10, acceptedQuantity: 4,
+      reason: "Extra", createdAt: Date.now(), revision: 3, unresolved: 6,
+      acceptPath: { kind: "own_order" as const, orderId: "order_1" as Id<"purchaseOrders">, orderReference: "PO-1", status: "ordered" as const, orderLineId: "ol_1" as Id<"purchaseOrderLines">, due: 4 },
+    };
+    mockConvex.paginated.mockImplementation(() => ({ results: [row], status: "Exhausted", loadMore: vi.fn() }));
+    await render(createElement(HeldGoodsPanel, {
+      branch: { id: "branch_1" as Id<"branches">, name: "Koh Samui" }, access: { buyer: true, directOrder: false }, status: "open",
+      onStatusChange: vi.fn(), detailHref: (path: string) => unsafeHref(path), onCreateLinkedOrder: vi.fn(), onNotice: vi.fn(),
+    }), thai);
+    await act(async () => button("Accept on PO-1 (4 due)")!.click());
+    await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot")!, "L-1"));
+    await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot-exp")!, resortTodayIso()));
+    expect(text()).toContain(thai.Commerce.stock.lots.receiving.alreadyExpired);
+    await act(async () => button("Accept into On hand")!.click());
+    expect(accept).not.toHaveBeenCalled();
+
+    await act(async () => setInputValue(document.querySelector<HTMLInputElement>("#hold-acc-lot-exp")!, resortTodayIso(Date.now() + 12 * DAY)));
+    expect(text()).toContain("ล็อตนี้จะหมดอายุในอีก 12 วัน");
+    await act(async () => button("Accept into On hand")!.click());
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(text()).toContain(thai.Commerce.stock.lots.receiving.alreadyExpired);
+    expect(text()).not.toContain("This lot has already expired.");
   });
 
   it.each([

@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
 import { readBinPositions } from './stockAvailability';
+import { addNewStockToOpenCount } from './stockCountLines';
 import { prepareStockExpansionMovement } from './stockExpansionLedger';
 
 export type StockMovementInput = {
@@ -22,6 +23,11 @@ export type StockMovementInput = {
   allowNegative?: boolean;
   markRecount?: boolean;
   clearRecount?: boolean;
+  /**
+   * A count a person verified (stocktake posting): it may release holds the counted stock can no longer cover,
+   * even when the line ends below 0 and so can't clear Needs recount. Count movements only.
+   */
+  verifiedCount?: boolean;
   createdAt?: number;
   lotAllocations?: { lotId: Id<'stockLots'>; quantity: number }[];
   lotReceipt?: { code: string; expiresAt: number };
@@ -104,6 +110,8 @@ async function movementFingerprint(input: StockMovementInput) {
     !!input.allowNegative, !!input.markRecount, !!input.clearRecount,
     input.lotReceipt && [input.lotReceipt.code, input.lotReceipt.expiresAt],
     input.lotAllocations?.map(({ lotId, quantity }) => [lotId, quantity]), input.reservationId,
+    // Added only when set, so every movement written before the flag keeps its fingerprint.
+    ...(input.verifiedCount ? ['verifiedCount'] : []),
   ]));
 }
 
@@ -153,6 +161,7 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
   if (input.clearRecount && (kind !== 'count' || after < 0)) {
     stockError('INVALID_RECOUNT', 'Only a verified count can clear Needs recount.');
   }
+  if (input.verifiedCount && kind !== 'count') stockError('INVALID_RECOUNT', 'Only a count can be a verified count.');
   const bins = delta < 0 ? await readBinPositions(ctx, { branchId, variantId }) : undefined;
   const unassigned = bins?.length ? before - bins.reduce((sum, position) => sum + position.quantity, 0) : null;
   if (unassigned !== null && unassigned + delta < 0) {
@@ -160,8 +169,9 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
   }
   const finalizeExpansion = await prepareStockExpansionMovement(ctx, input, before, after, bins);
   const needsRecount = input.clearRecount ? false : input.markRecount || after < 0 || stock?.needsRecount;
+  const revision = (stock?.revision ?? 0) + 1;
   if (delta || input.clearRecount || input.markRecount || !stock) {
-    const patch = { onHand: after, revision: (stock?.revision ?? 0) + 1, needsRecount };
+    const patch = { onHand: after, revision, needsRecount };
     reserveWrites(ctx, 1);
     if (stock) await ctx.db.patch(stock._id, patch);
     else await ctx.db.insert('stockLevels', { branchId, variantId, productId, ...patch });
@@ -178,5 +188,9 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
     itemLabel: variant.productName ? `${variant.productName} · ${variant.label}` : undefined, sku: variant.sku,
   });
   await finalizeExpansion?.(movementId);
+  // Stock that arrives while a count round is open joins it as an uncounted line. With no round open: one indexed read.
+  await addNewStockToOpenCount(ctx, {
+    branchId, variantId, delta, kind, movementId, variant, level: { onHand: after }, lotEvidence: finalizeExpansion !== undefined,
+  });
   return { movementId, before, after };
 }

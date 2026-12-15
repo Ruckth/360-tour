@@ -1,6 +1,7 @@
 import { unsafeHref, withSearch, type AppHref, type Href } from "@/platform/href";
 import { isLowStock } from "convex/shared/commerce/stock";
 import { bahtToSatang, MAX_MONEY } from "convex/shared/money";
+import { DAY_MS, resortDay, resortMidnight } from "convex/shared/time";
 import type { Tone } from "@/components/admin/status-tones";
 import { errorText } from "@/shared/format/errors";
 import { formatMoney, formatNumber } from "@/shared/format";
@@ -17,6 +18,21 @@ import type {
 
 export const STOCK_MAX_LINES = 50;
 export const STOCK_PAGE_SIZE = 25;
+/** Receiving warns about a lot that expires within this many days (the expiry list's 30-day window). */
+const LOT_SHORT_DATE_DAYS = 30;
+
+/**
+ * Receiving check for a picked lot expiry (YYYY-MM-DD, stored as that day's resort midnight): already expired, which the
+ * server refuses, or short dated, which staff may still receive after checking the box.
+ */
+export function lotExpiryCheck(date: string, now = Date.now()): { kind: "expired" } | { kind: "short"; days: number } | null {
+  if (!date) return null;
+  const expiresAt = resortMidnight(date);
+  if (!Number.isFinite(expiresAt)) return null;
+  if (expiresAt <= now) return { kind: "expired" };
+  const days = Math.round((expiresAt - resortDay(now)) / DAY_MS);
+  return days <= LOT_SHORT_DATE_DAYS ? { kind: "short", days } : null;
+}
 export const STOCK_MAX_QUANTITY = 1_000_000;
 
 /** Parse a comma-separated `variants` query param into deduplicated, capped variant ID strings. */
@@ -178,9 +194,20 @@ export type StockErrorPayload = {
   message?: string;
   existingReceiptId?: string;
   existingReceiptReference?: string;
+  /** The lot a refused lot write named (STALE_STOCK_LOT, STOCK_FOUND_NOT_FREE). */
+  lotId?: string;
   availableByLine?: Record<string, number>;
   details?: Record<string, unknown>;
 };
+
+/** The line a `LOT_ALREADY_EXPIRED` refusal names (an order line, or an item on a direct receipt), else null. */
+export function expiredLotRefusal(error: unknown): { orderLineId: string } | { variantId: string } | null {
+  const data = error && typeof error === "object" && "data" in error ? (error as { data?: unknown }).data : undefined;
+  if (!data || typeof data !== "object" || (data as { code?: unknown }).code !== "LOT_ALREADY_EXPIRED") return null;
+  const { orderLineId, variantId } = data as { orderLineId?: unknown; variantId?: unknown };
+  if (typeof orderLineId === "string") return { orderLineId };
+  return typeof variantId === "string" ? { variantId } : null;
+}
 
 export function parseStockError(error: unknown, fallback: string): { message: string; payload: StockErrorPayload | null } {
   if (error && typeof error === "object" && "data" in error) {
@@ -364,7 +391,7 @@ export function invoiceVariance(invoiceTotal: number | undefined, acceptedValue:
 
 /** Whole days a hold has been open, with the queue's amber (>3 d) and red (>7 d) thresholds. */
 export function holdAge(createdAt: number, now = Date.now()) {
-  const days = Math.max(0, Math.floor((now - createdAt) / 86_400_000));
+  const days = Math.max(0, Math.floor((now - createdAt) / DAY_MS));
   const tone: Tone = days > 7 ? "danger" : days > 3 ? "warning" : "neutral";
   return { days, label: `Held ${days} d`, tone };
 }

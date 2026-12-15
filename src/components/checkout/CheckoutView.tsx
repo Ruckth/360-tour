@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useCountBump } from "@/hooks/use-count-bump";
 import { ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
-import type { Catalog, CatalogItem, OrderId } from "./types";
+import type { Catalog, CatalogItem, CommerceCopy, OrderId } from "./types";
 import { useCheckoutActions } from "./checkout-actions";
 import { CatalogPane } from "./CatalogPane";
 import { TOUCH_TARGETS } from "./checkout-ui";
@@ -61,8 +61,8 @@ type CheckoutViewProps = {
 };
 
 function RetailCheckoutContent(props: CheckoutViewProps) {
-  const { t } = useCommerceCopy();
-  return <CheckoutContent {...props} retailLabels={{ products: t("kinds.products"), loading: t("retail.loading") }} />;
+  const copy = useCommerceCopy();
+  return <CheckoutContent {...props} retailLabels={{ products: copy.t("kinds.products"), loading: copy.t("retail.loading") }} refusalCopy={copy} />;
 }
 
 function CheckoutContent({
@@ -73,10 +73,11 @@ function CheckoutContent({
   onNoticeRetry,
   customerDisplay,
   retailLabels,
+  refusalCopy,
   preferredRetailBranchId,
   ordersFilterScope,
   pendingPayer,
-}: CheckoutViewProps & { retailLabels?: { products: string; loading: string } }) {
+}: CheckoutViewProps & { retailLabels?: { products: string; loading: string }; refusalCopy?: CommerceCopy }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
   const commerceAccess = useCommerceAccess();
@@ -111,7 +112,7 @@ function CheckoutContent({
   const narrow = useIsMobile(1024);
   // The phone bar can open the cash panel or top-up form directly.
   const [payOnOpen, setPayOnOpen] = useState<"cash" | "topUp" | undefined>();
-  const { run, switchTo, busy, saleId } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError, payer);
+  const { run, switchTo, busy, saleId } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError, payer, refusalCopy);
   const reviewLocked = useRef(false);
   useEffect(() => { reviewLocked.current = paymentSubmitting || busy; }, [paymentSubmitting, busy]);
   const access = useStaffAccess();

@@ -1,5 +1,5 @@
 import { omit } from 'convex-helpers';
-import type { Id } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { requireStockAccess } from './stockAccess';
@@ -8,10 +8,11 @@ import { readStockLevel, stockError, stockQuantity, stockRead, stockText } from 
 
 const MAX_STOCK_BINS = 32;
 
-type Relocation = StockScope & {
+export type Relocation = StockScope & {
   from: Id<'stockBins'> | null; to: Id<'stockBins'> | null;
   lotId?: Id<'stockLots'>; quantity: number; requestKey: string;
 };
+type RelocationActor = Pick<StaffActor, 'email' | 'tokenIdentifier'>;
 
 function branchBins(ctx: QueryCtx, branchId: Id<'branches'>) {
   return stockRead(ctx, () => ctx.db.query('stockBins')
@@ -62,8 +63,17 @@ export async function createStockBin(ctx: MutationCtx, actor: StaffActor, { bran
   return ctx.db.insert('stockBins', { branchId, name, normalizedName });
 }
 
-export async function relocateStockBetweenBins(ctx: MutationCtx, actor: StaffActor, { branchId, variantId, from, to, lotId, quantity, requestKey }: Relocation) {
-  const { branch } = await requireStockAccess(ctx, actor, branchId, 'lead');
+export async function relocateStockBetweenBins(ctx: MutationCtx, actor: StaffActor, relocation: Relocation) {
+  const { branch } = await requireStockAccess(ctx, actor, relocation.branchId, 'lead');
+  return moveBinStock(ctx, actor, relocation, branch);
+}
+
+/**
+ * Moves units between a bin and Unassigned (or two bins), idempotent by request key. No access check: the
+ * endpoint checks the lead first; a posting stocktake calls it as its approver. With `branch`, an inactive
+ * branch is refused (after a replay returns its result).
+ */
+export async function moveBinStock(ctx: MutationCtx, actor: RelocationActor, { branchId, variantId, from, to, lotId, quantity, requestKey }: Relocation, branch?: Doc<'branches'>) {
   stockQuantity(quantity, 'Relocation quantity', 1);
   const key = stockText(requestKey, 'Relocation key', 100, true)!;
   const prior = await stockRead(ctx, () => ctx.db.query('stockBinRelocations').withIndex('by_branchId_and_requestKey',
@@ -76,7 +86,7 @@ export async function relocateStockBetweenBins(ctx: MutationCtx, actor: StaffAct
     }
     return prior._id;
   }
-  if (branch.state !== 'active') stockError('STOCK_BRANCH_INACTIVE', 'Choose an active branch.');
+  if (branch && branch.state !== 'active') stockError('STOCK_BRANCH_INACTIVE', 'Choose an active branch.');
   if (from === to) stockError('STOCK_BIN_LOCATION', 'Choose two different locations.');
   for (const id of [from, to]) {
     if (id && (await ctx.db.get(id))?.branchId !== branchId) stockError('STOCK_BIN_LOCATION', 'Choose bins in this branch.');

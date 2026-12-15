@@ -17,12 +17,21 @@ function nonSellableMovement(kind: StockMovementInput['kind']) {
 }
 
 export const legacyUnattributedLotCode = 'Pre-tracking stock (verify lot)';
+/** The placeholder lot for units returned before tracking began: it has no real code or date. */
+export const isPlaceholderLot = (code: string | undefined) => code === legacyUnattributedLotCode;
+
+/**
+ * Movements that bring stock into the business and so date a lot's arrival: purchase-order receipts,
+ * receipts without an order, and opening stock. Returns, transfers in, count gains and corrections move
+ * units that were already here, so they never set `receivedAt`.
+ */
+export const lotArrivalKinds: ReadonlySet<StockMovementInput['kind']> = new Set(['purchase_receipt', 'direct_receipt', 'opening']);
 
 async function receiptLot(ctx: MutationCtx, args: StockMovementInput, legacy = false): Promise<Id<'stockLots'>> {
   const evidence = args.lotReceipt;
   if (!evidence) expansionError('STOCK_LOT_REQUIRED', 'Choose a lot code and expiry for received units.');
   const code = stockText(evidence.code, 80, 'a lot code');
-  if (!legacy && code === legacyUnattributedLotCode) expansionError('INVALID_STOCK_LOT', 'Enter the lot code printed on the stock.');
+  if (!legacy && isPlaceholderLot(code)) expansionError('INVALID_STOCK_LOT', 'Enter the lot code printed on the stock.');
   const expiresAt = evidence.expiresAt;
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
     expansionError('INVALID_LOT_EXPIRY', 'Enter a valid lot expiry timestamp.');
@@ -34,7 +43,11 @@ async function receiptLot(ctx: MutationCtx, args: StockMovementInput, legacy = f
   }
   if (existing) return existing._id;
   reserveWrites(ctx, 1);
-  const lotId = await ctx.db.insert('stockLots', { variantId: args.variantId, code, expiresAt });
+  const lotId = await ctx.db.insert('stockLots', {
+    variantId: args.variantId, code, expiresAt,
+    // A lot first seen in a count or found on the shelf has no known arrival, so it never looks typed wrong.
+    ...(lotArrivalKinds.has(args.kind) ? { receivedAt: args.createdAt ?? Date.now() } : {}),
+  });
   if (expiresAt > Date.now()) {
     await ctx.scheduler.runAt(expiresAt, internal.commerce.stockExpansion.notifyLotExpiry, { lotId });
   }
@@ -238,7 +251,7 @@ export async function prepareStockExpansionMovement(ctx: MutationCtx, args: Stoc
       reservation.orderId && args.sourceId !== reservation.orderId)) {
     expansionError('INVALID_STOCK_RESERVATION', 'This hold does not match the sale, or has expired.');
   }
-  const verifiedCount = args.kind === 'count' && (args.clearRecount || args.reasonCode === 'verified_lot_count');
+  const verifiedCount = args.kind === 'count' && (args.verifiedCount || args.clearRecount || args.reasonCode === 'verified_lot_count');
   const availableAfter = availability.unassigned === null ? after : availability.unassigned + args.delta;
   const invalidated = verifiedCount && args.delta < 0 ? holdsToInvalidate(availability, availableAfter, args.lotAllocations) : [];
   const invalidatedQuantity = invalidated.reduce((sum, row) => sum + row.quantity, 0);

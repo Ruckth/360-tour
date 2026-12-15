@@ -27,7 +27,9 @@ export const authTables = {
  stockGrants: defineTable({
   branchId: v.id('branches'), staffGrantId: v.id('staffGrants'), roles: stockGrantRoles,
   revision: v.number(), changedBy: v.string(), changedAt: v.number(),
- }).index('by_branch_staff', ['branchId', 'staffGrantId']),
+ }).index('by_branch_staff', ['branchId', 'staffGrantId'])
+  /** Stock leads at a branch, for the stocktake approver rule. */
+  .index('by_branch_lead', ['branchId', 'roles.lead']),
  stockBranchPolicies: defineTable({
   branchId: v.id('branches'), directOrder: v.boolean(), directReceipt: v.boolean(),
   /** Purchasing policies (optional; absent = off). The order issuer may not receive it. */
@@ -42,6 +44,10 @@ export const authTables = {
   sellMode: v.optional(stockSellMode),
   /** When a whole-branch count last made Block available. Nothing sets it before the branch stocktake exists. */
   blockUnlockedAt: v.optional(v.number()),
+  /** Stocktake recount rule: a counted line this many units off needs a recount or a reason (absent = 4). */
+  countRecountUnits: v.optional(v.number()),
+  /** When a whole-branch count last posted. */
+  lastFullCountAt: v.optional(v.number()),
   revision: v.number(), changedBy: v.string(), changedAt: v.number(),
  }).index('by_branch', ['branchId']),
 };

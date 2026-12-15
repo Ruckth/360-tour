@@ -33,8 +33,8 @@ export async function stockOperationKey(ctx: MutationCtx, actor: StaffActor, bra
   if (previous && previous.fingerprint !== fingerprint) stockError('STOCK_KEY_CONFLICT', 'This operation key was already used for different details.');
   return {
     previous,
-    save: async (resultType: KeyDocument['resultType'], resultId: KeyDocument['resultId']) =>
-      await ctx.db.insert('stockOperationKeys', { ...scope, fingerprint, resultId, resultType }),
+    save: async (resultType: KeyDocument['resultType'], resultId: KeyDocument['resultId'], result: Pick<KeyDocument, 'skippedLots'> = {}) =>
+      await ctx.db.insert('stockOperationKeys', { ...scope, fingerprint, resultId, resultType, ...result }),
   };
 }
 
