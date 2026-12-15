@@ -30,6 +30,7 @@ import { ChaseCard } from "./ChaseCard";
 import { ConsentCard } from "./ConsentCard";
 import { OccasionsCard } from "./Occasions";
 import { MembershipCard } from "./MembershipCard";
+import { TierCard } from "./TierCard";
 import { CustomerChats } from "./CustomerLinks";
 import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
@@ -243,6 +244,12 @@ function Profile({ profile }: { profile: CustomerDetail }) {
               ]}
             />
           </div>
+        )}
+        {/* Under the name on wide screens, its own row below. A load failure leaves the Value card to say so. */}
+        {merged ? null : (
+          <InlineErrorBoundary resetKey={profile._id} message="Couldn't load the tier card." renderFallback={() => null}>
+            <TierCard customerId={profile._id} name={profile.name} className="col-span-full justify-self-start lg:col-span-1 lg:col-start-2" />
+          </InlineErrorBoundary>
         )}
       </header>
 
