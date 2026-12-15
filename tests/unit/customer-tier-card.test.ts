@@ -99,13 +99,26 @@ describe("Tier card", () => {
     expect(card()!.textContent).toContain("Baan Talay");
   });
 
-  it("shows no card for a guest with no tier, or before the first count", async () => {
-    for (const next of [undefined, null, value({ tier: "none", tierSpend: 0 }), value({ counted: false })]) {
+  it("shows no card, and leaves no gap, for a guest with no tier or before the first count", async () => {
+    for (const next of [null, value({ tier: "none", tierSpend: 0 }), value({ counted: false })]) {
       state.value = next;
       await render();
       expect(card()).toBeNull();
-      expect(document.body.textContent).toBe("");
+      expect(document.body.firstElementChild!.innerHTML).toBe("");
     }
+  });
+
+  it("holds the card's place while the value loads, so the profile below doesn't jump", async () => {
+    await act(async () => root.render(createElement(TierCard, { customerId, name: "Kai Tanaka", className: "col-span-full" })));
+    const placeholder = document.querySelector('[data-testid="tier-card-placeholder"]')!;
+    expect(placeholder.getAttribute("aria-hidden")).toBe("true");
+    // The card's own size and the header's grid placement.
+    for (const size of ["aspect-[1.586]", "w-[300px]", "max-w-full", "col-span-full"]) expect(placeholder.classList).toContain(size);
+    state.value = value();
+    await act(async () => root.render(createElement(TierCard, { customerId, name: "Kai Tanaka", className: "col-span-full" })));
+    expect(document.querySelector('[data-testid="tier-card-placeholder"]')).toBeNull();
+    expect(document.querySelector('[data-testid="tier-card-area"]')!.classList).toContain("col-span-full");
+    expect(card()!.classList).toContain("aspect-[1.586]");
   });
 
   it("gives each ladder row Reached, Current or the baht to go, exactly at each tier's start and one baht either side", async () => {
@@ -292,6 +305,18 @@ describe("Tier card motion", () => {
     expect([angle("--rx"), angle("--ry")]).toEqual(["0deg", "0deg"]);
     await pressEscape();
     expect(tilted()).toBe(false);
+  });
+
+  it("measures the wrapper, which doesn't rotate, and leaves vertical scrolling and pinch-zoom to the page", async () => {
+    state.value = value();
+    await render();
+    const area = document.querySelector<HTMLElement>('[data-testid="tier-card-area"]')!;
+    // The card itself measures 0 × 0 here: only the wrapper's box can tilt it.
+    area.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 189, right: 300, bottom: 189, x: 0, y: 0, toJSON: () => ({}) });
+    await point("pointermove", 300, 0);
+    expect([angle("--rx"), angle("--ry")]).toEqual(["8.00deg", "11.00deg"]);
+    expect(area.style.getPropertyValue("--ry")).toBe("");
+    expect([...area.classList]).toEqual(expect.arrayContaining(["touch-pan-y", "touch-pinch-zoom"]));
   });
 
   it("keeps the tilt in range when a drag carries on past the card's edge", async () => {

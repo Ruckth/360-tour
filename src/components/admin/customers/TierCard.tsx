@@ -75,6 +75,8 @@ export function TierCard({ customerId, name, className }: { customerId: Id<"cust
   // The Value card's own query, so the page keeps one subscription.
   const value = useQuery(api.pos.customerValue.customerValue, { customerId, today });
   const brand = useQuery(api.settings.settings.publicProfile, {})?.businessName;
+  // Holds the card's place while the value loads, so the page below doesn't jump when it arrives.
+  if (value === undefined) return <div aria-hidden data-testid="tier-card-placeholder" className={cn("aspect-[1.586] w-[300px] max-w-full rounded-2xl bg-muted", className)} />;
   if (!value?.counted || value.tier === "none") return null;
   return <MetalCard customerId={customerId} name={name} brand={brand} tier={value.tier} value={value} className={className} />;
 }
@@ -111,12 +113,13 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
     return () => { flip.cancel(); after?.(); };
   }, [customerId, tier, tierAt]);
 
-  // Tilt and glare follow the pointer only (no motion sensor), and stop over ⓘ. The ladder sheet is
-  // a React child, so its pointer events bubble here from elsewhere on the page: only the card's own count.
+  // Tilt and glare follow the pointer only (no motion sensor), and stop over ⓘ. Read on the wrapper,
+  // which doesn't rotate, so the card's edge pulling back as it tilts can't flicker the pointer out.
+  // The ladder sheet is a React child, so its events bubble here from elsewhere on the page: only the card's own count.
   const tilt = (event: PointerEvent<HTMLDivElement>) => {
-    const card = event.currentTarget;
-    if (!(event.target instanceof Element) || !card.contains(event.target) || event.target.closest("button") || reducedMotion()) return;
-    const box = card.getBoundingClientRect();
+    const area = event.currentTarget, card = cardRef.current;
+    if (!card || !(event.target instanceof Element) || !area.contains(event.target) || event.target.closest("button") || reducedMotion()) return;
+    const box = area.getBoundingClientRect();
     if (!box.width || !box.height) return;
     // Clamped: a touch drag keeps reporting to the card after it passes the edge.
     const x = clamp01((event.clientX - box.left) / box.width), y = clamp01((event.clientY - box.top) / box.height);
@@ -135,17 +138,15 @@ function MetalCard({ customerId, name, brand, tier, value, className }: { custom
   };
 
   return (
-    <div className={cn("perspective-[900px]", className)}>
+    // A horizontal drag tilts; vertical scrolling and pinch-zoom stay the page's.
+    <div data-testid="tier-card-area" onPointerMove={tilt} onPointerLeave={settle} onPointerCancel={settle} className={cn("touch-pan-y touch-pinch-zoom perspective-[900px]", className)}>
       <div
         ref={cardRef}
         role="group"
         aria-label={`${label} tier card`}
         data-testid="tier-card"
         data-tier={tier}
-        onPointerMove={tilt}
-        onPointerLeave={settle}
-        onPointerCancel={settle}
-        className="group relative aspect-[1.586] w-[300px] max-w-full touch-pan-y transform-3d transition-transform duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-[tilt]:transition-none motion-reduce:transition-none"
+        className="group relative aspect-[1.586] w-[300px] max-w-full transform-3d transition-transform duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-[tilt]:transition-none motion-reduce:transition-none"
         style={{ transform: "rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))" }}
       >
         <div ref={flipper} className="absolute inset-0 transform-3d">
