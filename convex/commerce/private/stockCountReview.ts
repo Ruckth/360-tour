@@ -4,11 +4,12 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readStockPolicy, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
+import { budgetPage } from '../../lib/readBudget';
 import { COUNT_NOTE_MAX, COUNT_OVER_REASONS, COUNT_SHORT_REASONS } from '../../shared/commerce/stockCount';
 import { activeLeads } from './stockAccess';
 import { readLotMovement } from './stockExpansionLedger';
 import {
-  budgetPage, countScopeLabel, liveOnHand, readCountSession, recountWaiting, requireCountAccess, validCounters, type readCountAccess,
+  countScopeLabel, liveOnHand, readCountSession, recountWaiting, requireCountAccess, validCounters, type readCountAccess,
 } from './stockCount';
 import {
   changeTotals, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem, lineTotals, lotByCode, newStockMessage, roundIsPartial,
@@ -239,7 +240,7 @@ export async function readCountReviewLines(ctx: QueryCtx, actor: StaffActor, arg
   requireReviewable(session);
   const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_changed_and_reasonCode', q =>
     q.eq('sessionId', session._id).eq('changed', true)).paginate(stockPage(args.paginationOpts));
-  budgetPage(ctx, result.page);
+  budgetPage(ctx, result);
   const live = session.state === 'review' || session.state === 'recount';
   return { ...result, page: await Promise.all(result.page.map(line => reviewLine(ctx, line, live))) };
 }
@@ -254,7 +255,7 @@ export async function readCountPostingNotes(ctx: QueryCtx, actor: StaffActor, ar
   requireReviewable(session);
   const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_postSkip', q =>
     q.eq('sessionId', session._id).gte('postSkip', '')).paginate(stockPage(args.paginationOpts));
-  budgetPage(ctx, result.page);
+  budgetPage(ctx, result);
   return { ...result, page: await Promise.all(result.page.map(line => reviewLine(ctx, line, false))) };
 }
 
@@ -269,7 +270,7 @@ export async function readCountPostedChanges(ctx: QueryCtx, actor: StaffActor, a
   if (session.blind && !access.canLead) stockError('STOCK_FORBIDDEN', 'You do not have the required stock permission for this branch.');
   const result = await ctx.db.query('stockMovements').withIndex('by_branch_and_source', q =>
     q.eq('branchId', session.branchId).eq('sourceId', session._id)).order('desc').paginate(stockPage(args.paginationOpts));
-  budgetPage(ctx, result.page);
+  budgetPage(ctx, result);
   const page = await Promise.all(result.page.map(async movement => {
     const variant = movement.itemLabel ? null : await stockRead(ctx, () => ctx.db.get(movement.variantId));
     return {
@@ -325,7 +326,7 @@ export async function readCountSalesWindow(ctx: QueryCtx, actor: StaffActor, arg
     const range = q.eq('branchId', session.branchId).eq('kind', SALE_KINDS[at.kind]).gte('createdAt', session.startedAt);
     return end === undefined ? range : range.lte('createdAt', end);
   }).order('desc').paginate(stockPage({ numItems: args.paginationOpts.numItems, cursor: at.cursor }));
-  budgetPage(ctx, result.page);
+  budgetPage(ctx, result);
   const page = [];
   for (const movement of result.page) {
     const counted = await saleTiming(ctx, session, movement);

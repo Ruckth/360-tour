@@ -4,10 +4,9 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readStockPolicy, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
-import { readBudget } from '../../lib/readBudget';
+import { budgetPage, readBudget } from '../../lib/readBudget';
 import { maxActiveLots, maxBinPositions, physicalLots, readBinPositions, readsTracking, stockAvailability } from './stockAvailability';
 import { moveBinStock } from './stockBins';
-import { budgetPage } from './stockCount';
 import { countLinesForItem, lotByCode, removeOpenRoundMarker, roundIsPartial } from './stockCountLines';
 import { readStockLevel, stockError, stockRead, writeStockMovement } from './stockLedger';
 
@@ -249,7 +248,7 @@ export async function postCountPage(ctx: MutationCtx, sessionId: Id<'stockCountS
   if (!session || session.state !== 'posting' || (session.postCursor ?? '') !== cursor) return null;
   const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q => q.eq('sessionId', sessionId))
     .paginate({ numItems: session.postSingle ? 1 : POST_PAGE, cursor: cursor || null });
-  budgetPage(ctx, result.page);
+  budgetPage(ctx, result);
   const budget = readBudget(ctx);
   let posted = 0;
   let skipped = 0;

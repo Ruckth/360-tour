@@ -4,7 +4,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readStockGrant, readStockPolicy, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
-import { readBudget, reserveWrites } from '../../lib/readBudget';
+import { budgetPage, reserveWrites } from '../../lib/readBudget';
 import { COUNT_ITEM_LIMIT, COUNT_MAX_COUNTERS, COUNT_RECOUNT_DEFAULT } from '../../shared/commerce/stockCount';
 import { sha256 } from '../../shared/displayTokens';
 import type { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from '../stockValidators';
@@ -252,7 +252,7 @@ async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareSte
   if (step.phase === 'levels') {
     // Every balance row at the branch: archived items with stock or a pending recount are counted too.
     const result = await ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q => q.eq('branchId', branchId)).paginate(pageOpts);
-    budgetPage(ctx, result.page);
+    budgetPage(ctx, result);
     let { index } = resume(result.page);
     for (; index < result.page.length && !full(); index++) {
       const level = result.page[index];
@@ -263,7 +263,7 @@ async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareSte
   if (step.phase === 'variants') {
     const result = await ctx.db.query('productVariants').withIndex('by_active_product', q =>
       q.eq('status', 'active').lte('productStatus', 'active')).paginate(pageOpts);
-    budgetPage(ctx, result.page);
+    budgetPage(ctx, result);
     let { index } = resume(result.page);
     for (; index < result.page.length && !full(); index++) {
       const variant = result.page[index];
@@ -285,7 +285,7 @@ async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareSte
     const binId = session.scope.binId!;
     const result = await ctx.db.query('stockBinPositions').withIndex('by_branchId_and_binId', q =>
       q.eq('branchId', branchId).eq('binId', binId)).paginate(pageOpts);
-    budgetPage(ctx, result.page);
+    budgetPage(ctx, result);
     let { index } = resume(result.page);
     for (; index < result.page.length && !full(); index++) {
       const position = result.page[index];
@@ -301,7 +301,7 @@ async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareSte
   // with many variants spreads over several runs.
   const result = await ctx.db.query('products').withIndex('by_categoryId_and_status', q =>
     q.eq('categoryId', session.scope.categoryId!).eq('status', 'active')).paginate({ numItems: PREPARE_PRODUCTS, cursor: step.page });
-  budgetPage(ctx, result.page);
+  budgetPage(ctx, result);
   let { index, after } = resume(result.page);
   let examined = 0;
   while (index < result.page.length && examined < PREPARE_ROWS && !full()) {
@@ -472,14 +472,6 @@ async function sheetLine(ctx: QueryCtx, line: Line, session: Session, viewer: { 
   };
 }
 
-/** Counts a paged read against the invocation's read budget, as the other stock lists do. */
-export function budgetPage(ctx: QueryCtx, rows: unknown[]) {
-  const budget = readBudget(ctx);
-  budget.range();
-  for (const row of rows) budget.document(row);
-  budget.assert();
-}
-
 /**
  * The round's totals with its uncounted new-stock lines (`newStock`, counted up to NEW_STOCK_SHOWN + 1) in
  * `lines`: the round document holds a new-stock line from its first save, so the ledger never writes it.
@@ -495,7 +487,7 @@ export async function listCountRounds(ctx: QueryCtx, actor: StaffActor, branchId
   await requireCountAccess(ctx, actor, branchId, 'canRead');
   const result = await ctx.db.query('stockCountSessions').withIndex('by_branchId_and_startedAt', q => q.eq('branchId', branchId))
     .order('desc').paginate(stockPage(paginationOpts));
-  budgetPage(ctx, result.page);
+  budgetPage(ctx, result);
   const page = await Promise.all(result.page.map(async session => {
     const newStock = session.open ? await countPendingNewStock(ctx, session._id) : 0;
     return {
@@ -566,7 +558,7 @@ export async function readCountLines(ctx: QueryCtx, actor: StaffActor, args: {
     ? lines.withIndex('by_sessionId_and_countedByLabel', q => q.eq('sessionId', session._id).eq('countedByLabel', actor.email))
     : lines.withIndex('by_sessionId_and_status', q => args.status
       ? q.eq('sessionId', session._id).eq('status', args.status) : q.eq('sessionId', session._id))).paginate(stockPage(args.paginationOpts));
-  budgetPage(ctx, result.page);
+  budgetPage(ctx, result);
   const page = await Promise.all(result.page.map(line => sheetLine(ctx, line, session, { actor, access })));
   return { ...result, page };
 }

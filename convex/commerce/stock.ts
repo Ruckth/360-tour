@@ -10,7 +10,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery, type StaffActor, readStockGrant, readStockPolicy, stockGrantRoles } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
-import { readBudget } from '../lib/readBudget';
+import { budgetPage } from '../lib/readBudget';
 import { isLowStock } from '../shared/commerce/stock';
 import { MAX_MONEY } from '../shared/money';
 import { catalogueFields, recordCatalogueEdit, recordSkuRepairEdit } from './private/adjustments';
@@ -147,14 +147,6 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
   };
 }
 
-function countPage<T>(ctx: QueryCtx, result: PaginationResult<T>) {
-  const budget = readBudget(ctx);
-  budget.range();
-  for (const row of result.page) budget.document(row);
-  budget.assert();
-  return result;
-}
-
 export const listBalances = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...branchIdArg, ...paged, search: v.optional(v.string()), recountOnly: v.optional(v.boolean()), lowOnly: v.optional(v.boolean()), includeReorderPoint: v.optional(v.boolean()) },
@@ -166,7 +158,7 @@ export const listBalances = staffQuery({
       stockError('STOCK_FILTER_CONFLICT', 'Choose item search, Low stock or Needs recount.');
     }
     if (lowOnly) {
-      const result = countPage(ctx, await ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
+      const result = budgetPage(ctx, await ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
         q.eq('branchId', branchId)).paginate(options));
       const page = await Promise.all(result.page.map(async reorderPoint => {
         if (reorderPoint.quantity === undefined) return null;
@@ -180,7 +172,7 @@ export const listBalances = staffQuery({
       return { ...result, page: page.filter(row => row !== null) };
     }
     if (recountOnly) {
-      const result = countPage(ctx, await ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q =>
+      const result = budgetPage(ctx, await ctx.db.query('stockLevels').withIndex('by_branchId_and_needsRecount', q =>
         q.eq('branchId', branchId).eq('needsRecount', true)).paginate(options));
       const page = await Promise.all(result.page.map(async balance => {
         const variant = await stockRead(ctx, () => ctx.db.get(balance.variantId));
@@ -202,7 +194,7 @@ export const listBalances = staffQuery({
         inactiveMatch = match._id;
       }
     }
-    const result = countPage(ctx, term
+    const result = budgetPage(ctx, term
       ? await ctx.db.query('productVariants').withSearchIndex('search_stock', q =>
         q.search('searchText', term).eq('status', 'active').eq('productStatus', 'active')).paginate(options)
       : await ctx.db.query('productVariants').withIndex('by_active_product', q =>
@@ -259,7 +251,7 @@ export const listActivity = staffQuery({
         q.eq('branchId', branchId).eq('kind', kind).gte('createdAt', lower).lte('createdAt', upper))
       : query.withIndex('by_branch_and_date', q => q.eq('branchId', branchId).gte('createdAt', lower).lte('createdAt', upper));
     // The indexed range includes historical rows whose search keys were never populated.
-    const result = countPage(ctx, await range.order('desc').paginate(stockPage(paginationOpts)));
+    const result = budgetPage(ctx, await range.order('desc').paginate(stockPage(paginationOpts)));
     const matching = result.page.filter(row =>
       (!kind || row.kind === kind) &&
       (!actorFilter || normalizeStockFilter(stockActorLabel(row.actor, row.actorLabel), 400, 'Staff member') === actorFilter) &&
@@ -321,7 +313,7 @@ export const sourceActivity = staffQuery({
   handler: async (ctx, { branchId, sourceId, paginationOpts }) => {
     await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     stockText(sourceId, 'Source', 200, true);
-    const result = countPage(ctx, await ctx.db.query('stockMovements').withIndex('by_branch_and_source', q =>
+    const result = budgetPage(ctx, await ctx.db.query('stockMovements').withIndex('by_branch_and_source', q =>
       q.eq('branchId', branchId).eq('sourceId', sourceId)).order('desc').paginate(stockPage(paginationOpts)));
     return { ...result, page: await Promise.all(result.page.map(row => activityRow(ctx, row))) };
   },
@@ -333,7 +325,7 @@ export const correctionHistory = staffQuery({
   handler: async (ctx, { branchId, movementId, paginationOpts }) => {
     await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     await requireBranchMovement(ctx, branchId, movementId);
-    const result = countPage(ctx, await ctx.db.query('stockMovements').withIndex('by_originalMovementId', q =>
+    const result = budgetPage(ctx, await ctx.db.query('stockMovements').withIndex('by_originalMovementId', q =>
       q.eq('originalMovementId', movementId)).order('desc').paginate(stockPage(paginationOpts)));
     const page = result.page.filter(row => row.branchId === branchId);
     return { ...result, page: await Promise.all(page.map(row => activityRow(ctx, row))) };
@@ -503,7 +495,7 @@ export const listReports = staffQuery({
   args: { ...branchIdArg, ...paged, status: v.optional(stockReportedStatus) },
   handler: async (ctx, { branchId, status, paginationOpts }) => {
     await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
-    const result = countPage(ctx, await ctx.db.query('stockProblemReports').withIndex('by_branch_status_date', q =>
+    const result = budgetPage(ctx, await ctx.db.query('stockProblemReports').withIndex('by_branch_status_date', q =>
       q.eq('branchId', branchId).eq('status', status ?? 'open')).order('desc').paginate(stockPage(paginationOpts)));
     const page = await Promise.all(result.page.map(async row => {
       const movement = await stockRead(ctx, () => ctx.db.get(row.movementId));
@@ -567,7 +559,7 @@ export const listProducts = staffQuery({
         return await withProductCategories(ctx, { page: options.cursor ? [] : [product], isDone: true, continueCursor: '' });
       }
     }
-    const result = countPage(ctx, term
+    const result = budgetPage(ctx, term
       ? await ctx.db.query('products').withSearchIndex('search_name', q => {
         const result = q.search('name', term);
         return status ? result.eq('status', status) : result;
@@ -633,7 +625,7 @@ export const productHistory = staffQuery({
     const options = stockPage(paginationOpts);
     const variants = allTargets && !variantId ? await stockRead(ctx, () => ctx.db.query('productVariants')
       .withIndex('by_productId', q => q.eq('productId', productId)).take(STOCK_LINE_LIMIT)) : null;
-    const result = countPage(ctx, variants
+    const result = budgetPage(ctx, variants
       ? await mergedStream([
           stream(ctx.db, schema).query('commerceAdjustments').withIndex('by_targetType_and_targetId_and_recordedAt',
             q => q.eq('targetType', 'product').eq('targetId', productId)).order('desc'),
@@ -869,7 +861,7 @@ export const backfillVariantSearch = internalMutation({
   handler: async (ctx, { productId, paginationOpts, continueBatches }) => {
     const variants = ctx.db.query('productVariants');
     const options = stockPage(paginationOpts);
-    const result = countPage(ctx, productId
+    const result = budgetPage(ctx, productId
       ? await variants.withIndex('by_productId', q => q.eq('productId', productId)).paginate(options)
       : await variants.paginate(options));
     const products = new Map<Id<'products'>, Doc<'products'> | null>();
