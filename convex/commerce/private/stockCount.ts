@@ -39,6 +39,8 @@ type Line = Doc<'stockCountLines'>;
 export type CountScopeInput = Infer<typeof countScopeInput>;
 export type CountEntryInput = {
   lineId: Id<'stockCountLines'>; quantity: number; mode: Infer<typeof countEntryMode>; clientKey: string; expectedRevision: number;
+  /** "Matches the system": the count is the line's live balance when the save lands (open rounds only). */
+  matchSystem?: boolean;
 };
 
 // ── Access ────────────────────────────────────────────────────────────────
@@ -78,16 +80,24 @@ function requireTakingCounts(session: Session) {
   }
 }
 
+/** Why one line of a batch takes no count now; the rest of the batch still saves. */
+export type CountLineRefusal = {
+  code: 'COUNT_LINE_NOT_FOUND' | 'COUNT_LINE_LOCKED' | 'COUNT_NOT_COUNTING' | 'COUNT_TOO_LARGE' | 'INVALID_COUNT_QUANTITY'; message: string;
+};
+
 /**
  * A line takes a count while the round is counting; in a recount, only the lines sent back. A line that new
- * stock added stays countable until its first save while the round waits for review or a recount.
+ * stock added stays countable until its first save while the round waits for review or a recount. A round
+ * that takes no counts at all (preparing, posting, closed) throws instead.
  */
-function requireLineTakingCounts(session: Session, line: Line) {
-  if (line.newStockPending && (session.state === 'review' || session.state === 'recount')) return;
+function lineRefusal(session: Session, line: Line): CountLineRefusal | null {
+  if (line.newStockPending && (session.state === 'review' || session.state === 'recount')) return null;
+  if (session.state === 'review') return { code: 'COUNT_NOT_COUNTING', message: 'This count isn’t taking counts now.' };
   requireTakingCounts(session);
   if (session.state === 'recount' && line.status !== 'recount' && !line.firstCount) {
-    stockError('COUNT_LINE_LOCKED', 'Only the lines sent back can be counted now.');
+    return { code: 'COUNT_LINE_LOCKED', message: 'Only the lines sent back can be counted now.' };
   }
+  return null;
 }
 
 /** The branch's open round (at most one). The stock ledger reads the round's marker instead. */
@@ -104,9 +114,10 @@ export async function readCountSession(ctx: QueryCtx, branchId: Id<'branches'>, 
 
 function countQuantity(value: number) {
   if (!Number.isSafeInteger(value) || value < 0) stockError('INVALID_COUNT_QUANTITY', 'Enter a whole number, 0 or more.');
-  if (value > COUNT_MAX_QUANTITY) stockError('INVALID_COUNT_QUANTITY', 'That number is too large.');
+  if (value > COUNT_MAX_QUANTITY) stockError('INVALID_COUNT_QUANTITY', TOO_LARGE);
   return value;
 }
+const TOO_LARGE = 'That number is too large.';
 
 // ── Labels ────────────────────────────────────────────────────────────────
 
@@ -322,7 +333,7 @@ export async function retryPreparingRound(ctx: MutationCtx, actor: StaffActor, a
 
 async function validCounters(ctx: QueryCtx, branchId: Id<'branches'>, counters: Id<'staffGrants'>[] | undefined) {
   const unique = [...new Set(counters ?? [])];
-  if (unique.length > MAX_COUNTERS) stockError('COUNT_COUNTER_INVALID', `Name at most ${MAX_COUNTERS} counters.`);
+  if (unique.length > MAX_COUNTERS) stockError('COUNT_COUNTERS_LIMIT', `Name at most ${MAX_COUNTERS} counters.`, { max: MAX_COUNTERS });
   for (const staffGrantId of unique) {
     const [staff, grant] = await Promise.all([
       stockRead(ctx, () => ctx.db.get(staffGrantId)), stockRead(ctx, () => readStockGrant(ctx, branchId, staffGrantId)),
@@ -388,12 +399,15 @@ export async function startCountRound(ctx: MutationCtx, actor: StaffActor, args:
 // ── Count sheet reads (never a system number while blind) ─────────────────
 
 /**
- * A count-sheet line. System numbers are added only for an open (not blind) round. Blind covers the
- * count-sheet responses only: Balances and the lot panels still show on hand to anyone who may read
- * stock, as the spec scopes it.
+ * A count-sheet line. System numbers are added only for an open (not blind) round, with `onHand`, the
+ * line's balance now, while the round is open: a save measures against that, not the start snapshot.
+ * Blind covers the count-sheet responses only: Balances and the lot panels still show on hand to anyone
+ * who may read stock, as the spec scopes it.
  */
-async function sheetLine(ctx: QueryCtx, line: Line, blind: boolean) {
+async function sheetLine(ctx: QueryCtx, line: Line, session: Session) {
+  const { blind } = session;
   const lot = line.lotId ? await stockRead(ctx, () => ctx.db.get(line.lotId!)) : null;
+  const onHand = !blind && session.open ? await liveBalance(ctx, line) : undefined;
   return {
     _id: line._id, variantId: line.variantId, lotId: line.lotId, binId: line.binId, foundLot: line.foundLot,
     lotCode: lot?.code ?? line.foundLot?.code, lotExpiresAt: lot?.expiresAt ?? line.foundLot?.expiresAt,
@@ -402,6 +416,7 @@ async function sheetLine(ctx: QueryCtx, line: Line, blind: boolean) {
     addedAfterStart: line.addedAfterStart, newStockPending: line.newStockPending,
     ...(blind ? {} : {
       snapshotOnHand: line.snapshotOnHand, systemAtCount: line.systemAtCount, diff: line.diff, changed: line.changed, overRule: line.overRule,
+      ...(onHand === undefined ? {} : { onHand }),
     }),
   };
 }
@@ -479,11 +494,27 @@ export async function readCountLines(ctx: QueryCtx, actor: StaffActor, args: {
   const result = await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_status', q => args.status
     ? q.eq('sessionId', session._id).eq('status', args.status) : q.eq('sessionId', session._id)).paginate(stockPage(args.paginationOpts));
   budgetPage(ctx, result.page);
-  const page = await Promise.all(result.page.map(line => sheetLine(ctx, line, session.blind)));
+  const page = await Promise.all(result.page.map(line => sheetLine(ctx, line, session)));
   return { ...result, page };
 }
 
-/** Scan or type a code: the barcode copied onto the round's lines first, then the catalogue SKU. */
+/**
+ * Every line of one item (each lot, found lots), wherever it sits in the sheet: a scan pins it, and the
+ * lot screen counts from it. Bounded by the item's lot cap.
+ */
+export async function readCountItemLines(ctx: QueryCtx, actor: StaffActor, args: {
+  branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'>; variantId: Id<'productVariants'>;
+}) {
+  await requireCountAccess(ctx, actor, args.branchId, 'canRead');
+  const session = await readCountSession(ctx, args.branchId, args.sessionId);
+  const lines = await countLinesForItem(ctx, session._id, args.variantId);
+  return Promise.all(lines.map(line => sheetLine(ctx, line, session)));
+}
+
+/**
+ * Scan or type a code: the barcode copied onto the round's lines first, then the catalogue SKU. A match
+ * says whether the item is counted by lot (`lots`); the sheet reads its lines with `readCountItemLines`.
+ */
 export async function findCountLine(ctx: QueryCtx, actor: StaffActor, args: {
   branchId: Id<'branches'>; sessionId: Id<'stockCountSessions'>; code: string;
 }) {
@@ -494,10 +525,11 @@ export async function findCountLine(ctx: QueryCtx, actor: StaffActor, args: {
   const byBarcode = await stockRead(ctx, () => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_barcode', q =>
     q.eq('sessionId', session._id).eq('barcode', code)).take(101));
   if (byBarcode.length) {
-    const groups = new Map<Id<'productVariants'>, { variantId: Id<'productVariants'>; label: string; lineIds: Id<'stockCountLines'>[] }>();
+    const groups = new Map<Id<'productVariants'>, { variantId: Id<'productVariants'>; label: string; lineIds: Id<'stockCountLines'>[]; lots: boolean }>();
     for (const line of byBarcode) {
-      const group = groups.get(line.variantId) ?? { variantId: line.variantId, label: line.label, lineIds: [] };
+      const group = groups.get(line.variantId) ?? { variantId: line.variantId, label: line.label, lineIds: [], lots: false };
       group.lineIds.push(line._id);
+      group.lots ||= Boolean(line.lotId || line.foundLot);
       groups.set(line.variantId, group);
     }
     const options = [...groups.values()];
@@ -508,7 +540,7 @@ export async function findCountLine(ctx: QueryCtx, actor: StaffActor, args: {
   const lines = await countLinesForItem(ctx, session._id, variant._id);
   const label = lines[0]?.label ?? await countItemLabel(ctx, variant);
   return lines.length
-    ? { kind: 'match' as const, variantId: variant._id, label, lineIds: lines.map(line => line._id) }
+    ? { kind: 'match' as const, variantId: variant._id, label, lineIds: lines.map(line => line._id), lots: lines.some(line => Boolean(line.lotId || line.foundLot)) }
     : { kind: 'notInCount' as const, variantId: variant._id, label };
 }
 
@@ -541,24 +573,30 @@ export async function previewCountRound(ctx: QueryCtx, actor: StaffActor, branch
 const START_BINS = 32;
 /** Stock grants read for the counter picker; the same bound as the approver check. */
 const START_GRANTS = 200;
+/** Owner rows read for the counter picker. */
+const START_OWNERS = 20;
 
 /**
- * What the start sheet offers a lead: the branch's bins, and the staff who may be named counters
- * (bound, assigned to the branch, with the lead or receiver role), as `validCounters` accepts them.
+ * What the start sheet offers a lead: the branch's bins, and the staff who may be named counters as
+ * `validCounters` accepts them: the owner, and bound staff assigned to the branch with the lead or
+ * receiver role.
  */
 export async function readCountStartOptions(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>) {
   await requireCountAccess(ctx, actor, branchId, 'canLead');
-  const [bins, grants] = await Promise.all([
+  const [bins, grants, owners] = await Promise.all([
     stockRead(ctx, () => ctx.db.query('stockBins').withIndex('by_branchId_and_normalizedName', q => q.eq('branchId', branchId)).take(START_BINS)),
     stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_staff', q => q.eq('branchId', branchId)).take(START_GRANTS)),
+    stockRead(ctx, () => ctx.db.query('staffGrants').withIndex('by_role', q => q.eq('role', 'owner')).take(START_OWNERS)),
   ]);
   const eligible = grants.filter(grant => grant.roles.lead || grant.roles.receiver);
   const staff = await Promise.all(eligible.map(grant => stockRead(ctx, () => ctx.db.get(grant.staffGrantId))));
-  const counters = staff.flatMap(row => row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branchId))
-    ? [{ staffGrantId: row._id, label: row.displayName ?? row.email }] : []);
+  const counters = new Map<Id<'staffGrants'>, string>();
+  for (const row of [...owners, ...staff]) {
+    if (row?.tokenIdentifier && (row.role === 'owner' || row.branchIds.includes(branchId))) counters.set(row._id, row.displayName ?? row.email);
+  }
   return {
     bins: bins.map(bin => ({ binId: bin._id, name: bin.name })),
-    counters: counters.sort((a, b) => a.label.localeCompare(b.label)),
+    counters: [...counters].map(([staffGrantId, label]) => ({ staffGrantId, label })).sort((a, b) => a.label.localeCompare(b.label)),
   };
 }
 
@@ -590,12 +628,15 @@ async function conflictResult(ctx: QueryCtx, line: Line, clientKey: string) {
 
 export type CountSaveResult =
   | { kind: 'saved'; lineId: Id<'stockCountLines'>; clientKey: string; countedQty: number; revision: number }
-  | Awaited<ReturnType<typeof conflictResult>>;
+  | Awaited<ReturnType<typeof conflictResult>>
+  | ({ kind: 'refused'; lineId: Id<'stockCountLines'>; clientKey: string } & CountLineRefusal);
 
 /**
  * Saves up to 50 counts. A replayed client key returns its stored result; a stale line comes back as
- * a conflict (their count, who, when) while the rest of the batch saves. Each saved line records the
- * live balance at this moment, so later sales are never overwritten when the round posts.
+ * a conflict (their count, who, when), and a line that takes no count now as `refused` (code, message),
+ * while the rest of the batch saves. Problems with the whole call (access, the round, a bad entry) throw.
+ * Each saved line records the live balance at this moment, so later sales are never overwritten when the
+ * round posts; "matches the system" saves that balance as the count.
  */
 export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, branchId: Id<'branches'>, sessionId: Id<'stockCountSessions'>, entries: CountEntryInput[]) {
   const access = await requireCountAccess(ctx, actor, branchId, 'canCount');
@@ -609,7 +650,10 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
   for (const entry of entries) {
     countQuantity(entry.quantity);
     if (!/^[A-Za-z0-9:_-]{1,100}$/.test(entry.clientKey)) stockError('INVALID_STOCK_KEY', 'Use a valid operation key.');
-    const fingerprint = await sha256(JSON.stringify([entry.lineId, entry.quantity, entry.mode, entry.expectedRevision]));
+    if (entry.matchSystem && entry.mode !== 'replace') stockError('INVALID_COUNT_ENTRIES', 'Save “matches the system” as a count, not an addition.');
+    if (entry.matchSystem && session.blind) stockError('COUNT_BLIND', 'This count is blind. Enter what you count.');
+    const matchSystem = entry.matchSystem === true;
+    const fingerprint = await sha256(JSON.stringify([entry.lineId, entry.quantity, entry.mode, entry.expectedRevision, matchSystem]));
     // Keys belong to one counter. A replay returns the stored result, even after the round was sent.
     const prior = await stockRead(ctx, () => ctx.db.query('stockCountEntries').withIndex('by_sessionId_and_actor_and_clientKey', q =>
       q.eq('sessionId', session._id).eq('actor', actor.tokenIdentifier).eq('clientKey', entry.clientKey)).unique());
@@ -618,15 +662,32 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
       results.push({ kind: 'saved', lineId: prior.lineId, clientKey: entry.clientKey, countedQty: prior.countedQty, revision: prior.lineRevision });
       continue;
     }
+    const refuse = (refusal: CountLineRefusal) => results.push({ kind: 'refused', lineId: entry.lineId, clientKey: entry.clientKey, ...refusal });
     const line = await stockRead(ctx, () => ctx.db.get(entry.lineId));
-    if (!line || line.sessionId !== session._id) stockError('COUNT_LINE_NOT_FOUND', 'This line is not in the count.');
-    requireLineTakingCounts(session, line);
+    if (!line || line.sessionId !== session._id) {
+      refuse({ code: 'COUNT_LINE_NOT_FOUND', message: 'This line is not in the count.' });
+      continue;
+    }
+    const refusal = lineRefusal(session, line);
+    if (refusal) {
+      refuse(refusal);
+      continue;
+    }
     if (line.revision !== entry.expectedRevision) {
       results.push(await conflictResult(ctx, line, entry.clientKey));
       continue;
     }
-    const countedQty = countQuantity(entry.mode === 'add' ? (line.countedQty ?? 0) + entry.quantity : entry.quantity);
     const systemAtCount = await liveBalance(ctx, line);
+    const countedQty = matchSystem ? systemAtCount : entry.mode === 'add' ? (line.countedQty ?? 0) + entry.quantity : entry.quantity;
+    // An addition past the cap, or "matches the system" where stock is below 0, takes no count.
+    if (countedQty > COUNT_MAX_QUANTITY) {
+      refuse({ code: 'COUNT_TOO_LARGE', message: TOO_LARGE });
+      continue;
+    }
+    if (countedQty < 0) {
+      refuse({ code: 'INVALID_COUNT_QUANTITY', message: 'Stock here is below 0. Enter what you count.' });
+      continue;
+    }
     const diff = countedQty - systemAtCount;
     const changed = diff !== 0;
     const overRule = changed && Math.abs(diff) >= session.recountUnits;
@@ -643,8 +704,8 @@ export async function saveCountEntries(ctx: MutationCtx, actor: StaffActor, bran
     });
     await ctx.db.insert('stockCountEntries', {
       sessionId: session._id, lineId: line._id, actor: actor.tokenIdentifier, actorLabel: actor.email, staffGrantId: actor.grantId,
-      quantity: entry.quantity, mode: entry.mode, clientKey: entry.clientKey, fingerprint, countedQty, lineRevision: revision,
-      recountRound: line.recountRound, at: now,
+      quantity: matchSystem ? countedQty : entry.quantity, mode: entry.mode, clientKey: entry.clientKey, fingerprint, countedQty, lineRevision: revision,
+      recountRound: line.recountRound, at: now, ...(matchSystem ? { matchSystem } : {}),
     });
     results.push({ kind: 'saved', lineId: line._id, clientKey: entry.clientKey, countedQty, revision });
     saved++;

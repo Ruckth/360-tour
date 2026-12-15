@@ -5,7 +5,7 @@ import { appendRecordHistory } from '../audit/model';
 import { requireBranchAccess } from '../branches/model';
 import {
   addFoundLotToCount, addItemToCount, cancelCountRound, COUNT_MAX_QUANTITY, COUNT_RECOUNT_DEFAULT, findCountLine, listCountRounds,
-  prepareCountPage as prepareCountRoundPage, previewCountRound, readCountHeader, readCountLines, readCountStartOptions, resolveCountLine,
+  prepareCountPage as prepareCountRoundPage, previewCountRound, readCountHeader, readCountItemLines, readCountLines, readCountStartOptions, resolveCountLine,
   retryPreparingRound, saveCountEntries, sendCountRound, startCountRound,
 } from './private/stockCount';
 import { stockError } from './private/stockLedger';
@@ -15,6 +15,7 @@ const selected = 'selectedBranch' as const;
 const round = { branchId: v.id('branches'), sessionId: v.id('stockCountSessions') };
 const countEntry = v.object({
   lineId: v.id('stockCountLines'), quantity: v.number(), mode: countEntryMode, clientKey: v.string(), expectedRevision: v.number(),
+  matchSystem: v.optional(v.boolean()),
 });
 
 /** Count rounds at the branch, newest first. Any stock role. */
@@ -36,6 +37,13 @@ export const countLines = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...round, status: v.optional(countLineStatus), paginationOpts: paginationOptsValidator },
   handler: (ctx, args) => readCountLines(ctx, ctx.staff, args),
+});
+
+/** Every line of one item, wherever it sits in the sheet (a scanned item, the lot screen). Blind as countLines. */
+export const countItemLines = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...round, variantId: v.id('productVariants') },
+  handler: (ctx, args) => readCountItemLines(ctx, ctx.staff, args),
 });
 
 export const findCountItem = staffQuery({
@@ -67,6 +75,10 @@ export const startCount = staffMutation({
   handler: (ctx, args) => startCountRound(ctx, ctx.staff, args),
 });
 
+/**
+ * Saves up to 50 counts. Each result is `saved`, `conflict` (someone saved the line first) or `refused`
+ * ({ code, message }: this line takes no count now); problems with the whole call throw.
+ */
 export const saveCounts = staffMutation({
   capability: 'checkout', scope: selected,
   args: { ...round, entries: v.array(countEntry) },

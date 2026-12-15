@@ -70,6 +70,8 @@ export const stockCountTables = {
     /** The line's count and revision after this save, returned when the same key is replayed. */
     countedQty: v.number(), lineRevision: v.number(),
     recountRound: v.number(), at: v.number(),
+    /** Saved with "matches the system": `quantity` is the live balance the save recorded. */
+    matchSystem: v.optional(v.boolean()),
   }).index('by_sessionId_and_actor_and_clientKey', ['sessionId', 'actor', 'clientKey'])
     .index('by_lineId', ['lineId']),
 

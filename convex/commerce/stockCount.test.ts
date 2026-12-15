@@ -345,6 +345,11 @@ it('applies stock roles and named counters', async () => {
   await expect(f.receiver.mutation(count.addCountItem, { branchId: f.branchId, sessionId, variantId: f.robe })).rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
   await expect(f.lead.mutation(count.startCount, { branchId: f.otherBranchId, operationKey: 'bad-counter', scope: { kind: 'branch' }, counters: [f.requesterId] }))
     .rejects.toMatchObject(refusal('COUNT_COUNTER_INVALID'));
+  const many = await f.t.run(ctx => Promise.all(Array.from({ length: 21 }, (_, i) => ctx.db.insert('staffGrants', {
+    role: 'cashier', branchIds: [f.otherBranchId], email: `c${i}@example.com`, tokenIdentifier: `c${i}`, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com',
+  }))));
+  await expect(f.lead.mutation(count.startCount, { branchId: f.otherBranchId, operationKey: 'many-counters', scope: { kind: 'branch' }, counters: many }))
+    .rejects.toMatchObject({ data: { code: 'COUNT_COUNTERS_LIMIT', message: 'Name at most 20 counters.', max: 20 } });
 });
 
 it('never returns a system number on the count sheet while blind: counting, after sending, and in a recount', async () => {
@@ -354,6 +359,7 @@ it('never returns a system number on the count sheet while blind: counting, afte
     expectBlind(await as.query(count.countSession, { branchId: f.branchId, sessionId }), 'countSession');
     expectBlind(await f.lines(sessionId, as), 'countLines');
     expectBlind(await as.query(count.findCountItem, { branchId: f.branchId, sessionId, code: '8850001' }), 'findCountItem');
+    expectBlind(await as.query(count.countItemLines, { branchId: f.branchId, sessionId, variantId: f.serum }), 'countItemLines');
     expectBlind(await as.query(count.listCounts, { branchId: f.branchId, paginationOpts: page }), 'listCounts');
   };
   await sheet();
@@ -486,7 +492,7 @@ it('sends a full, partial or empty round by the scope rules', async () => {
     .resolves.toMatchObject({ kind: 'sent' });
   await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId: branch })).resolves.toMatchObject({ state: 'review', partial: true });
   await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId: branch, entries: [save(lineFor(rows, 'Candle')._id, 1)] }))
-    .rejects.toMatchObject(refusal('COUNT_NOT_COUNTING'));
+    .resolves.toMatchObject({ results: [{ kind: 'refused', code: 'COUNT_NOT_COUNTING' }] });
   await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId: branch, reason: 'Practice round' });
 
   const full = await f.start();
@@ -695,7 +701,7 @@ it('lets new stock be counted while the round waits for review or a recount, and
   await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(inReview._id, 2)] });
   await expect(header()).resolves.toMatchObject({ state: 'review', totals: { lines: 7, counted: 7, newStock: 0 } });
   await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe._id, 3, 1)] }))
-    .rejects.toMatchObject(refusal('COUNT_NOT_COUNTING'));
+    .resolves.toMatchObject({ results: [{ kind: 'refused', lineId: robe._id, code: 'COUNT_NOT_COUNTING' }] });
   // In a recount: the same, and lines not sent back stay locked.
   await f.t.run(ctx => ctx.db.patch(sessionId, { state: 'recount' }));
   await receive('Recount delivery');
@@ -703,7 +709,7 @@ it('lets new stock be counted while the round waits for review or a recount, and
   await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(inRecount._id, 2)] });
   await expect(header()).resolves.toMatchObject({ totals: { lines: 8, counted: 8, newStock: 0 } });
   await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe._id, 3, 1)] }))
-    .rejects.toMatchObject(refusal('COUNT_LINE_LOCKED'));
+    .resolves.toMatchObject({ results: [{ kind: 'refused', lineId: robe._id, code: 'COUNT_LINE_LOCKED' }] });
   // A new line sent back before anyone counted it clears at its first count.
   await receive('Sent back delivery');
   const back = lineFor(await f.lines(sessionId), 'Sent back delivery');
@@ -759,7 +765,7 @@ it('returns the stored result when a save is replayed after the round was sent',
   await f.receiver.mutation(count.sendCountForReview, { branchId: f.branchId, sessionId });
   await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [entry] })).resolves.toMatchObject({ results: first.results });
   await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [entry, save(robe, 4, 1, 'new')] }))
-    .rejects.toMatchObject(refusal('COUNT_NOT_COUNTING'));
+    .resolves.toMatchObject({ results: [first.results[0], { kind: 'refused', lineId: robe, clientKey: 'new', code: 'COUNT_NOT_COUNTING' }] });
 });
 
 it('keeps each counter’s client keys to themselves', async () => {
@@ -927,8 +933,8 @@ it('finds a counted item by the barcode on its line, then by SKU', async () => {
   const f = await fixture();
   const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
   const find = (code: string) => f.receiver.query(count.findCountItem, { branchId: f.branchId, sessionId, code });
-  await expect(find('8850002')).resolves.toMatchObject({ kind: 'match', variantId: f.serum, lineIds: expect.arrayContaining([expect.any(String), expect.any(String)]) as unknown });
-  await expect(find('rob-1')).resolves.toMatchObject({ kind: 'match', variantId: f.robe });
+  await expect(find('8850002')).resolves.toMatchObject({ kind: 'match', variantId: f.serum, lots: true, lineIds: expect.arrayContaining([expect.any(String), expect.any(String)]) as unknown });
+  await expect(find('rob-1')).resolves.toMatchObject({ kind: 'match', variantId: f.robe, lots: false });
   await expect(find('CAN-1')).resolves.toMatchObject({ kind: 'notInCount', variantId: f.unstocked, label: 'Candle · Standard' });
   await expect(find('nothing-here')).resolves.toEqual({ kind: 'none' });
   await f.t.run(async ctx => {
@@ -955,11 +961,122 @@ it('offers a lead the branch bins and the staff who may be named counters', asyn
   const f = await fixture();
   const options = await f.lead.query(count.countStartOptions, { branchId: f.branchId });
   expect(options.bins.map(bin => bin.name).sort()).toEqual(['Back room', 'Shop shelf C']);
-  // Leads and receivers who are bound and assigned; the requester is not offered.
-  expect(options.counters.map(row => row.label)).toEqual(['aom@example.com', 'nok@example.com', 'ploy@example.com']);
+  // The owner, and leads and receivers who are bound and assigned; the requester is not offered.
+  expect(options.counters.map(row => row.label)).toEqual(['aom@example.com', 'nok@example.com', 'owner@example.com', 'ploy@example.com']);
   // Every offered counter is one startCount accepts.
   await f.start({ counters: options.counters.map(row => row.staffGrantId) });
   await f.t.run(ctx => ctx.db.patch(f.secondId, { tokenIdentifier: undefined }));
   expect((await f.lead.query(count.countStartOptions, { branchId: f.branchId })).counters.map(row => row.label)).not.toContain('aom@example.com');
   await expect(f.receiver.query(count.countStartOptions, { branchId: f.branchId })).rejects.toMatchObject(refusal('STOCK_FORBIDDEN'));
+});
+
+it('offers only the owner at a branch with no stock staff, and refuses a lead of another branch', async () => {
+  const f = await fixture();
+  const hillId = await f.t.run(ctx => seedTestBranch(ctx, 'hill-shop'));
+  await expect(f.owner.query(count.countStartOptions, { branchId: hillId })).resolves.toEqual({
+    bins: [], counters: [{ staffGrantId: expect.any(String) as unknown, label: 'owner@example.com' }],
+  });
+  await expect(f.lead.query(count.countStartOptions, { branchId: hillId })).rejects.toMatchObject(refusal('BRANCH_FORBIDDEN'));
+  // Staff granted at both branches are offered at the second one too; its bins are its own.
+  const other = await f.lead.query(count.countStartOptions, { branchId: f.otherBranchId });
+  expect(other.bins).toEqual([]);
+  expect(other.counters.map(row => row.label)).toEqual(['aom@example.com', 'nok@example.com', 'owner@example.com', 'ploy@example.com']);
+});
+
+it('shows current stock on an open count, and "matches the system" saves the balance at the moment of saving', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] }, blind: false });
+  const sell = (key: string) => f.t.run(ctx => writeStockMovement(ctx, { branchId: f.branchId, variantId: f.robe, delta: -1, kind: 'sale', sourceKey: key, actor: 'till' }));
+  await sell('sale-1');
+  const rows = await f.lines(sessionId);
+  const robe = lineFor(rows, 'Robe')._id;
+  // The snapshot stays as it was at the start; the sheet shows stock as it is now.
+  expect(lineFor(rows, 'Robe')).toMatchObject({ snapshotOnHand: 10, onHand: 9 });
+  expect(lineFor(rows, 'Serum', 'L-0390')).toMatchObject({ onHand: 4 });
+  await expect(f.receiver.query(count.countItemLines, { branchId: f.branchId, sessionId, variantId: f.robe })).resolves.toMatchObject([{ onHand: 9 }]);
+  // A sale between what the counter saw (9) and the save: the count is the balance at the save.
+  await sell('sale-2');
+  const match = { ...save(robe, 9, 0, 'match-1'), matchSystem: true };
+  const saved = await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [match] });
+  expect(saved.results).toMatchObject([{ kind: 'saved', lineId: robe, countedQty: 8, revision: 1 }]);
+  expect(lineFor(await f.lines(sessionId), 'Robe')).toMatchObject({ countedQty: 8, systemAtCount: 8, diff: 0, changed: false, onHand: 8 });
+  await expect(f.lead.query(count.countSession, { branchId: f.branchId, sessionId })).resolves.toMatchObject({ totals: { counted: 1, changed: 0 } });
+  const entries = await f.t.run(ctx => ctx.db.query('stockCountEntries').withIndex('by_lineId', q => q.eq('lineId', robe)).collect());
+  expect(entries.map(entry => [entry.mode, entry.quantity, entry.countedQty, entry.matchSystem])).toEqual([['replace', 8, 8, true]]);
+  // A replay returns the stored result; the same key as a typed count is a different operation.
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [match] })).resolves.toMatchObject({ results: saved.results });
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 9, 0, 'match-1')] }))
+    .rejects.toMatchObject(refusal('STOCK_KEY_CONFLICT'));
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [{ ...save(robe, 1, 1, 'match-add', 'add'), matchSystem: true }] }))
+    .rejects.toMatchObject(refusal('INVALID_COUNT_ENTRIES'));
+  // A closed round shows no current stock.
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId, reason: 'Practice round' });
+  expect(lineFor(await f.lines(sessionId), 'Robe')).not.toHaveProperty('onHand');
+
+  // A blind round never takes "matches the system": the counter never saw a system number.
+  const blindId = await f.start({ scope: { kind: 'items', variantIds: [f.robe] } });
+  const blindRobe = lineFor(await f.lines(blindId), 'Robe');
+  expect(blindRobe).not.toHaveProperty('onHand');
+  await expect(f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId: blindId, entries: [{ ...save(blindRobe._id, 0, 0, 'blind-match'), matchSystem: true }] }))
+    .rejects.toMatchObject(refusal('COUNT_BLIND'));
+  expect(lineFor(await f.lines(blindId), 'Robe')).toMatchObject({ status: 'pending', revision: 0 });
+});
+
+it('refuses a line it cannot take on its own and saves the rest of the batch', async () => {
+  const f = await fixture();
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: [f.robe, f.serum] } });
+  const rows = await f.lines(sessionId);
+  const robe = lineFor(rows, 'Robe')._id;
+  const early = lineFor(rows, 'Serum', 'L-0390')._id;
+  const late = lineFor(rows, 'Serum', 'L-0431')._id;
+  const otherId = await f.lead.mutation(count.startCount, { branchId: f.otherBranchId, operationKey: 'other-round', scope: { kind: 'items', variantIds: [f.robe] } });
+  await f.drain();
+  const [stranger] = (await f.lead.query(count.countLines, { branchId: f.otherBranchId, sessionId: otherId, paginationOpts: page })).page;
+  const header = () => f.lead.query(count.countSession, { branchId: f.branchId, sessionId });
+
+  await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(robe, 999_998, 0, 'big')] });
+  const batch = await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [
+    save(robe, 5, 1, 'over', 'add'), save(stranger._id, 1, 0, 'stranger'), save(early, 4, 0, 'early'),
+  ] });
+  expect(batch.results).toEqual([
+    { kind: 'refused', lineId: robe, clientKey: 'over', code: 'COUNT_TOO_LARGE', message: 'That number is too large.' },
+    { kind: 'refused', lineId: stranger._id, clientKey: 'stranger', code: 'COUNT_LINE_NOT_FOUND', message: 'This line is not in the count.' },
+    { kind: 'saved', lineId: early, clientKey: 'early', countedQty: 4, revision: 1 },
+  ]);
+  await expect(header()).resolves.toMatchObject({ totals: { counted: 2 } });
+  expect(lineFor(await f.lines(sessionId), 'Robe')).toMatchObject({ countedQty: 999_998, revision: 1 });
+  // Add mine past the cap is refused the same way.
+  await expect(f.second.mutation(count.resolveCountConflict, {
+    branchId: f.branchId, sessionId, lineId: robe, choice: 'add', quantity: 3, expectedRevision: 1, clientKey: 'add-over',
+  })).resolves.toMatchObject({ kind: 'refused', code: 'COUNT_TOO_LARGE' });
+
+  // In a recount only the lines sent back take a count; the rest of the batch still saves.
+  await f.t.run(async ctx => {
+    await ctx.db.patch(late, { status: 'recount', recountRound: 1 });
+    await ctx.db.patch(sessionId, { state: 'recount' });
+  });
+  const before = (await header()).revision;
+  const recount = await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(early, 5, 1, 'locked'), save(late, 6, 0, 'sent-back')] });
+  expect(recount.results).toMatchObject([
+    { kind: 'refused', lineId: early, code: 'COUNT_LINE_LOCKED', message: 'Only the lines sent back can be counted now.' },
+    { kind: 'saved', lineId: late, countedQty: 6 },
+  ]);
+  // A batch with nothing saved leaves the round document alone.
+  const refusedOnly = await f.receiver.mutation(count.saveCounts, { branchId: f.branchId, sessionId, entries: [save(early, 5, 1, 'locked-2')] });
+  expect(refusedOnly.results).toMatchObject([{ kind: 'refused', code: 'COUNT_LINE_LOCKED' }]);
+  expect((await header()).revision).toBe(before + 1);
+});
+
+it('lists every line of one item, blind-safe, however far down the sheet it is', async () => {
+  const f = await fixture();
+  const sessionId = await f.start();
+  const serum = await f.receiver.query(count.countItemLines, { branchId: f.branchId, sessionId, variantId: f.serum });
+  expect(serum.map(line => line.lotCode).sort()).toEqual(['L-0390', 'L-0431']);
+  expect(serum[0]).toMatchObject({ variantId: f.serum, label: 'Serum · Standard', status: 'pending', revision: 0 });
+  expectBlind(serum, 'countItemLines');
+  await f.lead.mutation(count.cancelCount, { branchId: f.branchId, sessionId, reason: 'Practice round' });
+  const items = await f.start({ scope: { kind: 'items', variantIds: [f.robe] }, blind: false });
+  await expect(f.receiver.query(count.countItemLines, { branchId: f.branchId, sessionId: items, variantId: f.serum })).resolves.toEqual([]);
+  await expect(f.receiver.query(count.countItemLines, { branchId: f.branchId, sessionId: items, variantId: f.robe })).resolves.toMatchObject([{ snapshotOnHand: 10, onHand: 10 }]);
+  await expect(f.receiver.query(count.countItemLines, { branchId: f.otherBranchId, sessionId: items, variantId: f.robe })).rejects.toMatchObject(refusal('COUNT_NOT_FOUND'));
 });

@@ -312,6 +312,8 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
           count_lines: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, paginationOpts: page }),
           count_lines_counted: await runProbe(countEndpoints.countLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, status: 'counted', paginationOpts: page }),
           count_session: await runProbe(countEndpoints.countSession as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId }),
+          count_item_lines: await runProbe(countEndpoints.countItemLines as unknown as RawHandler, { branchId: setup.hotBranchId, sessionId: setup.countSessionId, variantId: hotVariantId }),
+          count_start_options: await runProbe(countEndpoints.countStartOptions as unknown as RawHandler, { branchId: setup.hotBranchId }),
           count_list: await runProbe(countEndpoints.listCounts as unknown as RawHandler, { branchId: setup.hotBranchId, paginationOpts: page }),
           retail_browse: await runProbe(retailEndpoints.browse as unknown as RawHandler, { branchId: setup.hotBranchId, search: '', paginationOpts: { numItems: 24, cursor: null } }),
         };
