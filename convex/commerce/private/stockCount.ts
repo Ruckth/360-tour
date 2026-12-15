@@ -678,20 +678,22 @@ export async function readCountStartOptions(ctx: QueryCtx, actor: StaffActor, br
 
 // ── Saving counts ─────────────────────────────────────────────────────────
 
-/** The live balance a line compares against, read in the saving mutation: lot, bin position or item. */
-async function liveBalance(ctx: QueryCtx, line: Pick<Line, 'branchId' | 'variantId' | 'binId' | 'lotId' | 'foundLot'>) {
-  if (line.binId) {
-    const position = await stockRead(ctx, () => ctx.db.query('stockBinPositions').withIndex('by_branchId_and_variantId_and_binId_and_lotId', q =>
-      q.eq('branchId', line.branchId).eq('variantId', line.variantId).eq('binId', line.binId!).eq('lotId', line.lotId)).unique());
-    return position?.quantity ?? 0;
-  }
+/** Live stock for a line: its lot's balance for a lot line, 0 for a found lot not yet real, else the item's. */
+export async function liveOnHand(ctx: QueryCtx, line: Pick<Line, 'branchId' | 'variantId' | 'lotId' | 'foundLot'>) {
   if (line.lotId) {
     const balance = await stockRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q =>
       q.eq('branchId', line.branchId).eq('lotId', line.lotId!)).unique());
     return balance?.onHand ?? 0;
   }
-  if (line.foundLot) return 0;
-  return (await readStockLevel(ctx, line.branchId, line.variantId))?.onHand ?? 0;
+  return line.foundLot ? 0 : (await readStockLevel(ctx, line.branchId, line.variantId))?.onHand ?? 0;
+}
+
+/** The live balance a count compares against, read in the saving mutation: the bin position in a Bin round, else `liveOnHand`. */
+async function liveBalance(ctx: QueryCtx, line: Pick<Line, 'branchId' | 'variantId' | 'binId' | 'lotId' | 'foundLot'>) {
+  if (!line.binId) return liveOnHand(ctx, line);
+  const position = await stockRead(ctx, () => ctx.db.query('stockBinPositions').withIndex('by_branchId_and_variantId_and_binId_and_lotId', q =>
+    q.eq('branchId', line.branchId).eq('variantId', line.variantId).eq('binId', line.binId!).eq('lotId', line.lotId)).unique());
+  return position?.quantity ?? 0;
 }
 
 /** The line as it is now, for a save made on an older revision: their count, who saved it and when (all null once sent back). */

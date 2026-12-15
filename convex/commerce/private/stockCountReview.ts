@@ -7,10 +7,10 @@ import { appendRecordHistory } from '../../audit/model';
 import { COUNT_NOTE_MAX, COUNT_OVER_REASONS, COUNT_SHORT_REASONS } from '../../shared/commerce/stockCount';
 import { activeLeads } from './stockAccess';
 import { readLotMovement } from './stockExpansionLedger';
-import { budgetPage, countScopeLabel, readCountSession, requireCountAccess, validCounters, type readCountAccess } from './stockCount';
+import { budgetPage, countScopeLabel, liveOnHand, readCountSession, requireCountAccess, validCounters, type readCountAccess } from './stockCount';
 import { changeTotals, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem, lineTotals, newStockMessage, roundIsPartial } from './stockCountLines';
 import { postedAsFullCount, postingStopped, restartPosting } from './stockCountPosting';
-import { readStockLevel, stockError, stockRead } from './stockLedger';
+import { stockError, stockRead } from './stockLedger';
 import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './stockOperations';
 
 /**
@@ -135,15 +135,6 @@ async function takenFoundLots(ctx: QueryCtx, sessionId: Id<'stockCountSessions'>
   const taken: Line[] = [];
   for (const line of found.slice(0, FOUND_CHECKED)) if (await lotCodeTaken(ctx, line)) taken.push(line);
   return { taken, tooMany: found.length > FOUND_CHECKED };
-}
-
-/** Live stock for a line: its lot's balance for a lot line, 0 for a found lot not yet real, else the item's. */
-async function liveOnHand(ctx: QueryCtx, line: Line) {
-  if (line.lotId) {
-    return (await stockRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q =>
-      q.eq('branchId', line.branchId).eq('lotId', line.lotId!)).unique()))?.onHand ?? 0;
-  }
-  return line.foundLot ? 0 : (await readStockLevel(ctx, line.branchId, line.variantId))?.onHand ?? 0;
 }
 
 /**
