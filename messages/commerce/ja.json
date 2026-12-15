@@ -1296,7 +1296,7 @@
           "asPartial": "一部として送る",
           "countThem": "カウントする",
           "keepCounting": "カウントを続ける",
-          "allCounted": "{count}件すべてカウント済み。",
+          "allCounted": "{count, plural, =1 {1件中1件カウント済み。} other {#件すべてカウント済み。}}",
           "someCounted": "{total}件中{count}件カウント済み。",
           "restStay": "残りの{count}件はそのままです。",
           "nothingCounted": "送る前に少なくとも1商品をカウントしてください。",

@@ -1296,7 +1296,7 @@
           "asPartial": "부분 실사로 보내기",
           "countThem": "세기",
           "keepCounting": "계속 세기",
-          "allCounted": "{count}개 모두 실사됨.",
+          "allCounted": "{count, plural, =1 {1개 중 1개 실사됨.} other {#개 모두 실사됨.}}",
           "someCounted": "{total}개 중 {count}개 실사됨.",
           "restStay": "나머지 {count}개는 그대로 둡니다.",
           "nothingCounted": "보내기 전에 상품을 하나 이상 세세요.",

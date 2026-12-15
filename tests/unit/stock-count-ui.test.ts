@@ -983,6 +983,14 @@ describe("send for review", () => {
     expect(text()).toContain("A stock lead will review it.");
   });
 
+  it("says one lot and one line in the singular", async () => {
+    await showSheet(header({ totals: { lines: 1, counted: 1, newStock: 0 } }), [line("Serum", { lotId: "lot_1", lotCode: "L-1" })]);
+    expect(rowOf("variant_Serum")).toContain("Counted 0 of 1 lot");
+    expect(rowOf("variant_Serum")).not.toContain("1 lots");
+    await click(button("Review and send")!);
+    expect(sheet().textContent).toContain("1 of 1 counted.");
+  });
+
   it("offers Send as partial when the whole branch isn't counted", async () => {
     send().mockResolvedValue({ kind: "sent" });
     await showSheet(header({ totals: { lines: 3, counted: 1, newStock: 0 } }), [line("Shampoo")]);
@@ -997,7 +1005,7 @@ describe("send for review", () => {
     await showSheet(header({ scope: { kind: "items", variantIds: [] }, totals: { lines: 3, counted: 2, newStock: 0 } }), [line("Shampoo")]);
     await click(button("Review and send")!);
     expect(sheet().textContent).toContain("2 of 3 counted.");
-    expect(sheet().textContent).toContain("The other 1 stay as they are.");
+    expect(sheet().textContent).toContain("The other one stays as it is.");
     expect(button("Send 2 for review")).toBeDefined();
   });
 

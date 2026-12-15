@@ -1296,7 +1296,7 @@
           "asPartial": "ส่งแบบนับบางส่วน",
           "countThem": "นับให้ครบ",
           "keepCounting": "นับต่อ",
-          "allCounted": "นับครบทั้ง {count} รายการ",
+          "allCounted": "{count, plural, =1 {นับแล้ว 1 จาก 1} other {นับครบทั้ง # รายการ}}",
           "someCounted": "นับแล้ว {count} จาก {total}",
           "restStay": "อีก {count} รายการคงยอดเดิม",
           "nothingCounted": "นับอย่างน้อยหนึ่งรายการก่อนส่ง",

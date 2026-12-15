@@ -1296,7 +1296,7 @@
           "asPartial": "按部分盘点提交",
           "countThem": "去盘点",
           "keepCounting": "继续盘点",
-          "allCounted": "{count} 个已全部盘点。",
+          "allCounted": "{count, plural, =1 {已盘 1 / 1。} other {# 个已全部盘点。}}",
           "someCounted": "已盘 {count} / {total}。",
           "restStay": "其余 {count} 个保持不变。",
           "nothingCounted": "提交前请至少盘点一个商品。",
