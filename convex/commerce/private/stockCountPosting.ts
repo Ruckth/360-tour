@@ -275,7 +275,9 @@ export async function postCountPage(ctx: MutationCtx, sessionId: Id<'stockCountS
   if (stopped || !result.isDone) {
     const nextCursor = stopped ? cursor : result.continueCursor;
     const postJobId = await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId, cursor: nextCursor });
-    await ctx.db.patch(session._id, { ...progress, postCursor: nextCursor, postJobId });
+    // One-line runs count down over the page that failed, then posting goes back to full pages.
+    const postSingle = session.postSingle ? session.postSingle - 1 || undefined : undefined;
+    await ctx.db.patch(session._id, { ...progress, postCursor: nextCursor, postJobId, postSingle });
     return null;
   }
   await ctx.db.patch(session._id, {
@@ -295,9 +297,9 @@ export async function postingStopped(ctx: QueryCtx, session: Session) {
 }
 
 /**
- * A lead restarts a stopped posting. After a failed run posting goes on one line per run; when a one-line run fails
- * too, the next retry skips that line (`post_failed`, its item left for a recount) and goes back to full pages.
- * A failed run writes nothing, so each line still posts at most once.
+ * A lead restarts a stopped posting. After a failed run posting goes on one line per run for a page's worth of lines;
+ * when a one-line run fails too, the next retry skips that line (`post_failed`, its item left for a recount) and goes
+ * back to full pages. A failed run writes nothing, so each line still posts at most once.
  */
 export async function restartPosting(ctx: MutationCtx, actor: StaffActor, session: Session) {
   if (!await postingStopped(ctx, session)) stockError('COUNT_STILL_POSTING', 'This count is still posting. Reload in a moment to see it.');
@@ -320,7 +322,7 @@ export async function restartPosting(ctx: MutationCtx, actor: StaffActor, sessio
   }
   const postJobId = await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId: session._id, cursor });
   await ctx.db.patch(session._id, {
-    postCursor: cursor, postJobId, postSingle: session.postSingle ? undefined : true, skippedLines: session.skippedLines + skipped,
+    postCursor: cursor, postJobId, postSingle: session.postSingle ? undefined : POST_PAGE, skippedLines: session.skippedLines + skipped,
     lastActivityAt: Date.now(),
   });
 }

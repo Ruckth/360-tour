@@ -35,8 +35,11 @@ export const stockCountTables = {
     postCursor: v.optional(v.string()), postedLines: v.number(), skippedLines: v.number(),
     /** The scheduled posting run the round waits on; once it failed, a lead can retry. */
     postJobId: v.optional(v.id('_scheduled_functions')),
-    /** After a failed run, posting goes one line per run, and the next failure's retry skips that line. */
-    postSingle: v.optional(v.boolean()),
+    /**
+     * One-line runs left after a failed run (a page's worth); then full pages again. While set, the next failure's
+     * retry skips the line that failed.
+     */
+    postSingle: v.optional(v.number()),
     /** When the last posting page finished. */
     postedAt: v.optional(v.number()),
     revision: v.number(),

@@ -885,6 +885,45 @@ it('gets a posting stuck on a line the ledger refuses going again: line by line,
   await expect(retry()).rejects.toMatchObject(refusal('COUNT_NOT_POSTING'));
 });
 
+it('goes back to full posting pages after a page’s worth of one-line runs once the failure is gone', async () => {
+  const f = await fixture();
+  const bulk = await f.t.run(async ctx => {
+    const ids: Id<'productVariants'>[] = [];
+    for (let i = 0; i < 60; i++) ids.push(await seedItem(ctx, f.branchId, f.categoryId, { name: `Bulk${i}`, onHand: 5 }));
+    return ids;
+  });
+  const sessionId = await f.start({ scope: { kind: 'items', variantIds: bulk } });
+  // The line posting reaches first is the only one that changed, so it is the one that fails.
+  const first = await f.t.run(async ctx => (await ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q => q.eq('sessionId', sessionId)).first())!);
+  const rows = await f.lines(sessionId);
+  for (let i = 0; i < rows.length; i += 50) {
+    await f.receiver.mutation(count.saveCounts, {
+      branchId: f.branchId, sessionId, entries: rows.slice(i, i + 50).map(row => ({
+        lineId: row._id, quantity: row._id === first._id ? 4 : 5, mode: 'replace' as const, clientKey: `b${row._id}`, expectedRevision: row.revision,
+      })),
+    });
+  }
+  await f.send(sessionId);
+  await f.reasonAll(sessionId);
+  await f.approve(sessionId);
+  const blocker = await f.t.run(ctx => writeStockMovement(ctx, {
+    branchId: f.otherBranchId, variantId: first.variantId, delta: 1, kind: 'count', sourceKey: `count:${sessionId}:${first._id}`, actor: 'other',
+  }));
+  await f.drain();
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posting', postedLines: 0 });
+  // The cause goes away before the lead retries: 50 one-line runs, then the last 10 lines in one page.
+  await f.t.run(ctx => ctx.db.delete(blocker.movementId));
+  await f.lead.mutation(count.retryCountPosting, { branchId: f.branchId, sessionId });
+  let runs = 0;
+  while ((await f.session(sessionId)).state === 'posting' && runs < 70) {
+    vi.advanceTimersToNextTimer();
+    await f.t.finishInProgressScheduledFunctions();
+    runs++;
+  }
+  expect(runs).toBe(51);
+  expect(await f.session(sessionId)).toMatchObject({ state: 'posted', postedLines: 1, skippedLines: 0 });
+});
+
 it('keeps Block locked when a whole-branch round posts with a skipped line, and leaves that item for a recount', async () => {
   const f = await fixture();
   const sessionId = await f.start();

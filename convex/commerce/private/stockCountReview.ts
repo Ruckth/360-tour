@@ -212,7 +212,7 @@ export async function readCountReview(ctx: QueryCtx, actor: StaffActor, { branch
       posted: session.postedLines, skipped: session.skippedLines, selfApproved: session.selfApproved ?? false,
       approvedByLabel: session.approvedByLabel, approvedAt: session.approvedAt, postedAt: session.postedAt,
       /** The last posting run failed: a lead can retry. After a one-line run failed, the retry skips that line. */
-      stopped, skipsLineOnRetry: session.postSingle === true,
+      stopped, skipsLineOnRetry: session.postSingle !== undefined,
       /** Posted as a full count: it set the branch's last full count. Not with a skipped line. */
       fullCount: session.state === 'posted' && postedAsFullCount(session),
       /** This round's posting is what made Block available (a later full count doesn't). */
