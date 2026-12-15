@@ -241,6 +241,8 @@ export const displaysCurrentResult = v.union(v.object({
 "receiptNumber": v.union(v.null(), v.number()),
 "paidAt": v.number(),
 "lines": displayLines,
+"receiptOnPhone": v.boolean(),
+"receiptOpened": v.boolean(),
 "goodwillDiscount": v.optional(v.number()),
 "voucherCodeMasks": v.optional(v.array(v.string())),
 "coupon": v.union(v.null(), v.object({
@@ -250,3 +252,34 @@ export const displaysCurrentResult = v.union(v.object({
 }));
 
 export const displaysHeartbeatResult = v.null();
+
+/** The raw secret, once; null while the switch is off, the display has no paid order on its Paid screen, or the order has all its links. */
+export const receiptLinksIssueForDisplayResult = v.union(v.null(), v.object({ secret: v.string() }));
+
+/**
+ * The guest's receipt from a secret link: the display's whitelist (DisplayLine rows, coupon, totals),
+ * the receipt number, date and status. No ids, names, contact details, staff, notes or tenders. Every
+ * link that does not work gets `unavailable`.
+ */
+export const receiptLinksByTokenResult = v.union(v.object({
+"state": v.literal("unavailable"),
+}), v.object({
+"state": v.literal("receipt"),
+"status": v.union(v.literal("paid"), v.literal("refunded"), v.literal("void")),
+"businessName": v.string(),
+"receiptNumber": v.number(),
+"paidAt": v.number(),
+"currency": v.string(),
+"lines": displayLines,
+"coupon": v.union(v.null(), v.object({
+"code": v.string(),
+"saving": v.number(),
+})),
+"total": v.number(),
+"vat": v.number(),
+"amountPaid": v.number(),
+"refunded": v.number(),
+"replacementVoucher": v.boolean(),
+}));
+
+export const receiptLinksMarkOpenedResult = v.null();

@@ -5,7 +5,8 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../messages/display/en.json";
-import { Screen } from "@/components/display/DisplayScreens";
+import { Screen, type ReceiptLink } from "@/components/display/DisplayScreens";
+import { buildQrMatrix } from "@/lib/qr-matrix";
 import { diffRows, stillPrinted } from "@/components/display/receipt-roll";
 
 const line = (name: string, total: number, qty = 1): DisplayLine => ({ name, detail: null, qty, unitPrice: total / qty, price: total / qty, discount: 0, couponDiscount: 0, total, deposit: 0 });
@@ -69,7 +70,7 @@ type Paid = Extract<DisplayOrderState, { state: "paid" }>;
 const sum = (lines: DisplayLine[]) => lines.reduce((total, row) => total + row.total, 0);
 const order = (lines: DisplayLine[]): Order => ({ ...shared, state: "order", lines, subtotal: sum(lines), discount: 0, coupon: null, deposit: 0, total: sum(lines), vat: 0, due: sum(lines), activeAt: Date.now() });
 const paid = (lines: DisplayLine[], extra: Partial<Paid> = {}): Paid => ({
-  ...shared, state: "paid", lines, total: sum(lines), vat: Math.round((sum(lines) * 7) / 107), amountPaid: sum(lines), receiptNumber: 418, paidAt: Date.now(), coupon: null, ...extra,
+  ...shared, state: "paid", lines, total: sum(lines), vat: Math.round((sum(lines) * 7) / 107), amountPaid: sum(lines), receiptNumber: 418, paidAt: Date.now(), coupon: null, receiptOnPhone: true, receiptOpened: false, ...extra,
 });
 const IDLE: DisplayOrderState = { state: "idle", businessName: shared.businessName };
 
@@ -117,8 +118,8 @@ const printAll = async () => {
     await finishFeed();
   }
 };
-const show = (state: DisplayOrderState) =>
-  act(async () => root.render(createElement(IntlProvider, { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>, createElement(Screen, { state }))));
+const show = (state: DisplayOrderState, receiptLink?: ReceiptLink) =>
+  act(async () => root.render(createElement(IntlProvider, { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>, createElement(Screen, { state, receiptLink }))));
 const rows = () => [...document.querySelectorAll(".receipt-paper ol li")];
 const paper = () => document.querySelector(".receipt-paper");
 const text = () => document.body.textContent ?? "";
@@ -157,6 +158,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+  vi.useRealTimers();
   Element.prototype.animate = realAnimate;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -495,5 +497,166 @@ describe("customer display receipt", () => {
     await show(paid([line("Tea", 8000)], { paidAt: Date.now() + 60_000 }));
     const drains = animations.filter((animation) => String(animation.keyframes[1]?.transform) === "scaleX(0)");
     expect(drains.map((drain) => drain.keyframes[0].transform)).toEqual(["scaleX(1)"]);
+  });
+});
+
+describe("receipt on phone", () => {
+  const URL = "https://desk.example/receipt/0123456789abcdefghijklmnopqrstuvwxyzABCDEFG";
+  const button = (label: string) => [...document.querySelectorAll("button")].find((element) => element.textContent?.includes(label));
+  const roll = () => document.querySelector(".receipt-roll")!;
+  const qr = () => document.querySelector(".receipt-qr");
+  const card = () => document.querySelector('[data-testid="display-receipt-qr"]');
+  /** Waits for the QR card (its link arrives from a promise). */
+  const cardLoaded = () => vi.waitFor(async () => {
+    await act(async () => undefined);
+    expect(card()).not.toBeNull();
+  });
+  const showingQr = () => qr()?.hasAttribute("data-shown") === true && roll().hasAttribute("data-away");
+  const step3 = () => document.querySelectorAll("ol[aria-label='Progress'] li")[2]?.textContent;
+
+  it("turns the paper into a QR card and back on touch screens, making the link once", async () => {
+    media.add("(any-pointer: coarse)");
+    const link = vi.fn<ReceiptLink>(async () => URL);
+    const lines = [line("Tea", 8000)];
+    await show(order(lines), link);
+    await show(paid(lines), link);
+    // Not before the paper is cut.
+    expect(button("Receipt on phone")).toBeUndefined();
+    expect(qr()).toBeNull();
+    await printAll();
+    expect(button("Receipt on phone")).toBeDefined();
+    expect(showingQr()).toBe(false);
+    expect(link).not.toHaveBeenCalled();
+
+    await act(async () => button("Receipt on phone")!.click());
+    expect(showingQr()).toBe(true);
+    expect(roll().hasAttribute("inert")).toBe(true);
+    expect(roll().getAttribute("aria-hidden")).toBe("true");
+    await cardLoaded();
+    expect(card()!.querySelector("svg")?.getAttribute("aria-label")).toBe("QR code for your receipt");
+    expect(card()!.querySelector("path")?.getAttribute("d")).toBe(buildQrMatrix(URL).path);
+    expect(card()!.textContent).toContain("Scan to keep your receipt");
+    expect(card()!.textContent).not.toContain("Opened on your phone");
+
+    await act(async () => button("Show receipt")!.click());
+    expect(showingQr()).toBe(false);
+    expect(qr()!.hasAttribute("inert")).toBe(true);
+    expect(roll().hasAttribute("inert")).toBe(false);
+    expect(button("Receipt on phone")).toBeDefined();
+    await act(async () => button("Receipt on phone")!.click());
+    expect(showingQr()).toBe(true);
+    expect(link).toHaveBeenCalledTimes(1);
+    expect(button("Done")).toBeDefined();
+  });
+
+  it("shows the QR card by itself on screens without touch, a moment after the cut", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    const link = vi.fn<ReceiptLink>(async () => URL);
+    await show(paid([line("Tea", 8000)]), link);
+    expect(document.querySelector("button")).toBeNull();
+    expect(showingQr()).toBe(false);
+    await act(async () => vi.advanceTimersByTime(1599));
+    expect(showingQr()).toBe(false);
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(showingQr()).toBe(true);
+    expect(document.querySelector("button")).toBeNull();
+    expect(text()).toContain("Back to Welcome in 2:59");
+    await cardLoaded();
+    expect(link).toHaveBeenCalledTimes(1);
+  });
+
+  it("with reduced motion, shows the QR card at once on screens without touch", async () => {
+    media.add("(prefers-reduced-motion: reduce)");
+    await show(paid([line("Tea", 8000)]), async () => URL);
+    expect(showingQr()).toBe(true);
+    await cardLoaded();
+    expect(card()!.querySelector("path")?.getAttribute("d")).toBe(buildQrMatrix(URL).path);
+  });
+
+  it("says On your phone once the guest opens the link, and goes back to Welcome 10 s later", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    media.add("(prefers-reduced-motion: reduce)");
+    media.add("(any-pointer: coarse)");
+    const link = vi.fn<ReceiptLink>(async () => URL);
+    const thanks = paid([line("Tea", 8000)]);
+    await show(thanks, link);
+    expect(step3()).toContain("R-");
+    expect(showingQr()).toBe(false);
+
+    await show({ ...thanks, receiptOpened: true }, link);
+    // The card turns up to say so; the guest can still look at the paper.
+    expect(showingQr()).toBe(true);
+    expect(step3()).toContain("On your phone");
+    expect(button("Done")?.textContent).toContain("0:10");
+    await cardLoaded();
+    expect(card()!.textContent).toContain("Opened on your phone");
+    // Opened before this screen made a link (a link from before a reload): no new one.
+    expect(link).not.toHaveBeenCalled();
+    expect(card()!.querySelector("svg[role='img']")).toBeNull();
+    // Done's bar steps down to what is left of the Paid screen's 3 minutes.
+    expect(button("Done")!.querySelector("span[style]")?.getAttribute("style")).toMatch(/scaleX\(0\.05/);
+
+    await act(async () => vi.advanceTimersByTime(9_000));
+    expect(text()).toContain("Thank you, Kai");
+    await act(async () => vi.advanceTimersByTime(1_000));
+    expect(paper()).toBeNull();
+    expect(text()).toContain("Welcome");
+    // Remembered like Done: a reload stays on Welcome.
+    remount();
+    await show({ ...thanks, receiptOpened: true }, link);
+    expect(paper()).toBeNull();
+  });
+
+  it("tells the guest when the link can't be made", async () => {
+    media.add("(prefers-reduced-motion: reduce)");
+    await show(paid([line("Tea", 8000)]), async () => null);
+    await cardLoaded();
+    await vi.waitFor(() => expect(card()!.textContent).toContain("The link couldn't be made. Ask staff for a printed copy."));
+    expect(card()!.querySelector("svg[role='img']")).toBeNull();
+  });
+
+  it("offers nothing while Receipt on phone is switched off", async () => {
+    media.add("(prefers-reduced-motion: reduce)");
+    media.add("(any-pointer: coarse)");
+    const link = vi.fn<ReceiptLink>(async () => URL);
+    await show(paid([line("Tea", 8000)], { receiptOnPhone: false }), link);
+    expect(button("Done")).toBeDefined();
+    expect(button("Receipt on phone")).toBeUndefined();
+    expect(qr()).toBeNull();
+    // Nor on a screen without touch, where the card would turn up by itself; even once a link was opened.
+    media.delete("(any-pointer: coarse)");
+    remount();
+    await show(paid([line("Tea", 8000)], { receiptOnPhone: false, receiptOpened: true }), link);
+    expect(qr()).toBeNull();
+    expect(step3()).not.toContain("On your phone");
+    expect(link).not.toHaveBeenCalled();
+  });
+
+  it("shows the failure card, not a blank screen, for a link too long to encode", async () => {
+    media.add("(prefers-reduced-motion: reduce)");
+    await show(paid([line("Tea", 8000)]), async () => `https://desk.example/receipt/${"x".repeat(4000)}`);
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect(card()?.textContent).toContain("The link couldn't be made. Ask staff for a printed copy.");
+    });
+    expect(card()!.querySelector("svg[role='img']")).toBeNull();
+    expect(text()).toContain("Thank you, Kai");
+  });
+
+  it("lets touches through the QR card while it is folded away", async () => {
+    media.add("(prefers-reduced-motion: reduce)");
+    media.add("(any-pointer: coarse)");
+    await show(paid([line("Tea", 8000)]), async () => URL);
+    expect(qr()!.className).toContain("pointer-events-none");
+    await act(async () => button("Receipt on phone")!.click());
+    expect(qr()!.className).not.toContain("pointer-events-none");
+  });
+
+  it("offers nothing without a receipt number", async () => {
+    media.add("(prefers-reduced-motion: reduce)");
+    media.add("(any-pointer: coarse)");
+    await show(paid([line("Tea", 8000)], { receiptNumber: null }), async () => URL);
+    expect(button("Receipt on phone")).toBeUndefined();
+    expect(qr()).toBeNull();
   });
 });

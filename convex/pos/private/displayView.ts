@@ -7,6 +7,7 @@ import { isOpenOrder } from './orderLinks';
 import { orderLines } from './orderLines';
 import { draftExemptVariants, lineGoodwillDiscount, readOrderProjection, receiptTotals, voucherCodeMask } from './orderLifecycle';
 import { COMMERCE_LIMITS } from '../../shared/commerce/caps';
+import { receiptLinksEnabled, receiptOpened } from './receiptLinkModel';
 
 async function issuedVoucherMasks(ctx: QueryCtx, lines: readonly Doc<'orderLines'>[]) {
 	const ids = new Set(lines.flatMap(line => line.saleSnapshot?.contents.flatMap(content => content.voucherId ? [content.voucherId] : []) ?? []));
@@ -40,8 +41,8 @@ async function customerFirstName(ctx: QueryCtx, order: Doc<'orders'>) {
 	return order.customerId ? firstName((await ctx.db.get(order.customerId))?.name) : null;
 }
 
-/** The order's rows as the guest may see them: the same whitelist for the Order and the Paid screens. */
-function displayLines(lines: readonly Doc<'orderLines'>[]): DisplayLine[] {
+/** The order's rows as the guest may see them: the same whitelist for the Order and the Paid screens, and the receipt on the guest's phone. */
+export function displayLines(lines: readonly Doc<'orderLines'>[]): DisplayLine[] {
 	return lines.map((line) => {
 		const discount = lineGoodwillDiscount(line);
 		const depositSurplus = line.retailRange?.sourceLineId ? lineDepositSurplus(line, discount) : 0;
@@ -60,6 +61,16 @@ function displayLines(lines: readonly Doc<'orderLines'>[]): DisplayLine[] {
 	});
 }
 
+/** The order's coupon as the guest may see it, null without one or while it doesn't apply. */
+export function displayCoupon(order: Doc<'orders'>, totals: Pick<ReturnType<typeof receiptTotals>, 'coupon'>): DisplayCoupon | null {
+	return order.promotion && !order.promotion.problem && totals.coupon > 0 ? { code: order.promotion.code, saving: totals.coupon } : null;
+}
+
+/** When a paid order was paid, as the display times its Paid screen (PAID_SHOWN_MS from then). */
+export function displayPaidAt(order: Doc<'orders'>) {
+	return order.paidAt ?? order.updatedAt;
+}
+
 /** What the display shows for the till's published order. */
 export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null): Promise<DisplayOrderState & { goodwillDiscount?: number; voucherCodeMasks?: string[] }> {
 	const { businessName } = await getEffectiveSettings(ctx);
@@ -72,15 +83,15 @@ export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null
 	if (!lines.length) return { state: 'idle', businessName };
 
 	const totals = receiptTotals(order, lines, isOpenOrder(order) ? await draftExemptVariants(ctx, lines) : undefined);
-	const coupon: DisplayCoupon | null = order.promotion && !order.promotion.problem && totals.coupon > 0 ? { code: order.promotion.code, saving: totals.coupon } : null;
+	const coupon = displayCoupon(order, totals);
 	const shared: Shared = { businessName, customerFirstName: await customerFirstName(ctx, order), orderNumber: order.orderNumber ?? null, currency: order.currency };
 	const goodwill = totals.goodwillDiscount ? { goodwillDiscount: totals.goodwillDiscount } : {};
 	if (order.status === 'paid') {
 		// What the guest paid at the counter: the total less deposits paid before checkout.
 		const voucherCodeMasks = await issuedVoucherMasks(ctx, lines);
 		return { ...shared, ...goodwill, state: 'paid', total: totals.total, vat: totals.vat, amountPaid: totals.due,
-			receiptNumber: order.receiptNumber ?? null, paidAt: order.paidAt ?? order.updatedAt, coupon, lines: displayLines(lines),
-			...(voucherCodeMasks.length ? { voucherCodeMasks } : {}) };
+			receiptNumber: order.receiptNumber ?? null, paidAt: displayPaidAt(order), coupon, lines: displayLines(lines),
+			receiptOnPhone: receiptLinksEnabled(), receiptOpened: await receiptOpened(ctx, order._id), ...(voucherCodeMasks.length ? { voucherCodeMasks } : {}) };
 	}
 	return {
 		...shared,

@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { randomSecret, sha256 } from '../../shared/displayTokens';
+import { randomSecret, SECRET_SHAPE, sha256 } from '../../shared/displayTokens';
 import { DAY_MS, resortMidnight } from '../../shared/time';
 import { flags } from '../../lib/env';
 import { getGuestPolicy } from '../../settings/model';
@@ -18,8 +18,6 @@ export const TRIP_VIEW_DAYS = 30;
 /** Receipts stay open until the end of this many resort days after the check-out date. */
 export const TRIP_RECEIPT_DAYS = 365;
 
-/** `randomSecret()`: 32 random bytes, base64url. */
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 /**
  * Only the newest grant of a stay and scope is live, plus at most one recovery link in flight (an unsent
  * one is deleted, not revoked), so the last few rows cover every one to replace.
@@ -75,7 +73,7 @@ export type TripAccess = {
  * sooner; the grant's own `expiresAt` caps them, so a later move never stretches a link past it.
  */
 export async function readTripLink(ctx: QueryCtx, token: string, now: number): Promise<TripAccess | null> {
-	const shaped = TOKEN_SHAPE.test(token);
+	const shaped = SECRET_SHAPE.test(token);
 	// A malformed secret is hashed too, so every refusal does the same work.
 	const tokenHash = await tripTokenHash(shaped ? token : '');
 	if (!shaped) return null;

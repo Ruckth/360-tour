@@ -405,6 +405,7 @@ describe("route-scoped loader message payloads", () => {
     "FindTrip",
     "GoodToKnow",
     "GuestPay",
+    "GuestReceipt",
     "Home",
     "HostedPay",
     "Pay",
@@ -510,6 +511,16 @@ describe("route-scoped loader message payloads", () => {
     expect(guestPay.messages).not.toHaveProperty("Trip");
     expect(guestPay.messages).not.toHaveProperty("Home");
     expect(guestPay.messages).not.toHaveProperty("Account");
+    expect(guestPay.messages).not.toHaveProperty("GuestReceipt");
+
+    // Receipt on phone: the receipt page gets its own text, in the guest's locale, and nothing else's.
+    for (const pathname of ["/receipt/secret-token-123", "/th/receipt/secret-token-123", "/zh-CN/Receipt/secret-token-123/"]) {
+      const receipt = loadShellData(shellRequestForPath(pathname), shellDeps);
+      expect(receipt.messages.GuestReceipt, pathname).toEqual(getPublicMessages(receipt.locale).GuestReceipt);
+      expect(Object.keys(receipt.messages).sort(), pathname).toEqual([...SHARED_GUEST_NAMESPACES, "Legal", ...ROUTE_SCOPED_NAMESPACES.receipt].sort());
+    }
+    expect(trip.messages).not.toHaveProperty("GuestReceipt");
+    expect(loadShellData(shellRequestForPath("/receipt"), shellDeps).messages).not.toHaveProperty("GuestReceipt");
   });
 
   it("ships GoodToKnow on every route that can show it (villa, booking, My trip) and never on Home (C2)", () => {

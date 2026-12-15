@@ -70,6 +70,7 @@ import { Route as Char123LocaleChar125BookingIndexRouteImport } from './routes/{
 import { Route as Char123LocaleChar125BookingPayRouteImport } from './routes/{-$locale}.booking.pay'
 import { Route as Char123LocaleChar125BookingSuccessRouteImport } from './routes/{-$locale}.booking.success'
 import { Route as Char123LocaleChar125PayTokenRouteImport } from './routes/{-$locale}.pay.$token'
+import { Route as Char123LocaleChar125ReceiptTokenRouteImport } from './routes/{-$locale}.receipt.$token'
 import { Route as Char123LocaleChar125RoomsIdRouteImport } from './routes/{-$locale}.rooms.$id'
 import { Route as Char123LocaleChar125TripIndexRouteImport } from './routes/{-$locale}.trip.index'
 import { Route as Char123LocaleChar125TripTokenRouteImport } from './routes/{-$locale}.trip.$token'
@@ -407,6 +408,12 @@ const Char123LocaleChar125PayTokenRoute =
     path: '/{-$locale}/pay/$token',
     getParentRoute: () => rootRouteImport,
   } as any)
+const Char123LocaleChar125ReceiptTokenRoute =
+  Char123LocaleChar125ReceiptTokenRouteImport.update({
+    id: '/{-$locale}/receipt/$token',
+    path: '/{-$locale}/receipt/$token',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const Char123LocaleChar125RoomsIdRoute =
   Char123LocaleChar125RoomsIdRouteImport.update({
     id: '/{-$locale}/rooms/$id',
@@ -542,6 +549,7 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/booking/pay': typeof Char123LocaleChar125BookingPayRoute
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/pay/$token': typeof Char123LocaleChar125PayTokenRoute
+  '/{-$locale}/receipt/$token': typeof Char123LocaleChar125ReceiptTokenRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
   '/{-$locale}/trip/$token': typeof Char123LocaleChar125TripTokenRoute
   '/admin/checkout/': typeof AdminCheckoutIndexRoute
@@ -613,6 +621,7 @@ export interface FileRoutesByTo {
   '/{-$locale}/booking/pay': typeof Char123LocaleChar125BookingPayRoute
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/pay/$token': typeof Char123LocaleChar125PayTokenRoute
+  '/{-$locale}/receipt/$token': typeof Char123LocaleChar125ReceiptTokenRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
   '/{-$locale}/trip/$token': typeof Char123LocaleChar125TripTokenRoute
   '/admin/checkout': typeof AdminCheckoutIndexRoute
@@ -691,6 +700,7 @@ export interface FileRoutesById {
   '/{-$locale}/booking/pay': typeof Char123LocaleChar125BookingPayRoute
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/pay/$token': typeof Char123LocaleChar125PayTokenRoute
+  '/{-$locale}/receipt/$token': typeof Char123LocaleChar125ReceiptTokenRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
   '/{-$locale}/trip/$token': typeof Char123LocaleChar125TripTokenRoute
   '/admin/checkout/': typeof AdminCheckoutIndexRoute
@@ -770,6 +780,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/booking/pay'
     | '/{-$locale}/booking/success'
     | '/{-$locale}/pay/$token'
+    | '/{-$locale}/receipt/$token'
     | '/{-$locale}/rooms/$id'
     | '/{-$locale}/trip/$token'
     | '/admin/checkout/'
@@ -841,6 +852,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/booking/pay'
     | '/{-$locale}/booking/success'
     | '/{-$locale}/pay/$token'
+    | '/{-$locale}/receipt/$token'
     | '/{-$locale}/rooms/$id'
     | '/{-$locale}/trip/$token'
     | '/admin/checkout'
@@ -918,6 +930,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/booking/pay'
     | '/{-$locale}/booking/success'
     | '/{-$locale}/pay/$token'
+    | '/{-$locale}/receipt/$token'
     | '/{-$locale}/rooms/$id'
     | '/{-$locale}/trip/$token'
     | '/admin/checkout/'
@@ -967,6 +980,7 @@ export interface RootRouteChildren {
   Char123LocaleChar125BookingPayRoute: typeof Char123LocaleChar125BookingPayRoute
   Char123LocaleChar125BookingSuccessRoute: typeof Char123LocaleChar125BookingSuccessRoute
   Char123LocaleChar125PayTokenRoute: typeof Char123LocaleChar125PayTokenRoute
+  Char123LocaleChar125ReceiptTokenRoute: typeof Char123LocaleChar125ReceiptTokenRoute
   Char123LocaleChar125RoomsIdRoute: typeof Char123LocaleChar125RoomsIdRoute
   Char123LocaleChar125TripTokenRoute: typeof Char123LocaleChar125TripTokenRoute
   Char123LocaleChar125BookingIndexRoute: typeof Char123LocaleChar125BookingIndexRoute
@@ -1403,6 +1417,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char123LocaleChar125PayTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/{-$locale}/receipt/$token': {
+      id: '/{-$locale}/receipt/$token'
+      path: '/{-$locale}/receipt/$token'
+      fullPath: '/{-$locale}/receipt/$token'
+      preLoaderRoute: typeof Char123LocaleChar125ReceiptTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/{-$locale}/rooms/$id': {
       id: '/{-$locale}/rooms/$id'
       path: '/{-$locale}/rooms/$id'
@@ -1692,6 +1713,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char123LocaleChar125BookingSuccessRoute:
     Char123LocaleChar125BookingSuccessRoute,
   Char123LocaleChar125PayTokenRoute: Char123LocaleChar125PayTokenRoute,
+  Char123LocaleChar125ReceiptTokenRoute: Char123LocaleChar125ReceiptTokenRoute,
   Char123LocaleChar125RoomsIdRoute: Char123LocaleChar125RoomsIdRoute,
   Char123LocaleChar125TripTokenRoute: Char123LocaleChar125TripTokenRoute,
   Char123LocaleChar125BookingIndexRoute: Char123LocaleChar125BookingIndexRoute,

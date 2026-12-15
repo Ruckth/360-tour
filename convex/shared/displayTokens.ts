@@ -8,7 +8,10 @@ function base64url(bytes: Uint8Array) {
 	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** 32 random bytes, base64url. Used for device tokens and pairing-link secrets. */
+/** The shape of a `randomSecret()`: 43 base64url characters. Guest secret links test it before any lookup. */
+export const SECRET_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+
+/** 32 random bytes, base64url. Used for device tokens, pairing-link secrets and guest secret links. */
 export function randomSecret(): string {
 	const bytes = new Uint8Array(32);
 	crypto.getRandomValues(bytes);

@@ -183,6 +183,12 @@ function PairedDisplay() {
   useEffect(() => () => window.clearTimeout(retry.current), []);
 
   const state = useQuery(api.pos.displays.current, token ? { token } : "skip");
+  const issueReceiptLink = useMutation(api.pos.receiptLinks.issueForDisplay);
+  const receiptLink = useCallback(async () => {
+    if (!token) return null;
+    const link = await issueReceiptLink({ token });
+    return link ? `${window.location.origin}/receipt/${link.secret}` : null;
+  }, [token, issueReceiptLink]);
   const kind = state?.state;
   const paired = kind !== undefined && kind !== "unpaired" && kind !== "pending";
 
@@ -229,7 +235,7 @@ function PairedDisplay() {
       </Connection>
     );
   }
-  return <Connection hideStale><Screen state={state} /></Connection>;
+  return <Connection hideStale><Screen state={state} receiptLink={receiptLink} /></Connection>;
 }
 
 /**

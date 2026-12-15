@@ -45,6 +45,14 @@
     "total": "Total",
     "paidStamp": "Paid",
     "done": "Done",
-    "backToWelcomeIn": "Back to Welcome in {time}"
+    "backToWelcomeIn": "Back to Welcome in {time}",
+    "receiptOnPhone": "Receipt on phone",
+    "showReceipt": "Show receipt",
+    "scanToKeep": "Scan to keep your receipt",
+    "scanHint": "Opens on your phone · works for a year",
+    "receiptQrLabel": "QR code for your receipt",
+    "receiptQrFailed": "The link couldn't be made. Ask staff for a printed copy.",
+    "openedOnPhone": "Opened on your phone",
+    "stepOnPhone": "On your phone"
   }
 }

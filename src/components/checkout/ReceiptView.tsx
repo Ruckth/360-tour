@@ -12,7 +12,9 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { useCanShare } from "@/hooks/use-can-share";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { printOnlyCss } from "@/lib/print-only-css";
 import { useStoredState } from "@/lib/use-stored-state";
 import { changeDue, formatReceiptNumber, isLineVatExempt, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
 import { safeStayAddOnReceiptDetail } from "convex/shared/stayAddOns";
@@ -53,38 +55,19 @@ const smallPrint = "font-size: 0.9em !important; line-height: 1.35 !important;";
 /*
  * Browsers accept a page size only as two lengths (or a named size); "58mm auto" is dropped. So the
  * page is the paper's width by the receipt's own length, measured at that width with print styles.
- * When printing, everything but the receipt is removed from layout (not just hidden), so the
- * rest of the screen can't add blank pages.
+ * When printing, only the receipt is printed (printOnlyCss).
  */
 function printCss(paper: Paper, lengthMm: number) {
-  return `
-    @media print {
-      @page { size: ${paper}mm ${lengthMm}mm; margin: 0; }
-      html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
-      body *:not(:has(.pos-receipt)):not(.pos-receipt):not(.pos-receipt *) { display: none !important; }
-      body *:has(.pos-receipt) { display: block !important; position: static !important; width: auto !important; height: auto !important;
-        min-height: 0 !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important;
-        overflow: visible !important; background: none !important; box-shadow: none !important; transform: none !important; }
-      .pos-receipt { ${printBox(paper)} position: static !important; box-shadow: none !important; border-radius: 0 !important;
-        background: #fff !important; color: #000 !important; }
-      .pos-receipt * { color: #000 !important; }
-      .pos-receipt .text-xs { ${smallPrint} }
-      .pos-receipt [data-screen-only] { display: none !important; }
-    }
+  return `${printOnlyCss(".pos-receipt", { page: `size: ${paper}mm ${lengthMm}mm; margin: 0;`, box: printBox(paper), extra: `.pos-receipt .text-xs { ${smallPrint} }` })}
     .pos-receipt[data-print-measure] { ${printBox(paper)} }
     .pos-receipt[data-print-measure] [data-screen-only] { display: none !important; }
     .pos-receipt[data-print-measure] .text-xs { ${smallPrint} }
   `;
 }
 
-const noSubscription = () => () => undefined;
 /** Cash handed over, from the tenders that record what was received (the ones that give change). */
 export const cashReceived = (tenders: readonly { amount: number; received?: number }[]) =>
   roundMoney(tenders.reduce((sum, tender) => sum + (tender.received ?? 0), 0));
-
-/** Whether the system share sheet exists here; false on the server so hydration matches. */
-const useCanShare = () =>
-  useSyncExternalStore(noSubscription, () => typeof navigator.share === "function", () => false);
 
 const receiptMedia = () => window.matchMedia("(width < 640px)");
 const subscribeReceiptViewport = (changed: () => void) => {

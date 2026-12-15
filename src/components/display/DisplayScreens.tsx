@@ -1,12 +1,14 @@
 import { formatOrderNumber, formatReceiptNumber } from "convex/shared/orderMath";
-import type { DisplayCoupon, DisplayLine, DisplayOrderState } from 'convex/shared/displayTypes';
-import { Check, TicketPercent } from "lucide-react";
+import { PAID_SHOWN_MS, type DisplayCoupon, type DisplayLine, type DisplayOrderState } from 'convex/shared/displayTypes';
+import { Check, ReceiptText, Smartphone, TicketPercent } from "lucide-react";
 import { useFormatter, useTranslations } from "use-intl";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { formatMoney } from "@/shared/format";
 import { cn } from "@/lib/utils";
 import { maskVoucherCodes } from "convex/shared/voucherCode";
+import { advanceKey, receiptLineNotes } from "@/components/receipt/line-notes";
 import { diffRows, rowKey, stillPrinted } from "./receipt-roll";
+import { ReceiptQrCard } from "./ReceiptQrCard";
 
 /**
  * What the customer display shows: pairing code, welcome, and one receipt per order that prints
@@ -20,8 +22,12 @@ type OrderState = Extract<DisplayOrderState, { state: "order" }>;
  */
 type PaidState = Extract<DisplayOrderState, { state: "paid" }> & { voucherCodeMasks?: string[] };
 
-/** How long "Thank you" stays up after payment before the welcome screen returns. */
-const PAID_SHOWN_MS = 3 * 60_000;
+/** Makes the paid order's receipt link (a URL), or null when the server won't. */
+export type ReceiptLink = () => Promise<string | null>;
+/** Once the guest has opened their receipt link, the Paid screen stays this much longer. */
+const OPENED_SHOWN_MS = 10_000;
+/** A screen without touch turns the cut paper into the QR card on its own after this long. */
+const AUTO_QR_MS = 1600;
 /** An unpaid order nobody has touched (changed or reopened at checkout) for this long gives way to the welcome screen. */
 const IDLE_ORDER_MS = 30 * 60_000;
 
@@ -139,7 +145,8 @@ function remember(paidAt: number | null) {
   }
 }
 
-export function Screen({ state }: { state: DisplayOrderState }) {
+/** `receiptLink`: without it the Paid screen offers no Receipt on phone. */
+export function Screen({ state, receiptLink }: { state: DisplayOrderState; receiptLink?: ReceiptLink }) {
   const showing = useBefore(shownUntil(state));
   // Done hides that order's Paid screen until the next order.
   const [doneFor, setDoneFor] = useState(rememberedDone);
@@ -158,7 +165,7 @@ export function Screen({ state }: { state: DisplayOrderState }) {
     remember(paidAt);
   };
   // One receipt per order: it stays mounted from the first item to Paid, so the paper only adds what is new.
-  return <Receipt key={state.orderNumber ?? "draft"} state={state} fresh={opened} onDone={done} />;
+  return <Receipt key={state.orderNumber ?? "draft"} state={state} fresh={opened} onDone={done} receiptLink={receiptLink} />;
 }
 
 function Idle({ businessName }: { businessName: string }) {
@@ -299,10 +306,56 @@ const NO_LINES: DisplayLine[] = [];
 /** Touch screens get buttons; a TV or monitor without touch shows a countdown instead. */
 const TOUCH = "(any-pointer: coarse)";
 
+/**
+ * Receipt on phone, once the paid paper is cut: whether the QR card shows instead of the paper, its link,
+ * and when the screen goes after the guest opens it. Touch screens switch with a button; other screens
+ * turn to the card on their own. The link is made the first time the card shows and kept in memory only,
+ * so a reload makes a new one (the old QR still works).
+ */
+function useReceiptOnPhone(paid: PaidState | null, cut: boolean, touch: boolean, reduced: boolean, receiptLink: ReceiptLink | undefined) {
+  // Off unless the server's switch is on (paid.receiptOnPhone).
+  const available = cut && receiptLink !== undefined && paid !== null && paid.receiptOnPhone && paid.receiptNumber !== null;
+  const opened = available && paid.receiptOpened;
+  // Touch: the guest's choice. The guest opening the link turns the card up, whichever side was showing.
+  const [chosen, setChosen] = useState(false);
+  const [sawOpened, setSawOpened] = useState(false);
+  if (sawOpened !== opened) {
+    setSawOpened(opened);
+    if (opened) setChosen(true);
+  }
+  // No touch: the card's turn comes a moment after the cut, at once with reduced motion.
+  const [turned, setTurned] = useState(false);
+  useEffect(() => {
+    if (!available || touch || reduced) return;
+    const id = window.setTimeout(() => setTurned(true), AUTO_QR_MS);
+    return () => window.clearTimeout(id);
+  }, [available, touch, reduced]);
+  const showQr = available && (touch ? chosen : turned || reduced || opened);
+
+  const [link, setLink] = useState<{ url: string | null } | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    // Opened already (a reload): the card says so, and no new link is needed.
+    if (!showQr || opened || asked.current || !receiptLink) return;
+    asked.current = true;
+    receiptLink().then((url) => setLink({ url }), () => setLink({ url: null }));
+  }, [showQr, opened, receiptLink]);
+
+  // Timed from when this screen saw the open.
+  const [openedUntil, setOpenedUntil] = useState<number | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the clock when the open arrives; render can't call Date.now()
+    if (opened) setOpenedUntil(Date.now() + OPENED_SHOWN_MS);
+  }, [opened]);
+
+  return { available, opened, showQr, toggle: () => setChosen((was) => !was), url: link?.url ?? null, failed: link !== null && link.url === null, openedUntil };
+}
+
 /** `fresh`: the screen was already up when this receipt opened, so what it holds prints rather than showing at once. */
-function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fresh: boolean; onDone: (paidAt: number) => void }) {
+function Receipt({ state, fresh, onDone, receiptLink }: { state: OrderState | PaidState; fresh: boolean; onDone: (paidAt: number) => void; receiptLink?: ReceiptLink }) {
   const t = useTranslations("Display");
   const reduced = useMedia(REDUCED_MOTION);
+  const touch = useMedia(TOUCH);
   const money = (amount: number) => formatMoney(amount, state.currency);
   const paid = state.state === "paid" ? state : null;
   const order = state.state === "order" ? state : null;
@@ -320,6 +373,12 @@ function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fres
   const { paper, viewport, shown, settled } = useReceiptRoll(lines, rows, initial, reduced);
   const cut = paid !== null && settled;
   const items = lines.reduce((sum, line) => sum + line.qty, 0);
+  const phone = useReceiptOnPhone(paid, cut, touch, reduced, receiptLink);
+  // Opened on the phone: back to Welcome a few seconds later, remembered like Done.
+  const staying = useBefore(phone.openedUntil);
+  useEffect(() => {
+    if (!staying && paid) onDone(paid.paidAt);
+  }, [staying, paid, onDone]);
 
   const [overflow, setOverflow] = useState({ above: false, below: false });
   useEffect(() => {
@@ -340,7 +399,7 @@ function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fres
     };
   }, [paper, viewport]);
 
-  const steps = <ProgressSteps done={cut ? 3 : paid ? 2 : 0} items={items} paidAt={paid?.paidAt ?? null} receiptNumber={paid?.receiptNumber ?? null} />;
+  const steps = <ProgressSteps done={cut ? 3 : paid ? 2 : 0} items={items} paidAt={paid?.paidAt ?? null} receiptNumber={paid?.receiptNumber ?? null} onPhone={phone.opened} />;
   return (
     <Frame className="flex h-dvh flex-col">
       <header className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-8 gap-y-2 px-[5vw] pb-[3vh] pt-[5vh]">
@@ -354,23 +413,42 @@ function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fres
       <div className="grid min-h-0 flex-1 gap-[3vw] px-[5vw] pb-[5vh] portrait:grid-rows-[minmax(0,1fr)_auto] landscape:grid-cols-[minmax(0,1fr)_minmax(22rem,36%)] landscape:grid-rows-[minmax(0,1fr)]">
         <section className="flex min-h-0 flex-col">
           <p className="min-h-6 shrink-0 pb-2 text-sm text-muted-foreground">
-            {[overflow.above ? t("moreAbove") : null, overflow.below ? t("moreBelow") : null].filter(Boolean).join(" · ")}
+            {phone.showQr ? null : [overflow.above ? t("moreAbove") : null, overflow.below ? t("moreBelow") : null].filter(Boolean).join(" · ")}
           </p>
-          {/* The paper sits on the printer slot and grows upward; a long order scrolls. */}
-          <div ref={viewport} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-            <div ref={paper} data-cut={cut || undefined} className="receipt-paper mx-auto mt-auto w-full max-w-[44rem] bg-white px-[clamp(1rem,2.5vw,2rem)] pb-6 pt-8 font-mono text-neutral-800">
-              <ol>
-                {lines.slice(0, shown).map((line, index) => (
-                  <ReceiptLine key={rowKey(line, index)} index={index} line={line} coupon={state.coupon} money={money} />
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {/* The paper sits on the printer slot and grows upward; a long order scrolls. Receipt on phone folds it away. */}
+            <div
+              ref={viewport}
+              data-away={phone.showQr || undefined}
+              inert={phone.showQr}
+              aria-hidden={phone.showQr || undefined}
+              className="receipt-roll flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+            >
+              <div ref={paper} data-cut={cut || undefined} className="receipt-paper mx-auto mt-auto w-full max-w-[44rem] bg-white px-[clamp(1rem,2.5vw,2rem)] pb-6 pt-8 font-mono text-neutral-800">
+                <ol>
+                  {lines.slice(0, shown).map((line, index) => (
+                    <ReceiptLine key={rowKey(line, index)} index={index} line={line} coupon={state.coupon} money={money} />
+                  ))}
+                </ol>
+                {footer.slice(0, Math.max(0, shown - lines.length)).map(({ key, node, stamp }, index) => (
+                  <div key={key} data-row={lines.length + index} data-stamp={stamp || undefined} className="relative">
+                    {FLASH}
+                    <div className="relative">{node}</div>
+                  </div>
                 ))}
-              </ol>
-              {footer.slice(0, Math.max(0, shown - lines.length)).map(({ key, node, stamp }, index) => (
-                <div key={key} data-row={lines.length + index} data-stamp={stamp || undefined} className="relative">
-                  {FLASH}
-                  <div className="relative">{node}</div>
-                </div>
-              ))}
+              </div>
             </div>
+            {phone.available ? (
+              <div
+                data-shown={phone.showQr || undefined}
+                inert={!phone.showQr}
+                aria-hidden={phone.showQr ? undefined : true}
+                // pointer-events too, for WebViews without `inert`: the paper under it still scrolls.
+                className={cn("receipt-qr absolute inset-0 grid place-items-center", !phone.showQr && "pointer-events-none")}
+              >
+                <ReceiptQrCard url={phone.url} opened={phone.opened} failed={phone.failed} />
+              </div>
+            ) : null}
           </div>
           <div aria-hidden className="relative z-10 mx-auto h-10 w-full max-w-[48rem] shrink-0 rounded-t-2xl border border-b-0 border-border bg-card shadow-[0_-8px_16px_-12px_rgb(0_0_0/0.3)]">
             <span className="absolute inset-x-[5%] -top-0.5 h-1.5 rounded-full bg-navy" />
@@ -403,7 +481,17 @@ function Receipt({ state, fresh, onDone }: { state: OrderState | PaidState; fres
                 </ul>
               ) : null}
             </div>
-            <div className="min-h-16">{cut ? <PaidActions paidAt={paid.paidAt} reduced={reduced} onDone={() => onDone(paid.paidAt)} /> : null}</div>
+            <div className="min-h-16">
+              {cut ? (
+                <PaidActions
+                  until={Math.min(paid.paidAt + PAID_SHOWN_MS, phone.openedUntil ?? Infinity)}
+                  reduced={reduced}
+                  touch={touch}
+                  onDone={() => onDone(paid.paidAt)}
+                  phone={phone.available ? { showQr: phone.showQr, toggle: phone.toggle } : null}
+                />
+              ) : null}
+            </div>
           </aside>
         ) : order ? (
           <aside className="flex flex-col justify-end gap-[4vh] landscape:self-end">
@@ -428,7 +516,7 @@ function paidRows(paid: PaidState, lines: readonly DisplayLine[], coupon: Displa
   rows.push({ key: "total", node: <PaperRow label={t("total")} value={money(paid.total)} strong /> });
   rows.push({ key: "vat", node: <PaperRow label={t("vatIncluded")} value={money(paid.vat)} /> });
   // Worded as the Order screen had it.
-  const advance = t(lines.some((line) => line.depositSurplus) ? "advanceApplied" : "paidInAdvance");
+  const advance = t(advanceKey(lines));
   if (paid.total > paid.amountPaid) rows.push({ key: "advance", node: <PaperRow label={advance} value={`−${money(paid.total - paid.amountPaid)}`} /> });
   if (paid.receiptNumber !== null) rows.push({ key: "receipt", node: <p className="px-3 pt-4 text-center text-xl tabular-nums">{t("receiptNumber", { number: formatReceiptNumber(paid.receiptNumber) })}</p> });
   rows.push({
@@ -454,15 +542,7 @@ function PaperRow({ label, value, strong }: { label: string; value: string; stro
 
 function ReceiptLine({ line, index, coupon, money }: { line: DisplayLine; index: number; coupon: DisplayCoupon | null; money: Money }) {
   const t = useTranslations("Display");
-  const notes = [
-    line.detail ? maskVoucherCodes(line.detail) : null,
-    line.qty > 1 ? t("qtyTimes", { qty: line.qty, price: money(line.price) }) : null,
-    line.price !== line.unitPrice ? t("priceWas", { price: money(line.unitPrice) }) : null,
-    line.discount - line.couponDiscount > 0 ? t("lineDiscount", { amount: money(line.discount - line.couponDiscount) }) : null,
-    line.couponDiscount > 0 && coupon ? t("lineCoupon", { amount: money(line.couponDiscount), code: coupon.code }) : null,
-    line.deposit > 0 ? t(line.depositSurplus ? "lineDepositApplied" : "lineDeposit", { amount: money(line.deposit) }) : null,
-    line.depositSurplus ? t("lineDepositSurplus", { amount: money(line.depositSurplus) }) : null,
-  ].filter(Boolean);
+  const notes = receiptLineNotes(line, coupon, t, money);
   return (
     <li data-row={index} className="relative flex items-baseline gap-6 rounded-lg px-3 py-3">
       {FLASH}
@@ -479,14 +559,17 @@ function ReceiptLine({ line, index, coupon, money }: { line: DisplayLine; index:
   );
 }
 
-/** Order → Paid → Receipt. `done` counts the finished steps: 0 while ordering, 2 once paid, 3 when the receipt is cut. */
-function ProgressSteps({ done, items, paidAt, receiptNumber }: { done: number; items: number; paidAt: number | null; receiptNumber: number | null }) {
+/**
+ * Order → Paid → Receipt. `done` counts the finished steps: 0 while ordering, 2 once paid, 3 when the receipt is cut.
+ * `onPhone`: the guest opened their receipt link.
+ */
+function ProgressSteps({ done, items, paidAt, receiptNumber, onPhone }: { done: number; items: number; paidAt: number | null; receiptNumber: number | null; onPhone: boolean }) {
   const t = useTranslations("Display");
   const format = useFormatter();
   const steps = [
     { label: t("stepOrder"), note: t("stepItems", { count: items }) },
     { label: t("stepPaid"), note: paidAt === null ? null : format.dateTime(paidAt, { hour: "2-digit", minute: "2-digit" }) },
-    { label: t("stepReceipt"), note: receiptNumber === null || done < 3 ? null : formatReceiptNumber(receiptNumber) },
+    { label: t("stepReceipt"), note: onPhone ? t("stepOnPhone") : receiptNumber === null || done < 3 ? null : formatReceiptNumber(receiptNumber) },
   ];
   return (
     <div className="relative">
@@ -523,11 +606,19 @@ function ProgressSteps({ done, items, paidAt, receiptNumber }: { done: number; i
 /** How full Done's bar is with `left` ms to go: never past full, even when this screen's clock runs behind the server's. */
 const barShare = (left: number) => Math.min(1, Math.max(0, left / PAID_SHOWN_MS));
 
-/** Touch screens get Done, which drains over the time the Paid screen stays up; other screens just say when it goes. */
-function PaidActions({ paidAt, reduced, onDone }: { paidAt: number; reduced: boolean; onDone: () => void }) {
+/**
+ * Touch screens get Done, which drains over the time the Paid screen stays up (`until`), and Receipt on
+ * phone beside it when `phone` is given; other screens just say when it goes.
+ */
+function PaidActions({ until, reduced, touch, onDone, phone }: {
+  until: number;
+  reduced: boolean;
+  touch: boolean;
+  onDone: () => void;
+  phone: { showQr: boolean; toggle: () => void } | null;
+}) {
   const t = useTranslations("Display");
-  const touch = useMedia(TOUCH);
-  const left = Math.max(0, paidAt + PAID_SHOWN_MS - useNow());
+  const left = Math.max(0, until - useNow());
   const seconds = Math.ceil(left / 1000);
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   // One linear drain over the time left; with reduced motion the bar just steps with the clock.
@@ -535,14 +626,23 @@ function PaidActions({ paidAt, reduced, onDone }: { paidAt: number; reduced: boo
   useLayoutEffect(() => {
     const element = bar.current;
     if (!element || !canAnimate(element, reduced)) return;
-    const remaining = Math.max(0, paidAt + PAID_SHOWN_MS - Date.now());
+    const remaining = Math.max(0, until - Date.now());
     const drain = element.animate([{ transform: `scaleX(${barShare(remaining)})` }, { transform: "scaleX(0)" }], { duration: remaining, easing: "linear", fill: "forwards" });
     return () => drain.cancel();
-  }, [paidAt, reduced, touch]);
+  }, [until, reduced, touch]);
   if (!touch) return <p className="display-line-in text-xl text-muted-foreground tabular-nums lg:text-2xl">{t("backToWelcomeIn", { time })}</p>;
   return (
-    // "Receipt on phone" will sit beside Done.
     <div className="display-line-in flex gap-4">
+      {phone ? (
+        <button
+          type="button"
+          onClick={phone.toggle}
+          className="flex min-h-16 items-center justify-center gap-3 rounded-2xl border-2 border-border bg-card px-6 text-2xl font-semibold text-foreground outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          {phone.showQr ? <ReceiptText aria-hidden className="size-7" /> : <Smartphone aria-hidden className="size-7" />}
+          {t(phone.showQr ? "showReceipt" : "receiptOnPhone")}
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={onDone}
@@ -565,7 +665,6 @@ function PaidActions({ paidAt, reduced, onDone }: { paidAt: number; reduced: boo
 function OrderTotals({ order, coupon, money, reduced }: { order: OrderState; coupon: DisplayCoupon | null; money: Money; reduced: boolean }) {
   const t = useTranslations("Display");
   const staffDiscount = order.discount - (coupon?.saving ?? 0);
-  const hasDepositSurplus = order.lines.some((line) => line.depositSurplus);
   return (
     <div className={cn(GLASS_CARD, "@container p-[clamp(1.5rem,3vw,2.75rem)]")}>
       <dl className="space-y-3 text-xl xl:text-2xl">
@@ -573,7 +672,7 @@ function OrderTotals({ order, coupon, money, reduced }: { order: OrderState; cou
         {staffDiscount > 0 ? <TotalRow label={t("discounts")} value={`−${money(staffDiscount)}`} /> : null}
         {coupon ? <TotalRow label={t("couponRow", { code: coupon.code })} value={`−${money(coupon.saving)}`} highlight /> : null}
         <TotalRow label={t("vatIncluded")} value={money(order.vat)} />
-        {order.deposit > 0 ? <TotalRow label={t(hasDepositSurplus ? "advanceApplied" : "paidInAdvance")} value={`−${money(order.deposit)}`} /> : null}
+        {order.deposit > 0 ? <TotalRow label={t(advanceKey(order.lines))} value={`−${money(order.deposit)}`} /> : null}
       </dl>
       <div className="my-6 h-px bg-border" />
       <div className="flex flex-col gap-2">
