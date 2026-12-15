@@ -198,7 +198,7 @@ export async function runOnce<R extends PurchasingResult | CorrectionResult = Pu
  * Bound and normalize optional lot evidence for `units` posted units. Core `writeStockMovement` decides whether the
  * item is tracked and checks lots against balances and the original movement.
  */
-export function lotEvidence(evidence: ReceiptLotEvidence, units: number, allowReceipt = true): ReceiptLotEvidence {
+export function lotEvidence(evidence: ReceiptLotEvidence, units: number, allowReceipt = true, now = Date.now()): ReceiptLotEvidence {
   const { lotReceipt, lotAllocations } = evidence;
   if (!lotReceipt && !lotAllocations) return {};
   if (!allowReceipt && lotReceipt) fail('INVALID_LOT_EVIDENCE', 'Choose the lots these units came from.');
@@ -208,6 +208,8 @@ export function lotEvidence(evidence: ReceiptLotEvidence, units: number, allowRe
     const code = lotReceipt.code.trim();
     if (!code || code.length > 80) fail('INVALID_LOT_EVIDENCE', 'Lot code must contain 1–80 characters.');
     if (!Number.isSafeInteger(lotReceipt.expiresAt) || lotReceipt.expiresAt <= 0) fail('INVALID_LOT_EVIDENCE', 'Enter a valid lot expiry.');
+    // A date picked on the receive sheet is stored as that day's resort midnight, so a lot dated today has expired too.
+    if (lotReceipt.expiresAt <= now) fail('LOT_ALREADY_EXPIRED', 'This lot has already expired. Check the date on the box.');
     return { lotReceipt: { code, expiresAt: lotReceipt.expiresAt } };
   }
   const lots = lotAllocations!;

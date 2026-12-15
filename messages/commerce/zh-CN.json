@@ -1132,6 +1132,30 @@
           "empty": "这家门店还没有这个批次的任何记录。",
           "more": "更早的记录在“动态”中。",
           "seeActivity": "查看“动态”"
+        },
+        "expiry": {
+          "title": "批次效期",
+          "tabsLabel": "批次效期范围",
+          "tabs": {
+            "expired": "已过期",
+            "week": "7 天内",
+            "month": "30 天内"
+          },
+          "loading": "正在加载批次效期",
+          "empty": "此范围内没有有库存的批次。",
+          "item": "商品",
+          "lot": "无编号批次",
+          "onHand": "库存 {count}",
+          "expiredOn": "已于 {date} 过期",
+          "expiresOn": "{date} 到期",
+          "sellsFirst": "优先售出",
+          "viewLots": "查看批次",
+          "loadMore": "加载更多批次",
+          "shelfHint": "请把 {code} 放在货架最前面。收银台接下来会先卖这一批。"
+        },
+        "receiving": {
+          "expiresSoon": "此批次将在 {count, plural, other {# 天}}后过期。请核对包装盒上的日期。如果无误，仍可收货。",
+          "alreadyExpired": "此批次已经过期。请核对包装盒上的日期。"
         }
       },
       "mode": {

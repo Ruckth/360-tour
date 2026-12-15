@@ -117,15 +117,21 @@ export async function readStockAvailability(ctx: QueryCtx, args: StockScope & { 
     reservationId: reservation ? reservation._id : undefined, reservationQuantity: reservation ? ownHeld : undefined };
 }
 
-export function allocateStockLots(
-  lots: (Pick<Doc<'stockLotBalances'>, 'lotId' | 'expiresAt'> & { available: number })[],
-  quantity: number,
-  expiresAfter: number,
-) {
+type LotChoice = Pick<Doc<'stockLotBalances'>, 'lotId' | 'expiresAt'> & { available: number };
+
+/** Whether a sale may take units from this lot: free units that are still good after `expiresAfter`. */
+const sellsFrom = (lot: LotChoice, expiresAfter: number) => lot.expiresAt > expiresAfter && lot.available > 0;
+
+/** The lot the till sells from next: lots arrive earliest expiry first, so it is the first one `allocateStockLots` takes. */
+export function nextSaleLot<T extends LotChoice>(lots: T[], now: number) {
+  return lots.find(lot => sellsFrom(lot, now));
+}
+
+export function allocateStockLots(lots: LotChoice[], quantity: number, expiresAfter: number) {
   const selected: Allocation[] = [];
   let remaining = quantity;
   for (const lot of lots) {
-    if (lot.expiresAt <= expiresAfter || lot.available <= 0) continue;
+    if (!sellsFrom(lot, expiresAfter)) continue;
     const units = Math.min(remaining, lot.available);
     selected.push({ lotId: lot.lotId, quantity: units });
     remaining -= units;

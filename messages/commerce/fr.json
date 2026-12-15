@@ -1132,6 +1132,30 @@
           "empty": "Rien ne s'est encore passé pour ce lot ici.",
           "more": "Les lignes plus anciennes sont dans Activité.",
           "seeActivity": "Voir Activité"
+        },
+        "expiry": {
+          "title": "Péremption des lots",
+          "tabsLabel": "Période de péremption des lots",
+          "tabs": {
+            "expired": "Périmés",
+            "week": "7 prochains jours",
+            "month": "30 prochains jours"
+          },
+          "loading": "Chargement de la péremption des lots",
+          "empty": "Aucun lot en stock sur cette période.",
+          "item": "Article",
+          "lot": "Lot sans code",
+          "onHand": "{count} en stock",
+          "expiredOn": "Périmé le {date}",
+          "expiresOn": "Périme le {date}",
+          "sellsFirst": "Vendu en premier",
+          "viewLots": "Voir les lots",
+          "loadMore": "Charger plus de lots",
+          "shelfHint": "Placez {code} à l'avant du rayon. La caisse le vendra en premier."
+        },
+        "receiving": {
+          "expiresSoon": "Ce lot périme dans {count, plural, one {# jour} other {# jours}}. Vérifiez la date sur la boîte. Si elle est juste, vous pouvez quand même le réceptionner.",
+          "alreadyExpired": "Ce lot est déjà périmé. Vérifiez la date sur la boîte."
         }
       },
       "mode": {

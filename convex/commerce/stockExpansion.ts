@@ -1,7 +1,7 @@
 import { internal } from '../_generated/api';
 import { reserveWrites } from '../lib/readBudget';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { MAX_TRANSFER_LINES } from '../shared/commerce/caps';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
@@ -10,6 +10,7 @@ import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, transferEventKind, transferState } from './stockExpansionTables';
 import { requireStockAccess } from './private/stockAccess';
 import { activeReservations, allocateStockLots, expansionError, expansionRead, maxActiveLots, physicalLots, readBinPositions, readsTracking, stockAvailability, stockText, stockUnits } from './private/stockAvailability';
+import { nextSaleLot } from './private/stockAvailability';
 import { invalidateLotExpiry, legacyUnattributedLotCode, readLotMovement } from './private/stockExpansionLedger';
 import { readStockLevel, writeStockMovement } from './private/stockLedger';
 import { STOCK_LINE_LIMIT, stockPage } from './private/stockOperations';
@@ -402,6 +403,7 @@ export const lotBalances = staffQuery({
     tracking: v.boolean(), sellable: v.number(), held: v.number(), assigned: v.number(), expired: v.number(), onHand: v.number(), canAdjust: v.boolean(), canEnable: v.boolean(), canConvert: v.boolean(), enableBlocker: v.optional(v.string()),
     /** A lead here or the owner: may open a lot correction. Whether a given lot can change is up to its preview. */
     canCorrect: v.boolean(),
+    sellsFirst: v.optional(v.id('stockLots')),
     lots: v.array(v.object({
       lotId: v.id('stockLots'), code: v.optional(v.string()), expiresAt: v.number(), onHand: v.number(), available: v.number(), reserved: v.number(), assigned: v.number(), expired: v.boolean(), revision: v.number(),
       /** The placeholder lot for units returned before tracking: no real code or date. */
@@ -419,6 +421,7 @@ export const lotBalances = staffQuery({
       tracking, sellable, held, assigned, onHand, canAdjust: access.lead, canCorrect: access.lead || ctx.staff.role === 'owner',
       expired: lots.reduce((sum, row) => sum + (row.expiresAt <= now ? row.available : 0), 0),
       canEnable: mayEnable && !blocker, canConvert: blocker?.canConvert ?? false, enableBlocker: blocker?.reason,
+      sellsFirst: nextSaleLot(lots, now)?.lotId,
       lots: await Promise.all(lots.map(async row => {
         const code = (await ctx.db.get(row.lotId))?.code;
         return {
@@ -450,6 +453,40 @@ export const findCountLot = staffQuery({
   },
 });
 
+const expiryDay = 24 * 60 * 60 * 1000;
+/** Tab counts stop at 101 rows; the list shows "100+" past 100. */
+const expiryCountCap = 100;
+
+/** The lot the till's own allocator takes next for this item, or none when its stock can't be read cleanly. */
+async function sellsFirstLot(ctx: QueryCtx, scope: { branchId: Id<'branches'>; variantId: Id<'productVariants'> }, now: number) {
+  try {
+    const onHand = (await readStockLevel(ctx, scope.branchId, scope.variantId))?.onHand ?? 0;
+    return nextSaleLot((await stockAvailability(ctx, scope, onHand, now)).lots, now)?.lotId;
+  } catch (error) {
+    // A hint never hides the list: lot limits and reconciliation problems show on the item's own lot panel.
+    if (error instanceof ConvexError) return undefined;
+    throw error;
+  }
+}
+
+export const branchExpiryCounts = staffQuery({
+  capability: 'checkout',
+  scope: 'selectedBranch',
+  args: { branchId: scope.branchId },
+  returns: v.object({ expired: v.number(), week: v.number(), month: v.number() }),
+  handler: async (ctx, { branchId }) => {
+    await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    const now = Date.now();
+    // Index ranges only: each count reads at most 101 rows.
+    const count = async (from: number, to: number) => (await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt',
+      q => q.eq('branchId', branchId).eq('inStock', true).gte('expiresAt', from).lte('expiresAt', to)).take(expiryCountCap + 1)).length;
+    const [expired, week, month] = await Promise.all([
+      count(Number.MIN_SAFE_INTEGER, now), count(now + 1, now + 7 * expiryDay), count(now + 1, now + 30 * expiryDay),
+    ]);
+    return { expired, week, month };
+  },
+});
+
 export const branchExpiry = staffQuery({
   capability: 'checkout',
   scope: 'selectedBranch',
@@ -460,16 +497,21 @@ export const branchExpiry = staffQuery({
   handler: async (ctx, args) => {
     await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');
     const now = Date.now();
-    const end = now + (args.window === 'expired' ? 0 : args.window === 'week' ? 7 : 30) * 24 * 60 * 60 * 1000;
+    const end = now + (args.window === 'expired' ? 0 : args.window === 'week' ? 7 : 30) * expiryDay;
     const upcomingOnly = args.window === 'week' || args.window === 'month';
     const page = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt', q => {
       const range = q.eq('branchId', args.branchId).eq('inStock', true);
       return upcomingOnly ? range.gt('expiresAt', now).lte('expiresAt', end) : range.lte('expiresAt', end);
     }).paginate(stockPage(args.paginationOpts));
+    // One availability read per item on the page (at most 25), shared by its rows.
+    const nextLots = new Map<Id<'productVariants'>, Promise<Id<'stockLots'> | undefined>>();
+    for (const row of page.page) {
+      if (!nextLots.has(row.variantId)) nextLots.set(row.variantId, sellsFirstLot(ctx, { branchId: args.branchId, variantId: row.variantId }, now));
+    }
     return { ...page, page: await Promise.all(page.page.map(async (row) => {
-      const [lot, item] = await Promise.all([ctx.db.get(row.lotId), ctx.db.get(row.variantId)]);
+      const [lot, item, next] = await Promise.all([ctx.db.get(row.lotId), ctx.db.get(row.variantId), nextLots.get(row.variantId)]);
       return { _id: row._id, variantId: row.variantId, name: item?.productName, label: item?.label, sku: item?.sku,
-        code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now };
+        code: lot?.code, expiresAt: row.expiresAt, onHand: row.onHand, expired: row.expiresAt <= now, sellsFirst: next === row.lotId };
     })) };
   },
 });

@@ -1132,6 +1132,30 @@
           "empty": "この店舗ではまだこのロットの動きはありません。",
           "more": "それより前の記録はアクティビティにあります。",
           "seeActivity": "アクティビティを見る"
+        },
+        "expiry": {
+          "title": "ロットの有効期限",
+          "tabsLabel": "ロットの有効期限の期間",
+          "tabs": {
+            "expired": "期限切れ",
+            "week": "7日以内",
+            "month": "30日以内"
+          },
+          "loading": "ロットの有効期限を読み込み中",
+          "empty": "この期間に在庫のあるロットはありません。",
+          "item": "商品",
+          "lot": "コードのないロット",
+          "onHand": "在庫 {count}",
+          "expiredOn": "{date} に期限切れ",
+          "expiresOn": "期限 {date}",
+          "sellsFirst": "先に販売",
+          "viewLots": "ロットを見る",
+          "loadMore": "ロットをさらに読み込む",
+          "shelfHint": "{code} を棚の手前に置いてください。レジは次にこのロットから販売します。"
+        },
+        "receiving": {
+          "expiresSoon": "このロットはあと{count, plural, other {#日}}で期限切れになります。箱の日付を確認してください。正しければ、そのまま入荷できます。",
+          "alreadyExpired": "このロットはすでに期限切れです。箱の日付を確認してください。"
         }
       },
       "mode": {

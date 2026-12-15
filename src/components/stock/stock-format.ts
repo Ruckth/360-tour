@@ -1,6 +1,7 @@
 import { unsafeHref, withSearch, type AppHref, type Href } from "@/platform/href";
 import { isLowStock } from "convex/shared/commerce/stock";
 import { bahtToSatang, MAX_MONEY } from "convex/shared/money";
+import { resortMidnight, resortTodayIso } from "convex/shared/time";
 import type { Tone } from "@/components/admin/status-tones";
 import { errorText } from "@/shared/format/errors";
 import { formatMoney, formatNumber } from "@/shared/format";
@@ -17,6 +18,21 @@ import type {
 
 export const STOCK_MAX_LINES = 50;
 export const STOCK_PAGE_SIZE = 25;
+/** Receiving warns about a lot that expires within this many days (the expiry list's 30-day window). */
+export const LOT_SHORT_DATE_DAYS = 30;
+
+/**
+ * Receiving check for a picked lot expiry (YYYY-MM-DD, stored as that day's resort midnight): already expired, which the
+ * server refuses, or short dated, which staff may still receive after checking the box.
+ */
+export function lotExpiryCheck(date: string, now = Date.now()): { kind: "expired" } | { kind: "short"; days: number } | null {
+  if (!date) return null;
+  const expiresAt = resortMidnight(date);
+  if (!Number.isFinite(expiresAt)) return null;
+  if (expiresAt <= now) return { kind: "expired" };
+  const days = Math.round((expiresAt - resortMidnight(resortTodayIso(now))) / 86_400_000);
+  return days <= LOT_SHORT_DATE_DAYS ? { kind: "short", days } : null;
+}
 export const STOCK_MAX_QUANTITY = 1_000_000;
 
 /** Parse a comma-separated `variants` query param into deduplicated, capped variant ID strings. */

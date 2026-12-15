@@ -1132,6 +1132,30 @@
           "empty": "Todavía no ha pasado nada con este lote aquí.",
           "more": "Las líneas más antiguas están en Actividad.",
           "seeActivity": "Ver Actividad"
+        },
+        "expiry": {
+          "title": "Caducidad de lotes",
+          "tabsLabel": "Periodo de caducidad de lotes",
+          "tabs": {
+            "expired": "Caducados",
+            "week": "Próximos 7 días",
+            "month": "Próximos 30 días"
+          },
+          "loading": "Cargando caducidad de lotes",
+          "empty": "No hay lotes con existencias en este periodo.",
+          "item": "Artículo",
+          "lot": "Lote sin código",
+          "onHand": "{count} en existencia",
+          "expiredOn": "Caducó el {date}",
+          "expiresOn": "Caduca el {date}",
+          "sellsFirst": "Se vende primero",
+          "viewLots": "Ver lotes",
+          "loadMore": "Cargar más lotes",
+          "shelfHint": "Pon {code} al frente del estante. La caja lo venderá a continuación."
+        },
+        "receiving": {
+          "expiresSoon": "Este lote caduca en {count, plural, one {# día} other {# días}}. Revisa la fecha en la caja. Si es correcta, puedes recibirlo igualmente.",
+          "alreadyExpired": "Este lote ya ha caducado. Revisa la fecha en la caja."
         }
       },
       "mode": {

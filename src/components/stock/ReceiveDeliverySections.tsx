@@ -4,6 +4,7 @@ import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CheckCheck, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
+import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Callout, FieldError, NumberField } from "@/components/admin/marketing/MarketingBits";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -14,12 +15,24 @@ import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { DIRECT_RECEIPT_REASON_CHIPS, overReceiptAllowance, REJECT_REASON_OPTIONS, type RejectReasonCodeValue } from "./stock-format";
+import { DIRECT_RECEIPT_REASON_CHIPS, lotExpiryCheck, overReceiptAllowance, REJECT_REASON_OPTIONS, type RejectReasonCodeValue } from "./stock-format";
 import { formatMoney } from "@/shared/format";
 import type { StockLineDraft } from "./stock-types";
 import { StockStaleBanner } from "./StockFormGuard";
 import { StockLineEditor, type StockLineFieldErrors } from "./StockLineEditor";
 import { SupplierPickerField } from "./SupplierPicker";
+
+/** Short-date warning under a lot expiry picker; a date already past is also refused when the receipt posts. */
+export function LotExpiryNotice({ date, now }: { date: string; now?: number }) {
+  const t = useTranslations("Commerce.stock.lots.receiving");
+  const check = lotExpiryCheck(date, now);
+  if (!check) return null;
+  return (
+    <p role="status" className="text-xs text-amber-800 dark:text-amber-300">
+      {check.kind === "expired" ? t("alreadyExpired") : t("expiresSoon", { count: check.days })}
+    </p>
+  );
+}
 
 export type ReceiveOrderDetail = FunctionReturnType<typeof api.commerce.purchasing.order>;
 export type ReceiveOrderRow = FunctionReturnType<typeof api.commerce.purchasing.orders>["page"][number];
@@ -435,6 +448,7 @@ export function ReceivePurchaseOrderSection({
                           aria-describedby={lineErr?.lotExpiry ? `po-lot-exp-${line._id}-err` : undefined}
                         />
                         <FieldError id={`po-lot-exp-${line._id}-err`}>{lineErr?.lotExpiry}</FieldError>
+                        <LotExpiryNotice date={lotExpiryByKey[line._id] ?? ""} />
                       </div>
                     </div>
                   ) : null}
@@ -558,6 +572,7 @@ export function ReceiveDirectSection({
                   aria-describedby={err?.lotExpiry ? `${expId}-err` : undefined}
                 />
                 <FieldError id={`${expId}-err`}>{err?.lotExpiry}</FieldError>
+                <LotExpiryNotice date={lotExpiryByKey[line.variantId] ?? ""} />
               </div>
             </div>
           );

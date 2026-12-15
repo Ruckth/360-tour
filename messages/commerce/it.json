@@ -1132,6 +1132,30 @@
           "empty": "Qui non è ancora successo nulla a questo lotto.",
           "more": "Le righe più vecchie sono in Attività.",
           "seeActivity": "Vedi Attività"
+        },
+        "expiry": {
+          "title": "Scadenza dei lotti",
+          "tabsLabel": "Periodo di scadenza dei lotti",
+          "tabs": {
+            "expired": "Scaduti",
+            "week": "Prossimi 7 giorni",
+            "month": "Prossimi 30 giorni"
+          },
+          "loading": "Caricamento scadenze dei lotti",
+          "empty": "Nessun lotto con giacenza in questo periodo.",
+          "item": "Articolo",
+          "lot": "Lotto senza codice",
+          "onHand": "{count} in giacenza",
+          "expiredOn": "Scaduto il {date}",
+          "expiresOn": "Scade il {date}",
+          "sellsFirst": "Si vende per primo",
+          "viewLots": "Vedi lotti",
+          "loadMore": "Carica altri lotti",
+          "shelfHint": "Metti {code} davanti sullo scaffale. La cassa lo venderà per primo."
+        },
+        "receiving": {
+          "expiresSoon": "Questo lotto scade tra {count, plural, one {# giorno} other {# giorni}}. Controlla la data sulla confezione. Se è corretta, puoi riceverlo comunque.",
+          "alreadyExpired": "Questo lotto è già scaduto. Controlla la data sulla confezione."
         }
       },
       "mode": {

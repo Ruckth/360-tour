@@ -1,16 +1,18 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
 import { ConvexError } from 'convex/values';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import schema from '../schema';
+import { resortMidnight, resortTodayIso } from '../shared/time';
 import { seedTestBranch } from '../testing/staff.test-support';
 import { overReceiptAllowance } from './private/purchasingReceipts';
 import { purchasingPolicyPatch } from './private/stockAccess';
 
 // Receiving workflows: rejection codes, over-delivery tolerance, invoice value, return outcomes and the held goods queue.
 const modules = import.meta.glob('/convex/**/*.ts');
+afterEach(() => vi.useRealTimers());
 const p = api.commerce.purchasing;
 const all = { requester: true, approver: true, buyer: true, receiver: true, lead: true };
 const none = { requester: false, approver: false, buyer: false, receiver: false, lead: false };
@@ -358,4 +360,28 @@ it('records handoff evidence when declined goods leave, and older declines still
   const legacy = (await bob.query(p.holds, { branchId, status: 'declined', ...page() })).page.find(r => r.reason === 'Legacy')!;
   expect(legacy).toMatchObject({ resolution: 'Sent back', supplierName: 'Coastal Supply', unresolved: 0 });
   expect(legacy.handoff).toBeUndefined();
+});
+
+it('refuses a lot that has already expired, from today\'s resort midnight, on orders and direct receipts', async () => {
+  const day = 86_400_000;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  // One minute into the resort's day: a lot dated today expired at midnight.
+  vi.setSystemTime(resortMidnight(resortTodayIso()) + 60_000);
+  const today = resortMidnight(resortTodayIso());
+  const { t, ann, branchId, variantId, order, receive, onHand } = await setup();
+  await t.run(ctx => ctx.db.insert('stockTracking', { variantId, enabledBy: 'owner', enabledAt: Date.now() }));
+  const orderId = await order(10);
+  for (const expiresAt of [today - day, today]) {
+    expect(await code(receive(orderId, { accepted: 2, lotReceipt: { code: `L-${expiresAt}`, expiresAt } }))).toBe('LOT_ALREADY_EXPIRED');
+    expect(await code(ann.mutation(p.receiveWithoutOrder, {
+      branchId, reason: 'Walk-in', lines: [{ variantId, accepted: 1, lotReceipt: { code: `D-${expiresAt}`, expiresAt } }], operationKey: key(),
+    }))).toBe('LOT_ALREADY_EXPIRED');
+  }
+  await expect(receive(orderId, { accepted: 2, lotReceipt: { code: 'L-today', expiresAt: today } })).rejects.toThrow('This lot has already expired. Check the date on the box.');
+  expect(await onHand()).toBe(0);
+  await receive(orderId, { accepted: 2, lotReceipt: { code: 'L-tomorrow', expiresAt: today + day } });
+  await ann.mutation(p.receiveWithoutOrder, {
+    branchId, reason: 'Walk-in', bypassOpenOrders: true, lines: [{ variantId, accepted: 1, lotReceipt: { code: 'D-tomorrow', expiresAt: today + day } }], operationKey: key(),
+  });
+  expect(await onHand()).toBe(3);
 });

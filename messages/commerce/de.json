@@ -1132,6 +1132,30 @@
           "empty": "Mit dieser Charge ist hier noch nichts passiert.",
           "more": "Ältere Einträge finden Sie unter Aktivität.",
           "seeActivity": "Aktivität ansehen"
+        },
+        "expiry": {
+          "title": "Chargenablauf",
+          "tabsLabel": "Zeitraum für Chargenablauf",
+          "tabs": {
+            "expired": "Abgelaufen",
+            "week": "Nächste 7 Tage",
+            "month": "Nächste 30 Tage"
+          },
+          "loading": "Chargenablauf wird geladen",
+          "empty": "Keine Chargen mit Bestand in diesem Zeitraum.",
+          "item": "Artikel",
+          "lot": "Charge ohne Code",
+          "onHand": "{count} auf Lager",
+          "expiredOn": "Abgelaufen am {date}",
+          "expiresOn": "Läuft ab am {date}",
+          "sellsFirst": "Wird zuerst verkauft",
+          "viewLots": "Chargen ansehen",
+          "loadMore": "Weitere Chargen laden",
+          "shelfHint": "Stellen Sie {code} nach vorne ins Regal. Die Kasse verkauft diese Charge als Nächstes."
+        },
+        "receiving": {
+          "expiresSoon": "Diese Charge läuft in {count, plural, one {# Tag} other {# Tagen}} ab. Prüfen Sie das Datum auf der Packung. Wenn es stimmt, können Sie sie trotzdem annehmen.",
+          "alreadyExpired": "Diese Charge ist bereits abgelaufen. Prüfen Sie das Datum auf der Packung."
         }
       },
       "mode": {

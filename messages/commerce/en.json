@@ -1132,6 +1132,30 @@
           "empty": "Nothing has happened to this lot here yet.",
           "more": "Older lines are in Activity.",
           "seeActivity": "See Activity"
+        },
+        "expiry": {
+          "title": "Lot expiry",
+          "tabsLabel": "Lot expiry window",
+          "tabs": {
+            "expired": "Expired",
+            "week": "Next 7 days",
+            "month": "Next 30 days"
+          },
+          "loading": "Loading lot expiry",
+          "empty": "No lots with stock in this window.",
+          "item": "Item",
+          "lot": "Lot without a code",
+          "onHand": "{count} on hand",
+          "expiredOn": "Expired {date}",
+          "expiresOn": "Expires {date}",
+          "sellsFirst": "Sells first",
+          "viewLots": "View lots",
+          "loadMore": "Load more lots",
+          "shelfHint": "Put {code} at the front of the shelf. The till sells it next."
+        },
+        "receiving": {
+          "expiresSoon": "This lot expires in {count, plural, one {# day} other {# days}}. Check the date on the box. If it's right, you can still receive it.",
+          "alreadyExpired": "This lot has already expired. Check the date on the box."
         }
       },
       "mode": {

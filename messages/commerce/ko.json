@@ -1132,6 +1132,30 @@
           "empty": "이 지점에서는 아직 이 로트에 아무 일도 없었습니다.",
           "more": "이전 기록은 활동에 있습니다.",
           "seeActivity": "활동 보기"
+        },
+        "expiry": {
+          "title": "로트 유통기한",
+          "tabsLabel": "로트 유통기한 기간",
+          "tabs": {
+            "expired": "만료됨",
+            "week": "7일 이내",
+            "month": "30일 이내"
+          },
+          "loading": "로트 유통기한을 불러오는 중",
+          "empty": "이 기간에 재고가 있는 로트가 없습니다.",
+          "item": "상품",
+          "lot": "코드 없는 로트",
+          "onHand": "재고 {count}",
+          "expiredOn": "{date}에 만료됨",
+          "expiresOn": "{date} 만료",
+          "sellsFirst": "먼저 판매",
+          "viewLots": "로트 보기",
+          "loadMore": "로트 더 불러오기",
+          "shelfHint": "{code}을(를) 진열대 앞쪽에 두세요. 계산대는 다음에 이 로트부터 판매합니다."
+        },
+        "receiving": {
+          "expiresSoon": "이 로트는 {count, plural, other {#일}} 후 만료됩니다. 상자의 날짜를 확인하세요. 맞다면 그대로 입고할 수 있습니다.",
+          "alreadyExpired": "이 로트는 이미 만료되었습니다. 상자의 날짜를 확인하세요."
         }
       },
       "mode": {
