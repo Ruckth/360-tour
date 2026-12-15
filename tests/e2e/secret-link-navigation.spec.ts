@@ -173,10 +173,12 @@ test.describe("fresh browser secret-link transitions", () => {
     { path: `/th/booking/pay?bookingId=missing&token=${token}`, status: 200, texts: unknownBooking(th) },
     // My trip (W2a-1): an unknown link gets the one answer for every link that does not work.
     { path: `/th/trip/${token}`, status: 200, texts: [th.Trip.unavailableTitle] },
+    // Receipt on phone: an unknown link gets the one answer for every link that does not work.
+    { path: `/th/receipt/${token}`, status: 200, texts: [th.GuestReceipt.unavailableTitle] },
     // Not a route yet: the private not-found page, still with Clerk's browser SDK on it.
-    { path: `/th/receipt/${token}`, status: 404, texts: ["404"] },
+    { path: `/th/gift/${token}`, status: 404, texts: ["404"] },
   ];
-  const requests = recordRequests(page, origin, ["/booking/pay", "/th/booking/pay", `/th/trip/${token}`, `/th/receipt/${token}`]);
+  const requests = recordRequests(page, origin, ["/booking/pay", "/th/booking/pay", `/th/trip/${token}`, `/th/receipt/${token}`, `/th/gift/${token}`]);
   const sessionCookies = async () => {
     const cookies = await page.context().cookies(origin);
     return {
