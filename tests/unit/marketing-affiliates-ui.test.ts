@@ -324,7 +324,8 @@ it("opens Overview by default and switches sections through ?tab=", async () => 
 
   backend.search = "tab=payouts";
   await showScreen();
-  expect(host.textContent).toContain("Coming soon");
+  expect(tabButton("Payouts").getAttribute("aria-selected")).toBe("true");
+  expect(host.textContent).toContain("Loading payouts…");
   backend.search = "tab=nope";
   await showScreen();
   expect(tabButton("Overview").getAttribute("aria-selected")).toBe("true");

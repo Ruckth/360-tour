@@ -100,7 +100,102 @@
       "body": "请在下一页登录以关联您的合作伙伴账户。",
       "continue": "继续"
     },
-    "payouts": {},
+    "payouts": {
+      "title": "打款",
+      "loading": "加载中…",
+      "unavailable": "佣金打款尚未开放。",
+      "openTitle": "本期 · {period}",
+      "soFar": "目前累计",
+      "openHint": "最低 {min} · 不足则结转到下一期",
+      "closes": "结算日",
+      "payBy": "打款截止",
+      "latest": "最近一期",
+      "noStatements": "暂无对账单",
+      "noStatementsDetail": "本期结算后会生成第一张对账单。",
+      "carriedNotice": "{amount} 未达最低 {min} · 结转到 {date} 结束的一期",
+      "waitNotice": "{amount} 未达最低 {min} · 累计达到后再支付",
+      "rowCarriedMinus": "因退款为负 {amount} · 从下一期扣除",
+      "past": "历史对账单",
+      "rowPaid": "已打款 {date}",
+      "rowRef": "参考号 {ref}",
+      "rowCarried": "结转到 {date} 结束的一期",
+      "rowToPay": "{date} 前打款",
+      "noPayTo": "尚未设置收款账户",
+      "note": "{period} 佣金 · {count} 笔",
+      "steps": {
+        "approved": "度假村已批准",
+        "withheld": "代扣税 {amount}",
+        "sent": "已转账",
+        "arrived": "已到账"
+      },
+      "stepDetail": {
+        "approved": "{count} 笔 · {amount}",
+        "sent": "{date} · {to}",
+        "payBy": "{date} 前打款",
+        "arrived": "请在银行 App 中查看"
+      },
+      "payee": {
+        "individual": "个人",
+        "company": "公司",
+        "nonresident": "非泰国居民"
+      },
+      "status": {
+        "processing": "待打款",
+        "completed": "已打款",
+        "failed": "失败"
+      },
+      "stepState": {
+        "done": "已完成",
+        "active": "进行中",
+        "pending": "未开始",
+        "failed": "失败"
+      },
+      "statement": "对账单",
+      "certificate": "50 ทวิ 扣税证明",
+      "print": "打印 / 保存 PDF",
+      "back": "打款",
+      "notFound": "找不到这张对账单。",
+      "noCertificate": "这张对账单没有代扣税证明（50 ทวิ）。",
+      "doc": {
+        "title": "佣金对账单",
+        "period": "期间",
+        "reference": "参考号",
+        "payBy": "打款截止",
+        "payer": "付款方",
+        "partner": "合作伙伴",
+        "taxId": "税号",
+        "payTo": "收款账户",
+        "noPayTo": "尚未设置收款账户",
+        "date": "日期",
+        "sale": "项目",
+        "amount": "金额",
+        "kinds": {
+          "earn": "佣金",
+          "reversal": "退款或更正",
+          "milestone": "奖励"
+        },
+        "categories": {
+          "stays": "住宿",
+          "spa": "水疗",
+          "dining": "餐饮"
+        },
+        "commission": "佣金",
+        "reversals": "退款和更正",
+        "carriedIn": "上期结转",
+        "gross": "合计",
+        "withheld": "代扣税",
+        "net": "转账金额",
+        "status": {
+          "closed": "待打款",
+          "carried": "已结转",
+          "paid": "已打款"
+        },
+        "paidOn": "打款日期",
+        "transferRef": "转账参考号",
+        "carriedTo": "结转到结束于",
+        "noLines": "没有项目。"
+      }
+    },
     "terms": {
       "title": "合作伙伴条款",
       "placeholder": "佣金比例、打款日期和最低打款金额将在此显示。如有疑问，请联系度假村。",

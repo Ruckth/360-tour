@@ -5,6 +5,7 @@ import { couponRefusalProblemValidator, couponRefusalSurfaceValidator } from '..
 import { couponItemKind } from '../shared/guestCouponScope';
 import { programmeSettingsValidator } from '../shared/referralProgram';
 import { partValidator, payeeValidator, stageValidator } from '../shared/referralLedger';
+import { checkValidator, payeeKind, withholdingValidator } from '../shared/affiliateStatements';
 import { partnerLocale, partnerPayee, partnerPayoutMethod } from '../shared/partnerPayout';
 import { inviteCategory, newGuestRule } from '../shared/inviteOffers';
 
@@ -356,16 +357,68 @@ export const marketingTables = {
 		.index('by_customerId_and_createdAt', ['customerId', 'createdAt'])
 		.index('by_payeeKind_and_voucherId', ['payeeKind', 'voucherId']),
 
-	// Skeleton: PR6 adds money, tax and payment fields.
+	// One partner's statement for one payout period. One period = one payout run.
 	affiliateStatements: defineTable({
 		affiliateId: v.id('marketingAffiliates'),
 		periodFrom: v.string(),
 		periodTo: v.string(),
 		status: v.union(v.literal('closed'), v.literal('carried'), v.literal('paid')),
 		createdAt: v.number(),
-		revision: v.number()
+		revision: v.number(),
+		// Money (integer satang), tax and payment. Lines are summed by kind at close.
+		/** Earn and milestone lines of the period. */
+		commission: v.number(),
+		/** Reversal lines of the period (≤ 0): refunds after payment net here. */
+		reversals: v.number(),
+		/** Lines from before the period: a carried balance, plus or minus. */
+		carriedIn: v.number(),
+		gross: v.number(),
+		/** Only with AFFILIATE_WITHHOLDING_ENABLED and a known payee type; frozen when paid. */
+		withholding: v.optional(withholdingValidator),
+		net: v.number(),
+		/** Masked snapshot of where the money goes; frozen when paid. */
+		payTo: v.optional(v.object({ kind: v.union(v.literal('promptpay'), v.literal('bank'), v.literal('wise')), bank: v.string(), account: v.string() })),
+		checks: v.array(checkValidator),
+		checkedAt: v.number(),
+		/** The programme version in force at close (schedule, payday, minimum payout). */
+		programVersion: v.number(),
+		/** The minimum payout and carry-over rule frozen at close. */
+		minPayout: v.number(),
+		carryOver: v.boolean(),
+		payBy: v.string(),
+		lineCount: v.number(),
+		/** A carried statement: the period its balance moved to. */
+		carriedTo: v.optional(v.string()),
+		/** Finance confirmed the partner's recently changed payout details. */
+		detailsConfirmedAt: v.optional(v.number()),
+		/** When Mark paid was recorded. */
+		paidAt: v.optional(v.number()),
+		/** The transfer date finance entered (resort date): the paid date on the statement and the 50 ทวิ. */
+		paidOn: v.optional(v.string()),
+		paidByEmail: v.optional(v.string()),
+		transferRef: v.optional(v.string()),
+		undoUntil: v.optional(v.number()),
+		/** The resort as payer on the 50 ทวิ, frozen when paid. */
+		payer: v.optional(v.object({ taxId: v.string(), branch: v.string(), name: v.string(), address: v.string() })),
+		/** The partner's tax details as paid (full tax ID), frozen when paid for the 50 ทวิ and the statement. */
+		payee: v.optional(v.object({ payeeType: payeeKind, legalName: v.string(), taxId: v.string(), taxBranch: v.string(), address: v.string() })),
+		/** The full payout account the money went to, frozen when paid; only the finance print view reads it. */
+		account: v.optional(v.object({ kind: v.string(), bank: v.string(), account: v.string(), name: v.string() })),
+		/** A 50 ทวิ comes with this payment (withholding on, issue50 on and tax withheld), frozen when paid. */
+		certificate: v.optional(v.boolean()),
+		/** The 50 ทวิ's running number in the resort calendar year (`2027/0001`). */
+		certificateNo: v.optional(v.string()),
+		/** Numbers given by a Mark paid that was undone: never reused. */
+		voidedCertificateNos: v.optional(v.array(v.string()))
 	}).index('by_affiliateId_and_periodTo', ['affiliateId', 'periodTo'])
-		.index('by_status_and_periodTo', ['status', 'periodTo']),
+		.index('by_status_and_periodTo', ['status', 'periodTo'])
+		.index('by_periodTo_and_status', ['periodTo', 'status']),
+
+	// The last 50 ทวิ number given in a resort calendar year (`year` = 'YYYY').
+	affiliateCertificateCounters: defineTable({
+		year: v.string(),
+		last: v.number()
+	}).index('by_year', ['year']),
 
 	// Partner payout and tax profiles.
 	/**

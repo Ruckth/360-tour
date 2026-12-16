@@ -48,4 +48,6 @@ export const flags = {
   partnerPortal: () => process.env.PARTNER_PORTAL_ENABLED === 'true',
   /** Guest invite codes, `/i/` links and friend offers on the coupon path. Off = today's coupons. */
   guestInvites: () => process.env.GUEST_INVITES_ENABLED === 'true',
+  /** Withholding tax on partner statements and 50 ทวิ certificates. Off = no tax lines. */
+  affiliateWithholding: () => process.env.AFFILIATE_WITHHOLDING_ENABLED === 'true',
 };
