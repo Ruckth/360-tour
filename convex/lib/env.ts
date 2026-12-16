@@ -44,4 +44,6 @@ export const flags = {
   messagingRetention: () => !['off', '0', 'false'].includes(process.env.MESSAGING_RETENTION?.trim().toLowerCase() ?? ''),
   /** Programme settings, commission, stages and the referral ledger. Off = today's manual review only. */
   affiliateProgramme: () => process.env.AFFILIATE_PROGRAMME_ENABLED === 'true',
+  /** Partner sign-in, invite links and the /partners portal. Off unless 'true'. */
+  partnerPortal: () => process.env.PARTNER_PORTAL_ENABLED === 'true',
 };

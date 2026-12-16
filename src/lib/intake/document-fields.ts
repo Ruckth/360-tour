@@ -1,17 +1,10 @@
 import { parse } from "mrz";
+import { thaiIdValid } from "convex/shared/thaiId";
 
 export type DocumentKind = "thaiId" | "passport";
 export interface DocumentRead {
   values: Record<string, string>;
   warnings: string[];
-}
-
-function thaiIdValid(digits: string) {
-  const sum = [...digits.slice(0, 12)].reduce(
-    (total, d, i) => total + Number(d) * (13 - i),
-    0,
-  );
-  return digits.length === 13 && (11 - (sum % 11)) % 10 === Number(digits[12]);
 }
 
 function isoDate(year: number, month: number, day: number) {

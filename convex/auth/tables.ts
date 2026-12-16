@@ -1,4 +1,4 @@
-import { grantRole, stockGrantRoles } from './validators';
+import { grantRole, partnerLinkedVia, stockGrantRoles } from './validators';
 import { marketingRole } from '../shared/affiliateTypes';
 import { stockSellMode } from '../shared/commerce/stock';
 import { defineTable } from 'convex/server';
@@ -50,4 +50,14 @@ export const authTables = {
   lastFullCountAt: v.optional(v.number()),
   revision: v.number(), changedBy: v.string(), changedAt: v.number(),
  }).index('by_branch', ['branchId']),
+ // A sign-in bound to exactly one outside partner (marketingAffiliates), any Clerk method.
+ partnerAccounts: defineTable({
+  tokenIdentifier: v.string(), subject: v.string(), affiliateId: v.id('marketingAffiliates'),
+  linkedVia: partnerLinkedVia, linkedAt: v.number(),
+ }).index('by_tokenIdentifier', ['tokenIdentifier']).index('by_affiliateId', ['affiliateId']),
+ /** The owner's one-time join links: only the SHA-256 of the token is kept. */
+ partnerInvites: defineTable({
+  affiliateId: v.id('marketingAffiliates'), tokenHash: v.string(), expiresAt: v.number(),
+  createdAt: v.number(), createdByEmail: v.string(), usedAt: v.optional(v.number()),
+ }).index('by_tokenHash', ['tokenHash']).index('by_affiliateId', ['affiliateId']),
 };

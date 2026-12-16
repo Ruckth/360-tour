@@ -1,0 +1,204 @@
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { useMutation } from "convex/react";
+import { PARTNER_LOCALES, PARTNER_TYPES, type PartnerLocale, type PartnerType } from "convex/shared/partnerPayout";
+import { Share2, UserPlus } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { FieldLabel } from "@/components/ui/label";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { staffDateTime } from "@/shared/format/dates";
+import { errorText } from "@/shared/format/errors";
+import { PARTNER_LOCALE_LABELS, PARTNER_TYPE_LABELS, partnerSlug } from "./partner-fields";
+import { CampaignPicker } from "../CampaignPicker";
+import { CopyButton } from "../MarketingBits";
+import type { CampaignOption, MarketingActions } from "../types";
+
+/**
+ * Invite a partner to sign in to the partner portal. Saves a new (paused) partner, then
+ * makes a one-use join link that lasts 14 days. Nothing is sent: the owner copies the link or shares it
+ * on LINE.
+ */
+
+const INVITE_TEXT: Record<PartnerLocale, (link: string) => string> = {
+  th: (link) => `เชิญเป็นพาร์ทเนอร์ 360 Tour เปิดลิงก์นี้เพื่อเข้าสู่ระบบ (ใช้ได้ครั้งเดียว ภายใน 14 วัน) ${link}`,
+  en: (link) => `You're invited to be a 360 Tour partner. Open this link to sign in (one use, within 14 days): ${link}`,
+  zh: (link) => `诚邀您成为 360 Tour 合作伙伴。请打开此链接登录（仅限使用一次，14 天内有效）：${link}`,
+};
+
+/** The join link with Copy and Share on LINE. The link is the partner's key: share it only with them. */
+export function InviteLink({ url, expiresAt, locale }: { url: string; expiresAt: number; locale: PartnerLocale }) {
+  const link = typeof window === "undefined" ? url : new URL(url, window.location.origin).href;
+  return (
+    <div className="grid gap-2">
+      <div className="flex min-w-0 items-center gap-1 rounded-lg border border-border bg-muted/40 py-1 pe-1 ps-3">
+        <span className="min-w-0 flex-1 break-all font-mono text-xs" data-testid="partner-invite-link">{link}</span>
+        <CopyButton text={link} label="Copy invite link" />
+      </div>
+      <p className="text-xs text-muted-foreground">One use. Expires {staffDateTime(expiresAt)}. Share it only with this partner.</p>
+      <ButtonLink
+        href={`https://line.me/R/share?text=${encodeURIComponent(INVITE_TEXT[locale](link))}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        size="sm"
+        variant="outline"
+        className="justify-self-start"
+      >
+        <Share2 className="size-4" aria-hidden="true" />
+        Share on LINE
+      </ButtonLink>
+    </div>
+  );
+}
+
+/** A phone number (digits, spaces, dashes, a leading +) goes to the phone; anything else is a LINE ID. */
+function splitContact(value: string): { contactPhone?: string; lineId?: string } {
+  const text = value.trim();
+  if (!text) return {};
+  return /^\+?[\d\s()-]{8,}$/.test(text) ? { contactPhone: text } : { lineId: text };
+}
+
+/** A link name from the partner's name, else its LINE ID, else a short random one (Thai names have no letters to keep). */
+function inviteSlug(name: string, lineId: string | undefined, retry: boolean) {
+  const base = partnerSlug(name) || partnerSlug(lineId?.replace(/^@/, "") ?? "") || "partner";
+  if (!retry && base !== "partner") return base;
+  return `${base.slice(0, 25)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+type Invited = { url: string; expiresAt: number; locale: PartnerLocale; name: string };
+
+export function InvitePartnerSheet({ open, onOpenChange, campaigns, onCreateCampaign, onInvited }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  campaigns: CampaignOption[] | undefined;
+  /** Left out when the role can't create campaigns. */
+  onCreateCampaign?: MarketingActions["saveCampaign"];
+  onInvited: () => void;
+}) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent header={<SheetTitle>Invite a partner</SheetTitle>}>
+        {open ? <InviteForm campaigns={campaigns} onCreateCampaign={onCreateCampaign} onInvited={onInvited} onClose={() => onOpenChange(false)} /> : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function InviteForm({ campaigns, onCreateCampaign, onInvited, onClose }: {
+  campaigns: CampaignOption[] | undefined;
+  onCreateCampaign?: MarketingActions["saveCampaign"];
+  onInvited: () => void;
+  onClose: () => void;
+}) {
+  const save = useMutation(api.marketing.commands.saveAffiliate.saveAffiliate);
+  const invite = useMutation(api.marketing.commands.createPartnerInvite.createPartnerInvite);
+  const [name, setName] = useState("");
+  const [contact, setContact] = useState("");
+  const [email, setEmail] = useState("");
+  const [type, setType] = useState<PartnerType>("driver");
+  const [locale, setLocale] = useState<PartnerLocale>("th");
+  const [campaignId, setCampaignId] = useState(campaigns?.[0]?._id ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [invited, setInvited] = useState<Invited | null>(null);
+  // Saved before the link was made: a retry makes the link only, never a second partner.
+  const [savedId, setSavedId] = useState<Id<"marketingAffiliates"> | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!name.trim()) return setError("Enter the partner's name.");
+    if (!campaignId) return setError("Choose a campaign.");
+    setSaving(true);
+    setError("");
+    const contactFields = splitContact(contact);
+    const args = {
+      name: name.trim(), campaignId: campaignId as Id<"marketingCampaigns">, partnerType: type, locale,
+      contactEmail: email.trim() || undefined, ...contactFields,
+    };
+    try {
+      let affiliateId = savedId;
+      if (!affiliateId) {
+        try {
+          affiliateId = await save({ ...args, slug: inviteSlug(name, contactFields.lineId, false) });
+        } catch (err) {
+          // Another partner already has this link name: keep the name and add a short suffix.
+          if (!/taken/i.test(errorText(err, ""))) throw err;
+          affiliateId = await save({ ...args, slug: inviteSlug(name, contactFields.lineId, true) });
+        }
+        setSavedId(affiliateId);
+      }
+      const link = await invite({ affiliateId });
+      setInvited({ ...link, locale, name: name.trim() });
+      onInvited();
+    } catch (err) {
+      setError(errorText(err, "Couldn’t invite this partner."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (invited) {
+    return (
+      <div className="mt-2 grid gap-4">
+        <SheetDescription>
+          Send this link to {invited.name}. They sign in with LINE, phone or email and link their account. The partner
+          starts paused: activate it on Overview when you’re ready.
+        </SheetDescription>
+        <InviteLink url={invited.url} expiresAt={invited.expiresAt} locale={invited.locale} />
+        <Button type="button" size="sm" className="justify-self-start" onClick={onClose}>Done</Button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <SheetDescription>
+        Makes a sign-in link for the partner portal. Nothing is sent: copy it or share it on LINE.
+      </SheetDescription>
+      <form className="mt-4 grid gap-3" noValidate onSubmit={(event) => void submit(event)}>
+        <div className="grid gap-1.5">
+          <FieldLabel htmlFor="invite-name">Name</FieldLabel>
+          <Input id="invite-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
+        </div>
+        <div className="grid gap-1.5">
+          <FieldLabel htmlFor="invite-contact">Phone or LINE ID</FieldLabel>
+          <Input id="invite-contact" value={contact} placeholder="081 234 5678 or @line.id" onChange={(event) => setContact(event.target.value)} />
+        </div>
+        <div className="grid gap-1.5">
+          <FieldLabel htmlFor="invite-email">Email (optional)</FieldLabel>
+          <Input id="invite-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+        </div>
+        <div className="grid gap-1.5">
+          <span className="text-sm font-medium">Partner type</span>
+          <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label="Partner type" value={type} onValueChange={setType}>
+            {PARTNER_TYPES.map((value) => <ToggleGroupItem key={value} value={value}>{PARTNER_TYPE_LABELS[value]}</ToggleGroupItem>)}
+          </ToggleGroup>
+        </div>
+        <div className="grid gap-1.5">
+          <span className="text-sm font-medium">Language</span>
+          <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label="Language" value={locale} onValueChange={setLocale}>
+            {PARTNER_LOCALES.map((value) => <ToggleGroupItem key={value} value={value}>{PARTNER_LOCALE_LABELS[value]}</ToggleGroupItem>)}
+          </ToggleGroup>
+        </div>
+        <div className="grid gap-1.5">
+          <FieldLabel htmlFor="invite-campaign">Campaign</FieldLabel>
+          <CampaignPicker
+            id="invite-campaign"
+            value={campaignId}
+            onChange={setCampaignId}
+            campaigns={campaigns ?? []}
+            onCreate={onCreateCampaign}
+            defaults={{ name: name.trim() ? `${name.trim()} referrals` : "Partner referrals", source: "partner", medium: "affiliate" }}
+          />
+        </div>
+        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+        <Button type="submit" className="mt-1" disabled={saving || !campaigns}>
+          <UserPlus className="size-4" aria-hidden="true" />
+          {saving ? "Inviting…" : "Make invite link"}
+        </Button>
+      </form>
+    </>
+  );
+}

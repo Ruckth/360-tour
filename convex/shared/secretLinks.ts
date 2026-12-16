@@ -15,10 +15,10 @@
 export const QUERY_SECRET_PATHS = ['/booking/pay', '/booking/success'] as const;
 
 /**
- * New links: the next path segment is the secret. Bill pay, trip, receipt, gift, villa ordering and the
- * printed villa menu; their routes land with the cards that own them.
+ * New links: the next path segment is the secret. Bill pay, trip, receipt, gift, villa ordering, the
+ * printed villa menu and a partner's invite link; their routes land with the cards that own them.
  */
-export const SECRET_PATH_PREFIXES = ['/pay', '/trip', '/receipt', '/gift', '/villa', '/menu'] as const;
+export const SECRET_PATH_PREFIXES = ['/pay', '/trip', '/receipt', '/gift', '/villa', '/menu', '/partners/join'] as const;
 
 /** Query keys that carry a secret on any URL (the old links, and the display pairing secret). */
 export const SECRET_QUERY_KEYS = ['token', 'bookingtoken', 'booking_token', 'accesstoken', 'access_token', 'proposal', 'pair'] as const;
@@ -48,9 +48,8 @@ function normalize(pathname: string) {
 const isQuerySecretPath = (path: string) => (QUERY_SECRET_PATHS as readonly string[]).includes(path);
 
 function prefixTemplate(path: string): string | null {
-	const [, first, secret] = path.split('/');
-	const prefix = `/${first}`;
-	return secret && (SECRET_PATH_PREFIXES as readonly string[]).includes(prefix) ? `${prefix}/$token` : null;
+	const prefix = SECRET_PATH_PREFIXES.find((candidate) => path.startsWith(`${candidate}/`));
+	return prefix && path.slice(prefix.length + 1).split('/', 1)[0] ? `${prefix}/$token` : null;
 }
 
 /** The route template of a secret-link page (`/trip/$token`, `/booking/pay`), or null for any other path. */

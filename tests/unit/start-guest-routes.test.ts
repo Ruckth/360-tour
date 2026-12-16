@@ -130,7 +130,7 @@ describe("guest route tree", () => {
     };
     expect([...ANONYMOUS_SECRET_ROUTES].sort()).toEqual(
       Object.entries(expected).filter(([file]) => file.endsWith(".booking.pay.tsx") || file.endsWith(".booking.success.tsx") || file.endsWith(".pay.$token.tsx") || file.endsWith(".trip.$token.tsx") || file.endsWith(".receipt.$token.tsx"))
-        .map(([, id]) => id).sort());
+        .map(([, id]) => id).concat("/partners/join/$token").sort());
     expect(decide("/booking/pay?token=t")).toEqual(["/{-$locale}/booking/pay", "skip-clerk"]);
     expect(decide("/th/booking/success/?token=t")).toEqual(["/{-$locale}/booking/success", "skip-clerk"]);
     // Repeated trailing slashes still reach the pay leaf, so Clerk is still skipped.
@@ -151,6 +151,11 @@ describe("guest route tree", () => {
     // The guest receipt (Receipt on phone) is one too.
     expect(decide("/th/receipt/t")).toEqual(["/{-$locale}/receipt/$token", "skip-clerk"]);
     expect(decide("/Receipt/t/")).toEqual(["/{-$locale}/receipt/$token", "skip-clerk"]);
+    // A partner's invite link is one too; the rest of the portal keeps Clerk.
+    expect(decide("/partners/join/t")).toEqual(["/partners/join/$token", "skip-clerk"]);
+    expect(decide("/Partners/Join/t/")).toEqual(["/partners/join/$token", "skip-clerk"]);
+    expect(decide("/partners")[1]).toBe("clerk");
+    expect(decide("/partners/settings")[1]).toBe("clerk");
     // No route yet: the private not-found page, without Clerk.
     expect(decide("/th/gift/t")).toEqual([undefined, "skip-clerk"]);
     // Staff pages, the staff receipt and guest accounts keep Clerk.

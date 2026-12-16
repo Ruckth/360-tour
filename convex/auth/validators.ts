@@ -59,3 +59,24 @@ export const staffAccessListPeopleResult = v.array(v.object({
   separateMarketingAccount: v.boolean(),
   marketingGrant: v.union(v.null(), v.object({ id: v.id('marketingGrants'), revision: v.number(), role: marketingRole, ...grantStatus })),
 }));
+
+// Partner sign-in.
+export const partnerLinkedVia = v.union(v.literal('invite'), v.literal('email'), v.literal('phone'));
+/**
+ * Why a sign-in is not (yet) a partner: `unavailable` (portal switched off), `claimable` (its verified
+ * email or phone matches exactly one invited partner: Link offers it), `ambiguous` (more than one),
+ * `not_found`, `taken` (that partner already has another sign-in), `archived`, `removed` (the
+ * partner's portal sign-in was turned off).
+ */
+export const partnerStatusReason = v.union(
+  v.literal('unavailable'), v.literal('claimable'), v.literal('ambiguous'), v.literal('not_found'),
+  v.literal('taken'), v.literal('archived'), v.literal('removed'),
+);
+export const partnerStatusResult = v.object({
+  state: v.union(v.literal('linked'), v.literal('unlinked')),
+  reason: v.optional(partnerStatusReason),
+  partnerName: v.optional(v.string()),
+});
+export const partnerClaimResult = v.object({ partnerName: v.string() });
+/** A waiting join link, before it is claimed: whether it can still link, and to which partner. Nothing else. */
+export const partnerInvitePreviewResult = v.object({ valid: v.boolean(), partnerName: v.optional(v.string()) });

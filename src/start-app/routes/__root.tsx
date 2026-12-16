@@ -12,7 +12,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { IntlProvider } from "use-intl";
 import { Providers } from "@/components/global/Providers";
-import { defaultLocale, localizeHref } from "@/i18n/routing";
+import { localizeHref } from "@/i18n/routing";
 import { themeInitScript } from "@/lib/theme";
 import { isSecretPath } from "../guest/secret-route";
 import {
@@ -21,7 +21,7 @@ import {
   validateShellInput,
 } from "../guest/shell-data";
 import { GLOBAL_NOT_FOUND_MESSAGE, withRootNotFoundHead } from "../not-found";
-import { pathLocale } from "../request-locale";
+import { documentLang, pathLocale } from "../request-locale";
 import cssUrl from "../start.css?url";
 
 const importPublicShell = () => import("@/components/global/SiteShell");
@@ -197,8 +197,9 @@ function Document({ children }: { children: ReactNode }) {
   // The response headers cover a secret-link page loaded directly. These cover one reached by client
   // navigation: from the moment it renders, nothing it requests carries a referrer.
   const secret = useRouterState({ select: (state) => isSecretPath(state.location.pathname) });
+  const lang = useRouterState({ select: (state) => documentLang(state.matches, data?.locale) });
   return (
-    <html lang={data?.locale ?? defaultLocale} suppressHydrationWarning data-scroll-behavior="smooth">
+    <html lang={lang} suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
         {secret && <meta name="referrer" content="no-referrer" />}
         {secret && <meta name="robots" content="noindex, nofollow" />}

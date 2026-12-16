@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import { marketingQuery } from '../auth/model';
+import { flags } from '../lib/env';
 import { creditState } from '../shared/affiliateTypes';
 import { canReadMarketingPersonalData, withMarketingReasonPrivacy, withoutPartnerPersonalData } from '../shared/marketingPrivacy';
 import type { AffiliateRow } from '../shared/marketingAffiliateTypes';
@@ -54,7 +55,8 @@ export const listAffiliates = marketingQuery({
         };
       }),
     );
-    return { rows, partial: all.length > AFFILIATE_LIMIT };
+    // Whether partner sign-in (invites, the portal) is switched on.
+    return { rows, partial: all.length > AFFILIATE_LIMIT, portalEnabled: flags.partnerPortal() };
   },
 });
 

@@ -7,7 +7,7 @@ export const marketingLocales = ['en', 'th', 'zh-CN', 'ja', 'ko', 'fr', 'de', 'e
 export const reservedMarketingSlugs = new Set([
 	'rooms', 'booking', 'account', 'chat', 'experiences', 'faq', 'pay', 'privacy', 'terms', 'services',
 	'admin', 'api', 'dev', 'display', 'sign-in', 'sign-up', 'offers', 'r', 'trip', 'receipt',
-	'__clerk', 'trpc', '_next', 'service-fulfillment', 'guest-ocr-v1', 'favicon.ico', 'robots.txt', 'sitemap.xml', 'icon.png',
+	'__clerk', 'trpc', '_next', 'service-fulfillment', 'partners', 'guest-ocr-v1', 'favicon.ico', 'robots.txt', 'sitemap.xml', 'icon.png',
 	...marketingLocales.map((locale) => locale.toLowerCase())
 ]);
 

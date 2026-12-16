@@ -175,6 +175,8 @@ describe("secret route policy", () => {
       ["/villa/abc123", "/villa/$token"],
       ["/menu/abc123", "/menu/$token"],
       ["/ja/pay/abc123/return", "/pay/$token"],
+      ["/partners/join/abc123", "/partners/join/$token"],
+      ["/Partners//Join/abc123/", "/partners/join/$token"],
     ];
     for (const [path, template] of cases) {
       expect(secretRoutePolicy(path), path).toEqual({ kind: "secret", routeTemplate: template, headers: PRIVATE });
@@ -192,7 +194,7 @@ describe("secret route policy", () => {
   it("leaves public pages alone, including the staff receipt and pages that only share a prefix", () => {
     for (const path of ["/", "/booking", "/th/booking", "/trip", "/th/trip/", "/gifts", "/gifts/abc", "/rooms/pay", "/rooms/trip",
       "/admin/receipt/k17abc", "/admin/receipt", "/api/pay/x", "/chat", "/display", "/services", "/payment/x", "/%E0%A4%A",
-      "/a/b/booking/pay", "/booking/pay/x", "/not-a-locale/trip/abc"]) {
+      "/a/b/booking/pay", "/booking/pay/x", "/not-a-locale/trip/abc", "/partners", "/partners/join", "/partners/settings", "/partners/joined/abc"]) {
       expect(secretRoutePolicy(path), path).toEqual({ kind: "public", routeTemplate: null, headers: {} });
     }
   });
@@ -237,10 +239,10 @@ function robotsAllows(path: string) {
 
 describe("search engines", () => {
   it("blocks exactly the secret-link pages, never a public lookalike", () => {
-    for (const path of ["/trip/abc", "/th/trip/abc", "/zh-CN/menu/abc", "/pay/abc", "/receipt/abc", "/ko/gift/abc", "/villa/abc", "/booking/pay", "/ru/booking/success"]) {
+    for (const path of ["/trip/abc", "/th/trip/abc", "/zh-CN/menu/abc", "/pay/abc", "/receipt/abc", "/ko/gift/abc", "/villa/abc", "/booking/pay", "/ru/booking/success", "/partners/join/abc"]) {
       expect(robotsAllows(path), path).toBe(false);
     }
-    for (const path of ["/", "/rooms/pay", "/rooms/pay/", "/th/rooms/trip/", "/trip", "/gifts", "/th/gifts/abc", "/menu", "/booking", "/payment/abc"]) {
+    for (const path of ["/", "/rooms/pay", "/rooms/pay/", "/th/rooms/trip/", "/trip", "/gifts", "/th/gifts/abc", "/menu", "/booking", "/payment/abc", "/partners", "/partners/settings"]) {
       expect(robotsAllows(path), path).toBe(true);
     }
   });
