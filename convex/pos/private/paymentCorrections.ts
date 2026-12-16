@@ -6,7 +6,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { bumpOrderCommerceRevision } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
-import { syncAffiliateCredit } from '../../marketing/model';
+import { snapshotRefers, syncAffiliateCredit } from '../../marketing/model';
 import { recordAppointmentChange, appointmentMoney } from '../../services/model';
 import { appendBookingHistory, writeBooking, orderStayPayment, stayPaymentReversalPatch } from '../../bookings/model';
 import { assertNoLiveCheckout, cleanReason, effectiveTime } from '../../shared/bookingMoney';
@@ -265,7 +265,8 @@ export async function executeVoidUnreceivedOrder(
 		}
 
     // Include the source writers' coupon and partner side effects and the approval's status and audit writes.
-    const partnerWrites = order.affiliateSnapshot?.candidates.length ? 2 : 0;
+    // A sale referred by a partner or (programme on) a guest invite updates its referral credit.
+    const partnerWrites = snapshotRefers(order.affiliateSnapshot) ? 2 : 0;
     const sourceWrites = 5 + partnerWrites + (fromApproval ? 3 : 0) + stays.length * 8 + appointments.length * 2 +
       linked.reduce((count, { link }) => count + (link.bookingId ? 9 : 3), 0);
     if (reverseCommerce && reverseCommerce.writeCount + sourceWrites > 500) {

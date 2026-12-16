@@ -1,14 +1,15 @@
 import { localizeHref, stripLocalePrefix } from "@/i18n/routing";
 import { withSearch, type AppHref } from "@/platform/href";
 
-/** Account sections in tab order. Each is its own URL so Back, reloads and shared links work. */
-export const ACCOUNT_SECTIONS = ["overview", "bookings", "points", "wallet", "settings"] as const;
+/** Account sections in tab order. Each is its own URL so Back, reloads and shared links work. `invite` shows only while guest invites are on. */
+export const ACCOUNT_SECTIONS = ["overview", "bookings", "points", "invite", "wallet", "settings"] as const;
 export type AccountSection = (typeof ACCOUNT_SECTIONS)[number];
 
 const SECTION_PATH: Record<AccountSection, AppHref> = {
   overview: "/account",
   bookings: "/account/bookings",
   points: "/account/points",
+  invite: "/account/invite",
   wallet: "/account/wallet",
   settings: "/account/settings",
 };

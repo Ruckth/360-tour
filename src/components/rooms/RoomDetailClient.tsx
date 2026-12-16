@@ -23,6 +23,7 @@ import { markTourBench } from "@/lib/tour/bench";
 import { preloadTourRenderer } from "@/lib/tour/preload";
 import type { TourRenderer } from "@/lib/tour/renderer";
 import { useTourOpenTiming } from "@/lib/tour/use-tour-open-timing";
+import { InviteBanner } from "@/components/invite/InviteBanner";
 
 export function RoomDetailClient({ property, renderer = "three" }: {
   property: PublicVilla;
@@ -117,6 +118,7 @@ export function RoomDetailClient({ property, renderer = "three" }: {
           <span className="text-border">/</span>
           <span className="text-foreground">{property.name}</span>
         </nav>
+        <InviteBanner variant="slim" className="mt-3" />
       </div>
 
       <div className="mx-auto max-w-6xl px-4 py-5 md:px-6 md:py-8">

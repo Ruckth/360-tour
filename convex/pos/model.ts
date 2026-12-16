@@ -27,3 +27,4 @@ export { serviceAttendeeForTurn, confirmServiceAttendee } from './private/guestI
 export { saleCompletion } from './private/saleCompletion';
 export { issueReferralCredit, revokeReferralCredit, REFERRAL_CREDIT_LABEL } from './private/referralCredit';
 export { guestOwnerIds, linkedGuest } from './private/guestSession';
+export { activeMemberships } from './private/membershipStanding';

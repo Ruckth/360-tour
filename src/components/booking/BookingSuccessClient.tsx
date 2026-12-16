@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
 import { StayPass } from "@/components/booking/StayPass";
+import { StatusBadge } from "@/components/admin/StatusBadge";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
@@ -173,6 +174,7 @@ export function BookingSuccessClient({
         </div>}
         <div role="status" aria-live="polite">
           <h1 className={`${confirmed ? "" : "mt-5 "}font-serif text-3xl font-semibold text-foreground`}>{title}</h1>
+          {confirmed && booking?.promotion?.invitedBy ? <InvitedBy name={booking.promotion.invitedBy} /> : null}
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{copy}</p>
         </div>
         {verifying || confirmed ? (
@@ -252,4 +254,10 @@ export function BookingSuccessClient({
       </div>
     </div>
   );
+}
+
+/** The inviter's first name, nothing else about them. */
+function InvitedBy({ name }: { name: string }) {
+  const t = useTranslations("Invite");
+  return <StatusBadge tone="neutral" label={t("invitedBy", { name })} className="mt-2" data-testid="invited-by" />;
 }

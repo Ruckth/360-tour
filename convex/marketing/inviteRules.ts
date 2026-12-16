@@ -90,3 +90,12 @@ export async function inviteProblem(ctx: ReadCtx, { invite, guest, version, excl
 	}
 	return null;
 }
+
+/**
+ * The invite as the sale's referral snapshot freezes it, with whether the guest could still
+ * use it at capture time (new guest, once per guest, not the inviter): a reward is earned only when eligible.
+ */
+export async function capturedInvite(ctx: ReadCtx, input: InviteUseInput) {
+	const problem = await inviteProblem(ctx, input);
+	return { ...input.invite, eligible: !problem, ...(problem ? { reason: problem.code } : {}) };
+}

@@ -24,6 +24,7 @@ beforeEach(() => {
 	now = NOW;
 	vi.spyOn(Date, 'now').mockImplementation(() => now);
 	vi.stubEnv('GUEST_INVITES_ENABLED', 'true');
+	vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'true');
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
@@ -177,8 +178,10 @@ describe('invite codes', () => {
 		expect(code).toMatch(/^MALI[A-Z2-9]{2,3}$/);
 		expect(await s.maliGuest.mutation(api.marketing.invites.ensureMine, {})).toEqual({ code, path: `/i/${code}` });
 		expect(await s.t.run(ctx => ctx.db.query('referralInviters').collect())).toHaveLength(1);
-		expect(await s.maliGuest.query(api.marketing.invites.mine, {})).toEqual({
-			enabled: true, eligible: true, code, path: `/i/${code}`, opens: 0,
+		expect(await s.maliGuest.query(api.marketing.invites.mine, {})).toMatchObject({
+			enabled: true, eligible: true, code, path: `/i/${code}`, opens: 0, firstName: 'Mali',
+			terms: { who: 'stayed', bookWithinDays: 30, reward: { kind: 'fixed', amount: 50_000 } },
+			share: { channels: ['line', 'whatsapp', 'messenger', 'copy', 'qr'] },
 			offers: [
 				{ category: 'stays', benefit: { kind: 'fixed', amount: 50_000 }, minimum: { kind: 'nights', nights: 2 } },
 				{ category: 'spa', benefit: { kind: 'percent', bps: 1500 }, minimum: { kind: 'none' } },
@@ -190,7 +193,8 @@ describe('invite codes', () => {
 		const s = await setup();
 		const code = await s.inviter();
 		const found = await s.t.query(api.marketing.invites.resolve, { code: code.toLowerCase() });
-		expect(Object.keys(found!).sort()).toEqual(['firstName', 'offers']);
+		// Plus how long the friend has to book and the share buttons; nothing about Mali but her first name.
+		expect(Object.keys(found!).sort()).toEqual(['bookWithinDays', 'channels', 'firstName', 'offers']);
 		expect(found!.firstName).toBe('Mali');
 		expect(await s.t.query(api.marketing.invites.resolve, { code: 'NOPE42' })).toBeNull();
 		expect(await s.t.query(api.marketing.invites.resolve, { code: '__invite_stays' })).toBeNull();
@@ -458,6 +462,30 @@ describe('friend offers on the coupon path', () => {
 		expect((await desk.view(late)).order.status).not.toBe('paid');
 	});
 
+	it('keeps the friend offer an open order holds when the offer is removed or invites go off; guest rules still apply', async () => {
+		const s = await setup();
+		const code = await s.inviter();
+		const desk = await spaDesk(s);
+		const nokOrder = await desk.sale(await s.customer('Nok Friend', 'nok@example.com', '+66 82 222 3333'));
+		const daoOrder = await desk.sale(await s.customer('Dao Friend', 'dao@example.com', '+66 85 555 6666'));
+		for (const orderId of [nokOrder, daoOrder]) expect(await desk.apply(orderId, code)).toMatchObject({ code, discount: 18_000 });
+
+		// The owner removes the spa offer: a new sale can't use it...
+		await s.sync(INVITE_DEFAULT_OFFERS.filter(offer => offer.category !== 'spa'));
+		await refused(desk.apply(await desk.sale(await s.customer('Pim Friend', 'pim@example.com', '+66 84 444 5555')), code), 'not_active');
+		// ...but orders that hold it keep their price (the frozen version), through a change and at payment.
+		await s.owner.mutation(api.pos.commands.addItem.addItem, { orderId: nokOrder, item: { kind: 'extra', name: 'Water', price: 10_000 } });
+		expect((await desk.view(nokOrder)).promotion).toMatchObject({ code, discount: 18_000, problem: null });
+		await s.sync([]); // invites off
+		await desk.pay(nokOrder);
+		expect((await desk.view(nokOrder)).order).toMatchObject({ status: 'paid', promotion: { code, discount: 18_000 } });
+
+		// The guest rules still apply to a held offer: the inviter linked instead is refused at payment.
+		await s.owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: daoOrder, customerId: s.maliId });
+		expect((await desk.view(daoOrder)).promotion).toMatchObject({ code, discount: 0, problem: { code: 'own_invite' } });
+		await refused(desk.pay(daoOrder), 'own_invite');
+	});
+
 	it('refuses a friend offer on a walk-in sale or a profile with no phone or email, at apply and at payment', async () => {
 		const s = await setup();
 		const code = await s.inviter();
@@ -528,21 +556,23 @@ describe('friend offers on the coupon path', () => {
 	});
 });
 
-describe('GUEST_INVITES_ENABLED off', () => {
-	it('behaves exactly as today: invite codes are unknown, coupons unchanged, guest endpoints inert', async () => {
+describe('either switch off', () => {
+	// Invites go live only when rewards can be recorded: GUEST_INVITES_ENABLED and AFFILIATE_PROGRAMME_ENABLED.
+	it.each(['GUEST_INVITES_ENABLED', 'AFFILIATE_PROGRAMME_ENABLED'])('%s off behaves exactly as today: invite codes are unknown, coupons unchanged, guest endpoints inert', async (name) => {
 		const s = await setup();
 		const code = await s.inviter();
 		const { couponId } = await s.owner.mutation(api.marketing.commands.saveCoupon.saveCoupon, {
 			code: 'STAY10', benefit: { kind: 'percent', percent: 1000 }, scope: 'accommodation', terms: 'Stays only.',
 		});
 		await s.owner.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId, status: 'active' });
-		vi.stubEnv('GUEST_INVITES_ENABLED', 'false');
+		vi.stubEnv(name, 'false');
 
 		expect(await s.maliGuest.query(api.marketing.invites.mine, {})).toEqual({ enabled: false });
 		expect(await s.maliGuest.mutation(api.marketing.invites.ensureMine, {})).toBeNull();
 		expect(await s.t.query(api.marketing.invites.resolve, { code })).toBeNull();
 		await s.t.mutation(api.marketing.invites.recordOpen, { code, bot: false });
 		expect((await s.t.run(ctx => ctx.db.query('referralInviters').first()))!.opens).toBe(0);
+		expect(await s.owner.query(api.marketing.invites.programmeSummary, { period: 'month' })).toMatchObject({ enabled: false, opened: 0 });
 
 		expect(await s.preview(code)).toMatchObject({ couponStatus: 'invalid', problem: { code: 'not_found' } });
 		await refused(s.book({ name: 'Nok', email: 'nok@example.com', phone: '+66 82 222 3333' }, code), 'not_found');

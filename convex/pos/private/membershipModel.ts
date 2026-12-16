@@ -4,9 +4,12 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { readCommerceSettings, type CommerceSettings } from '../../commerce/model';
 import { membershipCategory, membershipEndsOn, memberShares, memberSharesMatch, type MemberLine } from '../../shared/membership';
-import { lineNet, MAX_ORDER_REFUNDS } from '../../shared/orderMath';
 import { resortTodayIso } from '../../shared/time';
 import { readOrderProjection } from './orderLifecycle';
+// The standing reads live in a leaf with no commerce import, so pos/model can export them.
+import { activeMemberships, MEMBERSHIPS_READ, saleStands } from './membershipStanding';
+
+export { activeMemberships, saleStands };
 
 /**
  * Paid memberships (Customers Phase 4d). Plans live in `membershipPlans`; a sale row (`extra` with
@@ -19,8 +22,6 @@ type ReadCtx = QueryCtx | MutationCtx;
 type Line = Doc<'orderLines'>;
 type Membership = Doc<'customerMemberships'>;
 
-/** Memberships read for one customer: one is active at a time, more only after a merge. */
-const MEMBERSHIPS_READ = 20;
 /** Memberships a merge batch moves. */
 export const MEMBERSHIP_MERGE_BATCH = 50;
 
@@ -37,44 +38,11 @@ export function membershipSellable(settings: Pick<CommerceSettings, 'saleSwitche
   return membershipsOn(settings) && (flag === 'everyone' || (flag === 'managers' && actor.role !== 'cashier'));
 }
 
-/**
- * Whether a membership's sale still stands: its receipt is paid (not voided) and its row isn't fully
- * refunded or returned. A void or full refund ends the benefit from then on, without a write.
- */
-export async function saleStands(ctx: ReadCtx, membership: Pick<Membership, 'orderId' | 'lineId'>) {
-  const [order, line] = await Promise.all([
-    readOrderProjection(ctx, () => ctx.db.get(membership.orderId)),
-    readOrderProjection(ctx, () => ctx.db.get(membership.lineId)),
-  ]);
-  if (!order || order.status !== 'paid' || !line) return false;
-  const paid = line.saleSnapshot?.paidShare ?? lineNet(line);
-  const returned = line.saleSnapshot?.returnedAmount ?? 0;
-  if (paid <= returned) return false;
-  // Return items stores the amount on the sale snapshot and writes reporting mirrors. A direct
-  // refund also exists for ordinary receipts that already have a modern sale snapshot.
-  const refunds = await readOrderProjection(ctx, () => ctx.db.query('orderRefunds')
-    .withIndex('by_lineId', q => q.eq('lineId', line._id)).take(MAX_ORDER_REFUNDS + 1));
-  const directlyRefunded = refunds.reduce((sum, refund) => sum + (refund.returnId ? 0 : refund.amount), 0);
-  return paid > returned + directlyRefunded;
-}
-
 export function membershipState(membership: Pick<Membership, 'startsOn' | 'endsOn'>, stands: boolean, today: string) {
   if (!stands) return 'ended' as const;
   if (today > membership.endsOn) return 'expired' as const;
   if (today < membership.startsOn) return 'upcoming' as const;
   return 'active' as const;
-}
-
-/** The customer's memberships active today (ending today or later, started, sale standing). */
-export async function activeMemberships(ctx: ReadCtx, customerId: Id<'customers'>, today = resortTodayIso()) {
-  const current = await readOrderProjection(ctx, () => ctx.db.query('customerMemberships')
-    .withIndex('by_customerId_and_endsOn', q => q.eq('customerId', customerId).gte('endsOn', today)).take(MEMBERSHIPS_READ + 1));
-  if (current.length > MEMBERSHIPS_READ) throw new ConvexError({ code: 'membership_review', message: 'Review this customer’s membership history before taking payment.' });
-  const active: Membership[] = [];
-  for (const membership of current) {
-    if (membership.startsOn <= today && await saleStands(ctx, membership)) active.push(membership);
-  }
-  return active;
 }
 
 /** The member percent each row of an unpaid order should carry now: none without a payer or with the switch off. */

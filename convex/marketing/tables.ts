@@ -354,12 +354,17 @@ export const marketingTables = {
 		statementId: v.optional(v.id('affiliateStatements')),
 		/** Guest lines: set when the credit is issued. */
 		voucherId: v.optional(v.id('vouchers')),
+		/**
+		 * Guest lines with no voucher to point at, when the sweep settled them: a reward capped at ฿0, one
+		 * reversed before it was issued, or one that went to spent credit the guest owed.
+		 */
+		settledAt: v.optional(v.number()),
 		createdAt: v.number(),
 		actor: v.string()
 	}).index('by_creditId', ['creditId'])
 		.index('by_affiliateId_and_statementId', ['affiliateId', 'statementId'])
 		.index('by_customerId_and_createdAt', ['customerId', 'createdAt'])
-		.index('by_payeeKind_and_voucherId', ['payeeKind', 'voucherId']),
+		.index('by_payeeKind_and_voucherId_and_settledAt', ['payeeKind', 'voucherId', 'settledAt']),
 
 	// One partner's statement for one payout period. One period = one payout run.
 	affiliateStatements: defineTable({
@@ -455,6 +460,11 @@ export const marketingTables = {
 		opens: v.number(),
 		/** Why staff paused or blocked the code. */
 		statusReason: v.optional(v.string()),
+		/**
+		 * Satang of invite credit the guest spent before a refund reversed it (spent credit
+		 * stays spent). It comes off the next invite credit issued to them.
+		 */
+		creditOwed: v.optional(v.number()),
 		createdAt: v.number(),
 		updatedAt: v.number(),
 		updatedByEmail: v.optional(v.string())

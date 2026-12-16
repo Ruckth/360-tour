@@ -68,6 +68,7 @@ import { ConvexError } from "convex/values";
 import type { FunctionReturnType } from 'convex/server';
 import { captureForBooking } from "@/lib/marketing/capture";
 import { finishGuestPerformanceClock, startGuestPerformanceClock } from "@/lib/marketing/analytics";
+import { InviteBanner } from "@/components/invite/InviteBanner";
 
 const LazyBookingRangePicker = lazy(() => import("@/components/booking/BookingDatePicker").then((module) => ({ default: module.BookingRangePicker })));
 
@@ -285,6 +286,7 @@ function LiveBookingFunnel({
   const {
     activeCouponCode,
     couponSource,
+    couponVia,
     couponDraft,
     couponOpen,
     setCouponOpen,
@@ -458,6 +460,7 @@ function LiveBookingFunnel({
         checkOut,
         guests,
         couponCode: couponSent,
+        ...(couponSent && couponVia ? { couponVia } : {}),
         marketing: captureForBooking(),
         acceptedTerms: { version: terms.version, locale },
         policyRevision: agreed?.revision,
@@ -518,7 +521,7 @@ function LiveBookingFunnel({
         <h1 className="mt-2 font-serif text-4xl font-semibold text-foreground md:mt-3">
           {t("reserveTitle")}
         </h1>
-
+        <InviteBanner variant="slim" className="mt-3" />
       </div>
 
       <div className="grid gap-5 md:gap-8 lg:grid-cols-[1fr_360px]">

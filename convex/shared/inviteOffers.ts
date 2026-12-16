@@ -1,30 +1,41 @@
 // Friend offers and personal invite codes (pure, no I/O).
-// The offer types are declared here until PR8 moves the invite engine onto the programme settings
-// (convex/shared/referralProgram.ts, plan §1.1); keep the shapes identical to that plan.
+// Categories and friend offers use the programme types from convex/shared/referralProgram.ts;
+// this file maps an offer to its system coupon and makes invite codes.
 import { v, type Infer } from 'convex/values';
 import type { CouponBenefit, CouponScope } from './offers';
 import type { CouponItemKind } from './guestCouponScope';
+import { addMonths } from './membership';
+import { resortMidnight, resortTodayIso } from './time';
+import { CATEGORIES, PROGRAMME_DEFAULTS, categoryValidator, friendOfferValidator, type Category, type FriendOffer, type ProgrammeSettings } from './referralProgram';
 
-/** stays = villa stays; spa = services and add-ons; dining = products. */
-export const INVITE_CATEGORIES = ['stays', 'spa', 'dining'] as const;
-export type InviteCategory = (typeof INVITE_CATEGORIES)[number];
-export const inviteCategory = v.union(v.literal('stays'), v.literal('spa'), v.literal('dining'));
+export { type FriendOffer } from './referralProgram';
+export const INVITE_CATEGORIES = CATEGORIES;
+export type InviteCategory = Category;
+export const inviteCategory = categoryValidator;
+export type FriendOfferBenefit = FriendOffer['benefit'];
+export type FriendOfferMinimum = FriendOffer['minimum'];
 
-export type FriendOfferBenefit = { kind: 'fixed'; amount: number } | { kind: 'percent'; bps: number };
-export type FriendOfferMinimum = { kind: 'none' } | { kind: 'nights'; nights: number } | { kind: 'spend'; amount: number };
-export type FriendOffer = { id: string; category: InviteCategory; benefit: FriendOfferBenefit; minimum: FriendOfferMinimum };
-
-/** Fixed fallbacks (impl/settings.md `invites.offers` defaults): stays ฿500 off from 2 nights, spa 15 %, dining off. */
-export const INVITE_DEFAULT_OFFERS: readonly FriendOffer[] = [
-	{ id: 'stays', category: 'stays', benefit: { kind: 'fixed', amount: 50_000 }, minimum: { kind: 'nights', nights: 2 } },
-	{ id: 'spa', category: 'spa', benefit: { kind: 'percent', bps: 1500 }, minimum: { kind: 'none' } },
-];
+/** Default friend offers before the owner first saves the programme (`invites.offers`). */
+export const INVITE_DEFAULT_OFFERS: readonly FriendOffer[] = PROGRAMME_DEFAULTS.invites.offers;
 
 /** Who counts as a new guest: no earlier stay, or (strict) no earlier stay and no customer record. */
 export type NewGuestRule = 'no_booking' | 'no_record';
 export const newGuestRule = v.union(v.literal('no_booking'), v.literal('no_record'));
-/** impl/settings.md `invites.newGuestStrict` defaults to on. */
-export const INVITE_DEFAULT_NEW_GUEST: NewGuestRule = 'no_record';
+/** `invites.newGuestStrict`: on → no booking and no record; off → no booking. */
+export const newGuestRuleFor = (strict: boolean): NewGuestRule => (strict ? 'no_record' : 'no_booking');
+export const INVITE_DEFAULT_NEW_GUEST: NewGuestRule = newGuestRuleFor(PROGRAMME_DEFAULTS.invites.newGuestStrict);
+
+/** The friend offers a programme version puts on the system coupons: none while invites are off. */
+export const programmeInviteOffers = (settings: Pick<ProgrammeSettings, 'invites'>): readonly FriendOffer[] =>
+	(settings.invites.on ? settings.invites.offers : []);
+
+/**
+ * When an inviter's resort credit ends: the start of the same resort date `validMonths` after it was
+ * issued (issued 21 Jan, 12 months → usable through 20 Jan next year), so credit approved late from
+ * Review still gets its full time.
+ */
+export const referralCreditExpiry = (issuedAt: number, validMonths: number): number =>
+	resortMidnight(addMonths(resortTodayIso(issuedAt), validMonths));
 
 /** A system coupon's code. Typed codes are letters, numbers and hyphens, so this can never be typed. */
 export const inviteCouponCode = (category: InviteCategory) => `__invite_${category}`;
@@ -68,10 +79,11 @@ export function offerFromVersion(category: InviteCategory, rules: Pick<InviteVer
 	};
 }
 
+/** A friend offer as guests see it (no id). */
 export const friendOfferView = v.object({
-	category: inviteCategory,
-	benefit: v.union(v.object({ kind: v.literal('fixed'), amount: v.number() }), v.object({ kind: v.literal('percent'), bps: v.number() })),
-	minimum: v.union(v.object({ kind: v.literal('none') }), v.object({ kind: v.literal('nights'), nights: v.number() }), v.object({ kind: v.literal('spend'), amount: v.number() })),
+	category: friendOfferValidator.fields.category,
+	benefit: friendOfferValidator.fields.benefit,
+	minimum: friendOfferValidator.fields.minimum,
 });
 
 // ---------------------------------------------------------------- codes

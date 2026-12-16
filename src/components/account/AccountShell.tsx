@@ -1,5 +1,5 @@
 import { useConvexAuth } from "convex/react";
-import { CalendarDays, ChevronLeft, House, Settings, Sparkles, WalletCards } from "lucide-react";
+import { CalendarDays, ChevronLeft, Gift, House, Settings, Sparkles, WalletCards } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -10,11 +10,13 @@ import { SignIn, useAuth } from "@clerk/tanstack-react-start";
 import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
+import { useMyInvite } from "./use-my-invite";
 
 const ICONS: Record<AccountSection, typeof House> = {
   overview: House,
   bookings: CalendarDays,
   points: Sparkles,
+  invite: Gift,
   wallet: WalletCards,
   settings: Settings,
 };
@@ -53,7 +55,15 @@ export function AccountShell({ children }: { children: ReactNode }) {
     );
   }
   if (!isAuthenticated) return <AccountSignIn />;
+  return <SignedInShell locale={locale} pathname={pathname} from={from}>{children}</SignedInShell>;
+}
 
+/** Below the sign-in gate, so a signed-out visitor reads nothing (the invite switch included). */
+function SignedInShell({ locale, pathname, from, children }: { locale: string; pathname: string; from?: string; children: ReactNode }) {
+  const t = useTranslations("Account");
+  // The Invite friends tab exists only while guest invites are on (and hides if the read fails).
+  const invite = useMyInvite();
+  const sections = ACCOUNT_SECTIONS.filter((section) => section !== "invite" || invite?.enabled === true);
   const current = sectionForPath(pathname);
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-20 sm:px-6 md:pb-16 md:pt-24">
@@ -69,7 +79,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
       </div>
       <nav aria-label={t("sectionsLabel")} className="mb-6 hidden border-b border-border md:block">
         <ul className="flex gap-1">
-          {ACCOUNT_SECTIONS.map((section) => (
+          {sections.map((section) => (
             <li key={section}>
               <Link
                 href={accountHref(section, locale, from)}
@@ -90,8 +100,8 @@ export function AccountShell({ children }: { children: ReactNode }) {
         aria-label={t("sectionsLabel")}
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md md:hidden"
       >
-        <ul className="mx-auto grid max-w-lg grid-cols-5">
-          {ACCOUNT_SECTIONS.map((section) => {
+        <ul className={cn("mx-auto grid max-w-lg", sections.length > 5 ? "grid-cols-6" : "grid-cols-5")}>
+          {sections.map((section) => {
             const Icon = ICONS[section];
             const on = current === section;
             return (

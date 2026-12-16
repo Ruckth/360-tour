@@ -414,8 +414,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
-  "marketing/invites:listInviters": "Staged affiliate endpoint: Partners › Guests tab lists guest inviters.",
-  "marketing/invites:setInviterStatus": "Staged affiliate endpoint: Partners › Guests tab pauses or blocks a guest inviter.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

@@ -12,7 +12,7 @@ import type { BookingStatus } from "./account-types";
 export function SectionTitle({ id, as: Tag = "h2", children, extra }: { id: string; as?: "h2" | "h3"; children: ReactNode; extra?: ReactNode }) {
   return (
     <div className="mb-1 flex items-center gap-3">
-      <Tag id={id} className="shrink-0 text-xs font-bold uppercase tracking-[0.16em] text-gold-text">{children}</Tag>
+      <Tag id={id} className="shrink-0 text-xs font-bold uppercase tracking-[0.16em] text-gold-text [&:lang(th)]:tracking-normal">{children}</Tag>
       <span className="h-px flex-1 bg-border" aria-hidden="true" />
       {extra}
     </div>

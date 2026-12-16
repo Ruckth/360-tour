@@ -4,6 +4,7 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { internalMutation, internalQuery, publicMutation, publicQuery, requireAdmin } from '../auth/model';
+import { flags } from '../lib/env';
 import { releaseBookingDates } from './private/availabilityWrites';
 import { stayMoney } from '../shared/stayMoney';
 import { writeBooking } from './private/money';
@@ -53,7 +54,11 @@ function toPublicBooking(booking: Doc<'bookings'>) {
 		discountAmount: booking.discountAmount,
 		customPrice: booking.priceOverride !== undefined,
 		// Guests see the code and amount only, never internal coupon or ledger ids.
-		promotion: booking.priceOverride === undefined && booking.promotion ? { code: booking.promotion.code, couponVersion: booking.promotion.couponVersion, discount: booking.promotion.discount } : undefined,
+		promotion: booking.priceOverride === undefined && booking.promotion ? {
+			code: booking.promotion.code, couponVersion: booking.promotion.couponVersion, discount: booking.promotion.discount,
+			// The inviter's first name only, for "Invited by Mali" on the stay pass.
+			...(flags.guestInvites() && booking.promotion.invite ? { invitedBy: booking.promotion.invite.firstName } : {}),
+		} : undefined,
 		total: booking.total,
 		currency: booking.currency,
 		paymentStatus: booking.paymentStatus,
@@ -104,6 +109,12 @@ export const create = publicMutation({
 		guests: v.number(),
 		/** Release 2: optional coupon. Throws ConvexError { code: 'coupon_unavailable', message, problem? } when it can't be used now. */
 		couponCode: v.optional(v.string()),
+		/**
+		 * `link` when the browser pre-filled the code from a friend's invite link, so the
+		 * invite claims as a link; typed otherwise. Untrusted: under the default order it
+		 * can only lower the invite's claim.
+		 */
+		couponVia: v.optional(v.union(v.literal('link'), v.literal('typed'))),
 		/** Release 3a: the link this tab arrived through and, after consent, the visitor key. Untrusted. */
 		marketing: v.optional(marketingCaptureValidator),
 		/** The terms version the form showed and the guest agreed to; without it nothing is recorded. */
