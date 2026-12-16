@@ -6,11 +6,13 @@ import { appendRecordHistory } from '../audit/model';
 import { flags } from '../lib/env';
 import { canReadMarketingPersonalData } from '../shared/marketingPrivacy';
 import {
-  cleanPayoutMethod, cleanTaxDetails, maskedPayoutMethod, maskPayoutMethod, PARTNER_TERMS_VERSION, partnerLocale, partnerNeeds,
+  cleanPayoutMethod, cleanTaxDetails, maskedPayoutMethod, maskPayoutMethod, partnerLocale, partnerNeeds,
   partnerPayee, partnerPayoutMethod,
 } from '../shared/partnerPayout';
+import { partnerTermsDigest } from '../shared/partnerPortal';
 import { refuse } from '../shared/refuse';
 import { maskThaiId } from '../shared/thaiId';
+import { programmeAt } from './private/programme';
 
 /**
  * A partner's own details from the portal (terms, payout, tax, language) and the
@@ -84,8 +86,12 @@ export const acceptTerms = partnerMutation({
   args: { termsVersion: v.number() },
   returns: v.null(),
   handler: async (ctx, { termsVersion }) => {
-    if (termsVersion !== PARTNER_TERMS_VERSION) refuse('refused', 'These terms have changed. Reload the page and read the current terms.');
-    const { id, old } = await saveProfile(ctx, ctx.partner.affiliateId, { termsVersion, termsAcceptedAt: Date.now() });
+    // Partner terms follow the programme version in force (`portal.terms`); only that one can be accepted.
+    const [inForce, partner] = await Promise.all([programmeAt(ctx, Date.now()), ctx.db.get(ctx.partner.affiliateId)]);
+    if (termsVersion !== inForce.version) refuse('refused', 'These terms have changed. Reload the page and read the current terms.');
+    if (!partner) refuse('refused', 'This partner sign-in is no longer active.');
+    const termsDigest = partnerTermsDigest(inForce.settings, { affiliateId: partner._id, partnerType: partner.partnerType });
+    const { id, old } = await saveProfile(ctx, ctx.partner.affiliateId, { termsVersion, termsAcceptedAt: Date.now(), termsDigest });
     await appendRecordHistory(ctx, {
       entityType: 'partnerPayoutProfile', entityId: id, actor: actorOf(ctx.partner), kind: 'terms_accepted',
       before: { termsVersion: old?.termsVersion ?? null }, after: { termsVersion },

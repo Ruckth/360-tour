@@ -191,13 +191,14 @@ export function offerExpiry(rules: Pick<CouponVersion, "bookTo" | "stayTo" | "sc
   return "Ongoing offer";
 }
 
-export const DESTINATION_KINDS = ["home", "booking", "villa", "experiences", "chat"] as const satisfies readonly LinkDestination["kind"][];
+export const DESTINATION_KINDS = ["home", "booking", "villa", "experiences", "services", "chat"] as const satisfies readonly LinkDestination["kind"][];
 
 export const DESTINATION_LABELS: Record<LinkDestination["kind"], { label: string; hint: string }> = {
   home: { label: "Home", hint: "The front page" },
   booking: { label: "Booking", hint: "Dates and villas" },
   villa: { label: "A villa", hint: "Villa page with the 360 tour" },
   experiences: { label: "Experiences", hint: "Spa and activities" },
+  services: { label: "Spa menu", hint: "Treatments to book" },
   chat: { label: "Chat", hint: "The AI concierge" },
 };
 

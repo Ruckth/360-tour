@@ -23,8 +23,8 @@ import { errorText } from "@/shared/format/errors";
 
 export type PartnerMe = FunctionReturnType<typeof api.marketing.partnerProfiles.me>;
 type MethodKind = PartnerPayoutMethod["kind"];
-const METHOD_KINDS: readonly MethodKind[] = ["promptpay", "bank", "wise"];
-const PAYEES: readonly PartnerPayee[] = ["individual", "company", "nonresident"];
+export const METHOD_KINDS: readonly MethodKind[] = ["promptpay", "bank", "wise"];
+export const PAYEES: readonly PartnerPayee[] = ["individual", "company", "nonresident"];
 
 function TextField({ name, label, value, onChange, invalid, multiline, ...props }: {
   name: PartnerDetailsField;
@@ -91,12 +91,19 @@ function useSave<A>(save: (args: A) => Promise<unknown>, onDone: () => void) {
   return { pending, error, run };
 }
 
-export function PayoutForm({ current, onDone }: { current: PartnerMe["payout"]; onDone: () => void }) {
+export function PayoutForm({ current, onDone, methods = METHOD_KINDS, kind: start }: {
+  current: PartnerMe["payout"];
+  onDone: () => void;
+  /** The methods the programme allows (`payouts.methods`); all three by default. */
+  methods?: readonly MethodKind[];
+  /** The method the form opens on (Settings › Payout account). */
+  kind?: MethodKind;
+}) {
   const t = useTranslations("Partners.shell.setup");
   const locale = useLocale();
   const bankId = useId();
   const save = useSave(useMutation(api.marketing.partnerProfiles.setPayout), onDone);
-  const [kind, setKind] = useState<MethodKind>(current?.kind ?? "promptpay");
+  const [kind, setKind] = useState<MethodKind>(start ?? (current && methods.includes(current.kind) ? current.kind : methods[0] ?? "promptpay"));
   const [id, setId] = useState("");
   const [bank, setBank] = useState(current?.kind === "bank" ? current.bank : "");
   const [accountNo, setAccountNo] = useState("");
@@ -121,7 +128,7 @@ export function PayoutForm({ current, onDone }: { current: PartnerMe["payout"]; 
     <FormFrame onSubmit={submit} pending={save.pending} error={save.error}>
       <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label={t("method")} value={kind}
         onValueChange={(next) => { setKind(next); setInvalid(null); }}>
-        {METHOD_KINDS.map((option) => <ToggleGroupItem key={option} value={option}>{t(`methods.${option}`)}</ToggleGroupItem>)}
+        {METHOD_KINDS.filter((option) => methods.includes(option)).map((option) => <ToggleGroupItem key={option} value={option}>{t(`methods.${option}`)}</ToggleGroupItem>)}
       </ToggleGroup>
       {kind === "promptpay" ? (
         <TextField name="id" label={t("promptpayId")} value={id} onChange={setId} invalid={invalid} inputMode="numeric" autoComplete="off" />
@@ -143,10 +150,15 @@ export function PayoutForm({ current, onDone }: { current: PartnerMe["payout"]; 
   );
 }
 
-export function TaxForm({ current, onDone }: { current: PartnerMe["tax"]; onDone: () => void }) {
+export function TaxForm({ current, onDone, payee: start }: {
+  current: PartnerMe["tax"];
+  onDone: () => void;
+  /** The payee type the form opens on (Settings › Payee type). */
+  payee?: PartnerPayee;
+}) {
   const t = useTranslations("Partners.shell.setup");
   const save = useSave(useMutation(api.marketing.partnerProfiles.setTax), onDone);
-  const [payee, setPayee] = useState<PartnerPayee>(current?.payee ?? "individual");
+  const [payee, setPayee] = useState<PartnerPayee>(start ?? current?.payee ?? "individual");
   const [legalName, setLegalName] = useState(current?.legalName ?? "");
   const [taxId, setTaxId] = useState("");
   const [taxBranch, setTaxBranch] = useState(current?.taxBranch ?? "");

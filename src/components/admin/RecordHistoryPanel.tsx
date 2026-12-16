@@ -189,7 +189,7 @@ function object(value: unknown): Record<string, unknown> {
 const BAHT_FIELDS = new Set(["budget", "minEligibleSubtotal", "maxSaving", "discountBudget", "price"]);
 const COUPON_ITEMS: Record<string, string> = { service: "Services", addon: "Stay add-ons", product: "Products" };
 const SELL_MODES: Record<string, string> = { off: "Off", warn: "Warn", block: "Block" };
-const DESTINATIONS: Record<string, string> = { home: "Home", booking: "Booking", villa: "Villa page", experiences: "Experiences", chat: "Chat" };
+const DESTINATIONS: Record<string, string> = { home: "Home", booking: "Booking", villa: "Villa page", experiences: "Experiences", chat: "Chat", services: "Spa menu" };
 const baht = (amount: unknown) => {
   const value = Number(amount);
   return Number.isFinite(value) ? formatMoney(value, "THB") : "—";

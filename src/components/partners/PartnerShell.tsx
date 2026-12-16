@@ -2,7 +2,7 @@ import { SignIn, useAuth, useUser } from "@clerk/tanstack-react-start";
 import { api } from "convex/_generated/api";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { PARTNER_TERMS_VERSION, thaiBank } from "convex/shared/partnerPayout";
+import { thaiBank } from "convex/shared/partnerPayout";
 import { ChartColumn, Circle, CircleCheck, QrCode, Settings, Users, Wallet } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
@@ -16,8 +16,9 @@ import { cn } from "@/lib/utils";
 import Image from "@/platform/image";
 import Link from "@/platform/link";
 import { usePathname, useSearchParams } from "@/platform/navigation";
-import { errorText, refusalData } from "@/shared/format/errors";
+import { refusalData } from "@/shared/format/errors";
 import { PayoutForm, TaxForm, type PartnerMe } from "./PartnerSetupForms";
+import { AcceptTerms } from "./PartnerTerms";
 import { forgetPartnerInvite, PARTNER_LOCALES, peekPartnerInvite, rememberPartnerLocale, type PartnerLocale } from "./partner-locale";
 
 /**
@@ -358,31 +359,14 @@ function SetupChecklist({ me }: { me: PartnerMe }) {
   );
 }
 
-/** The accept-terms step. PR7 replaces the placeholder with the programme's terms. */
+/** The accept-terms step: the programme's terms in force now, accepted by their version. */
 function TermsStep() {
   const t = useTranslations("Partners");
-  const accept = useMutation(api.marketing.partnerProfiles.acceptTerms);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function submit() {
-    setPending(true);
-    setError(null);
-    try {
-      await accept({ termsVersion: PARTNER_TERMS_VERSION });
-    } catch (err) {
-      setError(errorText(err, t("shell.reasons.error")));
-    } finally {
-      setPending(false);
-    }
-  }
+  const terms = useQuery(api.marketing.portal.terms, {});
   return (
     <div className="grid gap-3 pb-1 pt-2">
       <h3 className="text-sm font-semibold">{t("terms.title")}</h3>
-      <p className="text-sm leading-relaxed text-muted-foreground" data-testid="partner-terms-text">{t("terms.placeholder")}</p>
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <Button size="sm" className="justify-self-start" disabled={pending} onClick={() => void submit()}>
-        {pending ? t("terms.accepting") : t("terms.accept")}
-      </Button>
+      {terms === undefined ? <Spinner className="size-5 text-gold motion-reduce:animate-none" aria-hidden /> : <AcceptTerms terms={terms} />}
     </div>
   );
 }

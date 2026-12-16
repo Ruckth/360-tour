@@ -21,7 +21,8 @@ export const destination = v.union(
 	v.object({ kind: v.literal('booking'), propertySlug: v.optional(v.string()) }),
 	v.object({ kind: v.literal('villa'), propertySlug: v.string() }),
 	v.object({ kind: v.literal('experiences') }),
-	v.object({ kind: v.literal('chat') })
+	v.object({ kind: v.literal('chat') }),
+	v.object({ kind: v.literal('services') })
 );
 
 export const benefit = v.union(

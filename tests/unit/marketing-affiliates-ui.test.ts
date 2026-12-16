@@ -16,6 +16,8 @@ import {
 } from "@/components/admin/marketing/AffiliatesView";
 import { AffiliatesScreen } from "@/components/admin/marketing/AffiliatesScreen";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { MarketingAccessProvider, type MarketingRole } from "@/components/admin/marketing/MarketingAccess";
+import { marketingCapabilities } from "convex/shared/marketingAccess";
 
 // The screen's tabs read Convex and the page URL; the props-driven views above don't.
 const backend = vi.hoisted(() => ({
@@ -338,6 +340,30 @@ it("offers Invite partner only while partner sign-in is switched on", async () =
   screenData(true);
   await showScreen();
   expect(button("Invite partner")).toBeDefined();
+});
+
+it("shows Media kit beside Invite partner to partner managers while sign-in is on, and the button opens the sheet", async () => {
+  const showAs = (role: MarketingRole) => act(async () => root.render(confirmed(createElement(MarketingAccessProvider, {
+    value: { email: "person@example.com", role, capabilities: marketingCapabilities(role), pendingInvitation: null },
+  }, createElement(AffiliatesScreen)))));
+  screenData(false);
+  await showScreen();
+  expect(button("Media kit")).toBeUndefined();
+  screenData(true);
+  await showAs("marketer");
+  expect(button("Media kit")).toBeUndefined();
+  await showAs("manager");
+  expect([...document.querySelectorAll('[data-slot="pane-header-actions"] button')].map((b) => b.textContent)).toEqual(["Media kit", "Invite partner"]);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+  await act(async () => button("Media kit").click());
+  expect(backend.replace).toHaveBeenLastCalledWith("/admin/marketing/affiliates?mediaKit=open", { scroll: false });
+  backend.results.set("marketing/partnerKit:list", { enabled: true, max: 24, items: [], photos: [] });
+  backend.search = "mediaKit=open";
+  await showAs("manager");
+  const sheet = document.querySelector('[role="dialog"]')!;
+  expect(sheet.textContent).toContain("Media kit");
+  expect(sheet.textContent).toContain("Shown to partners");
 });
 
 it("invites a partner: saves them, makes a one-use link, and offers Copy and Share on LINE", async () => {

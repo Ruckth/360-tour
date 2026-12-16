@@ -6,7 +6,6 @@ import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { PARTNER_INVITE_TTL_MS } from './auth/private/partnerAccess';
-import { PARTNER_TERMS_VERSION } from './shared/partnerPayout';
 
 const modules = import.meta.glob('./**/*.ts');
 const NOW = Date.parse('2026-12-15T03:00:00Z');
@@ -298,11 +297,13 @@ describe('partner payout and tax details', () => {
   it('asks for terms, then payout, then tax, and keeps the accepted version', async () => {
     const { anna } = await linked();
     expect((await anna.query(api.marketing.partnerProfiles.me, {})).needs).toEqual(['terms', 'payout', 'tax']);
-    // Only the current terms (version 0 until the programme's own terms arrive) can be accepted.
+    // Only the terms in force (the programme version, 0 = the default programme) can be accepted.
+    const { version } = await anna.query(api.marketing.portal.terms, {});
+    expect(version).toBe(0);
     for (const termsVersion of [1.5, 1, -1, 7])
       expect(await reasonOf(anna.mutation(api.marketing.partnerProfiles.acceptTerms, { termsVersion })), String(termsVersion)).toBe('refused');
     expect((await anna.query(api.marketing.partnerProfiles.me, {})).needs).toEqual(['terms', 'payout', 'tax']);
-    await anna.mutation(api.marketing.partnerProfiles.acceptTerms, { termsVersion: PARTNER_TERMS_VERSION });
+    await anna.mutation(api.marketing.partnerProfiles.acceptTerms, { termsVersion: version });
     const me = await anna.query(api.marketing.partnerProfiles.me, {});
     expect(me.terms).toEqual({ acceptedVersion: 0, acceptedAt: NOW });
     expect(me.needs).toEqual(['payout', 'tax']);

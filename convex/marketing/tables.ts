@@ -100,7 +100,9 @@ export const marketingTables = {
 		.index('by_state', ['state'])
 		.index('by_stage_and_releaseAt', ['stage', 'releaseAt'])
 		.index('by_inviterCustomerId_and_createdAt', ['inviterCustomerId', 'createdAt'])
-		.index('by_deviceKey_and_createdAt', ['deviceKey', 'createdAt']),
+		.index('by_deviceKey_and_createdAt', ['deviceKey', 'createdAt'])
+		// A partner's own referrals, newest first, for the portal.
+		.index('by_affiliateId_and_createdAt', ['affiliateId', 'createdAt']),
 
 	// Append-only: one row for each credit revision; decision reasons and amount/reversal changes are retained.
 	affiliateCreditChanges: defineTable({
@@ -143,7 +145,9 @@ export const marketingTables = {
 			v.object({ kind: v.literal('booking'), propertySlug: v.optional(v.string()) }),
 			v.object({ kind: v.literal('villa'), propertySlug: v.string() }),
 			v.object({ kind: v.literal('experiences') }),
-			v.object({ kind: v.literal('chat') })
+			v.object({ kind: v.literal('chat') }),
+			// The spa menu (/services).
+			v.object({ kind: v.literal('services') })
 		),
 		locale: v.optional(v.string()),
 		couponId: v.optional(v.id('coupons')),
@@ -436,6 +440,8 @@ export const marketingTables = {
 		method: v.optional(partnerPayoutMethod),
 		termsVersion: v.optional(v.number()),
 		termsAcceptedAt: v.optional(v.number()),
+		// Shared/partnerPortal `partnerTermsDigest` of the terms accepted; a different one is "New terms".
+		termsDigest: v.optional(v.string()),
 		changedAt: v.optional(v.number()),
 		revision: v.number()
 	}).index('by_affiliateId', ['affiliateId']),
@@ -452,5 +458,20 @@ export const marketingTables = {
 		createdAt: v.number(),
 		updatedAt: v.number(),
 		updatedByEmail: v.optional(v.string())
-	}).index('by_code', ['code']).index('by_customerId', ['customerId'])
+	}).index('by_code', ['code']).index('by_customerId', ['customerId']),
+
+	// Partner media kit items.
+	/**
+	 * The media kit: resort photos the owner cleared for partners to post, in the owner's order. Each is
+	 * one of a property's own public image URLs, with alt text and optional captions per portal language.
+	 */
+	partnerKitItems: defineTable({
+		url: v.string(),
+		propertyId: v.optional(v.id('properties')),
+		alt: v.string(),
+		caption: v.object({ en: v.optional(v.string()), th: v.optional(v.string()), zh: v.optional(v.string()) }),
+		order: v.number(),
+		updatedAt: v.number(),
+		updatedByEmail: v.string()
+	}).index('by_order', ['order'])
 };

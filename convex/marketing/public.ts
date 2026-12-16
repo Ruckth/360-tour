@@ -36,6 +36,7 @@ export const resolveLink = publicQuery({
 			case 'villa': path = '/rooms/' + encodeURIComponent(link.destination.propertySlug); break;
 			case 'experiences': path = '/experiences'; break;
 			case 'chat': path = '/chat'; break;
+			case 'services': path = '/services'; break;
 		}
 		if (villaUnavailable) path = '/booking';
 		const params = new URLSearchParams();
