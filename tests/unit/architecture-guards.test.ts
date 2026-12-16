@@ -414,6 +414,17 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
+  // Staff pay PR1
+  "services/pay/programme:current": "Staged: staff pay PR6 (settings screens) calls it.",
+  "services/pay/programme:history": "Staged: staff pay PR6 (settings screens) calls it.",
+  "services/pay/programme:save": "Staged: staff pay PR6 (settings screens) calls it.",
+  "services/pay/programme:undo": "Staged: staff pay PR6 (settings screens) calls it.",
+  "services/pay/programme:cancelScheduled": "Staged: staff pay PR6 (settings screens) calls it.",
+  "services/pay/plans:team": "Staged: staff pay PR6 (settings screens) calls it.",
+  "services/pay/plans:forStaff": "Staged: staff pay PR9 (profile) calls it.",
+  "services/pay/plans:set": "Staged: staff pay PR6 (settings screens) calls it.",
+  "services/pay/plans:cancelScheduled": "Staged: staff pay PR6 (settings screens) calls it.",
+  "services/pay/plans:setHireDate": "Staged: staff pay PR6 (settings screens) calls it.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {
