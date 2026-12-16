@@ -11,6 +11,7 @@ import { refuse } from '../shared/refuse';
 import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from './private/marketingAccess';
 import { hasBranchStockRole } from './private/stockGrants';
 import { appendRecordHistory } from '../audit/model';
+import { flags } from '../lib/env';
 
 export const currentInternal = internalQuery({ args: {}, handler: staffAccess });
 
@@ -29,7 +30,7 @@ export const myAccess = publicQuery({
   const branches = currentBranches.map(({ _id: id, key, name, slug, state }) => ({ id, key, name, slug, state }));
   const name = staffDisplayName(identity?.name);
   const publicAccess = { email, role, pendingInvitation, companyScope, branches, ...(grantId && name && name !== displayName ? { needsNameSync: true } : {}) };
-  return { ...publicAccess, capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}) }, cashierRules: rules, marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role };
+  return { ...publicAccess, capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}), staffPay: flags.staffPay() && access.capabilities.manageTeam === true }, cashierRules: rules, marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role };
 } });
 
 export const syncMyDisplayName = authenticatedMutation({
