@@ -109,8 +109,8 @@ export function receiptSchedule(schedule: ServiceSchedule | undefined) {
 }
 
 /** How an order correction is titled in its history. */
-export function correctionTitle(kind: "amended" | "void_unreceived" | "linked" | "unlinked") {
-  return { amended: "Payment recording corrected", void_unreceived: "Mistaken payment entry voided", linked: "Row linked after payment", unlinked: "Link undone" }[kind];
+export function correctionTitle(kind: "amended" | "void_unreceived" | "linked" | "unlinked" | "seller") {
+  return { amended: "Payment recording corrected", void_unreceived: "Mistaken payment entry voided", linked: "Row linked after payment", unlinked: "Link undone", seller: "Seller changed" }[kind];
 }
 
 /** Who a receipt is issued to: the name frozen at payment (or a legacy order's copied name). */

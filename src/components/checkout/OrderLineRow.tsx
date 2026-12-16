@@ -8,6 +8,7 @@ import { flushSync } from "react-dom";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { StaffPicker } from "@/components/admin/StaffPicker";
+import { StaffTag } from "@/components/admin/StaffTag";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
@@ -23,8 +24,11 @@ import { cn } from "@/lib/utils";
 import { Row } from "@/components/ui/layout/row";
 import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineAppliedDeposit, lineCouponDiscount, lineMemberDiscount, retailRangeDiscountAllowed, roundMoney } from "convex/shared/orderMath";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
+import { isSellerLine } from "convex/shared/staffPay/lines";
+import { errorText } from "@/shared/format/errors";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
-import type { ApprovalRequest, Catalog, OrderLine } from "./types";
+import type { ApprovalRequest, Catalog, OrderLine, OrderView } from "./types";
+import { SellerSheet } from "./SellerSheet";
 import { useCheckoutActions } from "./checkout-actions";
 import { amountInput, depositSurplusLabel, scheduleLabel } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
@@ -70,8 +74,10 @@ function PickupAdvance({ line, surplus }: { line: OrderLine; surplus: number }) 
   );
 }
 
-export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
+export function OrderLineRow({ line, catalog, sellers, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
   line: OrderLine; catalog: Catalog | undefined; open: boolean; onToggle: () => void; run: Run; now: number; waiting: boolean;
+  /** Staff pay: the order's named sellers (getOrder `sellers`), archived people included. */
+  sellers?: OrderView["sellers"];
   /** This line's request: waiting for a manager, or its recent outcome. */
   request: ApprovalRequest | null;
   /** A discount request was sent from the editor; it closes, and the request shows in its place. */
@@ -129,6 +135,7 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
         <ChevronDown aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition motion-reduce:transition-none", open && "rotate-180")} />
       </span>}
       controls={<>
+        {catalog?.sellerEnabled && isSellerLine(line) ? <SoldBy line={line} catalog={catalog} sellers={sellers} run={run} /> : null}
         {line.fee ? <div className="text-xs text-muted-foreground"><p>Appointment fee · service not given. Appointment status, price and payment are unchanged.</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
         {/* Rooms, extras and products can carry a quantity. Service and appointment rows keep their own schedules. */}
         {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} run={run} /> : null}
@@ -159,6 +166,51 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
       </>}
       detail={line.fee ? null : <LineEditor line={line} catalog={catalog} run={run} waiting={waiting} onSent={onSent} />}
     />
+  );
+}
+
+/**
+ * Staff pay: who sold this row. Unchosen, it says who payment will credit: the person signed in at
+ * this till, "(default)". Tapping opens the team's photos; a tap there saves.
+ */
+function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Catalog; sellers?: OrderView["sellers"]; run: Run }) {
+  const actions = useCheckoutActions();
+  const [picking, setPicking] = useState(false);
+  const find = (id: string) => catalog.staff.find((person) => person._id === id);
+  const seller = line.sellerId ? sellers?.[line.sellerId] ?? find(line.sellerId) ?? null : null;
+  const viewer = catalog.viewerStaffId ? find(catalog.viewerStaffId) ?? null : null;
+  const shown = seller ?? viewer;
+  return (
+    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <span>Sold by</span>
+      <StaffTag
+        staff={shown}
+        chevron
+        muted={!seller}
+        suffix={!seller && viewer ? "(default)" : undefined}
+        aria-label={`Sold by ${shown ? `${shown.name}${seller ? "" : " (default)"}` : "nobody yet"}. Choose who sold ${line.name}`}
+        onClick={() => setPicking(true)}
+      />
+      <SellerSheet
+        open={picking}
+        onOpenChange={setPicking}
+        lineName={line.name}
+        staff={catalog.staff}
+        current={line.sellerId ?? null}
+        viewerStaffId={catalog.viewerStaffId}
+        onSave={async (sellerId) => {
+          let failed: string | null = null;
+          await run(async () => {
+            try {
+              await actions.updateLine({ lineId: line._id, sellerId });
+            } catch (err) {
+              failed = errorText(err, "That didn't save. Try again.");
+            }
+          });
+          return failed;
+        }}
+      />
+    </div>
   );
 }
 
