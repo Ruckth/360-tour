@@ -1,6 +1,6 @@
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import { type QueryCtx, type StaffActor, staffQuery } from '../auth/model';
 import { orderRefundView } from './private/orderRefunds';
 import { openOrderReturn } from './private/orderLifecycle';
@@ -9,6 +9,20 @@ import { maskedCorrections } from './private/creditViews';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 
 const args = { orderId: v.id('orders'), paginationOpts: paginationOptsValidator };
+
+/** Staff pay: a seller correction names both people (archived ones too), never only their ids. */
+async function withSellerNames<T extends Pick<Doc<'orderCorrections'>, 'kind' | 'sellerBefore' | 'sellerAfter'>>(
+  ctx: QueryCtx, rows: T[],
+): Promise<(T & { sellerBeforeName?: string | null; sellerAfterName?: string })[]> {
+  const names = new Map<Id<'staff'>, Promise<string>>();
+  const name = (id: Id<'staff'>) => {
+    if (!names.has(id)) names.set(id, ctx.db.get(id).then(person => person?.name ?? 'Former staff member'));
+    return names.get(id)!;
+  };
+  return await Promise.all(rows.map(async row => row.kind === 'seller' && row.sellerAfter
+    ? { ...row, sellerBeforeName: row.sellerBefore ? await name(row.sellerBefore) : null, sellerAfterName: await name(row.sellerAfter) }
+    : row));
+}
 
 async function authorize(ctx: QueryCtx, actor: StaffActor, orderId: Id<'orders'>, numItems: number) {
   const order = await ctx.db.get(orderId);
@@ -25,7 +39,7 @@ export const corrections = staffQuery({
   await authorize(ctx, ctx.staff, input.orderId, input.paginationOpts.numItems);
   const page = await ctx.db.query('orderCorrections').withIndex('by_orderId_and_sequence', q => q.eq('orderId', input.orderId)).order('desc').paginate(input.paginationOpts);
   // The same masked projection as the receipt: prepaid credit restorations name no account.
-  return { ...page, page: await maskedCorrections(ctx, page.page) };
+  return { ...page, page: await withSellerNames(ctx, await maskedCorrections(ctx, page.page)) };
 } });
 
 export const audit = staffQuery({

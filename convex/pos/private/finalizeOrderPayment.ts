@@ -4,7 +4,9 @@ import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { markBookingPaid } from '../../bookings/model';
 import { captureAffiliateSnapshot, consumeOrderCoupon, couponVersion, syncAffiliateCredit } from '../../marketing/model';
-import { recordAppointmentChange } from '../../services/model';
+import { recordAppointmentChange, staffForLogin } from '../../services/model';
+import { flags } from '../../lib/env';
+import { isSellerLine } from '../../shared/staffPay/lines';
 import { effectiveTime } from '../../shared/bookingMoney';
 import type { guestSaleSource, tenderProvider } from '../../shared/financeValidators';
 import { lineNet, lineVatBase, type Tender } from '../../shared/orderMath';
@@ -68,6 +70,16 @@ export async function writeOrderPayment(
 				// The appointment keeps what was charged for it, after any discount or price change here.
 				const amount = paidShares?.[index] ?? lineNet(line);
 				await recordAppointmentChange(ctx, appointment, { paymentStatus: 'paid', receiptVatShare: receiptTax[index], price: amount, amountPaid: amount, amountRefunded: 0, paidAt: effectiveAt, paidBy: admin.email }, { actor: admin.email, kind: 'payment', reason: 'Paid at checkout', effectiveAt });
+			}
+		}
+		// Staff pay: a sold row nobody picked a seller for is credited to whoever takes the money at the
+		// till. A guest's online payment has no till, so its rows stay without a seller.
+		if (flags.staffPay() && !options.guestSale) {
+			const payer = await staffForLogin(ctx, { email: admin.email });
+			if (payer) for (const line of lines) {
+				if (!isSellerLine(line) || line.sellerId) continue;
+				await ctx.db.patch(line._id, { sellerId: payer._id });
+				line.sellerId = payer._id;
 			}
 		}
 		// The receipt prints each therapist's name as it is now; a later rename doesn't rewrite it.
