@@ -41,4 +41,6 @@ crons.cron('purge expired pay links', '45 3 * * *', internal.pos.guestPay.purgeE
 // 10:55 Asia/Bangkok.
 crons.cron('purge expired receipt links', '55 3 * * *', internal.pos.receiptLinks.purgeExpired, {});
 crons.interval('sweep guest email deliveries', { minutes: 30 }, internal.bookings.guestEmailDelivery.sweep, {});
+// Completed referred sales go on hold; held money past its release date becomes payable. Idle while the programme is off.
+crons.interval('affiliate release', { hours: 1 }, internal.marketing.referralLedger.release, { phase: 'complete', cursor: null });
 export default crons;

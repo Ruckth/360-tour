@@ -24,3 +24,4 @@ export { customerTiers, markBookingPayersStale, markCustomerValueStale, markOrde
 export { markChaseStale, markOrderChaseStale } from './private/customerChaseQueue';
 export { schedulePointsSource } from './private/loyaltyQueue';
 export { serviceAttendeeForTurn, confirmServiceAttendee } from './private/guestIdentity';
+export { saleCompletion } from './private/saleCompletion';

@@ -4,7 +4,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import { writeStockMovement } from '../commerce/model';
 import type { MutationCtx } from '../_generated/server';
-import { creditMoney, syncAffiliateCredit } from '../marketing/model';
+import { captureAffiliateSnapshot, creditMoney, syncAffiliateCredit } from '../marketing/model';
+import { basisAmount } from '../shared/referralLedger';
+import { commissionFor } from '../shared/referralProgram';
 import { DEFAULT_CASHIER_RULES } from '../shared/staffTypes';
 import { projectTender } from '../shared/tenderProjection';
 import { resortTodayIso } from '../shared/time';
@@ -15,6 +17,8 @@ import {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 it('keeps the original refund deadline when a failed give-back is retried by another method (lead decision)', async () => {
@@ -323,6 +327,57 @@ it('lowers approved partner credit by a partial payout exactly as a full recount
   const credit = await t.run(ctx => ctx.db.get(creditId));
   expect(credit).toMatchObject({ state: 'approved', eligible: true, eligibleNet: 60000, approvedNet: 60000, revision: 1 });
   // The full recount from history agrees with the bounded update.
+  expect(await t.run(async ctx => creditMoney(ctx, { orderId }))).toEqual({ eligible: true, net: 60000 });
+});
+
+/** Desk partners earn 10% on spa, on the money less its included VAT. */
+const deskSpa = (net: number) => commissionFor({ kind: 'percent', bps: 1000 }, basisAmount(net, 'net'));
+
+it('with the referral programme on, re-splits a payable partner credit by the returned row and appends a reversal line', async () => {
+  vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'true');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const { t, owner } = await setup();
+  const { orderId, lineIds, creditId } = await t.run(async ctx => {
+    const sale = await partnerOrder(ctx, [60000, 40000]);
+    // Captured with the programme on: version 0, the partner a desk partner frozen on the sale.
+    const snapshot = (await ctx.db.get(sale.orderId))!.affiliateSnapshot!;
+    await ctx.db.patch(sale.orderId, { affiliateSnapshot: { ...snapshot, programVersion: 0, candidates: snapshot.candidates.map(c => ({ ...c, partnerType: 'desk' })) } });
+    return { ...sale, creditId: (await syncAffiliateCredit(ctx, { orderId: sale.orderId }))! };
+  });
+  const credit = () => t.run(async ctx => (await ctx.db.get(creditId))!);
+  expect(await credit()).toMatchObject({ stage: 'tracked', eligibleNet: 100000, expected: deskSpa(100000) });
+  // The hourly job: the order completed when it was paid, and its money is payable after the 14-day hold.
+  await t.mutation(internal.marketing.referralLedger.release, { phase: 'complete', cursor: null, sweepAt: now });
+  await t.mutation(internal.marketing.referralLedger.release, { phase: 'release', cursor: null, sweepAt: now + 14 * day });
+  expect(await credit()).toMatchObject({ stage: 'payable', expected: deskSpa(100000) });
+
+  const result = await owner.mutation(command.authorize, selection(orderId, [{ kind: 'line', lineId: lineIds[1], units: 1 }]));
+  await owner.mutation(command.recordPayout, give(result));
+  expect(await credit()).toMatchObject({
+    stage: 'payable', state: 'approved', eligibleNet: 60000, expected: deskSpa(60000), parts: [{ category: 'spa', net: 60000, amount: deskSpa(60000) }],
+  });
+  const lines = await t.run(ctx => ctx.db.query('referralLedger').withIndex('by_creditId', q => q.eq('creditId', creditId)).take(10));
+  expect(lines.map(line => [line.kind, line.amount, line.note])).toEqual([['earn', deskSpa(100000), undefined], ['reversal', deskSpa(60000) - deskSpa(100000), 'money_dropped']]);
+});
+
+it('with the referral programme on, lowers an inviting guest’s credit on a payout when no partner refers the sale', async () => {
+  vi.stubEnv('AFFILIATE_PROGRAMME_ENABLED', 'true');
+  const { t, owner } = await setup();
+  const { orderId, lineIds, creditId, customerId } = await t.run(async ctx => {
+    const sale = await partnerOrder(ctx, [60000, 40000]);
+    const customerId = await ctx.db.insert('customers', { name: 'Nicha', email: 'nicha@example.com', emailNormalized: 'nicha@example.com', revision: 0, createdBy: 'owner', createdAt: now, updatedAt: now });
+    // Only the inviting guest refers it (calls capture directly).
+    const affiliateSnapshot = await captureAffiliateSnapshot(ctx, {
+      guestEmail: 'friend@example.com', staff: false, invite: { customerId, code: 'NICHA', firstName: 'Nicha', via: 'link', eligible: true },
+    });
+    await ctx.db.patch(sale.orderId, { affiliateSnapshot });
+    return { ...sale, customerId, creditId: (await syncAffiliateCredit(ctx, { orderId: sale.orderId }))! };
+  });
+  const before = (await t.run(ctx => ctx.db.get(creditId)))!;
+  expect(before).toMatchObject({ stage: 'tracked', payee: { kind: 'guest', customerId }, eligibleNet: 100000, snapshot: { candidates: [] } });
+  const result = await owner.mutation(command.authorize, selection(orderId, [{ kind: 'line', lineId: lineIds[1], units: 1 }]));
+  await owner.mutation(command.recordPayout, give(result));
+  expect(await t.run(ctx => ctx.db.get(creditId))).toMatchObject({ stage: 'tracked', eligible: true, eligibleNet: 60000, revision: before.revision + 1 });
   expect(await t.run(async ctx => creditMoney(ctx, { orderId }))).toEqual({ eligible: true, net: 60000 });
 });
 

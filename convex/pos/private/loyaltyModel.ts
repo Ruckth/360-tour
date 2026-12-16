@@ -5,12 +5,12 @@ import { readCommerceSettings } from '../../commerce/model';
 import { pointsExpireOn } from '../../shared/commerce/settings';
 import { pointsFor, type LoyaltyRule, type PointsEntryKind } from '../../shared/loyalty';
 import { stayMoney } from '../../shared/stayMoney';
-import { stayState } from '../../shared/customerValue';
-import { resortMidnight, resortTodayIso } from '../../shared/time';
+import { resortTodayIso } from '../../shared/time';
 import { keptCustomer } from './guestIdentity';
 import { matchesStayIdentity } from './guestSession';
 import { readProgram } from './loyaltyQueue';
 import { recordAt } from '../../audit/model';
+import { serviceCompletion, stayCompletion } from './saleCompletion';
 
 /**
  * The points ledger (shared/loyalty for the rules). Every change is an entry in `pointsEntries` and
@@ -224,9 +224,7 @@ export async function stayTarget(ctx: QueryCtx, booking: Doc<'bookings'>, today:
 	return {
 		sourceKey: `stay:${booking._id}`, label: `Stay · ${property?.name ?? 'Villa'}`, customerId: await stayPointsOwner(ctx, booking),
 		amount: Math.max(0, money.net), currency: booking.currency, bookingId: booking._id,
-		finished: stayState(booking, today) === 'completed' && booking.status !== 'cancelled' && booking.paymentStatus !== 'refunded',
-		completedAt: booking.stayStatus === 'checked_out' && booking.stayStatusTransition?.at !== undefined
-			? booking.stayStatusTransition.at : resortMidnight(booking.checkOut),
+		...stayCompletion(booking, today),
 	};
 }
 
@@ -235,8 +233,7 @@ export async function serviceTarget(ctx: QueryCtx, appointment: Doc<'appointment
 	return {
 		sourceKey: `service:${appointment._id}`, label: appointment.serviceNameSnapshot, customerId: await owner(ctx, appointment.attendeeId),
 		amount: Math.max(0, appointment.amountPaid - appointment.amountRefunded), currency: appointment.currency, appointmentId: appointment._id, bookingId: appointment.bookingId,
-		finished: appointment.status === 'completed' && appointment.end <= now && appointment.paymentStatus !== 'refunded',
-		completedAt: appointment.end,
+		...serviceCompletion(appointment, now),
 	};
 }
 

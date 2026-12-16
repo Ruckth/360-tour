@@ -13,6 +13,8 @@ export const accessCurrentResult = v.union(v.object({
 "reviewCredits": v.boolean(),
 "manageAccess": v.boolean(),
 "serviceFinance": v.boolean(),
+"programme": v.boolean(),
+"payouts": v.boolean(),
 }),
 "pendingInvitation": v.null(),
 }), v.object({
@@ -27,6 +29,8 @@ export const accessCurrentResult = v.union(v.object({
 "reviewCredits": v.boolean(),
 "manageAccess": v.boolean(),
 "serviceFinance": v.boolean(),
+"programme": v.boolean(),
+"payouts": v.boolean(),
 }),
 "pendingInvitation": v.union(v.null(), v.object({
 "expiresAt": v.number(),

@@ -6,7 +6,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { staffCapabilities, type StaffActor } from '../../auth/model';
 import { bumpOrderCommerceRevision } from '../../commerce/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
-import { applyAffiliatePayout } from '../../marketing/model';
+import { applyAffiliatePayout, snapshotRefers } from '../../marketing/model';
 import { cashierRules } from '../../settings/model';
 import { COMMERCE_LIMITS, isCredit, refundDueOn, type ExternalTender } from '../../shared/commerce';
 import { addDays } from '../../shared/dates';
@@ -713,7 +713,7 @@ export async function recordReturnPayout(ctx: MutationCtx, actor: StaffActor, ar
     });
     // The payout is money back: the receipt's value is recomputed for its payer (or its stay's guest).
     await markOrderValueStale(ctx, order);
-    if (order.affiliateSnapshot?.candidates.length) {
+    if (snapshotRefers(order.affiliateSnapshot)) {
       // Partner credit follows external money from credit-earning rows only (vouchers and packages don't earn).
       const credited = planned.rows.reduce((sum, item, rowIndex) => excludesAffiliateCredit(item.line) ? sum : sum + shares[rowIndex], 0);
       reserveWrites(ctx, 2);

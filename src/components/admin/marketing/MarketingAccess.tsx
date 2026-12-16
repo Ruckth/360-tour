@@ -8,7 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 
 export type MarketingRole = "admin" | "manager" | "marketer" | "finance" | "viewer";
-type MarketingCapabilities = Record<"view" | "draft" | "publish" | "spend" | "partners" | "reviewCredits" | "manageAccess", boolean>;
+type MarketingCapabilities = Record<"view" | "draft" | "publish" | "spend" | "partners" | "reviewCredits" | "manageAccess" | "programme" | "payouts", boolean>;
 export type MarketingAccess = {
   email: string | null;
   role: MarketingRole | null;
@@ -20,7 +20,7 @@ export type MarketingAccess = {
 // prop-driven fixtures usable without adding Convex or Clerk providers to those fixtures.
 const fixtureAccess: MarketingAccess = {
   email: null, role: "admin", pendingInvitation: null,
-  capabilities: { view: true, draft: true, publish: true, spend: true, partners: true, reviewCredits: true, manageAccess: true },
+  capabilities: { view: true, draft: true, publish: true, spend: true, partners: true, reviewCredits: true, manageAccess: true, programme: true, payouts: true },
 };
 const Context = createContext<MarketingAccess | undefined>(undefined);
 export function MarketingAccessProvider({ value, children }: { value: MarketingAccess; children?: ReactNode }) {

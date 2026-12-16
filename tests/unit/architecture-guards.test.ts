@@ -414,6 +414,16 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
+  // Staged affiliate programme backend endpoints; wired by the owner admin screens.
+  "marketing/program:current": "Staged affiliate endpoint: Settings tab reads the programme in force.",
+  "marketing/program:history": "Staged affiliate endpoint: Settings tab lists programme history.",
+  "marketing/program:save": "Staged affiliate endpoint: Settings tab saves one row at a time.",
+  "marketing/program:undo": "Staged affiliate endpoint: SaveStatus Undo.",
+  "marketing/program:cancelScheduled": "Staged affiliate endpoint: Settings tab cancels a scheduled change.",
+  "marketing/referralLedger:stages": "Staged affiliate endpoint: Overview stage counts.",
+  "marketing/referralLedger:list": "Staged affiliate endpoint: Review and Overview lists.",
+  "marketing/referralLedger:partnerBalances": "Staged affiliate endpoint: partner balances.",
+  "marketing/commands/changeCreditPick:changeCreditPick": "Staged affiliate endpoint: Review › Change.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

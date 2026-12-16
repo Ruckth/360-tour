@@ -48,7 +48,7 @@ const props: Props = {
 };
 const access: MarketingAccess = {
   email: 'staff@example.test', role: 'finance', pendingInvitation: null,
-  capabilities: { view: true, draft: false, publish: false, spend: true, partners: false, reviewCredits: false, manageAccess: false },
+  capabilities: { view: true, draft: false, publish: false, spend: true, partners: false, reviewCredits: false, manageAccess: false, programme: false, payouts: false },
 };
 
 let root: ReturnType<typeof createRoot>;

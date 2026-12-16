@@ -74,7 +74,7 @@ it("describes a partially paid stay as payment received and counts its first pay
 
 
 it("gives role-only readers sale details without spend or operational booking and receipt actions", async () => {
-  const access: MarketingAccess = { email: "viewer@example.com", role: "viewer", pendingInvitation: null, capabilities: { view: true, draft: false, publish: false, spend: false, partners: false, reviewCredits: false, manageAccess: false } };
+  const access: MarketingAccess = { email: "viewer@example.com", role: "viewer", pendingInvitation: null, capabilities: { view: true, draft: false, publish: false, spend: false, partners: false, reviewCredits: false, manageAccess: false, programme: false, payouts: false } };
   const stay: ReportSale = { ...covered, kind: "stay", id: "stay", label: "Guest", collected: 30000, discount: 0, settlementDay: undefined, paidDay: "2026-11-09" };
   await render([covered, stay], [{ saleId: stay.id, kind: "payment", day: "2026-11-09", amount: 30000 }], access);
   const detail = document.querySelector('[role="dialog"]')!;
