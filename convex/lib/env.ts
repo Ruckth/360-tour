@@ -50,4 +50,5 @@ export const flags = {
   guestInvites: () => process.env.GUEST_INVITES_ENABLED === 'true',
   /** Withholding tax on partner statements and 50 ทวิ certificates. Off = no tax lines. */
   affiliateWithholding: () => process.env.AFFILIATE_WITHHOLDING_ENABLED === 'true',
+  staffPay: () => process.env.STAFF_PAY_ENABLED === 'true',
 };

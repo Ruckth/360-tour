@@ -100,7 +100,8 @@ export const servicesTables = {
 		workingHours: v.array(v.object({ weekday: v.number(), start: v.string(), end: v.string() })),
 		breaks: v.array(v.object({ weekday: v.number(), start: v.string(), end: v.string(), label: v.string() })),
 		createdAt: v.number(),
-		updatedAt: v.number()
+		updatedAt: v.number(),
+		hireDate: v.optional(v.string()), // resort ISO date; absent = resortDay(createdAt) (staff pay PR1+PR4)
 	}).index('by_status', ['status']).index('by_avatarUrl', ['avatarUrl']),
 
 
@@ -360,4 +361,11 @@ export const servicesTables = {
 		// Checkout's attach search finds guests who booked only an appointment.
 		.searchIndex('search_guestName', { searchField: 'guestName' }),
 
+	// Staff pay PR4
+	staffMonthMetrics: defineTable({
+		staffId: v.id('staff'), month: v.string(),
+		values: v.object({ serviceSales: v.number(), servicesDone: v.number(), addOnRate: v.number(), rebookRate: v.number(),
+			lateCancels: v.number(), monthsAtShop: v.number(), retailSales: v.optional(v.number()), packagesSold: v.optional(v.number()) }),
+		final: v.boolean(), partial: v.boolean(), computedAt: v.number(),
+	}).index('by_month_and_staffId', ['month', 'staffId']).index('by_staffId_and_month', ['staffId', 'month']),
 };

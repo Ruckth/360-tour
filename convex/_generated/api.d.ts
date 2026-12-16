@@ -624,6 +624,7 @@ import type * as shared_slug from "../shared/slug.js";
 import type * as shared_sms from "../shared/sms.js";
 import type * as shared_socialAccounts from "../shared/socialAccounts.js";
 import type * as shared_staffDiscount from "../shared/staffDiscount.js";
+import type * as shared_staffPay_metrics from "../shared/staffPay/metrics.js";
 import type * as shared_staffTypes from "../shared/staffTypes.js";
 import type * as shared_stayAddOns from "../shared/stayAddOns.js";
 import type * as shared_stayMoney from "../shared/stayMoney.js";
@@ -1259,6 +1260,7 @@ declare const fullApi: ApiFromModules<{
   "shared/sms": typeof shared_sms;
   "shared/socialAccounts": typeof shared_socialAccounts;
   "shared/staffDiscount": typeof shared_staffDiscount;
+  "shared/staffPay/metrics": typeof shared_staffPay_metrics;
   "shared/staffTypes": typeof shared_staffTypes;
   "shared/stayAddOns": typeof shared_stayAddOns;
   "shared/stayMoney": typeof shared_stayMoney;
