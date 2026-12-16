@@ -1,6 +1,12 @@
 import { ConvexError, v } from 'convex/values';
+import type { Doc } from '../../_generated/dataModel';
+import type { MutationCtx } from '../../_generated/server';
 import { marketingMutation } from '../../auth/model';
-import { appendCreditChange, creditMoney } from '../affiliateCredits';
+import { flags } from '../../lib/env';
+import { saleCompletion } from '../../pos/model';
+import { beforePayable, nextStage, releaseAtFor, samePayee, type Payee } from '../../shared/referralLedger';
+import { appendCreditChange, creditMoney, creditTerms, frozenSettings } from '../affiliateCredits';
+import { settleTo } from '../private/ledgerLines';
 
 export const reviewCredit = marketingMutation({
   permission: "reviewCredits",
@@ -28,7 +34,15 @@ export const reviewCredit = marketingMutation({
         "Sale changed; refresh the credit before reviewing",
       );
     let affiliateId = row.affiliateId;
-    if (args.decision === "approved") {
+    // A programme credit whose winner is the inviting guest is approved for the guest.
+    const programme = flags.affiliateProgramme() && row.stage !== undefined;
+    const guestPick = programme && args.decision === "approved" && !args.affiliateId && row.payee?.kind === "guest";
+    if (args.decision === "approved" && guestPick) {
+      if (!money.eligible)
+        throw new ConvexError("Only eligible settled sales can be approved");
+      if (!row.snapshot.invite?.eligible)
+        throw new ConvexError("This sale has no eligible inviting guest");
+    } else if (args.decision === "approved") {
       if (!money.eligible)
         throw new ConvexError("Only eligible settled sales can be approved");
       if (
@@ -57,6 +71,7 @@ export const reviewCredit = marketingMutation({
       approvedNet: args.decision === "approved" ? money.net : 0,
       revision: row.revision + 1,
       updatedAt: Date.now(),
+      ...(programme ? await reviewedStage(ctx, row, args.decision, guestPick ? { kind: "guest", customerId: row.snapshot.invite!.customerId } : affiliateId ? { kind: "partner", affiliateId } : null, money.net, actor.email) : {}),
     });
     await appendCreditChange(
       ctx,
@@ -68,3 +83,46 @@ export const reviewCredit = marketingMutation({
     return null;
   },
 });
+
+/**
+ * Where a reviewed programme credit goes. Approved: tracked, or on hold at once when the
+ * sale already completed, so the release earns what is owed less anything already earned (a reopened
+ * credit); tracked only when the chosen payee has no terms. Rejected: void, and anything already earned
+ * is reversed. Money an earlier payee holds goes back when another payee is approved.
+ */
+async function reviewedStage(
+  ctx: MutationCtx,
+  row: Doc<"affiliateCredits">,
+  decision: "approved" | "rejected",
+  picked: Payee | null,
+  net: number,
+  actor: string,
+) {
+  const settings = await frozenSettings(ctx, row);
+  const now = Date.now();
+  // A tracked-only credit approved for a candidate with terms joins the lifecycle like a reviewed one, and
+  // a pending credit that still says payable or paid (it went back to Review) is a reviewed one too.
+  const from = row.stage === "tracked_only" || !beforePayable(row.stage!) ? "review" : row.stage!;
+  if (decision === "rejected") {
+    if (row.payee) await settleTo(ctx, row, row.payee, 0, settings, actor, now, { note: "rejected" });
+    return { stage: nextStage(from, { kind: "rejected" }), expected: 0 };
+  }
+  const sale = {
+    booking: row.bookingId ? await ctx.db.get(row.bookingId) : null,
+    order: row.orderId ? await ctx.db.get(row.orderId) : null,
+  };
+  const terms = await creditTerms(ctx, sale, settings, picked, net);
+  const completion = await saleCompletion(ctx, row);
+  const completedAt = completion.completed ? completion.completedAt : null;
+  const stage = !terms.hasTerms ? "tracked_only" as const : nextStage(from, { kind: "approved", completed: completedAt !== null });
+  if (row.payee && !samePayee(row.payee, picked)) await settleTo(ctx, row, row.payee, 0, settings, actor, now, { note: "pick_changed" });
+  if (picked && stage === "tracked_only") await settleTo(ctx, row, picked, 0, settings, actor, now, { note: "no_terms" });
+  return {
+    stage,
+    payee: picked ?? undefined,
+    expected: terms.expected,
+    parts: terms.parts,
+    prepicked: false,
+    ...(stage === "on_hold" && picked && completedAt !== null ? { completedAt, releaseAt: releaseAtFor(completedAt, picked.kind, settings) } : {}),
+  };
+}

@@ -3,6 +3,8 @@ import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { couponRefusalProblemValidator, couponRefusalSurfaceValidator } from '../shared/marketingReport';
 import { couponItemKind } from '../shared/guestCouponScope';
+import { programmeSettingsValidator } from '../shared/referralProgram';
+import { partValidator, payeeValidator, stageValidator } from '../shared/referralLedger';
 
 // Owned by marketing; assembled only by convex/schema.ts.
 export const marketingTables = {
@@ -46,7 +48,10 @@ export const marketingTables = {
 		notes: v.optional(v.string()),
 		createdAt: v.number(),
 		updatedAt: v.number(),
-		updatedByEmail: v.string()
+		updatedByEmail: v.string(),
+		// Affiliate programme and partner portal fields.
+		partnerType: v.optional(v.string()),
+		contactPhone: v.optional(v.string())
 	}).index('by_slug', ['slug']),
 
 	// Net collections and manual referral approval only. These records never calculate a commission or payout.
@@ -63,10 +68,29 @@ export const marketingTables = {
 		revision: v.number(),
 		reason: v.optional(v.string()),
 		createdAt: v.number(),
-		updatedAt: v.number()
+		updatedAt: v.number(),
+		// The programme lifecycle (shared/referralLedger). Absent on sales captured while
+		// AFFILIATE_PROGRAMME_ENABLED was off; those keep today's manual review only.
+		programVersion: v.optional(v.number()),
+		stage: v.optional(stageValidator),
+		payee: v.optional(payeeValidator),
+		/** Flat copy of snapshot.invite.customerId, for the index. */
+		inviterCustomerId: v.optional(v.id('customers')),
+		parts: v.optional(v.array(partValidator)),
+		/** The estimate now; it becomes the earn line at release. */
+		expected: v.optional(v.number()),
+		completedAt: v.optional(v.number()),
+		releaseAt: v.optional(v.number()),
+		/** SHA-256 of the consented visitor key. */
+		deviceKey: v.optional(v.string()),
+		prepicked: v.optional(v.boolean()),
+		autoApproved: v.optional(v.boolean())
 	}).index('by_sourceKey', ['sourceKey'])
 		.index('by_affiliateId_and_state', ['affiliateId', 'state'])
-		.index('by_state', ['state']),
+		.index('by_state', ['state'])
+		.index('by_stage_and_releaseAt', ['stage', 'releaseAt'])
+		.index('by_inviterCustomerId_and_createdAt', ['inviterCustomerId', 'createdAt'])
+		.index('by_deviceKey_and_createdAt', ['deviceKey', 'createdAt']),
 
 	// Append-only: one row for each credit revision; decision reasons and amount/reversal changes are retained.
 	affiliateCreditChanges: defineTable({
@@ -261,5 +285,70 @@ export const marketingTables = {
 		terms: v.optional(v.string()),
 		createdAt: v.number(),
 		createdByEmail: v.string()
-	}).index('by_coupon_and_version', ['couponId', 'version'])
+	}).index('by_coupon_and_version', ['couponId', 'version']),
+
+	// Affiliate programme settings, referral ledger and statements.
+	// Immutable once effective: one programme settings document per version (shared/referralProgram).
+	// A version still in the future is rebased by earlier saves; it can be cancelled until it starts.
+	affiliateProgramVersions: defineTable({
+		version: v.number(),
+		settings: programmeSettingsValidator,
+		/** Save time, or resort midnight of `effectiveFrom`. */
+		effectiveAt: v.number(),
+		/** Resort ISO date. */
+		effectiveFrom: v.string(),
+		status: v.union(v.literal('active'), v.literal('cancelled')),
+		/** 1–500 chars; required for money changes. */
+		reason: v.optional(v.string()),
+		/** Set by Undo (the 5-second SaveStatus undo). */
+		undone: v.optional(v.boolean()),
+		/** The latest scheduled save that replaced rows of this one (all of them when it is cancelled); Undo looks it up. */
+		replacedBy: v.optional(v.number()),
+		/**
+		 * Own changes, plus `from` rows an earlier-starting save carried into this scheduled version (“also
+		 * includes vN”). A row a later scheduled save took over keeps `replacedBy` and, for Undo, its value as
+		 * JSON in `replacedValue`.
+		 */
+		changes: v.array(v.object({
+			path: v.string(), before: v.string(), after: v.string(), from: v.optional(v.number()),
+			replacedBy: v.optional(v.number()), replacedValue: v.optional(v.string())
+		})),
+		money: v.boolean(),
+		savedAt: v.number(),
+		savedByEmail: v.string()
+	}).index('by_version', ['version'])
+		.index('by_status_and_effectiveAt', ['status', 'effectiveAt'])
+		.index('by_replacedBy', ['replacedBy']),
+
+	// Append-only referral money: earn, reversal (negative) and milestone lines, integer satang.
+	referralLedger: defineTable({
+		creditId: v.id('affiliateCredits'),
+		payeeKind: v.union(v.literal('partner'), v.literal('guest')),
+		affiliateId: v.optional(v.id('marketingAffiliates')),
+		customerId: v.optional(v.id('customers')),
+		kind: v.union(v.literal('earn'), v.literal('reversal'), v.literal('milestone')),
+		amount: v.number(),
+		programVersion: v.number(),
+		note: v.optional(v.string()),
+		/** Partner lines: set when a statement closes. */
+		statementId: v.optional(v.id('affiliateStatements')),
+		/** Guest lines: set when the credit is issued. */
+		voucherId: v.optional(v.id('vouchers')),
+		createdAt: v.number(),
+		actor: v.string()
+	}).index('by_creditId', ['creditId'])
+		.index('by_affiliateId_and_statementId', ['affiliateId', 'statementId'])
+		.index('by_customerId_and_createdAt', ['customerId', 'createdAt'])
+		.index('by_payeeKind_and_voucherId', ['payeeKind', 'voucherId']),
+
+	// Skeleton: PR6 adds money, tax and payment fields.
+	affiliateStatements: defineTable({
+		affiliateId: v.id('marketingAffiliates'),
+		periodFrom: v.string(),
+		periodTo: v.string(),
+		status: v.union(v.literal('closed'), v.literal('carried'), v.literal('paid')),
+		createdAt: v.number(),
+		revision: v.number()
+	}).index('by_affiliateId_and_periodTo', ['affiliateId', 'periodTo'])
+		.index('by_status_and_periodTo', ['status', 'periodTo'])
 };

@@ -18,9 +18,17 @@ export async function creditRow(
   const order = row.orderId ? await ctx.db.get(row.orderId) : null;
   const partner = row.affiliateId ? await ctx.db.get(row.affiliateId) : null;
   const candidates = fullDetail ? row.snapshot.candidates : row.snapshot.candidates.map(withoutPartnerPersonalData);
+  const snapshot = { ...row.snapshot, candidates };
+  const base = withMarketingReasonPrivacy(row, fullDetail);
+  // An inviting guest shows as a first letter and the device hash stays server-side.
+  if (!fullDetail) {
+    delete snapshot.deviceKey;
+    delete base.deviceKey;
+    if (snapshot.invite) snapshot.invite = { ...snapshot.invite, firstName: `${[...snapshot.invite.firstName][0] ?? ""}***`, code: "" };
+  }
   return {
-    ...withMarketingReasonPrivacy(row, fullDetail),
-    snapshot: { ...row.snapshot, candidates },
+    ...base,
+    snapshot,
     label: !fullDetail ? "Guest" :
       booking?.guestName ??
       order?.customerSnapshot?.name ??

@@ -10,7 +10,9 @@ export type MarketingPermission =
   | "spend"
   | "partners"
   | "reviewCredits"
-  | "manageAccess";
+  | "manageAccess"
+  | "programme"
+  | "payouts";
 
 export function marketingCapabilities(role: MarketingRole | "admin" | null) {
   return {
@@ -22,5 +24,9 @@ export function marketingCapabilities(role: MarketingRole | "admin" | null) {
     partners: role === "admin" || role === "manager",
     reviewCredits: role === "admin" || role === "finance",
     manageAccess: role === "admin",
+    /** Affiliate programme money and owner rules (owner-only). */
+    programme: role === "admin",
+    /** Affiliate statements, withholding and payouts. */
+    payouts: role === "admin" || role === "finance",
   };
 }
