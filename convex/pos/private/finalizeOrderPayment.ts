@@ -4,7 +4,9 @@ import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { markBookingPaid } from '../../bookings/model';
 import { captureAffiliateSnapshot, consumeOrderCoupon, couponVersion, syncAffiliateCredit } from '../../marketing/model';
-import { recordAppointmentChange } from '../../services/model';
+import { recordAppointmentChange, staffForLogin } from '../../services/model';
+import { flags } from '../../lib/env';
+import { isSellerLine } from '../../shared/staffPay/lines';
 import { effectiveTime } from '../../shared/bookingMoney';
 import type { guestSaleSource, tenderProvider } from '../../shared/financeValidators';
 import { lineNet, lineVatBase, type Tender } from '../../shared/orderMath';
@@ -44,6 +46,31 @@ export type OrderSettlementResult =
 export type SaleTender = (Tender | { method: 'voucher'; voucherId: Doc<'vouchers'>['_id']; amount: number }) & { provider?: TenderProvider };
 
 /**
+ * Staff pay: whose login a sold row nobody picked is credited to. The till passes the login taking
+ * the money (its token, as the till's "(default)" shows it); a desk bill the guest pays later passes
+ * the bill's creator (its email). A guest's own sale (villa menu, gift) passes none.
+ */
+export type DefaultSeller = { tokenIdentifier: string } | { email: string };
+
+/**
+ * Credits sold rows without a seller to the staff member linked to `who`. Nobody linked (or a
+ * `system:` actor): the rows stay without a seller. Never throws: a payment never fails on this.
+ */
+export async function fillDefaultSellers(ctx: MutationCtx, lines: Doc<'orderLines'>[], who: DefaultSeller) {
+  try {
+    const open = lines.filter(line => isSellerLine(line) && !line.sellerId);
+    const seller = open.length ? await staffForLogin(ctx, who) : null;
+    if (!seller) return;
+    for (const line of open) {
+      await ctx.db.patch(line._id, { sellerId: seller._id });
+      line.sellerId = seller._id;
+    }
+  } catch (error) {
+    console.error('Staff pay: default seller skipped', error);
+  }
+}
+
+/**
  * The shared posting step: coupon, stays, appointments, tenders, receipt number, memberships, audit
  * and payer value, in the caller's transaction. Callers authorize and re-check the bill first (till
  * direct and attempt settlement in commands/settleOrder.ts, guest online payment in finishPaidOrder).
@@ -51,7 +78,7 @@ export type SaleTender = (Tender | { method: 'voucher'; voucherId: Doc<'vouchers
  */
 export async function writeOrderPayment(
   ctx: MutationCtx, order: Doc<'orders'>, cart: Pick<Awaited<ReturnType<typeof checkPaymentCart>>, 'lines' | 'totals' | 'customer' | 'appointment'>,
-  tenders: SaleTender[], admin: Pick<StaffActor, 'email'>, options: { key: string; now: number; effectiveAt: number; notifyGuest?: boolean; paidShares?: number[]; vatBases?: number[]; settledRevision?: number; guestSale?: boolean },
+  tenders: SaleTender[], admin: Pick<StaffActor, 'email'>, options: { key: string; now: number; effectiveAt: number; notifyGuest?: boolean; paidShares?: number[]; vatBases?: number[]; settledRevision?: number; guestSale?: boolean; defaultSeller?: DefaultSeller },
 ) {
     const { key, now, effectiveAt, notifyGuest, paidShares, settledRevision } = options;
     const { lines, totals, customer } = cart;
@@ -70,6 +97,7 @@ export async function writeOrderPayment(
 				await recordAppointmentChange(ctx, appointment, { paymentStatus: 'paid', receiptVatShare: receiptTax[index], price: amount, amountPaid: amount, amountRefunded: 0, paidAt: effectiveAt, paidBy: admin.email }, { actor: admin.email, kind: 'payment', reason: 'Paid at checkout', effectiveAt });
 			}
 		}
+		if (flags.staffPay() && options.defaultSeller) await fillDefaultSellers(ctx, lines, options.defaultSeller);
 		// The receipt prints each therapist's name as it is now; a later rename doesn't rewrite it.
 		for (const line of lines) {
 			if (!line.staffId) continue;
@@ -233,9 +261,13 @@ export async function finishPaidOrder(ctx: MutationCtx, input: {
   const provider: TenderProvider = {
     providerId, attemptKey: attempt.attemptKey, ...refs, ...(attempt.transferCheckId ? { transferCheckId: attempt.transferCheckId } : {}),
   };
+  // Staff pay: a desk bill built at the till credits its creator, whoever finishes it (gateway or
+  // transfer check). A guest's own sale (villa menu, gift) has no seller to default to.
+  const deskBill = attempt.source.kind === 'desk_bill' && !order.guestSource;
   const result = await writeOrderPayment(ctx, order, { ...checked, customer, appointment: id => ctx.db.get(id) },
     [{ method: attempt.method, amount: input.amountMinor, provider }], { email: actorEmail }, {
       key: attempt.attemptKey, now, effectiveAt, notifyGuest: false, settledRevision: order.revision, guestSale: true,
+      ...(deskBill ? { defaultSeller: { email: order.createdBy } } : {}),
     });
   await releaseOrderClaim(ctx, order._id, attempt._id);
   await ctx.db.patch(attempt._id, { state: 'captured', receiptNumber: result.receiptNumber, ...refs, updatedAt: now });

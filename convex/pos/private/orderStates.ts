@@ -54,6 +54,7 @@ export const ORDER_COMMANDS = {
 	'armPaymentLeg.armPaymentLeg': 'pay',
 	'attach.attach': 'edit',
 	'cancelPaymentAttempt.cancelPaymentAttempt': 'pay',
+	'changePaidSeller.changePaidSeller': 'receipt',
 	'changePaymentPlan.changePaymentPlan': 'pay',
 	'clearOrder.clearOrder': 'edit',
 	'createOrder.createOrder': 'none',

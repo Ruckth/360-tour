@@ -316,6 +316,7 @@ import type * as pos_commands_applyOrderCoupon from "../pos/commands/applyOrderC
 import type * as pos_commands_armPaymentLeg from "../pos/commands/armPaymentLeg.js";
 import type * as pos_commands_attach from "../pos/commands/attach.js";
 import type * as pos_commands_cancelPaymentAttempt from "../pos/commands/cancelPaymentAttempt.js";
+import type * as pos_commands_changePaidSeller from "../pos/commands/changePaidSeller.js";
 import type * as pos_commands_changePaymentPlan from "../pos/commands/changePaymentPlan.js";
 import type * as pos_commands_clearOrder from "../pos/commands/clearOrder.js";
 import type * as pos_commands_createOrder from "../pos/commands/createOrder.js";
@@ -504,6 +505,7 @@ import type * as services_private_rosterHistory from "../services/private/roster
 import type * as services_private_serviceCatalog from "../services/private/serviceCatalog.js";
 import type * as services_private_serviceEdits from "../services/private/serviceEdits.js";
 import type * as services_private_serviceSlots from "../services/private/serviceSlots.js";
+import type * as services_private_staffLogin from "../services/private/staffLogin.js";
 import type * as services_private_stayAppointments from "../services/private/stayAppointments.js";
 import type * as services_private_visitReturnGuard from "../services/private/visitReturnGuard.js";
 import type * as services_publicServices from "../services/publicServices.js";
@@ -631,6 +633,7 @@ import type * as shared_slug from "../shared/slug.js";
 import type * as shared_sms from "../shared/sms.js";
 import type * as shared_socialAccounts from "../shared/socialAccounts.js";
 import type * as shared_staffDiscount from "../shared/staffDiscount.js";
+import type * as shared_staffPay_lines from "../shared/staffPay/lines.js";
 import type * as shared_staffPay_metrics from "../shared/staffPay/metrics.js";
 import type * as shared_staffPay_plans from "../shared/staffPay/plans.js";
 import type * as shared_staffPay_programme from "../shared/staffPay/programme.js";
@@ -962,6 +965,7 @@ declare const fullApi: ApiFromModules<{
   "pos/commands/armPaymentLeg": typeof pos_commands_armPaymentLeg;
   "pos/commands/attach": typeof pos_commands_attach;
   "pos/commands/cancelPaymentAttempt": typeof pos_commands_cancelPaymentAttempt;
+  "pos/commands/changePaidSeller": typeof pos_commands_changePaidSeller;
   "pos/commands/changePaymentPlan": typeof pos_commands_changePaymentPlan;
   "pos/commands/clearOrder": typeof pos_commands_clearOrder;
   "pos/commands/createOrder": typeof pos_commands_createOrder;
@@ -1150,6 +1154,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/serviceCatalog": typeof services_private_serviceCatalog;
   "services/private/serviceEdits": typeof services_private_serviceEdits;
   "services/private/serviceSlots": typeof services_private_serviceSlots;
+  "services/private/staffLogin": typeof services_private_staffLogin;
   "services/private/stayAppointments": typeof services_private_stayAppointments;
   "services/private/visitReturnGuard": typeof services_private_visitReturnGuard;
   "services/publicServices": typeof services_publicServices;
@@ -1277,6 +1282,7 @@ declare const fullApi: ApiFromModules<{
   "shared/sms": typeof shared_sms;
   "shared/socialAccounts": typeof shared_socialAccounts;
   "shared/staffDiscount": typeof shared_staffDiscount;
+  "shared/staffPay/lines": typeof shared_staffPay_lines;
   "shared/staffPay/metrics": typeof shared_staffPay_metrics;
   "shared/staffPay/plans": typeof shared_staffPay_plans;
   "shared/staffPay/programme": typeof shared_staffPay_programme;

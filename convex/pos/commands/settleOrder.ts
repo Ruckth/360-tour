@@ -108,6 +108,7 @@ export const settleOrder = staffMutation({
     const cart = { lines, totals, customer, appointment };
     const result = await writeOrderPayment(ctx, order, cart, args.tenders, admin, {
       key, now, effectiveAt, notifyGuest: args.notifyGuest ?? panel.notifyGuest, settledRevision: args.expectedRevision,
+      defaultSeller: { tokenIdentifier: admin.tokenIdentifier },
     });
     await closeSettledDirectPanel(ctx, order._id, panel.owner, panel.till, args.panelKey);
     return result;
@@ -174,6 +175,7 @@ export const settlePaymentAttempt = staffMutation({
     const stockReview = reviewed ?? attempt.stockReview;
     const result = await writeOrderPayment(ctx, order, cart, sale.payments, ctx.staff, {
       key: attempt.key, now, effectiveAt, notifyGuest: args.notifyGuest ?? attempt.notifyGuest, paidShares: sale.snapshots.map(snapshot => snapshot.paidShare), vatBases: sale.snapshots.map(snapshot=>snapshot.vatBase),
+      defaultSeller: { tokenIdentifier: ctx.staff.tokenIdentifier },
     });
     await writeCommercePayment(ctx, sale, ctx.staff.email, now, { attemptId: attempt._id, review: stockReview });
     await releaseCheckoutHolds(ctx, order._id, ctx.staff.email);

@@ -29,6 +29,8 @@ import { TONES } from "@/components/admin/status-tones";
 import type { Id } from "convex/_generated/dataModel";
 import { CorrectPayment, LinkedRefunds, VoidPanel } from "./PaymentRecord";
 import { ReceiptHistory } from "./FinancialHistory";
+import { PaidSeller } from "./SellerSheet";
+import { isSellerLine } from "convex/shared/staffPay/lines";
 import { staffDateTime, formatResort } from "@/shared/format/dates";
 import { TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText, receiptTripStayReference } from "./checkout-ui";
 import { CommerceReceiptRow, CommerceReceiptStatus, GoodwillTotals, NotTaxInvoice, RowHistory, ShareCopyBridge, VoucherTenderRows } from "./ReceiptCommerce";
@@ -525,6 +527,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                   <p className="text-[15px] font-medium">{line.name}{line.qty > 1 ? ` ×${line.qty}` : ""}</p>
                   <p className="shrink-0 text-[15px] font-medium font-sans tabular-nums">{formatMoney(line.net)}</p>
                 </div>
+                {view.sellerEnabled && isSellerLine(line) ? <PaidSeller view={view} line={line} canChange={paid && access.capabilities.approve} /> : null}
                 {commerce && commerce.rows.has(line._id) ? <RowHistory line={line} extras={commerce.rows.get(line._id)!} receipt={commerce} /> : null}
                 {paid && line.retailRange && line.retailRangeState === "reserved" ? <div className="mt-3 grid gap-2 text-sm">
                   <p>{line.detail}</p>

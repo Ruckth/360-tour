@@ -187,6 +187,9 @@ export const CATALOG: Catalog = {
     { name: "Laundry bag", price: 30000, category: "Stay" },
   ],
   staff: STAFF,
+  // Staff pay is off in the fixtures: no seller on sold rows, as the till shows today.
+  sellerEnabled: false,
+  viewerStaffId: null,
   frequent: [
     `service:${serviceId(1)}`,
     `service:${serviceId(7)}`,

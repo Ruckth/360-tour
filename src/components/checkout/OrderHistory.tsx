@@ -27,6 +27,7 @@ const labels: Record<string, string> = {
   refund: "Refund recorded",
   trip_stay_linked: "Stay linked",
   trip_stay_unlinked: "Stay unlinked",
+  seller_changed: "Seller changed",
 };
 const fields: Record<string, string> = {
   name: "Item",
@@ -38,6 +39,8 @@ const fields: Record<string, string> = {
   currency: "Currency",
   deposit: "Paid in advance",
   staffId: "Staff reference",
+  sellerId: "Seller reference",
+  seller: "Seller",
   startAt: "Service date",
   serviceDate: "Service date",
   serviceTime: "Service time",

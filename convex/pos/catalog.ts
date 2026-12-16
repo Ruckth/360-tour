@@ -1,12 +1,17 @@
 import { v } from 'convex/values';
 import { internalMutation, staffQuery } from '../auth/model';
+import { flags } from '../lib/env';
+import { staffForLogin } from '../services/model';
 import { catalogItems, catalogRanking, refreshCatalogRanking } from './private/orderModel';
 
 export const stableCatalog = staffQuery({
   capability: 'checkout',
 	args: {},
 	handler: async (ctx) => {
-		return catalogItems(ctx);
+		// Staff pay: whether sold rows take a seller, and the till's own linked person (the default seller).
+		const sellerEnabled = flags.staffPay();
+		const viewer = sellerEnabled ? await staffForLogin(ctx, { tokenIdentifier: ctx.staff.tokenIdentifier }) : null;
+		return { ...await catalogItems(ctx), sellerEnabled, viewerStaffId: viewer?._id ?? null };
 	}
 });
 

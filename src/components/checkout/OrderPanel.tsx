@@ -355,6 +355,7 @@ export function OrderPanel({
                     line={line}
                     canEditProductQuantity={Boolean(view?.order.stockBranchId && !recollection)}
                     catalog={catalog}
+                    sellers={view?.sellers}
                     open={expanded === line._id}
                     onToggle={() => { void confirmDiscard().then((discard) => { if (discard) setExpanded(expanded === line._id ? null : line._id); }); }}
                     run={run}
