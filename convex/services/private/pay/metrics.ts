@@ -1,17 +1,21 @@
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
+import { readBudget } from '../../../lib/readBudget';
 import { DAY_MS } from '../../../shared/time';
 import {
-  firstVisits, isRebook, monthValues, monthWindow, startedOn,
-  type MetricAppointment, type MetricSettings, type MonthMetricValues,
+  firstVisits, monthValues, monthWindow, onTeam, rebookOf, startedOn,
+  type MetricSettings, type MonthMetricValues,
 } from '../../../shared/staffPay/metrics';
 
 /**
- * Read bounds per person-month. Beyond any of them the result is `partial` and the UI says some
- * visits weren't counted. `lookbackRows` caps the rows one guest's look-back may scan.
+ * Read caps per person-month: appointments per status in the month, and the person's completed
+ * visits in the rebook window before it. Beyond a cap (or once the invocation's read budget is
+ * spent) the result is `partial` and the UI says some visits weren't counted.
  */
-export const METRIC_BOUNDS = { appointments: 600, lookbacks: 300, lookbackRows: 20 };
+export const METRIC_BOUNDS = { appointments: 600, lookbackVisits: 1200 };
 type MetricBounds = typeof METRIC_BOUNDS;
+/** People (and snapshot rows per month) one team scan reads. */
+const TEAM_SCAN = 1000;
 
 export type MonthMetricsResult = { values: MonthMetricValues; partial: boolean };
 
@@ -21,31 +25,24 @@ export const metricSettings: (ctx: Pick<QueryCtx, 'db'>) => Promise<MetricSettin
   return { rebookWindowDays: 60, lateCancelHours: 24 };
 };
 
-/** Up to `limit` of the person's appointments with this status that start in `[from, to)`; `cut` when more exist. */
-async function appointmentsIn(ctx: Pick<QueryCtx, 'db'>, staffId: Id<'staff'>, status: 'completed' | 'cancelled', from: number, to: number, limit: number) {
-  const rows = await ctx.db.query('appointments')
-    .withIndex('by_staffId_and_status_and_start', q => q.eq('staffId', staffId).eq('status', status).gte('start', from).lt('start', to))
-    .take(limit + 1);
-  return { rows: rows.slice(0, limit), cut: rows.length > limit };
+/** Up to `cap` rows, counted against the invocation's read budget. `cut`: more rows exist, or the budget ran out first. */
+async function readCapped<T>(ctx: object, range: AsyncIterable<T>, cap: number): Promise<{ rows: T[]; cut: boolean }> {
+  const budget = readBudget(ctx);
+  const rows: T[] = [];
+  if (!budget.range()) return { rows, cut: true };
+  for await (const row of range) {
+    if (!budget.document(row) || rows.length === cap) return { rows, cut: true };
+    rows.push(row);
+  }
+  return { rows, cut: false };
 }
 
 /**
- * The guest's latest completed visit with the same person in the window before `visit`, newest first.
- * `undefined` when the scan stopped at its row cap before finding one or proving there is none.
- */
-async function previousVisit(ctx: Pick<QueryCtx, 'db'>, visit: MetricAppointment & { attendeeId: Id<'customers'> }, settings: MetricSettings, rowCap: number): Promise<MetricAppointment | null | undefined> {
-  const rows = await ctx.db.query('appointments')
-    .withIndex('by_attendeeId_and_start', q => q.eq('attendeeId', visit.attendeeId).gte('start', visit.start - settings.rebookWindowDays * DAY_MS).lt('start', visit.start))
-    .order('desc')
-    .take(rowCap);
-  const found = rows.find(row => isRebook(visit, row, settings.rebookWindowDays));
-  if (found) return found;
-  return rows.length < rowCap ? null : undefined;
-}
-
-/**
- * One person's values for a resort month (`YYYY-MM`), by appointment start. Reads are bounded
- * (`METRIC_BOUNDS`); `partial` says some rows weren't read. Staff pay PR5 adds the ledger-based values.
+ * One person's values for a resort month (`YYYY-MM`), by appointment start. Reads are capped
+ * (`METRIC_BOUNDS`) and counted against the invocation's read budget; `partial` says some rows
+ * weren't read. Rebooks come from one read of the person's completed visits in the window before
+ * the month; guests it can't decide count in neither part of the rate. Staff pay PR5 adds the
+ * ledger-based values.
  */
 export async function monthMetrics(
   ctx: Pick<QueryCtx, 'db'>,
@@ -53,37 +50,96 @@ export async function monthMetrics(
 ): Promise<MonthMetricsResult> {
   const limits = { ...METRIC_BOUNDS, ...bounds };
   const { from, to } = monthWindow(month);
-  const completed = await appointmentsIn(ctx, staff._id, 'completed', from, to, limits.appointments);
-  const cancelled = await appointmentsIn(ctx, staff._id, 'cancelled', from, to, limits.appointments);
-  let partial = completed.cut || cancelled.cut;
+  const inMonth = (status: 'completed' | 'cancelled') => readCapped(ctx, ctx.db.query('appointments')
+    .withIndex('by_staffId_and_status_and_start', q => q.eq('staffId', staff._id).eq('status', status).gte('start', from).lt('start', to)), limits.appointments);
+  const completed = await inMonth('completed');
+  const cancelled = await inMonth('cancelled');
   const guests = firstVisits(completed.rows);
-  if (guests.length > limits.lookbacks) partial = true;
-  const checked = guests.slice(0, limits.lookbacks);
-  const previous: MetricAppointment[] = [];
-  for (const guest of checked) {
-    const found = await previousVisit(ctx, guest, settings, limits.lookbackRows);
-    if (found === undefined) partial = true;
-    else if (found) previous.push(found);
-  }
+  // Newest first, so a cut keeps the visits closest to the month.
+  const earlier = guests.length === 0 ? { rows: [], cut: false } : await readCapped(ctx, ctx.db.query('appointments')
+    .withIndex('by_staffId_and_status_and_start', q => q.eq('staffId', staff._id).eq('status', 'completed').gte('start', from - settings.rebookWindowDays * DAY_MS).lt('start', from))
+    .order('desc'), limits.lookbackVisits);
+  const knownAfter = earlier.cut ? (earlier.rows[earlier.rows.length - 1]?.start ?? from) : undefined;
+  const undecided = guests.some(guest => rebookOf(guest, earlier.rows, settings.rebookWindowDays, knownAfter) === null);
   const values = monthValues({
     staffId: staff._id, month, firstDay: startedOn(staff), settings,
-    appointments: [...completed.rows, ...cancelled.rows], previous, rebookGuests: checked.length,
+    appointments: [...completed.rows, ...cancelled.rows], previous: earlier.rows, previousKnownAfter: knownAfter,
   });
-  return { values, partial };
+  return { values, partial: completed.cut || cancelled.cut || undecided };
 }
 
-/**
- * Writes the person's snapshot for the month, keyed by (month, staffId). A final row is only
- * rewritten to finalize it again, never by a daily (not final) run.
- */
-export async function upsertSnapshot(ctx: MutationCtx, staffId: Id<'staff'>, month: string, result: MonthMetricsResult, final: boolean): Promise<'inserted' | 'updated' | 'kept'> {
+async function snapshotRow(ctx: Pick<QueryCtx, 'db'>, staffId: Id<'staff'>, month: string) {
+  const budget = readBudget(ctx);
+  budget.range();
   const row = await ctx.db.query('staffMonthMetrics').withIndex('by_month_and_staffId', q => q.eq('month', month).eq('staffId', staffId)).unique();
+  if (row) budget.document(row);
+  return row;
+}
+
+/** Writes the person's snapshot for the month, keyed by (month, staffId). A final row is never rewritten. */
+export async function upsertSnapshot(ctx: MutationCtx, staffId: Id<'staff'>, month: string, result: MonthMetricsResult, final: boolean): Promise<'inserted' | 'updated' | 'kept'> {
+  const row = await snapshotRow(ctx, staffId, month);
   const fields = { values: result.values, partial: result.partial, final, computedAt: Date.now() };
   if (!row) {
     await ctx.db.insert('staffMonthMetrics', { staffId, month, ...fields });
     return 'inserted';
   }
-  if (row.final && !final) return 'kept';
+  if (row.final) return 'kept';
   await ctx.db.patch(row._id, fields);
   return 'updated';
+}
+
+/**
+ * Snapshots one month for the people on the team then (`onTeam`), in creation order after `cursor`
+ * (the last handled person's `_creationTime`), skipping people whose row is already final. Every read
+ * counts against the invocation's read budget. Once it is spent the call stops: a person whose reads
+ * ran out after someone else was written in this call is left for the next call, while the call's
+ * first person is written (as partial) so each call makes progress. A person whose numbers can't be
+ * computed is logged and skipped. Returns where to continue, or null when the month is done.
+ */
+export async function snapshotMonthPage(ctx: MutationCtx, { month, final, cursor }: { month: string; final: boolean; cursor: string | null }): Promise<string | null> {
+  const budget = readBudget(ctx);
+  const settings = await metricSettings(ctx);
+  const after = cursor === null ? null : Number(cursor);
+  let last = cursor;
+  let written = 0;
+  budget.range();
+  for await (const staff of ctx.db.query('staff').withIndex('by_creation_time', q => after === null ? q : q.gt('_creationTime', after))) {
+    if (budget.exhausted && last !== cursor) return last;
+    budget.document(staff);
+    const handled = String(staff._creationTime);
+    if (!onTeam(staff, month) || (await snapshotRow(ctx, staff._id, month))?.final) {
+      last = handled;
+      continue;
+    }
+    let result: MonthMetricsResult;
+    try {
+      result = await monthMetrics(ctx, { staff, month, settings });
+    } catch (error) {
+      console.error(`Staff pay metrics: skipped ${staff._id} for ${month}`, error);
+      last = handled;
+      continue;
+    }
+    if (budget.exhausted && written > 0) return last;
+    await upsertSnapshot(ctx, staff._id, month, result, final);
+    written++;
+    last = handled;
+  }
+  return null;
+}
+
+/** The months where someone on the team then has no final snapshot yet. All of them when the scan is cut. */
+export async function monthsMissingFinal(ctx: Pick<QueryCtx, 'db'>, months: readonly string[]): Promise<string[]> {
+  if (months.length === 0) return [];
+  const team = await readCapped(ctx, ctx.db.query('staff'), TEAM_SCAN);
+  if (team.cut) return [...months];
+  const missing: string[] = [];
+  for (const month of months) {
+    const expected = team.rows.filter(staff => onTeam(staff, month));
+    if (expected.length === 0) continue;
+    const rows = await readCapped(ctx, ctx.db.query('staffMonthMetrics').withIndex('by_month_and_staffId', q => q.eq('month', month)), TEAM_SCAN);
+    const final = new Set(rows.rows.filter(row => row.final).map(row => row.staffId));
+    if (rows.cut || expected.some(staff => !final.has(staff._id))) missing.push(month);
+  }
+  return missing;
 }

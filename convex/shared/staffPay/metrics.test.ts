@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Id } from '../../_generated/dataModel';
 import { DAY_MS, resortDateTime } from '../time';
 import {
-  addOnRate, firstVisits, isLateCancel, isRebook, monthValues, monthWindow, monthsAtShop, rebookRate, shareBps, startedOn, visitNet,
+  addOnRate, firstVisits, isLateCancel, isRebook, monthValues, monthWindow, monthsAtShop, onTeam, rebookOf, rebookRate, shareBps, startedOn, visitNet,
   type MetricAppointment,
 } from './metrics';
 
@@ -77,6 +77,22 @@ describe('rebook rate', () => {
     expect(values([late, early], [row({ attendeeId: guest(1), start: at('2026-10-20') })]).rebookRate).toBe(10000);
     expect(values([late, early, row({ attendeeId: guest(2) })], [row({ attendeeId: guest(1), start: at('2026-10-20') })]).rebookRate).toBe(5000);
   });
+  it('leaves out guests whose window reaches past a cut look-back, instead of counting them as not rebooked', () => {
+    const seen = row({ attendeeId: guest(1), start: at('2026-11-10') });
+    const unseen = row({ attendeeId: guest(2), start: at('2026-11-12') });
+    const late = row({ attendeeId: guest(3), start: at('2026-11-30') });
+    const previous = [row({ attendeeId: guest(1), start: at('2026-10-20') }), row({ attendeeId: guest(9), start: at('2026-10-01') })];
+    const knownAfter = at('2026-10-01');
+    expect(rebookOf(seen, previous, 60, knownAfter)).toBe(true);
+    expect(rebookOf(unseen, previous, 60, knownAfter)).toBe(null);
+    expect(rebookOf(late, previous, 60, knownAfter)).toBe(null);
+    expect(rebookOf(row({ attendeeId: guest(4), start: at('2026-11-30', '12:01') }), previous, 60, knownAfter)).toBe(false);
+    expect(rebookOf(unseen, previous, 60)).toBe(false);
+    expect(rebookRate([seen, unseen, late], previous, 60, knownAfter)).toBe(10000);
+    expect(rebookRate([seen, unseen, late], previous, 60)).toBe(3333);
+    expect(monthValues({ staffId: mali, month: '2026-11', firstDay: '2026-01-01', settings, appointments: [seen, unseen], previous, previousKnownAfter: knownAfter }).rebookRate).toBe(10000);
+    expect(rebookRate([unseen], [], 60, knownAfter)).toBe(0);
+  });
   it('ignores visits without a guest', () => {
     expect(values([row(), row()]).rebookRate).toBe(0);
     expect(firstVisits([row()])).toEqual([]);
@@ -114,6 +130,11 @@ describe('months at the shop', () => {
     expect(monthsAtShop('2026-12-01', '2026-11')).toBe(0);
     expect(monthsAtShop('2027-03-15', '2026-11')).toBe(0);
   });
+  it('falls back to the date added when the hire date is malformed', () => {
+    expect(startedOn({ hireDate: '2026-13-40', createdAt: at('2026-09-01') })).toBe('2026-09-01');
+    expect(startedOn({ hireDate: 'soon', createdAt: at('2026-09-01') })).toBe('2026-09-01');
+    expect(monthsAtShop('soon', '2026-11')).toBe(0);
+  });
   it('uses the hire date, else the resort date the person was added', () => {
     expect(startedOn({ hireDate: '2026-09-15', createdAt: at('2026-11-01') })).toBe('2026-09-15');
     expect(startedOn({ createdAt: at('2026-09-01', '00:30') })).toBe('2026-09-01');
@@ -146,5 +167,20 @@ it('puts the values together for a month', () => {
     cancel(2, 'desk@example.com'),
   ], [row({ attendeeId: guest(1), start: at('2026-10-01') })])).toEqual({
     serviceSales: 150000, servicesDone: 3, addOnRate: 3333, rebookRate: 5000, lateCancels: 1, monthsAtShop: 11,
+  });
+});
+
+describe('on the team', () => {
+  const person = (over: Partial<Parameters<typeof onTeam>[0]> = {}) => ({ createdAt: at('2026-09-10'), status: 'active' as const, updatedAt: at('2026-09-10'), ...over });
+  it('needs a row from the month the person was added or hired', () => {
+    expect(onTeam(person(), '2026-08')).toBe(false);
+    expect(onTeam(person(), '2026-09')).toBe(true);
+    expect(onTeam(person({ hireDate: '2026-07-01' }), '2026-07')).toBe(true);
+    expect(onTeam(person({ hireDate: '2026-12-01' }), '2026-09')).toBe(true);
+  });
+  it('keeps people archived during the month and drops those archived before it started', () => {
+    expect(onTeam(person({ status: 'archived', updatedAt: at('2026-11-15') }), '2026-11')).toBe(true);
+    expect(onTeam(person({ status: 'archived', updatedAt: at('2026-11-15') }), '2026-12')).toBe(false);
+    expect(onTeam(person({ status: 'archived', updatedAt: at('2026-11-30', '23:59') }), '2026-12')).toBe(false);
   });
 });
