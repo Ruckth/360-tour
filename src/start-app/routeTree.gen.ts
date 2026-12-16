@@ -71,6 +71,7 @@ import { Route as ApiInternalVillaCacheRouteImport } from './routes/api.internal
 import { Route as ApiMessagingImageRouteImport } from './routes/api.messaging.image'
 import { Route as PartnersJoinTokenRouteImport } from './routes/partners.join.$token'
 import { Route as Char123LocaleChar125AccountIndexRouteImport } from './routes/{-$locale}.account.index'
+import { Route as Char123LocaleChar125AccountInviteRouteImport } from './routes/{-$locale}.account.invite'
 import { Route as Char123LocaleChar125AccountPointsRouteImport } from './routes/{-$locale}.account.points'
 import { Route as Char123LocaleChar125AccountSettingsRouteImport } from './routes/{-$locale}.account.settings'
 import { Route as Char123LocaleChar125AccountWalletRouteImport } from './routes/{-$locale}.account.wallet'
@@ -416,6 +417,12 @@ const Char123LocaleChar125AccountIndexRoute =
     path: '/',
     getParentRoute: () => Char123LocaleChar125AccountRoute,
   } as any)
+const Char123LocaleChar125AccountInviteRoute =
+  Char123LocaleChar125AccountInviteRouteImport.update({
+    id: '/invite',
+    path: '/invite',
+    getParentRoute: () => Char123LocaleChar125AccountRoute,
+  } as any)
 const Char123LocaleChar125AccountPointsRoute =
   Char123LocaleChar125AccountPointsRouteImport.update({
     id: '/points',
@@ -611,6 +618,7 @@ export interface FileRoutesByFullPath {
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
   '/partners/join/$token': typeof PartnersJoinTokenRoute
+  '/{-$locale}/account/invite': typeof Char123LocaleChar125AccountInviteRoute
   '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
   '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
   '/{-$locale}/account/wallet': typeof Char123LocaleChar125AccountWalletRoute
@@ -692,6 +700,7 @@ export interface FileRoutesByTo {
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
   '/partners/join/$token': typeof PartnersJoinTokenRoute
+  '/{-$locale}/account/invite': typeof Char123LocaleChar125AccountInviteRoute
   '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
   '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
   '/{-$locale}/account/wallet': typeof Char123LocaleChar125AccountWalletRoute
@@ -781,6 +790,7 @@ export interface FileRoutesById {
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
   '/partners/join/$token': typeof PartnersJoinTokenRoute
+  '/{-$locale}/account/invite': typeof Char123LocaleChar125AccountInviteRoute
   '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
   '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
   '/{-$locale}/account/wallet': typeof Char123LocaleChar125AccountWalletRoute
@@ -871,6 +881,7 @@ export interface FileRouteTypes {
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
     | '/partners/join/$token'
+    | '/{-$locale}/account/invite'
     | '/{-$locale}/account/points'
     | '/{-$locale}/account/settings'
     | '/{-$locale}/account/wallet'
@@ -952,6 +963,7 @@ export interface FileRouteTypes {
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
     | '/partners/join/$token'
+    | '/{-$locale}/account/invite'
     | '/{-$locale}/account/points'
     | '/{-$locale}/account/settings'
     | '/{-$locale}/account/wallet'
@@ -1040,6 +1052,7 @@ export interface FileRouteTypes {
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
     | '/partners/join/$token'
+    | '/{-$locale}/account/invite'
     | '/{-$locale}/account/points'
     | '/{-$locale}/account/settings'
     | '/{-$locale}/account/wallet'
@@ -1543,6 +1556,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char123LocaleChar125AccountIndexRouteImport
       parentRoute: typeof Char123LocaleChar125AccountRoute
     }
+    '/{-$locale}/account/invite': {
+      id: '/{-$locale}/account/invite'
+      path: '/invite'
+      fullPath: '/{-$locale}/account/invite'
+      preLoaderRoute: typeof Char123LocaleChar125AccountInviteRouteImport
+      parentRoute: typeof Char123LocaleChar125AccountRoute
+    }
     '/{-$locale}/account/points': {
       id: '/{-$locale}/account/points'
       path: '/points'
@@ -1876,6 +1896,7 @@ const PartnersRouteWithChildren = PartnersRoute._addFileChildren(
 )
 
 interface Char123LocaleChar125AccountRouteChildren {
+  Char123LocaleChar125AccountInviteRoute: typeof Char123LocaleChar125AccountInviteRoute
   Char123LocaleChar125AccountPointsRoute: typeof Char123LocaleChar125AccountPointsRoute
   Char123LocaleChar125AccountSettingsRoute: typeof Char123LocaleChar125AccountSettingsRoute
   Char123LocaleChar125AccountWalletRoute: typeof Char123LocaleChar125AccountWalletRoute
@@ -1886,6 +1907,8 @@ interface Char123LocaleChar125AccountRouteChildren {
 
 const Char123LocaleChar125AccountRouteChildren: Char123LocaleChar125AccountRouteChildren =
   {
+    Char123LocaleChar125AccountInviteRoute:
+      Char123LocaleChar125AccountInviteRoute,
     Char123LocaleChar125AccountPointsRoute:
       Char123LocaleChar125AccountPointsRoute,
     Char123LocaleChar125AccountSettingsRoute:

@@ -330,7 +330,10 @@
       "minNightsOne": "あと1泊追加するとこのコードを使えます",
       "minNightsOther": "あと {count} 泊追加するとこのコードを使えます",
       "minSubtotal": "あと {amount} のご利用でこのコードを使えます",
-      "nothingEligible": "このコードはヴィラの宿泊には使えません"
+      "nothingEligible": "このコードはヴィラの宿泊には使えません",
+      "ownInvite": "これはご自身の招待コードです",
+      "notNewGuest": "招待特典は初めてのご利用のみが対象です",
+      "inviteUsed": "招待特典はすでに利用済みです"
     }
   },
   "Chat": {
@@ -967,6 +970,9 @@
     "questionsByConcierge": "この予約についてご質問は、コンシェルジュにメッセージでどうぞ。",
     "messageConcierge": "コンシェルジュに連絡",
     "bookAgain": "もう一度予約",
+    "inviteTitle": "友だちを招待",
+    "inviteCreate": "招待リンクを取得",
+    "inviteCreateFailed": "招待リンクを作成できませんでした。もう一度お試しください",
     "pointsTitle": "ポイント",
     "currentBalance": "現在の残高",
     "pointsAllExpire": "{points} ポイントは {date} に失効します（あと {days} 日）。新たにポイントを獲得するたびに延長されます。",

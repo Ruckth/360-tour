@@ -11,7 +11,7 @@ import { ensureLinkedOrder } from '../../pos/model';
 import { calculateDirectQuote } from '../../shared/pricing';
 import { capacityFor, capacityRefusal } from '../../shared/guestCapacity';
 import { assertPositiveInt, assertValidEmail, assertValidIsoDate } from '../../shared/validation';
-import { captureAffiliateSnapshot, couponForNewUse, couponUnavailable, couponVersion, holdCouponRedemption, resolveMarketingAttribution, syncAffiliateCredit } from '../../marketing/model';
+import { assertInviteUse, captureAffiliateSnapshot, couponForNewUse, couponUnavailable, couponVersion, holdCouponRedemption, promotionCode, resolveCouponCode, resolveMarketingAttribution, syncAffiliateCredit } from '../../marketing/model';
 import { getEffectiveSettings, getGuestPolicy } from '../../settings/model';
 import { policySnapshot } from '../../shared/guestPolicy';
 import { type MarketingCapture } from '../../shared/marketingAttribution';
@@ -52,6 +52,11 @@ export type BookingInput = StayInput & {
 	archivedVillaReason?: string;
 	/** Release 2: optional coupon code; see holdCouponRedemption. */
 	couponCode?: string;
+	/**
+	 * The signed-in guest's own record (web form only). The invite rules check it as the
+	 * guest, as the POS does the order's customer, so a first-time guest's sign-up record is not an earlier one.
+	 */
+	guestCustomerId?: Id<'customers'>;
 	/** Release 3a: untrusted browser capture; resolved by resolveMarketingAttribution. Ignored for admin bookings. */
 	marketing?: MarketingCapture;
 	/** What the guest agreed to online; only guest-facing callers pass it (bookingTerms.ts). */
@@ -213,7 +218,10 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const { property, nights, quote } = await quoteBookableStay(ctx, input, { ...policy, admin: input.source === 'admin' });
 	const code = normalizeCouponCode(input.couponCode ?? '');
 	const rangeOffer = await currentStayRangeOffer(ctx, property, { checkIn: input.checkIn, checkOut: input.checkOut, nights }, code || undefined);
-	const coupon = code && !rangeOffer ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
+	// An ordinary coupon, or (GUEST_INVITES_ENABLED) a guest's invite code naming the stays friend offer.
+	const resolved = code && !rangeOffer ? await resolveCouponCode(ctx, code, 'stay') : null;
+	const coupon = resolved?.coupon ?? null;
+	const invite = resolved?.invite;
 	if (code && !coupon && !rangeOffer) couponUnavailable({ code: 'not_found' });
 	const rules = coupon ? await couponVersion(ctx, coupon._id, coupon.currentVersion) : null;
 	const offer = coupon && rules ? evaluateOffer({
@@ -229,6 +237,10 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 
 	const accessToken = crypto.randomUUID();
 	const { guestPhoneDigits, guestEmailNormalized } = guestLookupFields({ guestPhone, guestEmail });
+	// Friend offers: never the inviter, first visit only, once per guest. Checked before this stay exists.
+	if (invite && rules && offer?.couponStatus === 'applied') {
+		await assertInviteUse(ctx, { invite, guest: { customerId: input.guestCustomerId, emailNormalized: guestEmailNormalized, phoneDigits: guestPhoneDigits }, version: rules });
+	}
 	const createdAt = Date.now();
 	// The policy in force now: it sets the hold and is saved with the stay (its cancellation text stays this version).
 	const guestPolicy = await getGuestPolicy(ctx);
@@ -271,7 +283,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	});
 	if (coupon && offer?.couponStatus === 'applied') {
 		const redemptionId = await holdCouponRedemption(ctx, { coupon, couponVersion: coupon.currentVersion, discount: offer.discount, bookingId });
-		await ctx.db.patch(bookingId, { promotion: { couponId: coupon._id, couponVersion: coupon.currentVersion, code: coupon.code, discount: offer.discount, redemptionId } });
+		await ctx.db.patch(bookingId, { promotion: { couponId: coupon._id, couponVersion: coupon.currentVersion, code: promotionCode(coupon, invite), discount: offer.discount, redemptionId, ...(invite ? { invite } : {}) } });
 	}
 	const staffOrder = input.source === 'admin' || Boolean(guestEmail && (await findStaffGrantByEmail(ctx, guestEmail.toLowerCase()))?.role === 'owner');
 	const affiliateSnapshot = await captureAffiliateSnapshot(ctx, {

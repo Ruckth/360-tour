@@ -22,6 +22,9 @@ export const REFUSAL_LABELS: Record<CouponRefusalProblem, string> = {
   link_without_offer: "Link without an active offer",
   coupon_changed: "Savings changed at payment",
   coupon_worse: "Not used: the direct offer was better",
+  own_invite: "Guest’s own invite code",
+  not_new_guest: "Invite offer, not a first visit",
+  invite_used: "Invite offer already used",
 };
 
 const REFUSAL_SURFACES: Record<CouponRefusalSurface, string> = {

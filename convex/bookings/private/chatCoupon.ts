@@ -3,7 +3,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { resortTodayIso } from '../../shared/time';
 import { guestCouponFromHistory } from '../../shared/guestCouponCode';
 import { evaluateOffer, normalizeCouponCode, type OfferResult } from '../../shared/offers';
-import { couponForNewUse, couponVersion } from '../../marketing/model';
+import { couponForNewUse, couponVersion, resolveCouponCode } from '../../marketing/model';
 import { quoteBookableStay, type StayInput } from './bookingWrites';
 
 import type { ChatCouponSnapshot } from '../../shared/chatCouponTypes';
@@ -28,7 +28,8 @@ export async function quoteChatStay(ctx: QueryCtx | MutationCtx, input: StayInpu
   const stay = await quoteBookableStay(ctx, input);
   if (stay.property.rangedPrice) refuse('refused', 'Share the villa booking link so the guest can review the price range and deposit. Coupons are evaluated when the final price is set.');
   const code = normalizeCouponCode(input.couponCode ?? '');
-  const coupon = code ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
+  // A guest's invite code quotes the stays friend offer; who may use it is checked when the stay is booked.
+  const coupon = code ? (await resolveCouponCode(ctx, code, 'stay'))?.coupon ?? null : null;
   const rules = coupon ? await couponVersion(ctx, coupon._id, coupon.currentVersion) : null;
   let offer: OfferResult = evaluateOffer({
     lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: stay.property.slug,

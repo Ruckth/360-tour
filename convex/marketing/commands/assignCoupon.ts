@@ -1,6 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { marketingMutation } from '../../auth/model';
 import { appendRecordHistory } from '../../audit/model';
+import { getOrThrow } from '../catalogModel';
 
 export const assignCoupon = marketingMutation({
   permission: "partners",
@@ -14,8 +15,8 @@ export const assignCoupon = marketingMutation({
     if (!partner || partner.status === "archived")
       throw new ConvexError("Partner unavailable");
     if (args.couponId) {
-      const coupon = await ctx.db.get(args.couponId);
-      if (!coupon) throw new ConvexError("Coupon not found");
+      // Friend-offer system coupons are refused too: a partner on one would earn on every friend offer.
+      const coupon = await getOrThrow(ctx, "coupons", args.couponId);
       if (coupon.affiliateId && coupon.affiliateId !== partner._id)
         throw new ConvexError("Coupon already belongs to another partner");
       await ctx.db.patch(coupon._id, {

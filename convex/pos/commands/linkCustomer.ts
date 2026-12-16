@@ -19,8 +19,8 @@ export const linkCustomer = staffMutation({
 		const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
 		const order = await editableOrder(ctx, args.orderId, admin, args.swapOwner);
 		await linkOrderCustomer(ctx, order, customer, admin.email);
-		// A member's prices apply as soon as they are the payer (Customers Phase 4d).
-		if (await memberPricesStale(ctx, order._id)) await refreshOrder(ctx, order._id);
+		// A member's prices apply as soon as they are the payer (Customers Phase 4d); a friend offer re-checks who may use it.
+		if (order.promotion?.invite || await memberPricesStale(ctx, order._id)) await refreshOrder(ctx, order._id);
 		return { orderId: order._id };
 	}
 });

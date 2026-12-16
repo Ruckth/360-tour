@@ -330,7 +330,10 @@
       "minNightsOne": "再增加 1 晚即可使用此优惠码",
       "minNightsOther": "再增加 {count} 晚即可使用此优惠码",
       "minSubtotal": "再消费 {amount} 即可使用此优惠码",
-      "nothingEligible": "此优惠码不适用于别墅住宿"
+      "nothingEligible": "此优惠码不适用于别墅住宿",
+      "ownInvite": "这是你自己的邀请码",
+      "notNewGuest": "邀请优惠仅限首次到访",
+      "inviteUsed": "邀请优惠已使用过"
     }
   },
   "Chat": {
@@ -967,6 +970,9 @@
     "questionsByConcierge": "对此预订有疑问？请联系礼宾。",
     "messageConcierge": "联系礼宾",
     "bookAgain": "再次预订",
+    "inviteTitle": "邀请好友",
+    "inviteCreate": "获取我的邀请链接",
+    "inviteCreateFailed": "无法生成邀请链接，请重试",
     "pointsTitle": "我的积分",
     "currentBalance": "当前余额",
     "pointsAllExpire": "您的 {points} 积分将于 {date} 到期，还剩 {days} 天。每次获得新积分都会延长此日期。",

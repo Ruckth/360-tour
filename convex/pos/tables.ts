@@ -1,6 +1,7 @@
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { storedApprovalPayload, approvalStatus, storedApprovalStatus } from '../shared/staffTypes';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
+import { promotionInvite } from '../shared/inviteOffers';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { correctedTender, guestSaleSource, receiptCustomer, saleOrigin, tenderMethod, tenderProvider } from '../shared/financeValidators';
@@ -207,7 +208,9 @@ export const posTables = {
 			appliedAt: v.number(),
 			appliedBy: v.string(),
 			/** Release 3a: set when staff applied the coupon by scanning or pasting a marketing link. Coupon origin only. */
-			viaLinkId: v.optional(v.id('marketingLinks'))
+			viaLinkId: v.optional(v.id('marketingLinks')),
+			/** The friend offer came from this guest's invite code; `code` is the invite code. */
+			invite: v.optional(promotionInvite)
 		})),
 		affiliateSnapshot: v.optional(affiliateSnapshot),
 		createdBy: v.string(),

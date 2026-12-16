@@ -31,6 +31,10 @@ const REJECTING: ReadonlySet<CouponProblem["code"]> = new Set([
   "budget_used",
   // On a villa booking only a services coupon has nothing to discount.
   "nothing_eligible",
+  // Invite codes: about the guest, so no other villa or dates can fix them.
+  "own_invite",
+  "not_new_guest",
+  "invite_used",
 ]);
 
 export type CouponVerdict =
@@ -91,6 +95,12 @@ export function couponProblemMessage(problem: CouponProblem, format: CouponForma
       return { key: "problem.minSubtotal", values: { amount: format.money(Math.max(0, problem.minEligibleSubtotal - problem.eligibleSubtotal)) } };
     case "nothing_eligible":
       return { key: "problem.nothingEligible" };
+    case "own_invite":
+      return { key: "problem.ownInvite" };
+    case "not_new_guest":
+      return { key: "problem.notNewGuest" };
+    case "invite_used":
+      return { key: "problem.inviteUsed" };
   }
 }
 

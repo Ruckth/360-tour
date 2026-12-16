@@ -3,6 +3,7 @@ import { intakePreferencesValidator } from '../shared/intakeCatalog';
 import { intakeAnswersValidator } from '../shared/intakeRules';
 import { availabilityStatus, cancellationExceptionValidator, registrationRevealPurpose, termsAcceptanceValidator } from './validators';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
+import { promotionInvite } from '../shared/inviteOffers';
 import { stayRangeFinalValidator, stayRangeOfferValidator } from '../shared/stayRange';
 import { vatProfile } from '../shared/commerce/validators';
 import {
@@ -198,7 +199,9 @@ export const bookingsTables = {
 			couponVersion: v.number(),
 			code: v.string(),
 			discount: v.number(),
-			redemptionId: v.id('couponRedemptions')
+			redemptionId: v.id('couponRedemptions'),
+			/** The friend offer came from this guest's invite code; `code` is the invite code. */
+			invite: v.optional(promotionInvite)
 		})),
 		/** Release 3a: which marketing link brought a web or web-chat booking. Set once at creation; never on admin bookings. */
 		marketingAttribution: v.optional(marketingAttributionValidator),

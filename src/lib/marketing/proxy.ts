@@ -11,3 +11,9 @@ export function marketingSlugForPath(pathname: string): string | null {
 export function isInternalMarketingPath(path: string): boolean {
   return path.startsWith("/") && !path.startsWith("//") && !/[\\\s\u0000-\u001f\u007f]/.test(path);
 }
+
+/** A guest invite link, `/i/MALI7K` (any case, optional trailing slash), as its uppercase code. */
+export function inviteCodeForPath(pathname: string): string | null {
+  const match = /^\/i\/([A-Za-z0-9]{3,12})\/?$/.exec(pathname);
+  return match ? match[1].toUpperCase() : null;
+}

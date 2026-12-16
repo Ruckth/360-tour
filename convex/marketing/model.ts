@@ -5,3 +5,5 @@ export { couponForNewUse, couponUnavailable, couponVersion, holdCouponRedemption
 export { applyAffiliatePayout, captureAffiliateSnapshot, creditMoney, appendCreditChange, snapshotRefers, syncAffiliateCredit, type AffiliateSnapshot } from './affiliateCredits';
 export { readMarketingReport, reportSpend } from './reportRead';
 export { programmeAt, programmeVersion } from './private/programme';
+export { assertInviteUse, promotionCode, resolveCouponCode, syncInviteCoupons, type CouponSurface, type InviteItemLine, type ResolvedCoupon } from './inviteCoupons';
+export { inviteProblem, type InviteGuest } from './inviteRules';

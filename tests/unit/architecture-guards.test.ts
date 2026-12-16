@@ -424,6 +424,8 @@ const functionReferenceAllowlist: Record<string, string> = {
   "marketing/referralLedger:list": "Staged affiliate endpoint: Review and Overview lists.",
   "marketing/referralLedger:partnerBalances": "Staged affiliate endpoint: partner balances.",
   "marketing/commands/changeCreditPick:changeCreditPick": "Staged affiliate endpoint: Review › Change.",
+  "marketing/invites:listInviters": "Staged affiliate endpoint: Partners › Guests tab lists guest inviters.",
+  "marketing/invites:setInviterStatus": "Staged affiliate endpoint: Partners › Guests tab pauses or blocks a guest inviter.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

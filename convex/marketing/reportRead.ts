@@ -112,7 +112,8 @@ export async function readMarketingReport(
 	const addCoupon = (row: Doc<'coupons'>) => {
 		if (seenCoupons.has(row._id)) return;
 		seenCoupons.add(row._id);
-		append(data.coupons, { id: row._id, code: row.code, campaignId: row.campaignId, status: row.status });
+		// Friend offers stay counted; their row reads as the offer, never the system code.
+		append(data.coupons, { id: row._id, code: row.system ? `Friend offer · ${row.inviteCategory ?? 'invite'}` : row.code, campaignId: row.campaignId, status: row.status });
 	};
 	const seenCampaigns = new Set<Id<'marketingCampaigns'>>();
 	const addCampaign = (row: Doc<'marketingCampaigns'>) => {

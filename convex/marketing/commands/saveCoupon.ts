@@ -24,6 +24,10 @@ export const saveCoupon = marketingMutation({
 		await validateRuleProperties(ctx, rules, current?.branchIds);
 		const existing = await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique();
 		if (existing && existing._id !== couponId) throw new ConvexError({ code: 'coupon_code_taken', message: 'Coupon code taken. Choose a different code.' });
+		// A guest's invite code is a code too; an ordinary coupon would hide it.
+		if (await ctx.db.query('referralInviters').withIndex('by_code', q => q.eq('code', code)).unique()) {
+			throw new ConvexError({ code: 'coupon_code_taken', message: 'Coupon code taken. Choose a different code.' });
+		}
 		const audit = auditFields(admin);
 		const now = audit.updatedAt;
 		if (couponId && coupon && current) {

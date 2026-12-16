@@ -10,6 +10,7 @@ import { resortLocalParts } from '../shared/time';
 import { requireStaff } from '../auth/model';
 import { enforceRateLimit } from '../messaging/model';
 import { readMarketingReport, reportSpend } from './reportRead';
+import { resolveCouponCode } from './inviteCoupons';
 import { appendRecordHistory } from '../audit/model';
 
 export const getReport = marketingQuery({
@@ -129,7 +130,8 @@ export const noteCouponRefusal = publicMutation({
 			if (error instanceof Error && error.message.startsWith('Too many requests.')) return null;
 			throw error;
 		}
-		const coupon = await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique();
+		// A guest's invite code counts under its friend offer, so own_invite, not_new_guest and invite_used keep their labels.
+		const coupon = (await resolveCouponCode(ctx, code, args.surface === 'pos' ? 'items' : 'stay'))?.coupon;
 		const couponId = coupon?._id;
 		// A link without an offer has no coupon to look up; keep that reason rather than calling it an unknown code.
 		const problem = coupon || args.problem === 'link_without_offer' ? args.problem : 'not_found';

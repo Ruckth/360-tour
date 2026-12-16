@@ -58,6 +58,7 @@ describe("guest route tree", () => {
     "{-$locale}.account.index.tsx": "/{-$locale}/account/",
     "{-$locale}.account.bookings.index.tsx": "/{-$locale}/account/bookings/",
     "{-$locale}.account.bookings.$bookingKey.tsx": "/{-$locale}/account/bookings/$bookingKey",
+    "{-$locale}.account.invite.tsx": "/{-$locale}/account/invite",
     "{-$locale}.account.points.tsx": "/{-$locale}/account/points",
     "{-$locale}.account.settings.tsx": "/{-$locale}/account/settings",
     "{-$locale}.account.wallet.tsx": "/{-$locale}/account/wallet",

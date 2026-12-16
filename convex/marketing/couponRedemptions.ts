@@ -7,6 +7,7 @@ import { evaluateOffer, type CouponProblem, type CouponRules } from '../shared/o
 import { roundMoney } from '../shared/orderMath';
 import { stayMoney } from '../shared/stayMoney';
 import { refuse } from '../shared/refuse';
+import { inviteProblem } from './inviteRules';
 
 export type HoldInput = { coupon: Doc<'coupons'>; couponVersion: number; discount: number; bookingId: Id<'bookings'> };
 
@@ -18,7 +19,8 @@ export function couponUnavailable(problem: CouponProblem): never {
 		sold_out: 'This coupon has no uses left.', budget_used: 'This coupon has reached its discount budget.',
 		wrong_property: 'This coupon does not apply to this villa.', stay_outside_dates: 'This coupon does not cover your stay dates.',
 		min_nights: problem.code === 'min_nights' ? `Add ${problem.missingNights} more night${problem.missingNights === 1 ? '' : 's'} to use this offer.` : '',
-		min_subtotal: 'Your stay does not meet the minimum spend for this coupon.', nothing_eligible: 'This coupon does not apply to accommodation.'
+		min_subtotal: 'Your stay does not meet the minimum spend for this coupon.', nothing_eligible: 'This coupon does not apply to accommodation.',
+		own_invite: 'This is your own invite code.', not_new_guest: 'Invite offers are for first visits.', invite_used: 'An invite offer has already been used.'
 	};
 	throw new ConvexError({ code: 'coupon_unavailable', message: messages[problem.code], problem });
 }
@@ -84,6 +86,16 @@ export async function syncCouponRedemption(ctx: MutationCtx, booking: Doc<'booki
 		const problem = availability(coupon, rules, redemption.discount);
 		if (problem && !paid) {
 			throw new ConvexError({ code: 'coupon_unavailable', message: `${redemption.code} has no uses left, so this booking can't reopen at its coupon price. Raise the coupon's limit, or create a new booking.` });
+		}
+		// A friend offer reopens only for a guest who may still use it (no other stay took it meanwhile).
+		const invite = booking.promotion.invite;
+		const inviteRefusal = invite && !paid ? await inviteProblem(ctx, {
+			invite, version: await couponVersion(ctx, coupon._id, redemption.couponVersion), exclude: { bookingId: booking._id },
+			guest: { customerId: booking.customerId, emailNormalized: booking.guestEmailNormalized, phoneDigits: booking.guestPhoneDigits },
+		}) : null;
+		if (inviteRefusal) {
+			throw new ConvexError({ code: 'coupon_unavailable', problem: inviteRefusal,
+				message: `This guest can no longer use the invite offer ${booking.promotion.code}, so this booking can't reopen at its invite price. Create a new booking.` });
 		}
 		// Only actual captured money may recover an exhausted reservation.
 		overLimit = problem ? true : undefined;
@@ -173,7 +185,8 @@ export async function consumeOrderCoupon(ctx: MutationCtx, orderId: Id<'orders'>
 		});
 		await ctx.db.patch(coupon._id, { used: coupon.used + 1, discountGranted: roundMoney(coupon.discountGranted + promotion.discount) });
 		// The receipt names the code the coupon has when it is used (it may be renamed before its first use).
-		promotion = { ...promotion, code: coupon.code };
+		// A friend offer keeps the invite code the guest gave (the system coupon's own code is never shown).
+		promotion = { ...promotion, code: promotion.invite ? promotion.code : coupon.code };
 	}
 	await ctx.db.patch(orderId, { promotion: { ...promotion, redemptionId } });
 }

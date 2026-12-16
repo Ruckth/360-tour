@@ -30,7 +30,9 @@ export type PosCouponProblem =
 	/** Shop W12a: the order or a covered row is not in the coupon currency (THB). */
 	| { code: 'wrong_currency' }
 	/** No longer produced (the expandedCouponScopes switch is gone); kept because orders may have stored it. */
-	| { code: 'scopes_off' };
+	| { code: 'scopes_off' }
+	/** An invite code needs the friend's profile on the order, with a phone or email the invite rules can check. */
+	| { code: 'invite_needs_customer' };
 
 const plain = <C extends string>(code: C) => v.object({ code: v.literal(code) });
 /** Stored on `orders.promotion.problem`; mirrors PosCouponProblem exactly. */
@@ -43,7 +45,8 @@ export const posCouponProblemValidator = v.union(
 	v.object({ code: v.literal('min_nights'), minNights: v.number(), missingNights: v.number() }),
 	v.object({ code: v.literal('min_subtotal'), minEligibleSubtotal: v.number(), eligibleSubtotal: v.number() }),
 	plain('nothing_eligible'), plain('villa_only'), plain('already_on_stay'), plain('order_too_large'), plain('link_without_offer'),
-	v.object({ code: v.literal('not_covered'), covers: v.array(couponCover) }), plain('wrong_branch'), plain('branch_unknown'), plain('wrong_currency'), plain('scopes_off')
+	v.object({ code: v.literal('not_covered'), covers: v.array(couponCover) }), plain('wrong_branch'), plain('branch_unknown'), plain('wrong_currency'), plain('scopes_off'),
+	plain('own_invite'), plain('not_new_guest'), plain('invite_used'), plain('invite_needs_customer')
 );
 // Compile-time check that the validator and the type agree in both directions.
 type StoredProblem = Infer<typeof posCouponProblemValidator>;
@@ -199,6 +202,10 @@ export function posCouponMessage(problem: PosCouponProblem): string {
 		case 'branch_unknown': return 'This code is only for some branches, and this order has no branch yet. Add an item from the branch first.';
 		case 'wrong_currency': return 'This code is for bills in Thai baht.';
 		case 'scopes_off': return 'Codes for add-ons, products or branches are switched off, so this code can’t be applied now.';
+		case 'own_invite': return 'This is the customer’s own invite code. Invite codes are for their friends.';
+		case 'not_new_guest': return 'Invite offers are for a first visit, and this customer has been here before.';
+		case 'invite_used': return 'This customer has already used an invite offer.';
+		case 'invite_needs_customer': return 'Link the friend’s customer profile to use an invite offer. The profile needs their phone or email.';
 	}
 }
 
