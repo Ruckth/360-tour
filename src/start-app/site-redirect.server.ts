@@ -6,13 +6,40 @@ import { adminRedirectPath } from "@/components/admin/admin-routes";
 import { defaultLocale, isLocale, locales, localizeHref, stripLocalePrefix } from "@/i18n/routing";
 import { bypassesI18n } from "@/lib/i18n-exempt";
 import { isMarketingBot } from "@/lib/marketing/bot";
-import { isInternalMarketingPath, marketingSlugForPath } from "@/lib/marketing/proxy";
+import { inviteCodeForPath, isInternalMarketingPath, marketingSlugForPath } from "@/lib/marketing/proxy";
 import { isSecretPath } from "./guest/secret-route";
 import { requestLanguage } from "./locale-preference.server";
+
+/** The visitor's language: the saved choice, else the browser's, else the default. */
+function preferredLocale(request: Request) {
+  const cookie = getCookie("NEXT_LOCALE");
+  return cookie && isLocale(cookie) ? cookie : requestLanguage(request.headers.get("accept-language")) ?? defaultLocale;
+}
+
+/**
+ * `/i/<code>` opens the resort's home in the visitor's language with `?invite=<CODE>`
+ * when the code names an active inviter (GUEST_INVITES_ENABLED); anything else falls through to routing.
+ */
+async function inviteRedirect(request: Request, url: URL) {
+  const code = inviteCodeForPath(url.pathname);
+  if (!code || !import.meta.env.VITE_CONVEX_URL) return;
+  const client = new ConvexHttpClient(import.meta.env.VITE_CONVEX_URL);
+  try {
+    if (!await client.query(api.marketing.invites.resolve, { code })) return;
+  } catch { return; /* An unresolvable invite continues through normal routing. */ }
+  waitUntil(client.mutation(api.marketing.invites.recordOpen, {
+    code, bot: isMarketingBot(request.headers.get("user-agent")),
+  }).catch(() => undefined));
+  const target = new URL(localizeHref("/", preferredLocale(request)), url);
+  target.searchParams.set("invite", code);
+  return new Response(null, { status: 302, headers: { location: target.href, "cache-control": "no-store" } });
+}
 
 export async function siteRedirect(request: Request) {
   const url = new URL(request.url);
   const { pathname } = url;
+  const invite = await inviteRedirect(request, url);
+  if (invite) return invite;
   const slug = marketingSlugForPath(pathname);
   if (slug && import.meta.env.VITE_CONVEX_URL) {
     const client = new ConvexHttpClient(import.meta.env.VITE_CONVEX_URL);

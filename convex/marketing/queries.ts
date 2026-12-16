@@ -119,7 +119,8 @@ export const listCoupons = marketingQuery({
 	args: { status: v.optional(publishStatus) },
 	handler: async (ctx, args): Promise<CouponRow[]> => {
 		const coupons = await ctx.db.query('coupons').withIndex('by_status', q => args.status ? q.eq('status', args.status) : q).take(500);
-		return Promise.all(coupons.map(coupon => enrichCoupon(ctx, coupon)));
+		// Friend-offer system coupons are managed by the invite programme, never edited or picked here.
+		return Promise.all(coupons.filter(coupon => !coupon.system).map(coupon => enrichCoupon(ctx, coupon)));
 	}
 });
 

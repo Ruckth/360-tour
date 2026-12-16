@@ -330,7 +330,10 @@
       "minNightsOne": "Add 1 more night to use this code",
       "minNightsOther": "Add {count} more nights to use this code",
       "minSubtotal": "Spend {amount} more to use this code",
-      "nothingEligible": "This code isn't for villa stays"
+      "nothingEligible": "This code isn't for villa stays",
+      "ownInvite": "This is your own invite code",
+      "notNewGuest": "Invite offers are for first visits",
+      "inviteUsed": "An invite offer has already been used"
     }
   },
   "Chat": {
@@ -967,6 +970,9 @@
     "questionsByConcierge": "Questions about this booking? Message the concierge.",
     "messageConcierge": "Message the concierge",
     "bookAgain": "Book again",
+    "inviteTitle": "Invite friends",
+    "inviteCreate": "Get my invite link",
+    "inviteCreateFailed": "We couldn't make your invite link. Try again",
     "pointsTitle": "My points",
     "currentBalance": "Current balance",
     "pointsAllExpire": "Your {points} points expire on {date}, in {days, plural, one {# day} other {# days}}. Each new earning extends this date.",

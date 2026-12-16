@@ -10,6 +10,7 @@ import type { CouponRow, LinkRow, SlugCheck } from '../shared/marketingTypes';
 import { couponItemKind, MAX_COUPON_BRANCHES, normalizeCouponTargets, type CouponTargetProblem } from '../shared/guestCouponScope';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory } from '../audit/model';
+import { resolveCouponCode } from './inviteCoupons';
 
 export const publishStatus = v.union(v.literal('draft'), v.literal('active'), v.literal('paused'), v.literal('archived'));
 
@@ -67,7 +68,8 @@ export function validatedCouponCode(raw: string) {
 
 export async function getOrThrow<Table extends 'marketingCampaigns' | 'marketingLinks' | 'coupons'>(ctx: QueryCtx, table: Table, id: Id<Table>): Promise<Doc<Table>> {
 	const row = await ctx.db.get(id);
-	if (!row) {
+	// Friend-offer system coupons belong to the invite programme; staff never edit, publish or link them.
+	if (!row || ('system' in row && row.system)) {
 		const label = { marketingCampaigns: 'Campaign', marketingLinks: 'Link', coupons: 'Coupon' }[table];
 		throw new ConvexError({ code: `${label.toLowerCase()}_not_found`, message: `${label} not found. Refresh and choose an existing ${label.toLowerCase()}.` });
 	}
@@ -227,7 +229,10 @@ export async function quote(ctx: QueryCtx, args: TestQuoteArgs, adminTest: boole
 		throw new ConvexError({ code: 'invalid_quote_total', message: 'The quote total is too large. Reduce the stay length or service amounts.' });
 	}
 	const code = normalizeCouponCode(args.code);
-	const coupon = proposed ? proposed.coupon : code ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
+	// A guest's invite code quotes its friend offer (GUEST_INVITES_ENABLED); who may use it is checked at booking.
+	const surface = hasStay ? 'stay' : 'items';
+	const coupon = proposed ? proposed.coupon : code
+		? (await resolveCouponCode(ctx, code, surface, { lines: (args.services ?? []).map(service => ({ kind: 'service' as const, amount: service.amount })) }))?.coupon ?? null : null;
 	const rules = proposed?.rules ?? (coupon ? await currentRules(ctx, coupon) : null);
 	if (!hasStay && rules && rules.scope !== 'services') {
 		throw new ConvexError({ code: 'stay_required', message: 'Choose a villa and stay dates for this coupon.' });

@@ -231,7 +231,9 @@ export const couponRefusalProblemValidator = v.union(
 	v.literal('budget_used'), v.literal('wrong_property'), v.literal('stay_outside_dates'), v.literal('min_nights'),
 	v.literal('min_subtotal'), v.literal('nothing_eligible'),
 	v.literal('villa_only'), v.literal('already_on_stay'), v.literal('order_too_large'), v.literal('link_without_offer'),
-	v.literal('coupon_changed'), v.literal('coupon_worse')
+	v.literal('coupon_changed'), v.literal('coupon_worse'),
+	// Invite-code refusals.
+	v.literal('own_invite'), v.literal('not_new_guest'), v.literal('invite_used')
 );
 export type CouponRefusalProblem = Infer<typeof couponRefusalProblemValidator>;
 export const COUPON_REFUSAL_PROBLEMS: readonly CouponRefusalProblem[] = couponRefusalProblemValidator.members.map(m => m.value);

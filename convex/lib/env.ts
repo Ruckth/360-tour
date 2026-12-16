@@ -46,4 +46,6 @@ export const flags = {
   affiliateProgramme: () => process.env.AFFILIATE_PROGRAMME_ENABLED === 'true',
   /** Partner sign-in, invite links and the /partners portal. Off unless 'true'. */
   partnerPortal: () => process.env.PARTNER_PORTAL_ENABLED === 'true',
+  /** Guest invite codes, `/i/` links and friend offers on the coupon path. Off = today's coupons. */
+  guestInvites: () => process.env.GUEST_INVITES_ENABLED === 'true',
 };

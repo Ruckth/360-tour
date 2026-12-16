@@ -298,6 +298,12 @@ export function couponProblemMessage(problem: CouponProblem): string {
       return `Spend ${formatMoney(Math.max(0, problem.minEligibleSubtotal - problem.eligibleSubtotal))} more to use this offer`;
     case "nothing_eligible":
       return "Nothing in this quote is covered by this code";
+    case "own_invite":
+      return "This is the guest’s own invite code";
+    case "not_new_guest":
+      return "Invite offers are for a guest’s first visit";
+    case "invite_used":
+      return "This guest has already used an invite offer";
   }
 }
 
@@ -326,6 +332,12 @@ export function couponProblemTitle(problem: CouponProblem): string {
       return "Minimum spend";
     case "nothing_eligible":
       return "Not in scope";
+    case "own_invite":
+      return "Own invite";
+    case "not_new_guest":
+      return "Not a first visit";
+    case "invite_used":
+      return "Invite used";
   }
 }
 

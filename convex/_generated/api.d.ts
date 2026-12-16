@@ -223,6 +223,9 @@ import type * as marketing_commands_setCouponStatus from "../marketing/commands/
 import type * as marketing_commands_setLinkStatus from "../marketing/commands/setLinkStatus.js";
 import type * as marketing_commands_unlinkPartnerAccount from "../marketing/commands/unlinkPartnerAccount.js";
 import type * as marketing_couponRedemptions from "../marketing/couponRedemptions.js";
+import type * as marketing_inviteCoupons from "../marketing/inviteCoupons.js";
+import type * as marketing_inviteRules from "../marketing/inviteRules.js";
+import type * as marketing_invites from "../marketing/invites.js";
 import type * as marketing_maintenance from "../marketing/maintenance.js";
 import type * as marketing_model from "../marketing/model.js";
 import type * as marketing_partnerProfiles from "../marketing/partnerProfiles.js";
@@ -416,6 +419,7 @@ import type * as pos_private_paymentReview from "../pos/private/paymentReview.js
 import type * as pos_private_profitFees from "../pos/private/profitFees.js";
 import type * as pos_private_profitReceipt from "../pos/private/profitReceipt.js";
 import type * as pos_private_receiptLinkModel from "../pos/private/receiptLinkModel.js";
+import type * as pos_private_referralCredit from "../pos/private/referralCredit.js";
 import type * as pos_private_retailRange from "../pos/private/retailRange.js";
 import type * as pos_private_retailStock from "../pos/private/retailStock.js";
 import type * as pos_private_returnEffects from "../pos/private/returnEffects.js";
@@ -563,6 +567,7 @@ import type * as shared_imageUrls from "../shared/imageUrls.js";
 import type * as shared_inboxTypes from "../shared/inboxTypes.js";
 import type * as shared_intakeCatalog from "../shared/intakeCatalog.js";
 import type * as shared_intakeRules from "../shared/intakeRules.js";
+import type * as shared_inviteOffers from "../shared/inviteOffers.js";
 import type * as shared_lineQuota from "../shared/lineQuota.js";
 import type * as shared_loyalty from "../shared/loyalty.js";
 import type * as shared_marketingAccess from "../shared/marketingAccess.js";
@@ -841,6 +846,9 @@ declare const fullApi: ApiFromModules<{
   "marketing/commands/setLinkStatus": typeof marketing_commands_setLinkStatus;
   "marketing/commands/unlinkPartnerAccount": typeof marketing_commands_unlinkPartnerAccount;
   "marketing/couponRedemptions": typeof marketing_couponRedemptions;
+  "marketing/inviteCoupons": typeof marketing_inviteCoupons;
+  "marketing/inviteRules": typeof marketing_inviteRules;
+  "marketing/invites": typeof marketing_invites;
   "marketing/maintenance": typeof marketing_maintenance;
   "marketing/model": typeof marketing_model;
   "marketing/partnerProfiles": typeof marketing_partnerProfiles;
@@ -1034,6 +1042,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/profitFees": typeof pos_private_profitFees;
   "pos/private/profitReceipt": typeof pos_private_profitReceipt;
   "pos/private/receiptLinkModel": typeof pos_private_receiptLinkModel;
+  "pos/private/referralCredit": typeof pos_private_referralCredit;
   "pos/private/retailRange": typeof pos_private_retailRange;
   "pos/private/retailStock": typeof pos_private_retailStock;
   "pos/private/returnEffects": typeof pos_private_returnEffects;
@@ -1181,6 +1190,7 @@ declare const fullApi: ApiFromModules<{
   "shared/inboxTypes": typeof shared_inboxTypes;
   "shared/intakeCatalog": typeof shared_intakeCatalog;
   "shared/intakeRules": typeof shared_intakeRules;
+  "shared/inviteOffers": typeof shared_inviteOffers;
   "shared/lineQuota": typeof shared_lineQuota;
   "shared/loyalty": typeof shared_loyalty;
   "shared/marketingAccess": typeof shared_marketingAccess;

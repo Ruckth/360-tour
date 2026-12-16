@@ -1,4 +1,5 @@
 import { v } from 'convex/values';
+import { friendOfferView } from '../shared/inviteOffers';
 
 // Published no-login response contracts. Fields are selected by each owning endpoint.
 export const accessCurrentResult = v.union(v.object({
@@ -86,6 +87,12 @@ export const publicPreviewCouponResult = v.object({
 "eligibleSubtotal": v.number(),
 }), v.object({
 "code": v.literal("nothing_eligible"),
+}), v.object({
+"code": v.literal("own_invite"),
+}), v.object({
+"code": v.literal("not_new_guest"),
+}), v.object({
+"code": v.literal("invite_used"),
 }))),
 "directDiscount": v.number(),
 "couponDiscount": v.number(),
@@ -99,3 +106,11 @@ export const publicPreviewCouponResult = v.object({
 });
 
 export const reportNoteCouponRefusalResult = v.null();
+
+// Guest invites. The friend sees the inviter's first name and the offers, nothing else.
+export const publicResolveInviteResult = v.union(v.null(), v.object({
+"firstName": v.string(),
+"offers": v.array(friendOfferView),
+}));
+
+export const publicRecordInviteOpenResult = v.null();

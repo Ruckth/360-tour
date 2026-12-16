@@ -66,7 +66,13 @@ export type CouponProblem =
 	| { code: 'stay_outside_dates'; stayFrom?: string; stayTo?: string }
 	| { code: 'min_nights'; minNights: number; missingNights: number }
 	| { code: 'min_subtotal'; minEligibleSubtotal: number; eligibleSubtotal: number }
-	| { code: 'nothing_eligible' };
+	| { code: 'nothing_eligible' }
+	/** Invite codes: the guest is the inviter (same customer, email or phone). */
+	| { code: 'own_invite' }
+	/** Friend offers are for a first visit; this guest has stayed or bought before. */
+	| { code: 'not_new_guest' }
+	/** This guest already used an invite offer. */
+	| { code: 'invite_used' };
 
 export type OfferResult = {
 	subtotal: number;

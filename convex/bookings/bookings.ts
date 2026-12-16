@@ -30,6 +30,7 @@ import { activeCheck } from './private/transferCheck';
 import { stayCalendar } from './private/tripAccess';
 import { refuse } from '../shared/refuse';
 import { canonicalPhone } from '../shared/phone';
+import { linkedGuest } from '../pos/model';
 
 function assertBookingAccess(
 	booking: Doc<'bookings'>,
@@ -142,8 +143,11 @@ export const create = publicMutation({
 		if (policyRevision !== undefined && policyRevision !== (await getGuestPolicy(ctx)).policyRevision) {
 			throw new ConvexError({ code: 'policy_changed', message: 'The booking terms changed. Review them and agree again.' });
 		}
+		// A signed-in guest's linked record is who they are for invite offers.
+		const identity = args.couponCode ? await ctx.auth.getUserIdentity() : null;
+		const guest = identity ? await linkedGuest({ ...ctx, identity }) : null;
 		try {
-			const result = await createBookingRecord(ctx, { ...args, source: 'web', termsAcceptance });
+			const result = await createBookingRecord(ctx, { ...args, source: 'web', termsAcceptance, ...(guest ? { guestCustomerId: guest.customer._id } : {}) });
       if (key) await ctx.db.insert('bookingCreateAttempts', { key, actor: 'guest:web', bookingId: result.bookingId, fingerprint, recordedAt: Date.now(), quotedTotal });
       return { ...result, quotedTotal };
 		} catch (error) {

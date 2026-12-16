@@ -330,7 +330,10 @@
       "minNightsOne": "Añade 1 noche más para usar este código",
       "minNightsOther": "Añade {count} noches más para usar este código",
       "minSubtotal": "Gasta {amount} más para usar este código",
-      "nothingEligible": "Este código no es válido para estancias en villa"
+      "nothingEligible": "Este código no es válido para estancias en villa",
+      "ownInvite": "Este es tu propio código de invitación",
+      "notNewGuest": "Las ofertas de invitación son solo para la primera visita",
+      "inviteUsed": "Ya se ha usado una oferta de invitación"
     }
   },
   "Chat": {
@@ -967,6 +970,9 @@
     "questionsByConcierge": "¿Preguntas sobre esta reserva? Escribe al conserje.",
     "messageConcierge": "Escribir al conserje",
     "bookAgain": "Reservar de nuevo",
+    "inviteTitle": "Invitar a amigos",
+    "inviteCreate": "Obtener mi enlace de invitación",
+    "inviteCreateFailed": "No pudimos crear tu enlace de invitación. Inténtalo de nuevo",
     "pointsTitle": "Mis puntos",
     "currentBalance": "Saldo actual",
     "pointsAllExpire": "Tus {points} puntos caducan el {date}, en {days, plural, one {# día} other {# días}}. Cada nuevo punto ganado amplía esta fecha.",

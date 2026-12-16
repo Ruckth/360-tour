@@ -6,6 +6,7 @@ import { couponItemKind } from '../shared/guestCouponScope';
 import { programmeSettingsValidator } from '../shared/referralProgram';
 import { partValidator, payeeValidator, stageValidator } from '../shared/referralLedger';
 import { partnerLocale, partnerPayee, partnerPayoutMethod } from '../shared/partnerPayout';
+import { inviteCategory, newGuestRule } from '../shared/inviteOffers';
 
 // Owned by marketing; assembled only by convex/schema.ts.
 export const marketingTables = {
@@ -236,7 +237,10 @@ export const marketingTables = {
 		heldDiscount: v.optional(v.number()),
 		createdAt: v.number(),
 		updatedAt: v.number(),
-		updatedByEmail: v.string()
+		updatedByEmail: v.string(),
+		// A friend-offer coupon (one per category, code `__invite_<category>`), never typed or listed.
+		system: v.optional(v.literal('invite')),
+		inviteCategory: v.optional(inviteCategory)
 	})
 		.index('by_code', ['code'])
 		.index('by_status', ['status'])
@@ -292,7 +296,10 @@ export const marketingTables = {
 		discountBudget: v.optional(v.number()),
 		terms: v.optional(v.string()),
 		createdAt: v.number(),
-		createdByEmail: v.string()
+		createdByEmail: v.string(),
+		// Friend-offer rules, checked at hold and again at payment (marketing/inviteCoupons.ts).
+		newGuest: v.optional(newGuestRule),
+		onePerGuest: v.optional(v.boolean())
 	}).index('by_coupon_and_version', ['couponId', 'version']),
 
 	// Affiliate programme settings, referral ledger and statements.
@@ -349,7 +356,7 @@ export const marketingTables = {
 		.index('by_customerId_and_createdAt', ['customerId', 'createdAt'])
 		.index('by_payeeKind_and_voucherId', ['payeeKind', 'voucherId']),
 
-	// Partner statements per payout period.
+	// Skeleton: PR6 adds money, tax and payment fields.
 	affiliateStatements: defineTable({
 		affiliateId: v.id('marketingAffiliates'),
 		periodFrom: v.string(),
@@ -378,5 +385,19 @@ export const marketingTables = {
 		termsAcceptedAt: v.optional(v.number()),
 		changedAt: v.optional(v.number()),
 		revision: v.number()
-	}).index('by_affiliateId', ['affiliateId'])
+	}).index('by_affiliateId', ['affiliateId']),
+
+	// A returning guest's personal invite code (`/i/<code>`). Unique against coupons.by_code.
+	referralInviters: defineTable({
+		customerId: v.id('customers'),
+		code: v.string(),
+		status: v.union(v.literal('active'), v.literal('paused'), v.literal('blocked')),
+		/** Human opens of the `/i/` link (bots are not counted). */
+		opens: v.number(),
+		/** Why staff paused or blocked the code. */
+		statusReason: v.optional(v.string()),
+		createdAt: v.number(),
+		updatedAt: v.number(),
+		updatedByEmail: v.optional(v.string())
+	}).index('by_code', ['code']).index('by_customerId', ['customerId'])
 };

@@ -25,3 +25,5 @@ export { markChaseStale, markOrderChaseStale } from './private/customerChaseQueu
 export { schedulePointsSource } from './private/loyaltyQueue';
 export { serviceAttendeeForTurn, confirmServiceAttendee } from './private/guestIdentity';
 export { saleCompletion } from './private/saleCompletion';
+export { issueReferralCredit, revokeReferralCredit, REFERRAL_CREDIT_LABEL } from './private/referralCredit';
+export { guestOwnerIds, linkedGuest } from './private/guestSession';

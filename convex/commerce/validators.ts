@@ -89,6 +89,8 @@ export const voucherSource = v.union(
   v.object({ kind: v.literal('refund_credit'), voucherId: v.id('vouchers'), orderId: v.id('orders'), returnId: v.optional(v.id('orderReturns')) }),
   // Prepaid guest credit (Customers Phase 4c): one account per customer and selling branch, no code, no end.
   v.object({ kind: v.literal('credit') }),
+  // An inviter's reward, goodwill-only resort credit that expires (pos/private/referralCredit.ts).
+  v.object({ kind: v.literal('referral'), creditId: v.id('affiliateCredits') }),
 );
 
 export const saleSwitch = v.union(v.literal('off'), v.literal('managers'), v.literal('everyone'));

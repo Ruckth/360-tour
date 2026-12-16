@@ -1,7 +1,7 @@
 import { internal } from '../../_generated/api';
 import { ConvexError, v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
-import { couponVersion, holdCouponRedemption, quoteCouponBooking, repriceCouponBooking } from '../../marketing/model';
+import { couponVersion, holdCouponRedemption, inviteProblem, promotionCode, quoteCouponBooking, repriceCouponBooking, resolveCouponCode } from '../../marketing/model';
 import { assertNotOnOpenOrder } from '../../pos/model';
 import { assertBookingRevision, assertNoLiveCheckout, cleanReason } from '../../shared/bookingMoney';
 import { demoCode } from '../../shared/codes';
@@ -38,7 +38,9 @@ export const finalizeStayRange = adminMutation({
     const code = offer.couponCode;
     const property = booking.promotion ? await ctx.db.get(booking.propertyId) : null;
     const priorCoupon = property ? await quoteCouponBooking(ctx, booking, { ...property, slug: offer.propertySlug, pricePerNight: args.rate, directDiscountPercent: offer.directDiscountPercent }, offer) : null;
-    const coupon = code && !priorCoupon ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
+    const resolved = code && !priorCoupon ? await resolveCouponCode(ctx, code, 'stay') : null;
+    const coupon = resolved?.coupon ?? null;
+    const invite = resolved?.invite;
     const rules = coupon ? await couponVersion(ctx, coupon._id, coupon.currentVersion) : null;
     const discount = coupon && rules ? evaluateOffer({
       lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: offer.propertySlug,
@@ -47,13 +49,19 @@ export const finalizeStayRange = adminMutation({
       coupon: { ...rules, code: coupon.code, version: coupon.currentVersion, status: coupon.status,
         used: coupon.used, discountGranted: coupon.discountGranted, held: coupon.held, heldDiscount: coupon.heldDiscount },
     }) : undefined;
+    // A friend offer this guest can't use (their own code, not a first visit, already used) is left off, like any invalid code.
+    const inviteRefused = invite && rules && discount?.couponStatus === 'applied' ? await inviteProblem(ctx, {
+      invite, version: rules, exclude: { bookingId: booking._id },
+      guest: { customerId: booking.customerId, emailNormalized: booking.guestEmailNormalized, phoneDigits: booking.guestPhoneDigits },
+    }) : null;
+    const couponApplies = discount?.couponStatus === 'applied' && !inviteRefused;
     let promotion = priorCoupon?.pricing.promotion;
     if (priorCoupon) await repriceCouponBooking(ctx, priorCoupon);
-    if (coupon && discount?.couponStatus === 'applied') {
+    if (coupon && discount && couponApplies) {
       const redemptionId = await holdCouponRedemption(ctx, { coupon, couponVersion: coupon.currentVersion, discount: discount.discount, bookingId: booking._id });
-      promotion = { couponId: coupon._id, couponVersion: coupon.currentVersion, code: coupon.code, discount: discount.discount, redemptionId };
+      promotion = { couponId: coupon._id, couponVersion: coupon.currentVersion, code: promotionCode(coupon, invite), discount: discount.discount, redemptionId, ...(invite ? { invite } : {}) };
     }
-    const total = priorCoupon?.pricing.total ?? (discount?.couponStatus === 'applied' ? discount.total : quote.directTotal);
+    const total = priorCoupon?.pricing.total ?? (discount && couponApplies ? discount.total : quote.directTotal);
     const netPaid = stayMoney(booking).net;
     const settled = netPaid >= total;
     const now = Date.now();

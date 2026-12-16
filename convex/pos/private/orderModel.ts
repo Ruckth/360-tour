@@ -10,7 +10,8 @@ import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
 import { serviceMinutes } from '../../shared/appointmentWindow';
 import { attemptKey } from '../../shared/bookingMoney';
-import { couponVersion } from '../../marketing/model';
+import { couponVersion, inviteProblem } from '../../marketing/model';
+import type { PromotionInvite } from '../../shared/inviteOffers';
 import { resortTodayIso } from '../../shared/time';
 import { correctedTender } from '../../shared/financeValidators';
 import { feeBlocker, feePriceBlocker, liveFees, otherFeeMessage, readOrderProjection } from './orderLifecycle';
@@ -193,7 +194,7 @@ export function couponSellingBranch(order: Pick<Doc<'orders'>, 'stockBranchId'>,
  * a marketer stops a promotion, so lowering them stops open orders too. The order's stored currency
  * and selling branch are checked against the version's (shop W12a).
  */
-export async function quoteOrderCoupon(ctx: ReadCtx, order: Pick<Doc<'orders'>, 'currency' | 'stockBranchId'>, lines: CouponQuoteLine[], couponId: Id<'coupons'>, version: number, extraBookingId?: Id<'bookings'>, booking: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null> = id => ctx.db.get(id), today = resortTodayIso()): Promise<OrderCouponResult> {
+export async function quoteOrderCoupon(ctx: ReadCtx, order: Pick<Doc<'orders'>, 'currency' | 'stockBranchId'> & Partial<Pick<Doc<'orders'>, '_id' | 'customerId' | 'promotion'>>, lines: CouponQuoteLine[], couponId: Id<'coupons'>, version: number, extraBookingId?: Id<'bookings'>, booking: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null> = id => ctx.db.get(id), today = resortTodayIso()): Promise<OrderCouponResult> {
 	const coupon = await ctx.db.get(couponId);
 	if (!coupon) return { ok: false, problem: { code: 'not_found' } };
 	const rules = await couponVersion(ctx, couponId, version);
@@ -204,11 +205,29 @@ export async function quoteOrderCoupon(ctx: ReadCtx, order: Pick<Doc<'orders'>, 
 	for (const bookingId of attachedStays) {
 		if ((await booking(bookingId))?.promotion?.couponId === couponId) usedOnAttachedStay = true;
 	}
-	return evaluateOrderCoupon({
+	const result = evaluateOrderCoupon({
 		lines: lines.map(line => ({ ...line, id: line._id })), today, usedOnAttachedStay,
 		currency: order.currency, branchId: couponSellingBranch(order, lines),
 		coupon: { ...rules, usageLimit: limits.usageLimit, discountBudget: limits.discountBudget, code: coupon.code, version, status: coupon.status,
 			used: coupon.used, held: coupon.held, discountGranted: coupon.discountGranted, heldDiscount: coupon.heldDiscount }
+	});
+	// A friend offer also needs a guest who may use it, re-checked on every change and at payment.
+	const invite = order.promotion?.couponId === couponId ? order.promotion.invite : undefined;
+	if (!result.ok || !invite) return result;
+	const problem = await orderInviteProblem(ctx, order, invite, rules);
+	return problem ? { ok: false, problem } : result;
+}
+
+/**
+ * Whether the order's customer may use the friend offer. The invite rules need someone
+ * to check, so a walk-in sale, or a profile with neither phone nor email, can't use one.
+ */
+export async function orderInviteProblem(ctx: ReadCtx, order: Partial<Pick<Doc<'orders'>, '_id' | 'customerId'>>, invite: PromotionInvite, rules: Pick<Doc<'couponVersions'>, 'newGuest' | 'onePerGuest'>): Promise<PosCouponProblem | null> {
+	const customer = order.customerId ? await ctx.db.get(order.customerId) : null;
+	if (!customer || (!customer.emailNormalized && !customer.phoneDigits)) return { code: 'invite_needs_customer' };
+	return inviteProblem(ctx, {
+		invite, version: rules, exclude: order._id ? { orderId: order._id } : {},
+		guest: { customerId: customer._id, emailNormalized: customer.emailNormalized, phoneDigits: customer.phoneDigits },
 	});
 }
 
@@ -231,8 +250,8 @@ export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, coup
 	if (order.promotion) {
 		const result = await quoteOrderCoupon(ctx, order, lines, order.promotion.couponId, order.promotion.couponVersion, couponBookingId);
 		await writeCouponShares(ctx, lines, result);
-		// The code can be renamed before its first use; show the one the coupon has now.
-		const code = (await ctx.db.get(order.promotion.couponId))?.code ?? order.promotion.code;
+		// The code can be renamed before its first use; show the one the coupon has now. A friend offer shows its invite code.
+		const code = order.promotion.invite ? order.promotion.code : (await ctx.db.get(order.promotion.couponId))?.code ?? order.promotion.code;
 		await ctx.db.patch(orderId, { promotion: { ...order.promotion, code, discount: result.ok ? result.discount : 0, problem: result.ok ? undefined : result.problem } });
 	}
 	const totals = orderTotals(lines);
