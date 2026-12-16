@@ -13,3 +13,9 @@ it("displays bounded room history values and distinguishes matching previews", (
     after: `Same prefix… · 650,000 bytes · SHA-256 ${"b".repeat(64)}`,
   }]);
 });
+
+it("labels a staff hire date change", () => {
+  expect(historyChanges({ before: { hireDate: "2026-12-16" }, after: { hireDate: "2024-03-01" } })).toEqual([
+    { field: "hireDate", label: "Hire date", before: "2026-12-16", after: "2024-03-01" },
+  ]);
+});

@@ -406,6 +406,9 @@ export const servicesTables = {
 		writtenConsent: v.optional(v.literal(true)),
 		status: v.union(v.literal('active'), v.literal('cancelled')),
 		actor: v.string()
-	}).index('by_staffId_and_effectiveFrom', ['staffId', 'effectiveFrom']),
+	}).index('by_staffId_and_effectiveFrom', ['staffId', 'effectiveFrom'])
+		// Removing a level or group finds the rows that name it.
+		.index('by_change_levelId_and_status', ['change.levelId', 'status'])
+		.index('by_change_group_groupId_and_status', ['change.group.groupId', 'status']),
 
 };

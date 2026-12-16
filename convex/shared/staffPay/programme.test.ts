@@ -138,9 +138,11 @@ describe('pay programme bounds', () => {
 describe('pay programme change paths', () => {
   it('classifies every setting: rates, overrides and bonuses are money; everything else applies now', () => {
     expect(Object.keys(PATH_KIND).sort()).toEqual([...SETTING_KEYS].sort());
-    expect(SETTING_KEYS.filter(key => PATH_KIND[key] === 'money')).toEqual(['groups.rates', 'groups.overrides', 'challenges.amount']);
-    expect(['levels.senior', 'groups.starter', 'groups.starter.rates', 'groups.starter.overrides', 'rules.up1', 'challenges.dec', 'challenges.dec.amount', 'metrics.lateCancelHours']
-      .map(pathKind)).toEqual(['instant', 'instant', 'money', 'money', 'instant', 'instant', 'money', 'instant']);
+    expect(SETTING_KEYS.filter(key => PATH_KIND[key] === 'money')).toEqual(['levels.groupId', 'groups.rates', 'groups.overrides', 'challenges.amount']);
+    expect([
+      'levels.senior', 'levels.senior.groupId', 'levels.order', 'groups.starter', 'groups.starter.rates', 'groups.starter.overrides', 'rules.up1',
+      'challenges.dec', 'challenges.dec.amount', 'metrics.lateCancelHours',
+    ].map(pathKind)).toEqual(['instant', 'money', 'instant', 'instant', 'money', 'money', 'instant', 'instant', 'money', 'instant']);
     expect(settingKeyOf('groups.starter.name')).toBeNull();
     expect(settingKeyOf('levels')).toBeNull();
     expect(() => pathKind('staffView')).toThrow('Unknown pay programme path');
@@ -169,7 +171,7 @@ describe('pay programme change paths', () => {
     expect(diffPay(before, named)).toEqual({
       money: false,
       changes: [
-        { path: 'levels.senior', before: 'Senior · Gold · suggested ฿18,000 a month · group therapist', after: 'Senior · Gold · suggested ฿20,000 a month · group therapist' },
+        { path: 'levels.senior', before: 'Senior · Gold · suggested ฿18,000 a month', after: 'Senior · Gold · suggested ฿20,000 a month' },
         { path: 'groups.starter', before: 'Starter', after: 'Junior' },
         { path: 'staffView.leaderboard', before: 'Top 3', after: 'Team totals' },
         { path: 'metrics.rebookWindowDays', before: '60 days', after: '90 days' },
@@ -186,7 +188,7 @@ describe('pay programme change paths', () => {
     const plain = ladder();
     plain.groups.push({ id: 'desk', name: 'Front desk', rates: rates(), overrides: [] });
     expect(changedPaths(before, plain)).toEqual(['groups.desk']);
-    expect(saveKind(before, plain, changedPaths(before, plain))).toEqual({ kind: 'instant', structural: false });
+    expect(saveKind(before, plain, changedPaths(before, plain))).toEqual({ kind: 'instant' });
 
     const paid = ladder();
     paid.groups.push({ id: 'desk', name: 'Front desk', rates: rates(pct(300)), overrides: [] });
@@ -200,7 +202,21 @@ describe('pay programme change paths', () => {
     const mixed = ladder();
     mixed.groups[0]!.rates.service = pct(600);
     mixed.groups[0]!.name = 'Junior';
-    expect(saveKind(before, mixed, changedPaths(before, mixed))).toEqual({ kind: 'mixed', structural: false });
+    expect(saveKind(before, mixed, changedPaths(before, mixed))).toEqual({
+      kind: 'mixed', message: 'Save rates separately: rates, bonuses and level groups need a reason and a start date. Save the other changes first.',
+    });
+
+    // Raising one group's rate while adding another group with rates: the raise would otherwise start today.
+    const both = ladder();
+    both.groups[0]!.rates.service = pct(900);
+    both.groups.unshift({ id: 'desk', name: 'Front desk', rates: rates(pct(300)), overrides: [] });
+    expect(saveKind(before, both, changedPaths(before, both))).toEqual({
+      kind: 'mixed', message: 'Add or remove a group or challenge in a save of its own, then change other rates, bonuses or level groups.',
+    });
+    // Adding and removing challenges together is one save that applies today.
+    const swapped = ladder();
+    swapped.challenges = [{ ...swapped.challenges[0]!, id: 'jan', month: '2027-01' }];
+    expect(saveKind(before, swapped, changedPaths(before, swapped))).toEqual({ kind: 'money', structural: true });
   });
 
   it('sets and removes one path at a time, so a scheduled rate change keeps a later rename', () => {
@@ -217,5 +233,59 @@ describe('pay programme change paths', () => {
     expect(setPath(p, 'levels.senior', undefined).levels.map(l => l.id)).toEqual(['trainee', 'therapist']);
     expect(setPath(p, 'staffView.selfView', true).staffView.selfView).toBe(true);
     expect(changedPaths(p, setPath(p, 'metrics.lateCancelHours', 12))).toEqual(['metrics.lateCancelHours']);
+  });
+});
+
+describe('pay programme levels: their group and their order', () => {
+  it('makes a level’s group a money change, except on a new or removed level', () => {
+    const before = ladder();
+    const moved = ladder();
+    moved.levels[0]!.groupId = 'therapist';
+    expect(changedPaths(before, moved)).toEqual(['levels.trainee.groupId']);
+    expect(diffPay(before, moved)).toEqual({ money: true, changes: [{ path: 'levels.trainee.groupId', before: 'starter', after: 'therapist' }] });
+    expect(saveKind(before, moved, ['levels.trainee.groupId'])).toEqual({ kind: 'money', structural: false });
+
+    const added = ladder();
+    added.levels.push({ id: 'master', name: 'Master', metal: 'platinum', salary: 2_500_000, groupId: 'therapist' });
+    expect(changedPaths(before, added)).toEqual(['levels.master', 'levels.master.groupId']);
+    expect(saveKind(before, added, changedPaths(before, added))).toEqual({ kind: 'instant' });
+    expect(diffPay(before, added).money).toBe(false);
+
+    // Moving a level off a group and removing that group in one save says what to do.
+    const away = ladder();
+    away.levels[0]!.groupId = 'therapist';
+    away.groups = away.groups.filter(group => group.id !== 'starter');
+    expect(saveKind(before, away, changedPaths(before, away))).toEqual({
+      kind: 'mixed', message: 'Move the level to its new group first, with a reason and a start date. Remove the old group once the move has started.',
+    });
+  });
+
+  it('records a reorder (alone or with other changes), not a level added at the top or removed', () => {
+    const before = ladder();
+    const swapped = ladder();
+    swapped.levels = [swapped.levels[1]!, swapped.levels[0]!, swapped.levels[2]!];
+    expect(diffPay(before, swapped)).toEqual({
+      money: false, changes: [{ path: 'levels.order', before: 'trainee → therapist → senior', after: 'therapist → trainee → senior' }],
+    });
+    const renamedToo = structuredClone(swapped);
+    renamedToo.levels[2]!.name = 'Lead';
+    expect(changedPaths(before, renamedToo)).toEqual(['levels.senior', 'levels.order']);
+
+    const top = ladder();
+    top.levels.push({ id: 'master', name: 'Master', metal: 'platinum', salary: 0, groupId: 'therapist' });
+    expect(changedPaths(before, top)).not.toContain('levels.order');
+    const between = ladder();
+    between.levels.splice(1, 0, { id: 'junior', name: 'Junior', metal: 'bronze', salary: 0, groupId: 'starter' });
+    expect(changedPaths(before, between)).toEqual(['levels.junior', 'levels.junior.groupId', 'levels.order']);
+    const removed = ladder();
+    removed.levels.splice(1, 1);
+    removed.rules = removed.rules.filter(rule => rule.kind === 'keep');
+    expect(changedPaths(before, removed)).toEqual(['levels.therapist', 'levels.therapist.groupId', 'rules.up1']);
+
+    expect(setPath(before, 'levels.order', ['senior', 'trainee']).levels.map(l => l.id)).toEqual(['senior', 'trainee', 'therapist']);
+    const created = setPath(setPath(before, 'levels.master', { id: 'master', name: 'Master', metal: 'platinum', salary: 0 }), 'levels.master.groupId', 'therapist');
+    expect(created.levels[3]).toEqual({ id: 'master', name: 'Master', metal: 'platinum', salary: 0, groupId: 'therapist' });
+    expect(setPath(before, 'levels.gone.groupId', 'therapist')).toEqual(before);
+    expect(problemsAfter(p => { p.levels.push({ id: 'order', name: 'Order', metal: 'gold', salary: 0, groupId: 'none' }); })).toEqual(['A level id can’t be “order”.']);
   });
 });

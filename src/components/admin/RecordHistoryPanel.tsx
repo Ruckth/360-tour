@@ -111,6 +111,7 @@ const LABELS: Record<string, string> = {
   end: "End",
   scope: "Scope",
   role: "Role",
+  hireDate: "Hire date",
   color: "Calendar color",
   calendarColor: "Calendar color",
   staffId: "Staff reference",

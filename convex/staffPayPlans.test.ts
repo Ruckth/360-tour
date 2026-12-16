@@ -161,11 +161,11 @@ describe('staff pay plans', () => {
       ['Ying', 'Trainee', 'Starter', true, today(), null], ['Fah', 'Trainee', 'Therapist', false, today(), null],
     ]);
 
-    // The level moves to another group: its followers move with it.
+    // The level moves to another group (a rate change, here from today): its followers move with it.
     const now = await s.owner.query(api.services.pay.programme.current, {});
     if (!now.enabled) throw new Error('Staff pay is off');
     await s.owner.mutation(api.services.pay.programme.save, {
-      expectedVersion: now.version, expectedInForce: now.inForceVersion,
+      expectedVersion: now.version, expectedInForce: now.inForceVersion, reason: 'Trainees earn as therapists', effectiveFrom: today(),
       programme: { ...now.programme, levels: now.programme.levels.map(level => (level.id === 'trainee' ? { ...level, groupId: 'therapist' } : level)) },
     });
     expect((await row(ying)).current).toMatchObject({ groupId: 'therapist', groupName: 'Therapist' });

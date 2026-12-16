@@ -128,33 +128,42 @@ export function prevLevel(p: PayProgramme, levelId: string | null): Level | null
 /* ---------- Change paths: what a save changes and how it applies ---------- */
 
 /**
- * Change paths: `levels.<id>`, `groups.<id>` (name), `groups.<id>.rates`, `groups.<id>.overrides`, `rules.<id>`,
- * `challenges.<id>` (everything but the bonus), `challenges.<id>.amount`, and one path per staff-view and metric setting.
+ * Change paths: `levels.<id>` (name, metal, suggested salary), `levels.<id>.groupId`, `levels.order`, `groups.<id>`
+ * (name), `groups.<id>.rates`, `groups.<id>.overrides`, `rules.<id>`, `challenges.<id>` (everything but the bonus),
+ * `challenges.<id>.amount`, and one path per staff-view and metric setting.
  */
 export const SETTING_KEYS = [
-  'levels', 'groups', 'groups.rates', 'groups.overrides', 'rules', 'challenges', 'challenges.amount',
+  'levels', 'levels.groupId', 'levels.order', 'groups', 'groups.rates', 'groups.overrides', 'rules', 'challenges', 'challenges.amount',
   'staffView.selfView', 'staffView.leaderboard', 'staffView.leaderboardMetric', 'metrics.rebookWindowDays', 'metrics.lateCancelHours',
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
-/** money = commission rates and bonuses: reason required, may start later (default the 1st of next month). instant = applies now. */
+/**
+ * money = what people earn: commission rates and overrides, a level's commission group (everyone who follows the level
+ * moves with it) and challenge bonuses. Needs a reason; may start later (default the 1st of next month).
+ * instant = applies now, no reason.
+ */
 export type ChangeKind = 'money' | 'instant';
 export const PATH_KIND: Record<SettingKey, ChangeKind> = {
-  levels: 'instant', groups: 'instant', 'groups.rates': 'money', 'groups.overrides': 'money', rules: 'instant',
+  levels: 'instant', 'levels.groupId': 'money', 'levels.order': 'instant',
+  groups: 'instant', 'groups.rates': 'money', 'groups.overrides': 'money', rules: 'instant',
   challenges: 'instant', 'challenges.amount': 'money',
   'staffView.selfView': 'instant', 'staffView.leaderboard': 'instant', 'staffView.leaderboardMetric': 'instant',
   'metrics.rebookWindowDays': 'instant', 'metrics.lateCancelHours': 'instant',
 };
 
-const SINGLE: readonly SettingKey[] = SETTING_KEYS.filter(key => key.startsWith('staffView.') || key.startsWith('metrics.'));
+/** The ladder order (level ids, bottom first). A level can't have the id `order`. */
+const ORDER = 'levels.order';
+const SETTINGS: readonly SettingKey[] = SETTING_KEYS.filter(key => key.startsWith('staffView.') || key.startsWith('metrics.'));
+const SUB_PATHS = new Set<string>(['levels.groupId', 'groups.rates', 'groups.overrides', 'challenges.amount']);
 
 function parsePath(path: string): { key: SettingKey; id: string } | null {
-  if ((SINGLE as readonly string[]).includes(path)) return { key: path as SettingKey, id: '' };
+  if (path === ORDER || (SETTINGS as readonly string[]).includes(path)) return { key: path as SettingKey, id: '' };
   const [list, id, field, ...rest] = path.split('.');
   if (!id || rest.length) return null;
   if (field === undefined) return list === 'levels' || list === 'groups' || list === 'rules' || list === 'challenges' ? { key: list, id } : null;
   const key = `${list}.${field}`;
-  return key === 'groups.rates' || key === 'groups.overrides' || key === 'challenges.amount' ? { key, id } : null;
+  return SUB_PATHS.has(key) ? { key: key as SettingKey, id } : null;
 }
 
 /** `groups.senior.rates` → `groups.rates`; unknown paths → null. */
@@ -173,6 +182,7 @@ export function pathKind(path: string): ChangeKind {
 }
 
 const withoutAmount = ({ amount, ...rest }: Challenge) => (void amount, rest);
+const withoutGroup = ({ groupId, ...rest }: Level) => (void groupId, rest);
 
 /**
  * One change path's value (undefined when the item is absent). An absent group reads as no rates and no
@@ -180,10 +190,13 @@ const withoutAmount = ({ amount, ...rest }: Challenge) => (void amount, rest);
  */
 export function getPath(p: PayProgramme, path: string): unknown {
   const { key, id } = parsed(path);
+  const level = p.levels.find(item => item.id === id);
   const group = p.groups.find(item => item.id === id);
   const challenge = p.challenges.find(item => item.id === id);
   switch (key) {
-    case 'levels': return p.levels.find(item => item.id === id);
+    case 'levels': return level && withoutGroup(level);
+    case 'levels.groupId': return level?.groupId;
+    case 'levels.order': return p.levels.map(item => item.id);
     case 'groups': return group && { id: group.id, name: group.name, ...(group.system ? { system: group.system } : {}) };
     case 'groups.rates': return group?.rates ?? NO_RATES;
     case 'groups.overrides': return group?.overrides ?? [];
@@ -206,16 +219,27 @@ function keyed<T extends { id: string }>(items: readonly T[], id: string, next: 
 }
 
 /**
- * A copy with one path set. An item path (`groups.<id>`, `challenges.<id>`) adds the item when it is absent
- * (no rates; a 0 bonus its `.amount` path then sets) and removes it on undefined; a money path of an absent item
- * does nothing.
+ * A copy with one path set. An item path (`levels.<id>`, `groups.<id>`, `challenges.<id>`) adds the item when it is
+ * absent (in “No commission”, with no rates or a 0 bonus, until its own money path sets them) and removes it on
+ * undefined; a money path of an absent item does nothing. `levels.order` reorders the levels it names.
  */
 export function setPath(p: PayProgramme, path: string, next: unknown): PayProgramme {
   const { key, id } = parsed(path);
+  const level = p.levels.find(item => item.id === id);
   const group = p.groups.find(item => item.id === id);
   const challenge = p.challenges.find(item => item.id === id);
   switch (key) {
-    case 'levels': return { ...p, levels: keyed(p.levels, id, next as Level | undefined) };
+    case 'levels': {
+      const shell = next as Omit<Level, 'groupId'> | undefined;
+      return { ...p, levels: keyed(p.levels, id, shell && { ...shell, groupId: level?.groupId ?? SYSTEM_GROUP_ID }) };
+    }
+    case 'levels.groupId':
+      return level && next !== undefined ? { ...p, levels: keyed(p.levels, id, { ...level, groupId: next as string }) } : p;
+    case 'levels.order': {
+      const rank = new Map((next as string[]).map((levelId, index) => [levelId, index]));
+      const at = (item: Level) => rank.get(item.id) ?? rank.size;
+      return { ...p, levels: [...p.levels].sort((a, b) => at(a) - at(b)) };
+    }
     case 'rules': return { ...p, rules: keyed(p.rules, id, next as PayProgramme['rules'][number] | undefined) };
     case 'groups': {
       const shell = next as Pick<Group, 'id' | 'name' | 'system'> | undefined;
@@ -241,39 +265,64 @@ export function setPath(p: PayProgramme, path: string, next: unknown): PayProgra
 
 const ids = (...lists: { id: string }[][]) => [...new Set(lists.flat().map(item => item.id))];
 
-/** Every change path that differs, item by item; an item path comes before its money paths. */
+/** A real reorder, not just levels removed or added at the top: kept levels changed order, or a new one went in between. */
+function reordered(before: readonly string[], after: readonly string[]) {
+  const kept = after.filter(id => before.includes(id));
+  if (!sameValue(kept, before.filter(id => after.includes(id)))) return true;
+  const last = kept.length ? after.indexOf(kept[kept.length - 1]!) : -1;
+  return after.slice(0, last).some(id => !before.includes(id));
+}
+
+/** Every change path that differs, item by item; an item path comes before its money paths, and levels before their order. */
 export function changedPaths(before: PayProgramme, after: PayProgramme): string[] {
-  const paths = [
-    ...ids(before.levels, after.levels).map(id => `levels.${id}`),
-    ...ids(before.groups, after.groups).flatMap(id => [`groups.${id}`, `groups.${id}.rates`, `groups.${id}.overrides`]),
-    ...ids(before.rules, after.rules).map(id => `rules.${id}`),
-    ...ids(before.challenges, after.challenges).flatMap(id => [`challenges.${id}`, `challenges.${id}.amount`]),
-    ...SINGLE,
+  const differs = (path: string) => !sameValue(getPath(before, path), getPath(after, path));
+  const order = (p: PayProgramme) => p.levels.map(level => level.id);
+  return [
+    ...ids(before.levels, after.levels).flatMap(id => [`levels.${id}`, `levels.${id}.groupId`]).filter(differs),
+    ...(reordered(order(before), order(after)) ? [ORDER] : []),
+    ...[
+      ...ids(before.groups, after.groups).flatMap(id => [`groups.${id}`, `groups.${id}.rates`, `groups.${id}.overrides`]),
+      ...ids(before.rules, after.rules).map(id => `rules.${id}`),
+      ...ids(before.challenges, after.challenges).flatMap(id => [`challenges.${id}`, `challenges.${id}.amount`]),
+      ...SETTINGS,
+    ].filter(differs),
   ];
-  return paths.filter(path => !sameValue(getPath(before, path), getPath(after, path)));
 }
 
 export type PayChange = { path: string; before: string; after: string };
 
-/** Path-level changes with readable before → after text (“10%”, “฿350”, “None”), and whether any is a money change. */
+/** Path-level changes with readable before → after text (“10%”, “฿350”, “None”), and whether the save is a money change. */
 export function diffPay(before: PayProgramme, after: PayProgramme): { changes: PayChange[]; money: boolean } {
-  const changes = changedPaths(before, after).map(path => ({
-    path, before: valueText(path, getPath(before, path)), after: valueText(path, getPath(after, path)),
-  }));
-  return { changes, money: changes.some(change => pathKind(change.path) === 'money') };
+  const paths = changedPaths(before, after);
+  const changes = paths.map(path => ({ path, before: valueText(path, getPath(before, path)), after: valueText(path, getPath(after, path)) }));
+  return { changes, money: saveKind(before, after, paths).kind !== 'instant' };
 }
 
+export type SaveKind = { kind: 'instant' } | { kind: 'money'; structural: boolean } | { kind: 'mixed'; message: string };
+
 /**
- * How a save applies. Money and instant changes are saved separately (`mixed`), except that adding or removing a
- * group or challenge takes its rates or bonus with it: one money save that applies now (`structural`).
+ * How a save applies. Money changes (with a reason, maybe from a later date) and instant changes are saved separately.
+ * Two exceptions: a new or removed level takes its group along as an instant change (nobody follows it yet, or any
+ * more); a new or removed group or challenge takes its rates or bonus along, as a money save that applies today
+ * (`structural`) and holds nothing else.
  */
-export function saveKind(before: PayProgramme, after: PayProgramme, paths: readonly string[]) {
-  const money = paths.filter(path => pathKind(path) === 'money');
-  const items = new Set(money.map(path => path.split('.').slice(0, 2).join('.')));
-  const travels = (path: string) => items.has(path) && (getPath(before, path) === undefined || getPath(after, path) === undefined);
-  const instant = paths.filter(path => pathKind(path) === 'instant' && !travels(path));
-  const kind: 'money' | 'instant' | 'mixed' = !money.length ? 'instant' : instant.length ? 'mixed' : 'money';
-  return { kind, structural: paths.some(travels) };
+export function saveKind(before: PayProgramme, after: PayProgramme, paths: readonly string[]): SaveKind {
+  const itemOf = (path: string) => path.split('.').slice(0, 2).join('.');
+  const addedOrRemoved = (item: string) => getPath(before, item) === undefined || getPath(after, item) === undefined;
+  const money = paths.filter(path => pathKind(path) === 'money' && !(settingKeyOf(path) === 'levels.groupId' && addedOrRemoved(itemOf(path))));
+  if (!money.length) return { kind: 'instant' };
+  const carried = new Set(money.map(itemOf).filter(addedOrRemoved));
+  const instant = paths.filter(path => !money.includes(path) && !carried.has(path));
+  const structural = money.filter(path => carried.has(itemOf(path))).length;
+  if (!instant.length && (structural === 0 || structural === money.length)) return { kind: 'money', structural: structural > 0 };
+  const removedGroups = before.groups.filter(group => !after.groups.some(next => next.id === group.id)).map(group => group.id);
+  const movesOffRemoved = money.some(path => settingKeyOf(path) === 'levels.groupId' && removedGroups.includes(getPath(before, path) as string));
+  const message = movesOffRemoved
+    ? 'Move the level to its new group first, with a reason and a start date. Remove the old group once the move has started.'
+    : structural
+      ? 'Add or remove a group or challenge in a save of its own, then change other rates, bonuses or level groups.'
+      : 'Save rates separately: rates, bonuses and level groups need a reason and a start date. Save the other changes first.';
+  return { kind: 'mixed', message };
 }
 
 /* ---------- Readable values (History, scheduled rows) ---------- */
@@ -310,9 +359,11 @@ export function valueText(path: string, value: unknown): string {
   if (value === undefined) return 'None';
   switch (parsed(path).key) {
     case 'levels': {
-      const level = value as Level;
-      return `${level.name} · ${METAL_LABEL[level.metal]} · suggested ${bahtText(level.salary)} a month · group ${level.groupId}`;
+      const level = value as Omit<Level, 'groupId'>;
+      return `${level.name} · ${METAL_LABEL[level.metal]} · suggested ${bahtText(level.salary)} a month`;
     }
+    case 'levels.groupId': return String(value);
+    case 'levels.order': return (value as string[]).join(' → ') || 'None';
     case 'groups': return (value as Group).name;
     case 'groups.rates': {
       const rates = value as Group['rates'];
@@ -376,6 +427,7 @@ export function payProblems(p: PayProgramme): string[] {
     check(list.every(item => ID.test(item.id)), `Each ${label} id is 1–40 lowercase letters, digits, - or _.`);
     check(unique(list.map(item => item.id)), `Each ${label} needs its own id.`);
   }
+  check(p.levels.every(level => level.id !== 'order'), 'A level id can’t be “order”.');
 
   const groupIds = new Set(p.groups.map(group => group.id));
   const system = p.groups.filter(group => group.system);

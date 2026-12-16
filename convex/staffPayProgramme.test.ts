@@ -121,7 +121,7 @@ describe('staff pay programme', () => {
     await expect(s.save(rerate, { reason: 'x'.repeat(501) })).rejects.toThrow('1–500');
     await expect(s.save(p => { rerate(p); p.groups[0]!.name = 'Junior'; }, { reason: 'Both at once' })).rejects.toThrow('Save rates separately');
     await expect(s.save(p => { p.groups.find(g => g.id === 'none')!.name = 'Nothing'; })).rejects.toThrow('can’t be renamed or removed');
-    await expect(s.save(p => { p.metrics.rebookWindowDays = 90; }, { effectiveFrom: addDays(today(), 3) })).rejects.toThrow('Only rate and bonus changes');
+    await expect(s.save(p => { p.metrics.rebookWindowDays = 90; }, { effectiveFrom: addDays(today(), 3) })).rejects.toThrow('Only rates, bonuses and level groups can start on a later date.');
     await expect(s.save(rerate, { reason: 'Later', effectiveFrom: addDays(today(), 366) })).rejects.toThrow('within the next year');
     await expect(s.save(rerate, { reason: 'Earlier', effectiveFrom: addDays(today(), -1) })).rejects.toThrow('within the next year');
 
@@ -167,7 +167,7 @@ describe('staff pay programme', () => {
       { path: 'groups.starter.rates', before: 'Service 5%', after: 'Service 8%' },
       {
         path: 'levels.trainee', from: instant.version,
-        before: 'Trainee · Bronze · suggested ฿12,000 a month · group starter', after: 'Junior · Bronze · suggested ฿12,000 a month · group starter',
+        before: 'Trainee · Bronze · suggested ฿12,000 a month', after: 'Junior · Bronze · suggested ฿12,000 a month',
       },
     ]);
 
@@ -220,6 +220,102 @@ describe('staff pay programme', () => {
     expect((await s.current()).programme.groups.map(g => g.id)).toEqual(['desk', 'starter', 'none']);
   });
 
+  it('counts archived people’s plans when a level is removed, and refuses an undo that would remove a level in use', async () => {
+    const s = await setup();
+    await s.ladder();
+    const added = await s.save(p => { p.levels.push({ id: 'senior', name: 'Senior', metal: 'gold', salary: 1_800_000, groupId: 'starter' }); });
+    const nok = await s.addStaff('Nok');
+    await s.owner.mutation(api.services.pay.plans.set, { staffId: nok, expectedLatestRowId: null, change: { levelId: 'senior' }, effectiveFrom: today(), reason: 'Senior from today' });
+    await expect(s.undo(added.version)).rejects.toThrow('Someone is on this level');
+    expect((await s.current()).programme.levels.map(l => l.id)).toEqual(['trainee', 'senior']);
+
+    await s.t.run(ctx => ctx.db.patch(nok, { status: 'archived' }));
+    expect((await s.current()).usage).toEqual({ levels: {}, groups: {} });
+    await expect(s.save(p => { p.levels = p.levels.filter(l => l.id !== 'senior'); })).rejects.toThrow('Someone is on this level');
+    await s.t.run(async ctx => {
+      const rows = await ctx.db.query('staffPayPlans').withIndex('by_staffId_and_effectiveFrom', q => q.eq('staffId', nok)).collect();
+      for (const row of rows) await ctx.db.patch(row._id, { status: 'cancelled' });
+    });
+    await s.save(p => { p.levels = p.levels.filter(l => l.id !== 'senior'); });
+    expect((await s.current()).programme.levels.map(l => l.id)).toEqual(['trainee']);
+  });
+
+  it('refuses a raise saved with a new group, and saves each on its own', async () => {
+    const s = await setup();
+    await s.ladder();
+    const desk: Group = { id: 'desk', name: 'Front desk', rates: { ...noRates(), product: pct(300) }, overrides: [] };
+    const raiseAndAdd = (p: PayProgramme) => { p.groups[0]!.rates.service = pct(900); p.groups.unshift(desk); };
+    await expect(s.save(raiseAndAdd, { reason: 'Both' })).rejects.toThrow('Add or remove a group or challenge in a save of its own');
+    await expect(s.save(raiseAndAdd, { reason: 'Both', effectiveFrom: today() })).rejects.toThrow('Add or remove a group or challenge in a save of its own');
+    expect(await s.save(p => { p.groups.unshift(desk); }, { reason: 'Desk sells' })).toEqual({ version: 3 });
+    expect(await s.save(p => { p.groups[1]!.rates.service = pct(900); }, { reason: 'Raise' })).toEqual({ version: 4 });
+    const now = await s.current();
+    expect(now.programme.groups.map(g => [g.id, g.rates.service])).toEqual([['desk', none], ['starter', pct(500)], ['none', none]]);
+    expect(now.scheduled).toMatchObject([{ version: 4, effectiveFrom: '2027-01-01', changes: [{ path: 'groups.starter.rates' }] }]);
+  });
+
+  it('treats a level’s group as a rate change, and says how to move a level off a group being removed', async () => {
+    const s = await setup();
+    await s.ladder();
+    await s.save(p => { p.groups.unshift({ id: 'desk', name: 'Front desk', rates: noRates(), overrides: [] }); });
+    const move = (p: PayProgramme) => { p.levels[0]!.groupId = 'desk'; };
+    await expect(s.save(move)).rejects.toThrow('reason');
+    await expect(s.save(p => { move(p); p.levels[0]!.name = 'Junior'; }, { reason: 'Both' })).rejects.toThrow('Save rates separately');
+    await expect(s.save(p => { move(p); p.groups = p.groups.filter(g => g.id !== 'starter'); }, { reason: 'Swap' }))
+      .rejects.toThrow('Move the level to its new group first, with a reason and a start date. Remove the old group once the move has started.');
+    expect(await s.save(move, { reason: 'Trainees work the desk' })).toEqual({ version: 4 });
+    expect(await s.current()).toMatchObject({
+      inForceVersion: 3,
+      scheduled: [{ version: 4, effectiveFrom: '2027-01-01', changes: [{ path: 'levels.trainee.groupId', before: 'starter', after: 'desk' }] }],
+    });
+    expect((await s.current()).programme.levels[0]!.groupId).toBe('starter');
+    // The move waits for its start date, so the group it moves to can't go.
+    await expect(s.save(p => { p.groups = p.groups.filter(g => g.id !== 'desk'); })).rejects.toThrow('waiting for its start date');
+    await s.cancel(4);
+    const later = await s.save(move, { reason: 'Later', effectiveFrom: addDays(today(), 10) });
+    expect(await s.row(later.version)).toMatchObject({ effectiveFrom: addDays(today(), 10), money: true });
+    clock = resortMidnight(addDays(today(), 10));
+    expect((await s.current()).programme.levels[0]!.groupId).toBe('desk');
+    await s.save(p => { p.groups = p.groups.filter(g => g.id !== 'starter'); }, { reason: 'Starter retired' });
+    expect((await s.current()).programme.groups.map(g => g.id)).toEqual(['desk', 'none']);
+  });
+
+  it('saves a level reorder on its own or with other changes, and undoes it', async () => {
+    const s = await setup();
+    await s.ladder();
+    await s.save(p => {
+      p.levels.push({ id: 'therapist', name: 'Therapist', metal: 'silver', salary: 1_500_000, groupId: 'starter' });
+      p.levels.push({ id: 'senior', name: 'Senior', metal: 'gold', salary: 1_800_000, groupId: 'starter' });
+    });
+    const ids = async () => (await s.current()).programme.levels.map(l => l.id);
+    const swap = (p: PayProgramme) => { p.levels = [p.levels[1]!, p.levels[0]!, p.levels[2]!]; };
+    const alone = await s.save(swap);
+    expect(await ids()).toEqual(['therapist', 'trainee', 'senior']);
+    expect((await s.history())[0]).toMatchObject({
+      version: alone.version, money: false,
+      changes: [{ path: 'levels.order', before: 'trainee → therapist → senior', after: 'therapist → trainee → senior' }],
+    });
+    await s.undo(alone.version);
+    expect(await ids()).toEqual(['trainee', 'therapist', 'senior']);
+    await s.save(p => { swap(p); p.levels[2]!.name = 'Lead'; });
+    expect(await ids()).toEqual(['therapist', 'trainee', 'senior']);
+    expect((await s.history())[0]!.changes.map(c => c.path)).toEqual(['levels.senior', 'levels.order']);
+  });
+
+  it('adds and removes a challenge as a bonus change that applies today', async () => {
+    const s = await setup();
+    const rush = { id: 'dec', month: '2026-12', title: 'Rebook rush', metric: 'servicesDone', target: 40, amount: 100_000, who: { kind: 'everyone' }, mode: 'team' } as const;
+    const add = (p: PayProgramme) => { p.challenges.push(rush); };
+    await expect(s.save(add)).rejects.toThrow('reason');
+    await expect(s.save(add, { reason: 'December push', effectiveFrom: addDays(today(), 1) })).rejects.toThrow('applies today');
+    expect(await s.save(add, { reason: 'December push' })).toEqual({ version: 1 });
+    expect(await s.current()).toMatchObject({ inForceVersion: 1, scheduled: [], programme: { challenges: [rush] } });
+    expect((await s.history())[0]).toMatchObject({ money: true, effectiveFrom: today(), changes: [{ path: 'challenges.dec' }, { path: 'challenges.dec.amount', before: 'None', after: '฿1,000' }] });
+    await expect(s.save(p => { p.challenges = []; })).rejects.toThrow('reason');
+    expect(await s.save(p => { p.challenges = []; }, { reason: 'Too easy' })).toEqual({ version: 2 });
+    expect((await s.current()).programme.challenges).toEqual([]);
+  });
+
   it('lists history newest first and keeps pay record history owner-only', async () => {
     const s = await setup();
     const manager = await s.desk('manager');
@@ -237,6 +333,6 @@ describe('staff pay programme', () => {
       who.query(api.settings.recordHistory.list, { entityType, paginationOpts: { numItems: 10, cursor: null } });
     expect((await list(s.owner, 'staffPayProgramme')).page.map(r => r.kind)).toEqual(['saved', 'saved', 'saved']);
     for (const entityType of ['staffPayProgramme', 'staffPayPlan', 'staffPayRequest', 'staffPayMonth', 'commissionSource'])
-      await expect(list(manager, entityType)).rejects.toThrow();
+      await expect(list(manager, entityType)).rejects.toThrow('Not authorized');
   });
 });

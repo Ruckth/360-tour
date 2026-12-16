@@ -13,7 +13,7 @@ import {
 } from '../../shared/staffPay/programme';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { requirePayOn } from '../private/pay/access';
-import { planReferences } from '../private/pay/plans';
+import { planUsage, plansNaming } from '../private/pay/plans';
 import {
   MAX_SCHEDULED, newestPayVersion, ownPaths, payProgrammeAt, rebaseScheduled, replaceScheduledRows, restoreReplacedRows,
   scheduledPayVersions, shownChanges,
@@ -33,25 +33,25 @@ function status(row: Doc<'payProgrammeVersions'>, now: number) {
 }
 
 /**
- * A removed level or group must be in use by nobody: no plan names it today or in a row waiting to start (levels,
- * groups and rules naming it are payProblems). A removed group or challenge must have no change waiting for its start date.
+ * A removed level or group must be named by nobody's plan, archived people included, today or in a row waiting to
+ * start (levels and rules naming it are payProblems). Nothing removed may have a change waiting for its start date,
+ * and no level may move to a removed group later.
  */
 async function assertRemovals(ctx: MutationCtx, before: PayProgramme, after: PayProgramme, now: number) {
   const gone = (list: { id: string }[], next: { id: string }[]) => list.filter(item => !next.some(other => other.id === item.id)).map(item => item.id);
   const levels = gone(before.levels, after.levels);
   const groups = gone(before.groups, after.groups);
-  const prefixes = [...groups.map(id => `groups.${id}.`), ...gone(before.challenges, after.challenges).map(id => `challenges.${id}.`)];
-  if (levels.length || groups.length) {
-    const { referenced } = await planReferences(ctx, resortTodayIso(now), before);
-    if (levels.some(id => referenced.levels.has(id)))
-      refuse('LEVEL_IN_USE', 'Someone is on this level, or will be. Move them to another level first.');
-    if (groups.some(id => referenced.groups.has(id)))
-      refuse('GROUP_IN_USE', 'Someone earns in this group, or will. Move them to another group first.');
-  }
+  const challenges = gone(before.challenges, after.challenges);
+  const today = resortTodayIso(now);
+  if (levels.length && await plansNaming(ctx, today, 'level', levels))
+    refuse('LEVEL_IN_USE', 'Someone is on this level, or will be. Move them to another level first.');
+  if (groups.length && await plansNaming(ctx, today, 'group', groups))
+    refuse('GROUP_IN_USE', 'Someone earns in this group, or will. Move them to another group first.');
+  const prefixes = [...levels.map(id => `levels.${id}.`), ...groups.map(id => `groups.${id}.`), ...challenges.map(id => `challenges.${id}.`)];
   if (!prefixes.length) return;
   for (const row of await scheduledPayVersions(ctx, now)) {
-    if (ownPaths(row).some(path => prefixes.some(prefix => path.startsWith(prefix))))
-      refuse('CHANGE_SCHEDULED', 'This has a change waiting for its start date. Cancel that change first.');
+    if (ownPaths(row).some(path => prefixes.some(prefix => path.startsWith(prefix))) || row.programme.levels.some(level => groups.includes(level.groupId)))
+      refuse('CHANGE_SCHEDULED', 'A change waiting for its start date uses this. Cancel that change first.');
   }
 }
 
@@ -68,7 +68,7 @@ export const current = staffQuery({
         .withIndex('by_status_and_effectiveAt', q => q.eq('status', 'active').gt('effectiveAt', now))
         .take(MAX_SCHEDULED),
     ]);
-    const { usage } = await planReferences(ctx, resortTodayIso(now), inForce.programme);
+    const usage = await planUsage(ctx, resortTodayIso(now), inForce.programme);
     return {
       enabled: true as const,
       /** Send back as `expectedVersion` when saving. */
@@ -108,10 +108,11 @@ export const history = staffQuery({
 });
 
 /**
- * Saves the next programme (the client sends the whole document). Rate and bonus changes (money) need a reason
- * and start on the 1st of next month unless `effectiveFrom` says otherwise (today to a year ahead); adding or
- * removing a group or challenge with its rates or bonus applies today. Everything else applies now, with no
- * reason or start date. Money and other changes are saved separately.
+ * Saves the next programme (the client sends the whole document). Money changes (commission rates and overrides,
+ * a level's commission group, challenge bonuses) need a reason and start on the 1st of next month unless
+ * `effectiveFrom` says otherwise (today to a year ahead); adding or removing a group or challenge with its rates or
+ * bonus applies today, in a save of its own. Everything else applies now, with no reason or start date. Money and
+ * other changes are saved separately (see shared/staffPay/programme saveKind).
  *
  * Both tokens must still hold: `expectedVersion` (the newest version saved) and `expectedInForce` (the version
  * the document was edited from). Returns the new version number.
@@ -138,20 +139,20 @@ export const save = staffMutation({
     if (!diff.changes.length) refuse('NO_CHANGE', 'Nothing changed.');
     const paths = diff.changes.map(change => change.path);
     if (paths.includes(`groups.${SYSTEM_GROUP_ID}`)) refuse('SYSTEM_GROUP', 'The “No commission” group can’t be renamed or removed.');
-    const { kind, structural } = saveKind(inForce.programme, args.programme, paths);
-    if (kind === 'mixed') refuse('MIXED_PAY_CHANGE', 'Save rates separately: rate and bonus changes need a reason and a start date.');
+    const how = saveKind(inForce.programme, args.programme, paths);
+    if (how.kind === 'mixed') refuse('MIXED_PAY_CHANGE', how.message);
     const reason = args.reason?.trim() || undefined;
     if (reason && reason.length > 500) refuse('INVALID_REASON', 'Give a reason of 1–500 characters.');
     const today = resortTodayIso(now);
     let effectiveFrom = today;
-    if (kind === 'instant') {
-      if (args.effectiveFrom !== undefined) refuse('INVALID_START', 'Only rate and bonus changes can start on a later date.');
+    if (how.kind === 'instant') {
+      if (args.effectiveFrom !== undefined) refuse('INVALID_START', 'Only rates, bonuses and level groups can start on a later date.');
     } else {
-      if (!reason) refuse('REASON_REQUIRED', 'Give a reason of 1–500 characters for a rate or bonus change.');
-      effectiveFrom = args.effectiveFrom ?? (structural ? today : firstOfNextMonth(today));
+      if (!reason) refuse('REASON_REQUIRED', 'Give a reason of 1–500 characters for a change to rates, bonuses or level groups.');
+      effectiveFrom = args.effectiveFrom ?? (how.structural ? today : firstOfNextMonth(today));
       if (!isIsoDate(effectiveFrom) || effectiveFrom < today || effectiveFrom > addDays(today, 365))
         refuse('INVALID_START', 'Start today or on a date within the next year.');
-      if (structural && effectiveFrom !== today) refuse('INVALID_START', 'Adding or removing a group or challenge applies today.');
+      if (how.structural && effectiveFrom !== today) refuse('INVALID_START', 'Adding or removing a group or challenge applies today.');
     }
     const effectiveAt = effectiveFrom === today ? now : resortMidnight(effectiveFrom);
     await assertRemovals(ctx, inForce.programme, args.programme, now);
@@ -206,7 +207,7 @@ export const undo = staffMutation({
   },
 });
 
-/** Cancels a rate or bonus change that hasn't started yet; later scheduled changes get the previous values back. */
+/** Cancels a money change that hasn't started yet; later scheduled changes get the previous values back. */
 export const cancelScheduled = staffMutation({
   capability: 'manageTeam',
   args: { version: v.number() },

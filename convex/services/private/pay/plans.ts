@@ -60,26 +60,41 @@ export async function teamStaff(ctx: QueryCtx, includeArchived: boolean) {
   return [...active, ...await ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'archived')).take(TEAM_LIMIT - active.length)];
 }
 
-/**
- * Levels and groups in use by active people. `usage` counts each person's level and group today (followers count
- * in their level's group); `referenced` holds the ids a plan names itself, today or in a row waiting to start.
- */
-export async function planReferences(ctx: QueryCtx, today: string, programme: PayProgramme) {
+/** Active people on each level and earning in each group today (followers count in their level's group). */
+export async function planUsage(ctx: QueryCtx, today: string, programme: PayProgramme) {
   const usage = { levels: {} as Record<string, number>, groups: {} as Record<string, number> };
-  const referenced = { levels: new Set<string>(), groups: new Set<string>() };
   for (const person of await teamStaff(ctx, false)) {
-    const rows = await planRows(ctx, person._id);
-    const plan = foldPlan(rows, today);
+    const plan = foldPlan(await planRows(ctx, person._id), today);
     const groupId = groupIdFor(programme, plan);
     if (plan.levelId !== null) usage.levels[plan.levelId] = (usage.levels[plan.levelId] ?? 0) + 1;
     usage.groups[groupId] = (usage.groups[groupId] ?? 0) + 1;
-    const named = [plan, ...scheduledRows(rows, today).map(row => row.change)];
-    for (const change of named) {
-      if (typeof change.levelId === 'string') referenced.levels.add(change.levelId);
-      if (change.group && 'groupId' in change.group) referenced.groups.add(change.group.groupId);
-    }
   }
-  return { usage, referenced };
+  return usage;
+}
+
+/** Rows naming one level or group that a removal reads; more is refused rather than checked in part. */
+const NAMING_SCAN = 500;
+
+/**
+ * Whether anyone, archived people included, has a plan that names one of these levels (or groups) itself: in force
+ * today, or in a row waiting to start. Rows that name it but were overtaken by a later row don't count.
+ */
+export async function plansNaming(ctx: QueryCtx, today: string, kind: 'level' | 'group', ids: readonly string[]) {
+  const people = new Set<Id<'staff'>>();
+  for (const id of ids) {
+    const rows = kind === 'level'
+      ? await ctx.db.query('staffPayPlans').withIndex('by_change_levelId_and_status', q => q.eq('change.levelId', id).eq('status', 'active')).take(NAMING_SCAN + 1)
+      : await ctx.db.query('staffPayPlans').withIndex('by_change_group_groupId_and_status', q => q.eq('change.group.groupId', id).eq('status', 'active')).take(NAMING_SCAN + 1);
+    if (rows.length > NAMING_SCAN) refuse('TOO_MANY_PLAN_ROWS', 'Too many pay plans name this to check. Move people off it first.');
+    if (rows.some(row => row.effectiveFrom > today)) return true;
+    for (const row of rows) people.add(row.staffId);
+  }
+  for (const staffId of people) {
+    const plan = foldPlan(await planRows(ctx, staffId), today);
+    const named = kind === 'level' ? plan.levelId : 'groupId' in plan.group ? plan.group.groupId : null;
+    if (named !== null && ids.includes(named)) return true;
+  }
+  return false;
 }
 
 /**
