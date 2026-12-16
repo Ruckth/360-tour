@@ -429,6 +429,7 @@ describe("route-scoped loader message payloads", () => {
       "/display",
       "/service-fulfillment",
       "/service-fulfillment/appt-1",
+      "/my-pay",
     ]) {
       const data = loadShellData(shellRequestForPath(pathname), shellDeps);
       expect(data.publicShell, pathname).toBe(false);

@@ -1,22 +1,27 @@
 // @vitest-environment happy-dom
-import { act, createElement, type ComponentProps, type ReactNode } from "react";
+import { act, Component, createElement, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
+import { rootRouteId } from "@tanstack/react-router";
 import type { Id } from "convex/_generated/dataModel";
 import { staffAccessFor, type ShellRole } from "./admin-shell-convex";
 
 const state = vi.hoisted(() => ({
   section: null as string | null,
+  segment: null as string | null,
+  params: {} as Record<string, string>,
   staff: undefined as unknown,
   myPay: false,
   replace: vi.fn(),
+  push: vi.fn(),
 }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
     const name = args === "skip" ? null : getFunctionName(ref);
     return name === "services/admin:listStaff" ? state.staff : name === "services/admin:listServices" ? [] : undefined;
   },
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useMutation: () => vi.fn(),
   useAction: () => vi.fn(),
   useConvex: () => ({}),
@@ -28,35 +33,51 @@ vi.mock("@/components/admin/RecordHistoryPanel", () => ({
 }));
 vi.mock("@/platform/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/platform/navigation")>()),
-  useRouter: () => ({ push: vi.fn(), replace: state.replace, prefetch: vi.fn() }),
+  useRouter: () => ({ push: state.push, replace: state.replace, prefetch: vi.fn() }),
   usePageSearchParams: () => new URLSearchParams(state.section === null ? "" : `section=${state.section}`),
+  useSelectedLayoutSegment: () => state.segment,
 }));
-vi.mock("@clerk/tanstack-react-start", () => ({ SignOutButton: ({ children }: { children: ReactNode }) => children }));
+// Route modules render outside a router: their params come from the test.
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  createFileRoute: () => (options: Record<string, unknown>) => ({ options, useParams: () => state.params }),
+}));
+vi.mock("@clerk/tanstack-react-start", () => ({
+  SignOutButton: ({ children }: { children: ReactNode }) => children,
+  SignInButton: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock("@/components/staff-pay/use-my-pay", () => ({ useMyPayAvailable: () => state.myPay }));
 
 import { IntlProvider } from "use-intl";
 import commerce from "../../messages/commerce/en.json";
+import { AdminStaffBookingsView } from "@/components/admin/AdminStaffBookingsView";
 import { AdminStaffServicesManager } from "@/components/admin/AdminStaffServicesManager";
+import { AdminStaffTabs } from "@/components/admin/AdminStaffTabs";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { adminAccessRedirect, adminNavFor, adminPageAllowed } from "@/components/admin/admin-access";
+import { ADMIN_NAV, activeAdminSubLink } from "@/components/admin/admin-routes";
 import { branchRouteScope } from "@/components/admin/branch/branch-selection";
 import { PayScreen } from "@/components/admin/staff-pay/PayScreen";
 import { StaffPayGate } from "@/components/admin/staff-pay/StaffPayGate";
 import { StaffProfile } from "@/components/admin/staff-pay/StaffProfile";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { Route as ProfileRoute } from "@/start-app/routes/admin.staff.profile.$staffId";
+import { Route as MyPayRoute } from "@/start-app/routes/my-pay";
 
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  Object.assign(state, { section: null, staff: undefined, myPay: false });
+  Object.assign(state, { section: null, segment: null, params: {}, staff: undefined, myPay: false });
   state.replace.mockReset();
+  state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const access = (role: ShellRole, staffPay = false) => {
@@ -67,6 +88,14 @@ const staffTabs = (role: ShellRole, staffPay = false) =>
   adminNavFor(access(role, staffPay)).find((item) => item.label === "Staff bookings")?.children?.map((child) => child.label);
 const render = (node: ReactNode) => act(async () => root.render(node));
 const stubs = () => [...document.querySelectorAll("p")].filter((p) => p.textContent === "Coming soon.");
+const as = (role: ShellRole, staffPay: boolean, node: ReactNode) => createElement(StaffAccessProvider, { access: access(role, staffPay) }, node);
+/** Lets lazy chunks (the Pay screen) load. */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await act(async () => { await new Promise((done) => setTimeout(done, 10)); });
+};
+const routeComponent = (route: unknown) => (route as { options: { component: ComponentType } }).options.component;
+const KANYA = { _id: "k57kanya0001", name: "Kanya Srisuk", role: "Therapist", color: "#c2410c", status: "active", workingHours: [], breaks: [], createdAt: 0, updatedAt: 0 };
+const REFUSED = "Pay isn’t available";
 
 describe("Staff pay navigation and access", () => {
   it("shows Pay under Staff bookings only to an owner with staff pay on; never to a manager or cashier", () => {
@@ -102,6 +131,103 @@ describe("Staff pay navigation and access", () => {
     // Without access data (isolated fixtures) the admin reads as an owner, with the switch off.
     await render(createElement(StaffPayGate, null, createElement("p", { id: "pay" }, "Pay")));
     expect(document.getElementById("pay")).toBeNull();
+  });
+});
+
+describe("Staff pay pages refuse without staff pay", () => {
+  it("shows the Pay tab only to an owner with staff pay; a manager or an owner with the switch off is refused", async () => {
+    for (const role of ["manager", "owner"] as const) {
+      await render(as(role, false, createElement(AdminStaffBookingsView, { tab: "pay" })));
+      await settle();
+      expect(document.querySelector("h2")?.textContent, role).toBe(REFUSED);
+      expect(document.body.textContent).not.toContain("Owner only");
+    }
+    await render(as("owner", true, createElement(AdminStaffBookingsView, { tab: "pay" })));
+    await settle();
+    expect(document.body.textContent).toContain("Owner only");
+    expect(document.body.textContent).not.toContain(REFUSED);
+  });
+
+  it("refuses a staff profile to a manager and to an owner with the switch off", async () => {
+    state.staff = [KANYA];
+    state.params = { staffId: KANYA._id };
+    const profile = routeComponent(ProfileRoute);
+    for (const role of ["manager", "owner"] as const) {
+      await render(as(role, false, createElement(profile)));
+      expect(document.querySelector("h2")?.textContent, role).toBe(REFUSED);
+      expect(document.body.textContent).not.toContain("Kanya Srisuk");
+      expect(stubs()).toHaveLength(0);
+    }
+    await render(as("owner", true, createElement(profile)));
+    expect(document.body.textContent).toContain("Kanya Srisuk");
+    expect(stubs()).toHaveLength(4);
+  });
+});
+
+describe("Staff bookings tab strip", () => {
+  const strip = (staffPay: boolean) => render(as("owner", staffPay, createElement(ConfirmProvider, null, createElement(AdminStaffTabs, null, "panel"))));
+  const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"]')!;
+  const labelledBy = () => panel().getAttribute("aria-labelledby");
+
+  it("shows Pay last only with staff pay", async () => {
+    state.segment = "calendar";
+    await strip(true);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["Calendar", "Roster", "Therapists", "Services", "Add-ons", "Pay"]);
+    state.segment = "pay";
+    await strip(true);
+    expect(tabs().find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent).toBe("Pay");
+    expect(document.getElementById(labelledBy()!)?.textContent).toBe("Pay");
+  });
+
+  it("keeps the strip reachable by keyboard on a hidden Pay: the first tab takes focus and the panel names no missing tab", async () => {
+    state.segment = "pay";
+    await strip(false);
+    expect(tabs().map((tab) => tab.textContent)).not.toContain("Pay");
+    expect(tabs().filter((tab) => tab.tabIndex === 0).map((tab) => tab.textContent)).toEqual(["Calendar"]);
+    expect(tabs().some((tab) => tab.getAttribute("aria-selected") === "true")).toBe(false);
+    expect(labelledBy()).toBeNull();
+  });
+
+  it("keeps Therapists selected on a staff profile, in the strip and the sidebar; Therapists opens the list", async () => {
+    state.segment = "profile";
+    await strip(true);
+    const therapists = tabs().find((tab) => tab.textContent === "Therapists")!;
+    expect(therapists.getAttribute("aria-selected")).toBe("true");
+    expect(document.getElementById(labelledBy()!)).toBe(therapists);
+    await act(async () => therapists.click());
+    expect(state.push).toHaveBeenCalledWith("/admin/staff/staff", { ignoreBlocker: true });
+    const staffSection = ADMIN_NAV.find((item) => item.label === "Staff bookings")!;
+    expect(activeAdminSubLink(staffSection, "/admin/staff/profile/k57kanya0001", null)).toBe("/admin/staff/staff");
+  });
+});
+
+describe("/my-pay", () => {
+  class Catch extends Component<{ children: ReactNode }, { error: unknown }> {
+    state = { error: undefined as unknown };
+    static getDerivedStateFromError(error: unknown) { return { error }; }
+    render() { return this.state.error ? createElement("p", { id: "caught" }, "caught") : this.props.children; }
+  }
+  const open = async () => {
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await render(createElement(Catch, null, createElement(routeComponent(MyPayRoute))));
+  };
+
+  it("is the site's own 404 while My pay isn't available, and the page once it is", async () => {
+    // React reports the caught throw on the console.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const caught = vi.spyOn(Catch, "getDerivedStateFromError");
+    await open();
+    // The root's not-found, as for a URL no route matches (src/start-app/not-found.ts globalNotFound).
+    expect(caught.mock.calls[0]?.[0]).toMatchObject({ isNotFound: true, routeId: rootRouteId });
+    expect(document.body.textContent).not.toContain("My pay");
+    caught.mockClear();
+    state.myPay = true;
+    await open();
+    expect(caught).not.toHaveBeenCalled();
+    expect(document.querySelector("h1")?.textContent).toBe("My pay");
+    expect(document.body.textContent).toContain("Not available yet.");
   });
 });
 

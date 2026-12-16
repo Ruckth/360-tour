@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ADMIN_STAFF_TABS, ADMIN_STAFF_TAB_LABELS, adminStaffTabPath, isAdminStaffTab, type AdminStaffTab } from "@/components/admin/admin-routes";
+import { ADMIN_STAFF_TABS, ADMIN_STAFF_TAB_LABELS, adminStaffTabPath, type AdminStaffTab } from "@/components/admin/admin-routes";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
@@ -19,12 +19,15 @@ const TABS_WITHOUT_PAY = TABS.filter((tab) => tab.value !== "pay");
 export function AdminStaffTabs({ children }: { children: ReactNode }) {
   const router = useRouter();
   const segment = useSelectedLayoutSegment("/admin/staff");
-  const tab = segment && isAdminStaffTab(segment) ? segment : null;
   const confirm = useConfirm();
   const tabs = useStaffAccess().capabilities.staffPay ? TABS : TABS_WITHOUT_PAY;
+  // The selected tab is always one on the strip (a hidden Pay selects none, so the first stays
+  // focusable); a staff profile sits under Therapists.
+  const tab = tabs.find(({ value }) => value === (segment === "profile" ? "staff" : segment))?.value ?? null;
 
   async function openTab(key: AdminStaffTab) {
-    if (key === tab) return;
+    // From a profile, Therapists still opens the list.
+    if (key === segment) return;
     if (hasDirtyUnsavedGuard()) {
       const discard = await confirm({
         ...DISCARD_CHANGES,

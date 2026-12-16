@@ -347,7 +347,9 @@ export function searchAdminNav(query: string, nav: readonly AdminNavItem[] = ADM
 }
 
 /** The sub-page link for this URL: an exact path and `?tab` match, else the section's link without a tab, else the page it's nested under. */
-export function activeAdminSubLink(item: AdminNavItem, pathname: string, tabParam: string | null): string | undefined {
+export function activeAdminSubLink(item: AdminNavItem, requested: string, tabParam: string | null): string | undefined {
+  // A staff profile sits under Therapists.
+  const pathname = requested.startsWith("/admin/staff/profile/") ? adminStaffTabPath("staff") : requested;
   const tab = tabParam === "admins" ? "team" : tabParam;
   const links = item.children ?? [];
   const parts = (href: string) => {
