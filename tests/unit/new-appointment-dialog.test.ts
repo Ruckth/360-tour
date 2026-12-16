@@ -48,38 +48,34 @@ it.each([
 });
 
 
+/** The person (or Auto) the staff picker has chosen, as it reads: "Mali", "Auto, Mali"; '' when none. */
+const chosenStaff = () => document.querySelector('#na-staff [aria-checked=true]')?.getAttribute('aria-label') ?? '';
+
 it("shows a directly operable staff selector and preserves explicit calendar assignment", async () => {
   const start = now + 24 * 60 * 60000;
   await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, { draft: { date: '2026-11-02', start, staffId: staff._id }, services: [service], staff: [staff], onClose: vi.fn(), onCreated: vi.fn() }))));
-  const trigger = document.getElementById('na-staff');
-  expect(trigger?.getAttribute('role')).toBe('combobox');
-  expect(trigger?.textContent).toContain('Mali');
+  expect(document.getElementById('na-staff')?.getAttribute('role')).toBe('radiogroup');
+  expect(chosenStaff()).toBe('Mali');
   expect([...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Change')).toBe(false);
-  await act(async () => trigger!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-  const auto = [...document.querySelectorAll('[role=option]')].find(o => o.textContent?.includes('Auto (least busy)'));
-  expect(auto?.textContent).toBe('Auto (least busy)');
+  expect(staffOptions()).toContain('Auto, Least busy');
 });
 
 it("requires an actual person for historical work and keeps archived people marked", async () => {
   const archived = { ...staff, _id: 'staff2', name: 'Nok', status: 'archived' } as Doc<'staff'>;
   mocks.query.mockImplementation((name: string) => name.endsWith(':listServices') ? [service] : name.endsWith(':listStaff') ? [staff, archived] : name.endsWith(':findOpenSlots') ? [] : name.endsWith(':findNextOpenSlot') ? undefined : { warnings: [], needsReason: false, problem: null });
   await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, { draft: { date: '2020-01-02' }, services: [service], staff: [staff, archived], onClose: vi.fn(), onCreated: vi.fn() }))));
-  const trigger = document.getElementById('na-staff');
-  expect(trigger?.textContent).toContain('Choose who did the work');
-  await act(async () => trigger!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-  const options = [...document.querySelectorAll('[role=option]')].map(o => o.textContent);
-  expect(options.some(o => o?.includes('Auto'))).toBe(false);
-  expect(options.some(o => o?.includes('Nok (archived)'))).toBe(true);
+  // Nobody is chosen until someone picks who did the work.
+  expect(chosenStaff()).toBe('');
+  const options = staffOptions();
+  expect(options.some(o => o.includes('Auto'))).toBe(false);
+  expect(options).toContain('Nok, Archived');
 });
 
 
 const slotAt = (time: string) => ({ start: Date.parse(`2026-11-01T${time}:00+07:00`), staffIds: [staff._id], autoStaffId: staff._id });
 const withSlots = (...times: string[]) => mocks.query.mockImplementation((name: string) => name.endsWith(':listServices') ? [service] : name.endsWith(':listStaff') ? [staff] : name.endsWith(':findOpenSlots') ? times.map(slotAt) : { warnings: [], needsReason: false, problem: null });
 const timeButton = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
-const staffOptions = async () => {
-  await act(async () => document.getElementById('na-staff')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-  return [...document.querySelectorAll('[role=option]')].map(o => o.textContent ?? '');
-};
+const staffOptions = () => [...document.querySelectorAll('#na-staff [role=radio]')].map(o => o.getAttribute('aria-label') ?? '');
 const setTime = (value: string) => act(async () => {
   const input = document.getElementById('na-actual-time') as HTMLInputElement;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
@@ -95,7 +91,7 @@ it("opens today as a normal booking: 24-hour chips, Auto staff, no time box and 
   expect(document.getElementById('na-actual-time')).toBeNull();
   expect(document.body.textContent).not.toContain('Booked · Unpaid');
   expect(document.body.textContent).not.toContain('Past work');
-  expect(document.getElementById('na-staff')?.textContent).toContain('Auto (least busy) · Mali');
+  expect(chosenStaff()).toBe('Auto, Mali');
   expect(timeButton('Book Massage · 15:00')).toBeDefined();
   // No footer Cancel: the dialog closes with ✕.
   expect(timeButton('Cancel')).toBeUndefined();
@@ -108,7 +104,7 @@ it("never offers a time that has already started, and books the first later one"
   await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, { draft: { date: '2026-11-01', staffId: staff._id }, services: [service], staff: [staff], onClose: vi.fn(), onCreated: vi.fn() }))));
   expect(timeButton('09:00')).toBeUndefined();
   expect(timeButton('15:00')?.getAttribute('aria-pressed')).toBe('true');
-  expect((await staffOptions()).some(o => o.includes('Auto'))).toBe(true);
+  expect(staffOptions().some(o => o.includes('Auto'))).toBe(true);
 });
 
 it("Other time… swaps the chips for a time box; a service that has ended is past work, one that started minutes ago is a booking", async () => {
@@ -120,11 +116,11 @@ it("Other time… swaps the chips for a time box; a service that has ended is pa
   // Started one minute ago: still running, so a normal booking, as the server treats it.
   await setTime('11:59');
   expect(document.getElementById('na-actual-time')).not.toBeNull();
-  expect((await staffOptions()).some(o => o.includes('Auto'))).toBe(true);
+  expect(staffOptions().some(o => o.includes('Auto'))).toBe(true);
   await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   // Hours ago: the service and its turnaround have ended, so past work names the person and Auto goes.
   await setTime('08:00');
-  expect((await staffOptions()).some(o => o.includes('Auto'))).toBe(false);
+  expect(staffOptions().some(o => o.includes('Auto'))).toBe(false);
 });
 
 it("a calendar slot that started before now opens as past work with the time box", async () => {
@@ -133,7 +129,7 @@ it("a calendar slot that started before now opens as past work with the time box
   expect(document.body.textContent).toContain('Past work · Verify service and staff.');
   expect(document.querySelectorAll('input[type=time]')).toHaveLength(1);
   expect(timeButton('15:00')).toBeUndefined();
-  expect((await staffOptions()).some(o => o.includes('Auto'))).toBe(false);
+  expect(staffOptions().some(o => o.includes('Auto'))).toBe(false);
 });
 
 const thai = { ...service, _id: 'thai1', name: 'Thai massage', durationMin: 60, price: 80000, options: [{ durationMin: 60, price: 80000 }, { durationMin: 90, price: 110000 }, { durationMin: 120, price: 140000 }] } as Doc<'services'>;
@@ -212,10 +208,9 @@ it("names the selected staff member when switching staff makes the retained time
   await renderThai();
   await act(async () => timeButton('14:00')!.click());
   await act(async () => radio(90).click());
-  await staffOptions();
-  const nokOption = [...document.querySelectorAll('[role=option]')].find(option => option.textContent === 'Nok')!;
-  await act(async () => nokOption.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-  expect(document.getElementById('na-staff')?.textContent).toBe('Nok');
+  const nokOption = [...document.querySelectorAll<HTMLButtonElement>('#na-staff [role=radio]')].find(option => option.getAttribute('aria-label') === 'Nok')!;
+  await act(async () => nokOption.click());
+  expect(chosenStaff()).toBe('Nok');
   expect(document.querySelector('[role=status]:not([aria-label])')?.textContent).toBe("Nok isn't available at 14:00. Pick another time.");
   expect(timeButton('15:00')?.getAttribute('aria-pressed')).toBe('false');
   expect(timeButton('Book appointment')?.disabled).toBe(true);
@@ -254,7 +249,7 @@ it("D20 keeps the choices after a submit-time slot conflict and lets staff choos
   await act(async () => form.requestSubmit());
   expect(document.body.textContent).toContain('That time was just taken');
   expect(document.body.textContent).toContain('15:00 is no longer open');
-  expect(document.getElementById('na-staff')?.textContent).toContain('Mali');
+  expect(chosenStaff()).toBe('Mali');
   expect(guest.value).toBe('Mia');
   expect(form.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(true);
   expect(onCreated).not.toHaveBeenCalled();
@@ -424,7 +419,7 @@ it('recovers from an add-on clash with the nearest time or another therapist at 
   expect(document.querySelector('[role=status]:not([aria-label])')?.textContent).toBe('');
   await act(async () => railTime('14:15').click());
   await act(async () => timeButton('Nok at 14:15')!.click());
-  expect(document.getElementById('na-staff')?.textContent).toContain('Nok');
+  expect(chosenStaff()).toBe('Nok');
   await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
   expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ staffId: nok._id, start: slotAt('14:15').start, addOnIds: ['addon1'] }));
 });

@@ -94,9 +94,9 @@ it("keeps every existing line edit, No booking, and Clear order behind its confi
   // Therapist: Any or a named person, behind the editor's Schedule row.
   await press(row(massage.name)!.querySelector("button"));
   await press([...row(massage.name)!.querySelectorAll("button")].find(b => b.textContent?.startsWith("Schedule")));
-  const chips = () => [...row(massage.name)!.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")];
-  const person = chips().find(c => !["Any", "Now"].includes(c.textContent!))!;
-  const personName = person.textContent!;
+  const chips = () => [...row(massage.name)!.querySelectorAll<HTMLButtonElement>("[role=radio]")];
+  const person = chips().find(c => c.getAttribute("aria-label") !== "Any")!;
+  const personName = person.getAttribute("aria-label")!;
   await press(person); await tick();
   expect(line(massage.name)!.staffId).toBeDefined();
   expect(row(massage.name)!.textContent).toContain(personName);

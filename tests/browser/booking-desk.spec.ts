@@ -294,7 +294,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       // Later today is a normal booking: 24-hour chips plus "Other time…", no time box, Auto staff.
       await expect(dialog.getByRole("group", { name: "Time" }).getByRole("button")).toHaveText(["10:30", "12:00", "13:30", "15:00", "16:30", "18:00", "Other time…"]);
       await expect(dialog.locator("input[type=time]")).toHaveCount(0);
-      await expect(dialog.getByRole("combobox", { name: "Staff" })).toContainText("Auto (least busy)");
+      await expect(dialog.getByRole("radiogroup", { name: "Staff" }).getByRole("radio", { name: /^Auto\b/ })).toBeChecked();
       await expect(dialog).not.toContainText("Booked · Unpaid");
       await expectAtMostSentences(dialog, 1);
       await t.tap(dialog.getByRole("button", { name: "15:00", exact: true }), "15:00");
@@ -432,7 +432,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await openDesk(page, "?view=staff");
       await page.getByRole("button", { name: "New appointment" }).click();
       const dialog = page.getByRole("dialog", { name: "New appointment" });
-      await expect(dialog.getByRole("combobox", { name: "Staff" })).toContainText("Auto (least busy)");
+      await expect(dialog.getByRole("radiogroup", { name: "Staff" }).getByRole("radio", { name: /^Auto\b/ })).toBeChecked();
       await expect(dialog.locator("input[type=time]")).toHaveCount(0);
       await expect(dialog).not.toContainText("Past work");
       await expect(dialog.getByRole("button", { name: "Other time…" })).toBeVisible();

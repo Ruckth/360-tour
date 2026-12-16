@@ -818,7 +818,7 @@ export async function catalogItems(ctx: QueryCtx) {
 			})),
 		/** No non-stay extras catalog exists yet; the Extras tab lists Stay add-ons and Custom item. */
 		extras: [] as Array<{ name: string; price: number; category: string }>,
-		staff: staff.map((s) => ({ _id: s._id, name: s.name, color: s.color }))
+		staff: staff.map((s) => ({ _id: s._id, name: s.name, color: s.color, ...(s.avatarUrl ? { avatarUrl: s.avatarUrl } : {}) }))
 	};
 }
 

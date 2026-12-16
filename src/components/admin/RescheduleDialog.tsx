@@ -4,11 +4,11 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import { appointmentRevision, movedWindow } from "convex/shared/appointmentWindow";
 import { useRef, useState } from "react";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
+import { StaffPicker } from "@/components/admin/StaffPicker";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { moveProposal, scheduleRows, type ScheduleProposal } from "@/lib/schedule-changes";
@@ -118,21 +118,21 @@ export function RescheduleDialog({
           <Label htmlFor="rs-date">Date</Label>
           <DatePicker id="rs-date" value={date} onValueChange={changeDate} required />
         </div>
-        <div className="grid gap-2">
-          <Label htmlFor="rs-staff">Staff</Label>
-          <Select value={staffId} onValueChange={(value) => setStaffId(value as Id<"staff">)}>
-            <SelectTrigger id="rs-staff" className="rounded-lg">
-              <SelectValue placeholder="Staff" />
-            </SelectTrigger>
-            <SelectContent>
-              {(staffChoices.some((s) => s._id === staffId) ? staffChoices : [...staffChoices, { _id: staffId, name: staffName(staffId) }]).map((person) => (
-                <SelectItem key={person._id} value={person._id}>
-                  {person.name}
-                  {options === undefined || historical ? "" : ` · ${openCount(person._id)} open`}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="grid gap-2 sm:col-span-2">
+          <span id="rs-staff-label" className="text-sm font-medium leading-none">Staff</span>
+          <StaffPicker
+            id="rs-staff"
+            labelledBy="rs-staff-label"
+            value={staffId}
+            onValueChange={(value) => setStaffId(value as Id<"staff">)}
+            options={(staffChoices.some((s) => s._id === staffId) ? staffChoices : [...staffChoices, { _id: staffId, name: staffName(staffId) }]).map((person) => ({
+              value: person._id,
+              label: person.name,
+              // Open starts that day, zero included, so people can be compared without opening Time.
+              note: options === undefined || historical ? undefined : `${openCount(person._id)} open`,
+              staff: staffById.get(person._id) ?? { name: person.name, color: "#64748b" },
+            }))}
+          />
         </div>
       </div>
       {historical ? (

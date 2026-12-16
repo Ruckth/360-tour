@@ -2,11 +2,12 @@ import { PackedLotEditor } from "./PackedLotEditor";
 
 import { satangToBaht } from "convex/shared/money";
 import { parseMoneyInput } from "@/lib/money-input";
-import { ChevronDown, ChevronRight, Minus, Plus, RefreshCw, TicketPercent, Trash2, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Minus, Plus, RefreshCw, TicketPercent, Trash2, TriangleAlert, Users, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
+import { StaffPicker } from "@/components/admin/StaffPicker";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
@@ -239,19 +240,6 @@ function ServiceTimeInput({ value, onCommit }: { value: string; onCommit: (time:
   );
 }
 
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={cn("rounded-full border px-3 py-1.5 text-xs font-medium transition", on ? "border-input bg-background text-foreground shadow-sm" : "border-border hover:bg-muted")}
-    >
-      {children}
-    </button>
-  );
-}
-
 /**
  * The nearest scrolling box around `el`, scrolled so `el` shows: whole if it fits, else its top
  * (or its bottom, where the action is) at the box's edge.
@@ -266,6 +254,9 @@ function reveal(el: HTMLElement, oversized: "top" | "bottom" = "top") {
   else if (r.top < b.top) box.scrollTop += r.top - b.top;
   else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
 }
+
+/** The therapist choice that leaves the line to whoever is free. */
+const ANY = "any";
 
 /**
  * A service row's therapist, date and time, folded into one "Schedule" row that opens on tap: most
@@ -293,15 +284,13 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
       </button>
       {open ? (
         <div id={`${id}-schedule`} className="grid gap-4">
-          <Field label="Therapist">
-            <div className="flex flex-wrap gap-1.5">
-              <Chip on={!line.staffId} onClick={() => run(() => actions.updateLine({ lineId, staffId: null }))}>Any</Chip>
-              {eligible.map((person) => (
-                <Chip key={person._id} on={line.staffId === person._id} onClick={() => run(() => actions.updateLine({ lineId, staffId: person._id }))}>
-                  {person.name}
-                </Chip>
-              ))}
-            </div>
+          <Field label={<span id={`${id}-therapist`}>Therapist</span>}>
+            <StaffPicker
+              labelledBy={`${id}-therapist`}
+              value={line.staffId ?? ANY}
+              onValueChange={(choice) => run(() => actions.updateLine({ lineId, staffId: eligible.find((person) => person._id === choice)?._id ?? null }))}
+              options={[{ value: ANY, label: "Any", icon: <Users /> }, ...eligible.map((person) => ({ value: person._id, label: person.name, staff: person }))]}
+            />
             {catalogLoaded && !eligible.length ? <p className="text-xs text-muted-foreground">No one is set up for this service yet.</p> : null}
           </Field>
           {/* Each part is optional and saved on its own; a blank part stays unset, never "now". */}
