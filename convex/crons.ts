@@ -45,4 +45,6 @@ crons.interval('sweep guest email deliveries', { minutes: 30 }, internal.booking
 crons.interval('affiliate release', { hours: 1 }, internal.marketing.referralLedger.release, { phase: 'complete', cursor: null });
 // 00:10 resort time. On the day after a payout period ends, each partner's payable lines close into a statement.
 crons.cron('affiliate statements', '10 17 * * *', internal.marketing.statements.close, { cursor: null });
+// 00:05 resort time. Staff pay metric snapshots: the current month, and last month (final from the 3rd). Idle while staff pay is off.
+crons.cron('staff pay metrics', '5 17 * * *', internal.services.pay.metricSnapshots.run, { step: 'start', cursor: null, runAt: 0 });
 export default crons;

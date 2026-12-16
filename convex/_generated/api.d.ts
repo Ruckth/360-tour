@@ -481,6 +481,7 @@ import type * as services_commands_uploadStaffAvatar from "../services/commands/
 import type * as services_intake from "../services/intake.js";
 import type * as services_maintenance from "../services/maintenance.js";
 import type * as services_model from "../services/model.js";
+import type * as services_pay_metricSnapshots from "../services/pay/metricSnapshots.js";
 import type * as services_pay_plans from "../services/pay/plans.js";
 import type * as services_pay_programme from "../services/pay/programme.js";
 import type * as services_payments_stripe from "../services/payments/stripe.js";
@@ -492,6 +493,7 @@ import type * as services_private_appointmentReturns from "../services/private/a
 import type * as services_private_costSchedule from "../services/private/costSchedule.js";
 import type * as services_private_intake from "../services/private/intake.js";
 import type * as services_private_pay_access from "../services/private/pay/access.js";
+import type * as services_private_pay_metrics from "../services/private/pay/metrics.js";
 import type * as services_private_pay_plans from "../services/private/pay/plans.js";
 import type * as services_private_pay_programme from "../services/private/pay/programme.js";
 import type * as services_private_photos from "../services/private/photos.js";
@@ -629,6 +631,7 @@ import type * as shared_slug from "../shared/slug.js";
 import type * as shared_sms from "../shared/sms.js";
 import type * as shared_socialAccounts from "../shared/socialAccounts.js";
 import type * as shared_staffDiscount from "../shared/staffDiscount.js";
+import type * as shared_staffPay_metrics from "../shared/staffPay/metrics.js";
 import type * as shared_staffPay_plans from "../shared/staffPay/plans.js";
 import type * as shared_staffPay_programme from "../shared/staffPay/programme.js";
 import type * as shared_staffPay_rates from "../shared/staffPay/rates.js";
@@ -1124,6 +1127,7 @@ declare const fullApi: ApiFromModules<{
   "services/intake": typeof services_intake;
   "services/maintenance": typeof services_maintenance;
   "services/model": typeof services_model;
+  "services/pay/metricSnapshots": typeof services_pay_metricSnapshots;
   "services/pay/plans": typeof services_pay_plans;
   "services/pay/programme": typeof services_pay_programme;
   "services/payments/stripe": typeof services_payments_stripe;
@@ -1135,6 +1139,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/costSchedule": typeof services_private_costSchedule;
   "services/private/intake": typeof services_private_intake;
   "services/private/pay/access": typeof services_private_pay_access;
+  "services/private/pay/metrics": typeof services_private_pay_metrics;
   "services/private/pay/plans": typeof services_private_pay_plans;
   "services/private/pay/programme": typeof services_private_pay_programme;
   "services/private/photos": typeof services_private_photos;
@@ -1272,6 +1277,7 @@ declare const fullApi: ApiFromModules<{
   "shared/sms": typeof shared_sms;
   "shared/socialAccounts": typeof shared_socialAccounts;
   "shared/staffDiscount": typeof shared_staffDiscount;
+  "shared/staffPay/metrics": typeof shared_staffPay_metrics;
   "shared/staffPay/plans": typeof shared_staffPay_plans;
   "shared/staffPay/programme": typeof shared_staffPay_programme;
   "shared/staffPay/rates": typeof shared_staffPay_rates;

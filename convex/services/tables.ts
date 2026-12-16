@@ -411,4 +411,11 @@ export const servicesTables = {
 		.index('by_change_levelId_and_status', ['change.levelId', 'status'])
 		.index('by_change_group_groupId_and_status', ['change.group.groupId', 'status']),
 
+	// Staff pay PR4
+	staffMonthMetrics: defineTable({
+		staffId: v.id('staff'), month: v.string(),
+		values: v.object({ serviceSales: v.number(), servicesDone: v.number(), addOnRate: v.number(), rebookRate: v.number(),
+			lateCancels: v.number(), monthsAtShop: v.number(), retailSales: v.optional(v.number()), packagesSold: v.optional(v.number()) }),
+		final: v.boolean(), partial: v.boolean(), computedAt: v.number(),
+	}).index('by_month_and_staffId', ['month', 'staffId']).index('by_staffId_and_month', ['staffId', 'month']),
 };
