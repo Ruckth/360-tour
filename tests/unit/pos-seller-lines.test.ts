@@ -113,9 +113,9 @@ describe("Sold by on the till", () => {
     const lines = await backend.fixtureRows("orderLines");
     expect(lines.find((line) => line.name === "BBQ set")?.sellerId).toBe(ploy._id);
 
-    // Use default clears the pick: whoever takes the payment is credited again.
+    // Use default clears the pick: the payment method determines the seller again.
     await click(button(row("BBQ set"), "Sold by"));
-    expect(dialog()?.textContent).toContain("Whoever takes the payment is credited.");
+    expect(dialog()?.textContent).toContain("Till payments credit the cashier. Guest payments on desk bills credit the staff member who created the bill.");
     await click(button(dialog()!, "Use default"));
     await settle();
     expect(dialog()).toBeNull();

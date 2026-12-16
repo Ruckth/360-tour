@@ -41,8 +41,7 @@ async function readCapped<T>(ctx: object, range: AsyncIterable<T>, cap: number):
  * One person's values for a resort month (`YYYY-MM`), by appointment start. Reads are capped
  * (`METRIC_BOUNDS`) and counted against the invocation's read budget; `partial` says some rows
  * weren't read. Rebooks come from one read of the person's completed visits in the window before
- * the month; guests it can't decide count in neither part of the rate. Staff pay PR5 adds the
- * ledger-based values.
+ * the month; guests it can't decide count in neither part of the rate.
  */
 export async function monthMetrics(
   ctx: Pick<QueryCtx, 'db'>,

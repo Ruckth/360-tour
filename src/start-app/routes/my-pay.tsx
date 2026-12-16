@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { globalNotFound } from "../not-found";
 
 export const Route = createFileRoute("/my-pay")({
-  // No title of its own yet: while My pay isn't available the page is the 404 (staff pay PR9 names it).
+  // Keep the global 404 title until self-service is available.
   beforeLoad: () => { if (!myPayAvailable()) throw globalNotFound(); },
   head: () => ({ meta: [{ name: "robots", content: "noindex" }] }),
   component: MyPayRoute,

@@ -46,7 +46,7 @@ export async function newestPayVersion(ctx: QueryCtx) {
 }
 
 /** More pending start dates than this is refused, so a rebase stays one bounded transaction. */
-export const MAX_SCHEDULED = 50;
+const MAX_SCHEDULED = 50;
 
 /** Active versions that start after `now`, in the order they will apply. */
 export async function scheduledPayVersions(ctx: QueryCtx, now: number): Promise<Doc<'payProgrammeVersions'>[]> {
@@ -78,9 +78,9 @@ export const shownChanges = (changes: readonly VersionChange[]) =>
  * own rows for those paths, which keep `replacedBy` and their value for Undo; the dropped paths go back to the value
  * before that version. A version with no own rows left is cancelled.
  */
-export async function replaceScheduledRows(ctx: MutationCtx, now: number, current: PayProgramme, paths: readonly string[], version: number) {
+export async function replaceScheduledRows(ctx: MutationCtx, scheduled: readonly Doc<'payProgrammeVersions'>[], current: PayProgramme, paths: readonly string[], version: number) {
   let previous = current;
-  for (const row of await scheduledPayVersions(ctx, now)) {
+  for (const row of scheduled) {
     const own = ownPaths(row);
     const dropped = own.filter(path => paths.includes(path));
     if (!dropped.length) {

@@ -104,7 +104,7 @@ export const servicesTables = {
 		breaks: v.array(v.object({ weekday: v.number(), start: v.string(), end: v.string(), label: v.string() })),
 		createdAt: v.number(),
 		updatedAt: v.number(),
-		hireDate: v.optional(v.string()), // resort ISO date; absent = resortDay(createdAt) (staff pay PR1+PR4)
+		hireDate: v.optional(v.string()), // resort ISO date; absent = resortDay(createdAt)
 	}).index('by_status', ['status']).index('by_avatarUrl', ['avatarUrl']),
 
 
@@ -364,7 +364,6 @@ export const servicesTables = {
 		// Checkout's attach search finds guests who booked only an appointment.
 		.searchIndex('search_guestName', { searchField: 'guestName' }),
 
-	// Staff pay PR1
 	// Pay programme versions (shared/staffPay/programme): a copy of affiliateProgramVersions. Immutable once effective;
 	// a version still in the future is rebased by earlier saves and can be cancelled until it starts.
 	payProgrammeVersions: defineTable({
@@ -400,7 +399,7 @@ export const servicesTables = {
 		recordedAt: v.number(),
 		change: planChangeValidator,
 		source: v.union(v.literal('manual'), v.literal('rule'), v.literal('request')),
-		/** payChangeRequests id as a string (staff pay PR7). */
+		/** payChangeRequests id as a string. */
 		requestId: v.optional(v.string()),
 		reason: v.string(),
 		/** “The employee agreed in writing”: required to lower a salary by hand. */
@@ -412,7 +411,6 @@ export const servicesTables = {
 		.index('by_change_levelId_and_status', ['change.levelId', 'status'])
 		.index('by_change_group_groupId_and_status', ['change.group.groupId', 'status']),
 
-	// Staff pay PR4
 	staffMonthMetrics: defineTable({
 		staffId: v.id('staff'), month: v.string(),
 		values: v.object({ serviceSales: v.number(), servicesDone: v.number(), addOnRate: v.number(), rebookRate: v.number(),

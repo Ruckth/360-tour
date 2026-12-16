@@ -1,6 +1,5 @@
 import { PageTitle } from "@/components/account/AccountParts";
 
-/** Stub: staff pay PR9 replaces it with the signed-in person's own pay. */
 export function MyPay() {
   return (
     <>

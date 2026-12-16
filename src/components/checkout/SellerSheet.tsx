@@ -21,8 +21,8 @@ const REASON_MAX = 300;
 
 /**
  * "Who sold this?": the team as a photo grid, the person signed in at this till marked "At this
- * till". On an open bill a tap saves, and Use default (`onReset`) clears a pick so whoever takes the
- * payment is credited. On a paid bill (`paid`) the change needs a reason and Save, and is kept in
+ * till". On an open bill a tap saves, and Use default (`onReset`) clears a pick so the payment method
+ * determines the seller. On a paid bill (`paid`) the change needs a reason and Save, and is kept in
  * the bill's history.
  */
 export function SellerSheet({ open, onOpenChange, lineName, staff, current, viewerStaffId, paid = false, onSave, onReset, onRefresh }: {
@@ -111,7 +111,7 @@ function SellerChooser({ staff, current, viewerStaffId, paid, onSave, onReset, o
           {onReset && current ? (
             <>
               <Button variant="outline" size="sm" disabled={saving} onClick={() => void save(null)}>Use default</Button>
-              <span className="text-xs text-muted-foreground">Whoever takes the payment is credited.</span>
+              <span className="text-xs text-muted-foreground">Till payments credit the cashier. Guest payments on desk bills credit the staff member who created the bill.</span>
             </>
           ) : null}
           {saving ? <Spinner label="Saving" /> : null}

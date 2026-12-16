@@ -60,7 +60,7 @@ export const changePaidSeller = staffMutation({
     await logOrder(ctx, order._id, actor.email, 'seller_changed', {
       reason, before: { name: line.name, seller: previous?.name ?? 'No seller' }, after: { name: line.name, seller: seller.name },
     });
-    // Staff pay PR5 schedules commission here.
+    // Recalculate commission here when the ledger is available.
     return { replayed: false };
   },
 });

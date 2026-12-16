@@ -224,7 +224,7 @@ describe("Pay tab", () => {
     expect(document.querySelector("h1, h2")?.textContent).toBe("PayOwner only");
     expect(document.body.textContent).toContain("Salary, commission and levels for the spa team. Staff see only their own.");
     expect([...document.querySelectorAll('[role="tab"]')].map((button) => button.textContent)).toEqual(["Month", "Levels", "Commission groups", "Level-up rules"]);
-    // Month shows the requests (PR7) above the month (PR8): two stubs.
+    // Pending requests and the month summary each have a placeholder.
     expect(panel().id).toBe("staff-pay-panel-month");
     expect(panel().getAttribute("aria-labelledby")).toBe("staff-pay-tab-month");
     expect(tab("Month").getAttribute("aria-selected")).toBe("true");

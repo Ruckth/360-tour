@@ -39,7 +39,7 @@ async function setup() {
   const programme = (await owner.query(api.services.pay.programme.current, {}));
   if (!programme.enabled) throw new Error('Staff pay is off');
   await owner.mutation(api.services.pay.programme.save, {
-    expectedVersion: 0, expectedInForce: 0,
+    expectedVersion: 0, expectedInForce: 0, expectedScheduled: [],
     programme: {
       ...programme.programme,
       groups: [
@@ -181,7 +181,7 @@ describe('staff pay plans', () => {
     const now = await s.owner.query(api.services.pay.programme.current, {});
     if (!now.enabled) throw new Error('Staff pay is off');
     await s.owner.mutation(api.services.pay.programme.save, {
-      expectedVersion: now.version, expectedInForce: now.inForceVersion, reason: 'Trainees earn as therapists', effectiveFrom: today(),
+      expectedVersion: now.version, expectedInForce: now.inForceVersion, expectedScheduled: now.scheduled.map(row => row.version), reason: 'Trainees earn as therapists', effectiveFrom: today(),
       programme: { ...now.programme, levels: now.programme.levels.map(level => (level.id === 'trainee' ? { ...level, groupId: 'therapist' } : level)) },
     });
     expect((await row(ying)).current).toMatchObject({ groupId: 'therapist', groupName: 'Therapist' });

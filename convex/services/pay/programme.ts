@@ -9,13 +9,13 @@ import { addDays, isIsoDate } from '../../shared/dates';
 import { refuse } from '../../shared/refuse';
 import { firstOfNextMonth } from '../../shared/staffPay/plans';
 import {
-  SYSTEM_GROUP_ID, diffPay, getPath, payProblems, payProgrammeValidator, saveKind, setPath, valueText, type PayProgramme,
+  SYSTEM_GROUP_ID, diffPay, getPath, payProblems, payProgrammeValidator, saveKind, setPath, type PayProgramme,
 } from '../../shared/staffPay/programme';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { requirePayOn } from '../private/pay/access';
 import { planUsage, plansNaming } from '../private/pay/plans';
 import {
-  MAX_SCHEDULED, newestPayVersion, ownPaths, payProgrammeAt, rebaseScheduled, replaceScheduledRows, restoreReplacedRows,
+  newestPayVersion, ownPaths, payProgrammeAt, rebaseScheduled, replaceScheduledRows, restoreReplacedRows,
   scheduledPayVersions, shownChanges,
 } from '../private/pay/programme';
 
@@ -64,9 +64,7 @@ export const current = staffQuery({
     const [inForce, newest, scheduled] = await Promise.all([
       payProgrammeAt(ctx, now),
       newestPayVersion(ctx),
-      ctx.db.query('payProgrammeVersions')
-        .withIndex('by_status_and_effectiveAt', q => q.eq('status', 'active').gt('effectiveAt', now))
-        .take(MAX_SCHEDULED),
+      scheduledPayVersions(ctx, now),
     ]);
     const usage = await planUsage(ctx, resortTodayIso(now), inForce.programme);
     return {
@@ -78,6 +76,7 @@ export const current = staffQuery({
       programme: inForce.programme,
       effectiveFrom: inForce.effectiveFrom,
       defaultsInUse: inForce.defaults,
+      /** Send the version numbers in this order as `expectedScheduled` when saving. */
       scheduled: scheduled.map(row => ({
         version: row.version, effectiveFrom: row.effectiveFrom, effectiveAt: row.effectiveAt, reason: row.reason ?? null,
         // Rows a later scheduled save took over no longer start with this version.
@@ -114,14 +113,15 @@ export const history = staffQuery({
  * bonus applies today, in a save of its own. Everything else applies now, with no reason or start date. Money and
  * other changes are saved separately (see shared/staffPay/programme saveKind).
  *
- * Both tokens must still hold: `expectedVersion` (the newest version saved) and `expectedInForce` (the version
- * the document was edited from). Returns the new version number.
+ * Check the newest save, the version edited and the scheduled versions in start order. Cancelling or undoing
+ * a future save changes the schedule without changing either version number. Returns the new version number.
  */
 export const save = staffMutation({
   capability: 'manageTeam',
   args: {
     expectedVersion: v.number(),
     expectedInForce: v.number(),
+    expectedScheduled: v.array(v.number()),
     programme: payProgrammeValidator,
     reason: v.optional(v.string()),
     effectiveFrom: v.optional(v.string()),
@@ -130,8 +130,11 @@ export const save = staffMutation({
     requirePayOn();
     const actor = ctx.staff.email;
     const now = Date.now();
-    const [newest, inForce] = await Promise.all([newestPayVersion(ctx), payProgrammeAt(ctx, now)]);
-    if ((newest?.version ?? 0) !== args.expectedVersion || inForce.version !== args.expectedInForce)
+    const [newest, inForce, scheduled] = await Promise.all([
+      newestPayVersion(ctx), payProgrammeAt(ctx, now), scheduledPayVersions(ctx, now),
+    ]);
+    if ((newest?.version ?? 0) !== args.expectedVersion || inForce.version !== args.expectedInForce ||
+        scheduled.length !== args.expectedScheduled.length || scheduled.some((row, i) => row.version !== args.expectedScheduled[i]))
       refuse('STALE_PAY_PROGRAMME', 'These pay settings changed. Load the current settings and try again.');
     const problems = payProblems(args.programme);
     if (problems.length) refuse('INVALID_PAY_PROGRAMME', problems[0]!, { problems });
@@ -158,13 +161,14 @@ export const save = staffMutation({
     await assertRemovals(ctx, inForce.programme, args.programme, now);
     const version = (newest?.version ?? 0) + 1;
     let programme = args.programme;
-    let changes = diff.changes;
+    // Each edited path replaces all pending changes to it. Its previous value is the one in force
+    // today, even if an intervening version still carries a replaced value until the rebase.
+    const changes = diff.changes;
     if (effectiveAt > now) {
       // One pending start date per row: a new scheduled change replaces the earlier one for the same row only.
-      await replaceScheduledRows(ctx, now, inForce.programme, paths, version);
+      await replaceScheduledRows(ctx, scheduled, inForce.programme, paths, version);
       const base = (await payProgrammeAt(ctx, effectiveAt)).programme;
       programme = paths.reduce((next, path) => setPath(next, path, getPath(args.programme, path)), base);
-      changes = paths.map(path => ({ path, before: valueText(path, getPath(base, path)), after: valueText(path, getPath(args.programme, path)) }));
     }
     await ctx.db.insert('payProgrammeVersions', {
       version, programme, effectiveAt, effectiveFrom, status: 'active', ...(reason ? { reason } : {}),

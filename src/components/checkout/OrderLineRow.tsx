@@ -181,7 +181,7 @@ function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Cat
   const seller = line.sellerId ? sellers?.[line.sellerId] ?? find(line.sellerId) ?? null : null;
   const viewer = catalog.viewerStaffId ? find(catalog.viewerStaffId) ?? null : null;
   const shown = seller ?? viewer;
-  // null clears the pick: whoever takes the payment is credited.
+  // null clears the pick: the payment method determines the seller.
   async function save(sellerId: Id<"staff"> | null) {
     let failed: string | null = null;
     await run(async () => {

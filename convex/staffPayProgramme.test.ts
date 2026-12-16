@@ -52,7 +52,7 @@ async function setup() {
     const now = await current();
     const programme = structuredClone(now.programme);
     edit(programme);
-    return who.mutation(api.services.pay.programme.save, { expectedVersion: now.version, expectedInForce: now.inForceVersion, programme, ...extra });
+    return who.mutation(api.services.pay.programme.save, { expectedVersion: now.version, expectedInForce: now.inForceVersion, expectedScheduled: now.scheduled.map(row => row.version), programme, ...extra });
   };
   const undo = (version: number) => owner.mutation(api.services.pay.programme.undo, { version });
   const cancel = (version: number) => owner.mutation(api.services.pay.programme.cancelScheduled, { version });
@@ -97,7 +97,7 @@ describe('staff pay programme', () => {
     expect(await s.owner.query(api.services.pay.programme.current, {})).toEqual({ enabled: false });
     expect(await s.owner.query(api.services.pay.programme.history, { paginationOpts: page })).toMatchObject({ page: [], isDone: true });
     const programme = { ...PAY_DEFAULTS, metrics: { rebookWindowDays: 90, lateCancelHours: 24 } };
-    await expect(s.owner.mutation(api.services.pay.programme.save, { expectedVersion: 0, expectedInForce: 0, programme }))
+    await expect(s.owner.mutation(api.services.pay.programme.save, { expectedVersion: 0, expectedInForce: 0, expectedScheduled: [], programme }))
       .rejects.toThrow('Staff pay is switched off.');
     await expect(s.undo(1)).rejects.toThrow('Staff pay is switched off.');
     await expect(s.cancel(1)).rejects.toThrow('Staff pay is switched off.');
@@ -110,7 +110,7 @@ describe('staff pay programme', () => {
     const before = await s.current();
     await s.save(p => { p.metrics.lateCancelHours = 12; });
     await expect(s.owner.mutation(api.services.pay.programme.save, {
-      expectedVersion: before.version, expectedInForce: before.inForceVersion,
+      expectedVersion: before.version, expectedInForce: before.inForceVersion, expectedScheduled: before.scheduled.map(row => row.version),
       programme: { ...before.programme, metrics: { ...before.programme.metrics, rebookWindowDays: 90 } },
     })).rejects.toThrow('These pay settings changed');
     await expect(s.save(p => { p.metrics.rebookWindowDays = 7; })).rejects.toThrow('Rebook window: 14–180 days.');
@@ -195,6 +195,33 @@ describe('staff pay programme', () => {
     expect((await s.history()).map(r => [r.version, r.status])).toEqual([
       [7, 'active'], [6, 'undone'], [5, 'undone'], [4, 'active'], [3, 'cancelled'], [2, 'active'], [1, 'active'],
     ]);
+  });
+
+  it.each(['cancel', 'undo'] as const)('rejects a stale save after a scheduled %s', async action => {
+    const s = await setup();
+    await s.ladder();
+    const january = await s.save(p => { p.groups[0]!.rates.service = pct(800); }, { reason: 'January' });
+    const february = await s.save(p => { p.levels[0]!.groupId = 'none'; }, { reason: 'February', effectiveFrom: '2027-02-01' });
+    const before = await s.current();
+    if (action === 'cancel') await s.cancel(january.version);
+    else await s.undo(february.version);
+    await expect(s.owner.mutation(api.services.pay.programme.save, {
+      expectedVersion: before.version, expectedInForce: before.inForceVersion, expectedScheduled: before.scheduled.map(row => row.version),
+      programme: { ...before.programme, metrics: { ...before.programme.metrics, rebookWindowDays: 90 } },
+    })).rejects.toThrow('These pay settings changed');
+    await expect(s.save(p => { p.metrics.rebookWindowDays = 90; })).resolves.toEqual({ version: february.version + 1 });
+  });
+
+  it('records the original rate when replacing a rate carried by an intervening scheduled version', async () => {
+    const s = await setup();
+    await s.ladder();
+    await s.save(p => { p.groups[0]!.rates.service = pct(800); }, { reason: 'January' });
+    await s.save(p => { p.levels[0]!.groupId = 'none'; }, { reason: 'February', effectiveFrom: '2027-02-01' });
+    const march = await s.save(p => { p.groups[0]!.rates.service = pct(900); }, { reason: 'March', effectiveFrom: '2027-03-01' });
+    const audit = await s.owner.query(api.settings.recordHistory.list, { entityType: 'staffPayProgramme', paginationOpts: page });
+    const changes = [{ path: 'groups.starter.rates', before: 'Service 5%', after: 'Service 9%' }];
+    expect((await s.row(march.version))?.changes).toEqual(changes);
+    expect(audit.page[0]?.after).toMatchObject({ version: march.version, changes });
   });
 
   it('does not revive an explicitly cancelled change on undo of a partial replacement', async () => {

@@ -1,6 +1,6 @@
 import { PayRequests } from "./PayRequests";
 
-/** Stub: staff pay PR8 replaces it, keeping the requests (PR7) above the month. */
+/** Keep pending requests above the monthly summary. */
 export function PayMonthTab() {
   return (
     <div className="grid gap-4">

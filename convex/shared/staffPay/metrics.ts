@@ -17,9 +17,9 @@ export type MonthMetricValues = {
   rebookRate: number;
   lateCancels: number;
   monthsAtShop: number;
-  /** Filled by staff pay PR5 from the commission ledger. */
+  /** Reserved for the commission ledger. */
   retailSales?: number;
-  /** Filled by staff pay PR5 from the commission ledger. */
+  /** Reserved for the commission ledger. */
   packagesSold?: number;
 };
 
@@ -28,7 +28,7 @@ export type MetricSettings = { rebookWindowDays: number; lateCancelHours: number
 /**
  * The day of the new month (resort time) whose snapshot run makes last month final. The desk marks
  * visits completed by hand, often the next morning, so last month is recomputed (not final) on the
- * days before. Monthly checks that need final numbers (staff pay PR7) run after this day's run.
+ * days before. Monthly checks that need final numbers run after this day's run.
  */
 export const METRICS_FINAL_DAY = 3;
 
