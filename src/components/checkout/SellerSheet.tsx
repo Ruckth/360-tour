@@ -21,10 +21,11 @@ const REASON_MAX = 300;
 
 /**
  * "Who sold this?": the team as a photo grid, the person signed in at this till marked "At this
- * till". On an open bill a tap saves. On a paid bill (`paid`) the change needs a reason and Save,
- * and is kept in the bill's corrections.
+ * till". On an open bill a tap saves, and Use default (`onReset`) clears a pick so whoever takes the
+ * payment is credited. On a paid bill (`paid`) the change needs a reason and Save, and is kept in
+ * the bill's history.
  */
-export function SellerSheet({ open, onOpenChange, lineName, staff, current, viewerStaffId, paid = false, onSave }: {
+export function SellerSheet({ open, onOpenChange, lineName, staff, current, viewerStaffId, paid = false, onSave, onReset }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   lineName: string;
@@ -35,21 +36,23 @@ export function SellerSheet({ open, onOpenChange, lineName, staff, current, view
   paid?: boolean;
   /** Saves the choice: an error sentence to show, or null once saved (the sheet then closes). */
   onSave: (sellerId: Id<"staff">, reason: string) => Promise<string | null>;
+  /** Open bill only: clears the pick. Same answer as onSave. */
+  onReset?: () => Promise<string | null>;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent header={<SheetTitle>Who sold this?</SheetTitle>}>
         <SheetDescription className="[overflow-wrap:anywhere]">{lineName}</SheetDescription>
-        <SellerChooser staff={staff} current={current} viewerStaffId={viewerStaffId} paid={paid} onSave={onSave} onDone={() => onOpenChange(false)} />
+        <SellerChooser staff={staff} current={current} viewerStaffId={viewerStaffId} paid={paid} onSave={onSave} onReset={onReset} onDone={() => onOpenChange(false)} />
       </SheetContent>
     </Sheet>
   );
 }
 
 /** The sheet's body: mounted each time it opens, so a new pick, reason and error start empty. */
-function SellerChooser({ staff, current, viewerStaffId, paid, onSave, onDone }: {
+function SellerChooser({ staff, current, viewerStaffId, paid, onSave, onReset, onDone }: {
   staff: readonly SellerChoice[] | undefined; current: Id<"staff"> | null; viewerStaffId: Id<"staff"> | null; paid: boolean;
-  onSave: (sellerId: Id<"staff">, reason: string) => Promise<string | null>; onDone: () => void;
+  onSave: (sellerId: Id<"staff">, reason: string) => Promise<string | null>; onReset?: () => Promise<string | null>; onDone: () => void;
 }) {
   const [picked, setPicked] = useState<Id<"staff"> | null>(current);
   const [reason, setReason] = useState("");
@@ -58,10 +61,10 @@ function SellerChooser({ staff, current, viewerStaffId, paid, onSave, onDone }: 
   // The till's own person first: the usual answer.
   const people = staff ? [...staff].sort((a, b) => Number(b._id === viewerStaffId) - Number(a._id === viewerStaffId)) : [];
 
-  async function save(sellerId: Id<"staff">) {
+  async function save(sellerId: Id<"staff"> | null) {
     setSaving(true);
     setError("");
-    const failed = await onSave(sellerId, reason.trim());
+    const failed = sellerId ? await onSave(sellerId, reason.trim()) : (await onReset?.()) ?? null;
     setSaving(false);
     if (failed) setError(failed);
     else onDone();
@@ -94,7 +97,17 @@ function SellerChooser({ staff, current, viewerStaffId, paid, onSave, onDone }: 
             Save
           </Button>
         </>
-      ) : saving ? <Spinner label="Saving" /> : null}
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {onReset && current ? (
+            <>
+              <Button variant="outline" size="sm" disabled={saving} onClick={() => void save(null)}>Use default</Button>
+              <span className="text-xs text-muted-foreground">Whoever takes the payment is credited.</span>
+            </>
+          ) : null}
+          {saving ? <Spinner label="Saving" /> : null}
+        </div>
+      )}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </div>
   );
@@ -107,8 +120,10 @@ function SellerChooser({ staff, current, viewerStaffId, paid, onSave, onDone }: 
  */
 export function PaidSeller({ view, line, canChange }: { view: OrderView; line: OrderLine; canChange: boolean }) {
   const [open, setOpen] = useState(false);
-  // One key per opening, so a retry after a lost answer is recorded once.
+  // One key per opening, so a retry after a lost answer is recorded once; and the seller seen then,
+  // so a change someone else made meanwhile is refused rather than overwritten.
   const key = useRef("");
+  const seen = useRef<Id<"staff"> | null>(null);
   const catalog = useQuery(api.pos.catalog.stableCatalog, open ? {} : "skip");
   const change = useMutation(api.pos.commands.changePaidSeller.changePaidSeller);
   const seller = line.sellerId ? view.sellers?.[line.sellerId] ?? null : null;
@@ -118,7 +133,7 @@ export function PaidSeller({ view, line, canChange }: { view: OrderView; line: O
       {seller ? <StaffTag staff={seller} /> : <span className="font-medium text-amber-800 dark:text-amber-300">No seller</span>}
       {canChange ? (
         <>
-          <Button variant="ghost" size="sm" aria-label={`Change who sold ${line.name}`} onClick={() => { key.current = newAttemptKey(); setOpen(true); }}>
+          <Button variant="ghost" size="sm" aria-label={`Change who sold ${line.name}`} onClick={() => { key.current = newAttemptKey(); seen.current = line.sellerId ?? null; setOpen(true); }}>
             Change
           </Button>
           <SellerSheet
@@ -131,7 +146,7 @@ export function PaidSeller({ view, line, canChange }: { view: OrderView; line: O
             viewerStaffId={catalog?.viewerStaffId ?? null}
             onSave={async (sellerId, reason) => {
               try {
-                await change({ orderId: view.order._id, lineId: line._id, sellerId, reason, idempotencyKey: key.current });
+                await change({ orderId: view.order._id, lineId: line._id, expectedSellerId: seen.current, sellerId, reason, idempotencyKey: key.current });
                 return null;
               } catch (err) {
                 return errorText(err, "That didn't save. Try again.");

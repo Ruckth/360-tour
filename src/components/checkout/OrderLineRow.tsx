@@ -23,6 +23,7 @@ import { serviceScheduleValue, serviceStartLabel } from "./service-row-dates";
 import { cn } from "@/lib/utils";
 import { Row } from "@/components/ui/layout/row";
 import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineAppliedDeposit, lineCouponDiscount, lineMemberDiscount, retailRangeDiscountAllowed, roundMoney } from "convex/shared/orderMath";
+import type { Id } from "convex/_generated/dataModel";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
 import { isSellerLine } from "convex/shared/staffPay/lines";
 import { errorText } from "@/shared/format/errors";
@@ -180,6 +181,18 @@ function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Cat
   const seller = line.sellerId ? sellers?.[line.sellerId] ?? find(line.sellerId) ?? null : null;
   const viewer = catalog.viewerStaffId ? find(catalog.viewerStaffId) ?? null : null;
   const shown = seller ?? viewer;
+  // null clears the pick: whoever takes the payment is credited.
+  async function save(sellerId: Id<"staff"> | null) {
+    let failed: string | null = null;
+    await run(async () => {
+      try {
+        await actions.updateLine({ lineId: line._id, sellerId });
+      } catch (err) {
+        failed = errorText(err, "That didn't save. Try again.");
+      }
+    });
+    return failed;
+  }
   return (
     <div className="flex items-center gap-2 text-xs text-muted-foreground">
       <span>Sold by</span>
@@ -198,17 +211,8 @@ function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Cat
         staff={catalog.staff}
         current={line.sellerId ?? null}
         viewerStaffId={catalog.viewerStaffId}
-        onSave={async (sellerId) => {
-          let failed: string | null = null;
-          await run(async () => {
-            try {
-              await actions.updateLine({ lineId: line._id, sellerId });
-            } catch (err) {
-              failed = errorText(err, "That didn't save. Try again.");
-            }
-          });
-          return failed;
-        }}
+        onSave={(sellerId) => save(sellerId)}
+        onReset={() => save(null)}
       />
     </div>
   );
