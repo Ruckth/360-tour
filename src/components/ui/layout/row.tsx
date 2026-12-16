@@ -33,8 +33,9 @@ export type RowProps = RowAction & {
 
 /** Every band uses one inset, so header, controls and detail share their edges. */
 const INSET = {
-  row: { x: "px-3 sm:px-4", y: "py-2.5", end: "pb-2.5" },
-  card: { x: "px-4", y: "py-4", end: "pb-4" },
+  row: { x: "px-3 sm:px-4", y: "py-2.5", end: "pb-2.5", trailing: "" },
+  // A card's taller inset: with a subtitle the controls drop to the title's line, off the card's edge.
+  card: { x: "px-4", y: "py-4", end: "pb-4", trailing: "group-has-[[data-slot=row-subtitle]:not(:empty)]/row-head:pt-2" },
 };
 const PRIMARY_FOCUS = "has-[[data-slot=row-action]:focus-visible]:outline-2 has-[[data-slot=row-action]:focus-visible]:-outline-offset-2 has-[[data-slot=row-action]:focus-visible]:outline-ring";
 /** Each tone's surface at rest, while open (lit only while the pointer is on the main action, not inside its editor) and on hover. */
@@ -96,7 +97,7 @@ export function Row(props: RowProps) {
       )}
     >
       {/* With a subtitle, trailing controls line up with the title, as the meta does. */}
-      <div className={cn("flex items-center gap-2 has-[[data-slot=row-subtitle]:not(:empty)]:items-start", inset.x)}>
+      <div className={cn("group/row-head flex items-center gap-2 has-[[data-slot=row-subtitle]:not(:empty)]:items-start", inset.x)}>
         {props.href !== undefined ? (
           <Link data-slot="row-action" href={props.href} className={action}>{content}</Link>
         ) : (
@@ -112,7 +113,7 @@ export function Row(props: RowProps) {
             {content}
           </button>
         )}
-        {trailing ? <div className="relative flex shrink-0 items-center gap-1">{trailing}</div> : null}
+        {trailing ? <div className={cn("relative flex shrink-0 items-center gap-1", inset.trailing)}>{trailing}</div> : null}
       </div>
       {body ? <div className={cn("grid gap-2", inset.x, inset.end)}>{body}</div> : null}
       {controls ? <div className={cn("relative grid gap-2 empty:hidden", inset.x, inset.end)}>{controls}</div> : null}

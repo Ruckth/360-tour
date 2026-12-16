@@ -47,7 +47,9 @@ export function ToggleGroup<T extends string>({
       className={cn(
         "group/toggle flex rounded-lg border border-border bg-background p-1",
         variant === "segmented" && "rounded-full border-0 bg-muted p-0.5",
+        // Wrapped onto more lines, a pill would turn into an oval: a rounded box (still a pill on one line).
         sizing === "fit" && "w-fit max-w-full flex-wrap",
+        sizing === "fit" && variant === "segmented" && "rounded-3xl",
         sizing === "grid" && "grid grid-cols-2 @min-[24rem]:flex",
         sizing === "grid" && variant === "segmented" && "rounded-2xl @min-[24rem]:rounded-full",
         className,

@@ -8,8 +8,22 @@ const KEYS = new Set([" ", "Enter"]);
 const SLOP = 10;
 type Phase = "idle" | "holding" | "busy" | "done";
 
-/** The plain one-tap confirm that "Confirm without holding" brings back (an outline Button): money out is never primary. */
-export const PLAIN_CONFIRM = "h-auto min-h-12 w-full whitespace-normal text-[15px] border-destructive/50 text-destructive hover:bg-destructive/5 hover:text-destructive disabled:opacity-100 disabled:border-border disabled:text-muted-foreground";
+export type HoldTone = "destructive" | "calm";
+
+const PLAIN_BASE = "h-auto min-h-12 w-full whitespace-normal text-[15px] disabled:opacity-100 disabled:border-border disabled:text-muted-foreground";
+/** The plain one-tap confirm that "Confirm without holding" brings back (an outline Button), per tone: money out is never primary. */
+export const PLAIN_CONFIRM_TONE: Record<HoldTone, string> = {
+  destructive: `${PLAIN_BASE} border-destructive/50 text-destructive hover:bg-destructive/5 hover:text-destructive`,
+  calm: `${PLAIN_BASE} border-primary/50 text-primary hover:bg-primary/5 hover:text-primary`,
+};
+/** The red plain confirm, for voids and refunds. */
+export const PLAIN_CONFIRM = PLAIN_CONFIRM_TONE.destructive;
+
+/** Border, fill and text per tone. Calm is for an expected step (Mark paid), red for undoing money (voids, refunds). */
+const TONE: Record<HoldTone, { face: string; fill: string; fillText: string }> = {
+  destructive: { face: "border-destructive text-destructive", fill: "bg-destructive", fillText: "text-destructive-foreground" },
+  calm: { face: "border-primary text-primary", fill: "bg-primary", fillText: "text-primary-foreground" },
+};
 
 /** For one-tap confirms next to a hold: a held Enter's repeats never activate them. */
 export function ignoreKeyRepeat(event: KeyboardEvent) {
@@ -46,8 +60,10 @@ export function useCatchFocus(target: RefObject<HTMLElement | null>, when: unkno
  * returns false or throws (the action failed), the button resets. It stays focusable while busy
  * (aria-disabled), so focus never drops.
  */
-export function HoldButton({ label, doneLabel, copy, disabled = false, resetKey, onConfirm, onFallback, className, ...rest }: {
+export function HoldButton({ label, doneLabel, copy, tone = "destructive", disabled = false, resetKey, onConfirm, onFallback, className, ...rest }: {
   label: ReactNode;
+  /** Red (the default) undoes money; calm (primary) confirms an expected step such as Mark paid. */
+  tone?: HoldTone;
   doneLabel: ReactNode;
   copy: HoldButtonCopy;
   disabled?: boolean;
@@ -73,7 +89,7 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, resetKey,
   useLayoutEffect(() => { latest.current = onConfirm; });
   const holding = phase === "holding";
   const full = phase !== "idle";
-  // Busy and done keep the red face even when the parent disables the button meanwhile.
+  // Busy and done keep the filled face even when the parent disables the button meanwhile.
   const off = disabled && phase === "idle";
 
   const clear = () => { clearTimeout(timers.current.done); clearInterval(timers.current.tick); timers.current = {}; };
@@ -118,6 +134,7 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, resetKey,
   };
   const text = phase === "done" ? <><Check aria-hidden className="size-4 shrink-0" />{doneLabel}</> : label;
   const face = "flex items-center justify-center gap-2 px-4 py-2 text-center";
+  const colors = TONE[tone];
 
   return (
     <div className="grid gap-1.5">
@@ -154,15 +171,16 @@ export function HoldButton({ label, doneLabel, copy, disabled = false, resetKey,
         onBlur={stop}
         onContextMenu={(event) => event.preventDefault()}
         className={cn(
-          "relative grid min-h-12 w-full touch-manipulation select-none overflow-hidden rounded-xl border-[1.5px] border-destructive bg-background text-[15px] font-semibold text-destructive [-webkit-touch-callout:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          "relative grid min-h-12 w-full touch-manipulation select-none overflow-hidden rounded-xl border-[1.5px] bg-background text-[15px] font-semibold [-webkit-touch-callout:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          colors.face,
           "cursor-pointer disabled:cursor-not-allowed aria-disabled:cursor-default",
           off && "border-border text-muted-foreground",
           className,
         )}
       >
-        <span aria-hidden className="absolute inset-0 origin-left bg-destructive" style={{ ...motion, transform: `scaleX(${full ? 1 : 0})` }} />
+        <span aria-hidden className={cn("absolute inset-0 origin-left", colors.fill)} style={{ ...motion, transform: `scaleX(${full ? 1 : 0})` }} />
         <span className={cn(face, "relative")}>{text}</span>
-        {off ? null : <span aria-hidden className={cn(face, "absolute inset-0 text-destructive-foreground")} style={{ ...motion, clipPath: `inset(0 ${full ? 0 : 100}% 0 0)` }}>{text}</span>}
+        {off ? null : <span aria-hidden className={cn(face, "absolute inset-0", colors.fillText)} style={{ ...motion, clipPath: `inset(0 ${full ? 0 : 100}% 0 0)` }}>{text}</span>}
       </button>
       <p id={hintId} className="min-h-[2lh] text-center text-xs text-muted-foreground text-pretty">
         {/* Only the phase is announced; the countdown beside it is visual. */}

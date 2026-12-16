@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Card } from "./card";
 import { InfoTip } from "./info-tip";
@@ -22,5 +22,42 @@ export function Stat({ label, value, info, hint, hero = false, children, classNa
       {hint ? <p className="text-balance text-xs text-muted-foreground" title={hint}>{hint}</p> : null}
       {children}
     </Card>
+  );
+}
+
+export type StatStripItem = {
+  label: string;
+  value: ReactNode;
+  hint?: string;
+  /** Explanation behind ⓘ, as on Stat. */
+  info?: ReactNode;
+  /** Names the ⓘ button; defaults to "About <label>". */
+  infoLabel?: string;
+};
+
+/**
+ * The Stat variant for several numbers on one surface: one hairline-split strip instead of a card each.
+ * Side by side once the strip itself is `@sm` wide; label-and-value rows when it is narrower (a phone,
+ * a side column). A description list, so each value is read with its label.
+ */
+export function StatStrip({ items, className }: { items: StatStripItem[]; className?: string }) {
+  return (
+    <div data-slot="stat-strip" className={cn("@container", className)}>
+      <dl
+        className="grid divide-y divide-border rounded-lg border border-border bg-card @sm:grid-cols-[repeat(var(--stat-count),minmax(0,1fr))] @sm:divide-x @sm:divide-y-0"
+        style={{ "--stat-count": items.length } as CSSProperties}
+      >
+        {items.map((item) => (
+          <div key={item.label} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-3 py-2 @sm:block">
+            <dt className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+              <span className="min-w-0 truncate">{item.label}</span>
+              {item.info ? <InfoTip label={item.infoLabel ?? `About ${item.label.toLowerCase()}`}>{item.info}</InfoTip> : null}
+            </dt>
+            <dd className="text-lg font-semibold leading-tight tabular-nums">{item.value}</dd>
+            {item.hint ? <dd className="col-span-2 truncate text-[11px] text-muted-foreground" title={item.hint}>{item.hint}</dd> : null}
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
