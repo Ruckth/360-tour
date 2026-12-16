@@ -93,6 +93,8 @@ export function AffiliatesView({
   missingPartner,
   origin,
   portalEnabled = false,
+  partnerTypes,
+  lead,
   children,
 }: {
   partners: AffiliateRow[] | undefined;
@@ -105,6 +107,10 @@ export function AffiliatesView({
   origin: string;
   /** Partner sign-in is switched on, so the editor shows its portal section. */
   portalEnabled?: boolean;
+  /** The programme's partner types (Settings); today's fixed list when absent. */
+  partnerTypes?: { value: string; label: string }[];
+  /** The programme overview above the list; `openPartner` opens a partner's editor. */
+  lead?: (openPartner: (id: string) => void) => ReactNode;
   selectedPartner: string;
   focusedPartner?: string;
   missingPartner?: boolean;
@@ -153,13 +159,17 @@ export function AffiliatesView({
   );
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-7xl gap-5 px-4 py-4 sm:px-6">
+      {lead?.((id) => {
+        const partner = partners?.find((p) => p._id === id);
+        if (partner) sheet.open({ partner });
+      })}
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-60 flex-1">
           <h2 className="text-lg font-semibold">Referral partners</h2>
           <p className="text-sm text-muted-foreground">
-            Track referrals and manually approve credit. Amounts show net
-            collections attributed to a partner; no commissions or payouts are
-            calculated.
+            {lead
+              ? "Each partner's link, codes and status. Commission follows Settings."
+              : "Track referrals and manually approve credit. Amounts show net collections attributed to a partner; no commissions or payouts are calculated."}
           </p>
         </div>
         {canManage && (
@@ -306,6 +316,7 @@ export function AffiliatesView({
             properties={properties}
             actions={actions}
             portalEnabled={portalEnabled}
+            partnerTypes={partnerTypes}
             onDirtyChange={sheet.setDirty}
             onCancel={() => void sheet.close()}
             onDone={() => {
@@ -326,6 +337,7 @@ function PartnerEditor({
   properties,
   actions,
   portalEnabled,
+  partnerTypes = PARTNER_TYPES.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] })),
   onDirtyChange,
   onCancel,
   onDone,
@@ -336,6 +348,7 @@ function PartnerEditor({
   properties: MarketingProperty[];
   actions: AffiliateActions;
   portalEnabled: boolean;
+  partnerTypes?: { value: string; label: string }[];
   onDirtyChange: (dirty: boolean) => void;
   onCancel: () => void;
   onDone: () => void;
@@ -502,7 +515,12 @@ function PartnerEditor({
           id="partner-type"
           value={form.partnerType}
           onValueChange={(value) => set("partnerType", value)}
-          options={[{ value: "", label: "Not set" }, ...PARTNER_TYPES.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }))]}
+          options={[
+            { value: "", label: "Not set" },
+            ...partnerTypes,
+            // A type removed in Settings stays on the partner until someone picks another.
+            ...(form.partnerType && !partnerTypes.some((type) => type.value === form.partnerType) ? [{ value: form.partnerType, label: form.partnerType }] : []),
+          ]}
         />
       </Field>
       <Disclosure

@@ -4,6 +4,8 @@ import { isIsoDate } from '../../shared/dates';
 import { appendRecordHistory } from '../../audit/model';
 import { normalizeGuestPhone } from '../../shared/phone';
 import { cleanLineId, isPartnerType, partnerLocale } from '../../shared/partnerPayout';
+import { flags } from '../../lib/env';
+import { programmeAt } from '../private/programme';
 
 export const saveAffiliate = marketingMutation({
   permission: "partners",
@@ -36,7 +38,15 @@ export const saveAffiliate = marketingMutation({
     if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))
       throw new ConvexError("Enter a valid contact email");
     const partnerType = input.partnerType?.trim() || undefined;
-    if (partnerType && !isPartnerType(partnerType))
+    // With the programme on, the owner's own partner types (Settings) are the choices;
+    // off, the four fixed ones. Either way a partner keeps the type it has (one removed from Settings, or
+    // the programme's own while it is off) until someone picks another.
+    const kept = partnerType !== undefined && id !== undefined && (await ctx.db.get(id))?.partnerType === partnerType;
+    if (partnerType && !kept && flags.affiliateProgramme()) {
+      const types = (await programmeAt(ctx, Date.now())).settings.partners.types;
+      if (!types.some((type) => type.id === partnerType))
+        throw new ConvexError(`Choose a partner type: ${types.map((type) => type.name).join(", ")}`);
+    } else if (partnerType && !kept && !isPartnerType(partnerType))
       throw new ConvexError("Choose a partner type: driver, tour desk, creator or agency");
     const contactPhone = input.contactPhone?.trim() ? normalizeGuestPhone(input.contactPhone) : undefined;
     if (input.contactPhone?.trim() && !contactPhone)

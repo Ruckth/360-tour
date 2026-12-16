@@ -12,6 +12,7 @@ import { InvitePartnerSheet } from "./affiliates/InvitePartnerSheet";
 import { MediaKitSheet } from "./affiliates/MediaKitSheet";
 import { OverviewTab } from "./affiliates/OverviewTab";
 import { PayoutsTab } from "./affiliates/PayoutsTab";
+import { monthLabel, plural, resortMonth } from "./affiliates/programme-copy";
 import { ReviewTab } from "./affiliates/ReviewTab";
 import { SettingsTab } from "./affiliates/SettingsTab";
 import { useMarketingAccess } from "./MarketingAccess";
@@ -39,6 +40,9 @@ export function AffiliatesScreen() {
   const partners = useQuery(api.marketing.affiliates.listAffiliates, {});
   const campaigns = useQuery(api.marketing.queries.listCampaignOptions, {});
   const saveCampaign = useMutation(api.marketing.commands.saveCampaign.saveCampaign);
+  // The month in a line, and the programme's partner types for invites.
+  const overview = useQuery(api.marketing.affiliateOverview.overview, { month: resortMonth() });
+  const programme = useQuery(api.marketing.program.current, {});
   const [inviting, setInviting] = useState(false);
   const toast = useToast();
   const canInvite = capabilities.partners && partners?.portalEnabled === true;
@@ -59,7 +63,9 @@ export function AffiliatesScreen() {
         <PaneHeader
           level="page"
           title="Affiliates"
-          description="Partners who send you guests, the referrals to review, and what they are owed."
+          description={overview?.enabled
+            ? `${monthLabel(overview.month)} · ${plural(overview.partners, "partner")} · ${plural(overview.inviteBookings, "guest invite")}`
+            : "Partners who send you guests, the referrals to review, and what they are owed."}
           actions={canInvite ? (
             <Button size="sm" variant="outline" onClick={() => setInviting(true)}>
               <UserPlus className="size-4" aria-hidden="true" />
@@ -81,6 +87,7 @@ export function AffiliatesScreen() {
           open={inviting}
           onOpenChange={setInviting}
           campaigns={campaigns}
+          partnerTypes={programme?.enabled ? programme.settings.partners.types.map((type) => ({ value: type.id, label: type.name || "Unnamed type" })) : undefined}
           onCreateCampaign={capabilities.draft ? saveCampaign : undefined}
           onInvited={() => toast.show("Invite link ready")}
         />

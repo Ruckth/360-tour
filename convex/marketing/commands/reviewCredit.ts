@@ -16,6 +16,8 @@ export const reviewCredit = marketingMutation({
     reason: v.string(),
     expectedRevision: v.number(),
     affiliateId: v.optional(v.id("marketingAffiliates")),
+    /** Approve for the inviting guest, whoever the frozen pick was (programme credits only). */
+    pick: v.optional(v.literal("guest")),
   },
   handler: async (ctx, args) => {
     const actor = ctx.marketing;
@@ -35,8 +37,13 @@ export const reviewCredit = marketingMutation({
       );
     let affiliateId = row.affiliateId;
     // A programme credit whose winner is the inviting guest is approved for the guest.
+    // So is one where the reviewer picks the guest over a frozen partner (whatever became of that
+    // partner); the partner's money goes back in the same write.
     const programme = flags.affiliateProgramme() && row.stage !== undefined;
-    const guestPick = programme && args.decision === "approved" && !args.affiliateId && row.payee?.kind === "guest";
+    if (args.pick === "guest" && (!programme || args.decision !== "approved" || args.affiliateId))
+      throw new ConvexError("Pick the inviting guest only to approve a programme credit, without a partner");
+    const guestPick = programme && args.decision === "approved" && !args.affiliateId && (args.pick === "guest" || row.payee?.kind === "guest");
+    if (guestPick) affiliateId = undefined;
     if (args.decision === "approved" && guestPick) {
       if (!money.eligible)
         throw new ConvexError("Only eligible settled sales can be approved");
