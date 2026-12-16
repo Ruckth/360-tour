@@ -46,6 +46,20 @@ export type OrderSettlementResult =
 export type SaleTender = (Tender | { method: 'voucher'; voucherId: Doc<'vouchers'>['_id']; amount: number }) & { provider?: TenderProvider };
 
 /**
+ * Staff pay: a sold row nobody picked a seller for is credited to the staff member linked to the
+ * login taking the money. Nobody is linked (or a `system:` actor): the rows stay without a seller.
+ */
+export async function fillDefaultSellers(ctx: MutationCtx, lines: Doc<'orderLines'>[], payerEmail: string) {
+  const open = lines.filter(line => isSellerLine(line) && !line.sellerId);
+  const payer = open.length ? await staffForLogin(ctx, { email: payerEmail }) : null;
+  if (!payer) return;
+  for (const line of open) {
+    await ctx.db.patch(line._id, { sellerId: payer._id });
+    line.sellerId = payer._id;
+  }
+}
+
+/**
  * The shared posting step: coupon, stays, appointments, tenders, receipt number, memberships, audit
  * and payer value, in the caller's transaction. Callers authorize and re-check the bill first (till
  * direct and attempt settlement in commands/settleOrder.ts, guest online payment in finishPaidOrder).
@@ -72,16 +86,8 @@ export async function writeOrderPayment(
 				await recordAppointmentChange(ctx, appointment, { paymentStatus: 'paid', receiptVatShare: receiptTax[index], price: amount, amountPaid: amount, amountRefunded: 0, paidAt: effectiveAt, paidBy: admin.email }, { actor: admin.email, kind: 'payment', reason: 'Paid at checkout', effectiveAt });
 			}
 		}
-		// Staff pay: a sold row nobody picked a seller for is credited to whoever takes the money at the
-		// till. A guest's online payment has no till, so its rows stay without a seller.
-		if (flags.staffPay() && !options.guestSale) {
-			const payer = await staffForLogin(ctx, { email: admin.email });
-			if (payer) for (const line of lines) {
-				if (!isSellerLine(line) || line.sellerId) continue;
-				await ctx.db.patch(line._id, { sellerId: payer._id });
-				line.sellerId = payer._id;
-			}
-		}
+		// Staff pay: a guest's online payment has no till, so its rows stay without a seller.
+		if (flags.staffPay() && !options.guestSale) await fillDefaultSellers(ctx, lines, admin.email);
 		// The receipt prints each therapist's name as it is now; a later rename doesn't rewrite it.
 		for (const line of lines) {
 			if (!line.staffId) continue;
