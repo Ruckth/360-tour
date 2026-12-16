@@ -8,7 +8,7 @@ import { assertMoney } from '../../shared/money';
  * with source `{ kind: 'referral', creditId }` at the default branch, under the current commerce terms.
  * It has no code: Checkout spends it from the customer's benefits like any voucher (never on a stay,
  * `canSpendVoucher`). The Wallet, the staff profile and the timeline show it as REFERRAL_CREDIT_LABEL.
- * PR8 calls these when the referral ledger issues or reverses a guest reward.
+ * The referral ledger's issue sweep (marketing/referralLedger.ts) calls these for guest reward lines.
  */
 export const REFERRAL_CREDIT_LABEL = 'Resort credit · from invites';
 
@@ -25,12 +25,14 @@ type ReferralCreditCommerce = Pick<Doc<'vouchers'>, 'branchId' | 'settingsRevisi
 export async function issueReferralCredit(ctx: MutationCtx, input: {
 	customerId: Id<'customers'>; amount: number; expiresAt: number; creditId: Id<'affiliateCredits'>; actor: string;
 	commerce: ReferralCreditCommerce;
+	/** Names one of several vouchers on a credit (the reward and each milestone bonus); one per credit without it. */
+	key?: string;
 }): Promise<Id<'vouchers'>> {
 	assertMoney(input.amount, 'Referral credit');
 	const now = Date.now();
 	if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now) refuse('REFERRAL_CREDIT_EXPIRY', 'Referral credit must expire in the future.');
-	const sourceKey = `referral:${input.creditId}`;
-	// One voucher per referral credit: a retried issue returns the first one.
+	const sourceKey = input.key ? `referral:${input.creditId}:${input.key}` : `referral:${input.creditId}`;
+	// One voucher per referral credit (and key): a retried issue returns the first one.
 	const issued = await ctx.db.query('voucherEntries').withIndex('by_sourceKey', q => q.eq('sourceKey', sourceKey)).first();
 	if (issued) return issued.voucherId;
 	const customer = await ctx.db.get(input.customerId);
@@ -49,20 +51,28 @@ export async function issueReferralCredit(ctx: MutationCtx, input: {
 	return voucherId;
 }
 
-/** Takes back what is left of a referral credit (spent credit stays spent). Returns the amount revoked. */
-export async function revokeReferralCredit(ctx: MutationCtx, input: { voucherId: Id<'vouchers'>; actor: string; reason: string }): Promise<number> {
+/**
+ * Takes back what is left of a referral credit (spent credit stays spent), or at most `amount` of it.
+ * The voucher is revoked once nothing is left on it. Returns the amount taken back.
+ */
+export async function revokeReferralCredit(ctx: MutationCtx, input: { voucherId: Id<'vouchers'>; actor: string; reason: string; amount?: number }): Promise<number> {
 	const voucher = await ctx.db.get(input.voucherId);
 	if (!voucher || voucher.source.kind !== 'referral') refuse('VOUCHER_NOT_FOUND', 'Referral credit not found.');
 	const reason = input.reason.trim();
 	if (!reason || reason.length > 500) refuse('INVALID_REASON', 'Enter a reason of 1–500 characters.');
+	if (input.amount !== undefined) assertMoney(input.amount, 'Referral credit taken back');
 	if (voucher.status === 'revoked') return 0;
+	const taken = Math.min(voucher.goodwillBalance, input.amount ?? voucher.goodwillBalance);
+	if (taken <= 0 && input.amount !== undefined) return 0;
 	const before = { paid: voucher.paidBalance, goodwill: voucher.goodwillBalance };
+	const after = { paid: before.paid, goodwill: before.goodwill - taken };
+	const revoked = after.goodwill === 0 && after.paid === 0;
 	const revision = voucher.revision + 1;
-	await ctx.db.patch(voucher._id, { goodwillBalance: 0, status: 'revoked', revision } satisfies Partial<Doc<'vouchers'>>);
+	await ctx.db.patch(voucher._id, { goodwillBalance: after.goodwill, ...(revoked ? { status: 'revoked' as const } : {}), revision } satisfies Partial<Doc<'vouchers'>>);
 	await ctx.db.insert('voucherEntries', {
 		voucherId: voucher._id, kind: 'revoke', sourceKey: `referral-revoke:${voucher._id}:${revision}`,
-		before, after: { paid: before.paid, goodwill: 0 }, guestFact: { key: 'cancelled' }, actor: input.actor,
+		before, after, guestFact: { key: revoked ? 'cancelled' : 'goodwillRemoved' }, actor: input.actor,
 		reasonText: reason, createdAt: Date.now(),
 	});
-	return before.goodwill;
+	return taken;
 }

@@ -31,6 +31,8 @@ export function tierForSpend(spend: number): Tier {
 }
 
 export const isVip = (tier: Tier) => rank(tier) >= rank('gold');
+/** The tier is `min` or higher (used to check who may invite). */
+export const tierAtLeast = (tier: Tier, min: Tier) => rank(tier) >= rank(min);
 
 /**
  * One payment's part of the tier basis: what it netted, except that a partly refunded one counts at

@@ -31,6 +31,7 @@ import { ConsentCard } from "./ConsentCard";
 import { OccasionsCard } from "./Occasions";
 import { MembershipCard } from "./MembershipCard";
 import { TierCard } from "./TierCard";
+import { CustomerInvites } from "./CustomerInvites";
 import { CustomerChats } from "./CustomerLinks";
 import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
@@ -252,6 +253,12 @@ function Profile({ profile }: { profile: CustomerDetail }) {
           </InlineErrorBoundary>
         )}
       </header>
+      {/* The guest's invites, masked, beside the tier (invites never move it). */}
+      {merged ? null : (
+        <InlineErrorBoundary resetKey={profile._id} message="Couldn't load invites." renderFallback={() => null}>
+          <CustomerInvites customerId={profile._id} name={profile.name} />
+        </InlineErrorBoundary>
+      )}
 
       <SectionNav merged={merged} />
       {error && !dialog ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

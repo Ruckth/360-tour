@@ -6,4 +6,4 @@ export { applyAffiliatePayout, captureAffiliateSnapshot, creditMoney, appendCred
 export { readMarketingReport, reportSpend } from './reportRead';
 export { programmeAt, programmeVersion } from './private/programme';
 export { assertInviteUse, promotionCode, resolveCouponCode, syncInviteCoupons, type CouponSurface, type InviteItemLine, type ResolvedCoupon } from './inviteCoupons';
-export { inviteProblem, type InviteGuest } from './inviteRules';
+export { capturedInvite, inviteProblem, type InviteGuest } from './inviteRules';

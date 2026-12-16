@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { useLocale, useTranslations } from "use-intl";
 import Link from "@/platform/link";
 import { AccountGate } from "./AccountGate";
+import { AccountInviteTile } from "./AccountInviteTile";
 import { useAccountFrom } from "./AccountShell";
 import { ItemList, ItemRow, LoadingBlock, Notice, SectionBoundary, SectionTitle } from "./AccountParts";
 import { PassCard } from "./PassCard";
@@ -105,6 +106,7 @@ function OverviewBody() {
             </SectionTitle>
             <SectionBoundary><WalletSummary today={today} /></SectionBoundary>
           </section>
+          <SectionBoundary><AccountInviteTile /></SectionBoundary>
 
         </div>
       </div>

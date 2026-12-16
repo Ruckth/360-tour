@@ -14,6 +14,7 @@ import {
   type couponUnavailableError,
 } from "@/lib/booking/coupon";
 import { arrivalCoupon } from "@/lib/marketing/capture";
+import { clearInvite, readInvite, useStoredInviteRaw } from "@/lib/invite/landing";
 
 export function useBookingCouponState({
   initialCoupon,
@@ -39,6 +40,8 @@ export function useBookingCouponState({
   setPriceRaise: (value: { code: string; detail: string } | null) => void;
 }) {
   const couponT = useTranslations("Coupon");
+  const inviteT = useTranslations("Invite");
+  const invite = useStoredInviteRaw();
   // The attached coupon code (null = none), where it came from, and the entry under "Have a code?".
   const [couponCode, setCouponCode] = useState<string | null>(() => couponFromParam(initialCoupon) || null);
   const [couponSource, setCouponSource] = useState<CouponSource>(() => (couponFromParam(initialCoupon) ? "link" : "typed"));
@@ -48,9 +51,10 @@ export function useBookingCouponState({
   const [couponNotice, setCouponNotice] = useState<CouponNotice | null>(null);
 
   // Release 3a: with no `?coupon=` here, the coupon of the link this tab arrived through still counts as a link coupon.
+  // Else a friend's invite kept from `/?invite=` (until it ends or is refused).
   useEffect(() => {
     if (couponFromParam(initialCoupon)) return;
-    const carried = couponFromParam(arrivalCoupon());
+    const carried = couponFromParam(arrivalCoupon()) || readInvite()?.code || "";
     if (!carried) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- tab storage is client-only, so the carried coupon seeds editable state after hydration
     setCouponCode(carried);
@@ -73,7 +77,16 @@ export function useBookingCouponState({
   });
   const couponCopy = useCouponCopy(property.currency);
   const couponNoteMessage = summaryNote(activeCouponCode, phase, couponCopy.problemText);
-  const couponNote = couponNoteMessage ? couponCopy.text(couponNoteMessage) : null;
+  const viaInvite = invite !== null && activeCouponCode === invite.code;
+  // Pre-filled from the friend's invite link (not typed): the invite then claims as a link, after a partner's.
+  const couponVia = viaInvite && couponSource === "link" ? ("link" as const) : undefined;
+  const couponNote = viaInvite && phase.kind === "applied"
+    ? inviteT("couponNote", { name: invite.firstName })
+    : couponNoteMessage ? couponCopy.text(couponNoteMessage) : null;
+  // A refused invite (not a new guest, used, ended) is forgotten: its reason shows here this once.
+  useEffect(() => {
+    if (viaInvite && phase.kind === "rejected") clearInvite();
+  }, [viaInvite, phase.kind]);
   const couponChecking = !isRange && phase.kind === "checking";
 
   function applyCoupon() {
@@ -122,6 +135,7 @@ export function useBookingCouponState({
 
   function handleCouponRefusal(couponSent: string, refused: NonNullable<ReturnType<typeof couponUnavailableError>>) {
     reportRefusal(couponSent, refused.problem?.code);
+    if (couponSent === invite?.code) clearInvite();
     // Nothing was booked. Drop the code so the summary re-quotes at the direct price, and
     // let the guest see the new total before continuing.
     const detail = couponCoversWholeStay(refused)
@@ -140,6 +154,7 @@ export function useBookingCouponState({
   return {
     activeCouponCode,
     couponSource,
+    couponVia,
     couponDraft,
     couponOpen,
     setCouponOpen,

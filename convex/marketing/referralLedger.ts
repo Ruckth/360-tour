@@ -12,13 +12,16 @@ import { STAGES, nextStage, releaseAtFor, stageValidator } from '../shared/refer
 import { resortMidnight, resortTodayIso } from '../shared/time';
 import { appendCreditChange, creditMoney, creditTerms, frozenSettings } from './affiliateCredits';
 import { AFFILIATE_LIMIT, LIMIT, creditRow } from './affiliateRead';
+import { syncProgrammeInvites } from './inviteCoupons';
+import { issueGuestCredit, referralCommerce } from './private/guestCredit';
 import { settleTo } from './private/ledgerLines';
 import { paidInYearByPartner, partnerOwed } from './private/partnerOwed';
 
 /**
- * The referral money sweep and reads. Hourly: tracked credits whose sale completed go on
- * hold; on-hold credits past their release date become payable with an earn line (guest: yearly cap
- * and milestones), or void at ฿0. Partner lines wait for a statement, guest lines for credit.
+ * The referral money sweep and reads. Hourly: a scheduled programme version that has started
+ * moves the friend offers; tracked credits whose sale completed go on hold; on-hold credits past their
+ * release date become payable with an earn line (guest: yearly cap and milestones), or void at ฿0.
+ * Partner lines wait for a statement; guest lines become resort credit in the `issue` phase.
  */
 
 const PAGE = 100;
@@ -78,12 +81,18 @@ async function releaseCredit(ctx: MutationCtx, credit: Doc<'affiliateCredits'>, 
 }
 
 export const release = internalMutation({
-  args: { phase: v.union(v.literal('complete'), v.literal('release')), cursor: v.union(v.string(), v.null()), sweepAt: v.optional(v.number()) },
+  args: {
+    phase: v.union(v.literal('complete'), v.literal('release'), v.literal('issue')),
+    cursor: v.union(v.string(), v.null()), sweepAt: v.optional(v.number()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     if (!flags.affiliateProgramme()) return null;
     const now = args.sweepAt ?? Date.now();
+    if (args.phase === 'issue') return issuePage(ctx, args.cursor, now);
     if (args.phase === 'complete') {
+      // Activate due versions: a scheduled programme version that has started now sets the friend offers.
+      if (args.cursor === null) await syncProgrammeInvites(ctx, SYSTEM, now);
       const page = await ctx.db.query('affiliateCredits')
         .withIndex('by_stage_and_releaseAt', q => q.eq('stage', 'tracked'))
         .paginate({ numItems: PAGE, cursor: args.cursor });
@@ -97,10 +106,29 @@ export const release = internalMutation({
       .withIndex('by_stage_and_releaseAt', q => q.eq('stage', 'on_hold').lte('releaseAt', now))
       .take(PAGE);
     for (const credit of due) await releaseCredit(ctx, credit, now);
-    if (due.length === PAGE) await ctx.scheduler.runAfter(0, internal.marketing.referralLedger.release, { phase: 'release', cursor: null, sweepAt: now });
+    await ctx.scheduler.runAfter(0, internal.marketing.referralLedger.release, due.length === PAGE
+      ? { phase: 'release', cursor: null, sweepAt: now }
+      : { phase: 'issue', cursor: null, sweepAt: now });
     return null;
   },
 });
+
+/**
+ * Guest reward lines without a voucher: issued as resort credit, or taken back on a reversal (guestCredit.ts).
+ * Needs GUEST_INVITES_ENABLED too. Lines with no voucher to point at (a reward capped at ฿0, one reversed
+ * before it was issued) are marked `settledAt` and leave the range; only lines still waiting (not payable
+ * yet, or a blocked inviter) are read again on the next sweep.
+ */
+async function issuePage(ctx: MutationCtx, cursor: string | null, now: number) {
+  if (!flags.guestInvites()) return null;
+  const page = await ctx.db.query('referralLedger')
+    .withIndex('by_payeeKind_and_voucherId_and_settledAt', q => q.eq('payeeKind', 'guest').eq('voucherId', undefined).eq('settledAt', undefined))
+    .paginate({ numItems: PAGE, cursor });
+  const commerce = referralCommerce(ctx);
+  for (const creditId of new Set(page.page.map(line => line.creditId))) await issueGuestCredit(ctx, creditId, commerce, now);
+  if (!page.isDone) await ctx.scheduler.runAfter(0, internal.marketing.referralLedger.release, { phase: 'issue', cursor: page.continueCursor, sweepAt: now });
+  return null;
+}
 
 /** Counts and expected money per stage, for credits created in a resort date range (inclusive). */
 export const stages = marketingQuery({

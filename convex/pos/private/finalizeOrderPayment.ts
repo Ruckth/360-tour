@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { markBookingPaid } from '../../bookings/model';
-import { captureAffiliateSnapshot, consumeOrderCoupon, syncAffiliateCredit } from '../../marketing/model';
+import { captureAffiliateSnapshot, consumeOrderCoupon, couponVersion, syncAffiliateCredit } from '../../marketing/model';
 import { recordAppointmentChange } from '../../services/model';
 import { effectiveTime } from '../../shared/bookingMoney';
 import type { guestSaleSource, tenderProvider } from '../../shared/financeValidators';
@@ -12,7 +12,7 @@ import { serviceReceiptShares } from '../../shared/serviceVat';
 import { markCustomerValueStale } from './customerValueQueue';
 import { issueMemberships } from './membershipModel';
 import { RECEIPT_COUNTER, nextCounter } from './orderLinks';
-import { isSourceRow, sourceIssue } from './orderModel';
+import { isSourceRow, orderInviteProblem, sourceIssue } from './orderModel';
 import { releaseOrderClaim } from './orderPaymentClaim';
 import { assertCurrentPaymentSource, checkPaymentTotals, type checkPaymentCart } from './paymentReview';
 import { guestPayableLines, openDeskInstruction, readOnlineAttempt, sameSource } from './onlinePayment';
@@ -89,7 +89,15 @@ export async function writeOrderPayment(
 			? (tripBooking.confirmationCode ?? `${tripBooking.checkIn} → ${tripBooking.checkOut}`)
 			: undefined;
 		const affiliateProperty = linkedBooking ? await ctx.db.get(linkedBooking.propertyId) : null;
-		const affiliateSnapshot = await captureAffiliateSnapshot(ctx, {linkId: order.promotion?.viaLinkId, couponId: order.promotion?.couponId, propertySlug: affiliateProperty?.slug, guestEmail: customer?.email, staff: !options.guestSale});
+		// A friend offer still on the order names its inviter, re-checked for this guest at payment.
+		const promotion = order.promotion;
+		const invite = promotion?.invite && !promotion.problem ? promotion.invite : undefined;
+		const inviteCheck = invite ? await orderInviteProblem(ctx, order, invite, await couponVersion(ctx, promotion!.couponId, promotion!.couponVersion)) : null;
+		const affiliateSnapshot = await captureAffiliateSnapshot(ctx, {
+			linkId: order.promotion?.viaLinkId, couponId: order.promotion?.couponId, propertySlug: affiliateProperty?.slug, guestEmail: customer?.email, staff: !options.guestSale,
+			...(customer?.phone ? { guestPhone: customer.phone } : {}),
+			...(invite ? { invite: { ...invite, eligible: !inviteCheck, ...(inviteCheck ? { reason: inviteCheck.code } : {}) } } : {}),
+		});
 		// The receipt names who it was issued to as they were then; later profile edits don't change it.
 		const customerSnapshot = customer
 			? { name: customer.name, phone: customer.phone, email: customer.email }

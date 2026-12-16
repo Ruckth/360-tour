@@ -453,11 +453,10 @@ describe('who gets the sale', () => {
     await s.t.run(ctx => ctx.db.patch(anna, { contactPhone: '081 111 2222' }));
     const byEmail = (await s.book({ couponCode: 'STAY100', email: 'anna@example.com' })).bookingId;
     expect((await s.credit(byEmail)).snapshot.flags).toEqual(['self_referral']);
-    // The public booking form doesn't pass the phone yet (PR8 does); the capture checks it when given.
-    const flags = await s.t.run(async ctx => (await captureAffiliateSnapshot(ctx, {
-      couponId: (await ctx.db.query('coupons').first())!._id, guestEmail: 'someone@example.com', guestPhone: '+66811112222', staff: false,
-    })).flags);
-    expect(flags).toEqual(['self_referral']);
+    // The booking form passes the phone: every test booking has Anna's number.
+    const byPhone = (await s.book({ couponCode: 'STAY100' })).bookingId;
+    expect((await s.credit(byPhone)).snapshot.flags).toEqual(['self_referral']);
+    await s.t.run(ctx => ctx.db.patch(anna, { contactPhone: '081 999 0000' }));
 
     await s.saveSettings(x => { x.attribution.deviceLimit = 2; });
     for (let n = 0; n < 2; n++) {

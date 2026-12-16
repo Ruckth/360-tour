@@ -3,13 +3,15 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { flags } from '../lib/env';
 import { coveredItemKinds, type CouponItemKind } from '../shared/guestCouponScope';
 import {
-	INVITE_CATEGORIES, INVITE_DEFAULT_NEW_GUEST, INVITE_DEFAULT_OFFERS, inviteCouponCode, inviteFirstName, inviteVersionRules, isSystemCouponCode,
-	offerFromVersion, type FriendOffer, type InviteCategory, type NewGuestRule, type PromotionInvite,
+	INVITE_CATEGORIES, INVITE_DEFAULT_NEW_GUEST, inviteCouponCode, inviteFirstName, inviteVersionRules, isSystemCouponCode,
+	newGuestRuleFor, offerFromVersion, programmeInviteOffers, type FriendOffer, type InviteCategory, type NewGuestRule, type PromotionInvite,
 } from '../shared/inviteOffers';
+import { PROGRAMME_DEFAULTS, type ProgrammeSettings } from '../shared/referralProgram';
 import { evaluateOffer, normalizeCouponCode } from '../shared/offers';
 import { resortTodayIso } from '../shared/time';
 import { couponForNewUse, couponUnavailable, couponVersion } from './couponRedemptions';
 import { inviteProblem, type InviteUseInput } from './inviteRules';
+import { programmeAt } from './private/programme';
 
 /**
  * Friend offers ride the coupon engine. Each category has one system coupon
@@ -19,6 +21,12 @@ import { inviteProblem, type InviteUseInput } from './inviteRules';
  */
 
 type ReadCtx = QueryCtx | MutationCtx;
+
+/**
+ * Guest invites are live only when rewards can be recorded, so GUEST_INVITES_ENABLED and
+ * AFFILIATE_PROGRAMME_ENABLED must both be on. Either off: no tab, tile, banner or friend discount.
+ */
+export const invitesLive = () => flags.guestInvites() && flags.affiliateProgramme();
 
 /** Rule fields a sync compares; any change writes a new version. */
 const RULE_KEYS = ['benefit', 'scope', 'eligibleKinds', 'minNights', 'minEligibleSubtotal', 'newGuest', 'onePerGuest'] as const;
@@ -34,7 +42,7 @@ export async function systemCoupon(ctx: ReadCtx, category: InviteCategory) {
 
 /**
  * One system coupon per category: created when first offered, a new immutable version whenever the offer
- * changes (redemptions keep theirs), paused when the category's offer is removed. PR8 calls it on programme saves.
+ * changes (redemptions keep theirs), paused when the category's offer is removed (syncProgrammeInvites).
  */
 export async function syncInviteCoupons(ctx: MutationCtx, offers: readonly FriendOffer[], actor: string, newGuest: NewGuestRule = INVITE_DEFAULT_NEW_GUEST) {
 	const now = Date.now();
@@ -63,10 +71,32 @@ export async function syncInviteCoupons(ctx: MutationCtx, offers: readonly Frien
 	}
 }
 
-/** Creates the default friend offers when no system coupon exists yet. Returns whether it wrote them. */
+/**
+ * The programme settings guest invites follow: the version in force with
+ * AFFILIATE_PROGRAMME_ENABLED on, else the programme defaults.
+ */
+export async function inviteProgramme(ctx: ReadCtx, now = Date.now()): Promise<{ version: number; settings: ProgrammeSettings }> {
+	if (!flags.affiliateProgramme()) return { version: 0, settings: PROGRAMME_DEFAULTS };
+	const inForce = await programmeAt(ctx, now);
+	return { version: inForce.version, settings: inForce.settings };
+}
+
+/**
+ * Brings the system coupons to the programme in force: its friend offers (none while invites are off)
+ * and who counts as new. Writes only what changed, so programme saves, undo and the hourly activation
+ * of scheduled versions can all call it. Idle while GUEST_INVITES_ENABLED is off.
+ */
+export async function syncProgrammeInvites(ctx: MutationCtx, actor: string, now = Date.now()) {
+	if (!flags.guestInvites()) return;
+	const { settings } = await inviteProgramme(ctx, now);
+	await syncInviteCoupons(ctx, programmeInviteOffers(settings), actor, newGuestRuleFor(settings.invites.newGuestStrict));
+}
+
+/** Creates the friend offers in force when no system coupon exists yet. Returns whether it wrote them. */
 export async function ensureInviteDefaults(ctx: MutationCtx) {
 	for (const category of INVITE_CATEGORIES) if (await systemCoupon(ctx, category)) return false;
-	await syncInviteCoupons(ctx, INVITE_DEFAULT_OFFERS, 'system:guest-invites');
+	const { settings } = await inviteProgramme(ctx);
+	await syncInviteCoupons(ctx, programmeInviteOffers(settings), 'system:guest-invites', newGuestRuleFor(settings.invites.newGuestStrict));
 	return true;
 }
 
@@ -81,7 +111,9 @@ export async function currentInviteOffers(ctx: ReadCtx): Promise<Omit<FriendOffe
 		if (coupon.status !== 'active') continue;
 		offers.push(offerFromVersion(category, await couponVersion(ctx, coupon._id, coupon.currentVersion)));
 	}
-	return any ? offers : INVITE_DEFAULT_OFFERS.map(({ category, benefit, minimum }) => ({ category, benefit, minimum }));
+	if (any) return offers;
+	const { settings } = await inviteProgramme(ctx);
+	return programmeInviteOffers(settings).map(({ category, benefit, minimum }) => ({ category, benefit, minimum }));
 }
 
 // ---------------------------------------------------------------- code resolution
@@ -115,11 +147,13 @@ async function bestItemsCoupon(ctx: ReadCtx, candidates: Doc<'coupons'>[], lines
 }
 
 /**
- * The coupon a typed code names. An ordinary coupon (`coupons.by_code`) always wins; with the
- * GUEST_INVITES_ENABLED switch on, an active inviter's code then resolves to the system coupon for the
+ * The coupon a typed code names. An ordinary coupon (`coupons.by_code`) always wins; with invites live
+ * (both switches, `invitesLive`), an active inviter's code then resolves to the system coupon for the
  * surface (stay → stays; items → spa or dining, the larger saving on `lines`) plus who invited.
  * System coupon codes (`__…`) are never typeable. Unknown → null, which callers report as `not_found`.
- * Switch off: exactly the `coupons.by_code` lookup the call sites made before.
+ * Either switch off: exactly the `coupons.by_code` lookup the call sites made before. `via`: `link` when
+ * the friend's browser pre-filled the code from the invite link (the `invite` claim class);
+ * anything else counts as typed (`code`). Under the default claim order a client can only lower its own claim.
  */
 export async function resolveCouponCode(
 	ctx: ReadCtx, raw: string, surface: CouponSurface, options: { lines?: readonly InviteItemLine[]; via?: PromotionInvite['via'] } = {},
@@ -128,7 +162,7 @@ export async function resolveCouponCode(
 	if (!code || isSystemCouponCode(code)) return null;
 	const coupon = await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique();
 	if (coupon) return { coupon };
-	if (!flags.guestInvites()) return null;
+	if (!invitesLive()) return null;
 	const inviter = await ctx.db.query('referralInviters').withIndex('by_code', q => q.eq('code', code)).unique();
 	if (inviter?.status !== 'active') return null;
 	const customer = await ctx.db.get(inviter.customerId);

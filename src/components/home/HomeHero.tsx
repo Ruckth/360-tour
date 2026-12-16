@@ -9,6 +9,7 @@ import { getLocalizedResort } from "@/lib/i18n/public-content";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import { shouldLoadHeroVideo } from "@/components/home/hero-video";
 import { cn } from "@/lib/utils";
+import { InviteBanner } from "@/components/invite/InviteBanner";
 
 const desktopImages = {
   left: "https://images.unsplash.com/photo-1540541338287-41700207dee6?w=960&h=1080&fit=crop",
@@ -217,6 +218,9 @@ export function HomeHero() {
           </div>
         </Link>
       </div>
+
+      {/* A friend's invite, over the photo. */}
+      <InviteBanner variant="hero" />
 
       <Link
         href="#about"

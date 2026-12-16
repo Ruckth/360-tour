@@ -11,7 +11,7 @@ import { ensureLinkedOrder } from '../../pos/model';
 import { calculateDirectQuote } from '../../shared/pricing';
 import { capacityFor, capacityRefusal } from '../../shared/guestCapacity';
 import { assertPositiveInt, assertValidEmail, assertValidIsoDate } from '../../shared/validation';
-import { assertInviteUse, captureAffiliateSnapshot, couponForNewUse, couponUnavailable, couponVersion, holdCouponRedemption, promotionCode, resolveCouponCode, resolveMarketingAttribution, syncAffiliateCredit } from '../../marketing/model';
+import { assertInviteUse, captureAffiliateSnapshot, capturedInvite, couponForNewUse, couponUnavailable, couponVersion, holdCouponRedemption, promotionCode, resolveCouponCode, resolveMarketingAttribution, syncAffiliateCredit } from '../../marketing/model';
 import { getEffectiveSettings, getGuestPolicy } from '../../settings/model';
 import { policySnapshot } from '../../shared/guestPolicy';
 import { type MarketingCapture } from '../../shared/marketingAttribution';
@@ -52,6 +52,8 @@ export type BookingInput = StayInput & {
 	archivedVillaReason?: string;
 	/** Release 2: optional coupon code; see holdCouponRedemption. */
 	couponCode?: string;
+	/** How the code came (an invite pre-filled from its link, or typed); see bookings.create. */
+	couponVia?: 'link' | 'typed';
 	/**
 	 * The signed-in guest's own record (web form only). The invite rules check it as the
 	 * guest, as the POS does the order's customer, so a first-time guest's sign-up record is not an earlier one.
@@ -219,7 +221,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const code = normalizeCouponCode(input.couponCode ?? '');
 	const rangeOffer = await currentStayRangeOffer(ctx, property, { checkIn: input.checkIn, checkOut: input.checkOut, nights }, code || undefined);
 	// An ordinary coupon, or (GUEST_INVITES_ENABLED) a guest's invite code naming the stays friend offer.
-	const resolved = code && !rangeOffer ? await resolveCouponCode(ctx, code, 'stay') : null;
+	const resolved = code && !rangeOffer ? await resolveCouponCode(ctx, code, 'stay', { via: input.couponVia }) : null;
 	const coupon = resolved?.coupon ?? null;
 	const invite = resolved?.invite;
 	if (code && !coupon && !rangeOffer) couponUnavailable({ code: 'not_found' });
@@ -286,9 +288,15 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		await ctx.db.patch(bookingId, { promotion: { couponId: coupon._id, couponVersion: coupon.currentVersion, code: promotionCode(coupon, invite), discount: offer.discount, redemptionId, ...(invite ? { invite } : {}) } });
 	}
 	const staffOrder = input.source === 'admin' || Boolean(guestEmail && (await findStaffGrantByEmail(ctx, guestEmail.toLowerCase()))?.role === 'owner');
+	// The friend offer's inviter, re-checked now that the stay exists (it never counts against itself).
+	const affiliateInvite = invite && rules && offer?.couponStatus === 'applied' ? await capturedInvite(ctx, {
+		invite, version: rules, exclude: { bookingId },
+		guest: { customerId: input.guestCustomerId, emailNormalized: guestEmailNormalized, phoneDigits: guestPhoneDigits },
+	}) : undefined;
 	const affiliateSnapshot = await captureAffiliateSnapshot(ctx, {
 		linkId: marketingAttribution?.last?.linkId, marketing: input.source !== 'admin' ? input.marketing : undefined,
 		couponId: coupon && offer?.couponStatus === 'applied' ? coupon._id : undefined, propertySlug: property.slug, guestEmail, staff: staffOrder,
+		guestPhone, ...(affiliateInvite ? { invite: affiliateInvite } : {}),
 	});
 	await ctx.db.patch(bookingId, {affiliateSnapshot});
 	await syncAffiliateCredit(ctx, {bookingId}, actor);

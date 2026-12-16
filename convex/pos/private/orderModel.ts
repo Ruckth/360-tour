@@ -205,10 +205,13 @@ export async function quoteOrderCoupon(ctx: ReadCtx, order: Pick<Doc<'orders'>, 
 	for (const bookingId of attachedStays) {
 		if ((await booking(bookingId))?.promotion?.couponId === couponId) usedOnAttachedStay = true;
 	}
+	// A friend offer the order already holds keeps its frozen version (settings changes are for
+	// new sales only), so removing the offer or turning invites off doesn't reprice it. Guest rules still apply.
+	const heldInvite = coupon.system === 'invite' && order.promotion?.couponId === couponId && order.promotion.couponVersion === version;
 	const result = evaluateOrderCoupon({
 		lines: lines.map(line => ({ ...line, id: line._id })), today, usedOnAttachedStay,
 		currency: order.currency, branchId: couponSellingBranch(order, lines),
-		coupon: { ...rules, usageLimit: limits.usageLimit, discountBudget: limits.discountBudget, code: coupon.code, version, status: coupon.status,
+		coupon: { ...rules, usageLimit: limits.usageLimit, discountBudget: limits.discountBudget, code: coupon.code, version, status: heldInvite ? 'active' : coupon.status,
 			used: coupon.used, held: coupon.held, discountGranted: coupon.discountGranted, heldDiscount: coupon.heldDiscount }
 	});
 	// A friend offer also needs a guest who may use it, re-checked on every change and at payment.

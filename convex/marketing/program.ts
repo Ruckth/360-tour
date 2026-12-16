@@ -16,6 +16,7 @@ import { resortMidnight, resortTodayIso } from '../shared/time';
 import {
   MAX_SCHEDULED, newestVersion, ownPaths, programmeAt, rebaseScheduled, replaceScheduledRows, restoreReplacedRows, shownChanges,
 } from './private/programme';
+import { syncProgrammeInvites } from './inviteCoupons';
 
 /**
  * Affiliate programme settings (Marketing › Affiliates › Settings): read the version in
@@ -190,6 +191,9 @@ export const save = marketingMutation({
       changes, money: diff.money, savedAt: now, savedByEmail: access.email,
     });
     await rebaseScheduled(ctx, now);
+    // Friend offers follow at once (new bookings only: redemptions keep their coupon version). A later start
+    // date waits for the hourly sweep that activates due versions.
+    if (effectiveAt <= now) await syncProgrammeInvites(ctx, access.email, now);
     await appendRecordHistory(ctx, {
       entityType: 'affiliateProgram', entityId: 'default', actor: access.email, kind: effectiveAt > now ? 'scheduled' : 'saved',
       effectiveAt, ...(reason ? { reason } : {}), before: { version: inForce.version }, after: { version, effectiveFrom, changes },
@@ -217,6 +221,7 @@ export const undo = marketingMutation({
     // Scheduled rows this save took over come back.
     await restoreReplacedRows(ctx, now, row.version);
     await rebaseScheduled(ctx, now);
+    await syncProgrammeInvites(ctx, access.email, now);
     await appendRecordHistory(ctx, {
       entityType: 'affiliateProgram', entityId: 'default', actor: access.email, kind: 'undone', after: { version: row.version },
     });

@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import { friendOfferView } from '../shared/inviteOffers';
+import { programmeSettingsValidator } from '../shared/referralProgram';
 
 // Published no-login response contracts. Fields are selected by each owning endpoint.
 export const accessCurrentResult = v.union(v.object({
@@ -108,9 +109,12 @@ export const publicPreviewCouponResult = v.object({
 export const reportNoteCouponRefusalResult = v.null();
 
 // Guest invites. The friend sees the inviter's first name and the offers, nothing else.
+// The friend keeps the invite for `bookWithinDays` days; `channels` are the share buttons in force.
 export const publicResolveInviteResult = v.union(v.null(), v.object({
 "firstName": v.string(),
 "offers": v.array(friendOfferView),
+"bookWithinDays": v.number(),
+"channels": programmeSettingsValidator.fields.invites.fields.channels,
 }));
 
 export const publicRecordInviteOpenResult = v.null();

@@ -31,24 +31,27 @@ export const SHARED_GUEST_NAMESPACES = [
  */
 export const ROUTE_SCOPED_NAMESPACES = {
   // Home opens the villa 360 tour overlay in place (VillaCard → TourViewer), so it needs the tour text too.
-  home: ["Home", "Rooms", "Tour", "TourConclusions"],
+  // `Invite`: a friend's invite banner on home, villa and booking pages.
+  home: ["Home", "Invite", "Rooms", "Tour", "TourConclusions"],
   // Rooms, My trip and the booking page (its own `goodToKnow` loader) can show the Good to know panel.
-  room: ["GoodToKnow", "Rooms", "Tour", "TourConclusions"],
+  room: ["GoodToKnow", "Invite", "Rooms", "Tour", "TourConclusions"],
   pay: ["HostedPay", "Pay", "PayTrust", "ServiceCatalog", "ServicePayment"],
   guestPay: ["GuestPay", "Pay", "PayTrust"],
   // `Stay`: the stay text the success page's stay pass and My trip's stay card share.
-  success: ["HostedPay", "Stay"],
-  trip: ["GoodToKnow", "Stay", "Trip"],
+  success: ["HostedPay", "Invite", "Stay"],
+  trip: ["GoodToKnow", "Invite", "Stay", "Trip"],
   // Receipt on phone: the guest's receipt from the customer display's QR.
   receipt: ["GuestReceipt"],
   findTrip: ["FindTrip"],
-  account: ["Account", "AccountBookingActions", "AccountContacts", "AccountSelfService"],
+  account: ["Account", "AccountBookingActions", "AccountContacts", "AccountSelfService", "Invite"],
   experiences: ["Experiences", "ServiceCatalog"],
   services: ["ServiceCatalog", "ServicePayment"],
   chat: ["ServiceCatalog"],
   legal: ["Legal"],
   faq: ["Faq"],
   goodToKnow: ["GoodToKnow"],
+  // The booking page loads this beside `goodToKnow`: the invite banner and the coupon note.
+  invite: ["Invite"],
 } as const satisfies Record<string, readonly MessageNamespace[]>;
 
 export type RouteMessageGroup = keyof typeof ROUTE_SCOPED_NAMESPACES;

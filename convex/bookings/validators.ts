@@ -42,6 +42,7 @@ export const bookingsGetByIdResult = v.union(v.null(), v.object({
 "code": v.string(),
 "couponVersion": v.number(),
 "discount": v.number(),
+"invitedBy": v.optional(v.string()),
 })),
 "total": v.number(),
 "currency": v.string(),
