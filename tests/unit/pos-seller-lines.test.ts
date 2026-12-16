@@ -112,6 +112,23 @@ describe("Sold by on the till", () => {
     expect(row("BBQ set").textContent).not.toContain("(default)");
     const lines = await backend.fixtureRows("orderLines");
     expect(lines.find((line) => line.name === "BBQ set")?.sellerId).toBe(ploy._id);
+
+    // Use default clears the pick: whoever takes the payment is credited again.
+    await click(button(row("BBQ set"), "Sold by"));
+    expect(dialog()?.textContent).toContain("Whoever takes the payment is credited.");
+    await click(button(dialog()!, "Use default"));
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(row("BBQ set").textContent).toContain("Nok (default)");
+    const cleared = await backend.fixtureRows("orderLines");
+    expect(cleared.find((line) => line.name === "BBQ set")?.sellerId).toBeUndefined();
+  });
+
+  it("offers Use default only once someone was picked", async () => {
+    vi.stubEnv("STAFF_PAY_ENABLED", "true");
+    await till(await createFixtureBackend());
+    await click(button(row("BBQ set"), "Sold by"));
+    expect(button(dialog()!, "Use default")).toBeUndefined();
   });
 });
 
