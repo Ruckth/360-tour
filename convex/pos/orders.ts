@@ -191,7 +191,9 @@ export const getOrder = staffQuery({
 			order.customerId ? read(() => ctx.db.get(order.customerId!)) : null,
 			order.parentOrderId ? read(() => ctx.db.get(order.parentOrderId!)) : null,
 			receiptHistory ? read(() => ctx.db.query('bookingRefunds').withIndex('by_orderId', (q) => q.eq('orderId', order._id)).take(MAX_STAY_ROWS)) : [],
-			receiptHistory ? read(() => ctx.db.query('orderCorrections').withIndex('by_orderId_and_sequence', (q) => q.eq('orderId', order._id)).order('desc').take(20)) : [],
+			// Staff pay: seller changes move no money and are not counted as payment corrections.
+			receiptHistory ? read(() => ctx.db.query('orderCorrections').withIndex('by_orderId_and_sequence', (q) => q.eq('orderId', order._id)).order('desc')
+				.filter((q) => q.neq(q.field('kind'), 'seller')).take(20)) : [],
 			receiptHistory ? read(() => ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).order('desc').take(MAX_STAY_ROWS)) : [],
 			open ? [] : read(() => orderLineLinks(ctx, order._id, 'active')),
 			open ? [] : read(() => orderLineLinks(ctx, order._id, 'unlinked')),

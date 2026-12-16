@@ -732,7 +732,7 @@ export const posTables = {
 	 */
 	orderCorrections: defineTable({
 		orderId: v.id('orders'),
-		/** The order's correctionRevision this row produced (1, 2, …). */
+		/** The order's correctionRevision this row produced (1, 2, …). A `seller` row moves no money: it keeps the revision it was made on. */
 		sequence: v.number(),
 		/** `linked` / `unlinked`: a paid row applied to (or taken off) an appointment or stay later (pos.linkPaidLine). */
 		kind: v.union(v.literal('amended'), v.literal('void_unreceived'), v.literal('linked'), v.literal('unlinked'), v.literal('seller')),

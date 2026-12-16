@@ -107,15 +107,10 @@ function linkSummary(view: OrderView, change: OrderView["corrections"][number]) 
   const link = view.links.find((item) => item._id === change.linkId);
   return `${row} → ${link?.target.reference ?? "its booking"}${change.amount !== undefined ? ` · ${formatMoney(change.amount)}` : ""}`;
 }
-/** Staff pay: "Seller: Bee → Kanya · Lemongrass oil". */
-function sellerSummary(view: OrderView | undefined, lineId: string | undefined, before: string | null, after: string) {
-  const row = view?.lines.find((line) => line._id === lineId)?.name;
-  return `Seller: ${before ?? "No seller"} → ${after}${row ? ` · ${row}` : ""}`;
-}
 function Corrections({ orderId, view }: { orderId: OrderId; view?: OrderView }) {
   const page = usePaginatedQuery(api.pos.orderHistoryPages.corrections, { orderId }, { initialNumItems: 20 });
   return <Page page={page} label="payment corrections" render={r => <>
-    <p className="font-medium">{correctionTitle(r.kind)} · #{r.sequence}</p>{r.sellerAfterName !== undefined ? <p>{sellerSummary(view, r.lineId, r.sellerBeforeName ?? null, r.sellerAfterName)}</p> : view && (r.kind === "linked" || r.kind === "unlinked") ? <p>{linkSummary(view, r)}</p> : r.amount !== undefined ? <p>Applied {formatMoney(r.amount)}</p> : null}<p>{r.reason}</p><p>Recorded {historyTime(r.recordedAt)} by {r.actor}</p>
+    <p className="font-medium">{correctionTitle(r.kind)} · #{r.sequence}</p>{view && (r.kind === "linked" || r.kind === "unlinked") ? <p>{linkSummary(view, r)}</p> : r.amount !== undefined ? <p>Applied {formatMoney(r.amount)}</p> : null}<p>{r.reason}</p><p>Recorded {historyTime(r.recordedAt)} by {r.actor}</p>
     {r.tendersBefore ? <p>Before: {r.tendersBefore.map(t => `${TENDER_LABELS[t.method].short} ${formatMoney(t.amount)}${t.received !== undefined ? ` (handed over ${formatMoney(t.received)})` : ""}`).join(" + ")}</p> : null}
     {r.tendersAfter ? <p>After: {r.tendersAfter.map(t => `${TENDER_LABELS[t.method].short} ${formatMoney(t.amount)}${t.received !== undefined ? ` (handed over ${formatMoney(t.received)})` : ""}`).join(" + ")}</p> : null}
     {r.effectiveAtBefore !== undefined ? <p>Received date: {historyTime(r.effectiveAtBefore)} → {r.effectiveAtAfter !== undefined ? historyTime(r.effectiveAtAfter) : "Unknown"}</p> : null}

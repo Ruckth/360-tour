@@ -144,7 +144,8 @@ export const add = staffMutation({
       ...(variant.label === product.name ? {} : { detail: variant.label }),
       unitPrice: variant.price, catalogUnitPrice: variant.price, currency: CURRENCY, qty: quantity, createdAt: Date.now(),
     };
-    const matching = productLines.find(row => !row.saleSnapshot && row.unitPrice === variant.price &&
+    // Staff pay: a new unit has no seller yet, so it never joins a row someone was credited for.
+    const matching = productLines.find(row => !row.saleSnapshot && row.unitPrice === variant.price && !row.sellerId &&
       row.catalogUnitPrice === variant.price && !row.discount && !row.priceOverride && row.qty + quantity <= MAX_QTY);
     let lineId;
     if (matching) {
