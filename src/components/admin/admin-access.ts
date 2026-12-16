@@ -1,7 +1,7 @@
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { ADMIN_LANDING, ADMIN_NAV, ADMIN_TAB_BAR, adminNavItem, adminSettingsTab, isOwnerOnlySettingsTab, type AdminHref, type AdminNavItem } from "./admin-routes";
+import { ADMIN_LANDING, ADMIN_NAV, ADMIN_TAB_BAR, adminNavItem, adminSettingsTab, adminStaffTabPath, isOwnerOnlySettingsTab, isStaffPayPath, type AdminHref, type AdminNavItem } from "./admin-routes";
 
 /** auth/staffAccess.myAccess: the signed-in person's role, capabilities and the cashier rules. */
 export type StaffAccessView = FunctionReturnType<typeof api.auth.staffAccess.myAccess>;
@@ -33,11 +33,13 @@ function restricted(access: Access | null | undefined): access is Access {
  * Whether these capabilities open a page: its section's area (Guest transfers with Checkout), and Settings' owner
  * tabs (Team, Branches, Guest payments, Website) for owners only.
  * Customers is company-wide data until customers carry a branch, so it also needs company scope.
+ * Staff pay (the Pay tab and staff profiles) needs `staffPay`: the owner, while the switch is on.
  */
 export function adminPageAllowed(pathname: string, tab: string | null, caps: StaffCapabilities, companyScope = false): boolean {
   const section = adminNavItem(pathname)?.href;
   // Unknown paths are redirected by the proxy before they render.
   if (!section) return true;
+  if (isStaffPayPath(pathname)) return caps.staffPay === true;
   if (section === "/admin/checkout" || section === "/admin/transfers") return caps.checkout;
   if (section === "/admin/customers") return caps.customers && companyScope;
   if (section === "/admin/chats") return caps.chats;
@@ -53,6 +55,11 @@ function linkAllowed(href: string, access: Access) {
   return adminPageAllowed(url.pathname, url.searchParams.get("tab"), access.capabilities, access.companyScope);
 }
 
+const PAY_HREF = adminStaffTabPath("pay");
+function withoutPay(item: AdminNavItem): AdminNavItem {
+  return item.children?.some((child) => child.href === PAY_HREF) ? { ...item, children: item.children.filter((child) => child.href !== PAY_HREF) } : item;
+}
+
 /** Whether this person may open the standalone Customers pages (owners always may). */
 export function canOpenCustomers(access: Access | null | undefined): boolean {
   return !restricted(access) || adminPageAllowed("/admin/customers", null, access.capabilities, access.companyScope);
@@ -60,7 +67,9 @@ export function canOpenCustomers(access: Access | null | undefined): boolean {
 
 /** The sidebar for this person, including any Stock or Marketing access granted to cashiers. */
 export function adminNavFor(access: (Access & Partial<Pick<StaffAccessView, "branches" | "companyScope">>) | null | undefined, nav: readonly AdminNavItem[] = ADMIN_NAV): AdminNavItem[] {
-  if (!restricted(access)) return [...nav];
+  // Pay is the one page an owner may not have: it needs the staff pay switch, which fixtures never have.
+  const staffPay = access?.capabilities.staffPay === true;
+  if (!restricted(access)) return staffPay ? [...nav] : nav.map(withoutPay);
   return nav.flatMap((item) => {
     if (!linkAllowed(item.href, access)) return [];
     if (access.branches && access.companyScope !== undefined) {

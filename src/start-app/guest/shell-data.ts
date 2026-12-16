@@ -81,7 +81,7 @@ export type ShellLoaderDeps = {
 
 /**
  * Pure server logic for `__root.tsx`'s `loadShell`.
- * Admin, display, dev and service-fulfillment routes receive an empty message dictionary and
+ * Admin, display, dev, service-fulfillment and my-pay routes receive an empty message dictionary and
  * `publicShell: false`; guest and auth routes receive only the shared shell namespaces (plus the
  * active secret document's namespaces when serving a secret-link page).
  */

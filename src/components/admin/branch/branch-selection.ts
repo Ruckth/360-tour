@@ -1,5 +1,6 @@
 import { unsafeHref, type Href } from "@/platform/href";
 import type { StaffAccessView } from "../admin-access";
+import { isStaffPayPath } from "../admin-routes";
 
 /** A branch the signed-in person may work in, from `auth/staffAccess.myAccess`. */
 export type AdminBranchOption = StaffAccessView["branches"][number];
@@ -56,6 +57,8 @@ export type AdminBranchScope = "company" | "branch" | "resort";
 
 export function branchRouteScope(pathname: string): AdminBranchScope {
   if (/^\/admin\/(chats|hotel)(\/|$)/.test(pathname)) return "resort";
+  // Staff pay is resort-wide: staff and appointments carry no branch.
+  if (isStaffPayPath(pathname)) return "company";
   return /^\/admin\/(settings|marketing|leads|customers)(\/|$)/.test(pathname) ? "company" : "branch";
 }
 

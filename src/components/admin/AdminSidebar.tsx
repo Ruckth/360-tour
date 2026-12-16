@@ -1,7 +1,7 @@
 import { UserButton } from "@clerk/tanstack-react-start";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { CalendarCheck, ChevronRight, PanelLeft, Search, Shield } from "lucide-react";
+import { CalendarCheck, ChevronRight, PanelLeft, Search, Shield, Wallet } from "lucide-react";
 import Link from "@/platform/link";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -12,6 +12,7 @@ import { activeAdminSubLink, adminNavItem, searchAdminNav } from "@/components/a
 import { useAdminNav } from "@/components/admin/staff-access";
 import { useWaitingChatsBadge } from "@/components/admin/waiting-chats";
 import { AdminRecordSearch } from "@/components/admin/AdminRecordSearch";
+import { useMyPayAvailable } from "@/components/staff-pay/use-my-pay";
 import {
   Sidebar,
   SidebarContent,
@@ -72,6 +73,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
   // Approvals sit in this header on desktops and in the phone menu; on iPads the rail has them.
   const phone = useIsMobile();
   const profile = useQuery(api.settings.settings.publicProfile, {});
+  const myPay = useMyPayAvailable();
   const [query, setQuery] = useState("");
   // Sections opened or closed by hand; otherwise only the current section shows its sub-pages.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -294,6 +296,16 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          {myPay ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild tooltip="My pay" className={cn(isMobile && "h-11")}>
+                <Link href="/my-pay" onClick={close}>
+                  <Wallet aria-hidden />
+                  <span>My pay</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
         </SidebarMenu>
         <div className="flex items-center gap-2 px-2 py-2 group-data-[collapsible=icon]:justify-center">
           <UserButton appearance={USER_BUTTON_APPEARANCE} />

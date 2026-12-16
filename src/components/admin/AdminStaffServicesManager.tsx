@@ -9,9 +9,10 @@ import { ServiceDialog } from "@/components/admin/ServiceDialog";
 import { ServiceStaffMatrix } from "@/components/admin/AdminServiceStaffMatrix";
 import { BulkTimeOffDialog, TimeOffFields, conflictText, readTimeOff } from "@/components/admin/AdminStaffTimeOff";
 import { staffCalendarHref } from "@/lib/staff-links";
-import { adminSettingsTabPath } from "@/components/admin/admin-routes";
+import { adminSettingsTabPath, adminStaffProfilePath } from "@/components/admin/admin-routes";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import Link from "@/platform/link";
+import type { Href } from "@/platform/href";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { ServiceThumbZoom } from "@/components/admin/ServicePhoto";
@@ -277,6 +278,8 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
                     archived={s.status === "archived"}
                     leading={<StaffListPhotoButton staff={s} onError={setError} />}
                     title={s.name}
+                    // The profile (pay and level) is the owner's, while staff pay is switched on.
+                    titleHref={caps.staffPay ? adminStaffProfilePath(s._id) : undefined}
                     subtitle={`${s.role} · ${hoursSummary(s)}`}
                     onEdit={() => setEditing({ kind: "staff", staff: s })}
                     onArchive={() => archivePerson(s)}
@@ -343,6 +346,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
 function Row({
   leading,
   title,
+  titleHref,
   subtitle,
   badge,
   extra,
@@ -353,6 +357,7 @@ function Row({
 }: {
   leading: ReactNode;
   title: string;
+  titleHref?: Href;
   subtitle: string;
   badge?: ReactNode;
   extra?: ReactNode;
@@ -368,7 +373,9 @@ function Row({
       <div className="min-w-0 flex-1">
         {/* On a phone the badges and details wrap below the name rather than cutting it short. */}
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-foreground sm:flex-nowrap">
-          <span className="min-w-0 [overflow-wrap:anywhere] sm:truncate">{title}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere] sm:truncate">
+            {titleHref ? <Link href={titleHref} className="underline-offset-2 hover:underline focus-visible:underline">{title}</Link> : title}
+          </span>
           {badge}
           {archived ? <StatusBadge tone="muted" label="Archived" /> : null}
         </p>
