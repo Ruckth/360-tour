@@ -29,7 +29,7 @@ export function ConditionLine({ condition }: { condition: ConditionView }) {
         <span className={cn("shrink-0 text-xs font-semibold whitespace-nowrap tabular-nums", ok ? "text-emerald-700 dark:text-emerald-400" : "text-gold-text")}>
           <span className="sr-only">{ok ? "Met: " : "Not met yet: "}</span>
           {ok ? <Check aria-hidden className="mr-0.5 inline size-3.5" /> : null}
-          {metricText(condition.unit, condition.now)}{" "}
+          {metricText(condition.unit, condition.now, condition.op === "gte" ? "down" : "up")}{" "}
           <span className="font-normal text-muted-foreground">/ {OP[condition.op]} {metricText(condition.unit, condition.target)}</span>
         </span>
       </span>

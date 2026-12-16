@@ -7,6 +7,25 @@ import type { ConditionView, LevelView } from "./types";
 
 const SPARKS = 16;
 
+/**
+ * One key per person: the newest `celebrateKey` this browser has celebrated, so each level-up turns
+ * the card once per device, however often the page opens; an older key never turns it again.
+ * Unreadable storage never flips.
+ */
+const shownKey = (name: string) => `staff-pay:level-card:${name}`;
+
+/** The stored key; null when nothing is stored; undefined when storage can't be read. */
+function lastShown(name: string): number | null | undefined {
+  try {
+    const shown = Number(localStorage.getItem(shownKey(name)) ?? Number.NaN);
+    return Number.isFinite(shown) ? shown : null;
+  } catch { return undefined; }
+}
+
+function remember(name: string, key: number) {
+  try { localStorage.setItem(shownKey(name), String(key)); } catch { /* Storage blocked: nothing is read back either, so nothing flips. */ }
+}
+
 /** After the flip: one shine across the metal and a burst of sparks around the card (as the customer tier card). */
 function celebrate(sweep: HTMLElement | null, layer: HTMLElement | null) {
   const played = [playOnce(sweep, [{ transform: "translateX(-100%)" }, { transform: "translateX(100%)" }], { duration: 1100, easing: "ease-out" })];
@@ -29,8 +48,9 @@ function celebrate(sweep: HTMLElement | null, layer: HTMLElement | null) {
 
 /**
  * A person's level as a metal card (the customer tier card's metal and motion): the level, since
- * when, and the months met toward the next level. ⓘ opens the level ladder. When `celebrateKey`
- * changes to a truthy value the card turns once, then shines and sparks; nothing under reduced motion.
+ * when, and the months met toward the next level. ⓘ opens the level ladder. A truthy `celebrateKey`
+ * names a level-up and grows with each one (e.g. when it started): the card turns once for it on
+ * this device, then shines and sparks; under reduced motion it is only remembered.
  */
 export function StaffLevelCard({ business, name, level, since, next, ladder, celebrateKey, className }: {
   business: string;
@@ -46,21 +66,26 @@ export function StaffLevelCard({ business, name, level, since, next, ladder, cel
   const sweep = useRef<HTMLSpanElement>(null);
   const sparks = useRef<HTMLDivElement>(null);
 
-  // Before paint, so the new metal never shows for a frame before it turns.
+  // Before paint, so the new metal never shows for a frame before it turns. Remembered only when the
+  // flip finishes (React's dev double run cancels the first); with reduced motion, at once.
   useLayoutEffect(() => {
-    if (!celebrateKey || reducedMotion()) return;
+    if (!celebrateKey) return;
+    const shown = lastShown(name);
+    if (shown === undefined || (shown !== null && celebrateKey <= shown)) return;
+    if (reducedMotion()) { remember(name, celebrateKey); return; }
     const flip = playOnce(flipper.current, [{ transform: "rotateY(180deg)" }, { transform: "rotateY(0deg)" }],
       { duration: 900, delay: 200, easing: "cubic-bezier(0.6, -0.2, 0.25, 1.25)", fill: "backwards" });
+    if (!flip) { remember(name, celebrateKey); return; }
     let after: (() => void) | undefined;
-    flip?.finished.then(() => { after = celebrate(sweep.current, sparks.current); }, () => {});
-    return () => { flip?.cancel(); after?.(); };
-  }, [celebrateKey]);
+    flip.finished.then(() => { remember(name, celebrateKey); after = celebrate(sweep.current, sparks.current); }, () => {});
+    return () => { flip.cancel(); after?.(); };
+  }, [name, celebrateKey]);
 
   const needed = Math.max(0, next?.monthsNeeded ?? 0);
   const met = Math.min(needed, Math.max(0, next?.monthsMet ?? 0));
   return (
     <div className={cn("w-fit max-w-full perspective-[900px]", className)}>
-      <div role="group" aria-label={`${level.name} level card`} data-testid="staff-level-card" data-metal={level.metal} className="relative aspect-[1.586] w-[300px] max-w-full transform-3d">
+      <div role="group" aria-label={`${name} · ${level.name} level`} data-testid="staff-level-card" data-metal={level.metal} className="relative aspect-[1.586] w-[300px] max-w-full transform-3d">
         <div ref={flipper} className="absolute inset-0 transform-3d">
           <div className="absolute inset-0 overflow-hidden rounded-2xl text-[#1b1f27] shadow-[0_22px_40px_-22px_rgba(0,0,0,0.6),inset_0_0_0_1px_rgba(255,255,255,0.55)] backface-hidden" style={{ background: metal(level.metal, true) }}>
             <span ref={sweep} aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(110deg,transparent_38%,rgba(255,255,255,0.65)_50%,transparent_62%)] mix-blend-soft-light" style={{ transform: "translateX(-100%)" }} />

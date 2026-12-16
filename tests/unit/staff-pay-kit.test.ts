@@ -33,6 +33,7 @@ const reducedMotion = (matches: boolean) => vi.spyOn(window, "matchMedia").mockI
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
   animate = vi.fn(() => ({ cancel: () => {}, finished: Promise.resolve() }));
   HTMLElement.prototype.animate = animate as never;
   reducedMotion(false);
@@ -57,7 +58,7 @@ describe("Staff level card", () => {
   it("shows the level in its metal, since when, and the months met toward the next level", async () => {
     await render();
     expect(card().getAttribute("role")).toBe("group");
-    expect(card().getAttribute("aria-label")).toBe("Therapist level card");
+    expect(card().getAttribute("aria-label")).toBe("Kanya Srisuk · Therapist level");
     expect(card().querySelector<HTMLElement>("[style*='background']")!.getAttribute("style")).toContain("#b9c0c9");
     for (const text of ["Auralis Cove Retreat", "Kanya Srisuk", "Therapist since 1 Jun 2025", "2 of 3 months met", "Next: Senior"]) expect(card().textContent).toContain(text);
     const months = [...document.querySelectorAll<HTMLElement>('[data-testid="staff-level-months"] > span')].map((span) => span.dataset.month);
@@ -67,7 +68,7 @@ describe("Staff level card", () => {
 
   it("says Top level, with no months bar, when there is no next level", async () => {
     await render({ level: LEVELS[3], next: undefined, ladder: { levels: LEVELS, heldIndex: 3, conditions: [], months: 3 } });
-    expect(card().getAttribute("aria-label")).toBe("Master level card");
+    expect(card().getAttribute("aria-label")).toBe("Kanya Srisuk · Master level");
     expect(card().textContent).toContain("Top level");
     expect(card().textContent).not.toContain("months met");
     expect(document.querySelector('[data-testid="staff-level-months"]')).toBeNull();
@@ -108,12 +109,38 @@ describe("Staff level card", () => {
     expect(flips()).toHaveLength(2);
   });
 
-  it("never moves under reduced motion", async () => {
+  it("celebrates each level-up once per device: not again on the next visit, nor for an older key", async () => {
+    await render({ celebrateKey: 5 });
+    expect(flips()).toHaveLength(1);
+    // The next visit to the page, with the same level-up.
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await render({ celebrateKey: 5 });
+    await render({ celebrateKey: 4 });
+    expect(flips()).toHaveLength(1);
+    // Someone else's level-up on the same device still plays.
+    await render({ name: "Ying Panya", celebrateKey: 5 });
+    expect(flips()).toHaveLength(2);
+  });
+
+  it("never flips while storage can't be read", async () => {
+    const blocked = () => { throw new DOMException("blocked", "SecurityError"); };
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
+    await render({ celebrateKey: 1 });
+    expect(flips()).toHaveLength(0);
+  });
+
+  it("never moves under reduced motion, and counts the level-up as seen", async () => {
     reducedMotion(true);
     await render({ celebrateKey: 1 });
     await render({ celebrateKey: 2 });
     expect(animate).not.toHaveBeenCalled();
     expect(card().textContent).toContain("Kanya Srisuk");
+    reducedMotion(false);
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await render({ celebrateKey: 2 });
+    expect(flips()).toHaveLength(0);
   });
 });
 
@@ -126,7 +153,11 @@ describe("Condition line", () => {
   it("shows money, percent and count against the target, with ✓ only when met", async () => {
     const cases: [ConditionView, string, boolean][] = [
       [CONDITIONS[0], "Service salesMet: ฿68,400 / ≥ ฿60,000", true],
-      [{ ...CONDITIONS[0], now: 5_400_050 }, "Service salesNot met yet: ฿54,001 / ≥ ฿60,000", false],
+      [{ ...CONDITIONS[0], now: 5_400_050 }, "Service salesNot met yet: ฿54,000 / ≥ ฿60,000", false],
+      // A goal not yet met never reads as exactly met: at-least values round down, at-most values up.
+      [{ ...CONDITIONS[0], now: 5_999_960 }, "Service salesNot met yet: ฿59,999 / ≥ ฿60,000", false],
+      [{ ...CONDITIONS[1], now: 3_999 }, "Rebook rateNot met yet: 39.9% / ≥ 40%", false],
+      [{ ...CONDITIONS[0], label: "Discounts given", op: "lte", now: 6_000_010 }, "Discounts givenNot met yet: ฿60,001 / ≤ ฿60,000", false],
       [CONDITIONS[1], "Rebook rateNot met yet: 37% / ≥ 40%", false],
       [{ ...CONDITIONS[1], now: 4_250 }, "Rebook rateMet: 42.5% / ≥ 40%", true],
       [CONDITIONS[2], "Late cancelsMet: 0 / ≤ 1", true],
@@ -154,5 +185,8 @@ describe("Condition line", () => {
     expect(metricText("percent", 3_700)).toBe("37%");
     expect(metricText("percent", 3_333)).toBe("33.3%");
     expect(metricText("count", 12)).toBe("12");
+    expect(metricText("money", 5_999_960, "down")).toBe("฿59,999");
+    expect(metricText("money", 6_000_010, "up")).toBe("฿60,001");
+    expect(metricText("percent", 3_999, "down")).toBe("39.9%");
   });
 });
