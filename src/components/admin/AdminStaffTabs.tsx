@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ADMIN_STAFF_TABS, ADMIN_STAFF_TAB_LABELS, adminStaffTabPath, isAdminStaffTab, type AdminStaffTab } from "@/components/admin/admin-routes";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
+import { useStaffAccess } from "@/components/admin/staff-access";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { cn } from "@/lib/utils";
@@ -8,6 +9,8 @@ import { useRouter, useSelectedLayoutSegment } from "@/platform/navigation";
 
 // Its own module, so the /admin/staff layout loads the tab strip and no tab's screen.
 const TABS = ADMIN_STAFF_TABS.map((tab) => ({ value: tab, label: ADMIN_STAFF_TAB_LABELS[tab] }));
+// Pay shows only to the owner while staff pay is switched on.
+const TABS_WITHOUT_PAY = TABS.filter((tab) => tab.value !== "pay");
 
 /**
  * The Staff bookings tab strip and panel. It lives in the staff layout, so it stays mounted
@@ -18,6 +21,7 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
   const segment = useSelectedLayoutSegment("/admin/staff");
   const tab = segment && isAdminStaffTab(segment) ? segment : null;
   const confirm = useConfirm();
+  const tabs = useStaffAccess().capabilities.staffPay ? TABS : TABS_WITHOUT_PAY;
 
   async function openTab(key: AdminStaffTab) {
     if (key === tab) return;
@@ -45,7 +49,7 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
     >
       <div className="mb-4 shrink-0">
         <SegmentedTabs id="staff" controls="staff-tabpanel" label="Staff bookings sections"
-          activation="manual" verticalArrowKeys={false} tabs={TABS} value={tab} onValueChange={openTab} />
+          activation="manual" verticalArrowKeys={false} tabs={tabs} value={tab} onValueChange={openTab} />
       </div>
       <div
         role="tabpanel"

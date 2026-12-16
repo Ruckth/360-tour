@@ -20,6 +20,8 @@ const OWNER_VIEW: StaffAccessView = {
   capabilities: {
     checkout: true, approve: true, operations: true, manageTeam: true, settings: true, bookings: true, services: true,
     customers: true, orders: true, chats: true, properties: true, roster: true, reports: true, marketing: true,
+    // Off, as the server's switch is by default: the Pay tab and staff profiles stay hidden.
+    staffPay: false,
   },
 };
 

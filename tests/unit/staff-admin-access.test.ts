@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { adminAccessRedirect, adminNavFor, adminNoAccess, adminPageAllowed, adminTabBarFor, adminTillOnly } from "@/components/admin/admin-access";
-import { ADMIN_NAV, activeAdminSubLink, adminSectionRecovery, adminNavItem, adminRedirectPath, adminSettingsTab, searchAdminNav } from "@/components/admin/admin-routes";
+import { ADMIN_NAV, activeAdminSubLink, adminSectionRecovery, adminNavItem, adminRedirectPath, adminSettingsTab, adminStaffTabPath, searchAdminNav } from "@/components/admin/admin-routes";
 import { PHUKET, KOH_SAMUI, staffAccessFor, type ShellRole } from "./admin-shell-convex";
 
 const nav = (role: ShellRole, patch: Partial<ReturnType<typeof staffAccessFor>["capabilities"]> = {}) => {
@@ -11,9 +11,12 @@ const hrefs = (items: ReturnType<typeof nav>) => items.map((item) => item.href);
 const settingsLinks = (items: ReturnType<typeof nav>) => items.find((item) => item.href === "/admin/settings")?.children?.map((child) => child.label);
 
 describe("navigation by staff role", () => {
-  it("gives owners, and fixtures without access data, the whole navigation", () => {
-    expect(nav("owner")).toEqual([...ADMIN_NAV]);
-    expect(adminNavFor(undefined)).toEqual([...ADMIN_NAV]);
+  it("gives owners, and fixtures without access data, the whole navigation; Pay only while staff pay is on", () => {
+    const pay = adminStaffTabPath("pay");
+    const withoutPay = ADMIN_NAV.map((item) => item.children ? { ...item, children: item.children.filter((child) => child.href !== pay) } : item);
+    expect(nav("owner")).toEqual(withoutPay);
+    expect(adminNavFor(undefined)).toEqual(withoutPay);
+    expect(nav("owner", { staffPay: true })).toEqual([...ADMIN_NAV]);
   });
 
   it("only lists resort desks for staff with resort access, regardless of branch order", () => {

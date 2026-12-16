@@ -30,6 +30,7 @@ import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { OffscreenAppointmentCue } from "@/components/admin/OffscreenAppointmentCue";
 import { StaffRosterView } from "@/components/admin/StaffRosterView";
+import { StaffPayGate } from "@/components/admin/staff-pay/StaffPayGate";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { TurnaroundDialog } from "@/components/admin/TurnaroundDialog";
 import { CALENDAR_TONE_COLORS } from "@/components/admin/status-tones";
@@ -123,8 +124,21 @@ export function staffFilterLabel(visible: number, total: number, hiddenAppointme
 const AdminServiceAddOnsView = lazy(() =>
   import("@/components/admin/AdminServiceAddOnsView").then((module) => ({ default: module.AdminServiceAddOnsView })));
 
+// Pay is its own chunk too, and opens only for the owner while staff pay is switched on.
+const PayScreen = lazy(() =>
+  import("@/components/admin/staff-pay/PayScreen").then((module) => ({ default: module.PayScreen })));
+
 /** One Staff bookings tab's content; the page for each [tab] route. */
 export function AdminStaffBookingsView({ tab }: { tab: AdminStaffTab }) {
+  if (tab === "pay") {
+    return (
+      <StaffPayGate>
+        <Suspense fallback={<Spinner label="Loading pay" />}>
+          <PayScreen />
+        </Suspense>
+      </StaffPayGate>
+    );
+  }
   if (tab === "addons") {
     return (
       <Suspense fallback={<ServiceAddOnsLoading />}>
