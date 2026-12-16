@@ -5,9 +5,11 @@ export function canReadMarketingPersonalData(access: { role: MarketingRole | 'ad
   return access.role === 'admin' || access.role === 'manager' || access.role === 'finance';
 }
 
-export function withoutPartnerPersonalData<T extends { contactEmail?: string; notes?: string; updatedByEmail?: string }>(row: T): T {
+export function withoutPartnerPersonalData<T extends { contactEmail?: string; contactPhone?: string; lineId?: string; notes?: string; updatedByEmail?: string }>(row: T): T {
   const result = { ...row };
   delete result.contactEmail;
+  delete result.contactPhone;
+  delete result.lineId;
   delete result.notes;
   if (result.updatedByEmail !== undefined) result.updatedByEmail = 'Staff';
   return result;
@@ -21,9 +23,11 @@ export function withMarketingReasonPrivacy<T extends { reason?: string }>(row: T
 // Campaign/affiliate notes and spend notes are free text too. Coupon and link snapshots
 // currently contain only business fields; apply the same boundary to nested history values.
 const personalHistoryFields = new Set([
-  'contactEmail', 'email', 'phone', 'guestName', 'guestEmail', 'guestPhone',
+  'contactEmail', 'contactPhone', 'lineId', 'email', 'phone', 'guestName', 'guestEmail', 'guestPhone',
   'customerName', 'customerSnapshot', 'confirmationCode', 'visitorKey', 'visitorId',
-  'createdByEmail', 'updatedByEmail', 'note', 'notes', 'terms', 'reason'
+  'createdByEmail', 'updatedByEmail', 'note', 'notes', 'terms', 'reason',
+  // A partner's bank account holder name (payout history keeps the masked method with it).
+  'accountName'
 ]);
 export function redactMarketingHistoryValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactMarketingHistoryValue);

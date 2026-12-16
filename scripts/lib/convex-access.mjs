@@ -7,6 +7,8 @@ export const ACCESS_BUILDERS = new Set([
   'authenticatedQuery', 'authenticatedMutation', 'authenticatedAction',
   'staffQuery', 'staffMutation', 'staffAction', 'adminQuery', 'adminMutation', 'adminAction',
   'marketingQuery', 'marketingMutation',
+  // A Clerk sign-in bound to one partner (auth/private/partnerAccess requirePartner).
+  'partnerQuery', 'partnerMutation',
 ]);
 // Callable without a login: their responses must be explicitly validated projections.
 const NO_LOGIN = new Set(['publicQuery', 'publicMutation', 'publicAction', 'guestQuery', 'guestMutation', 'deviceQuery', 'deviceMutation']);

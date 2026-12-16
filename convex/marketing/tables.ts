@@ -5,6 +5,7 @@ import { couponRefusalProblemValidator, couponRefusalSurfaceValidator } from '..
 import { couponItemKind } from '../shared/guestCouponScope';
 import { programmeSettingsValidator } from '../shared/referralProgram';
 import { partValidator, payeeValidator, stageValidator } from '../shared/referralLedger';
+import { partnerLocale, partnerPayee, partnerPayoutMethod } from '../shared/partnerPayout';
 
 // Owned by marketing; assembled only by convex/schema.ts.
 export const marketingTables = {
@@ -51,8 +52,15 @@ export const marketingTables = {
 		updatedByEmail: v.string(),
 		// Affiliate programme and partner portal fields.
 		partnerType: v.optional(v.string()),
-		contactPhone: v.optional(v.string())
-	}).index('by_slug', ['slug']),
+		contactPhone: v.optional(v.string()),
+		// LINE ID, portal sign-in state (off → invited → active) and portal language.
+		lineId: v.optional(v.string()),
+		portal: v.optional(v.union(v.literal('off'), v.literal('invited'), v.literal('active'))),
+		locale: v.optional(partnerLocale)
+	}).index('by_slug', ['slug'])
+		// A partner claims its portal by a verified email or phone. Keyed by portal state too,
+		// so partners outside the portal sharing that contact never crowd out the invited one.
+		.index('by_contactEmail_and_portal', ['contactEmail', 'portal']).index('by_contactPhone_and_portal', ['contactPhone', 'portal']),
 
 	// Net collections and manual referral approval only. These records never calculate a commission or payout.
 	affiliateCredits: defineTable({
@@ -341,7 +349,7 @@ export const marketingTables = {
 		.index('by_customerId_and_createdAt', ['customerId', 'createdAt'])
 		.index('by_payeeKind_and_voucherId', ['payeeKind', 'voucherId']),
 
-	// Skeleton: PR6 adds money, tax and payment fields.
+	// Partner statements per payout period.
 	affiliateStatements: defineTable({
 		affiliateId: v.id('marketingAffiliates'),
 		periodFrom: v.string(),
@@ -350,5 +358,25 @@ export const marketingTables = {
 		createdAt: v.number(),
 		revision: v.number()
 	}).index('by_affiliateId_and_periodTo', ['affiliateId', 'periodTo'])
-		.index('by_status_and_periodTo', ['status', 'periodTo'])
+		.index('by_status_and_periodTo', ['status', 'periodTo']),
+
+	// Partner payout and tax profiles.
+	/**
+	 * A partner's own payout and tax details and the programme version of the terms they accepted, kept
+	 * from the portal. Every read masks the tax ID and account numbers. `changedAt` moves only when
+	 * payout or tax details change (a pre-pay check).
+	 */
+	partnerPayoutProfiles: defineTable({
+		affiliateId: v.id('marketingAffiliates'),
+		payee: v.optional(partnerPayee),
+		legalName: v.optional(v.string()),
+		taxId: v.optional(v.string()),
+		taxBranch: v.optional(v.string()),
+		address: v.optional(v.string()),
+		method: v.optional(partnerPayoutMethod),
+		termsVersion: v.optional(v.number()),
+		termsAcceptedAt: v.optional(v.number()),
+		changedAt: v.optional(v.number()),
+		revision: v.number()
+	}).index('by_affiliateId', ['affiliateId'])
 };

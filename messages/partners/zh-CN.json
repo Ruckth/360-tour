@@ -1,0 +1,118 @@
+{
+  "Partners": {
+    "shell": {
+      "brand": "360 Tour",
+      "title": "合作伙伴",
+      "pageTitle": "360 Tour 合作伙伴",
+      "loading": "加载中…",
+      "navLabel": "合作伙伴菜单",
+      "nav": {
+        "home": "二维码",
+        "earnings": "收入",
+        "customers": "客户",
+        "settings": "设置",
+        "payouts": "打款"
+      },
+      "menuLabel": "账户与语言",
+      "languageLabel": "语言",
+      "languages": {
+        "th": "ไทย",
+        "en": "English",
+        "zh": "中文"
+      },
+      "signOut": "退出登录",
+      "signOutFailed": "退出失败，请重试。",
+      "comingSoon": "即将推出",
+      "comingSoonDetail": "此部分即将开放。",
+      "mediaKit": "宣传素材",
+      "mediaKitDetail": "带有您专属链接的图片和文案",
+      "unavailableTitle": "暂不可用",
+      "unavailableBody": "合作伙伴登录尚未开放，请联系度假村。",
+      "signInTitle": "合作伙伴登录",
+      "signInIntro": "请使用 LINE，或您提供给度假村的手机号或邮箱登录。",
+      "linkTitle": "关联合作伙伴账户",
+      "linkClaimable": "已找到与此登录匹配的合作伙伴“{name}”。",
+      "confirmLink": "要将当前登录（{who}）关联到合作伙伴“{name}”吗？如果这不是您的账户，请先退出登录。",
+      "confirmLinkAnyone": "要将当前登录关联到合作伙伴“{name}”吗？如果这不是您的账户，请先退出登录。",
+      "linkButton": "关联账户",
+      "linking": "正在关联…",
+      "reasons": {
+        "not_found": "没有与此登录匹配的合作伙伴。请向度假村索取邀请链接，或使用您提供的手机号或邮箱登录。",
+        "ambiguous": "此登录匹配了多个合作伙伴。请向度假村索取邀请链接。",
+        "taken": "此合作伙伴已关联其他登录账户，请联系度假村。",
+        "archived": "此合作伙伴账户已关闭，请联系度假村。",
+        "removed": "度假村已移除此登录。请索取新的邀请链接。",
+        "unavailable": "合作伙伴登录尚未开放。",
+        "invite_invalid": "邀请链接无效，请向度假村索取新链接。",
+        "invite_expired": "邀请链接已过期，请向度假村索取新链接。",
+        "invite_used": "邀请链接已被使用，请向度假村索取新链接。",
+        "bound_elsewhere": "此登录已关联其他合作伙伴。",
+        "error": "出了点问题，请重试。"
+      },
+      "setup": {
+        "title": "开始使用",
+        "done": "已完成",
+        "terms": "接受条款",
+        "termsDetail": "开始前请阅读合作伙伴条款",
+        "payout": "收款账户",
+        "payoutDetail": "PromptPay、银行账户或 Wise",
+        "tax": "税务信息",
+        "taxDetail": "用于代扣税及其证明",
+        "save": "保存",
+        "saving": "保存中…",
+        "method": "收款方式",
+        "methods": {
+          "promptpay": "PromptPay",
+          "bank": "银行账户",
+          "wise": "Wise"
+        },
+        "promptpayId": "手机号或身份证号",
+        "bank": "银行",
+        "accountNo": "账号",
+        "accountName": "账户名",
+        "wiseEmail": "Wise 账户邮箱",
+        "payee": "收款人",
+        "payees": {
+          "individual": "个人",
+          "company": "公司",
+          "nonresident": "非泰国居民"
+        },
+        "legalName": "身份证姓名或公司名称",
+        "taxId": "13 位税号",
+        "taxIdOptional": "税号（如有）",
+        "taxBranch": "分支机构（总部 00000）",
+        "address": "地址（选填）",
+        "invalid": {
+          "id": "请输入泰国手机号或 13 位身份证号",
+          "bank": "请选择银行",
+          "accountNo": "请输入 10–15 位账号",
+          "accountName": "请输入账户名",
+          "email": "请输入 Wise 账户邮箱",
+          "legalName": "请输入身份证姓名或公司名称",
+          "taxId": "请检查 13 位号码",
+          "taxBranch": "分支机构请输入 5 位数字",
+          "address": "地址请少于 300 个字符"
+        }
+      }
+    },
+    "join": {
+      "title": "正在打开邀请…",
+      "body": "请在下一页登录以关联您的合作伙伴账户。",
+      "continue": "继续"
+    },
+    "payouts": {},
+    "terms": {
+      "title": "合作伙伴条款",
+      "placeholder": "佣金比例、打款日期和最低打款金额将在此显示。如有疑问，请联系度假村。",
+      "accept": "接受条款",
+      "accepting": "保存中…",
+      "required": "接受条款后才能使用其他功能。"
+    },
+    "home": {},
+    "links": {},
+    "earnings": {},
+    "customers": {},
+    "settings": {},
+    "mediaKit": {}
+  }
+}

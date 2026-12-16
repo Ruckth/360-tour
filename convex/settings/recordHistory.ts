@@ -9,7 +9,8 @@ import { refuse } from '../shared/refuse';
 export const list = authenticatedQuery({
  args: { entityType: v.string(), entityId: v.optional(v.string()), paginationOpts: paginationOptsValidator },
  handler: async (ctx, args) => {
-  const marketing = ['marketingCampaign','marketingLink','coupon','marketingSpend','marketingAffiliate'].includes(args.entityType);
+  // Partner sign-ins and payout/tax changes are partner records: marketing access, redacted like the rest.
+  const marketing = ['marketingCampaign','marketingLink','coupon','marketingSpend','marketingAffiliate','partnerAccount','partnerPayoutProfile'].includes(args.entityType);
   let fullDetail = true;
   // A blind stock count's rows keep who and when for staff who aren't leads, not their payloads.
   let countPayloads = true;

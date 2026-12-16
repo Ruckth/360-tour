@@ -2,6 +2,8 @@ import { ConvexError, v } from 'convex/values';
 import { marketingMutation } from '../../auth/model';
 import { isIsoDate } from '../../shared/dates';
 import { appendRecordHistory } from '../../audit/model';
+import { normalizeGuestPhone } from '../../shared/phone';
+import { cleanLineId, isPartnerType, partnerLocale } from '../../shared/partnerPayout';
 
 export const saveAffiliate = marketingMutation({
   permission: "partners",
@@ -15,6 +17,11 @@ export const saveAffiliate = marketingMutation({
     startsOn: v.optional(v.string()),
     endsOn: v.optional(v.string()),
     notes: v.optional(v.string()),
+    // Portal state (`portal`) changes only through invites, claims and Remove sign-in.
+    partnerType: v.optional(v.string()),
+    contactPhone: v.optional(v.string()),
+    lineId: v.optional(v.string()),
+    locale: v.optional(partnerLocale),
   },
   handler: async (ctx, args) => {
     const actor = ctx.marketing;
@@ -28,6 +35,15 @@ export const saveAffiliate = marketingMutation({
       );
     if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))
       throw new ConvexError("Enter a valid contact email");
+    const partnerType = input.partnerType?.trim() || undefined;
+    if (partnerType && !isPartnerType(partnerType))
+      throw new ConvexError("Choose a partner type: driver, tour desk, creator or agency");
+    const contactPhone = input.contactPhone?.trim() ? normalizeGuestPhone(input.contactPhone) : undefined;
+    if (input.contactPhone?.trim() && !contactPhone)
+      throw new ConvexError("Enter a valid phone number. Include the country code for numbers outside Thailand.");
+    const lineId = input.lineId?.trim() ? cleanLineId(input.lineId) ?? undefined : undefined;
+    if (input.lineId?.trim() && !lineId)
+      throw new ConvexError("Enter a LINE ID of up to 20 letters, numbers, dots, dashes or underscores");
     if (
       (input.startsOn && !isIsoDate(input.startsOn)) ||
       (input.endsOn && !isIsoDate(input.endsOn)) ||
@@ -66,6 +82,10 @@ export const saveAffiliate = marketingMutation({
       name,
       slug,
       contactEmail,
+      partnerType,
+      contactPhone,
+      lineId,
+      locale: input.locale,
       updatedAt: Date.now(),
       updatedByEmail: actor.email,
     };
@@ -91,6 +111,10 @@ export const saveAffiliate = marketingMutation({
           propertySlugs: old.propertySlugs ?? null,
           startsOn: old.startsOn ?? null,
           endsOn: old.endsOn ?? null,
+          partnerType: old.partnerType ?? null,
+          contactPhone: old.contactPhone ?? null,
+          lineId: old.lineId ?? null,
+          locale: old.locale ?? null,
         },
         after: {
           name,
@@ -100,6 +124,10 @@ export const saveAffiliate = marketingMutation({
           propertySlugs: input.propertySlugs ?? null,
           startsOn: input.startsOn ?? null,
           endsOn: input.endsOn ?? null,
+          partnerType: partnerType ?? null,
+          contactPhone: contactPhone ?? null,
+          lineId: lineId ?? null,
+          locale: input.locale ?? null,
         },
       });
       return id;
@@ -142,6 +170,10 @@ export const saveAffiliate = marketingMutation({
         startsOn: input.startsOn ?? null,
         endsOn: input.endsOn ?? null,
         notes: input.notes ?? null,
+        partnerType: partnerType ?? null,
+        contactPhone: contactPhone ?? null,
+        lineId: lineId ?? null,
+        locale: input.locale ?? null,
       },
     });
     return affiliateId;

@@ -37,9 +37,12 @@ export type StartSession = (args: {
 /** `local`: this tab made the change; otherwise another tab did, or the saved answer disappeared. */
 export type ConsentTransition = { granted: boolean; local: boolean };
 
-/** Staff and in-store screens, and secret-link pages (see secret-route.ts), are never measured and never asked. */
+/**
+ * Staff and in-store screens, the signed-in partner portal and secret-link pages (see secret-route.ts) are
+ * never measured and never asked.
+ */
 export function isUntrackedPath(pathname: string): boolean {
-  return /^\/(?:admin|display|dev)(?:\/|$)/.test(pathname) || isSecretPath(pathname);
+  return /^\/(?:admin|display|dev|partners)(?:\/|$)/.test(pathname) || isSecretPath(pathname);
 }
 
 // ---------------------------------------------------------------- storage

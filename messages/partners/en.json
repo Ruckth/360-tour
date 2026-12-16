@@ -1,0 +1,118 @@
+{
+  "Partners": {
+    "shell": {
+      "brand": "360 Tour",
+      "title": "Partners",
+      "pageTitle": "360 Tour Partners",
+      "loading": "Loading…",
+      "navLabel": "Partner menu",
+      "nav": {
+        "home": "QR",
+        "earnings": "Earnings",
+        "customers": "Customers",
+        "settings": "Settings",
+        "payouts": "Payouts"
+      },
+      "menuLabel": "Account and language",
+      "languageLabel": "Language",
+      "languages": {
+        "th": "ไทย",
+        "en": "English",
+        "zh": "中文"
+      },
+      "signOut": "Sign out",
+      "signOutFailed": "Couldn't sign out. Try again.",
+      "comingSoon": "Coming soon",
+      "comingSoonDetail": "This section opens soon.",
+      "mediaKit": "Media kit",
+      "mediaKitDetail": "Photos and captions with your link",
+      "unavailableTitle": "Not available",
+      "unavailableBody": "Partner sign-in isn't open yet. Please contact the resort.",
+      "signInTitle": "Partner sign-in",
+      "signInIntro": "Use LINE, or the phone number or email you gave the resort.",
+      "linkTitle": "Link your partner account",
+      "linkClaimable": "We found the partner “{name}” for this sign-in.",
+      "confirmLink": "Link this sign-in ({who}) to the partner “{name}”? If this isn't your account, sign out first.",
+      "confirmLinkAnyone": "Link this sign-in to the partner “{name}”? If this isn't your account, sign out first.",
+      "linkButton": "Link account",
+      "linking": "Linking…",
+      "reasons": {
+        "not_found": "No partner matches this sign-in. Ask the resort for an invite link, or sign in with the phone or email you gave them.",
+        "ambiguous": "This sign-in matches more than one partner. Ask the resort for an invite link.",
+        "taken": "This partner is already linked to another sign-in. Please contact the resort.",
+        "archived": "This partner account is closed. Please contact the resort.",
+        "removed": "The resort removed this sign-in. Ask them for a new invite link.",
+        "unavailable": "Partner sign-in isn't open yet.",
+        "invite_invalid": "This invite link isn't valid. Ask the resort for a new one.",
+        "invite_expired": "This invite link has expired. Ask the resort for a new one.",
+        "invite_used": "This invite link was already used. Ask the resort for a new one.",
+        "bound_elsewhere": "This sign-in is already linked to another partner.",
+        "error": "Something went wrong. Try again."
+      },
+      "setup": {
+        "title": "Get started",
+        "done": "Done",
+        "terms": "Accept the terms",
+        "termsDetail": "Read the partner terms before you start",
+        "payout": "Payout account",
+        "payoutDetail": "PromptPay, bank account or Wise",
+        "tax": "Tax details",
+        "taxDetail": "For withholding tax and its certificate",
+        "save": "Save",
+        "saving": "Saving…",
+        "method": "Payout method",
+        "methods": {
+          "promptpay": "PromptPay",
+          "bank": "Bank account",
+          "wise": "Wise"
+        },
+        "promptpayId": "Mobile number or ID card number",
+        "bank": "Bank",
+        "accountNo": "Account number",
+        "accountName": "Account name",
+        "wiseEmail": "Wise account email",
+        "payee": "Payee",
+        "payees": {
+          "individual": "Individual",
+          "company": "Company",
+          "nonresident": "Non-resident"
+        },
+        "legalName": "Name on ID card or company name",
+        "taxId": "13-digit tax ID",
+        "taxIdOptional": "Tax ID (if any)",
+        "taxBranch": "Branch (head office 00000)",
+        "address": "Address (optional)",
+        "invalid": {
+          "id": "Enter a Thai mobile number or a 13-digit ID card number",
+          "bank": "Choose a bank",
+          "accountNo": "Enter an account number of 10–15 digits",
+          "accountName": "Enter the account name",
+          "email": "Enter your Wise account email",
+          "legalName": "Enter the name on the ID card or the company name",
+          "taxId": "Check the 13-digit number",
+          "taxBranch": "Enter the branch as 5 digits",
+          "address": "Keep the address under 300 characters"
+        }
+      }
+    },
+    "join": {
+      "title": "Opening your invite…",
+      "body": "Sign in on the next page to link your partner account.",
+      "continue": "Continue"
+    },
+    "payouts": {},
+    "terms": {
+      "title": "Partner terms",
+      "placeholder": "Commission rates, payout dates and the minimum payout will show here. Questions? Contact the resort.",
+      "accept": "Accept terms",
+      "accepting": "Saving…",
+      "required": "Accept the terms to use the rest of the portal."
+    },
+    "home": {},
+    "links": {},
+    "earnings": {},
+    "customers": {},
+    "settings": {},
+    "mediaKit": {}
+  }
+}

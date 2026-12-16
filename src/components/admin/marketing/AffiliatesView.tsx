@@ -28,6 +28,9 @@ import {
 import { useConfirm } from "../ConfirmDialog";
 import { CampaignPicker } from "./CampaignPicker";
 import { errorText } from "@/shared/format/errors";
+import { PARTNER_LOCALES, PARTNER_TYPES, type PartnerLocale } from "convex/shared/partnerPayout";
+import { PARTNER_LOCALE_LABELS, PARTNER_TYPE_LABELS, partnerSlug } from "./affiliates/partner-fields";
+import { PartnerPortalSection } from "./affiliates/PartnerPortalSection";
 import type {
   CampaignOption,
   CouponRow,
@@ -52,17 +55,6 @@ export type AffiliateActions = {
   saveCampaign?: MarketingActions["saveCampaign"];
 };
 
-/** "Anna Spa & Co." → "anna-spa-co": a permanent link name that follows the partner name. */
-function partnerSlug(name: string) {
-  return name
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+/, "")
-    .slice(0, 30)
-    .replace(/-+$/, "");
-}
 const flagLabels: Record<string, string> = {
   affiliate_conflict: "Link and coupon name different partners",
   referral_claimed_slug: "Partner slug claimed without a recorded visit",
@@ -100,6 +92,7 @@ export function AffiliatesView({
   focusedPartner,
   missingPartner,
   origin,
+  portalEnabled = false,
   children,
 }: {
   partners: AffiliateRow[] | undefined;
@@ -110,6 +103,8 @@ export function AffiliatesView({
   canManage: boolean;
   actions: AffiliateActions;
   origin: string;
+  /** Partner sign-in is switched on, so the editor shows its portal section. */
+  portalEnabled?: boolean;
   selectedPartner: string;
   focusedPartner?: string;
   missingPartner?: boolean;
@@ -310,6 +305,7 @@ export function AffiliatesView({
             coupons={coupons}
             properties={properties}
             actions={actions}
+            portalEnabled={portalEnabled}
             onDirtyChange={sheet.setDirty}
             onCancel={() => void sheet.close()}
             onDone={() => {
@@ -329,6 +325,7 @@ function PartnerEditor({
   coupons,
   properties,
   actions,
+  portalEnabled,
   onDirtyChange,
   onCancel,
   onDone,
@@ -338,6 +335,7 @@ function PartnerEditor({
   coupons: CouponRow[];
   properties: MarketingProperty[];
   actions: AffiliateActions;
+  portalEnabled: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onCancel: () => void;
   onDone: () => void;
@@ -352,6 +350,10 @@ function PartnerEditor({
       endsOn: partner?.endsOn ?? "",
       notes: partner?.notes ?? "",
       propertySlugs: partner?.propertySlugs ?? [],
+      partnerType: partner?.partnerType ?? "",
+      contactPhone: partner?.contactPhone ?? "",
+      lineId: partner?.lineId ?? "",
+      locale: (partner?.locale ?? "") as PartnerLocale | "",
     }),
     onDirtyChange,
   );
@@ -362,6 +364,9 @@ function PartnerEditor({
     () =>
       !!(
         partner?.contactEmail ||
+        partner?.contactPhone ||
+        partner?.lineId ||
+        partner?.locale ||
         partner?.startsOn ||
         partner?.endsOn ||
         partner?.notes ||
@@ -427,6 +432,10 @@ function PartnerEditor({
               id: partner?._id,
               campaignId: form.campaignId as Id<"marketingCampaigns">,
               contactEmail: form.contactEmail || undefined,
+              partnerType: form.partnerType || undefined,
+              contactPhone: form.contactPhone || undefined,
+              lineId: form.lineId || undefined,
+              locale: form.locale || undefined,
               startsOn: form.startsOn || undefined,
               endsOn: form.endsOn || undefined,
               notes: form.notes || undefined,
@@ -488,9 +497,17 @@ function PartnerEditor({
           }}
         />
       </Field>
+      <Field label="Partner type" id="partner-type">
+        <SelectField
+          id="partner-type"
+          value={form.partnerType}
+          onValueChange={(value) => set("partnerType", value)}
+          options={[{ value: "", label: "Not set" }, ...PARTNER_TYPES.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }))]}
+        />
+      </Field>
       <Disclosure
         label="More"
-        hint="contact, villas, dates, notes"
+        hint="contact, language, villas, dates, notes"
         open={moreOpen}
         onOpenChange={setMoreOpen}
         className="border-t border-border"
@@ -506,6 +523,32 @@ function PartnerEditor({
             <p className="text-xs text-muted-foreground">
               Used to flag possible self-referrals for manual review.
             </p>
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Phone (optional)" id="partner-phone">
+              <Input
+                id="partner-phone"
+                type="tel"
+                value={form.contactPhone}
+                onChange={(e) => set("contactPhone", e.target.value)}
+              />
+            </Field>
+            <Field label="LINE ID (optional)" id="partner-line">
+              <Input
+                id="partner-line"
+                maxLength={21}
+                value={form.lineId}
+                onChange={(e) => set("lineId", e.target.value)}
+              />
+            </Field>
+          </div>
+          <Field label="Portal language" id="partner-locale">
+            <SelectField
+              id="partner-locale"
+              value={form.locale}
+              onValueChange={(value) => set("locale", value as PartnerLocale | "")}
+              options={[{ value: "", label: "Not set (Thai)" }, ...PARTNER_LOCALES.map((value) => ({ value, label: PARTNER_LOCALE_LABELS[value] }))]}
+            />
           </Field>
           <fieldset className="grid gap-2">
             <legend className="mb-2 text-sm font-medium">
@@ -559,6 +602,9 @@ function PartnerEditor({
             />
           </Field>
       </Disclosure>
+      {partner && portalEnabled && (
+        <PartnerPortalSection affiliateId={partner._id} locale={partner.locale ?? "th"} canManage />
+      )}
       {partner && (
         <div className="grid gap-2 rounded-lg border border-border p-3">
           <h3 className="text-sm font-semibold">Unique partner coupons</h3>

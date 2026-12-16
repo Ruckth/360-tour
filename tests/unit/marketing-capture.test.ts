@@ -298,6 +298,7 @@ describe("an answer that can't be saved", () => {
 describe("untracked paths", () => {
   it.each([
     ["/admin", true], ["/admin/bookings", true], ["/display", true], ["/display/pair", true], ["/dev/marketing", true],
+    ["/partners", true], ["/partners/earnings", true], ["/partnership", false],
     ["/", false], ["/th/rooms/mossbell", false], ["/administrator", false], ["/developers", false],
   ])("%s → %s", (path, expected) => {
     expect(capture.isUntrackedPath(path)).toBe(expected);

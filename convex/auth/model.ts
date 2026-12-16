@@ -12,6 +12,7 @@ import { requireOperationsContext } from './private/adminAuth';
 import { requireStaff, type StaffCapability } from './private/staffAccess';
 import { refuse } from '../shared/refuse';
 import { requireGuestToken } from './private/guestSession';
+import { requirePartner } from './private/partnerAccess';
 
 
 // Never re-export raw public builders through this seam.
@@ -71,6 +72,15 @@ const marketingContext = customCtx(async (ctx: QueryCtx | MutationCtx, { permiss
 export const marketingQuery = customQuery(rawQuery, marketingContext);
 export const marketingMutation = customMutation(rawMutation, marketingContext);
 
+// An outside partner's own sign-in, never a staff or marketing grant. `ctx.partner`
+// is the only partner a portal endpoint may read or change; none takes a partner id from the browser.
+const partnerContext = customCtx(async (ctx: QueryCtx | MutationCtx) => {
+  operational();
+  return { partner: await requirePartner(ctx) };
+});
+export const partnerQuery = customQuery(rawQuery, partnerContext);
+export const partnerMutation = customMutation(rawMutation, partnerContext);
+
 const guestAccess = {
   // Missing optional credentials still fail with INVALID_GUEST_TOKEN, in the transaction.
   args: { sessionId: v.id('conversations'), guestToken: v.optional(v.string()) },
@@ -113,3 +123,4 @@ export { createGuestToken, hashGuestToken, requireGuestToken } from './private/g
 export { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 export { isSeparateMarketingAccount, marketingAccess, marketingAccessForIdentity, marketingInvitationExpired, marketingInvitationExpiry, requireMarketingPermission, retireOwnerMarketingGrants } from './private/marketingAccess';
 export { eligibleChatAssignee, listChatAssignees } from './private/chatAssignees';
+export { claimPartner, createPartnerInviteRecord, PARTNER_INVITE_TTL_MS, partnerAccessSummary, partnerInvitePreview, partnerStatus, revokePartnerInviteRecords, unlinkPartnerAccountRecords, type PartnerContext } from './private/partnerAccess';

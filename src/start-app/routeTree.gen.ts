@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as DisplayRouteImport } from './routes/display'
+import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
@@ -27,6 +28,12 @@ import { Route as AdminStaffRouteImport } from './routes/admin.staff'
 import { Route as AdminStockRouteImport } from './routes/admin.stock'
 import { Route as AdminTodayRouteImport } from './routes/admin.today'
 import { Route as AdminTransfersRouteImport } from './routes/admin.transfers'
+import { Route as PartnersIndexRouteImport } from './routes/partners.index'
+import { Route as PartnersCustomersRouteImport } from './routes/partners.customers'
+import { Route as PartnersEarningsRouteImport } from './routes/partners.earnings'
+import { Route as PartnersMediaKitRouteImport } from './routes/partners.media-kit'
+import { Route as PartnersPayoutsRouteImport } from './routes/partners.payouts'
+import { Route as PartnersSettingsRouteImport } from './routes/partners.settings'
 import { Route as ServiceFulfillmentIndexRouteImport } from './routes/service-fulfillment.index'
 import { Route as ServiceFulfillmentAppointmentIdRouteImport } from './routes/service-fulfillment.$appointmentId'
 import { Route as Char123LocaleChar125IndexRouteImport } from './routes/{-$locale}.index'
@@ -62,6 +69,7 @@ import { Route as AdminStockProductsRouteImport } from './routes/admin.stock.pro
 import { Route as ApiAdminConfigStatusRouteImport } from './routes/api.admin.config-status'
 import { Route as ApiInternalVillaCacheRouteImport } from './routes/api.internal.villa-cache'
 import { Route as ApiMessagingImageRouteImport } from './routes/api.messaging.image'
+import { Route as PartnersJoinTokenRouteImport } from './routes/partners.join.$token'
 import { Route as Char123LocaleChar125AccountIndexRouteImport } from './routes/{-$locale}.account.index'
 import { Route as Char123LocaleChar125AccountPointsRouteImport } from './routes/{-$locale}.account.points'
 import { Route as Char123LocaleChar125AccountSettingsRouteImport } from './routes/{-$locale}.account.settings'
@@ -96,6 +104,11 @@ const AdminRoute = AdminRouteImport.update({
 const DisplayRoute = DisplayRouteImport.update({
   id: '/display',
   path: '/display',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PartnersRoute = PartnersRouteImport.update({
+  id: '/partners',
+  path: '/partners',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
@@ -177,6 +190,36 @@ const AdminTransfersRoute = AdminTransfersRouteImport.update({
   id: '/transfers',
   path: '/transfers',
   getParentRoute: () => AdminRoute,
+} as any)
+const PartnersIndexRoute = PartnersIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PartnersRoute,
+} as any)
+const PartnersCustomersRoute = PartnersCustomersRouteImport.update({
+  id: '/customers',
+  path: '/customers',
+  getParentRoute: () => PartnersRoute,
+} as any)
+const PartnersEarningsRoute = PartnersEarningsRouteImport.update({
+  id: '/earnings',
+  path: '/earnings',
+  getParentRoute: () => PartnersRoute,
+} as any)
+const PartnersMediaKitRoute = PartnersMediaKitRouteImport.update({
+  id: '/media-kit',
+  path: '/media-kit',
+  getParentRoute: () => PartnersRoute,
+} as any)
+const PartnersPayoutsRoute = PartnersPayoutsRouteImport.update({
+  id: '/payouts',
+  path: '/payouts',
+  getParentRoute: () => PartnersRoute,
+} as any)
+const PartnersSettingsRoute = PartnersSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => PartnersRoute,
 } as any)
 const ServiceFulfillmentIndexRoute = ServiceFulfillmentIndexRouteImport.update({
   id: '/service-fulfillment/',
@@ -362,6 +405,11 @@ const ApiMessagingImageRoute = ApiMessagingImageRouteImport.update({
   path: '/api/messaging/image',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PartnersJoinTokenRoute = PartnersJoinTokenRouteImport.update({
+  id: '/join/$token',
+  path: '/join/$token',
+  getParentRoute: () => PartnersRoute,
+} as any)
 const Char123LocaleChar125AccountIndexRoute =
   Char123LocaleChar125AccountIndexRouteImport.update({
     id: '/',
@@ -512,6 +560,7 @@ const AdminStockPurchasingRequestsIdRoute =
 export interface FileRoutesByFullPath {
   '/admin': typeof AdminRouteWithChildren
   '/display': typeof DisplayRoute
+  '/partners': typeof PartnersRouteWithChildren
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -527,6 +576,11 @@ export interface FileRoutesByFullPath {
   '/admin/stock': typeof AdminStockRouteWithChildren
   '/admin/today': typeof AdminTodayRoute
   '/admin/transfers': typeof AdminTransfersRoute
+  '/partners/customers': typeof PartnersCustomersRoute
+  '/partners/earnings': typeof PartnersEarningsRoute
+  '/partners/media-kit': typeof PartnersMediaKitRoute
+  '/partners/payouts': typeof PartnersPayoutsRoute
+  '/partners/settings': typeof PartnersSettingsRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
   '/{-$locale}/account': typeof Char123LocaleChar125AccountRouteWithChildren
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
@@ -536,6 +590,7 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/services': typeof Char123LocaleChar125ServicesRoute
   '/{-$locale}/terms': typeof Char123LocaleChar125TermsRoute
   '/admin/': typeof AdminIndexRoute
+  '/partners/': typeof PartnersIndexRoute
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
@@ -555,6 +610,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
+  '/partners/join/$token': typeof PartnersJoinTokenRoute
   '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
   '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
   '/{-$locale}/account/wallet': typeof Char123LocaleChar125AccountWalletRoute
@@ -602,6 +658,11 @@ export interface FileRoutesByTo {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/today': typeof AdminTodayRoute
   '/admin/transfers': typeof AdminTransfersRoute
+  '/partners/customers': typeof PartnersCustomersRoute
+  '/partners/earnings': typeof PartnersEarningsRoute
+  '/partners/media-kit': typeof PartnersMediaKitRoute
+  '/partners/payouts': typeof PartnersPayoutsRoute
+  '/partners/settings': typeof PartnersSettingsRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
   '/{-$locale}/experiences': typeof Char123LocaleChar125ExperiencesRoute
@@ -610,6 +671,7 @@ export interface FileRoutesByTo {
   '/{-$locale}/services': typeof Char123LocaleChar125ServicesRoute
   '/{-$locale}/terms': typeof Char123LocaleChar125TermsRoute
   '/admin': typeof AdminIndexRoute
+  '/partners': typeof PartnersIndexRoute
   '/service-fulfillment': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
@@ -629,6 +691,7 @@ export interface FileRoutesByTo {
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
+  '/partners/join/$token': typeof PartnersJoinTokenRoute
   '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
   '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
   '/{-$locale}/account/wallet': typeof Char123LocaleChar125AccountWalletRoute
@@ -667,6 +730,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/admin': typeof AdminRouteWithChildren
   '/display': typeof DisplayRoute
+  '/partners': typeof PartnersRouteWithChildren
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -682,6 +746,11 @@ export interface FileRoutesById {
   '/admin/stock': typeof AdminStockRouteWithChildren
   '/admin/today': typeof AdminTodayRoute
   '/admin/transfers': typeof AdminTransfersRoute
+  '/partners/customers': typeof PartnersCustomersRoute
+  '/partners/earnings': typeof PartnersEarningsRoute
+  '/partners/media-kit': typeof PartnersMediaKitRoute
+  '/partners/payouts': typeof PartnersPayoutsRoute
+  '/partners/settings': typeof PartnersSettingsRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
   '/{-$locale}/account': typeof Char123LocaleChar125AccountRouteWithChildren
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
@@ -691,6 +760,7 @@ export interface FileRoutesById {
   '/{-$locale}/services': typeof Char123LocaleChar125ServicesRoute
   '/{-$locale}/terms': typeof Char123LocaleChar125TermsRoute
   '/admin/': typeof AdminIndexRoute
+  '/partners/': typeof PartnersIndexRoute
   '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
@@ -710,6 +780,7 @@ export interface FileRoutesById {
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
+  '/partners/join/$token': typeof PartnersJoinTokenRoute
   '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
   '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
   '/{-$locale}/account/wallet': typeof Char123LocaleChar125AccountWalletRoute
@@ -749,6 +820,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/admin'
     | '/display'
+    | '/partners'
     | '/robots.txt'
     | '/sign-in'
     | '/sign-up'
@@ -764,6 +836,11 @@ export interface FileRouteTypes {
     | '/admin/stock'
     | '/admin/today'
     | '/admin/transfers'
+    | '/partners/customers'
+    | '/partners/earnings'
+    | '/partners/media-kit'
+    | '/partners/payouts'
+    | '/partners/settings'
     | '/service-fulfillment/$appointmentId'
     | '/{-$locale}/account'
     | '/{-$locale}/chat'
@@ -773,6 +850,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/services'
     | '/{-$locale}/terms'
     | '/admin/'
+    | '/partners/'
     | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/customers/$id'
@@ -792,6 +870,7 @@ export interface FileRouteTypes {
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
+    | '/partners/join/$token'
     | '/{-$locale}/account/points'
     | '/{-$locale}/account/settings'
     | '/{-$locale}/account/wallet'
@@ -839,6 +918,11 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/today'
     | '/admin/transfers'
+    | '/partners/customers'
+    | '/partners/earnings'
+    | '/partners/media-kit'
+    | '/partners/payouts'
+    | '/partners/settings'
     | '/service-fulfillment/$appointmentId'
     | '/{-$locale}/chat'
     | '/{-$locale}/experiences'
@@ -847,6 +931,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/services'
     | '/{-$locale}/terms'
     | '/admin'
+    | '/partners'
     | '/service-fulfillment'
     | '/{-$locale}'
     | '/admin/customers/$id'
@@ -866,6 +951,7 @@ export interface FileRouteTypes {
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
+    | '/partners/join/$token'
     | '/{-$locale}/account/points'
     | '/{-$locale}/account/settings'
     | '/{-$locale}/account/wallet'
@@ -903,6 +989,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/admin'
     | '/display'
+    | '/partners'
     | '/robots.txt'
     | '/sign-in'
     | '/sign-up'
@@ -918,6 +1005,11 @@ export interface FileRouteTypes {
     | '/admin/stock'
     | '/admin/today'
     | '/admin/transfers'
+    | '/partners/customers'
+    | '/partners/earnings'
+    | '/partners/media-kit'
+    | '/partners/payouts'
+    | '/partners/settings'
     | '/service-fulfillment/$appointmentId'
     | '/{-$locale}/account'
     | '/{-$locale}/chat'
@@ -927,6 +1019,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/services'
     | '/{-$locale}/terms'
     | '/admin/'
+    | '/partners/'
     | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/customers/$id'
@@ -946,6 +1039,7 @@ export interface FileRouteTypes {
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
+    | '/partners/join/$token'
     | '/{-$locale}/account/points'
     | '/{-$locale}/account/settings'
     | '/{-$locale}/account/wallet'
@@ -984,6 +1078,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AdminRoute: typeof AdminRouteWithChildren
   DisplayRoute: typeof DisplayRoute
+  PartnersRoute: typeof PartnersRouteWithChildren
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
@@ -1026,6 +1121,13 @@ declare module '@tanstack/react-router' {
       path: '/display'
       fullPath: '/display'
       preLoaderRoute: typeof DisplayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/partners': {
+      id: '/partners'
+      path: '/partners'
+      fullPath: '/partners'
+      preLoaderRoute: typeof PartnersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/robots.txt': {
@@ -1139,6 +1241,48 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/transfers'
       preLoaderRoute: typeof AdminTransfersRouteImport
       parentRoute: typeof AdminRoute
+    }
+    '/partners/': {
+      id: '/partners/'
+      path: '/'
+      fullPath: '/partners/'
+      preLoaderRoute: typeof PartnersIndexRouteImport
+      parentRoute: typeof PartnersRoute
+    }
+    '/partners/customers': {
+      id: '/partners/customers'
+      path: '/customers'
+      fullPath: '/partners/customers'
+      preLoaderRoute: typeof PartnersCustomersRouteImport
+      parentRoute: typeof PartnersRoute
+    }
+    '/partners/earnings': {
+      id: '/partners/earnings'
+      path: '/earnings'
+      fullPath: '/partners/earnings'
+      preLoaderRoute: typeof PartnersEarningsRouteImport
+      parentRoute: typeof PartnersRoute
+    }
+    '/partners/media-kit': {
+      id: '/partners/media-kit'
+      path: '/media-kit'
+      fullPath: '/partners/media-kit'
+      preLoaderRoute: typeof PartnersMediaKitRouteImport
+      parentRoute: typeof PartnersRoute
+    }
+    '/partners/payouts': {
+      id: '/partners/payouts'
+      path: '/payouts'
+      fullPath: '/partners/payouts'
+      preLoaderRoute: typeof PartnersPayoutsRouteImport
+      parentRoute: typeof PartnersRoute
+    }
+    '/partners/settings': {
+      id: '/partners/settings'
+      path: '/settings'
+      fullPath: '/partners/settings'
+      preLoaderRoute: typeof PartnersSettingsRouteImport
+      parentRoute: typeof PartnersRoute
     }
     '/service-fulfillment/': {
       id: '/service-fulfillment/'
@@ -1384,6 +1528,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/messaging/image'
       preLoaderRoute: typeof ApiMessagingImageRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/partners/join/$token': {
+      id: '/partners/join/$token'
+      path: '/join/$token'
+      fullPath: '/partners/join/$token'
+      preLoaderRoute: typeof PartnersJoinTokenRouteImport
+      parentRoute: typeof PartnersRoute
     }
     '/{-$locale}/account/': {
       id: '/{-$locale}/account/'
@@ -1700,6 +1851,30 @@ const AdminRouteChildren: AdminRouteChildren = {
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
+interface PartnersRouteChildren {
+  PartnersCustomersRoute: typeof PartnersCustomersRoute
+  PartnersEarningsRoute: typeof PartnersEarningsRoute
+  PartnersMediaKitRoute: typeof PartnersMediaKitRoute
+  PartnersPayoutsRoute: typeof PartnersPayoutsRoute
+  PartnersSettingsRoute: typeof PartnersSettingsRoute
+  PartnersIndexRoute: typeof PartnersIndexRoute
+  PartnersJoinTokenRoute: typeof PartnersJoinTokenRoute
+}
+
+const PartnersRouteChildren: PartnersRouteChildren = {
+  PartnersCustomersRoute: PartnersCustomersRoute,
+  PartnersEarningsRoute: PartnersEarningsRoute,
+  PartnersMediaKitRoute: PartnersMediaKitRoute,
+  PartnersPayoutsRoute: PartnersPayoutsRoute,
+  PartnersSettingsRoute: PartnersSettingsRoute,
+  PartnersIndexRoute: PartnersIndexRoute,
+  PartnersJoinTokenRoute: PartnersJoinTokenRoute,
+}
+
+const PartnersRouteWithChildren = PartnersRoute._addFileChildren(
+  PartnersRouteChildren,
+)
+
 interface Char123LocaleChar125AccountRouteChildren {
   Char123LocaleChar125AccountPointsRoute: typeof Char123LocaleChar125AccountPointsRoute
   Char123LocaleChar125AccountSettingsRoute: typeof Char123LocaleChar125AccountSettingsRoute
@@ -1733,6 +1908,7 @@ const Char123LocaleChar125AccountRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRouteWithChildren,
   DisplayRoute: DisplayRoute,
+  PartnersRoute: PartnersRouteWithChildren,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
