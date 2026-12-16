@@ -4,6 +4,8 @@ import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRange
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
+import { payProgrammeValidator } from '../shared/staffPay/programme';
+import { planChangeValidator } from '../shared/staffPay/plans';
 
 // Owned by services; assembled only by convex/schema.ts.
 export const servicesTables = {
@@ -100,7 +102,8 @@ export const servicesTables = {
 		workingHours: v.array(v.object({ weekday: v.number(), start: v.string(), end: v.string() })),
 		breaks: v.array(v.object({ weekday: v.number(), start: v.string(), end: v.string(), label: v.string() })),
 		createdAt: v.number(),
-		updatedAt: v.number()
+		updatedAt: v.number(),
+		hireDate: v.optional(v.string()), // resort ISO date; absent = resortDay(createdAt) (staff pay PR1+PR4)
 	}).index('by_status', ['status']).index('by_avatarUrl', ['avatarUrl']),
 
 
@@ -359,5 +362,50 @@ export const servicesTables = {
 		.index('by_confirmationCode', ['confirmationCode'])
 		// Checkout's attach search finds guests who booked only an appointment.
 		.searchIndex('search_guestName', { searchField: 'guestName' }),
+
+	// Staff pay PR1
+	// Pay programme versions (shared/staffPay/programme): a copy of affiliateProgramVersions. Immutable once effective;
+	// a version still in the future is rebased by earlier saves and can be cancelled until it starts.
+	payProgrammeVersions: defineTable({
+		version: v.number(),
+		programme: payProgrammeValidator,
+		/** Save time, or resort midnight of `effectiveFrom`. */
+		effectiveAt: v.number(),
+		/** Resort ISO date. */
+		effectiveFrom: v.string(),
+		status: v.union(v.literal('active'), v.literal('cancelled')),
+		/** 1–500 chars; required for money changes. */
+		reason: v.optional(v.string()),
+		/** Set by Undo. */
+		undone: v.optional(v.boolean()),
+		/** The latest scheduled save that replaced rows of this one (all of them when it is cancelled); Undo looks it up. */
+		replacedBy: v.optional(v.number()),
+		/** Own changes, plus `from` rows carried in by an earlier-starting save; a row taken over keeps `replacedBy` and `replacedValue`. */
+		changes: v.array(v.object({
+			path: v.string(), before: v.string(), after: v.string(), from: v.optional(v.number()),
+			replacedBy: v.optional(v.number()), replacedValue: v.optional(v.string())
+		})),
+		money: v.boolean(),
+		savedAt: v.number(),
+		savedByEmail: v.string()
+	}).index('by_version', ['version'])
+		.index('by_status_and_effectiveAt', ['status', 'effectiveAt'])
+		.index('by_replacedBy', ['replacedBy']),
+	// Append-only partial pay plan rows (shared/staffPay/plans foldPlan); cancelling a future row sets its status.
+	staffPayPlans: defineTable({
+		staffId: v.id('staff'),
+		/** Resort ISO date. */
+		effectiveFrom: v.string(),
+		recordedAt: v.number(),
+		change: planChangeValidator,
+		source: v.union(v.literal('manual'), v.literal('rule'), v.literal('request')),
+		/** payChangeRequests id as a string (staff pay PR7). */
+		requestId: v.optional(v.string()),
+		reason: v.string(),
+		/** “The employee agreed in writing”: required to lower a salary by hand. */
+		writtenConsent: v.optional(v.literal(true)),
+		status: v.union(v.literal('active'), v.literal('cancelled')),
+		actor: v.string()
+	}).index('by_staffId_and_effectiveFrom', ['staffId', 'effectiveFrom']),
 
 };
