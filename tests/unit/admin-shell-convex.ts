@@ -19,6 +19,8 @@ export function staffAccessFor(role: ShellRole, email = 'staff@example.com', bra
       checkout: role !== null, approve: operations, operations, manageTeam: role === 'owner', settings: role === 'owner',
       bookings: operations, services: operations, customers: operations, orders: operations, chats: operations,
       properties: operations, roster: operations, reports: operations, marketing: role === 'owner',
+      // Staff pay is switched off by default; tests that need it patch it on.
+      staffPay: false,
     },
   };
 }

@@ -1,8 +1,9 @@
 import { Menu } from "@base-ui/react/menu";
-import { CalendarCheck, Landmark, LogOut } from "lucide-react";
+import { CalendarCheck, Landmark, LogOut, Wallet } from "lucide-react";
 import { SignOutButton } from "@clerk/tanstack-react-start";
 import Link from "@/platform/link";
 import { useStaffAccess } from "@/components/admin/staff-access";
+import { useMyPayAvailable } from "@/components/staff-pay/use-my-pay";
 import { Badge } from "@/components/ui/badge";
 
 const ITEM = "flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted";
@@ -12,11 +13,12 @@ const initials = (email: string) =>
 
 /**
  * A till-only cashier's account, in the till's own bar (the admin has no top bar and gives them no
- * navigation): who is signed in, as Cashier, with Guest transfers (a till task, W1a), My services and
- * Sign out.
+ * navigation): who is signed in, as Cashier, with Guest transfers (a till task, W1a), My services,
+ * My pay (when they have it) and Sign out.
  */
 export function CashierAccountMenu() {
   const email = useStaffAccess().email ?? "Staff";
+  const myPay = useMyPayAvailable();
   return (
     <Menu.Root>
       <Menu.Trigger aria-label="Account menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-ring">
@@ -37,6 +39,11 @@ export function CashierAccountMenu() {
             <Menu.Item render={<Link href="/service-fulfillment" />} className={ITEM}>
               <CalendarCheck aria-hidden className="size-4" /> My services
             </Menu.Item>
+            {myPay ? (
+              <Menu.Item render={<Link href="/my-pay" />} className={ITEM}>
+                <Wallet aria-hidden className="size-4" /> My pay
+              </Menu.Item>
+            ) : null}
             <SignOutButton redirectUrl="/admin">
               <Menu.Item className={ITEM}>
                 <LogOut aria-hidden className="size-4" /> Sign out

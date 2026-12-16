@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as DisplayRouteImport } from './routes/display'
+import { Route as MyPayRouteImport } from './routes/my-pay'
 import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SignInRouteImport } from './routes/sign-in'
@@ -88,6 +89,7 @@ import { Route as AdminMarketingCouponsIndexRouteImport } from './routes/admin.m
 import { Route as AdminMarketingCouponsIdRouteImport } from './routes/admin.marketing.coupons.$id'
 import { Route as AdminMarketingProfitabilityIndexRouteImport } from './routes/admin.marketing.profitability.index'
 import { Route as AdminMarketingProfitabilityTransactionsRouteImport } from './routes/admin.marketing.profitability.transactions'
+import { Route as AdminStaffProfileStaffIdRouteImport } from './routes/admin.staff.profile.$staffId'
 import { Route as AdminStockCountsIndexRouteImport } from './routes/admin.stock.counts.index'
 import { Route as AdminStockCountsIdRouteImport } from './routes/admin.stock.counts.$id'
 import { Route as AdminStockPurchasingIndexRouteImport } from './routes/admin.stock.purchasing.index'
@@ -107,6 +109,11 @@ const AdminRoute = AdminRouteImport.update({
 const DisplayRoute = DisplayRouteImport.update({
   id: '/display',
   path: '/display',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MyPayRoute = MyPayRouteImport.update({
+  id: '/my-pay',
+  path: '/my-pay',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PartnersRoute = PartnersRouteImport.update({
@@ -519,6 +526,12 @@ const AdminMarketingProfitabilityTransactionsRoute =
     path: '/profitability/transactions',
     getParentRoute: () => AdminMarketingRoute,
   } as any)
+const AdminStaffProfileStaffIdRoute =
+  AdminStaffProfileStaffIdRouteImport.update({
+    id: '/profile/$staffId',
+    path: '/profile/$staffId',
+    getParentRoute: () => AdminStaffRoute,
+  } as any)
 const AdminStockCountsIndexRoute = AdminStockCountsIndexRouteImport.update({
   id: '/counts/',
   path: '/counts/',
@@ -580,6 +593,7 @@ const AdminStockPurchasingRequestsIdRoute =
 export interface FileRoutesByFullPath {
   '/admin': typeof AdminRouteWithChildren
   '/display': typeof DisplayRoute
+  '/my-pay': typeof MyPayRoute
   '/partners': typeof PartnersRouteWithChildren
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
@@ -655,6 +669,7 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/trip/': typeof Char123LocaleChar125TripIndexRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
+  '/admin/staff/profile/$staffId': typeof AdminStaffProfileStaffIdRoute
   '/admin/stock/counts/$id': typeof AdminStockCountsIdRoute
   '/api/admin/chat/reply': typeof ApiAdminChatReplyRoute
   '/{-$locale}/account/bookings/$bookingKey': typeof Char123LocaleChar125AccountBookingsBookingKeyRoute
@@ -670,6 +685,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/display': typeof DisplayRoute
+  '/my-pay': typeof MyPayRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -739,6 +755,7 @@ export interface FileRoutesByTo {
   '/{-$locale}/trip': typeof Char123LocaleChar125TripIndexRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
+  '/admin/staff/profile/$staffId': typeof AdminStaffProfileStaffIdRoute
   '/admin/stock/counts/$id': typeof AdminStockCountsIdRoute
   '/api/admin/chat/reply': typeof ApiAdminChatReplyRoute
   '/{-$locale}/account/bookings/$bookingKey': typeof Char123LocaleChar125AccountBookingsBookingKeyRoute
@@ -756,6 +773,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/admin': typeof AdminRouteWithChildren
   '/display': typeof DisplayRoute
+  '/my-pay': typeof MyPayRoute
   '/partners': typeof PartnersRouteWithChildren
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
@@ -831,6 +849,7 @@ export interface FileRoutesById {
   '/{-$locale}/trip/': typeof Char123LocaleChar125TripIndexRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
+  '/admin/staff/profile/$staffId': typeof AdminStaffProfileStaffIdRoute
   '/admin/stock/counts/$id': typeof AdminStockCountsIdRoute
   '/api/admin/chat/reply': typeof ApiAdminChatReplyRoute
   '/{-$locale}/account/bookings/$bookingKey': typeof Char123LocaleChar125AccountBookingsBookingKeyRoute
@@ -849,6 +868,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/admin'
     | '/display'
+    | '/my-pay'
     | '/partners'
     | '/robots.txt'
     | '/sign-in'
@@ -924,6 +944,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/trip/'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
+    | '/admin/staff/profile/$staffId'
     | '/admin/stock/counts/$id'
     | '/api/admin/chat/reply'
     | '/{-$locale}/account/bookings/$bookingKey'
@@ -939,6 +960,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/display'
+    | '/my-pay'
     | '/robots.txt'
     | '/sign-in'
     | '/sign-up'
@@ -1008,6 +1030,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/trip'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
+    | '/admin/staff/profile/$staffId'
     | '/admin/stock/counts/$id'
     | '/api/admin/chat/reply'
     | '/{-$locale}/account/bookings/$bookingKey'
@@ -1024,6 +1047,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/admin'
     | '/display'
+    | '/my-pay'
     | '/partners'
     | '/robots.txt'
     | '/sign-in'
@@ -1099,6 +1123,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/trip/'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
+    | '/admin/staff/profile/$staffId'
     | '/admin/stock/counts/$id'
     | '/api/admin/chat/reply'
     | '/{-$locale}/account/bookings/$bookingKey'
@@ -1116,6 +1141,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AdminRoute: typeof AdminRouteWithChildren
   DisplayRoute: typeof DisplayRoute
+  MyPayRoute: typeof MyPayRoute
   PartnersRoute: typeof PartnersRouteWithChildren
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SignInRoute: typeof SignInRoute
@@ -1159,6 +1185,13 @@ declare module '@tanstack/react-router' {
       path: '/display'
       fullPath: '/display'
       preLoaderRoute: typeof DisplayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/my-pay': {
+      id: '/my-pay'
+      path: '/my-pay'
+      fullPath: '/my-pay'
+      preLoaderRoute: typeof MyPayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/partners': {
@@ -1700,6 +1733,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMarketingProfitabilityTransactionsRouteImport
       parentRoute: typeof AdminMarketingRoute
     }
+    '/admin/staff/profile/$staffId': {
+      id: '/admin/staff/profile/$staffId'
+      path: '/profile/$staffId'
+      fullPath: '/admin/staff/profile/$staffId'
+      preLoaderRoute: typeof AdminStaffProfileStaffIdRouteImport
+      parentRoute: typeof AdminStaffRoute
+    }
     '/admin/stock/counts/': {
       id: '/admin/stock/counts/'
       path: '/counts'
@@ -1824,11 +1864,13 @@ const AdminMarketingRouteWithChildren = AdminMarketingRoute._addFileChildren(
 interface AdminStaffRouteChildren {
   AdminStaffTabRoute: typeof AdminStaffTabRoute
   AdminStaffIndexRoute: typeof AdminStaffIndexRoute
+  AdminStaffProfileStaffIdRoute: typeof AdminStaffProfileStaffIdRoute
 }
 
 const AdminStaffRouteChildren: AdminStaffRouteChildren = {
   AdminStaffTabRoute: AdminStaffTabRoute,
   AdminStaffIndexRoute: AdminStaffIndexRoute,
+  AdminStaffProfileStaffIdRoute: AdminStaffProfileStaffIdRoute,
 }
 
 const AdminStaffRouteWithChildren = AdminStaffRoute._addFileChildren(
@@ -1975,6 +2017,7 @@ const Char123LocaleChar125AccountRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRouteWithChildren,
   DisplayRoute: DisplayRoute,
+  MyPayRoute: MyPayRoute,
   PartnersRoute: PartnersRouteWithChildren,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SignInRoute: SignInRoute,

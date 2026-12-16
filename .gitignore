@@ -13,7 +13,12 @@ blob-report/
 .env.*
 !.env.example
 .DS_Store
+._*
+Thumbs.db
+*.orig
+*.rej
 .worktrees/
+.*/worktrees/
 
 # opensrc - source code for packages
 opensrc/
@@ -24,7 +29,6 @@ MOBILE_UX_PLAN.md
 
 # Other AI agent configs
 .codebuddy/
-.claude/
 .commandcode/
 .continue/
 .crush/

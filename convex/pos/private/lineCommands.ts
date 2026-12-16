@@ -25,6 +25,8 @@ import { type StaffActor } from '../../auth/model';
 import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, assertLineAsSeen, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, assertStayAddOnQuantityAllowed, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, linkTripStayArgs, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, stayAddOnUsedByStay, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
 import { assertCashierDiscount, canReadCheckoutOrder, requireCashierAction } from './checkoutAccess';
 import { orderAllows } from './orderStates';
+import { flags } from '../../lib/env';
+import { isSellerLine } from '../../shared/staffPay/lines';
 
 /** A credit top-up (Customers Phase 4c) is added at its full amount: remove it and add another to change it. */
 const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and add the amount you want.';
@@ -218,6 +220,15 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
 				if (!service?.staffIds.includes(args.staffId)) throw new ConvexError(`${person.name} doesn't offer this service`);
 			}
 			patch.staffId = args.staffId ?? undefined;
+		}
+		if (args.sellerId !== undefined) {
+			if (!flags.staffPay()) refuse('STAFF_PAY_OFF', 'Staff pay is switched off.');
+			if (!isSellerLine(line)) refuse('NOT_SELLER_LINE', 'Only sold items take a seller. A service keeps its therapist.');
+			if (args.sellerId) {
+				const person = await ctx.db.get(args.sellerId);
+				if (!person || person.status !== 'active') refuse('STAFF_NOT_ACTIVE', 'Staff member not found');
+			}
+			patch.sellerId = args.sellerId ?? undefined;
 		}
 		const scheduling = args.serviceDate !== undefined || args.serviceTime !== undefined;
 		if (scheduling) {

@@ -17,3 +17,5 @@ export { assertTimeOffRange } from '../shared/timeOff';
 
 export { MAX_STAY_APPOINTMENTS, readStayAppointments } from './private/stayAppointments';
 export { needsPagedProfitSource, profitVisitPage, profitVisits, visitRecognizedRevenue } from './private/profitVisits';
+
+export { staffForLogin } from './private/staffLogin';

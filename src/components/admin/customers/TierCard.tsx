@@ -9,11 +9,10 @@ import { formatMoney } from "@/shared/format";
 import { staffDate, useResortBusinessDate } from "@/shared/format/dates";
 import { NEXT_TIER, spendQualifiers, tierStart, type HeldTier, type ValueSummary } from "./customer-value";
 import { TIER_LABEL } from "./TierBadge";
-import { metal, playOnce, reducedMotion, TierLadder } from "./TierLadder";
+import { celebrate, metal, playOnce, reducedMotion, TierLadder } from "./TierLadder";
 
 /** A promotion this recent flips the card once when the profile shows it: long enough to catch the guest's next visit to the desk. */
 const FLIP_WINDOW_MS = 7 * 86_400_000;
-const SPARKS = 16;
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
 /**
@@ -37,25 +36,6 @@ function remember(customerId: string, tierAt: number | null) {
     if (tierAt === null) localStorage.removeItem(shownKey(customerId));
     else localStorage.setItem(shownKey(customerId), String(tierAt));
   } catch { /* Storage blocked: nothing is read back either, so nothing flips. */ }
-}
-
-/** After the flip: one shine across the new metal and a burst of sparks around the card. */
-function celebrate(sweep: HTMLElement | null, layer: HTMLElement | null) {
-  const played = [playOnce(sweep, [{ transform: "translateX(-100%)" }, { transform: "translateX(100%)" }], { duration: 1100, easing: "ease-out" })];
-  const dots: HTMLElement[] = [];
-  for (let i = 0; layer && i < SPARKS; i++) {
-    const dot = document.createElement("span");
-    dot.className = "absolute left-1/2 top-1/2 size-1.5 rounded-full bg-gold opacity-0";
-    layer.append(dot);
-    dots.push(dot);
-    const angle = (i / SPARKS) * 2 * Math.PI, reach = 110 + (i % 3) * 25;
-    const spark = playOnce(dot, [
-      { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
-      { transform: `translate(calc(-50% + ${(Math.cos(angle) * reach).toFixed(1)}px), calc(-50% + ${(Math.sin(angle) * reach * 0.7).toFixed(1)}px)) scale(0.3)`, opacity: 0 },
-    ], { duration: 850 + (i % 4) * 80, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
-    spark?.finished.then(() => dot.remove(), () => {});
-  }
-  return () => { played.forEach((animation) => animation?.cancel()); dots.forEach((dot) => dot.remove()); };
 }
 
 /**

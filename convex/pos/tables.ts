@@ -596,6 +596,12 @@ export const posTables = {
 		staffId: v.optional(v.id('staff')),
 		/** The therapist's name as printed on the receipt, frozen when the order is paid. */
 		staffName: v.optional(v.string()),
+		/**
+		 * Who sold a product, package, membership, credit top-up or stay add-on row (staff pay,
+		 * shared/staffPay/lines isSellerLine). Set at the till or, when absent, to the paying login's
+		 * linked staff member at payment; a manager changes it on a paid bill (pos.changePaidSeller).
+		 */
+		sellerId: v.optional(v.id('staff')),
 
 
 		startAt: v.optional(v.number()),
@@ -726,10 +732,10 @@ export const posTables = {
 	 */
 	orderCorrections: defineTable({
 		orderId: v.id('orders'),
-		/** The order's correctionRevision this row produced (1, 2, …). */
+		/** The order's correctionRevision this row produced (1, 2, …). A `seller` row moves no money: it keeps the revision it was made on. */
 		sequence: v.number(),
 		/** `linked` / `unlinked`: a paid row applied to (or taken off) an appointment or stay later (pos.linkPaidLine). */
-		kind: v.union(v.literal('amended'), v.literal('void_unreceived'), v.literal('linked'), v.literal('unlinked')),
+		kind: v.union(v.literal('amended'), v.literal('void_unreceived'), v.literal('linked'), v.literal('unlinked'), v.literal('seller')),
 		reason: v.string(),
 		actor: v.string(),
 		recordedAt: v.number(),
@@ -740,6 +746,9 @@ export const posTables = {
 		appointmentId: v.optional(v.id('appointments')),
 		bookingId: v.optional(v.id('bookings')),
 		amount: v.optional(v.number()),
+		/** `seller`: the row's seller before (null = none) and after (pos.changePaidSeller). */
+		sellerBefore: v.optional(v.union(v.null(), v.id('staff'))),
+		sellerAfter: v.optional(v.id('staff')),
 		tendersBefore: v.optional(v.array(correctedTender)),
 		tendersAfter: v.optional(v.array(correctedTender)),
 		customerBefore: v.optional(v.union(v.null(), receiptCustomer)),
@@ -753,7 +762,7 @@ export const posTables = {
       voucherId: v.id('vouchers'), creditedVoucherId: v.id('vouchers'), paid: v.number(), goodwill: v.number(),
     }))),
 	})
-		.index('by_orderId_and_sequence', ['orderId', 'sequence'])
+		.index('by_orderId_and_sellerAfter_and_sequence', ['orderId', 'sellerAfter', 'sequence'])
 		.index('by_idempotencyKey', ['idempotencyKey']),
 
 

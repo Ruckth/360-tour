@@ -25,7 +25,7 @@ export type AdminNavLink = { href: AdminHref; label: string; keywords?: readonly
  */
 export type AdminNavItem = AdminNavLink & { icon: LucideIcon; shortLabel?: string; tabBar?: true; children?: readonly AdminNavLink[] };
 
-export const ADMIN_STAFF_TABS = ["calendar", "roster", "staff", "services", "addons"] as const;
+export const ADMIN_STAFF_TABS = ["calendar", "roster", "staff", "services", "addons", "pay"] as const;
 export type AdminStaffTab = (typeof ADMIN_STAFF_TABS)[number];
 
 export const ADMIN_STAFF_TAB_LABELS: Record<AdminStaffTab, string> = {
@@ -36,6 +36,8 @@ export const ADMIN_STAFF_TAB_LABELS: Record<AdminStaffTab, string> = {
   services: "Services",
   // Spa add-ons such as Hot stones; never "Extras" on screen.
   addons: "Add-ons",
+  // Owner only, while staff pay is switched on (adminNavFor, AdminStaffTabs).
+  pay: "Pay",
 };
 
 const STAFF_TAB_KEYWORDS: Record<AdminStaffTab, readonly string[]> = {
@@ -44,7 +46,38 @@ const STAFF_TAB_KEYWORDS: Record<AdminStaffTab, readonly string[]> = {
   staff: ["staff", "people", "profiles"],
   services: ["treatments", "activities"],
   addons: ["extras", "upgrades", "hot stones"],
+  pay: ["pay", "salary", "commission", "levels"],
 };
+
+/** The Pay tab's sections (`?section=`); the first is the default and has no `?section=`. */
+export const PAY_SECTIONS = ["month", "levels", "groups", "rules"] as const;
+export type PaySection = (typeof PAY_SECTIONS)[number];
+
+export const PAY_SECTION_LABELS: Record<PaySection, string> = {
+  month: "Month",
+  levels: "Levels",
+  groups: "Commission groups",
+  rules: "Level-up rules",
+};
+
+/** The Pay section a `?section=` value opens; anything else opens Month. */
+export function paySection(value: string | null): PaySection {
+  return PAY_SECTIONS.find((section) => section === value) ?? "month";
+}
+
+export function adminStaffPayPath(section: PaySection): AdminHref {
+  return section === "month" ? "/admin/staff/pay" : `/admin/staff/pay?section=${section}`;
+}
+
+/** A therapist's profile (pay, level and history). Owner only, while staff pay is switched on. */
+export function adminStaffProfilePath(staffId: string): AppHref {
+  return `/admin/staff/profile/${staffId}`;
+}
+
+/** Staff pay pages: the Pay tab and the staff profiles. */
+export function isStaffPayPath(pathname: string): boolean {
+  return /^\/admin\/staff\/(pay|profile)(\/|$)/.test(pathname);
+}
 
 /** Settings tabs; the first is the page's default and has no `?tab=`. */
 export const ADMIN_SETTINGS_TABS = [
@@ -314,7 +347,9 @@ export function searchAdminNav(query: string, nav: readonly AdminNavItem[] = ADM
 }
 
 /** The sub-page link for this URL: an exact path and `?tab` match, else the section's link without a tab, else the page it's nested under. */
-export function activeAdminSubLink(item: AdminNavItem, pathname: string, tabParam: string | null): string | undefined {
+export function activeAdminSubLink(item: AdminNavItem, requested: string, tabParam: string | null): string | undefined {
+  // A staff profile sits under Therapists.
+  const pathname = requested.startsWith("/admin/staff/profile/") ? adminStaffTabPath("staff") : requested;
   const tab = tabParam === "admins" ? "team" : tabParam;
   const links = item.children ?? [];
   const parts = (href: string) => {

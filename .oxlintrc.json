@@ -1,6 +1,6 @@
 {
   "ignorePatterns": [
-    ".next/**", "node_modules/**", "opensrc/**", ".claude/**", ".cursor/**",
+    ".next/**", "node_modules/**", "opensrc/**", ".*/worktrees/**", ".cursor/**",
     ".vercel/**", "archive/**", "convex/_generated/**", "src/components/reui/**",
     "build/**", "output/**", ".local-dev/**"
   ]

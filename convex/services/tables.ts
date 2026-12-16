@@ -4,6 +4,8 @@ import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRange
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
+import { payProgrammeValidator } from '../shared/staffPay/programme';
+import { planChangeValidator } from '../shared/staffPay/plans';
 
 // Owned by services; assembled only by convex/schema.ts.
 export const servicesTables = {
@@ -90,6 +92,7 @@ export const servicesTables = {
 	staff: defineTable({
 		name: v.string(),
 		/** Retained on archive; restoration validates each surviving service. */
+		archivedAt: v.optional(v.number()),
 		archivedServiceIds: v.optional(v.array(v.id('services'))),
 		role: v.string(),
 		avatarUrl: v.optional(v.string()),
@@ -100,7 +103,8 @@ export const servicesTables = {
 		workingHours: v.array(v.object({ weekday: v.number(), start: v.string(), end: v.string() })),
 		breaks: v.array(v.object({ weekday: v.number(), start: v.string(), end: v.string(), label: v.string() })),
 		createdAt: v.number(),
-		updatedAt: v.number()
+		updatedAt: v.number(),
+		hireDate: v.optional(v.string()), // resort ISO date; absent = resortDay(createdAt)
 	}).index('by_status', ['status']).index('by_avatarUrl', ['avatarUrl']),
 
 
@@ -360,4 +364,57 @@ export const servicesTables = {
 		// Checkout's attach search finds guests who booked only an appointment.
 		.searchIndex('search_guestName', { searchField: 'guestName' }),
 
+	// Pay programme versions (shared/staffPay/programme): a copy of affiliateProgramVersions. Immutable once effective;
+	// a version still in the future is rebased by earlier saves and can be cancelled until it starts.
+	payProgrammeVersions: defineTable({
+		version: v.number(),
+		programme: payProgrammeValidator,
+		/** Save time, or resort midnight of `effectiveFrom`. */
+		effectiveAt: v.number(),
+		/** Resort ISO date. */
+		effectiveFrom: v.string(),
+		status: v.union(v.literal('active'), v.literal('cancelled')),
+		/** 1–500 chars; required for money changes. */
+		reason: v.optional(v.string()),
+		/** Set by Undo. */
+		undone: v.optional(v.boolean()),
+		/** The latest scheduled save that replaced rows of this one (all of them when it is cancelled); Undo looks it up. */
+		replacedBy: v.optional(v.number()),
+		/** Own changes, plus `from` rows carried in by an earlier-starting save; a row taken over keeps `replacedBy` and `replacedValue`. */
+		changes: v.array(v.object({
+			path: v.string(), before: v.string(), after: v.string(), from: v.optional(v.number()),
+			replacedBy: v.optional(v.number()), replacedValue: v.optional(v.string())
+		})),
+		money: v.boolean(),
+		savedAt: v.number(),
+		savedByEmail: v.string()
+	}).index('by_version', ['version'])
+		.index('by_status_and_effectiveAt', ['status', 'effectiveAt'])
+		.index('by_replacedBy', ['replacedBy']),
+	// Append-only partial pay plan rows (shared/staffPay/plans foldPlan); cancelling a future row sets its status.
+	staffPayPlans: defineTable({
+		staffId: v.id('staff'),
+		/** Resort ISO date. */
+		effectiveFrom: v.string(),
+		recordedAt: v.number(),
+		change: planChangeValidator,
+		source: v.union(v.literal('manual'), v.literal('rule'), v.literal('request')),
+		/** payChangeRequests id as a string. */
+		requestId: v.optional(v.string()),
+		reason: v.string(),
+		/** “The employee agreed in writing”: required to lower a salary by hand. */
+		writtenConsent: v.optional(v.literal(true)),
+		status: v.union(v.literal('active'), v.literal('cancelled')),
+		actor: v.string()
+	}).index('by_staffId_and_effectiveFrom', ['staffId', 'effectiveFrom'])
+		// Removing a level or group finds the rows that name it.
+		.index('by_change_levelId_and_status', ['change.levelId', 'status'])
+		.index('by_change_group_groupId_and_status', ['change.group.groupId', 'status']),
+
+	staffMonthMetrics: defineTable({
+		staffId: v.id('staff'), month: v.string(),
+		values: v.object({ serviceSales: v.number(), servicesDone: v.number(), addOnRate: v.number(), rebookRate: v.number(),
+			lateCancels: v.number(), monthsAtShop: v.number(), retailSales: v.optional(v.number()), packagesSold: v.optional(v.number()) }),
+		final: v.boolean(), partial: v.boolean(), computedAt: v.number(),
+	}).index('by_month_and_staffId', ['month', 'staffId']).index('by_staffId_and_month', ['staffId', 'month']),
 };

@@ -2,11 +2,13 @@ import { PackedLotEditor } from "./PackedLotEditor";
 
 import { satangToBaht } from "convex/shared/money";
 import { parseMoneyInput } from "@/lib/money-input";
-import { ChevronDown, ChevronRight, Minus, Plus, RefreshCw, TicketPercent, Trash2, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Minus, Plus, RefreshCw, TicketPercent, Trash2, TriangleAlert, Users, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
+import { StaffPicker } from "@/components/admin/StaffPicker";
+import { StaffTag } from "@/components/admin/StaffTag";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
@@ -21,9 +23,13 @@ import { serviceScheduleValue, serviceStartLabel } from "./service-row-dates";
 import { cn } from "@/lib/utils";
 import { Row } from "@/components/ui/layout/row";
 import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineAppliedDeposit, lineCouponDiscount, lineMemberDiscount, retailRangeDiscountAllowed, roundMoney } from "convex/shared/orderMath";
+import type { Id } from "convex/_generated/dataModel";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
+import { isSellerLine } from "convex/shared/staffPay/lines";
+import { errorText } from "@/shared/format/errors";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
-import type { ApprovalRequest, Catalog, OrderLine } from "./types";
+import type { ApprovalRequest, Catalog, OrderLine, OrderView } from "./types";
+import { SellerSheet } from "./SellerSheet";
 import { useCheckoutActions } from "./checkout-actions";
 import { amountInput, depositSurplusLabel, scheduleLabel } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
@@ -69,8 +75,10 @@ function PickupAdvance({ line, surplus }: { line: OrderLine; surplus: number }) 
   );
 }
 
-export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
+export function OrderLineRow({ line, catalog, sellers, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
   line: OrderLine; catalog: Catalog | undefined; open: boolean; onToggle: () => void; run: Run; now: number; waiting: boolean;
+  /** Staff pay: the order's named sellers (getOrder `sellers`), archived people included. */
+  sellers?: OrderView["sellers"];
   /** This line's request: waiting for a manager, or its recent outcome. */
   request: ApprovalRequest | null;
   /** A discount request was sent from the editor; it closes, and the request shows in its place. */
@@ -128,6 +136,7 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
         <ChevronDown aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition motion-reduce:transition-none", open && "rotate-180")} />
       </span>}
       controls={<>
+        {catalog?.sellerEnabled && isSellerLine(line) ? <SoldBy line={line} catalog={catalog} sellers={sellers} run={run} /> : null}
         {line.fee ? <div className="text-xs text-muted-foreground"><p>Appointment fee · service not given. Appointment status, price and payment are unchanged.</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
         {/* Rooms, extras and products can carry a quantity. Service and appointment rows keep their own schedules. */}
         {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} run={run} /> : null}
@@ -158,6 +167,54 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
       </>}
       detail={line.fee ? null : <LineEditor line={line} catalog={catalog} run={run} waiting={waiting} onSent={onSent} />}
     />
+  );
+}
+
+/**
+ * Staff pay: who sold this row. Unchosen, it says who payment will credit: the person signed in at
+ * this till, "(default)". Tapping opens the team's photos; a tap there saves.
+ */
+function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Catalog; sellers?: OrderView["sellers"]; run: Run }) {
+  const actions = useCheckoutActions();
+  const [picking, setPicking] = useState(false);
+  const find = (id: string) => catalog.staff.find((person) => person._id === id);
+  const seller = line.sellerId ? sellers?.[line.sellerId] ?? find(line.sellerId) ?? null : null;
+  const viewer = catalog.viewerStaffId ? find(catalog.viewerStaffId) ?? null : null;
+  const shown = seller ?? viewer;
+  // null clears the pick: the payment method determines the seller.
+  async function save(sellerId: Id<"staff"> | null) {
+    let failed: string | null = null;
+    await run(async () => {
+      try {
+        await actions.updateLine({ lineId: line._id, sellerId });
+      } catch (err) {
+        failed = errorText(err, "That didn't save. Try again.");
+      }
+    });
+    return failed;
+  }
+  return (
+    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <span>Sold by</span>
+      <StaffTag
+        staff={shown}
+        chevron
+        muted={!seller}
+        suffix={!seller && viewer ? "(default)" : undefined}
+        aria-label={`Sold by ${shown ? `${shown.name}${seller ? "" : " (default)"}` : "nobody yet"}. Choose who sold ${line.name}`}
+        onClick={() => setPicking(true)}
+      />
+      <SellerSheet
+        open={picking}
+        onOpenChange={setPicking}
+        lineName={line.name}
+        staff={catalog.staff}
+        current={line.sellerId ?? null}
+        viewerStaffId={catalog.viewerStaffId}
+        onSave={(sellerId) => save(sellerId)}
+        onReset={() => save(null)}
+      />
+    </div>
   );
 }
 
@@ -239,19 +296,6 @@ function ServiceTimeInput({ value, onCommit }: { value: string; onCommit: (time:
   );
 }
 
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={cn("rounded-full border px-3 py-1.5 text-xs font-medium transition", on ? "border-input bg-background text-foreground shadow-sm" : "border-border hover:bg-muted")}
-    >
-      {children}
-    </button>
-  );
-}
-
 /**
  * The nearest scrolling box around `el`, scrolled so `el` shows: whole if it fits, else its top
  * (or its bottom, where the action is) at the box's edge.
@@ -266,6 +310,9 @@ function reveal(el: HTMLElement, oversized: "top" | "bottom" = "top") {
   else if (r.top < b.top) box.scrollTop += r.top - b.top;
   else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
 }
+
+/** The therapist choice that leaves the line to whoever is free. */
+const ANY = "any";
 
 /**
  * A service row's therapist, date and time, folded into one "Schedule" row that opens on tap: most
@@ -293,15 +340,13 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
       </button>
       {open ? (
         <div id={`${id}-schedule`} className="grid gap-4">
-          <Field label="Therapist">
-            <div className="flex flex-wrap gap-1.5">
-              <Chip on={!line.staffId} onClick={() => run(() => actions.updateLine({ lineId, staffId: null }))}>Any</Chip>
-              {eligible.map((person) => (
-                <Chip key={person._id} on={line.staffId === person._id} onClick={() => run(() => actions.updateLine({ lineId, staffId: person._id }))}>
-                  {person.name}
-                </Chip>
-              ))}
-            </div>
+          <Field label={<span id={`${id}-therapist`}>Therapist</span>}>
+            <StaffPicker
+              labelledBy={`${id}-therapist`}
+              value={line.staffId ?? ANY}
+              onValueChange={(choice) => run(() => actions.updateLine({ lineId, staffId: eligible.find((person) => person._id === choice)?._id ?? null }))}
+              options={[{ value: ANY, label: "Any", icon: <Users /> }, ...eligible.map((person) => ({ value: person._id, label: person.name, staff: person }))]}
+            />
             {catalogLoaded && !eligible.length ? <p className="text-xs text-muted-foreground">No one is set up for this service yet.</p> : null}
           </Field>
           {/* Each part is optional and saved on its own; a blank part stays unset, never "now". */}

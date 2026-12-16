@@ -39,9 +39,8 @@ test("D19/D20 Spa-origin stay picker attaches an eligible villa stay and recover
   await dialog.getByRole("button", { name: new RegExp(guestName) }).click();
   await expect(dialog.getByText(/Tideglass Pool Residence.*confirmed/i)).toBeVisible();
   await dialog.getByLabel("Guest name (optional)").fill(guestName);
-  const staff = dialog.getByLabel("Staff", { exact: true });
+  const staff = dialog.getByRole("radiogroup", { name: "Staff" }).getByRole("radio", { name: therapist.name, exact: true });
   await staff.click();
-  await page.getByRole("option", { name: therapist.name, exact: true }).click();
   const slots = await owner.query(api.services.admin.findOpenSlots, { serviceId: service._id, date, staffId });
   const first = slots[0];
   const last = slots.at(-1)!;
@@ -54,7 +53,7 @@ test("D19/D20 Spa-origin stay picker attaches an eligible villa stay and recover
   });
   // Taken by someone else after it was chosen: "no longer open", not "doesn't fit" (that is for a struck time).
   await expect(dialog.getByRole("status").filter({ hasText: `${resortTime24(first.start)} is no longer open` })).toBeVisible();
-  await expect(staff).toContainText(therapist.name);
+  await expect(staff).toBeChecked();
   await expect(dialog.getByLabel("Guest name (optional)")).toHaveValue(guestName);
   await expect(dialog.getByText("Attached hotel stay")).toBeVisible();
   await expect(dialog.locator('button[type="submit"]')).toBeDisabled();

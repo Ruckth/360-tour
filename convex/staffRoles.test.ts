@@ -151,6 +151,20 @@ describe('staff permissions and invitations', () => {
     expect((await s.cashier.query(api.auth.staffAccess.myAccess, {})).capabilities.marketing).toBe(true);
   });
 
+  it('opens staff pay only to the owner, and only while STAFF_PAY_ENABLED is on', async () => {
+    const s = await setup();
+    const staffPay = async () => Promise.all([s.owner, s.manager, s.cashier, s.t].map(async client => (await client.query(api.auth.staffAccess.myAccess, {})).capabilities.staffPay));
+    try {
+      expect(await staffPay()).toEqual([false, false, false, false]);
+      vi.stubEnv('STAFF_PAY_ENABLED', 'true');
+      expect(await staffPay()).toEqual([true, false, false, false]);
+      vi.stubEnv('STAFF_PAY_ENABLED', '1');
+      expect(await staffPay()).toEqual([false, false, false, false]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('validates rule limits and optimistic revisions', async () => {
     const s = await setup();
     for (const discountLimitPercent of [-1, 10001, 100.1]) await expect(s.rules({ discountLimitPercent })).rejects.toThrow('two decimals');

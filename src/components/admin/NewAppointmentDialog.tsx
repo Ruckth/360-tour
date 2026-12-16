@@ -7,10 +7,11 @@ import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { BedDouble } from "lucide-react";
+import { BedDouble, Shuffle } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { appointmentEntrySlot, appointmentEntryStatus, isPastEntry } from "@/components/admin/appointment-entry";
 import { ServicePicker } from "@/components/admin/ServicePicker";
+import { StaffPicker } from "@/components/admin/StaffPicker";
 import { formatMoney } from "@/shared/format";
 import { DurationChoice } from "@/components/services/DurationChoice";
 import { Button } from "@/components/ui/button";
@@ -25,13 +26,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { formatOptionPrice, hasDurations, priceFrom, serviceAndAddOnsName, serviceOption, serviceOptions } from "@/lib/service-options";
 import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";
@@ -471,33 +465,24 @@ export function NewAppointmentDialog({
                     }}
                   />
                 </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="na-staff">Staff</Label>
-                  <Select
-                    value={staffId ?? (historicalDate ? "" : "auto")}
+                <div className="grid gap-2 sm:col-span-2">
+                  <span id="na-staff-label" className="text-sm font-medium leading-none">Staff</span>
+                  <StaffPicker
+                    id="na-staff"
+                    labelledBy="na-staff-label"
                     disabled={saving}
+                    value={staffId ?? (historicalDate ? "" : "auto")}
                     onValueChange={(choice) => {
                       setStaffChoice(choice);
                       if (startChange !== null) setStartChange("staff");
                       setStruck(false);
                     }}
-                  >
-                    <SelectTrigger id="na-staff" className="rounded-lg">
-                      <SelectValue placeholder="Choose who did the work" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {!historicalDate ? (
-                        <SelectItem value="auto">
-                          Auto (least busy){staffId ? "" : ` · ${assigned?.name ?? "picked once a time is chosen"}`}
-                        </SelectItem>
-                      ) : null}
-                      {qualified.map((person) => (
-                        <SelectItem key={person._id} value={person._id}>
-                          {person.name}{person.status === "archived" ? " (archived)" : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={[
+                      // Auto shows who it would pick once a time is chosen.
+                      ...(!historicalDate ? [{ value: "auto", label: "Auto", note: (!staffId && assigned?.name) || "Least busy", icon: <Shuffle /> }] : []),
+                      ...qualified.map((person) => ({ value: person._id, label: person.name, note: person.status === "archived" ? "Archived" : undefined, staff: person })),
+                    ]}
+                  />
                 </div>
               </div>
               </div>

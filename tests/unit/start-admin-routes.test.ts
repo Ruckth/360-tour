@@ -110,6 +110,8 @@ describe("start admin route helpers and server logic", () => {
     expect(title("/admin/marketing/coupons/", "/admin/marketing/coupons")).toEqual({ title: "Coupons · Marketing · Admin" });
     expect(title("/admin/settings", "/admin/settings", { tab: "team" })).toEqual({ title: "Team · Settings · Admin" });
     expect(title("/admin/staff/$tab", "/admin/staff/roster")).toEqual({ title: "Roster · Staff bookings · Admin" });
+    expect(title("/admin/staff/$tab", "/admin/staff/pay", { section: "levels" })).toEqual({ title: "Pay · Staff bookings · Admin" });
+    expect(title("/admin/staff/profile/$staffId", "/admin/staff/profile/k57abcdef")).toEqual({ title: "Staff profile · Admin" });
     expect(title("/admin/receipt/$orderId", "/admin/receipt/order-1")).toEqual({ title: "Receipt · Admin" });
     expect(title("/admin/marketing/coupons/$id", "/admin/marketing/coupons/c1")).toEqual({ title: "Coupon · Admin" });
     expect(title("/admin/customers/$id", "/admin/customers/k1")).toEqual({ title: "Customer · Admin" });
@@ -147,6 +149,8 @@ describe("start admin route helpers and server logic", () => {
     ["/admin/staff/roster", null],
     ["/admin/staff/staff", null],
     ["/admin/staff/services", null],
+    ["/admin/staff/pay", null],
+    ["/admin/staff/profile/k57abcdef", null],
     ["/admin/marketing/dashboard", null],
     ["/admin/marketing/campaigns", null],
     ["/admin/marketing/links", null],
@@ -401,6 +405,22 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     }
     // N06: a stale staff sub-page stays in Staff bookings; its not-found screen offers the section's pages.
     expect(caughtBadTab).toEqual({ __notFound: true });
+    expect(staffRoute.options.beforeLoad({ params: { tab: "pay" } })).toEqual({ tab: "pay" });
+
+    // A staff profile checks the id's shape only; the page's own query finds the person (or says they're gone).
+    const profileMod = await import("@/start-app/routes/admin.staff.profile.$staffId");
+    const profileRoute = profileMod.Route as unknown as {
+      options: { beforeLoad: (args: { params: { staffId: string } }) => void };
+    };
+    const profileThrows = (staffId: string) => {
+      try {
+        profileRoute.options.beforeLoad({ params: { staffId } });
+      } catch (thrown) {
+        return thrown;
+      }
+    };
+    expect(profileThrows("k57abcdef0123")).toBeUndefined();
+    for (const staffId of ["short", "has space here", "../../settings", "x".repeat(65)]) expect(profileThrows(staffId), staffId).toEqual({ __notFound: true });
 
     const splatMod = await import("@/start-app/routes/admin.$");
     const splatRoute = splatMod.Route as unknown as {

@@ -2,7 +2,30 @@ import { v } from 'convex/values';
 import { commerceCopyArgs } from '../shared/commerce/reasons';
 import { adjustmentKind, adjustmentTarget, adjustmentFields, commerceTerms, vatProfile } from '../shared/commerce/validators';
 import { storedRefundMethod, tenderMethod } from '../shared/financeValidators';
+import { rangedPriceValidator } from '../shared/rangedPrice';
+import { stayAddOnChargeUnitValidator, stayAddOnLimitValidator, stayAddOnPropertyScopeValidator } from '../shared/stayAddOns';
 import { LINE_KINDS } from '../shared/orderMath';
+
+const catalogPrice = { price: v.number(), rangedPrice: v.optional(rangedPriceValidator) };
+const catalogItem = { name: v.string(), currency: v.string(), imageUrl: v.optional(v.string()) };
+
+export const stableCatalogResult = v.object({
+  services: v.array(v.object({
+    _id: v.id('services'), ...catalogItem, ...catalogPrice, category: v.string(), description: v.string(),
+    durationMin: v.number(), options: v.array(v.object({ durationMin: v.number(), ...catalogPrice })), staffIds: v.array(v.id('staff')),
+  })),
+  rooms: v.array(v.object({
+    _id: v.id('properties'), ...catalogItem, ...catalogPrice, tagline: v.string(), maxGuests: v.number(),
+  })),
+  stayAddOns: v.array(v.object({
+    _id: v.id('stayAddOns'), ...catalogItem, currency: v.literal('THB'), description: v.string(), price: v.number(),
+    chargeUnit: stayAddOnChargeUnitValidator, vatProfile, limit: stayAddOnLimitValidator, propertyScope: stayAddOnPropertyScopeValidator,
+    propertyIds: v.array(v.id('properties')), requiresConfirmation: v.boolean(),
+  })),
+  extras: v.array(v.object({ name: v.string(), price: v.number(), category: v.string() })),
+  staff: v.array(v.object({ _id: v.id('staff'), name: v.string(), color: v.string(), avatarUrl: v.optional(v.string()) })),
+  sellerEnabled: v.boolean(), viewerStaffId: v.union(v.id('staff'), v.null()),
+});
 
 export const orderLineKind = v.union(...LINE_KINDS.map(kind => v.literal(kind)));
 

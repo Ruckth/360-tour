@@ -301,7 +301,7 @@ export function lineSnapshot(line: LineFields | Line) {
 	const fields = {
 		kind: line.kind, name: line.name, detail: line.detail, staffNote: line.staffNote, unitPrice: line.unitPrice, currency: line.currency, qty: line.qty,
 		discount: line.discount, priceOverride: line.priceOverride ? { price: line.priceOverride.price, note: line.priceOverride.note } : undefined,
-		staffId: line.staffId, startAt: line.startAt, serviceDate: line.schedule?.date, serviceTime: line.schedule?.time,
+		staffId: line.staffId, sellerId: line.sellerId, startAt: line.startAt, serviceDate: line.schedule?.date, serviceTime: line.schedule?.time,
 		serviceId: line.serviceId, durationMin: line.durationMin, propertyId: line.propertyId,
 		stayAddOnId: line.stayAddOnId, vatProfile: line.vatProfile,
 		bookingId: line.bookingId, appointmentId: line.appointmentId, deposit: line.deposit,
@@ -818,7 +818,7 @@ export async function catalogItems(ctx: QueryCtx) {
 			})),
 		/** No non-stay extras catalog exists yet; the Extras tab lists Stay add-ons and Custom item. */
 		extras: [] as Array<{ name: string; price: number; category: string }>,
-		staff: staff.map((s) => ({ _id: s._id, name: s.name, color: s.color }))
+		staff: staff.map((s) => ({ _id: s._id, name: s.name, color: s.color, ...(s.avatarUrl ? { avatarUrl: s.avatarUrl } : {}) }))
 	};
 }
 
@@ -882,6 +882,8 @@ export const updateLineArgs = v.object({
   ...swapOwnerArgs,
 		lineId: v.id('orderLines'),
 		staffId: v.optional(v.union(v.id('staff'), v.null())),
+		/** Staff pay: who sold a sold row (shared/staffPay/lines isSellerLine); null = the payer at payment. */
+		sellerId: v.optional(v.union(v.id('staff'), v.null())),
 		serviceDate: v.optional(v.union(v.string(), v.null())),
 		serviceTime: v.optional(v.union(v.string(), v.null())),
 		qtyChange: v.optional(v.number()),

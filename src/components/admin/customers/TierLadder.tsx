@@ -35,6 +35,28 @@ export function playOnce(element: HTMLElement | null, keyframes: Keyframe[], opt
   return animation;
 }
 
+const SPARKS = 16;
+
+/** After the flip: one shine across the metal and a burst of sparks around the card (as the customer tier card). */
+export function celebrate(sweep: HTMLElement | null, layer: HTMLElement | null) {
+  const played = [playOnce(sweep, [{ transform: "translateX(-100%)" }, { transform: "translateX(100%)" }], { duration: 1100, easing: "ease-out" })];
+  const dots: HTMLElement[] = [];
+  for (let i = 0; layer && i < SPARKS; i++) {
+    const dot = document.createElement("span");
+    dot.className = "absolute left-1/2 top-1/2 size-1.5 rounded-full bg-gold opacity-0";
+    layer.append(dot);
+    dots.push(dot);
+    const angle = (i / SPARKS) * 2 * Math.PI, reach = 110 + (i % 3) * 25;
+    const spark = playOnce(dot, [
+      { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
+      { transform: `translate(calc(-50% + ${(Math.cos(angle) * reach).toFixed(1)}px), calc(-50% + ${(Math.sin(angle) * reach * 0.7).toFixed(1)}px)) scale(0.3)`, opacity: 0 },
+    ], { duration: 850 + (i % 4) * 80, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+    played.push(spark);
+    spark?.finished.then(() => dot.remove(), () => {});
+  }
+  return () => { played.forEach((animation) => animation?.cancel()); dots.forEach((dot) => dot.remove()); };
+}
+
 /** Where a tier basis sits on the track, 0–1: the stops are evenly spaced, each gap linear in baht. */
 function trackAt(spend: number) {
   let step = 0;

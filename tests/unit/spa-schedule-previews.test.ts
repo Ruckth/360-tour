@@ -58,10 +58,8 @@ it('F10: the staff picker shows open-time counts for the selected day, including
   state.queries.rescheduleOptions = () => ({ staff: [{ _id: 'mali', name: 'Mali' }, { _id: 'nok', name: 'Nok' }, { _id: 'pim', name: 'Pim' }], slots: [slot(0, ['mali', 'nok']), slot(1, ['nok']), slot(2, ['nok'])] });
   state.queries.previewAppointmentTime = () => ({ warnings: [], needsReason: false, problem: null });
   await render(createElement(RescheduleDialog, { appointment, serviceName: 'Massage', staffById: new Map(), onClose: vi.fn() }));
-  const trigger = document.getElementById('rs-staff')!;
-  await act(async () => { trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
-  const labels = [...document.querySelectorAll('[role="option"]')].map(option => option.textContent);
-  expect(labels).toEqual(['Mali · 1 open', 'Nok · 3 open', 'Pim · 0 open']);
+  const labels = [...document.querySelectorAll('#rs-staff [role="radio"]')].map(option => option.getAttribute('aria-label'));
+  expect(labels).toEqual(['Mali, 1 open', 'Nok, 3 open', 'Pim, 0 open']);
 });
 
 it('F13: on an overridden date the disabled weekly option links to that person and weekday in Roster', async () => {

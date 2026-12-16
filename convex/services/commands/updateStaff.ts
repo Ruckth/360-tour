@@ -54,6 +54,7 @@ export const updateStaff = adminMutation({
 			...(changes.role !== undefined ? { role: required(changes.role, 'Role') } : {}),
 			...(changes.color !== undefined ? { color: staffColor(changes.color) } : {}),
 			...photo,
+			...(staff.status === 'archived' ? { archivedAt: changes.status === 'active' ? undefined : staff.archivedAt ?? staff.updatedAt } : {}),
 			updatedAt: Date.now()
 		});
 		if (staff.status === 'archived' && changes.status === 'active') {

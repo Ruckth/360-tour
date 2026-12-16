@@ -43,6 +43,8 @@ export const staffAccessMyAccessResult = v.object({
     properties: v.boolean(),
     roster: v.boolean(),
     reports: v.boolean(),
+    /** Staff pay (Pay tab, profiles): the owner, while STAFF_PAY_ENABLED is on. */
+    staffPay: v.optional(v.boolean()),
   }),
   cashierRules: resolvedCashierRulesValidator,
   marketingInvitation: v.union(v.null(), v.object({ role: marketingRole, expiresAt: v.number() })),

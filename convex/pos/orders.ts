@@ -34,6 +34,8 @@ import { creditIds, maskedCorrections, withoutCreditIds, withoutCreditTenders } 
 import { receiptVisitReturnParts } from './private/returnPlan';
 import { paymentLocked } from './private/orderPaymentClaim';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
+import { flags } from '../lib/env';
+import { isSellerLine } from '../shared/staffPay/lines';
 
 const RECEIPT_REFUNDS = 50;
 
@@ -189,7 +191,8 @@ export const getOrder = staffQuery({
 			order.customerId ? read(() => ctx.db.get(order.customerId!)) : null,
 			order.parentOrderId ? read(() => ctx.db.get(order.parentOrderId!)) : null,
 			receiptHistory ? read(() => ctx.db.query('bookingRefunds').withIndex('by_orderId', (q) => q.eq('orderId', order._id)).take(MAX_STAY_ROWS)) : [],
-			receiptHistory ? read(() => ctx.db.query('orderCorrections').withIndex('by_orderId_and_sequence', (q) => q.eq('orderId', order._id)).order('desc').take(20)) : [],
+			// Staff pay: seller changes move no money and are not counted as payment corrections.
+			receiptHistory ? read(() => ctx.db.query('orderCorrections').withIndex('by_orderId_and_sellerAfter_and_sequence', (q) => q.eq('orderId', order._id).eq('sellerAfter', undefined)).order('desc').take(20)) : [],
 			receiptHistory ? read(() => ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).order('desc').take(MAX_STAY_ROWS)) : [],
 			open ? [] : read(() => orderLineLinks(ctx, order._id, 'active')),
 			open ? [] : read(() => orderLineLinks(ctx, order._id, 'unlinked')),
@@ -294,6 +297,13 @@ export const getOrder = staffQuery({
 				stayCoupon: stay?.promotion && !stay.priceOverride ? { code: stay.promotion.code, discount: stay.promotion.discount } : null
 			});
 		}
+		// Staff pay: the people named as sellers on sold rows, archived ones included, so a paid bill still shows them.
+		const sellerEnabled = flags.staffPay();
+		const sellers: Record<Id<'staff'>, { id: Id<'staff'>; name: string; color: string; avatarUrl?: string }> = {};
+		for (const id of new Set(sellerEnabled ? lines.flatMap(line => isSellerLine(line) && line.sellerId ? [line.sellerId] : []) : [])) {
+			const person = await read(() => ctx.db.get(id));
+			if (person) sellers[id] = { id, name: person.name, color: person.color, ...(person.avatarUrl ? { avatarUrl: person.avatarUrl } : {}) };
+		}
 		const refundSummary: { posRefunds?: ReturnType<typeof orderRefundView>[]; refundedAmountSatang?: number; fullyRefunded?: boolean; refundHistoryTruncated?: boolean } = {
 			refundHistoryTruncated,
 			posRefunds: posRefunds.slice(-RECEIPT_REFUNDS).reverse().map(orderRefundView), refundedAmountSatang,
@@ -322,6 +332,8 @@ export const getOrder = staffQuery({
 			...(open && tripStay ? { tripStayAddOnUsed } : {}),
 			parentOrder: parent ? { _id: parent._id, title: orderTitle(parent.orderNumber) } : null,
 			lines: rows,
+			/** Staff pay (switch on only): sold rows take a seller (`sellerId`); `sellers` names everyone referenced. */
+			...(sellerEnabled ? { sellerEnabled: true as const, sellers } : {}),
 			...refundSummary,
 			...(commerce ? {
 				commerce: {

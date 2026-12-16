@@ -13,7 +13,7 @@ const config = [
       "src/start-app/routeTree.gen.ts",
       "node_modules/**",
       "opensrc/**",
-      ".claude/**",
+      ".*/worktrees/**",
       ".cursor/**",
       ".vercel/**",
       "archive/**",
