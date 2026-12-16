@@ -9,7 +9,7 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { GuestsTab } from "./affiliates/GuestsTab";
 import { InvitePartnerSheet } from "./affiliates/InvitePartnerSheet";
-import { MediaKitSheet } from "./affiliates/MediaKitSheet";
+import { MediaKitButton, MediaKitSheet } from "./affiliates/MediaKitSheet";
 import { OverviewTab } from "./affiliates/OverviewTab";
 import { PayoutsTab } from "./affiliates/PayoutsTab";
 import { monthLabel, plural, resortMonth } from "./affiliates/programme-copy";
@@ -45,7 +45,8 @@ export function AffiliatesScreen() {
   const programme = useQuery(api.marketing.program.current, {});
   const [inviting, setInviting] = useState(false);
   const toast = useToast();
-  const canInvite = capabilities.partners && partners?.portalEnabled === true;
+  // Inviting partners and the media kit only apply while partner sign-in is on, to partner managers.
+  const managesPortal = capabilities.partners && partners?.portalEnabled === true;
 
   function setTab(next: Tab) {
     // The partner picked on one tab is not a filter on the others.
@@ -66,11 +67,14 @@ export function AffiliatesScreen() {
           description={overview?.enabled
             ? `${monthLabel(overview.month)} · ${plural(overview.partners, "partner")} · ${plural(overview.inviteBookings, "guest invite")}`
             : "Partners who send you guests, the referrals to review, and what they are owed."}
-          actions={canInvite ? (
-            <Button size="sm" variant="outline" onClick={() => setInviting(true)}>
-              <UserPlus className="size-4" aria-hidden="true" />
-              Invite partner
-            </Button>
+          actions={managesPortal ? (
+            <>
+              <MediaKitButton />
+              <Button size="sm" variant="outline" onClick={() => setInviting(true)}>
+                <UserPlus className="size-4" aria-hidden="true" />
+                Invite partner
+              </Button>
+            </>
           ) : null}
         />
         <SegmentedTabs id="affiliates" label="Affiliate sections" tabs={TABS} value={tab} onValueChange={setTab} />
@@ -82,7 +86,7 @@ export function AffiliatesScreen() {
           : tab === "payouts" ? <PayoutsTab />
           : <SettingsTab />}
       </div>
-      {canInvite ? (
+      {managesPortal ? (
         <InvitePartnerSheet
           open={inviting}
           onOpenChange={setInviting}

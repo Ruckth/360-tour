@@ -493,6 +493,10 @@ describe("change history in the marketing editors", () => {
       { field: "destination", label: "Opens", before: "Home", after: "Villa page · mossbell" },
       { field: "medium", label: "Medium", before: "social", after: "paid_social" },
     ]);
+    // Partner links to the spa menu.
+    expect(historyChanges({ after: { destination: { kind: "services" } } })).toEqual([
+      { field: "destination", label: "Opens", before: "Not set", after: "Spa menu" },
+    ]);
   });
 });
 

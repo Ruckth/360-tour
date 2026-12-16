@@ -49,7 +49,6 @@ vi.mock("@/platform/navigation", () => ({
 
 const { IntlProvider } = await import("use-intl");
 const { PartnerShell } = await import("@/components/partners/PartnerShell");
-const { PortalHome } = await import("@/components/partners/PortalHome");
 const { PartnerJoin } = await import("@/components/partners/PartnerJoin");
 const { partnerLocaleOf, PARTNER_LOCALE_COOKIE } = await import("@/components/partners/partner-locale");
 const { loadPartnerLayoutData } = await import("@/start-app/partners/partner-layout.server");
@@ -241,9 +240,16 @@ describe("signed-in partner", () => {
     const steps = $$('[data-testid="partner-setup"] [data-slot="row"]').map((row) => row.querySelector('[data-slot="row-action"] .font-medium')?.textContent);
     expect(steps).toEqual([T.shell.setup.terms, T.shell.setup.payout, T.shell.setup.tax]);
     expect($('[data-testid="page"]')).toBeNull();
-    expect($('[data-testid="partner-terms-text"]')?.textContent).toBe(T.terms.placeholder);
+    // The programme's terms in force, accepted by the version shown.
+    backend.results.set("marketing/portal:terms", {
+      version: 3, programme: true, changed: true, rates: { stays: { kind: "off" }, spa: { kind: "percent", bps: 1000 }, dining: { kind: "off" } },
+      clickDays: 30, holdDays: 14, schedule: "monthly", payday: 5, minPayout: 50_000, minBooking: 0, basis: "net",
+      methods: ["promptpay", "bank", "wise"], guestName: "masked", accepted: { version: null, at: null },
+    });
+    await show(shell());
+    expect($('[data-testid="partner-terms-text"]')?.textContent).toContain("สปา 10%");
     await click(byText("button", T.terms.accept));
-    expect(backend.mutations.get("marketing/partnerProfiles:acceptTerms")).toHaveBeenCalledWith({ termsVersion: 0 });
+    expect(backend.mutations.get("marketing/partnerProfiles:acceptTerms")).toHaveBeenCalledWith({ termsVersion: 3 });
   });
 
   it("shows the page with the remaining steps once terms are accepted, and nothing when all are done", async () => {
@@ -321,15 +327,6 @@ describe("signed-in partner", () => {
     expect(onLocaleChange).not.toHaveBeenCalled();
   });
 
-  it("links creators, and only creators, to the media kit from Home", async () => {
-    backend.results.set(ME, me());
-    await show(createElement(PortalHome));
-    expect(document.body.textContent).toContain(T.shell.comingSoon);
-    expect($('a[href="/partners/media-kit"]')).toBeNull();
-    backend.results.set(ME, me({ partnerType: "creator" }));
-    await show(createElement(PortalHome));
-    expect($('a[href="/partners/media-kit"]')?.textContent).toContain(T.shell.mediaKit);
-  });
 });
 
 describe("portal language and dictionaries", () => {

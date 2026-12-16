@@ -1,6 +1,6 @@
 import type { Href } from "@/platform/href";
 import type { Id } from "convex/_generated/dataModel";
-import { BedDouble, CalendarDays, CircleCheck, Home, Link2, Lock, MessageCircle, QrCode, Sparkles } from "lucide-react";
+import { BedDouble, CalendarDays, CircleCheck, Flower2, Home, Link2, Lock, MessageCircle, QrCode, Sparkles } from "lucide-react";
 import Link from "@/platform/link";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { locales } from "@/i18n/routing";
@@ -48,7 +48,7 @@ const AUTO_LOCALE = "auto";
 const NO_COUPON = "none";
 const ANY_VILLA = "any";
 
-const DEST_ICONS = { home: Home, booking: CalendarDays, villa: BedDouble, experiences: Sparkles, chat: MessageCircle } as const;
+const DEST_ICONS = { home: Home, booking: CalendarDays, villa: BedDouble, experiences: Sparkles, services: Flower2, chat: MessageCircle } as const;
 
 function initialForm(link: LinkRow | undefined, preset: LinkPreset | undefined): Form {
   const source = link ?? preset?.from;

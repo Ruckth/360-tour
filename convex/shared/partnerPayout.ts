@@ -22,12 +22,6 @@ export const partnerLocale = v.union(v.literal('th'), v.literal('en'), v.literal
 export type PartnerLocale = Infer<typeof partnerLocale>;
 export const PARTNER_LOCALES = ['th', 'en', 'zh'] as const satisfies readonly PartnerLocale[];
 
-/**
- * The terms version a partner accepts: 0 (the default terms) until the programme's own terms arrive.
- * PR7 replaces this with the programme's current version; `acceptTerms` refuses any other.
- */
-export const PARTNER_TERMS_VERSION = 0;
-
 /** Default partner types used before custom programme types are configured. */
 export const PARTNER_TYPES = ['driver', 'desk', 'creator', 'agency'] as const;
 export type PartnerType = (typeof PARTNER_TYPES)[number];
