@@ -1,49 +1,27 @@
 import { Info } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
-import { metal, playOnce, reducedMotion } from "@/components/admin/customers/TierLadder";
+import { celebrate, metal, playOnce, reducedMotion } from "@/components/admin/customers/TierLadder";
 import { cn } from "@/lib/utils";
 import { LevelLadder } from "./LevelLadder";
 import type { ConditionView, LevelView } from "./types";
-
-const SPARKS = 16;
 
 /**
  * One key per person: the newest `celebrateKey` this browser has celebrated, so each level-up turns
  * the card once per device, however often the page opens; an older key never turns it again.
  * Unreadable storage never flips.
  */
-const shownKey = (name: string) => `staff-pay:level-card:${name}`;
+const shownKey = (staffId: string) => `staff-pay:level-card:${staffId}`;
 
 /** The stored key; null when nothing is stored; undefined when storage can't be read. */
-function lastShown(name: string): number | null | undefined {
+function lastShown(staffId: string): number | null | undefined {
   try {
-    const shown = Number(localStorage.getItem(shownKey(name)) ?? Number.NaN);
+    const shown = Number(localStorage.getItem(shownKey(staffId)) ?? Number.NaN);
     return Number.isFinite(shown) ? shown : null;
   } catch { return undefined; }
 }
 
-function remember(name: string, key: number) {
-  try { localStorage.setItem(shownKey(name), String(key)); } catch { /* Storage blocked: nothing is read back either, so nothing flips. */ }
-}
-
-/** After the flip: one shine across the metal and a burst of sparks around the card (as the customer tier card). */
-function celebrate(sweep: HTMLElement | null, layer: HTMLElement | null) {
-  const played = [playOnce(sweep, [{ transform: "translateX(-100%)" }, { transform: "translateX(100%)" }], { duration: 1100, easing: "ease-out" })];
-  const dots: HTMLElement[] = [];
-  for (let i = 0; layer && i < SPARKS; i++) {
-    const dot = document.createElement("span");
-    dot.className = "absolute left-1/2 top-1/2 size-1.5 rounded-full bg-gold opacity-0";
-    layer.append(dot);
-    dots.push(dot);
-    const angle = (i / SPARKS) * 2 * Math.PI, reach = 110 + (i % 3) * 25;
-    const spark = playOnce(dot, [
-      { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
-      { transform: `translate(calc(-50% + ${(Math.cos(angle) * reach).toFixed(1)}px), calc(-50% + ${(Math.sin(angle) * reach * 0.7).toFixed(1)}px)) scale(0.3)`, opacity: 0 },
-    ], { duration: 850 + (i % 4) * 80, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
-    played.push(spark);
-    spark?.finished.then(() => dot.remove(), () => {});
-  }
-  return () => { played.forEach((animation) => animation?.cancel()); dots.forEach((dot) => dot.remove()); };
+function remember(staffId: string, key: number) {
+  try { localStorage.setItem(shownKey(staffId), String(key)); } catch { /* Storage blocked: nothing is read back either, so nothing flips. */ }
 }
 
 /**
@@ -52,8 +30,9 @@ function celebrate(sweep: HTMLElement | null, layer: HTMLElement | null) {
  * names a level-up and grows with each one (e.g. when it started): the card turns once for it on
  * this device, then shines and sparks; under reduced motion it is only remembered.
  */
-export function StaffLevelCard({ business, name, level, since, next, ladder, celebrateKey, className }: {
+export function StaffLevelCard({ business, staffId, name, level, since, next, ladder, celebrateKey, className }: {
   business: string;
+  staffId: string;
   name: string;
   level: LevelView;
   since: string;
@@ -70,16 +49,16 @@ export function StaffLevelCard({ business, name, level, since, next, ladder, cel
   // flip finishes (React's dev double run cancels the first); with reduced motion, at once.
   useLayoutEffect(() => {
     if (!celebrateKey) return;
-    const shown = lastShown(name);
+    const shown = lastShown(staffId);
     if (shown === undefined || (shown !== null && celebrateKey <= shown)) return;
-    if (reducedMotion()) { remember(name, celebrateKey); return; }
+    if (reducedMotion()) { remember(staffId, celebrateKey); return; }
     const flip = playOnce(flipper.current, [{ transform: "rotateY(180deg)" }, { transform: "rotateY(0deg)" }],
       { duration: 900, delay: 200, easing: "cubic-bezier(0.6, -0.2, 0.25, 1.25)", fill: "backwards" });
-    if (!flip) { remember(name, celebrateKey); return; }
+    if (!flip) { remember(staffId, celebrateKey); return; }
     let after: (() => void) | undefined;
-    flip.finished.then(() => { remember(name, celebrateKey); after = celebrate(sweep.current, sparks.current); }, () => {});
+    flip.finished.then(() => { remember(staffId, celebrateKey); after = celebrate(sweep.current, sparks.current); }, () => {});
     return () => { flip.cancel(); after?.(); };
-  }, [name, celebrateKey]);
+  }, [staffId, celebrateKey]);
 
   const needed = Math.max(0, next?.monthsNeeded ?? 0);
   const met = Math.min(needed, Math.max(0, next?.monthsMet ?? 0));

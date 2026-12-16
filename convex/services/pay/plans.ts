@@ -2,10 +2,12 @@ import { v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
-import { staffMutation, staffQuery } from '../../auth/model';
+import { staffEmailForToken, staffMutation, staffQuery } from '../../auth/model';
 import { flags } from '../../lib/env';
 import { monthOf } from '../../shared/calendar';
 import { addDays, isIsoDate } from '../../shared/dates';
+import { monthsAtShop } from '../../shared/staffPay/metrics';
+import { readRangeWithinBudget } from '../../lib/readBudget';
 import { refuse } from '../../shared/refuse';
 import { firstOfNextMonth, hireDateProblem, planChangeValidator, unconsentedDrop } from '../../shared/staffPay/plans';
 import type { PayProgramme } from '../../shared/staffPay/programme';
@@ -45,9 +47,7 @@ function currentView(rows: Doc<'staffPayPlans'>[], today: string, programme: Pay
 /** The login linked to a staff record (services/intake setFulfillmentAccount), or null. */
 async function loginEmail(ctx: QueryCtx, staffId: Id<'staff'>) {
   const link = await ctx.db.query('serviceStaffIdentities').withIndex('by_staffId', q => q.eq('staffId', staffId)).first();
-  if (!link) return null;
-  const grant = await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', link.tokenIdentifier)).first();
-  return grant?.email ?? null;
+  return link ? staffEmailForToken(ctx, link.tokenIdentifier) : null;
 }
 
 const staffView = (person: Doc<'staff'>) => ({
@@ -70,16 +70,19 @@ export const team = staffQuery({
     const today = resortTodayIso(now);
     const { programme } = await payProgrammeAt(ctx, now);
     const people = await teamStaff(ctx, args.includeArchived === true);
-    return Promise.all(people.map(async person => {
+    // Read in order so the shared budget can stop the scan before more histories are fetched.
+    const team = [];
+    for (const person of people) {
       const rows = await planRows(ctx, person._id);
       const next = scheduledRows(rows, today)[0];
-      return {
+      team.push({
         ...staffView(person),
         current: currentView(rows, today, programme),
         next: next ? rowView(next) : null,
         loginEmail: await loginEmail(ctx, person._id),
-      };
-    }));
+      });
+    }
+    return team;
   },
 });
 
@@ -107,13 +110,14 @@ export const forStaff = staffQuery({
 /**
  * Adds a plan change. It starts on `effectiveFrom` (default the 1st of next month; today to a year ahead), and a
  * person's first change may also start on the 1st of this month. Lowering a salary needs `writtenConsent`.
- * `expectedLatestRowId` is `current.latestRowId` from the read the change was made on.
+ * Send current.latestRowId and current.cancellations from the plan being edited. Cancelling a row keeps its ID.
  */
 export const set = staffMutation({
   capability: 'manageTeam',
   args: {
     staffId: v.id('staff'),
     expectedLatestRowId: v.union(v.id('staffPayPlans'), v.null()),
+    expectedCancellations: v.optional(v.number()),
     change: planChangeValidator,
     effectiveFrom: v.optional(v.string()),
     reason: v.string(),
@@ -123,7 +127,8 @@ export const set = staffMutation({
     requirePayOn();
     if (!await ctx.db.get(args.staffId)) refuse('NOT_FOUND', 'Staff member not found.');
     const rows = await planRows(ctx, args.staffId);
-    if ((latestRow(rows)?._id ?? null) !== args.expectedLatestRowId)
+    if ((latestRow(rows)?._id ?? null) !== args.expectedLatestRowId ||
+        rows.filter(row => row.status === 'cancelled').length !== (args.expectedCancellations ?? 0))
       refuse('STALE_PAY_PLAN', 'This pay plan changed. Load it again and try again.');
     const reason = validReason(args.reason);
     const today = resortTodayIso(Date.now());
@@ -173,7 +178,17 @@ export const setHireDate = staffMutation({
     if (problem) refuse('INVALID_HIRE_DATE', problem);
     const before = hireDateOf(person);
     if (before === args.hireDate && person.hireDate !== undefined) return null;
-    await ctx.db.patch(args.staffId, { hireDate: args.hireDate, updatedAt: now });
+    await ctx.db.patch(args.staffId, {
+      hireDate: args.hireDate, updatedAt: now,
+      ...(person.status === 'archived' && person.archivedAt === undefined ? { archivedAt: person.updatedAt } : {}),
+    });
+    // A corrected start date affects tenure alone, even for months whose visit figures are final.
+    const snapshots = await readRangeWithinBudget(ctx, ctx.db.query('staffMonthMetrics')
+      .withIndex('by_staffId_and_month', q => q.eq('staffId', args.staffId)));
+    for (const row of snapshots) {
+      const months = monthsAtShop(args.hireDate, row.month);
+      if (months !== row.values.monthsAtShop) await ctx.db.patch(row._id, { values: { ...row.values, monthsAtShop: months } });
+    }
     await appendRecordHistory(ctx, {
       entityType: 'staff', entityId: args.staffId, actor: ctx.staff.email, kind: 'updated',
       before: { hireDate: before }, after: { hireDate: args.hireDate },

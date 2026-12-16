@@ -61,7 +61,7 @@ async function setup() {
   const set = async (staffId: Id<'staff'>, change: PlanChange, extra: { effectiveFrom?: string; reason?: string; writtenConsent?: boolean } = {}) => {
     const now = await plan(staffId);
     return owner.mutation(api.services.pay.plans.set, {
-      staffId, expectedLatestRowId: now!.current.latestRowId, change, ...extra, reason: extra.reason ?? 'Agreed at review',
+      staffId, expectedLatestRowId: now!.current.latestRowId, expectedCancellations: now!.current.cancellations, change, ...extra, reason: extra.reason ?? 'Agreed at review',
     });
   };
   const team = (includeArchived?: boolean) => owner.query(api.services.pay.plans.team, includeArchived ? { includeArchived } : {});
@@ -131,7 +131,7 @@ describe('staff pay plans', () => {
     const { rowId } = await s.set(ying, { salary: monthly(1_400_000) }, { writtenConsent: true, reason: 'Fewer days, agreed in writing' });
     expect(await s.t.run(ctx => ctx.db.get(rowId))).toMatchObject({ writtenConsent: true, source: 'manual', status: 'active' });
     // Raises need no consent, and consent on a raise isn't stored.
-    const raise = await s.set(ying, { salary: monthly(1_600_000) }, { effectiveFrom: '2027-02-01' });
+    const raise = await s.set(ying, { salary: monthly(1_600_000) }, { effectiveFrom: '2027-02-01', writtenConsent: true });
     expect((await s.t.run(ctx => ctx.db.get(raise.rowId)))!.writtenConsent).toBeUndefined();
     await expect(s.t.run(ctx => writePlanRow(ctx, {
       staffId: ying, change: { salary: monthly(1_000_000) }, effectiveFrom: '2027-03-01', source: 'rule', reason: 'Rule', actor: 'system', writtenConsent: true,
@@ -140,7 +140,7 @@ describe('staff pay plans', () => {
     // A sooner raise would turn the February salary into a cut.
     const fah = await s.addStaff('Fah');
     await s.set(fah, { salary: monthly(1_500_000) }, { effectiveFrom: today() });
-    await s.set(fah, { salary: monthly(1_800_000) }, { effectiveFrom: '2027-02-01' });
+    await s.set(fah, { salary: monthly(1_800_000) }, { effectiveFrom: '2027-02-01', writtenConsent: true });
     await expect(s.set(fah, { salary: monthly(2_000_000) }, { effectiveFrom: '2027-01-01' })).rejects.toThrow('A later salary change would then lower the salary');
     // Cancelling an agreed January cut would turn February's raise from it into a cut.
     const mali = await s.addStaff('Mali');
@@ -148,6 +148,22 @@ describe('staff pay plans', () => {
     const janCut = await s.set(mali, { salary: monthly(1_000_000) }, { effectiveFrom: '2027-01-01', writtenConsent: true });
     await s.set(mali, { salary: monthly(1_200_000) }, { effectiveFrom: '2027-02-01' });
     await expect(s.owner.mutation(api.services.pay.plans.cancelScheduled, { rowId: janCut.rowId, reason: 'Not needed' })).rejects.toThrow('A later salary change');
+  });
+
+  it('keeps the plan readable when the history reaches its limit', async () => {
+    const s = await setup();
+    const staffId = await s.addStaff('Ying');
+    await s.t.run(async ctx => {
+      for (let i = 0; i < 499; i++) {
+        await ctx.db.insert('staffPayPlans', {
+          staffId, effectiveFrom: today(), recordedAt: clock, status: 'active', change: { floor: 100 + i },
+          source: 'manual', reason: 'Review', actor: 'owner@example.com',
+        });
+      }
+    });
+    await s.set(staffId, { floor: 600 }, { effectiveFrom: today() });
+    await expect(s.set(staffId, { floor: 700 })).rejects.toMatchObject({ data: { code: 'TOO_MANY_PLAN_ROWS' } });
+    expect((await s.plan(staffId))!.current.floor).toBe(600);
   });
 
   it('lists the team with names, hire dates, logins and groups that follow the level', async () => {
@@ -180,6 +196,32 @@ describe('staff pay plans', () => {
     await s.t.run(ctx => ctx.db.patch(fah, { status: 'archived' }));
     expect((await s.team()).map(p => p.name)).toEqual(['Ying', 'Mali']);
     expect((await s.team(true)).map(p => p.name)).toEqual(['Ying', 'Mali', 'Fah']);
+  });
+
+  it('corrects only tenure in final snapshots and preserves the archive date on older profiles', async () => {
+    const s = await setup();
+    const staffId = await s.addStaff('Mali');
+    const left = Date.parse('2026-11-18T00:00:00Z');
+    const values = { monthsAtShop: 0, serviceSales: 50000, servicesDone: 1, addOnRate: 0, rebookRate: 0, lateCancels: 0 };
+    const id = await s.t.run(async ctx => {
+      await ctx.db.patch(staffId, { status: 'archived', updatedAt: left });
+      return ctx.db.insert('staffMonthMetrics', { staffId, month: '2026-11', values, computedAt: left, partial: false, final: true });
+    });
+    await s.owner.mutation(api.services.pay.plans.setHireDate, { staffId, hireDate: '2026-01-01' });
+    expect(await s.t.run(ctx => ctx.db.get(staffId))).toMatchObject({ archivedAt: left });
+    expect(await s.t.run(ctx => ctx.db.get(id))).toMatchObject({ final: true, computedAt: left, values: { ...values, monthsAtShop: 11 } });
+  });
+
+  it('rejects an edit made before cancellation of an older row, even when the latest ID did not change', async () => {
+    const s = await setup();
+    const staffId = await s.addStaff('Mali');
+    const earlier = await s.set(staffId, { levelId: 'trainee' });
+    const latest = await s.set(staffId, { floor: 90000 });
+    await s.owner.mutation(api.services.pay.plans.cancelScheduled, { rowId: earlier.rowId, reason: 'Postponed' });
+    await expect(s.owner.mutation(api.services.pay.plans.set, {
+      staffId, expectedLatestRowId: latest.rowId, expectedCancellations: 0, change: { floor: 95000 }, reason: 'Minimum',
+    })).rejects.toThrow('This pay plan changed');
+    await s.set(staffId, { floor: 95000 });
   });
 
   it('sets a hire date from 1990 to today and logs it on the staff record', async () => {

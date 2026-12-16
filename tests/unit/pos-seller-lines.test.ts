@@ -124,6 +124,19 @@ describe("Sold by on the till", () => {
     expect(cleared.find((line) => line.name === "BBQ set")?.sellerId).toBeUndefined();
   });
 
+  it("can retry the same seller after a draft save fails", async () => {
+    const onSave = vi.fn().mockResolvedValueOnce("Try again").mockResolvedValueOnce(null);
+    const onOpenChange = vi.fn();
+    await render(createElement(SellerSheet, {
+      open: true, onOpenChange, lineName: "BBQ set", staff: CATALOG.staff, current: null, viewerStaffId: nok._id, onSave,
+    }));
+    await click(button(dialog()!, ploy.name));
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("Try again");
+    await click(button(dialog()!, ploy.name));
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it("offers Use default only once someone was picked", async () => {
     vi.stubEnv("STAFF_PAY_ENABLED", "true");
     await till(await createFixtureBackend());

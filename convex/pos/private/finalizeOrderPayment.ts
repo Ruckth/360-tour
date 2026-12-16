@@ -19,7 +19,7 @@ import { releaseOrderClaim } from './orderPaymentClaim';
 import { assertCurrentPaymentSource, checkPaymentTotals, type checkPaymentCart } from './paymentReview';
 import { guestPayableLines, openDeskInstruction, readOnlineAttempt, sameSource } from './onlinePayment';
 import { pendingApproval } from './staffApprovalState';
-import { appendRecordHistory } from '../../audit/model';
+import { appendRecordHistory, firstRecordActor } from '../../audit/model';
 import { orderAllows } from './orderStates';
 
 /**
@@ -50,7 +50,7 @@ export type SaleTender = (Tender | { method: 'voucher'; voucherId: Doc<'vouchers
  * the money (its token, as the till's "(default)" shows it); a desk bill the guest pays later passes
  * the bill's creator (its email). A guest's own sale (villa menu, gift) passes none.
  */
-export type DefaultSeller = { tokenIdentifier: string } | { email: string };
+export type DefaultSeller = { tokenIdentifier: string } | { email: string; deskOrderId?: Id<'orders'> };
 
 /**
  * Credits sold rows without a seller to the staff member linked to `who`. Nobody linked (or a
@@ -59,7 +59,15 @@ export type DefaultSeller = { tokenIdentifier: string } | { email: string };
 export async function fillDefaultSellers(ctx: MutationCtx, lines: Doc<'orderLines'>[], who: DefaultSeller) {
   try {
     const open = lines.filter(line => isSellerLine(line) && !line.sellerId);
-    const seller = open.length ? await staffForLogin(ctx, who) : null;
+    if (!open.length) return;
+    // A guest reservation can have an empty system-created order before anyone builds the desk bill.
+    // Only the desk_bill path supplies deskOrderId. Guest purchases never enter this fallback.
+    if ('email' in who && who.deskOrderId && /^(system:|guest:|guest$|guest-account:)/.test(who.email)) {
+      const builder = await firstRecordActor(ctx, 'order', who.deskOrderId, 'line_added');
+      if (!builder) return;
+      who = { email: builder };
+    }
+    const seller = await staffForLogin(ctx, who);
     if (!seller) return;
     for (const line of open) {
       await ctx.db.patch(line._id, { sellerId: seller._id });
@@ -267,7 +275,7 @@ export async function finishPaidOrder(ctx: MutationCtx, input: {
   const result = await writeOrderPayment(ctx, order, { ...checked, customer, appointment: id => ctx.db.get(id) },
     [{ method: attempt.method, amount: input.amountMinor, provider }], { email: actorEmail }, {
       key: attempt.attemptKey, now, effectiveAt, notifyGuest: false, settledRevision: order.revision, guestSale: true,
-      ...(deskBill ? { defaultSeller: { email: order.createdBy } } : {}),
+      ...(deskBill ? { defaultSeller: { email: order.createdBy, deskOrderId: order._id } } : {}),
     });
   await releaseOrderClaim(ctx, order._id, attempt._id);
   await ctx.db.patch(attempt._id, { state: 'captured', receiptNumber: result.receiptNumber, ...refs, updatedAt: now });

@@ -72,7 +72,7 @@ async function setup({ on = true } = {}) {
   const history = (orderId: Id<'orders'>) => owner.query(api.pos.orders.orderHistory, { orderId, paginationOpts: { numItems: 20, cursor: null } });
   const corrections = (orderId: Id<'orders'>) => owner.query(api.pos.orderHistoryPages.corrections, { orderId, paginationOpts: { numItems: 20, cursor: null } });
   const sellerRows = (orderId: Id<'orders'>) => t.run(ctx => ctx.db.query('orderCorrections')
-    .withIndex('by_orderId_and_sequence', q => q.eq('orderId', orderId)).collect());
+    .withIndex('by_orderId_and_sellerAfter_and_sequence', q => q.eq('orderId', orderId)).collect());
   return { t, owner, manager, cashier, bee, kanya, oldHand, branchId, view, line, draft, pay, history, corrections, sellerRows };
 }
 
@@ -218,6 +218,26 @@ describe('changePaidSeller', () => {
     await expect(s.owner.mutation(api.pos.commands.changePaidSeller.changePaidSeller, { ...args, expectedSellerId: s.kanya, idempotencyKey: 'seller-change-0002' })).rejects.toMatchObject(refusal('SELLER_UNCHANGED'));
   });
 
+  it('keeps payment corrections in sequence when a seller also changes', async () => {
+    const s = await setup();
+    const { orderId, addOnLine } = await s.draft();
+    await s.pay(s.cashier, orderId);
+    await s.t.run(async ctx => {
+      for (const sequence of [1, 2]) {
+        await ctx.db.insert('orderCorrections', {
+          orderId, sequence, kind: 'amended', actor: 'manager@example.com', reason: 'Payment review',
+          recordedAt: Date.now(), idempotencyKey: `payment-change-${sequence}`,
+        });
+      }
+      await ctx.db.patch(orderId, { correctionRevision: 2 });
+    });
+    await s.manager.mutation(api.pos.commands.changePaidSeller.changePaidSeller, {
+      orderId, lineId: addOnLine, expectedSellerId: s.bee, sellerId: s.kanya, reason: 'Shared sale', idempotencyKey: 'seller-mixed-0001',
+    });
+    expect((await s.view(orderId)).corrections.map(row => row.sequence)).toEqual([2, 1]);
+    expect((await s.corrections(orderId)).page.map(row => row.sequence)).toEqual([2, 1]);
+  });
+
   it('names a missing seller as none and refuses bad requests without writing', async () => {
     const s = await setup();
     const { orderId, serviceLine, addOnLine } = await s.draft();
@@ -285,6 +305,14 @@ describe('default seller when the bill is paid online or on new payments', () =>
     expect(await s.guestPays(orderId, { kind: 'desk_bill' }, 'gateway')).toMatchObject({ kind: 'settled' });
     expect((await s.line(addOnLine)).sellerId).toBe(s.kanya);
     expect((await s.line(serviceLine)).sellerId).toBeUndefined();
+  });
+
+  it('uses the first staff member who built a desk bill on an automatic reservation order', async () => {
+    const s = await online();
+    const { orderId, addOnLine } = await s.draft();
+    await s.t.run(ctx => ctx.db.patch(orderId, { createdBy: 'system:web' }));
+    await s.guestPays(orderId, { kind: 'desk_bill' }, 'transfer');
+    expect((await s.line(addOnLine)).sellerId).toBe(s.kanya);
   });
 
   it('credits a desk bill confirmed as a transfer to who built it, not the staff member who found the money', async () => {

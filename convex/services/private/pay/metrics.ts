@@ -6,6 +6,7 @@ import {
   firstVisits, monthValues, monthWindow, onTeam, rebookOf, startedOn,
   type MetricSettings, type MonthMetricValues,
 } from '../../../shared/staffPay/metrics';
+import { payProgrammeAt } from './programme';
 
 /**
  * Read caps per person-month: appointments per status in the month, and the person's completed
@@ -19,11 +20,10 @@ const TEAM_SCAN = 1000;
 
 export type MonthMetricsResult = { values: MonthMetricValues; partial: boolean };
 
-/** The metric windows in force. */
-export const metricSettings: (ctx: Pick<QueryCtx, 'db'>) => Promise<MetricSettings> = async () => {
-  // Staff pay PR5 reads these from the pay programme (payProgrammeAt(...).metrics).
-  return { rebookWindowDays: 60, lateCancelHours: 24 };
-};
+/** All pages of a snapshot run use the programme in force when it started. */
+export async function metricSettings(ctx: QueryCtx, at = Date.now()): Promise<MetricSettings> {
+  return (await payProgrammeAt(ctx, at)).programme.metrics;
+}
 
 /** Up to `cap` rows, counted against the invocation's read budget. `cut`: more rows exist, or the budget ran out first. */
 async function readCapped<T>(ctx: object, range: AsyncIterable<T>, cap: number): Promise<{ rows: T[]; cut: boolean }> {
@@ -78,7 +78,10 @@ async function snapshotRow(ctx: Pick<QueryCtx, 'db'>, staffId: Id<'staff'>, mont
 
 /** Writes the person's snapshot for the month, keyed by (month, staffId). A final row is never rewritten. */
 export async function upsertSnapshot(ctx: MutationCtx, staffId: Id<'staff'>, month: string, result: MonthMetricsResult, final: boolean): Promise<'inserted' | 'updated' | 'kept'> {
-  const row = await snapshotRow(ctx, staffId, month);
+  return writeSnapshot(ctx, staffId, month, result, final, await snapshotRow(ctx, staffId, month));
+}
+
+async function writeSnapshot(ctx: MutationCtx, staffId: Id<'staff'>, month: string, result: MonthMetricsResult, final: boolean, row: Doc<'staffMonthMetrics'> | null) {
   const fields = { values: result.values, partial: result.partial, final, computedAt: Date.now() };
   if (!row) {
     await ctx.db.insert('staffMonthMetrics', { staffId, month, ...fields });
@@ -93,22 +96,27 @@ export async function upsertSnapshot(ctx: MutationCtx, staffId: Id<'staff'>, mon
  * Snapshots one month for the people on the team then (`onTeam`), in creation order after `cursor`
  * (the last handled person's `_creationTime`), skipping people whose row is already final. Every read
  * counts against the invocation's read budget. Once it is spent the call stops: a person whose reads
- * ran out after someone else was written in this call is left for the next call, while the call's
- * first person is written (as partial) so each call makes progress. A person whose numbers can't be
+ * ran out after someone else was handled in this call is left for the next call, while the call's
+ * first person is written (as partial and provisional) so each call makes progress. A person whose numbers can't be
  * computed is logged and skipped. Returns where to continue, or null when the month is done.
  */
-export async function snapshotMonthPage(ctx: MutationCtx, { month, final, cursor }: { month: string; final: boolean; cursor: string | null }): Promise<string | null> {
+export async function snapshotMonthPage(ctx: MutationCtx, { month, final, cursor, runAt }: { month: string; final: boolean; cursor: string | null; runAt?: number }): Promise<string | null> {
   const budget = readBudget(ctx);
-  const settings = await metricSettings(ctx);
+  const settings = await metricSettings(ctx, runAt);
   const after = cursor === null ? null : Number(cursor);
   let last = cursor;
-  let written = 0;
   budget.range();
   for await (const staff of ctx.db.query('staff').withIndex('by_creation_time', q => after === null ? q : q.gt('_creationTime', after))) {
     if (budget.exhausted && last !== cursor) return last;
     budget.document(staff);
     const handled = String(staff._creationTime);
-    if (!onTeam(staff, month) || (await snapshotRow(ctx, staff._id, month))?.final) {
+    if (!onTeam(staff, month)) {
+      last = handled;
+      continue;
+    }
+    const existing = await snapshotRow(ctx, staff._id, month);
+    if (budget.exhausted && last !== cursor) return last;
+    if (existing?.final) {
       last = handled;
       continue;
     }
@@ -120,9 +128,8 @@ export async function snapshotMonthPage(ctx: MutationCtx, { month, final, cursor
       last = handled;
       continue;
     }
-    if (budget.exhausted && written > 0) return last;
-    await upsertSnapshot(ctx, staff._id, month, result, final);
-    written++;
+    if (budget.exhausted && last !== cursor) return last;
+    await writeSnapshot(ctx, staff._id, month, result, final && !budget.exhausted, existing);
     last = handled;
   }
   return null;

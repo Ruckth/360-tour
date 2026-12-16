@@ -193,7 +193,10 @@ export const undo = staffMutation({
     if (row.status !== 'active') refuse('UNDO_UNAVAILABLE', 'This change was already undone or cancelled.');
     if ((await newestPayVersion(ctx))?.version !== row.version) refuse('UNDO_UNAVAILABLE', 'A later change was saved. Change the setting back instead.');
     if (now - row.savedAt > UNDO_MS) refuse('UNDO_UNAVAILABLE', 'Undo is only available for a minute after saving. Change the setting back instead.');
-    const before = (await payProgrammeAt(ctx, now)).programme;
+    const inForce = await payProgrammeAt(ctx, now);
+    if (row.effectiveAt <= now && inForce.version !== row.version)
+      refuse('UNDO_UNAVAILABLE', 'Another version has started. Change the setting back instead.');
+    const before = inForce.programme;
     await ctx.db.patch(row._id, { status: 'cancelled', undone: true });
     // Scheduled rows this save took over come back.
     await restoreReplacedRows(ctx, now, row.version);
@@ -216,7 +219,8 @@ export const cancelScheduled = staffMutation({
     const now = Date.now();
     const row = await ctx.db.query('payProgrammeVersions').withIndex('by_version', q => q.eq('version', args.version)).unique();
     if (!row || row.status !== 'active' || row.effectiveAt <= now) refuse('NOT_SCHEDULED', 'Only a change that hasn’t started yet can be cancelled.');
-    await ctx.db.patch(row._id, { status: 'cancelled' });
+    // An explicit cancellation must survive Undo of a save that took over only some paths.
+    await ctx.db.patch(row._id, { status: 'cancelled', replacedBy: undefined });
     await rebaseScheduled(ctx, now);
     await appendRecordHistory(ctx, {
       entityType: 'staffPayProgramme', entityId: 'default', actor: ctx.staff.email, kind: 'cancelled',

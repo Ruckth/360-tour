@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, Component, createElement, type ComponentProps, type ComponentType, type ReactNode } from "react";
+import { act, createElement, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
@@ -46,7 +46,7 @@ vi.mock("@clerk/tanstack-react-start", () => ({
   SignOutButton: ({ children }: { children: ReactNode }) => children,
   SignInButton: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@/components/staff-pay/use-my-pay", () => ({ useMyPayAvailable: () => state.myPay }));
+vi.mock("@/components/staff-pay/use-my-pay", () => ({ myPayAvailable: () => state.myPay, useMyPayAvailable: () => state.myPay }));
 
 import { IntlProvider } from "use-intl";
 import commerce from "../../messages/commerce/en.json";
@@ -203,29 +203,12 @@ describe("Staff bookings tab strip", () => {
 });
 
 describe("/my-pay", () => {
-  class Catch extends Component<{ children: ReactNode }, { error: unknown }> {
-    state = { error: undefined as unknown };
-    static getDerivedStateFromError(error: unknown) { return { error }; }
-    render() { return this.state.error ? createElement("p", { id: "caught" }, "caught") : this.props.children; }
-  }
-  const open = async () => {
-    await act(async () => root.unmount());
-    root = createRoot(document.body.appendChild(document.createElement("div")));
-    await render(createElement(Catch, null, createElement(routeComponent(MyPayRoute))));
-  };
-
-  it("is the site's own 404 while My pay isn't available, and the page once it is", async () => {
-    // React reports the caught throw on the console.
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const caught = vi.spyOn(Catch, "getDerivedStateFromError");
-    await open();
-    // The root's not-found, as for a URL no route matches (src/start-app/not-found.ts globalNotFound).
-    expect(caught.mock.calls[0]?.[0]).toMatchObject({ isNotFound: true, routeId: rootRouteId });
-    expect(document.body.textContent).not.toContain("My pay");
-    caught.mockClear();
+  it("returns the site's global 404 before rendering while My pay is unavailable", async () => {
+    const beforeLoad = MyPayRoute.options.beforeLoad as () => void;
+    expect(beforeLoad).toThrow(expect.objectContaining({ isNotFound: true, routeId: rootRouteId }));
     state.myPay = true;
-    await open();
-    expect(caught).not.toHaveBeenCalled();
+    expect(beforeLoad).not.toThrow();
+    await render(createElement(routeComponent(MyPayRoute)));
     expect(document.querySelector("h1")?.textContent).toBe("My pay");
     expect(document.body.textContent).toContain("Not available yet.");
   });

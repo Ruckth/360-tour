@@ -68,7 +68,7 @@ export const run = internalMutation({
     const month = args.month, final = args.final ?? false, queue = args.queue ?? [];
     let next: string | null = null;
     try {
-      next = await snapshotMonthPage(ctx, { month, final, cursor: args.cursor });
+      next = await snapshotMonthPage(ctx, { month, final, runAt, cursor: args.cursor });
     } catch (error) {
       console.error(`Staff pay metrics: ${month} stopped; the next run picks it up again`, error);
     }

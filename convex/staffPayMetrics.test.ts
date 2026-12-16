@@ -7,6 +7,7 @@ import type { MutationCtx } from './_generated/server';
 import { READ_BUDGET_DOCUMENTS, readBudget } from './lib/readBudget';
 import schema from './schema';
 import { metricSettings, monthMetrics, snapshotMonthPage, upsertSnapshot } from './services/private/pay/metrics';
+import { PAY_DEFAULTS } from './shared/staffPay/programme';
 import { resortDateTime } from './shared/time';
 import { insertFixture } from './testing/completeFixture.test-support';
 
@@ -93,6 +94,27 @@ describe('staff pay metric snapshots', () => {
     expect(await s.snapshot(s.mali, '2026-10')).toMatchObject({ partial: false, values: { servicesDone: 1, serviceSales: 100000, monthsAtShop: 17 } });
     expect((await s.snapshot(s.mali, '2026-12'))?.values).toEqual({ serviceSales: 100000, servicesDone: 1, addOnRate: 0, rebookRate: 0, lateCancels: 0, monthsAtShop: 19 });
     expect((await s.snapshot(s.mali, '2025-12'))?.values).toMatchObject({ servicesDone: 0, monthsAtShop: 7 });
+  });
+
+  it('uses the configured rebook and cancellation windows as of the start of the run', async () => {
+    const s = await setup();
+    await s.t.run(async ctx => {
+      await s.visit(ctx, s.mali, at('2026-11-05'), { attendeeId: s.guestA });
+      await s.visit(ctx, s.mali, at('2026-12-05'), { attendeeId: s.guestA });
+      await s.visit(ctx, s.mali, at('2026-12-06'), {
+        status: 'cancelled', cancelledBy: 'desk@example.com', cancelledAt: at('2026-12-06', '06:00'),
+      });
+      await ctx.db.insert('payProgrammeVersions', {
+        version: 1, status: 'active', effectiveFrom: '2026-12-10', effectiveAt: at('2026-12-10'),
+        programme: { ...PAY_DEFAULTS, metrics: { rebookWindowDays: 14, lateCancelHours: 4 } },
+        changes: [], money: false, savedAt: at('2026-12-10'), savedByEmail: 'owner@example.com',
+      });
+    });
+    const page = (runAt: number) => s.t.run(ctx => snapshotMonthPage(ctx, { month: '2026-12', final: false, cursor: null, runAt }));
+    await page(at('2026-12-09'));
+    expect((await s.snapshot(s.mali, '2026-12'))?.values).toMatchObject({ rebookRate: 10000, lateCancels: 1 });
+    await page(at('2026-12-11'));
+    expect((await s.snapshot(s.mali, '2026-12'))?.values).toMatchObject({ rebookRate: 0, lateCancels: 0 });
   });
 
   it('only rewrites the current month on a second run the same day', async () => {
@@ -197,6 +219,23 @@ describe('reads within the budget', () => {
     expect(await s.snapshot(s.nok, '2026-12')).toBeNull();
     expect(await page(cursor)).toBeNull();
     expect(await s.snapshot(s.nok, '2026-12')).toMatchObject({ partial: false, values: { servicesDone: 5 } });
+  });
+
+  it('defers a person whose budget was spent skipping an already final row', async () => {
+    const s = await setup();
+    await s.t.run(async ctx => {
+      await s.visit(ctx, s.nok, at('2026-11-11'));
+      const result = await monthMetrics(ctx, { staff: (await ctx.db.get(s.mali))!, month: '2026-11', settings: await metricSettings(ctx) });
+      await upsertSnapshot(ctx, s.mali, '2026-11', result, true);
+    });
+    const cursor = await s.t.run(async ctx => {
+      readBudget(ctx).documents = READ_BUDGET_DOCUMENTS - 3;
+      return snapshotMonthPage(ctx, { month: '2026-11', final: true, cursor: null });
+    });
+    expect(cursor).not.toBeNull();
+    expect(await s.snapshot(s.nok, '2026-11')).toBeNull();
+    await s.t.run(ctx => snapshotMonthPage(ctx, { month: '2026-11', final: true, cursor }));
+    expect(await s.snapshot(s.nok, '2026-11')).toMatchObject({ final: true, partial: false, values: { servicesDone: 1 } });
   });
 
   it("writes a call's first person as partial when the budget is already spent", async () => {

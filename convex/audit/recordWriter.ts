@@ -21,3 +21,10 @@ export function recordAt(ctx: QueryCtx, entityType: string, entityId: string, at
   .withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', entityType).eq('entityId', entityId).lte('recordedAt', at))
   .order('desc').first();
 }
+
+/** The first actor for an event, in insertion order, regardless of subsequent edits. */
+export async function firstRecordActor(ctx: QueryCtx, entityType: string, entityId: string, kind: string) {
+  const row = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_kind', q =>
+    q.eq('entityType', entityType).eq('entityId', entityId).eq('kind', kind)).first();
+  return row?.actor;
+}

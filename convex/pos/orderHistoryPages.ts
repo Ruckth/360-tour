@@ -24,8 +24,8 @@ export const corrections = staffQuery({
   capability: 'checkout', args, handler: async (ctx, input) => {
   await authorize(ctx, ctx.staff, input.orderId, input.paginationOpts.numItems);
   // Staff pay: a seller change moves no money, so it is not a payment correction (order history shows it).
-  const page = await ctx.db.query('orderCorrections').withIndex('by_orderId_and_sequence', q => q.eq('orderId', input.orderId)).order('desc')
-    .filter(q => q.neq(q.field('kind'), 'seller')).paginate(input.paginationOpts);
+  const page = await ctx.db.query('orderCorrections').withIndex('by_orderId_and_sellerAfter_and_sequence', q =>
+    q.eq('orderId', input.orderId).eq('sellerAfter', undefined)).order('desc').paginate(input.paginationOpts);
   // The same masked projection as the receipt: prepaid credit restorations name no account.
   return { ...page, page: await maskedCorrections(ctx, page.page) };
 } });

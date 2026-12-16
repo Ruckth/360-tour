@@ -762,7 +762,7 @@ export const posTables = {
       voucherId: v.id('vouchers'), creditedVoucherId: v.id('vouchers'), paid: v.number(), goodwill: v.number(),
     }))),
 	})
-		.index('by_orderId_and_sequence', ['orderId', 'sequence'])
+		.index('by_orderId_and_sellerAfter_and_sequence', ['orderId', 'sellerAfter', 'sequence'])
 		.index('by_idempotencyKey', ['idempotencyKey']),
 
 

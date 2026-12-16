@@ -11,6 +11,7 @@ export const auditTables = {
   appointmentAudit: v.optional(appointmentAudit),
   reason: v.optional(v.string()), before: v.optional(v.any()), after: v.optional(v.any())
  }).index('by_appointmentId_and_at', ['appointmentId', 'at']).index('by_entityType_and_entityId_and_recordedAt', ['entityType', 'entityId', 'recordedAt'])
+   .index('by_entityType_and_entityId_and_kind', ['entityType', 'entityId', 'kind'])
    .index('by_entityType_and_recordedAt', ['entityType', 'recordedAt']),
 
  configurationHistoryIndex: defineTable({

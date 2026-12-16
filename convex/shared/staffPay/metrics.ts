@@ -2,7 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import { monthOf, shiftMonth } from '../calendar';
 import { isCalendarDate } from '../dates';
 import { BASIS_POINTS, roundRatio } from '../money';
-import { includedServiceVat } from '../serviceVat';
+import { includedServiceVat, revenueRemaining } from '../serviceVat';
 import { DAY_MS, resortMidnight, resortTodayIso } from '../time';
 
 /**
@@ -34,7 +34,7 @@ export const METRICS_FINAL_DAY = 3;
 
 /** The appointment fields the metrics read. */
 export type MetricAppointment = Pick<Doc<'appointments'>,
-  'staffId' | 'status' | 'start' | 'attendeeId' | 'addOns' | 'amountPaid' | 'amountRefunded' | 'receiptVatShare' | 'coverage' | 'cancelledAt' | 'cancelledBy'>;
+  'staffId' | 'status' | 'start' | 'price' | 'rangeOffer' | 'rangeFinal' | 'paymentStatus' | 'attendeeId' | 'addOns' | 'amountPaid' | 'amountRefunded' | 'receiptVatShare' | 'coverage' | 'cancelledAt' | 'cancelledBy'>;
 
 /** `[from, to)`: resort midnight on the month's 1st up to resort midnight on the next month's 1st. */
 export function monthWindow(month: string): { from: number; to: number } {
@@ -51,14 +51,16 @@ export function shareBps(part: number, whole: number): number {
  * share of the receipt's VAT (or the included service VAT when the receipt share is unknown). A visit
  * covered by a package session adds nothing here.
  */
-export function visitNet(visit: Pick<MetricAppointment, 'amountPaid' | 'amountRefunded' | 'receiptVatShare' | 'coverage'>): number {
-  if (visit.coverage) return 0;
+export function visitNet(visit: Pick<MetricAppointment, 'amountPaid' | 'amountRefunded' | 'receiptVatShare' | 'coverage' | 'price' | 'rangeOffer' | 'rangeFinal' | 'paymentStatus'>): number {
+  if (visit.coverage || (visit.rangeOffer && (!visit.rangeFinal || visit.paymentStatus === 'unpaid'))) return 0;
   const collected = Math.max(0, visit.amountPaid - visit.amountRefunded);
   if (collected === 0) return 0;
-  const vat = visit.receiptVatShare !== undefined
-    ? roundRatio(BigInt(visit.receiptVatShare) * BigInt(collected), visit.amountPaid)
-    : includedServiceVat(collected);
-  return collected - vat;
+  // A deposit above the agreed final price is refundable, never earned revenue.
+  const gross = visit.rangeFinal ? visit.price : visit.amountPaid;
+  const earned = Math.min(gross, collected);
+  return visit.receiptVatShare === undefined
+    ? earned - includedServiceVat(earned)
+    : revenueRemaining(earned, gross, visit.receiptVatShare);
 }
 
 /** Completed visits with at least one add-on, out of all completed visits. */
@@ -147,12 +149,11 @@ export function monthsAtShop(firstDay: string, month: string): number {
 
 /**
  * The month needs a snapshot for this person: they were on the team by its end (added, or hired,
- * before it ended) and not archived before it started. Archiving stamps `updatedAt`, so an archived
- * person's `updatedAt` is when they left.
+ * before it ended) and not archived before it started. Older records fall back to the last update until their first edit.
  */
-export function onTeam(staff: Pick<Doc<'staff'>, 'createdAt' | 'hireDate' | 'status' | 'updatedAt'>, month: string): boolean {
+export function onTeam(staff: Pick<Doc<'staff'>, 'createdAt' | 'hireDate' | 'status' | 'archivedAt' | 'updatedAt'>, month: string): boolean {
   const joined = [startedOn(staff), resortTodayIso(staff.createdAt)].sort()[0];
-  return monthOf(joined) <= month && (staff.status === 'active' || staff.updatedAt >= monthWindow(month).from);
+  return monthOf(joined) <= month && (staff.status === 'active' || (staff.archivedAt ?? staff.updatedAt) >= monthWindow(month).from);
 }
 
 /**

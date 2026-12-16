@@ -1,8 +1,9 @@
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
 import { appendRecordHistory } from '../../../audit/model';
+import { budgetPage } from '../../../lib/readBudget';
 import { refuse } from '../../../shared/refuse';
-import { foldPlan, planChangeProblems, unconsentedDrop, type PlanChange } from '../../../shared/staffPay/plans';
+import { foldPlan, isSalaryLower, planChangeProblems, unconsentedDrop, type PlanChange } from '../../../shared/staffPay/plans';
 import type { PayProgramme } from '../../../shared/staffPay/programme';
 import { groupIdFor } from '../../../shared/staffPay/rates';
 import { resortMidnight, resortTodayIso } from '../../../shared/time';
@@ -21,7 +22,7 @@ export async function planRows(ctx: QueryCtx, staffId: Id<'staff'>): Promise<Pla
     .withIndex('by_staffId_and_effectiveFrom', q => q.eq('staffId', staffId))
     .take(MAX_ROWS + 1);
   if (rows.length > MAX_ROWS) refuse('TOO_MANY_PLAN_ROWS', 'This person has too many pay plan changes to read.');
-  return rows;
+  return budgetPage(ctx, { page: rows }).page;
 }
 
 /** The newest row written for a person, whatever its date or status: the concurrency token for `set`. */
@@ -38,6 +39,7 @@ export function planAt(rows: readonly PlanRow[], isoDate: string, programme: Pay
     salary: plan.salary,
     floor: plan.floor,
     latestRowId: latestRow(rows)?._id ?? null,
+    cancellations: rows.filter(row => row.status === 'cancelled').length,
   };
 }
 
@@ -55,9 +57,12 @@ export const scheduledRows = (rows: readonly PlanRow[], today: string) =>
 
 /** Active people first, then (when asked) archived ones, up to TEAM_LIMIT. */
 export async function teamStaff(ctx: QueryCtx, includeArchived: boolean) {
-  const active = await ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'active')).take(TEAM_LIMIT);
-  if (!includeArchived || active.length >= TEAM_LIMIT) return active;
-  return [...active, ...await ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'archived')).take(TEAM_LIMIT - active.length)];
+  const people = await ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'active')).take(TEAM_LIMIT + 1);
+  if (includeArchived && people.length <= TEAM_LIMIT) {
+    people.push(...await ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'archived')).take(TEAM_LIMIT + 1 - people.length));
+  }
+  if (people.length > TEAM_LIMIT) refuse('TOO_MANY_STAFF', 'Too many staff to show safely. Narrow the list or contact support.');
+  return budgetPage(ctx, { page: people }).page;
 }
 
 /** Active people on each level and earning in each group today (followers count in their level's group). */
@@ -86,6 +91,7 @@ export async function plansNaming(ctx: QueryCtx, today: string, kind: 'level' | 
       ? await ctx.db.query('staffPayPlans').withIndex('by_change_levelId_and_status', q => q.eq('change.levelId', id).eq('status', 'active')).take(NAMING_SCAN + 1)
       : await ctx.db.query('staffPayPlans').withIndex('by_change_group_groupId_and_status', q => q.eq('change.group.groupId', id).eq('status', 'active')).take(NAMING_SCAN + 1);
     if (rows.length > NAMING_SCAN) refuse('TOO_MANY_PLAN_ROWS', 'Too many pay plans name this to check. Move people off it first.');
+    budgetPage(ctx, { page: rows });
     if (rows.some(row => row.effectiveFrom > today)) return true;
     for (const row of rows) people.add(row.staffId);
   }
@@ -111,7 +117,11 @@ export async function writePlanRow(ctx: MutationCtx, args: {
   const problems = planChangeProblems(args.change, programme);
   if (problems.length) refuse('INVALID_PAY_PLAN', problems[0]!, { problems });
   const rows = await planRows(ctx, args.staffId);
-  const consent = args.source === 'manual' && args.writtenConsent === true;
+  if (rows.length >= MAX_ROWS) refuse('TOO_MANY_PLAN_ROWS', 'This person has reached the limit of 500 pay plan changes.');
+  const before = foldPlan(rows, args.effectiveFrom);
+  // A checked box on a raise must never authorize a cut after an intervening change.
+  const consent = args.source === 'manual' && args.writtenConsent === true
+    && args.change.salary !== undefined && isSalaryLower(before.salary, args.change.salary);
   const row = {
     staffId: args.staffId, effectiveFrom: args.effectiveFrom, recordedAt: now, change: args.change, source: args.source,
     ...(args.requestId !== undefined ? { requestId: args.requestId } : {}), reason: args.reason,
@@ -124,7 +134,6 @@ export async function writePlanRow(ctx: MutationCtx, args: {
       : 'A rule or request never lowers a salary.');
   }
   if (drop) refuse('SALARY_DECREASE_LATER', 'A later salary change would then lower the salary. Change or cancel it first.');
-  const before = foldPlan(rows, args.effectiveFrom);
   const rowId = await ctx.db.insert('staffPayPlans', row);
   await appendRecordHistory(ctx, {
     entityType: 'staffPayPlan', entityId: args.staffId, actor: args.actor,

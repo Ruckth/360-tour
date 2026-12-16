@@ -20,7 +20,7 @@ const CONDITIONS: ConditionView[] = [
 ];
 type CardProps = ComponentProps<typeof StaffLevelCard>;
 const props = (extra: Partial<CardProps> = {}): CardProps => ({
-  business: "Auralis Cove Retreat", name: "Kanya Srisuk", level: LEVELS[1], since: "1 Jun 2025",
+  business: "Auralis Cove Retreat", staffId: "staff-01", name: "Kanya Srisuk", level: LEVELS[1], since: "1 Jun 2025",
   next: { name: "Senior", monthsMet: 2, monthsNeeded: 3 },
   ladder: { levels: LEVELS, heldIndex: 1, conditions: CONDITIONS, months: 3 },
   ...extra,
@@ -118,8 +118,11 @@ describe("Staff level card", () => {
     await render({ celebrateKey: 5 });
     await render({ celebrateKey: 4 });
     expect(flips()).toHaveLength(1);
-    // Someone else's level-up on the same device still plays.
-    await render({ name: "Ying Panya", celebrateKey: 5 });
+    expect(localStorage.key(0)).toBe("staff-pay:level-card:staff-01");
+    await render({ name: "New name", celebrateKey: 5 });
+    expect(flips()).toHaveLength(1);
+    // A second person with the same display name is independent.
+    await render({ staffId: "staff-02", celebrateKey: 5 });
     expect(flips()).toHaveLength(2);
   });
 

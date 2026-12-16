@@ -170,7 +170,7 @@ export async function archiveStaffRecord(ctx: MutationCtx, staff: Doc<'staff'>, 
 		await logService(ctx, service, { ...service, ...changes }, actor, 'staff_archived');
 		servicesUpdated++;
 	}
-	await ctx.db.patch(staff._id, { status: 'archived', archivedServiceIds: [...new Set([...(staff.archivedServiceIds ?? []), ...archivedServiceIds])], updatedAt: Date.now() });
+	await ctx.db.patch(staff._id, { status: 'archived', archivedAt: staff.status === 'archived' ? staff.archivedAt ?? staff.updatedAt : Date.now(), archivedServiceIds: [...new Set([...(staff.archivedServiceIds ?? []), ...archivedServiceIds])], updatedAt: Date.now() });
 	return { servicesUpdated };
 }
 

@@ -92,6 +92,7 @@ export const servicesTables = {
 	staff: defineTable({
 		name: v.string(),
 		/** Retained on archive; restoration validates each surviving service. */
+		archivedAt: v.optional(v.number()),
 		archivedServiceIds: v.optional(v.array(v.id('services'))),
 		role: v.string(),
 		avatarUrl: v.optional(v.string()),

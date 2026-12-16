@@ -14,7 +14,7 @@ const settings = { rebookWindowDays: 60, lateCancelHours: 24 };
 const covered = { grantId: 'k_grant' as Id<'sessionGrants'>, useId: 'k_use' as Id<'sessionUses'> };
 const addOn = { addOnId: 'k_addon' as Id<'serviceAddOns'>, name: 'Hot stones', minutes: 15, price: 30000 };
 const row = (over: Partial<MetricAppointment> = {}): MetricAppointment => ({
-  staffId: mali, status: 'completed', start: at('2026-11-10'), amountPaid: 107000, amountRefunded: 0, ...over,
+  staffId: mali, status: 'completed', price: 107000, paymentStatus: 'paid', start: at('2026-11-10'), amountPaid: 107000, amountRefunded: 0, ...over,
 });
 const cancel = (hoursBefore: number, cancelledBy: string | undefined) =>
   row({ status: 'cancelled', amountPaid: 0, start: at('2026-11-10', '15:00'), cancelledAt: at('2026-11-10', '15:00') - hoursBefore * 3_600_000, cancelledBy });
@@ -34,6 +34,20 @@ describe('service sales', () => {
     expect(visitNet(row({ amountRefunded: 53500, receiptVatShare: 7000 }))).toBe(50000);
     expect(visitNet(row({ amountRefunded: 107000 }))).toBe(0);
     expect(visitNet(row({ amountRefunded: 200000 }))).toBe(0);
+  });
+  it('excludes an unsettled deposit and caps revenue at the final price before and after surplus refunds', () => {
+    const rangeOffer = {
+      version: '1', serviceId: 'svc' as Id<'services'>, serviceSlug: 'spa', serviceName: 'Spa', durationMin: 60,
+      start: at('2026-11-10'), currency: 'THB', minimum: 100000, maximum: 200000, deposit: 120000, dueNow: 120000,
+      conditions: 'Agreed', cancellationPolicy: 'Refundable',
+    };
+    const rangeFinal = { price: 107000, condition: 'Agreed', by: 'desk', at: at('2026-11-10') };
+    const deposit = row({ rangeOffer, amountPaid: 120000, receiptVatShare: 7000 });
+    expect(visitNet(deposit)).toBe(0);
+    expect(visitNet({ ...deposit, rangeFinal, paymentStatus: 'unpaid' })).toBe(0);
+    expect(visitNet({ ...deposit, rangeFinal })).toBe(100000);
+    expect(visitNet({ ...deposit, rangeFinal, amountRefunded: 13000 })).toBe(100000);
+    expect(visitNet({ ...deposit, rangeFinal, amountRefunded: 66500 })).toBe(50000);
   });
   it('adds nothing for a visit covered by a package session', () => {
     expect(visitNet(row({ coverage: covered, amountPaid: 0 }))).toBe(0);
@@ -180,6 +194,7 @@ describe('on the team', () => {
   });
   it('keeps people archived during the month and drops those archived before it started', () => {
     expect(onTeam(person({ status: 'archived', updatedAt: at('2026-11-15') }), '2026-11')).toBe(true);
+    expect(onTeam(person({ status: 'archived', archivedAt: at('2026-11-15'), updatedAt: at('2026-12-07') }), '2026-12')).toBe(false);
     expect(onTeam(person({ status: 'archived', updatedAt: at('2026-11-15') }), '2026-12')).toBe(false);
     expect(onTeam(person({ status: 'archived', updatedAt: at('2026-11-30', '23:59') }), '2026-12')).toBe(false);
   });

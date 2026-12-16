@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { StaffPicker } from "@/components/admin/StaffPicker";
 import { StaffTag } from "@/components/admin/StaffTag";
@@ -25,7 +25,7 @@ const REASON_MAX = 300;
  * payment is credited. On a paid bill (`paid`) the change needs a reason and Save, and is kept in
  * the bill's history.
  */
-export function SellerSheet({ open, onOpenChange, lineName, staff, current, viewerStaffId, paid = false, onSave, onReset }: {
+export function SellerSheet({ open, onOpenChange, lineName, staff, current, viewerStaffId, paid = false, onSave, onReset, onRefresh }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   lineName: string;
@@ -34,6 +34,8 @@ export function SellerSheet({ open, onOpenChange, lineName, staff, current, view
   current: Id<"staff"> | null;
   viewerStaffId: Id<"staff"> | null;
   paid?: boolean;
+  /** A paid row changed while the sheet was open. */
+  onRefresh?: () => void;
   /** Saves the choice: an error sentence to show, or null once saved (the sheet then closes). */
   onSave: (sellerId: Id<"staff">, reason: string) => Promise<string | null>;
   /** Open bill only: clears the pick. Same answer as onSave. */
@@ -43,7 +45,12 @@ export function SellerSheet({ open, onOpenChange, lineName, staff, current, view
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent header={<SheetTitle>Who sold this?</SheetTitle>}>
         <SheetDescription className="[overflow-wrap:anywhere]">{lineName}</SheetDescription>
-        <SellerChooser staff={staff} current={current} viewerStaffId={viewerStaffId} paid={paid} onSave={onSave} onReset={onReset} onDone={() => onOpenChange(false)} />
+        {onRefresh ? (
+          <div className="grid gap-3">
+            <p role="alert">Someone changed the seller. Review the latest selection before saving.</p>
+            <Button size="sm" onClick={onRefresh}>Review seller</Button>
+          </div>
+        ) : <SellerChooser staff={staff} current={current} viewerStaffId={viewerStaffId} paid={paid} onSave={onSave} onReset={onReset} onDone={() => onOpenChange(false)} />}
       </SheetContent>
     </Sheet>
   );
@@ -66,8 +73,10 @@ function SellerChooser({ staff, current, viewerStaffId, paid, onSave, onReset, o
     setError("");
     const failed = sellerId ? await onSave(sellerId, reason.trim()) : (await onReset?.()) ?? null;
     setSaving(false);
-    if (failed) setError(failed);
-    else onDone();
+    if (failed) {
+      if (!paid) setPicked(current);
+      setError(failed);
+    } else onDone();
   }
 
   if (!staff) return <Spinner label="Loading the team" />;
@@ -119,11 +128,11 @@ function SellerChooser({ staff, current, viewerStaffId, paid, onSave, onReset, o
  * Screen only: the printed receipt never names a seller.
  */
 export function PaidSeller({ view, line, canChange }: { view: OrderView; line: OrderLine; canChange: boolean }) {
-  const [open, setOpen] = useState(false);
-  // One key per opening, so a retry after a lost answer is recorded once; and the seller seen then,
-  // so a change someone else made meanwhile is refused rather than overwritten.
-  const key = useRef("");
-  const seen = useRef<Id<"staff"> | null>(null);
+  // Keep the original seller and one idempotency key together until the change is reviewed.
+  const [edit, setEdit] = useState<{ key: string; seen: Id<"staff"> | null } | null>(null);
+  const current = line.sellerId ?? null;
+  const begin = () => setEdit({ key: newAttemptKey(), seen: current });
+  const open = edit !== null;
   const catalog = useQuery(api.pos.catalog.stableCatalog, open ? {} : "skip");
   const change = useMutation(api.pos.commands.changePaidSeller.changePaidSeller);
   const seller = line.sellerId ? view.sellers?.[line.sellerId] ?? null : null;
@@ -133,20 +142,22 @@ export function PaidSeller({ view, line, canChange }: { view: OrderView; line: O
       {seller ? <StaffTag staff={seller} /> : <span className="font-medium text-amber-800 dark:text-amber-300">No seller</span>}
       {canChange ? (
         <>
-          <Button variant="ghost" size="sm" aria-label={`Change who sold ${line.name}`} onClick={() => { key.current = newAttemptKey(); seen.current = line.sellerId ?? null; setOpen(true); }}>
+          <Button variant="ghost" size="sm" aria-label={`Change who sold ${line.name}`} onClick={begin}>
             Change
           </Button>
           <SellerSheet
             open={open}
-            onOpenChange={setOpen}
+            onOpenChange={(next) => { if (!next) setEdit(null); }}
+            onRefresh={edit && edit.seen !== current ? begin : undefined}
             paid
             lineName={line.name}
             staff={catalog?.staff}
-            current={line.sellerId ?? null}
+            current={current}
             viewerStaffId={catalog?.viewerStaffId ?? null}
             onSave={async (sellerId, reason) => {
               try {
-                await change({ orderId: view.order._id, lineId: line._id, expectedSellerId: seen.current, sellerId, reason, idempotencyKey: key.current });
+                if (!edit) return "Open the bill again.";
+                await change({ orderId: view.order._id, lineId: line._id, expectedSellerId: edit.seen, sellerId, reason, idempotencyKey: edit.key });
                 return null;
               } catch (err) {
                 return errorText(err, "That didn't save. Try again.");

@@ -1,4 +1,6 @@
-/** Whether the signed-in person has My pay (linked, self-view on). Stub: staff pay PR9 makes it a query. */
+/** The self-service page stays unavailable until the linked-account query ships. */
+export const myPayAvailable = () => false;
+
 export function useMyPayAvailable(): boolean {
-  return false;
+  return myPayAvailable();
 }

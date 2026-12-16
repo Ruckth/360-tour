@@ -197,6 +197,30 @@ describe('staff pay programme', () => {
     ]);
   });
 
+  it('does not revive an explicitly cancelled change on undo of a partial replacement', async () => {
+    const s = await setup();
+    await s.ladder();
+    const original = await s.save(p => {
+      p.groups[0]!.rates.service = pct(800);
+      p.levels[0]!.groupId = 'none';
+    }, { reason: 'January' });
+    const replacement = await s.save(p => { p.groups[0]!.rates.service = pct(900); }, { reason: 'February', effectiveFrom: '2027-02-01' });
+    await s.cancel(original.version);
+    await s.undo(replacement.version);
+    expect((await s.current()).scheduled).toEqual([]);
+  });
+
+  it('refuses undo after a scheduled version has already inherited the change at midnight', async () => {
+    const s = await setup();
+    await s.ladder();
+    await s.save(p => { p.groups[0]!.rates.service = pct(800); }, { reason: 'January' });
+    clock = resortMidnight('2027-01-01') - 10000;
+    const instant = await s.save(p => { p.levels[0]!.name = 'Junior'; });
+    clock += 20000;
+    await expect(s.undo(instant.version)).rejects.toThrow('Another version has started');
+    expect((await s.current()).programme.levels[0]!.name).toBe('Junior');
+  });
+
   it('refuses to remove a level or group someone is on or will be on, or a group with a rate change waiting', async () => {
     const s = await setup();
     await s.ladder();

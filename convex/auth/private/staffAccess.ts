@@ -40,6 +40,17 @@ export function findStaffGrantByEmail(ctx: QueryCtx, email: string) {
   return ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', email)).unique();
 }
 
+/** Attribution only. Ignore an unclaimed invitation if a bound grant also exists. */
+export async function staffTokenForEmail(ctx: QueryCtx, email: string) {
+  const grants = await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', email)).take(2);
+  return grants.find(grant => grant.tokenIdentifier)?.tokenIdentifier;
+}
+
+export async function staffEmailForToken(ctx: QueryCtx, tokenIdentifier: string) {
+  const grant = await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', tokenIdentifier)).first();
+  return grant?.email ?? null;
+}
+
 type StaffIdentity = Pick<UserIdentity, 'email' | 'emailVerified' | 'tokenIdentifier'>;
 
 export function boundStaffGrant(ctx: QueryCtx, identity: StaffIdentity | null) {
