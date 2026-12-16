@@ -481,6 +481,7 @@ import type * as services_commands_uploadStaffAvatar from "../services/commands/
 import type * as services_intake from "../services/intake.js";
 import type * as services_maintenance from "../services/maintenance.js";
 import type * as services_model from "../services/model.js";
+import type * as services_pay_metricSnapshots from "../services/pay/metricSnapshots.js";
 import type * as services_payments_stripe from "../services/payments/stripe.js";
 import type * as services_private_addOns from "../services/private/addOns.js";
 import type * as services_private_administration from "../services/private/administration.js";
@@ -489,6 +490,7 @@ import type * as services_private_appointmentFinance from "../services/private/a
 import type * as services_private_appointmentReturns from "../services/private/appointmentReturns.js";
 import type * as services_private_costSchedule from "../services/private/costSchedule.js";
 import type * as services_private_intake from "../services/private/intake.js";
+import type * as services_private_pay_metrics from "../services/private/pay/metrics.js";
 import type * as services_private_photos from "../services/private/photos.js";
 import type * as services_private_profitHistory from "../services/private/profitHistory.js";
 import type * as services_private_profitPackages from "../services/private/profitPackages.js";
@@ -1117,6 +1119,7 @@ declare const fullApi: ApiFromModules<{
   "services/intake": typeof services_intake;
   "services/maintenance": typeof services_maintenance;
   "services/model": typeof services_model;
+  "services/pay/metricSnapshots": typeof services_pay_metricSnapshots;
   "services/payments/stripe": typeof services_payments_stripe;
   "services/private/addOns": typeof services_private_addOns;
   "services/private/administration": typeof services_private_administration;
@@ -1125,6 +1128,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/appointmentReturns": typeof services_private_appointmentReturns;
   "services/private/costSchedule": typeof services_private_costSchedule;
   "services/private/intake": typeof services_private_intake;
+  "services/private/pay/metrics": typeof services_private_pay_metrics;
   "services/private/photos": typeof services_private_photos;
   "services/private/profitHistory": typeof services_private_profitHistory;
   "services/private/profitPackages": typeof services_private_profitPackages;
