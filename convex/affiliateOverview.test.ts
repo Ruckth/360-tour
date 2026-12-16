@@ -189,7 +189,11 @@ it('sums guest credit from every ledger line, milestone bonuses and their revers
 it('owes what partner lines hold until a statement takes them, plus on-hold commission still to be earned', async () => {
   const s = await setup();
   const anna = await s.partner('anna', 'creator');
-  const statementId = await s.t.run(ctx => ctx.db.insert('affiliateStatements', { affiliateId: anna, periodFrom: '2026-11-01', periodTo: '2026-11-30', status: 'paid', createdAt: 1, revision: 0 }));
+  const statementId = await s.t.run(ctx => ctx.db.insert('affiliateStatements', {
+    affiliateId: anna, periodFrom: '2026-11-01', periodTo: '2026-11-30', status: 'paid', createdAt: 1, revision: 0,
+    commission: 10_000, reversals: 0, carriedIn: 0, gross: 10_000, net: 10_000, checks: [], checkedAt: 1, programVersion: 1,
+    minPayout: 0, carryOver: true, payBy: '2026-12-05', lineCount: 1, paidAt: 1, paidOn: '2026-12-05',
+  }));
   // Reopened after it earned: back in Review, its unpaid earn line still stands.
   const reopened = await s.credit(JAN, { stage: 'review', state: 'pending', payee: asPartner(anna), eligibleNet: 200_000, expected: 20_000 });
   await s.line(reopened, asPartner(anna), 'earn', 20_000);
@@ -205,9 +209,50 @@ it('owes what partner lines hold until a statement takes them, plus on-hold comm
   if (!january.enabled) throw new Error('Programme is on');
   expect(january.owed).toBe(20_000 + 25_000 + 2_000 + 8_000);
   expect(january.top).toMatchObject([{ name: 'anna', owed: 55_000 }]);
-  // The partner's balances read the same unpaid lines.
+  // The partner's balances read the same: unpaid lines payable, on hold only what is still to be earned.
   const balances = await s.admin.query(api.marketing.referralLedger.partnerBalances, {});
-  expect(balances.rows.find(row => row.affiliateId === anna)?.payable).toBe(20_000 + 20_000);
+  expect(balances.rows.find(row => row.affiliateId === anna)).toMatchObject({ payable: 20_000 + 20_000, onHold: 5_000 + 2_000 + 8_000 });
+});
+
+it("partner balances: on hold less what is held, closed-unpaid statements payable, paid this year by transfer date; the Overview's owed agrees", async () => {
+  const s = await setup();
+  const anna = await s.partner('anna', 'creator');
+  const ben = await s.partner('ben', 'driver');
+  const statement = (affiliateId: Id<'marketingAffiliates'>, periodFrom: string, periodTo: string, fields: Partial<Doc<'affiliateStatements'>> & Pick<Doc<'affiliateStatements'>, 'status' | 'gross'>) =>
+    s.t.run(ctx => ctx.db.insert('affiliateStatements', {
+      affiliateId, periodFrom, periodTo, createdAt: 1, revision: 0, commission: fields.gross, reversals: 0, carriedIn: 0, net: fields.gross,
+      checks: [], checkedAt: 1, programVersion: 1, minPayout: 0, carryOver: true, payBy: periodTo, lineCount: 1, ...fields,
+    }));
+  // Paid on 31 December (last resort year), on 5 January and (net of withholding) on 19 January.
+  await statement(anna, '2026-12-01', '2026-12-15', { status: 'paid', gross: 9_000, paidAt: 1, paidOn: '2026-12-31' });
+  await statement(anna, '2026-12-16', '2026-12-31', { status: 'paid', gross: 7_000, paidAt: 1, paidOn: '2027-01-05' });
+  await statement(anna, '2027-01-01', '2027-01-15', { status: 'paid', gross: 5_000, net: 4_500, paidAt: 1, paidOn: '2027-01-19' });
+  // Closed, not paid yet: still owed. A carried balance waits for the next statement.
+  const closed = await statement(anna, '2027-01-16', '2027-01-31', { status: 'closed', gross: 30_000 });
+  await statement(ben, '2027-01-16', '2027-01-31', { status: 'closed', gross: 12_000 });
+  await statement(ben, '2026-12-16', '2026-12-31', { status: 'carried', gross: 300, net: 0, carriedTo: '2027-01-31' });
+  // Re-approved after it earned: the release only earns the difference.
+  const again = await s.credit(JAN, { stage: 'on_hold', payee: asPartner(anna), eligibleNet: 250_000, expected: 25_000 });
+  await s.line(again, asPartner(anna), 'earn', 20_000);
+  const onStatement = await s.credit(JAN + 1, { stage: 'payable', payee: asPartner(anna), eligibleNet: 300_000, expected: 30_000 });
+  await s.line(onStatement, asPartner(anna), 'earn', 30_000, { statementId: closed });
+  await s.credit(JAN + 2, { stage: 'tracked', payee: asPartner(ben), eligibleNet: 10_000 });
+
+  const balances = async () => {
+    const result = await s.admin.query(api.marketing.referralLedger.partnerBalances, {});
+    return Object.fromEntries(result.rows.map(row => [row.name, [row.onHold, row.payable, row.paidThisYear]]));
+  };
+  expect(await balances()).toEqual({ anna: [5_000, 20_000 + 30_000, 7_000 + 4_500], ben: [0, 12_000, 0] });
+  const january = await s.overview('2027-01');
+  if (!january.enabled) throw new Error('Programme is on');
+  expect(january.owed).toBe(55_000 + 12_000);
+  expect(january.top.map(row => [row.name, row.owed])).toEqual([['anna', 55_000], ['ben', 12_000]]);
+
+  // Across New Year in resort time: on 31 December only that day's transfer is this year's.
+  clock = resortMidnight('2027-01-01') - 1;
+  expect((await balances()).anna?.[2]).toBe(9_000);
+  clock = resortMidnight('2027-01-01');
+  expect((await balances()).anna?.[2]).toBe(7_000 + 4_500);
 });
 
 it('counts pre-picked credits until they are paid, as the Review list does', async () => {

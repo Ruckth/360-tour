@@ -70,6 +70,7 @@ import { Route as ApiAdminConfigStatusRouteImport } from './routes/api.admin.con
 import { Route as ApiInternalVillaCacheRouteImport } from './routes/api.internal.villa-cache'
 import { Route as ApiMessagingImageRouteImport } from './routes/api.messaging.image'
 import { Route as PartnersJoinTokenRouteImport } from './routes/partners.join.$token'
+import { Route as PartnersStatementIdRouteImport } from './routes/partners.statement.$id'
 import { Route as Char123LocaleChar125AccountIndexRouteImport } from './routes/{-$locale}.account.index'
 import { Route as Char123LocaleChar125AccountInviteRouteImport } from './routes/{-$locale}.account.invite'
 import { Route as Char123LocaleChar125AccountPointsRouteImport } from './routes/{-$locale}.account.points'
@@ -93,6 +94,7 @@ import { Route as AdminStockPurchasingIndexRouteImport } from './routes/admin.st
 import { Route as ApiAdminChatReplyRouteImport } from './routes/api.admin.chat.reply'
 import { Route as Char123LocaleChar125AccountBookingsIndexRouteImport } from './routes/{-$locale}.account.bookings.index'
 import { Route as Char123LocaleChar125AccountBookingsBookingKeyRouteImport } from './routes/{-$locale}.account.bookings.$bookingKey'
+import { Route as AdminMarketingAffiliatesStatementIdRouteImport } from './routes/admin.marketing.affiliates_.statement.$id'
 import { Route as AdminStockPurchasingOrdersIdRouteImport } from './routes/admin.stock.purchasing.orders.$id'
 import { Route as AdminStockPurchasingReceiptsIdRouteImport } from './routes/admin.stock.purchasing.receipts.$id'
 import { Route as AdminStockPurchasingRequestsIdRouteImport } from './routes/admin.stock.purchasing.requests.$id'
@@ -411,6 +413,11 @@ const PartnersJoinTokenRoute = PartnersJoinTokenRouteImport.update({
   path: '/join/$token',
   getParentRoute: () => PartnersRoute,
 } as any)
+const PartnersStatementIdRoute = PartnersStatementIdRouteImport.update({
+  id: '/statement/$id',
+  path: '/statement/$id',
+  getParentRoute: () => PartnersRoute,
+} as any)
 const Char123LocaleChar125AccountIndexRoute =
   Char123LocaleChar125AccountIndexRouteImport.update({
     id: '/',
@@ -545,6 +552,12 @@ const Char123LocaleChar125AccountBookingsBookingKeyRoute =
     path: '/bookings/$bookingKey',
     getParentRoute: () => Char123LocaleChar125AccountRoute,
   } as any)
+const AdminMarketingAffiliatesStatementIdRoute =
+  AdminMarketingAffiliatesStatementIdRouteImport.update({
+    id: '/affiliates_/statement/$id',
+    path: '/affiliates/statement/$id',
+    getParentRoute: () => AdminMarketingRoute,
+  } as any)
 const AdminStockPurchasingOrdersIdRoute =
   AdminStockPurchasingOrdersIdRouteImport.update({
     id: '/purchasing/orders/$id',
@@ -618,6 +631,7 @@ export interface FileRoutesByFullPath {
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
   '/partners/join/$token': typeof PartnersJoinTokenRoute
+  '/partners/statement/$id': typeof PartnersStatementIdRoute
   '/{-$locale}/account/invite': typeof Char123LocaleChar125AccountInviteRoute
   '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
   '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
@@ -649,6 +663,7 @@ export interface FileRoutesByFullPath {
   '/admin/stock/counts/': typeof AdminStockCountsIndexRoute
   '/admin/stock/purchasing/': typeof AdminStockPurchasingIndexRoute
   '/{-$locale}/account/bookings/': typeof Char123LocaleChar125AccountBookingsIndexRoute
+  '/admin/marketing/affiliates/statement/$id': typeof AdminMarketingAffiliatesStatementIdRoute
   '/admin/stock/purchasing/orders/$id': typeof AdminStockPurchasingOrdersIdRoute
   '/admin/stock/purchasing/receipts/$id': typeof AdminStockPurchasingReceiptsIdRoute
   '/admin/stock/purchasing/requests/$id': typeof AdminStockPurchasingRequestsIdRoute
@@ -700,6 +715,7 @@ export interface FileRoutesByTo {
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
   '/partners/join/$token': typeof PartnersJoinTokenRoute
+  '/partners/statement/$id': typeof PartnersStatementIdRoute
   '/{-$locale}/account/invite': typeof Char123LocaleChar125AccountInviteRoute
   '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
   '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
@@ -731,6 +747,7 @@ export interface FileRoutesByTo {
   '/admin/stock/counts': typeof AdminStockCountsIndexRoute
   '/admin/stock/purchasing': typeof AdminStockPurchasingIndexRoute
   '/{-$locale}/account/bookings': typeof Char123LocaleChar125AccountBookingsIndexRoute
+  '/admin/marketing/affiliates/statement/$id': typeof AdminMarketingAffiliatesStatementIdRoute
   '/admin/stock/purchasing/orders/$id': typeof AdminStockPurchasingOrdersIdRoute
   '/admin/stock/purchasing/receipts/$id': typeof AdminStockPurchasingReceiptsIdRoute
   '/admin/stock/purchasing/requests/$id': typeof AdminStockPurchasingRequestsIdRoute
@@ -790,6 +807,7 @@ export interface FileRoutesById {
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
   '/partners/join/$token': typeof PartnersJoinTokenRoute
+  '/partners/statement/$id': typeof PartnersStatementIdRoute
   '/{-$locale}/account/invite': typeof Char123LocaleChar125AccountInviteRoute
   '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
   '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
@@ -821,6 +839,7 @@ export interface FileRoutesById {
   '/admin/stock/counts/': typeof AdminStockCountsIndexRoute
   '/admin/stock/purchasing/': typeof AdminStockPurchasingIndexRoute
   '/{-$locale}/account/bookings/': typeof Char123LocaleChar125AccountBookingsIndexRoute
+  '/admin/marketing/affiliates_/statement/$id': typeof AdminMarketingAffiliatesStatementIdRoute
   '/admin/stock/purchasing/orders/$id': typeof AdminStockPurchasingOrdersIdRoute
   '/admin/stock/purchasing/receipts/$id': typeof AdminStockPurchasingReceiptsIdRoute
   '/admin/stock/purchasing/requests/$id': typeof AdminStockPurchasingRequestsIdRoute
@@ -881,6 +900,7 @@ export interface FileRouteTypes {
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
     | '/partners/join/$token'
+    | '/partners/statement/$id'
     | '/{-$locale}/account/invite'
     | '/{-$locale}/account/points'
     | '/{-$locale}/account/settings'
@@ -912,6 +932,7 @@ export interface FileRouteTypes {
     | '/admin/stock/counts/'
     | '/admin/stock/purchasing/'
     | '/{-$locale}/account/bookings/'
+    | '/admin/marketing/affiliates/statement/$id'
     | '/admin/stock/purchasing/orders/$id'
     | '/admin/stock/purchasing/receipts/$id'
     | '/admin/stock/purchasing/requests/$id'
@@ -963,6 +984,7 @@ export interface FileRouteTypes {
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
     | '/partners/join/$token'
+    | '/partners/statement/$id'
     | '/{-$locale}/account/invite'
     | '/{-$locale}/account/points'
     | '/{-$locale}/account/settings'
@@ -994,6 +1016,7 @@ export interface FileRouteTypes {
     | '/admin/stock/counts'
     | '/admin/stock/purchasing'
     | '/{-$locale}/account/bookings'
+    | '/admin/marketing/affiliates/statement/$id'
     | '/admin/stock/purchasing/orders/$id'
     | '/admin/stock/purchasing/receipts/$id'
     | '/admin/stock/purchasing/requests/$id'
@@ -1052,6 +1075,7 @@ export interface FileRouteTypes {
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
     | '/partners/join/$token'
+    | '/partners/statement/$id'
     | '/{-$locale}/account/invite'
     | '/{-$locale}/account/points'
     | '/{-$locale}/account/settings'
@@ -1083,6 +1107,7 @@ export interface FileRouteTypes {
     | '/admin/stock/counts/'
     | '/admin/stock/purchasing/'
     | '/{-$locale}/account/bookings/'
+    | '/admin/marketing/affiliates_/statement/$id'
     | '/admin/stock/purchasing/orders/$id'
     | '/admin/stock/purchasing/receipts/$id'
     | '/admin/stock/purchasing/requests/$id'
@@ -1549,6 +1574,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PartnersJoinTokenRouteImport
       parentRoute: typeof PartnersRoute
     }
+    '/partners/statement/$id': {
+      id: '/partners/statement/$id'
+      path: '/statement/$id'
+      fullPath: '/partners/statement/$id'
+      preLoaderRoute: typeof PartnersStatementIdRouteImport
+      parentRoute: typeof PartnersRoute
+    }
     '/{-$locale}/account/': {
       id: '/{-$locale}/account/'
       path: '/'
@@ -1710,6 +1742,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char123LocaleChar125AccountBookingsBookingKeyRouteImport
       parentRoute: typeof Char123LocaleChar125AccountRoute
     }
+    '/admin/marketing/affiliates_/statement/$id': {
+      id: '/admin/marketing/affiliates_/statement/$id'
+      path: '/affiliates/statement/$id'
+      fullPath: '/admin/marketing/affiliates/statement/$id'
+      preLoaderRoute: typeof AdminMarketingAffiliatesStatementIdRouteImport
+      parentRoute: typeof AdminMarketingRoute
+    }
     '/admin/stock/purchasing/orders/$id': {
       id: '/admin/stock/purchasing/orders/$id'
       path: '/purchasing/orders/$id'
@@ -1759,6 +1798,7 @@ interface AdminMarketingRouteChildren {
   AdminMarketingProfitabilityTransactionsRoute: typeof AdminMarketingProfitabilityTransactionsRoute
   AdminMarketingCouponsIndexRoute: typeof AdminMarketingCouponsIndexRoute
   AdminMarketingProfitabilityIndexRoute: typeof AdminMarketingProfitabilityIndexRoute
+  AdminMarketingAffiliatesStatementIdRoute: typeof AdminMarketingAffiliatesStatementIdRoute
 }
 
 const AdminMarketingRouteChildren: AdminMarketingRouteChildren = {
@@ -1773,6 +1813,8 @@ const AdminMarketingRouteChildren: AdminMarketingRouteChildren = {
     AdminMarketingProfitabilityTransactionsRoute,
   AdminMarketingCouponsIndexRoute: AdminMarketingCouponsIndexRoute,
   AdminMarketingProfitabilityIndexRoute: AdminMarketingProfitabilityIndexRoute,
+  AdminMarketingAffiliatesStatementIdRoute:
+    AdminMarketingAffiliatesStatementIdRoute,
 }
 
 const AdminMarketingRouteWithChildren = AdminMarketingRoute._addFileChildren(
@@ -1879,6 +1921,7 @@ interface PartnersRouteChildren {
   PartnersSettingsRoute: typeof PartnersSettingsRoute
   PartnersIndexRoute: typeof PartnersIndexRoute
   PartnersJoinTokenRoute: typeof PartnersJoinTokenRoute
+  PartnersStatementIdRoute: typeof PartnersStatementIdRoute
 }
 
 const PartnersRouteChildren: PartnersRouteChildren = {
@@ -1889,6 +1932,7 @@ const PartnersRouteChildren: PartnersRouteChildren = {
   PartnersSettingsRoute: PartnersSettingsRoute,
   PartnersIndexRoute: PartnersIndexRoute,
   PartnersJoinTokenRoute: PartnersJoinTokenRoute,
+  PartnersStatementIdRoute: PartnersStatementIdRoute,
 }
 
 const PartnersRouteWithChildren = PartnersRoute._addFileChildren(

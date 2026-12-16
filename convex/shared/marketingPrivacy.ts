@@ -27,7 +27,9 @@ const personalHistoryFields = new Set([
   'customerName', 'customerSnapshot', 'confirmationCode', 'visitorKey', 'visitorId',
   'createdByEmail', 'updatedByEmail', 'note', 'notes', 'terms', 'reason',
   // A partner's bank account holder name (payout history keeps the masked method with it).
-  'accountName'
+  'accountName',
+  // The bank transfer reference finance types on a paid statement (free text).
+  'transferRef'
 ]);
 export function redactMarketingHistoryValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactMarketingHistoryValue);

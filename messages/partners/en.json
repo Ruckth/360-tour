@@ -100,7 +100,102 @@
       "body": "Sign in on the next page to link your partner account.",
       "continue": "Continue"
     },
-    "payouts": {},
+    "payouts": {
+      "title": "Payouts",
+      "loading": "Loading…",
+      "unavailable": "Commission payouts aren't open yet.",
+      "openTitle": "This period · {period}",
+      "soFar": "So far",
+      "openHint": "Minimum {min} · less carries to the next period",
+      "closes": "Closes",
+      "payBy": "Paid by",
+      "latest": "Latest",
+      "noStatements": "No statements yet",
+      "noStatementsDetail": "Your first statement comes after the period closes.",
+      "carriedNotice": "{amount} is under the {min} minimum · carried to the period ending {date}",
+      "waitNotice": "{amount} is under the {min} minimum · it waits until your total reaches it",
+      "rowCarriedMinus": "Minus {amount} from refunds · taken from the next period",
+      "past": "Earlier statements",
+      "rowPaid": "Paid {date}",
+      "rowRef": "Ref. {ref}",
+      "rowCarried": "Carried to the period ending {date}",
+      "rowToPay": "Paid by {date}",
+      "noPayTo": "No payout account yet",
+      "note": "Commission {period} · {count, plural, one {# item} other {# items}}",
+      "steps": {
+        "approved": "Approved by the resort",
+        "withheld": "Tax withheld {amount}",
+        "sent": "Sent",
+        "arrived": "In your account"
+      },
+      "stepDetail": {
+        "approved": "{count, plural, one {# item} other {# items}} · {amount}",
+        "sent": "{date} · {to}",
+        "payBy": "Paid by {date}",
+        "arrived": "Check it in your bank app"
+      },
+      "payee": {
+        "individual": "Individual",
+        "company": "Company",
+        "nonresident": "Non-resident"
+      },
+      "status": {
+        "processing": "To be paid",
+        "completed": "Paid",
+        "failed": "Failed"
+      },
+      "stepState": {
+        "done": "done",
+        "active": "in progress",
+        "pending": "not yet",
+        "failed": "failed"
+      },
+      "statement": "Statement",
+      "certificate": "50 ทวิ tax certificate",
+      "print": "Print / Save PDF",
+      "back": "Payouts",
+      "notFound": "This statement wasn't found.",
+      "noCertificate": "This statement has no withholding tax certificate (50 ทวิ).",
+      "doc": {
+        "title": "Commission statement",
+        "period": "Period",
+        "reference": "Reference",
+        "payBy": "Paid by",
+        "payer": "From",
+        "partner": "Partner",
+        "taxId": "Tax ID",
+        "payTo": "Paid to",
+        "noPayTo": "No payout account",
+        "date": "Date",
+        "sale": "Item",
+        "amount": "Amount",
+        "kinds": {
+          "earn": "Commission",
+          "reversal": "Refund or correction",
+          "milestone": "Bonus"
+        },
+        "categories": {
+          "stays": "Stay",
+          "spa": "Spa",
+          "dining": "Dining"
+        },
+        "commission": "Commission",
+        "reversals": "Refunds and corrections",
+        "carriedIn": "Carried from earlier",
+        "gross": "Total",
+        "withheld": "Tax withheld",
+        "net": "Transfer",
+        "status": {
+          "closed": "To be paid",
+          "carried": "Carried over",
+          "paid": "Paid"
+        },
+        "paidOn": "Paid",
+        "transferRef": "Transfer ref.",
+        "carriedTo": "Carried to the period ending",
+        "noLines": "No items."
+      }
+    },
     "terms": {
       "title": "Partner terms",
       "placeholder": "Commission rates, payout dates and the minimum payout will show here. Questions? Contact the resort.",

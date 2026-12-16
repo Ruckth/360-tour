@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
-import type { Doc, Id } from '../_generated/dataModel';
+import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { internalMutation, marketingQuery } from '../auth/model';
 import { flags } from '../lib/env';
@@ -8,11 +8,12 @@ import { saleCompletion } from '../pos/model';
 import { addDays, isIsoDate } from '../shared/dates';
 import { canReadMarketingPersonalData } from '../shared/marketingPrivacy';
 import { refuse } from '../shared/refuse';
-import { STAGES, nextStage, releaseAtFor, resortYear, stageValidator } from '../shared/referralLedger';
-import { resortMidnight } from '../shared/time';
+import { STAGES, nextStage, releaseAtFor, stageValidator } from '../shared/referralLedger';
+import { resortMidnight, resortTodayIso } from '../shared/time';
 import { appendCreditChange, creditMoney, creditTerms, frozenSettings } from './affiliateCredits';
 import { AFFILIATE_LIMIT, LIMIT, creditRow } from './affiliateRead';
 import { settleTo } from './private/ledgerLines';
+import { paidInYearByPartner, partnerOwed } from './private/partnerOwed';
 
 /**
  * The referral money sweep and reads. Hourly: tracked credits whose sale completed go on
@@ -148,42 +149,32 @@ export const list = marketingQuery({
   },
 });
 
-/** Per partner: on hold, payable (ledger lines not on a statement yet) and paid this resort year. */
+/**
+ * Per partner (a top partner's detail on the Overview): on hold (still to be earned at release, less what
+ * they already hold on that credit), payable (open lines plus statements closed and not paid) and what
+ * paid statements transferred this resort year. On hold + payable is the Overview's "owed" for them.
+ */
 export const partnerBalances = marketingQuery({
   permission: 'view',
   args: {},
   handler: async ctx => {
-    const now = Date.now();
-    const year = resortYear(now);
-    const [partners, onHold, paid] = await Promise.all([
+    const [partners, onHold] = await Promise.all([
       ctx.db.query('marketingAffiliates').take(AFFILIATE_LIMIT + 1),
       ctx.db.query('affiliateCredits').withIndex('by_stage_and_releaseAt', q => q.eq('stage', 'on_hold')).take(STAGE_READ + 1),
-      ctx.db.query('affiliateCredits').withIndex('by_stage_and_releaseAt', q => q.eq('stage', 'paid')).take(STAGE_READ + 1),
     ]);
-    const sumBy = (credits: Doc<'affiliateCredits'>[], keep: (credit: Doc<'affiliateCredits'>) => boolean) => {
-      const totals = new Map<Id<'marketingAffiliates'>, number>();
-      for (const credit of credits.slice(0, STAGE_READ)) {
-        if (credit.payee?.kind !== 'partner' || !keep(credit)) continue;
-        totals.set(credit.payee.affiliateId, (totals.get(credit.payee.affiliateId) ?? 0) + (credit.expected ?? 0));
-      }
-      return totals;
-    };
-    const held = sumBy(onHold, () => true);
-    const paidThisYear = sumBy(paid, credit => (credit.completedAt ?? credit.createdAt) >= year.from);
-    let partial = partners.length > AFFILIATE_LIMIT || onHold.length > STAGE_READ || paid.length > STAGE_READ;
-    const rows = await Promise.all(partners.slice(0, AFFILIATE_LIMIT).map(async partner => {
-      const open = await ctx.db.query('referralLedger')
-        .withIndex('by_affiliateId_and_statementId', q => q.eq('affiliateId', partner._id).eq('statementId', undefined))
-        .take(STAGE_READ + 1);
-      if (open.length > STAGE_READ) partial = true;
-      return {
-        affiliateId: partner._id,
-        name: partner.name,
-        onHold: held.get(partner._id) ?? 0,
-        payable: open.slice(0, STAGE_READ).reduce((total, line) => total + line.amount, 0),
-        paidThisYear: paidThisYear.get(partner._id) ?? 0,
-      };
+    const listed = partners.slice(0, AFFILIATE_LIMIT);
+    const [owed, paid] = await Promise.all([
+      partnerOwed(ctx, listed, onHold.slice(0, STAGE_READ)),
+      paidInYearByPartner(ctx, resortTodayIso(Date.now()).slice(0, 4)),
+    ]);
+    const rows = listed.map(partner => ({
+      affiliateId: partner._id,
+      name: partner.name,
+      onHold: owed.onHold.get(partner._id) ?? 0,
+      payable: owed.payable.get(partner._id) ?? 0,
+      paidThisYear: paid.totals.get(partner._id) ?? 0,
     }));
+    const partial = partners.length > AFFILIATE_LIMIT || onHold.length > STAGE_READ || owed.partial || paid.partial;
     return { enabled: flags.affiliateProgramme(), rows, partial };
   },
 });

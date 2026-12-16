@@ -10,11 +10,15 @@ export const list = authenticatedQuery({
  args: { entityType: v.string(), entityId: v.optional(v.string()), paginationOpts: paginationOptsValidator },
  handler: async (ctx, args) => {
   // Partner sign-ins and payout/tax changes are partner records: marketing access, redacted like the rest.
-  const marketing = ['marketingCampaign','marketingLink','coupon','marketingSpend','marketingAffiliate','partnerAccount','partnerPayoutProfile'].includes(args.entityType);
+  // Statements too, in full only for payouts roles; their history never holds a tax ID or account number.
+  const marketing = ['marketingCampaign','marketingLink','coupon','marketingSpend','marketingAffiliate','partnerAccount','partnerPayoutProfile','affiliateStatement'].includes(args.entityType);
   let fullDetail = true;
   // A blind stock count's rows keep who and when for staff who aren't leads, not their payloads.
   let countPayloads = true;
-  if (marketing) fullDetail = canReadMarketingPersonalData(await requireMarketingPermission(ctx, 'view'));
+  if (marketing) {
+   const access = await requireMarketingPermission(ctx, 'view');
+   fullDetail = args.entityType === 'affiliateStatement' ? access.capabilities.payouts : canReadMarketingPersonalData(access);
+  }
   // Guest payment settings hold the resort's bank account, owner-only like the settings themselves (W1a).
   else if (['staffGrant', 'cashierRules', 'marketingGrant', 'branch', 'guestPayments'].includes(args.entityType)) await requireOwner(ctx);
   // A stay's customer link (and every stay's, with no entityId) is Customers data: company-wide staff only.

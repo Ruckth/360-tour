@@ -7,7 +7,8 @@ import { refuse } from '../shared/refuse';
 import type { Stage } from '../shared/referralLedger';
 import { resortMidnight } from '../shared/time';
 import { AFFILIATE_LIMIT } from './affiliateRead';
-import { creditLines, payeeTotal } from './private/ledgerLines';
+import { creditLines } from './private/ledgerLines';
+import { partnerOwed } from './private/partnerOwed';
 import { programmeAt } from './private/programme';
 
 /**
@@ -23,10 +24,8 @@ import { programmeAt } from './private/programme';
 
 /** Credits read per window. */
 const READ = 1000;
-/** Credits whose ledger lines are read, per total (on-hold commission, guest credit). */
+/** Released guest credits whose ledger lines are read. */
 const LINES_READ = 500;
-/** A partner's lines not on a statement yet. */
-const PARTNER_LINES = 200;
 /** Top partners listed. */
 const TOP = 20;
 
@@ -91,21 +90,12 @@ export const overview = marketingQuery({
       }
     }
 
-    // Owed now, whatever month the sale was in: partner lines not on a statement yet (a reopened credit's
-    // unpaid earn line included), plus on-hold commission still to be earned at release, which is its
-    // estimate less what the partner already holds on that credit.
-    const owedBy = new Map<Id<'marketingAffiliates'>, number>();
-    const addOwed = (affiliateId: Id<'marketingAffiliates'>, amount: number) => owedBy.set(affiliateId, (owedBy.get(affiliateId) ?? 0) + amount);
-    await Promise.all(partners.slice(0, AFFILIATE_LIMIT).map(async partner => {
-      const open = await ctx.db.query('referralLedger')
-        .withIndex('by_affiliateId_and_statementId', q => q.eq('affiliateId', partner._id).eq('statementId', undefined))
-        .take(PARTNER_LINES + 1);
-      addOwed(partner._id, bounded(open, PARTNER_LINES).reduce((total, line) => total + line.amount, 0));
-    }));
-    const holding = within(onHold).flatMap(credit => (credit.payee?.kind === 'partner' ? [{ credit, payee: credit.payee }] : []));
-    await Promise.all(bounded(holding, LINES_READ).map(async ({ credit, payee }) => {
-      addOwed(payee.affiliateId, (credit.expected ?? 0) - payeeTotal(await creditLines(ctx, credit._id), payee));
-    }));
+    // Owed now, whatever month the sale was in (partnerOwed): on-hold commission still to be earned at
+    // release, plus approved money not paid yet (open lines and closed statements).
+    const owedNow = await partnerOwed(ctx, partners.slice(0, AFFILIATE_LIMIT), within(onHold));
+    if (owedNow.partial) partial = true;
+    const owedBy = new Map(owedNow.payable);
+    for (const [affiliateId, amount] of owedNow.onHold) owedBy.set(affiliateId, (owedBy.get(affiliateId) ?? 0) + amount);
     const owed = [...owedBy.values()].reduce((total, amount) => total + amount, 0);
 
     // Guest credit released in the month (payable or already issued): every guest line on those credits,

@@ -43,4 +43,6 @@ crons.cron('purge expired receipt links', '55 3 * * *', internal.pos.receiptLink
 crons.interval('sweep guest email deliveries', { minutes: 30 }, internal.bookings.guestEmailDelivery.sweep, {});
 // Completed referred sales go on hold; held money past its release date becomes payable. Idle while the programme is off.
 crons.interval('affiliate release', { hours: 1 }, internal.marketing.referralLedger.release, { phase: 'complete', cursor: null });
+// 00:10 resort time. On the day after a payout period ends, each partner's payable lines close into a statement.
+crons.cron('affiliate statements', '10 17 * * *', internal.marketing.statements.close, { cursor: null });
 export default crons;
