@@ -1,7 +1,7 @@
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMutation } from "convex/react";
-import { PARTNER_LOCALES, PARTNER_TYPES, type PartnerLocale, type PartnerType } from "convex/shared/partnerPayout";
+import { PARTNER_LOCALES, PARTNER_TYPES, type PartnerLocale } from "convex/shared/partnerPayout";
 import { Share2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -69,10 +69,15 @@ function inviteSlug(name: string, lineId: string | undefined, retry: boolean) {
 
 type Invited = { url: string; expiresAt: number; locale: PartnerLocale; name: string };
 
-export function InvitePartnerSheet({ open, onOpenChange, campaigns, onCreateCampaign, onInvited }: {
+type TypeOption = { value: string; label: string };
+const FIXED_TYPES: TypeOption[] = PARTNER_TYPES.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));
+
+export function InvitePartnerSheet({ open, onOpenChange, campaigns, partnerTypes, onCreateCampaign, onInvited }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   campaigns: CampaignOption[] | undefined;
+  /** The programme's partner types (Settings); today's fixed list when absent. */
+  partnerTypes?: TypeOption[];
   /** Left out when the role can't create campaigns. */
   onCreateCampaign?: MarketingActions["saveCampaign"];
   onInvited: () => void;
@@ -80,14 +85,15 @@ export function InvitePartnerSheet({ open, onOpenChange, campaigns, onCreateCamp
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent header={<SheetTitle>Invite a partner</SheetTitle>}>
-        {open ? <InviteForm campaigns={campaigns} onCreateCampaign={onCreateCampaign} onInvited={onInvited} onClose={() => onOpenChange(false)} /> : null}
+        {open ? <InviteForm campaigns={campaigns} partnerTypes={partnerTypes?.length ? partnerTypes : FIXED_TYPES} onCreateCampaign={onCreateCampaign} onInvited={onInvited} onClose={() => onOpenChange(false)} /> : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function InviteForm({ campaigns, onCreateCampaign, onInvited, onClose }: {
+function InviteForm({ campaigns, partnerTypes, onCreateCampaign, onInvited, onClose }: {
   campaigns: CampaignOption[] | undefined;
+  partnerTypes: TypeOption[];
   onCreateCampaign?: MarketingActions["saveCampaign"];
   onInvited: () => void;
   onClose: () => void;
@@ -97,7 +103,7 @@ function InviteForm({ campaigns, onCreateCampaign, onInvited, onClose }: {
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [email, setEmail] = useState("");
-  const [type, setType] = useState<PartnerType>("driver");
+  const [type, setType] = useState(partnerTypes[0]!.value);
   const [locale, setLocale] = useState<PartnerLocale>("th");
   const [campaignId, setCampaignId] = useState(campaigns?.[0]?._id ?? "");
   const [saving, setSaving] = useState(false);
@@ -173,7 +179,7 @@ function InviteForm({ campaigns, onCreateCampaign, onInvited, onClose }: {
         <div className="grid gap-1.5">
           <span className="text-sm font-medium">Partner type</span>
           <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label="Partner type" value={type} onValueChange={setType}>
-            {PARTNER_TYPES.map((value) => <ToggleGroupItem key={value} value={value}>{PARTNER_TYPE_LABELS[value]}</ToggleGroupItem>)}
+            {partnerTypes.map((option) => <ToggleGroupItem key={option.value} value={option.value}>{option.label}</ToggleGroupItem>)}
           </ToggleGroup>
         </div>
         <div className="grid gap-1.5">

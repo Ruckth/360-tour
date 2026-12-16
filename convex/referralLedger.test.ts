@@ -363,6 +363,61 @@ describe('credits sent back to review', () => {
   });
 });
 
+describe('Undo for Nobody and No credit', () => {
+  const visitor = (n: number) => `mv_${String(n).repeat(32)}`;
+
+  it('sends a decided-against credit back to Review with its frozen pick, and refuses a paid or changed one', async () => {
+    const s = await setup();
+    const anna = await s.partner('anna', 'desk');
+    const bob = await s.partner('bob', 'creator');
+    await s.coupon(bob, 'BOB100');
+    // Pre-picked by the claim order (Bob's code), then moved to nobody in Review.
+    await s.clicked(anna, visitor(1));
+    const picked = (await s.book({ visitorKey: visitor(1), couponCode: 'BOB100' })).bookingId;
+    // A conflict sent to Review, decided as Nobody.
+    await s.saveSettings(x => { x.attribution.conflicts = 'review'; });
+    await s.clicked(anna, visitor(2));
+    const conflict = (await s.book({ visitorKey: visitor(2), couponCode: 'BOB100' })).bookingId;
+    for (const id of [picked, conflict]) await s.pay(id);
+    const bobEarns = commissionFor(PERCENT(800), basisAmount(190_000, 'net'));
+    const reopen = (row: { _id: Id<'affiliateCredits'>; revision: number }, revision = row.revision) =>
+      s.admin.mutation(api.marketing.commands.reopenCredit.reopenCredit, { creditId: row._id, expectedRevision: revision, reason: 'Undo' });
+
+    let row = await s.credit(conflict);
+    expect(row).toMatchObject({ stage: 'review', payee: { kind: 'partner', affiliateId: bob } });
+    await expect(reopen(row)).rejects.toThrow('Only a credit decided as Nobody or No credit');
+    await s.admin.mutation(api.marketing.commands.reviewCredit.reviewCredit, {
+      creditId: row._id, expectedRevision: row.revision, decision: 'rejected', reason: 'Nobody gets this sale',
+    });
+    row = await s.credit(conflict);
+    expect(row).toMatchObject({ stage: 'void', state: 'rejected', expected: 0 });
+    await expect(reopen(row, row.revision - 1)).rejects.toThrow('refresh');
+    await reopen(row);
+    row = await s.credit(conflict);
+    expect(row).toMatchObject({ stage: 'review', state: 'pending', payee: { kind: 'partner', affiliateId: bob }, affiliateId: bob, expected: bobEarns, approvedNet: 0, prepicked: false });
+    expect(row.reason).toBeUndefined();
+    const history = await s.t.run(async ctx => (await ctx.db.query('affiliateCreditChanges').take(100)).filter(change => change.creditId === row._id).pop());
+    expect(history).toMatchObject({ kind: 'reopened', reason: 'Undo', state: 'pending', revision: row.revision });
+    // Decided again from scratch: Anna this time.
+    await s.review(conflict, 'approved', anna);
+    expect(await s.credit(conflict)).toMatchObject({ stage: 'tracked', state: 'approved', payee: { kind: 'partner', affiliateId: anna } });
+
+    // Moved to nobody from the pre-picked list: the payee comes back from the frozen pick.
+    row = await s.credit(picked);
+    await s.admin.mutation(api.marketing.commands.changeCreditPick.changeCreditPick, { creditId: row._id, expectedRevision: row.revision, pick: { kind: 'nobody' }, reason: 'Booked on their own' });
+    row = await s.credit(picked);
+    expect(row).toMatchObject({ stage: 'void', state: 'rejected' });
+    expect(row.payee).toBeUndefined();
+    await reopen(row);
+    expect(await s.credit(picked)).toMatchObject({ stage: 'review', state: 'pending', payee: { kind: 'partner', affiliateId: bob }, expected: bobEarns });
+    expect(await s.lines()).toEqual([]);
+
+    // Paid: never back to Review this way.
+    await s.t.run(ctx => ctx.db.patch(row._id, { stage: 'paid', state: 'approved' }));
+    await expect(reopen(await s.credit(picked))).rejects.toThrow('not paid');
+  });
+});
+
 describe('who gets the sale', () => {
   const visitor = (n: number) => `mv_${String(n).repeat(32)}`;
 
@@ -457,10 +512,10 @@ describe('guest invites', () => {
     }));
     let n = 0;
     /** A paid stay referred by the inviter (calls capture directly). */
-    const referred = (options: { email?: string; total?: number } = {}) => s.t.run(async (ctx: MutationCtx) => {
+    const referred = (options: { email?: string; total?: number; couponId?: Id<'coupons'> } = {}) => s.t.run(async (ctx: MutationCtx) => {
       n += 1;
       const snapshot = await captureAffiliateSnapshot(ctx, {
-        guestEmail: options.email ?? `friend${n}@example.com`, staff: false,
+        guestEmail: options.email ?? `friend${n}@example.com`, staff: false, ...(options.couponId ? { couponId: options.couponId } : {}),
         invite: { customerId: inviter, code: 'NICHA', firstName: 'Nicha', via: 'link', eligible: true },
       });
       const total = options.total ?? 200_000;
@@ -526,6 +581,44 @@ describe('guest invites', () => {
     await s.sweep(CHECKED_OUT + 7 * DAY_MS);
     expect(await s.credit(id)).toMatchObject({ stage: 'payable', expected: 50_000 });
     expect((await s.lines(row._id)).map(line => [line.kind, line.amount, line.payeeKind, line.customerId])).toEqual([['earn', 50_000, 'guest', s.inviter]]);
+  });
+
+  it('approves the inviting guest over the frozen partner in one call, even once that partner is archived', async () => {
+    const s = await guestSetup();
+    await s.saveSettings(x => { x.attribution.conflicts = 'review'; });
+    const anna = await s.partner('anna', 'desk');
+    const couponId = await s.coupon(anna);
+    const first = await s.referred({ couponId });
+    const second = await s.referred({ couponId });
+    let row = await s.credit(first);
+    // The partner's code comes first in the claim order, so the frozen pick is Anna.
+    expect(row).toMatchObject({ stage: 'review', state: 'pending', payee: { kind: 'partner', affiliateId: anna }, affiliateId: anna, snapshot: { flags: ['affiliate_conflict'] } });
+    // Money Anna already held on it (earned before it went back to Review) goes back in the same write.
+    await s.t.run(ctx => ctx.db.insert('referralLedger', {
+      creditId: row._id, payeeKind: 'partner', affiliateId: anna, kind: 'earn', amount: 10_000, programVersion: row.programVersion ?? 0, createdAt: Date.now(), actor: 'test',
+    }));
+    const decide = (id: Id<'affiliateCredits'>, revision: number, extra: { pick?: 'guest'; affiliateId?: Id<'marketingAffiliates'>; decision?: 'approved' | 'rejected' }) =>
+      s.admin.mutation(api.marketing.commands.reviewCredit.reviewCredit, {
+        creditId: id, expectedRevision: revision, decision: extra.decision ?? 'approved', reason: 'The friend came through Nicha', ...extra,
+      });
+    await expect(decide(row._id, row.revision, { pick: 'guest', affiliateId: anna })).rejects.toThrow('without a partner');
+    await expect(decide(row._id, row.revision, { pick: 'guest', decision: 'rejected' })).rejects.toThrow('only to approve');
+    await decide(row._id, row.revision, { pick: 'guest' });
+    const revision = row.revision + 1;
+    row = await s.credit(first);
+    expect(row).toMatchObject({ stage: 'tracked', state: 'approved', payee: { kind: 'guest', customerId: s.inviter }, expected: 50_000, prepicked: false, revision });
+    expect(row.affiliateId).toBeUndefined();
+    expect((await s.lines(row._id)).map(line => [line.kind, line.payeeKind, line.amount, line.note ?? null])).toEqual([
+      ['earn', 'partner', 10_000, null], ['reversal', 'partner', -10_000, 'pick_changed'],
+    ]);
+    expect((await s.changes(row._id)).filter(kind => kind === 'reviewed')).toHaveLength(1);
+
+    // Anna is archived before the second sale is decided: she can't be credited, the inviting guest still can.
+    await s.t.run(ctx => ctx.db.patch(anna, { status: 'archived' }));
+    const other = await s.credit(second);
+    await expect(decide(other._id, other.revision, { affiliateId: anna })).rejects.toThrow('Archived partner cannot receive credit');
+    await decide(other._id, other.revision, { pick: 'guest' });
+    expect(await s.credit(second)).toMatchObject({ stage: 'tracked', state: 'approved', payee: { kind: 'guest', customerId: s.inviter } });
   });
 
   it('counts only rewards that still stand: a pick change or refund takes back the milestone, and the next friend earns it again', async () => {

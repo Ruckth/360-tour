@@ -203,6 +203,7 @@ import type * as maintenance_seeds_staffServices from "../maintenance/seeds/staf
 import type * as marketing_access from "../marketing/access.js";
 import type * as marketing_accessPolicy from "../marketing/accessPolicy.js";
 import type * as marketing_affiliateCredits from "../marketing/affiliateCredits.js";
+import type * as marketing_affiliateOverview from "../marketing/affiliateOverview.js";
 import type * as marketing_affiliateRead from "../marketing/affiliateRead.js";
 import type * as marketing_affiliates from "../marketing/affiliates.js";
 import type * as marketing_attribution from "../marketing/attribution.js";
@@ -211,6 +212,7 @@ import type * as marketing_commands_assignCoupon from "../marketing/commands/ass
 import type * as marketing_commands_changeCreditPick from "../marketing/commands/changeCreditPick.js";
 import type * as marketing_commands_createPartnerInvite from "../marketing/commands/createPartnerInvite.js";
 import type * as marketing_commands_refreshCredit from "../marketing/commands/refreshCredit.js";
+import type * as marketing_commands_reopenCredit from "../marketing/commands/reopenCredit.js";
 import type * as marketing_commands_reviewCredit from "../marketing/commands/reviewCredit.js";
 import type * as marketing_commands_revokePartnerInvite from "../marketing/commands/revokePartnerInvite.js";
 import type * as marketing_commands_saveAffiliate from "../marketing/commands/saveAffiliate.js";
@@ -826,6 +828,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/access": typeof marketing_access;
   "marketing/accessPolicy": typeof marketing_accessPolicy;
   "marketing/affiliateCredits": typeof marketing_affiliateCredits;
+  "marketing/affiliateOverview": typeof marketing_affiliateOverview;
   "marketing/affiliateRead": typeof marketing_affiliateRead;
   "marketing/affiliates": typeof marketing_affiliates;
   "marketing/attribution": typeof marketing_attribution;
@@ -834,6 +837,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/commands/changeCreditPick": typeof marketing_commands_changeCreditPick;
   "marketing/commands/createPartnerInvite": typeof marketing_commands_createPartnerInvite;
   "marketing/commands/refreshCredit": typeof marketing_commands_refreshCredit;
+  "marketing/commands/reopenCredit": typeof marketing_commands_reopenCredit;
   "marketing/commands/reviewCredit": typeof marketing_commands_reviewCredit;
   "marketing/commands/revokePartnerInvite": typeof marketing_commands_revokePartnerInvite;
   "marketing/commands/saveAffiliate": typeof marketing_commands_saveAffiliate;

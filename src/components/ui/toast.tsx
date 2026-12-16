@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
 /** A button on the toast, e.g. Undo. The toast closes once it resolves, or shows its error. */
 export type ToastAction = { label: string; retryOnError?: boolean; run: () => unknown | Promise<unknown> };
 
-export type ToastState = { id: number; message: string; action?: ToastAction };
+/** `tone: "error"`: a failure to report where the person is looking (the row it came from may be gone). */
+export type ToastState = { id: number; message: string; action?: ToastAction; tone?: "error" };
 
 /** An open modal sheet or dialog hides the rest of the page, toasts included, from screen readers. */
 const toastHidden = () =>
@@ -16,7 +17,7 @@ const toastHidden = () =>
 /**
  * One success message at a time, cleared after `ms`; showing a new one replaces the last. The
  * message waits (up to a second) for a closing sheet or dialog to go, so it is announced once,
- * on the page the person is back on.
+ * on the page the person is back on. `fail` shows an error instead, which stays until dismissed.
  */
 export function useToast(ms = 8000) {
   const [current, setCurrent] = useState<ToastState | null>(null);
@@ -35,7 +36,7 @@ export function useToast(ms = 8000) {
     setBusy(false);
   }, []);
 
-  const show = useCallback((message: string, action?: ToastAction) => {
+  const show = useCallback((message: string, action?: ToastAction, tone?: ToastState["tone"]) => {
     clearTimeout(timer.current);
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     const id = ++seq.current;
@@ -48,11 +49,13 @@ export function useToast(ms = 8000) {
       frame.current = undefined;
       setError("");
       setBusy(false);
-      setCurrent({ id, message, action });
-      timer.current = setTimeout(() => setCurrent((now) => (now?.id === id ? null : now)), ms);
+      setCurrent({ id, message, action, ...(tone ? { tone } : {}) });
+      if (!tone) timer.current = setTimeout(() => setCurrent((now) => (now?.id === id ? null : now)), ms);
     };
     reveal();
   }, [ms]);
+
+  const fail = useCallback((message: string) => show(message, undefined, "error"), [show]);
 
   const run = useCallback(async () => {
     const action = current?.action;
@@ -79,14 +82,15 @@ export function useToast(ms = 8000) {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
   }, []);
 
-  return { current, busy, error, show, dismiss, run, message: current?.message ?? "" };
+  return { current, busy, error, show, fail, dismiss, run, message: current?.message ?? "" };
 }
 
 /**
  * The admin's success message: a card at the bottom, above the phone tab bar (and above a
  * page's own bottom bar, marked `data-admin-bottom-bar`), bottom right on wider screens. An
  * optional action (Undo) sits after the text; ✕ appears with it. The live region is always
- * mounted so screen readers announce each message. Errors stay inline where they happen.
+ * mounted so screen readers announce each message. Errors stay inline where they happen, unless the
+ * place they came from may be gone (`fail`).
  */
 export function Toast({
   current,
@@ -104,6 +108,7 @@ export function Toast({
   className?: string;
 }) {
   const action = current?.action;
+  const failure = error || (current?.tone === "error" ? current.message : "");
   return (
     <div
       role="status"
@@ -128,14 +133,14 @@ export function Toast({
           key={current.id}
           className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-2 text-sm text-card-foreground shadow-xl sm:w-auto"
         >
-          <p className={cn("min-w-0 flex-1 py-1 font-medium [overflow-wrap:anywhere]", error && "text-destructive")}>{error || current.message}</p>
+          <p className={cn("min-w-0 flex-1 py-1 font-medium [overflow-wrap:anywhere]", failure && "text-destructive")}>{failure || current.message}</p>
           {action && (!error || action.retryOnError) ? (
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run?.()}>
               {busy ? <Spinner label={`${action.label}…`} className="text-current" /> : <Undo2 aria-hidden className="size-4" />}
               {action.label}
             </Button>
           ) : null}
-          {action || error ? (
+          {action || failure ? (
             <Button type="button" size="icon" variant="ghost" className="size-8 shrink-0" aria-label="Close notice" onClick={dismiss}>
               <X aria-hidden className="size-4" />
             </Button>

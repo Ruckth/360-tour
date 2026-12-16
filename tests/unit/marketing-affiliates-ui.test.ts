@@ -281,6 +281,8 @@ function screenData(portalEnabled = true) {
   backend.results.set("marketing/queries:listCoupons", []);
   backend.results.set("marketing/queries:catalog", []);
   backend.results.set("marketing/affiliates:listCredits", { rows: [row], partial: false });
+  // Review waits for the programme switch; off keeps today's list.
+  backend.results.set("marketing/referralLedger:stages", { enabled: false, stages: [], partial: false });
 }
 const confirmed = (node: ReturnType<typeof createElement>) => createElement(ConfirmProvider, null, node);
 const showScreen = () => act(async () => root.render(confirmed(createElement(AffiliatesScreen))));

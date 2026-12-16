@@ -3,10 +3,13 @@ import type { Href } from "@/platform/href";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
 
-/** The row's main action: a button (which may open the row's `detail`) or a link. */
+/**
+ * The row's main action: a button (which may open the row's `detail`, or with `pressed` is an on/off
+ * toggle that says its state) or a link.
+ */
 type RowAction =
-  | { onClick: (event: MouseEvent<HTMLButtonElement>) => void; open?: boolean; disabled?: boolean; current?: boolean; href?: never }
-  | { href: Href; onClick?: never; open?: never; disabled?: never; current?: never };
+  | { onClick: (event: MouseEvent<HTMLButtonElement>) => void; open?: boolean; disabled?: boolean; current?: boolean; pressed?: boolean; href?: never }
+  | { href: Href; onClick?: never; open?: never; disabled?: never; current?: never; pressed?: never };
 
 export type RowProps = RowAction & {
   /** `card`: a row that stands alone in a card (a div with the card's p-4 inset), not in a list. */
@@ -107,6 +110,7 @@ export function Row(props: RowProps) {
             onClick={props.onClick}
             disabled={props.disabled}
             aria-expanded={props.open}
+            aria-pressed={props.pressed}
             aria-current={props.current ? "true" : undefined}
             className={action}
           >
