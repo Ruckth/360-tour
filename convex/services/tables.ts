@@ -417,4 +417,38 @@ export const servicesTables = {
 			lateCancels: v.number(), monthsAtShop: v.number(), retailSales: v.optional(v.number()), packagesSold: v.optional(v.number()) }),
 		final: v.boolean(), partial: v.boolean(), computedAt: v.number(),
 	}).index('by_month_and_staffId', ['month', 'staffId']).index('by_staffId_and_month', ['staffId', 'month']),
+
+	// Staff pay level engine: change requests and monthly evaluation markers.
+	payChangeRequests: defineTable({
+		staffId: v.id('staff'),
+		kind: v.union(v.literal('level_up'), v.literal('step_down')),
+		ruleId: v.string(),
+		fromLevelId: v.string(),
+		toLevelId: v.string(),
+		effectiveFrom: v.string(),
+		months: v.array(v.object({
+			month: v.string(),
+			values: v.record(v.string(), v.number()),
+			met: v.boolean(),
+		})),
+		groupChange: v.union(v.literal('auto'), v.literal('ask')),
+		applied: v.boolean(),
+		salary: v.union(v.null(), v.object({ current: v.number(), suggested: v.number() })),
+		status: v.union(v.literal('pending'), v.literal('approved'), v.literal('declined'), v.literal('superseded')),
+		decision: v.optional(v.object({
+			salary: v.optional(v.number()),
+			reason: v.string(),
+			by: v.string(),
+			at: v.number(),
+		})),
+		programmeVersion: v.number(),
+		createdAt: v.number(),
+	}).index('by_status_and_createdAt', ['status', 'createdAt'])
+		.index('by_staffId_and_createdAt', ['staffId', 'createdAt']),
+
+	payEvaluations: defineTable({
+		month: v.string(),
+		evaluatedAt: v.number(),
+		requests: v.number(),
+	}).index('by_month', ['month']),
 };

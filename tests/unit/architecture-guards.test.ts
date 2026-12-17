@@ -425,6 +425,10 @@ const functionReferenceAllowlist: Record<string, string> = {
   "services/pay/plans:set": "Staged for the owner’s staff pay settings.",
   "services/pay/plans:cancelScheduled": "Staged for the owner’s staff pay settings.",
   "services/pay/plans:setHireDate": "Staged for the owner’s staff pay settings.",
+
+  "services/pay/levels:challenges": "Staged for the owner’s staff pay month view.",
+  "services/pay/levels:forStaff": "Staged for the owner’s staff profile view.",
+  "services/pay/levels:progress": "Staged for the owner’s staff profile view.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

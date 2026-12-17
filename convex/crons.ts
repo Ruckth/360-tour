@@ -47,4 +47,6 @@ crons.interval('affiliate release', { hours: 1 }, internal.marketing.referralLed
 crons.cron('affiliate statements', '10 17 * * *', internal.marketing.statements.close, { cursor: null });
 // 00:05 resort time. Staff pay metric snapshots: the current month, and last month (final from the 3rd). Idle while staff pay is off.
 crons.cron('staff pay metrics', '5 17 * * *', internal.services.pay.metricSnapshots.run, { step: 'start', cursor: null, runAt: 0 });
+// 00:20 resort time. Monthly level-up and step-down evaluation once last month's snapshots are final (from the 3rd). Idle while staff pay is off.
+crons.cron('staff pay levels', '20 17 * * *', internal.services.pay.levels.evaluate, { cursor: null });
 export default crons;
