@@ -414,17 +414,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
-
-  "services/pay/programme:current": "Staged for the owner’s staff pay settings.",
-  "services/pay/programme:history": "Staged for the owner’s staff pay settings.",
-  "services/pay/programme:save": "Staged for the owner’s staff pay settings.",
-  "services/pay/programme:undo": "Staged for the owner’s staff pay settings.",
-  "services/pay/programme:cancelScheduled": "Staged for the owner’s staff pay settings.",
-  "services/pay/plans:team": "Staged for the owner’s staff pay settings.",
-  "services/pay/plans:forStaff": "Staged for the owner’s staff profile view.",
-  "services/pay/plans:set": "Staged for the owner’s staff pay settings.",
-  "services/pay/plans:cancelScheduled": "Staged for the owner’s staff pay settings.",
-  "services/pay/plans:setHireDate": "Staged for the owner’s staff pay settings.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {
