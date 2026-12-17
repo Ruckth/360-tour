@@ -1,3 +1,4 @@
+import { scheduleOrderCommission } from '../../services/model';
 import { v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
 import { flags } from '../../lib/env';
@@ -60,7 +61,7 @@ export const changePaidSeller = staffMutation({
     await logOrder(ctx, order._id, actor.email, 'seller_changed', {
       reason, before: { name: line.name, seller: previous?.name ?? 'No seller' }, after: { name: line.name, seller: seller.name },
     });
-    // Recalculate commission here when the ledger is available.
+    await scheduleOrderCommission(ctx, order._id, now, 'seller_change', actor.email);
     return { replayed: false };
   },
 });

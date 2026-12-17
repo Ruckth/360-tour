@@ -47,4 +47,6 @@ crons.interval('affiliate release', { hours: 1 }, internal.marketing.referralLed
 crons.cron('affiliate statements', '10 17 * * *', internal.marketing.statements.close, { cursor: null });
 // 00:05 resort time. Staff pay metric snapshots: the current month, and last month (final from the 3rd). Idle while staff pay is off.
 crons.cron('staff pay metrics', '5 17 * * *', internal.services.pay.metricSnapshots.run, { step: 'start', cursor: null, runAt: 0 });
+// 00:25 resort time. Repair missed commission events from the previous 48 hours.
+crons.cron('staff pay reconcile', '25 17 * * *', internal.services.pay.commission.sweep, { phase: 'orders', cursor: null, since: 0 });
 export default crons;

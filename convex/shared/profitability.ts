@@ -52,7 +52,7 @@ export type ProfitLine = {
   currentCustomer?: Id<'customers'> | null;
   linkable?: boolean;
   actualVersion?: number;
-  costBasis?: 'Actual' | 'Scheduled' | 'Historical estimate';
+  costBasis?: 'Actual' | 'Commission' | 'Scheduled' | 'Historical estimate';
 };
 export type CustomerHistory = { id: string; name: string; lifetime: number; firstDay: string | null };
 export type Expense = {

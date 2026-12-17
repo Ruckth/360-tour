@@ -255,6 +255,30 @@ it('returns cumulative paid units to zero and consumes a voucher contribution be
   expect((await t.run(ctx => ctx.db.get(orderId)))?.returnedTotal).toBe(8);
 });
 
+it('reverses walk-in credit when the entire return goes to a voucher without a payout', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('STAFF_PAY_ENABLED', 'true');
+  const { t, owner } = await setup();
+  const { orderId, lineId } = await t.run(async ctx => {
+    const branchId = await seedTestBranch(ctx);
+    const orderId = await receipt(ctx, 600);
+    const staffId = await ctx.db.insert('staff', { name: 'Bee', role: 'Therapist', color: '#abc',
+      status: 'active', workingHours: [], breaks: [], createdAt: now, updatedAt: now });
+    const lineId = await line(ctx, orderId, 'service', 600, { staffId });
+    const voucherId = await voucher(ctx, { kind: 'sale', orderId, lineId }, branchId, 0, { faceValue: 600 });
+    await ctx.db.patch(lineId, { saleSnapshot: { ...snapshot('Massage', 600), tenderCells: [{ kind: 'voucher', voucherId, amount: 600 }] } });
+    await payment(ctx, orderId, { method: 'voucher', voucherId, amount: 600 });
+    return { orderId, lineId };
+  });
+  await t.mutation(internal.services.pay.commission.reconcile, { sourceKey: 'line:' + lineId, eventAt: now, reason: 'paid' });
+  const result = await owner.mutation(command.authorize, selection(orderId, [{ kind: 'line', lineId, units: 1 }]));
+  expect(result).toMatchObject({ status: 'completed', claims: [] });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await t.run(ctx => ctx.db.query('commissionEntries').take(5))).toMatchObject([
+    { reason: 'paid', units: 1 }, { reason: 'refund', units: -1 },
+  ]);
+});
+
 it('reduces partner credit once for external money and leaves the voucher credit out of the cash total', async () => {
   const { t, owner } = await setup();
   const { orderId, lineId, creditId, voucherId } = await t.run(async ctx => {

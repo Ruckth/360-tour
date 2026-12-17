@@ -1,3 +1,4 @@
+import { scheduleOrderCommission } from '../../services/model';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -131,5 +132,6 @@ export async function executeOrderRefund(ctx: MutationCtx, input: OrderRefundInp
     after: { refundId, lineId: args.lineId, amount: args.amount, currency: args.currency, method: args.method, businessDate: resortTodayIso(now) } });
   await syncAffiliateCredit(ctx, { orderId: order._id }, actor.email);
   await markOrderValueStale(ctx, order);
+  await scheduleOrderCommission(ctx, order._id, now, 'refund', actor.email);
   return { refund: orderRefundView((await ctx.db.get(refundId))!), replayed: false };
 }

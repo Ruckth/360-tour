@@ -1,3 +1,5 @@
+import { flags } from '../../lib/env';
+import { sourceEntries } from './pay/ledger';
 import { mergeEligibility, periodCustomerHistory } from './profitHistory';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
@@ -300,6 +302,9 @@ async function projectVisitFinance(
     const attendee = visit.attendeeId ?? visit.reportCustomerId;
     const customerId = attendee ? (await canonical(attendee))._id : null;
     const history = customerId ? histories.get(customerId) : undefined;
+    const entries = flags.staffPay() && !visit.actualCosts && visit.end >= start
+      ? await sourceEntries(ctx, 'appointment:' + visit._id) : [];
+    const commission = entries.length ? entries.reduce((sum, entry) => sum + entry.amount, 0) : null;
     const base = {
       ref: visit.confirmationCode,
       service: visit.serviceNameSnapshot,
@@ -308,7 +313,7 @@ async function projectVisitFinance(
       customerId,
       costBasis: visit.actualCosts
         ? ('Actual' as const)
-        : visit.costScheduleId
+        : commission !== null ? ('Commission' as const) : visit.costScheduleId
           ? ('Scheduled' as const)
           : ('Historical estimate' as const),
     };
@@ -330,7 +335,7 @@ async function projectVisitFinance(
         day,
         kind: 'Service',
         revenue: earned,
-        cost: await directCosts(visit, day),
+        cost: commission === null ? await directCosts(visit, day) : { ...((await directCosts(visit, day)) ?? zeroCosts), staff: commission },
       });
     if (
       paidAt !== undefined &&

@@ -19,3 +19,4 @@ export { MAX_STAY_APPOINTMENTS, readStayAppointments } from './private/stayAppoi
 export { needsPagedProfitSource, profitVisitPage, profitVisits, visitRecognizedRevenue } from './private/profitVisits';
 
 export { staffForLogin } from './private/staffLogin';
+export { scheduleOrderCommission } from './private/pay/ledger';

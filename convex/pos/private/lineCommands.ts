@@ -1,3 +1,4 @@
+import { scheduleOrderCommission } from '../../services/model';
 import { assertStayRowsRemovable } from './directPanels';
 import { assertNoActivePayment } from './paymentAttempt';
 import { assertHandoverEditable } from './handoverCustody';
@@ -354,6 +355,7 @@ export async function executeVoidOrder(ctx: MutationCtx, args: Infer<typeof void
 		await syncOrderCouponRedemption(ctx, order._id, 'reversed');
 		await ctx.db.patch(order._id, { status: 'void', voidedAt: now, voidedBy: admin.email, voidReason: reason, updatedAt: now });
 		await markOrderValueStale(ctx, order);
+		await scheduleOrderCommission(ctx, order._id, now, 'void', admin.email);
 		await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'void', note: reason });
 		// Stays charged at checkout or linked later; their payments are kept.

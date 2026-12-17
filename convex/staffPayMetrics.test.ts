@@ -92,7 +92,7 @@ describe('staff pay metric snapshots', () => {
     expect(await s.months(newcomer)).toEqual([['2026-10', true], ['2026-11', true], ['2026-12', false]]);
     expect(await s.snapshot(leaver, '2026-11')).toMatchObject({ final: true, values: { servicesDone: 1 } });
     expect(await s.snapshot(s.mali, '2026-10')).toMatchObject({ partial: false, values: { servicesDone: 1, serviceSales: 100000, monthsAtShop: 17 } });
-    expect((await s.snapshot(s.mali, '2026-12'))?.values).toEqual({ serviceSales: 100000, servicesDone: 1, addOnRate: 0, rebookRate: 0, lateCancels: 0, monthsAtShop: 19 });
+    expect((await s.snapshot(s.mali, '2026-12'))?.values).toEqual({ serviceSales: 100000, servicesDone: 1, addOnRate: 0, rebookRate: 0, lateCancels: 0, monthsAtShop: 19, retailSales: 0, packagesSold: 0 });
     expect((await s.snapshot(s.mali, '2025-12'))?.values).toMatchObject({ servicesDone: 0, monthsAtShop: 7 });
   });
 
@@ -266,7 +266,7 @@ describe('month metrics from appointments', () => {
       await s.visit(ctx, s.mali, at('2026-11-20', '15:00'), { status: 'cancelled', paymentStatus: 'unpaid', cancelledAt: at('2026-11-20', '12:00'), cancelledBy: 'desk@example.com' });
       await s.visit(ctx, s.mali, at('2026-11-21', '15:00'), { status: 'cancelled', paymentStatus: 'unpaid', cancelledAt: at('2026-11-21', '12:00'), cancelledBy: 'guest' });
     });
-    expect(await measure(s)).toEqual({ partial: false, values: { serviceSales: 200000, servicesDone: 2, addOnRate: 0, rebookRate: 5000, lateCancels: 1, monthsAtShop: 18 } });
+    expect(await measure(s)).toEqual({ partial: false, values: { serviceSales: 200000, servicesDone: 2, addOnRate: 0, rebookRate: 5000, lateCancels: 1, monthsAtShop: 18, retailSales: 0, packagesSold: 0 } });
   });
 
   it("counts a rebook however many visits the guest had with others in between", async () => {

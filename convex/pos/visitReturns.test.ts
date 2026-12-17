@@ -2,7 +2,7 @@
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, expect, it, vi } from 'vitest';
-import { api } from '../_generated/api';
+import { api, internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { readStockAvailability, resolveCommerceSettings, writeStockMovement } from '../commerce/model';
@@ -355,6 +355,42 @@ async function coveredVisit(
   await ctx.db.patch(lineId, { coverage: { grantId, useId, priceBefore: price, attendeeId: ownerId } });
   return { appointmentId, grantId, useId, serviceProjection, part: { kind: 'restoreSession' as const, lineId, useId } };
 }
+
+it('reverses both a restored session and a returned product once in the commission ledger', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('STAFF_PAY_ENABLED', 'true');
+  try {
+    const { t, owner } = await setup();
+    const { args, appointmentId, lineId } = await t.run(async ctx => {
+      const orderId = await receipt(ctx, 2, 100);
+      const covered = await coveredVisit(ctx, orderId);
+      const [product] = await retail(ctx, orderId, 1);
+      const visit = (await ctx.db.get(covered.appointmentId))!;
+      await ctx.db.patch(product.part.lineId, { sellerId: visit.staffId });
+      await card(ctx, orderId, 100);
+      return { args: selection(orderId, [covered.part, product.part]), appointmentId: covered.appointmentId, lineId: product.part.lineId };
+    });
+    const entries = () => t.run(ctx => ctx.db.query('commissionEntries').take(10));
+    for (const sourceKey of ['appointment:' + appointmentId, 'line:' + lineId])
+      await t.mutation(internal.services.pay.commission.reconcile, { sourceKey, eventAt: now, reason: 'paid' });
+    expect((await entries()).map(e => [e.saleType, e.units])).toEqual([['session', 1], ['product', 1]]);
+    const held = await owner.mutation(command.authorize, args);
+    const given = { ...payout(held), reference: 'card-commission' };
+    await owner.mutation(command.recordPayout, given);
+    await owner.mutation(command.recordPayout, given);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await entries()).toHaveLength(4);
+    for (const type of ['session', 'product']) {
+      const pair = (await entries()).filter(e => e.saleType === type);
+      expect(pair.map(e => e.units)).toEqual([1, -1]);
+      expect(pair[0].base + pair[1].base).toBe(0);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
+});
 
 it('restores a covered visit to unpaid at its frozen price and collects that price once', async () => {
   const { t, owner } = await setup();

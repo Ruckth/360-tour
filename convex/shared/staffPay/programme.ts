@@ -397,7 +397,7 @@ const unique = (items: readonly unknown[]) => new Set(items).size === items.leng
 const goodName = (name: string, max = 40) => name.trim().length > 0 && name.length <= max && name === name.trim();
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-function rateProblem(rate: Rate, label: string): string | null {
+export function rateProblem(rate: Rate, label: string): string | null {
   if (rate.kind === 'percent' && !isInt(rate.bps, 1, 5_000)) return `${label}: a percent rate is 0.01–50%.`;
   if (rate.kind === 'fixed' && !isInt(rate.amount, 1_000, 500_000)) return `${label}: a fixed rate is ฿10–5,000.`;
   return null;

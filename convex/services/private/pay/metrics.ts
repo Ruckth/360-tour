@@ -1,3 +1,4 @@
+import { flags } from '../../../lib/env';
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
 import { readBudget } from '../../../lib/readBudget';
@@ -26,7 +27,7 @@ export async function metricSettings(ctx: QueryCtx, at = Date.now()): Promise<Me
 }
 
 /** Up to `cap` rows, counted against the invocation's read budget. `cut`: more rows exist, or the budget ran out first. */
-async function readCapped<T>(ctx: object, range: AsyncIterable<T>, cap: number): Promise<{ rows: T[]; cut: boolean }> {
+export async function readCapped<T>(ctx: object, range: AsyncIterable<T>, cap: number): Promise<{ rows: T[]; cut: boolean }> {
   const budget = readBudget(ctx);
   const rows: T[] = [];
   if (!budget.range()) return { rows, cut: true };
@@ -64,7 +65,23 @@ export async function monthMetrics(
     staffId: staff._id, month, firstDay: startedOn(staff), settings,
     appointments: [...completed.rows, ...cancelled.rows], previous: earlier.rows, previousKnownAfter: knownAfter,
   });
-  return { values, partial: completed.cut || cancelled.cut || undecided };
+  let partial = completed.cut || cancelled.cut || undecided;
+  if (flags.staffPay()) {
+    const entries = await readCapped(ctx, ctx.db.query('commissionEntries').withIndex('by_staffId_and_month_and_saleType',
+      q => q.eq('staffId', staff._id).eq('month', month)), 4000);
+    partial ||= entries.cut;
+    values.retailSales = 0;
+    values.packagesSold = 0;
+    for (const entry of entries.rows) {
+      if (entry.saleType === 'product') values.retailSales += entry.base;
+      if (entry.saleType === 'package') values.packagesSold += entry.units;
+      if (entry.saleType === 'service' && entry.lineId) {
+        values.serviceSales += entry.base;
+        values.servicesDone += entry.units;
+      }
+    }
+  }
+  return { values, partial };
 }
 
 async function snapshotRow(ctx: Pick<QueryCtx, 'db'>, staffId: Id<'staff'>, month: string) {
