@@ -74,6 +74,26 @@ async function setup() {
 }
 
 describe('staff pay programme', () => {
+  it('pages active package IDs in catalogue order for owners only while enabled', async () => {
+    const s = await setup();
+    const [second, first] = await s.t.run(async ctx => {
+      const add = (name: string, sort: number, status: 'active' | 'draft' | 'archived') =>
+        ctx.db.insert('packages', { name, sort, status, revision: 1 });
+      await add('Old', 0, 'archived');
+      await add('Draft', 1, 'draft');
+      return [await add('Relax', 3, 'active'), await add('Renew', 2, 'active')];
+    });
+    const query = api.services.pay.programme.packageOptions;
+    const result = await s.owner.query(query, { paginationOpts: { ...page, numItems: 1 } });
+    expect(result.page).toEqual([{ _id: first, name: 'Renew' }]);
+    expect((await s.owner.query(query, { paginationOpts: { ...page, cursor: result.continueCursor } })).page)
+      .toEqual([{ _id: second, name: 'Relax' }]);
+    const manager = await s.desk('manager');
+    await expect(manager.query(query, { paginationOpts: page })).rejects.toThrow('Not authorized');
+    vi.stubEnv('STAFF_PAY_ENABLED', 'false');
+    expect((await s.owner.query(query, { paginationOpts: page })).page).toEqual([]);
+  });
+
   it('lets only the owner read and change it', async () => {
     const s = await setup();
     const manager = await s.desk('manager');

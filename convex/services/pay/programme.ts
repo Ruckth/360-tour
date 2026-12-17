@@ -88,6 +88,19 @@ export const current = staffQuery({
   },
 });
 
+/** The override follows the package across versions. Expose only its stable ID and label. */
+export const packageOptions = staffQuery({
+  capability: 'manageTeam',
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    if (!flags.staffPay()) return { page: [], isDone: true, continueCursor: '' };
+    const result = await ctx.db.query('packages')
+      .withIndex('by_status_and_sort', q => q.eq('status', 'active'))
+      .paginate({ ...paginationOpts, numItems: Math.min(50, paginationOpts.numItems) });
+    return { ...result, page: result.page.map(({ _id, name }) => ({ _id, name })) };
+  },
+});
+
 export const history = staffQuery({
   capability: 'manageTeam',
   args: { paginationOpts: paginationOptsValidator },
