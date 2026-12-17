@@ -735,4 +735,50 @@ describe('progress, challenges and leaderboard reads', () => {
     await s.saveProgramme(p => ({ ...p, staffView: { ...p.staffView, leaderboard: 'off' } }));
     expect(await s.t.run(ctx => leaderboardFor(ctx, kanya, '2026-12'))).toBeNull();
   });
+
+  it('guards level tenure on evaluation, preserves applied salary reviews, and handles consented salary cuts', async () => {
+    vi.setSystemTime(at('2026-08-01', '10:00'));
+    const s = await setup();
+    const ying = await s.addStaff('Ying Tenure');
+    const nok = await s.addStaff('Nok Cut');
+
+    // Ying and Nok both start as Therapist in Aug.
+    await s.setPlan(ying, { levelId: 'therapist', salary: monthly(1_500_000) }, { effectiveFrom: '2026-08-01' });
+    await s.setPlan(nok, { levelId: 'therapist', salary: monthly(1_500_000) }, { effectiveFrom: '2026-08-01' });
+    vi.setSystemTime(at('2026-11-15', '10:00'));
+    await s.setPlan(ying, { levelId: 'senior', salary: monthly(1_800_000) }, { effectiveFrom: '2026-12-01', reason: 'Promoted' });
+    await s.putMetric(ying, '2026-10', LOW);
+    await s.putMetric(ying, '2026-11', LOW);
+
+    // Nok earns a level-up request in Dec, then takes a consented cut before approval.
+    for (const month of ['2026-09', '2026-10', '2026-11']) await s.putMetric(nok, month, GOOD);
+
+    // On Dec 3, Ying must NOT get a step_down from her pre-Senior Oct/Nov months.
+    await s.runEvaluate('2026-12-03');
+    const all = await s.allRequests();
+    expect(all.filter(r => r.staffId === ying)).toEqual([]);
+
+    const nokReq = all.find(r => r.staffId === nok)!;
+    expect(nokReq).toMatchObject({ applied: true, status: 'pending', salary: { current: 1_500_000, suggested: 1_800_000 } });
+
+    // Consented salary cut to ฿12,000 before approving ฿15,000 must still write the ฿15,000 row!
+    vi.setSystemTime(at('2026-12-10', '10:00'));
+    await s.setPlan(nok, { salary: monthly(1_200_000) }, { effectiveFrom: '2026-12-10', reason: 'Part-time', writtenConsent: true });
+    const res = await s.owner.mutation(api.services.pay.levels.approve, {
+      requestId: nokReq._id,
+      salary: 1_500_000,
+      reason: 'Restore full-time salary on Senior',
+    });
+    expect(res).toEqual({ effectiveFrom: '2027-01-01', salaryChanged: true, salary: 1_500_000 });
+    expect(await s.planOn(nok, '2027-01-01')).toMatchObject({ salary: monthly(1_500_000) });
+
+    // Challenges reject lateCancels metric.
+    await expect(s.saveProgramme(p => ({
+      ...p,
+      challenges: [{
+        id: 'bad-late', month: '2026-12', title: 'Bad', metric: 'lateCancels',
+        target: 2, amount: 100_000, who: { kind: 'everyone' }, mode: 'each',
+      }],
+    }), 'Bad challenge')).rejects.toThrow('sales, count or rate metric');
+  });
 });

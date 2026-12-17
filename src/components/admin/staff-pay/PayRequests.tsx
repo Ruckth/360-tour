@@ -30,10 +30,7 @@ function rowSubtitle(item: PendingPayRequestItem): string {
     return `${item.toLevel.name} from ${startShort} · salary waits for you`;
   }
   if (item.request.salary !== null) {
-    return `${item.monthsText} · salary change needs your approval`;
-  }
-  if (item.request.groupChange === "auto") {
-    return `Commission group moves on ${startShort} automatically`;
+    return `${item.monthsText} · level and salary need your approval`;
   }
   return `${item.monthsText} · level change needs your approval`;
 }

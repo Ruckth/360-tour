@@ -13,6 +13,7 @@ import { firstOfNextMonth, hireDateProblem, planChangeValidator, unconsentedDrop
 import type { PayProgramme } from '../../shared/staffPay/programme';
 import { resortTodayIso } from '../../shared/time';
 import { requirePayOn } from '../private/pay/access';
+import { supersedeUnappliedRequests } from '../private/pay/levels';
 import { latestRow, planAt, planRows, scheduledRows, teamStaff, writePlanRow } from '../private/pay/plans';
 import { payProgrammeAt } from '../private/pay/programme';
 
@@ -141,6 +142,13 @@ export const set = staffMutation({
       staffId: args.staffId, change: args.change, effectiveFrom, source: 'manual', reason, actor: ctx.staff.email,
       writtenConsent: args.writtenConsent === true,
     });
+    if (args.change.levelId !== undefined) {
+      await supersedeUnappliedRequests(ctx, {
+        staffId: args.staffId,
+        actor: ctx.staff.email,
+        reason: `Superseded by manual level change (${reason})`,
+      });
+    }
     return { rowId };
   },
 });

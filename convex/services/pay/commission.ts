@@ -43,35 +43,96 @@ export const reconcileOrder = internalMutation({
   },
 });
 
+const SWEEP_PHASES = [
+  'orders',
+  'orderRefunds',
+  'ordersVoided',
+  'appointmentsPaid',
+  'appointmentsRefunded',
+  'appointmentRefunds',
+  'appointmentsRestored',
+  'sessionUses',
+] as const;
+const sweepPhaseValidator = v.union(...SWEEP_PHASES.map(phase => v.literal(phase)));
+
 export const sweep = internalMutation({
   args: {
-    phase: v.union(v.literal('orders'), v.literal('appointmentsPaid'), v.literal('appointmentsRefunded')),
+    phase: sweepPhaseValidator,
     cursor: v.union(v.string(), v.null()), since: v.number(),
   },
   returns: v.null(),
   handler: async (ctx, { phase, cursor, since }) => {
     if (!flags.staffPay()) return null;
-    const start = since || Date.now() - 2 * DAY_MS;
+    const now = Date.now();
+    const start = since || now - 2 * DAY_MS;
     const opts = { cursor, numItems: 100 };
     const next = async (page: { isDone: boolean; continueCursor: string }) => {
-      if (page.isDone && phase === 'appointmentsRefunded') return;
+      const idx = SWEEP_PHASES.indexOf(phase);
+      if (page.isDone && idx === SWEEP_PHASES.length - 1) return;
       await ctx.scheduler.runAfter(0, internal.services.pay.commission.sweep, {
-        phase: !page.isDone ? phase : phase === 'orders' ? 'appointmentsPaid' : 'appointmentsRefunded',
+        phase: page.isDone ? SWEEP_PHASES[idx + 1]! : phase,
         cursor: page.isDone ? null : page.continueCursor, since: start,
       });
     };
     if (phase === 'orders') {
       const page = await ctx.db.query('orders').withIndex('by_paymentEffectiveAt', q => q.gte('paymentEffectiveAt', start)).paginate(opts);
       for (const order of page.page) {
-        await scheduleOrderCommission(ctx, order._id, order.voidedAt ?? order.paymentEffectiveAt ?? Date.now(), 'resync');
+        const reason = order.status === 'void' ? 'void' : 'resync';
+        await scheduleOrderCommission(ctx, order._id, order.voidedAt ?? order.paymentEffectiveAt ?? now, reason);
+      }
+      await next(page);
+    } else if (phase === 'orderRefunds') {
+      const startDay = resortTodayIso(start);
+      const page = await ctx.db.query('orderRefunds').withIndex('by_businessDate', q => q.gte('businessDate', startDay)).paginate(opts);
+      const seen = new Set<string>();
+      for (const refund of page.page) {
+        if (refund.createdAt < start || seen.has(refund.lineId)) continue;
+        seen.add(refund.lineId);
+        await scheduleCommission(ctx, 'line:' + refund.lineId, refund.createdAt, 'refund');
+      }
+      await next(page);
+    } else if (phase === 'ordersVoided') {
+      const page = await ctx.db.query('orders')
+        .withIndex('by_hasItems_and_status_and_updatedAt', q => q.eq('hasItems', true).eq('status', 'void').gte('updatedAt', start))
+        .paginate(opts);
+      for (const order of page.page) {
+        await scheduleOrderCommission(ctx, order._id, order.voidedAt ?? order.updatedAt ?? now, 'void');
+      }
+      await next(page);
+    } else if (phase === 'appointmentsPaid') {
+      const page = await ctx.db.query('appointments').withIndex('by_paidAt', q => q.gte('paidAt', start)).paginate(opts);
+      for (const visit of page.page) {
+        const reason = visit.paymentStatus === 'unpaid' ? 'void' : 'resync';
+        await scheduleCommission(ctx, 'appointment:' + visit._id, visit.refundedAt ?? visit.cancelledAt ?? visit.paidAt ?? now, reason);
+      }
+      await next(page);
+    } else if (phase === 'appointmentsRefunded') {
+      const page = await ctx.db.query('appointments').withIndex('by_refundedAt', q => q.gte('refundedAt', start)).paginate(opts);
+      for (const visit of page.page) {
+        await scheduleCommission(ctx, 'appointment:' + visit._id, visit.refundedAt ?? now, 'refund');
+      }
+      await next(page);
+    } else if (phase === 'appointmentRefunds') {
+      const page = await ctx.db.query('appointmentRefunds').withIndex('by_recordedAt', q => q.gte('recordedAt', start)).paginate(opts);
+      const seen = new Set<string>();
+      for (const refund of page.page) {
+        if (seen.has(refund.appointmentId)) continue;
+        seen.add(refund.appointmentId);
+        await scheduleCommission(ctx, 'appointment:' + refund.appointmentId, refund.effectiveAt, 'refund');
+      }
+      await next(page);
+    } else if (phase === 'appointmentsRestored') {
+      const page = await ctx.db.query('appointments').withIndex('by_restoredCoverageAt', q => q.gte('restoredCoverageAt', start)).paginate(opts);
+      for (const visit of page.page) {
+        await scheduleCommission(ctx, 'appointment:' + visit._id, visit.restoredCoverageAt ?? now, 'refund');
       }
       await next(page);
     } else {
-      const page = phase === 'appointmentsPaid'
-        ? await ctx.db.query('appointments').withIndex('by_paidAt', q => q.gte('paidAt', start)).paginate(opts)
-        : await ctx.db.query('appointments').withIndex('by_refundedAt', q => q.gte('refundedAt', start)).paginate(opts);
-      for (const visit of page.page) {
-        await scheduleCommission(ctx, 'appointment:' + visit._id, visit.refundedAt ?? visit.cancelledAt ?? visit.paidAt ?? Date.now(), 'resync');
+      const page = await ctx.db.query('sessionUses').withIndex('by_kind_and_createdAt', q => q.eq('kind', 'use').gte('createdAt', start)).paginate(opts);
+      for (const use of page.page) {
+        if (use.activeAppointmentId) {
+          await scheduleCommission(ctx, 'appointment:' + use.activeAppointmentId, use.createdAt, 'resync');
+        }
       }
       await next(page);
     }
@@ -119,10 +180,17 @@ export const previewStaffChange = staffQuery({
     const key = 'appointment:' + appointmentId;
     const source = await visitSource(ctx, visit);
     const entries = await sourceEntries(ctx, key);
-    const targets = source ? await targetsFor(ctx, { ...source, staffId }, await sourceRule(ctx, key), entries) : [];
+    const rule = await sourceRule(ctx, key);
+    const splitCleared = Boolean(rule?.shares?.length);
+    const nextRule = rule ? { ...rule, shares: undefined } : null;
+    const targets = source ? await targetsFor(ctx, { ...source, staffId }, nextRule, entries) : [];
+    const fromAmount = splitCleared
+      ? entries.reduce((n, e) => n + e.amount, 0)
+      : entries.reduce((n, e) => n + (e.staffId === visit.staffId ? e.amount : 0), 0);
     return { enabled: true as const,
-      from: entries.length ? { staffId: visit.staffId, amount: entries.reduce((n, e) => n + (e.staffId === visit.staffId ? e.amount : 0), 0) } : null,
+      from: entries.length ? { staffId: visit.staffId, amount: fromAmount } : null,
       to: { staffId, amount: targets.find(t => t.staffId === staffId)?.amount ?? 0 },
+      splitCleared,
       ...await postingMonth(ctx, entries[0]?.paidAt ?? source?.paidAt ?? Date.now()) };
   },
 });

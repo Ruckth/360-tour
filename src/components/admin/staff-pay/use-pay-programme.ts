@@ -18,6 +18,7 @@ export type ProgrammeToken = {
 };
 
 type Base = ProgrammeToken & { programme: PayProgramme };
+type LocalBase = Base & { from: ProgrammeToken };
 
 const MAX_WAIT_MS = 2 ** 31 - 1;
 
@@ -86,8 +87,8 @@ export function usePayProgramme() {
     [enabledCurrent],
   );
 
-  const [local, setLocal] = useState<Base | null>(null);
-  const latestRef = useRef<Base | null>(null);
+  const [local, setLocal] = useState<LocalBase | null>(null);
+  const latestRef = useRef<LocalBase | null>(null);
   const serverRef = useRef<Base | null>(serverBase);
   useEffect(() => {
     serverRef.current = serverBase;
@@ -95,11 +96,10 @@ export function usePayProgramme() {
 
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
   const [staleSave, setStaleSave] = useState(false);
-  const [ownVersions, setOwnVersions] = useState<number[]>([]);
 
-  const isLocalUsable = (mine: Base | null, theirs: Base | null): mine is Base => {
+  const isLocalUsable = (mine: LocalBase | null, theirs: Base | null): mine is LocalBase => {
     if (!mine || !theirs) return false;
-    return mine.version > theirs.version || (mine.version === theirs.version && sameToken(mine, theirs));
+    return mine.version > theirs.version || sameToken(mine.from, theirs) || sameToken(mine, theirs);
   };
 
   const shown = serverBase ? (isLocalUsable(local, serverBase) ? local : serverBase) : null;
@@ -110,9 +110,10 @@ export function usePayProgramme() {
     return isLocalUsable(latestRef.current, theirs) ? latestRef.current : theirs;
   }, []);
 
-  const remember = useCallback((next: Base | null) => {
-    latestRef.current = next;
-    setLocal(next);
+  const remember = useCallback((next: Base | null, from?: ProgrammeToken) => {
+    const wrapped = next ? { ...next, from: from ?? (serverRef.current ?? next) } : null;
+    latestRef.current = wrapped;
+    setLocal(wrapped);
   }, []);
 
   const enqueue = useCallback(<T,>(run: () => Promise<T>): Promise<T> => {
@@ -132,18 +133,16 @@ export function usePayProgramme() {
   }, [refetch, remember]);
 
   /**
-   * True when the server changed externally since `opened` was captured for an active draft.
-   * Ignores our own instant saves only when the draft's exact opening token still matches
-   * or wasn't altered by another editor.
+   * True when the current programme token no longer matches the token `opened` was captured on
+   * (either because another editor saved, or because a scheduled change was cancelled).
    */
   const isDraftStale = useCallback(
     (opened: ProgrammeToken | null): boolean => {
       if (staleSave) return true;
-      if (!opened || !serverBase) return false;
-      if (sameToken(opened, serverBase)) return false;
-      return !ownVersions.includes(serverBase.version);
+      if (!opened || !shown) return false;
+      return !sameToken(opened, shown);
     },
-    [ownVersions, serverBase, staleSave],
+    [shown, staleSave],
   );
 
   /**
@@ -152,16 +151,13 @@ export function usePayProgramme() {
   const commitInstant = useCallback(
     (
       change: (programme: PayProgramme) => PayProgramme,
-      opts: { key: string; what: string; onError?: (message: string) => void },
+      opts: {
+        key: string;
+        what: string;
+        onError?: (message: string) => void;
+        onSaved?: (saved: { token: ProgrammeToken; programme: PayProgramme }) => void;
+      },
     ): Promise<boolean> => {
-      const currentBase = getBase();
-      if (!currentBase) return Promise.resolve(false);
-      const preview = change(currentBase.programme);
-      const problem = payProblems(preview)[0];
-      if (problem) {
-        opts.onError?.(problem);
-        return Promise.resolve(false);
-      }
       let saved: { version: number; before: Base } | null = null;
       const run = () => {
         const before = getBase();
@@ -171,7 +167,12 @@ export function usePayProgramme() {
         const nextProblem = payProblems(nextProgramme)[0];
         if (nextProblem) {
           opts.onError?.(nextProblem);
-          return Promise.resolve(false);
+          return status.run(
+            async () => {
+              throw new Error(nextProblem);
+            },
+            { key: opts.key, what: opts.what },
+          );
         }
         return status.run(
           async () => {
@@ -183,13 +184,13 @@ export function usePayProgramme() {
                 programme: nextProgramme,
               });
               saved = { version: result.version, before };
-              setOwnVersions((list) => [result.version, ...list].slice(0, 20));
-              remember({
+              const nextToken: ProgrammeToken = {
                 version: result.version,
                 inForce: result.version,
                 scheduled: before.scheduled,
-                programme: nextProgramme,
-              });
+              };
+              remember({ ...nextToken, programme: nextProgramme });
+              opts.onSaved?.({ token: nextToken, programme: nextProgramme });
             } catch (err) {
               if (isStalePayProgramme(err)) setStaleSave(true);
               const message = payErrorText(err);
@@ -202,14 +203,27 @@ export function usePayProgramme() {
             what: opts.what,
             undo: async () => {
               if (!saved) return;
-              await undoMutation({ version: saved.version });
-              remember({
-                version: saved.version,
-                inForce: saved.before.inForce,
-                scheduled: saved.before.scheduled,
-                programme: saved.before.programme,
+              const target = saved;
+              await enqueue(async () => {
+                await undoMutation({ version: target.version });
+                const fromToken: ProgrammeToken = serverRef.current
+                  ? {
+                      version: serverRef.current.version,
+                      inForce: serverRef.current.inForce,
+                      scheduled: serverRef.current.scheduled,
+                    }
+                  : { version: target.version, inForce: target.version, scheduled: target.before.scheduled };
+                remember(
+                  {
+                    version: target.version,
+                    inForce: target.before.inForce,
+                    scheduled: target.before.scheduled,
+                    programme: target.before.programme,
+                  },
+                  fromToken,
+                );
+                await refetch().catch(() => undefined);
               });
-              void refetch().catch(() => undefined);
             },
           },
         );
@@ -268,7 +282,6 @@ export function usePayProgramme() {
                 ...(opts.effectiveFrom ? { effectiveFrom: opts.effectiveFrom } : {}),
               });
               saved = { version: result.version, before };
-              setOwnVersions((list) => [result.version, ...list].slice(0, 20));
               if (isFuture) {
                 remember({
                   version: result.version,
@@ -276,7 +289,8 @@ export function usePayProgramme() {
                   scheduled: [...before.scheduled, result.version],
                   programme: before.programme,
                 });
-                void refetch().catch(() => undefined);
+                await refetch().catch(() => undefined);
+                remember(null);
               } else {
                 remember({
                   version: result.version,
@@ -298,14 +312,27 @@ export function usePayProgramme() {
             what: opts.what,
             undo: async () => {
               if (!saved) return;
-              await undoMutation({ version: saved.version });
-              remember({
-                version: saved.version,
-                inForce: saved.before.inForce,
-                scheduled: saved.before.scheduled,
-                programme: saved.before.programme,
+              const target = saved;
+              await enqueue(async () => {
+                await undoMutation({ version: target.version });
+                const fromToken: ProgrammeToken = serverRef.current
+                  ? {
+                      version: serverRef.current.version,
+                      inForce: serverRef.current.inForce,
+                      scheduled: serverRef.current.scheduled,
+                    }
+                  : { version: target.version, inForce: target.before.inForce, scheduled: target.before.scheduled };
+                remember(
+                  {
+                    version: target.version,
+                    inForce: target.before.inForce,
+                    scheduled: target.before.scheduled,
+                    programme: target.before.programme,
+                  },
+                  fromToken,
+                );
+                await refetch().catch(() => undefined);
               });
-              void refetch().catch(() => undefined);
             },
           },
         ),
@@ -319,28 +346,38 @@ export function usePayProgramme() {
   );
 
   const cancelScheduled = useCallback(
-    async (version: number): Promise<boolean> => {
-      const ok = await status.run(
-        async () => {
-          try {
-            await cancelScheduledMutation({ version });
-            const before = getBase();
-            if (before) {
-              remember({
-                ...before,
-                scheduled: before.scheduled.filter((v) => v !== version),
-              });
+    (version: number): Promise<boolean> =>
+      enqueue(() =>
+        status.run(
+          async () => {
+            try {
+              await cancelScheduledMutation({ version });
+              const before = getBase();
+              if (before) {
+                const fromToken: ProgrammeToken = serverRef.current
+                  ? {
+                      version: serverRef.current.version,
+                      inForce: serverRef.current.inForce,
+                      scheduled: serverRef.current.scheduled,
+                    }
+                  : { version: before.version, inForce: before.inForce, scheduled: before.scheduled };
+                remember(
+                  {
+                    ...before,
+                    scheduled: before.scheduled.filter((v) => v !== version),
+                  },
+                  fromToken,
+                );
+              }
+              await refetch().catch(() => undefined);
+            } catch (err) {
+              throw new Error(payErrorText(err, "Couldn’t cancel the scheduled change."));
             }
-            void refetch().catch(() => undefined);
-          } catch (err) {
-            throw new Error(payErrorText(err, "Couldn’t cancel the scheduled change."));
-          }
-        },
-        { key: `cancel:${version}`, what: "scheduled change" },
-      );
-      return ok;
-    },
-    [cancelScheduledMutation, getBase, refetch, remember, status],
+          },
+          { key: `cancel:${version}`, what: "scheduled change" },
+        ),
+      ),
+    [cancelScheduledMutation, enqueue, getBase, refetch, remember, status],
   );
 
   return {

@@ -302,7 +302,8 @@ async function projectVisitFinance(
     const attendee = visit.attendeeId ?? visit.reportCustomerId;
     const customerId = attendee ? (await canonical(attendee))._id : null;
     const history = customerId ? histories.get(customerId) : undefined;
-    const entries = flags.staffPay() && !visit.actualCosts && visit.end >= start
+    const scheduled = visit.end >= start ? await directCosts(visit, day) : null;
+    const entries = flags.staffPay() && !visit.actualCosts && scheduled !== null
       ? await sourceEntries(ctx, 'appointment:' + visit._id) : [];
     const commission = entries.length ? entries.reduce((sum, entry) => sum + entry.amount, 0) : null;
     const base = {
@@ -313,7 +314,7 @@ async function projectVisitFinance(
       customerId,
       costBasis: visit.actualCosts
         ? ('Actual' as const)
-        : commission !== null ? ('Commission' as const) : visit.costScheduleId
+        : commission !== null && scheduled !== null ? ('Commission' as const) : visit.costScheduleId
           ? ('Scheduled' as const)
           : ('Historical estimate' as const),
     };
@@ -335,7 +336,7 @@ async function projectVisitFinance(
         day,
         kind: 'Service',
         revenue: earned,
-        cost: commission === null ? await directCosts(visit, day) : { ...((await directCosts(visit, day)) ?? zeroCosts), staff: commission },
+        cost: scheduled === null ? null : commission === null ? scheduled : { ...scheduled, staff: commission },
       });
     if (
       paidAt !== undefined &&

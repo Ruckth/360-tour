@@ -788,4 +788,30 @@ describe("ProfilePayPlan", () => {
     expect(document.querySelector<HTMLInputElement>("#plan-salary-amount")?.value).toBe("15000");
     expect(document.body.textContent).not.toContain("This pay plan changed");
   });
+
+  it("resets draft state when staffId changes and compares future salary edits against the plan at effectiveFrom", async () => {
+    serveProgramme();
+    const scheduledRaise = {
+      rowId: ROW_ID_SCHED,
+      effectiveFrom: "2027-01-01",
+      recordedAt: Date.parse("2026-12-10T00:00:00Z"),
+      status: "active" as const,
+      source: "manual" as const,
+      reason: "New year raise",
+      writtenConsent: false,
+      actor: "owner@example.com",
+      change: { salary: { kind: "monthly" as const, amount: 1_800_000 } },
+    };
+    serveStaffPlan({ scheduled: [scheduledRaise] });
+    await render(createElement(ProfilePayPlan, { staffId: STAFF_ID }));
+
+    // Open Salary, pick a date AFTER the 2027-01-01 raise to ฿18,000, keeping ฿15,000 -> this is a cut from ฿18k to ฿15k.
+    await click(byTextIncludes("Salary"));
+    await typeValue(document.querySelector<HTMLInputElement>('input[aria-label="Start date"]'), "2027-02-01");
+    expect(document.body.textContent).toContain("agreed to this in writing");
+
+    // Switching to another staff member resets open row/draft cleanly.
+    await render(createElement(ProfilePayPlan, { staffId: STAFF_ID_2 }));
+    expect(document.querySelector("#plan-salary-amount")).toBeNull();
+  });
 });

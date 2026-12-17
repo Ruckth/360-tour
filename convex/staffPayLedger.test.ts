@@ -57,7 +57,12 @@ it('moves a backdated refund to the open month and keeps manual costs ahead of c
   const key = 'appointment:' + id;
   await s.sync(key);
   const report = () => s.t.run(ctx => profitVisits(ctx, paidAt - 1, paidAt + 86400000));
-  expect((await report()).lines[0]).toMatchObject({ costBasis: 'Commission', cost: { staff: 5000 } });
+  // Without a cost schedule, visits stay awaiting cost rather than fabricating zero materials/tools.
+  expect((await report()).lines[0]).toMatchObject({ cost: null });
+  await s.t.run(ctx => ctx.db.insert('serviceCostSchedules', {
+    serviceId: s.serviceId, from: '2026-12-01', staff: 2000, materials: 100, tools: 20, actor: 'owner@example.com', recordedAt: paidAt,
+  }));
+  expect((await report()).lines[0]).toMatchObject({ costBasis: 'Commission', cost: { staff: 5000, materials: 100, tools: 20 } });
   vi.setSystemTime(nextMonth);
   await s.t.run(async ctx => {
     await ctx.db.insert('payMonths', { month: '2026-12', status: 'closed', revision: 1 });
@@ -169,4 +174,62 @@ it('resolves product and category overrides from the sold variants and enforces 
   await expect(s.manager.query(commission.forOrder, { orderId })).rejects.toThrow('Order not found');
   await expect(s.manager.mutation(commission.setOverride, { sourceKey: 'line:' + lineIds[0], expectedRevision: 0,
     reason: 'Not my branch', override: pct(1000) })).rejects.toThrow('Order not found');
+});
+
+it('ignores refunds on pre-launch sales, skips non-THB visits, links cross-month cleanly, and clears splits on therapist change', async () => {
+  const s = await commissionSetup();
+
+  // 1. Pre-launch sale refunded after launch must never create a positive commission row.
+  vi.stubEnv('STAFF_PAY_ENABLED', 'false');
+  const pre = await s.walkIn();
+  await s.pay(pre.orderId);
+  await s.drain();
+  expect(await s.rows(pre.sourceKey)).toEqual([]);
+  vi.stubEnv('STAFF_PAY_ENABLED', 'true');
+  await s.owner.mutation(api.pos.commands.refundLine.refundLine, {
+    orderId: pre.orderId, lineId: pre.lineId, amount: 53500, method: 'cash',
+    currency: 'THB', reason: 'Partial refund after launch', idempotencyKey: 'pre-launch-refund',
+  });
+  await s.drain();
+  expect(await s.rows(pre.sourceKey)).toEqual([]);
+
+  // 2. Non-THB appointment writes no THB commission.
+  const usdVisit = await s.visit({ paymentStatus: 'paid', status: 'completed', paidAt, currency: 'USD' });
+  await s.sync('appointment:' + usdVisit);
+  expect(await s.rows('appointment:' + usdVisit)).toEqual([]);
+
+  // 3. Cross-month link of a paid walk-in lands both the walk-in reversal and appointment credit in the payment month.
+  const cross = await s.walkIn();
+  await s.pay(cross.orderId);
+  await s.drain();
+  const visitId = await s.visit();
+  vi.setSystemTime(nextMonth);
+  await s.owner.mutation(api.pos.commands.linkPaidLine.linkPaidLine, {
+    orderId: cross.orderId, lineId: cross.lineId, appointmentId: visitId,
+    expectedTargetRevision: 0, expectedCorrectionRevision: 0, idempotencyKey: 'cross-month-link', reason: 'Link in Jan',
+  });
+  await s.drain();
+  expect(await s.rows(cross.sourceKey)).toMatchObject([
+    { amount: 5000, month: '2026-12' },
+    { amount: -5000, month: '2026-12' },
+  ]);
+  expect(await s.rows('appointment:' + visitId)).toMatchObject([{ amount: 5000, month: '2026-12' }]);
+
+  // 4. Changing therapist on a split appointment clears the split and credits the new therapist.
+  const splitKey = 'appointment:' + visitId;
+  await s.manager.mutation(commission.setShares, {
+    sourceKey: splitKey, expectedRevision: 0, reason: 'Split',
+    shares: [{ staffId: s.a, bps: 6000 }, { staffId: s.b, bps: 4000 }],
+  });
+  await s.drain();
+  expect(await s.manager.query(commission.previewStaffChange, { appointmentId: visitId, staffId: s.b }))
+    .toMatchObject({ splitCleared: true, from: { amount: 7000 }, to: { staffId: s.b, amount: 10000 } });
+  await s.t.run(async ctx => recordAppointmentChange(ctx, (await ctx.db.get(visitId))!, { staffId: s.b },
+    { actor: 'desk', kind: 'rescheduled', effectiveAt: nextMonth + 86400000 * 30 }));
+  await s.drain();
+  const afterSplitChange = await s.rows(splitKey);
+  const netByStaff = new Map<string, number>();
+  for (const row of afterSplitChange) netByStaff.set(row.staffId, (netByStaff.get(row.staffId) ?? 0) + row.amount);
+  expect(netByStaff.get(s.a)).toBe(0);
+  expect(netByStaff.get(s.b)).toBe(10000);
 });

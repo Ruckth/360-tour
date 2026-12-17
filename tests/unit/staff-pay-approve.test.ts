@@ -154,8 +154,11 @@ describe("PayRequests and ApproveLevelSheet", () => {
       await act(async () => lower.click());
     }
     expect(dialog()!.textContent).toContain("฿15,000 → ฿15,000 a month");
-    // Cannot go below current salary (฿15,000): decrease button is disabled.
-    expect(lower.disabled).toBe(true);
+    // Cannot go below current salary (฿15,000): decrease button soft-disables and explains why on click.
+    expect(lower.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => lower.click());
+    expect(dialog()!.textContent).toContain("Can't go below the current salary");
+    expect(dialog()!.textContent).toContain("฿15,000 → ฿15,000 a month");
 
     // Raise twice to ฿16,000 and approve using the accessible confirm fallback.
     await act(async () => raise.click());

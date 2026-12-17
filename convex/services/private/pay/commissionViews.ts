@@ -81,9 +81,16 @@ export async function commissionAlerts(ctx: QueryCtx, month: string) {
           .withIndex('by_lineId_and_status', q => q.eq('lineId', line._id).eq('status', 'active')), 1);
         if (links.cut) partial = true;
         if (links.cut || links.rows[0]?.appointmentId) continue;
+        const rule = await sourceRule(ctx, 'line:' + line._id);
+        if (rule?.shares?.length) continue;
       }
+      const refunds = await readCapped(ctx, ctx.db.query('orderRefunds').withIndex('by_lineId', q => q.eq('lineId', line._id)), 50);
+      if (refunds.cut) partial = true;
+      const refunded = refunds.rows.reduce((sum, r) => sum + r.amount, 0);
+      const remaining = Math.max(0, (line.saleSnapshot?.paidShare ?? lineNet(line)) - refunded);
+      if (remaining <= 0) continue;
       list.push({ orderId: order._id, receiptNumber: order.receiptNumber, lineId: line._id,
-        name: line.name, amount: line.saleSnapshot?.paidShare ?? lineNet(line) });
+        name: line.name, amount: remaining });
     }
   }
   const unassigned = summary.noCommission.filter(([, base]) => base > 0);

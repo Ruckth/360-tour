@@ -94,6 +94,10 @@ function samePlanToken(a: PlanToken, b: PlanToken): boolean {
 
 /** Staff profile Pay plan section (owner only): level, commission group, salary, guaranteed minimum, hire date and scheduled changes. */
 export function ProfilePayPlan({ staffId }: { staffId: Id<"staff"> }) {
+  return <ProfilePayPlanBody key={staffId} staffId={staffId} />;
+}
+
+function ProfilePayPlanBody({ staffId }: { staffId: Id<"staff"> }) {
   const planData = useQuery(api.services.pay.plans.forStaff, { staffId });
   const programmeData = useQuery(api.services.pay.programme.current, {});
   const setPlan = useMutation(api.services.pay.plans.set);
@@ -110,8 +114,27 @@ export function ProfilePayPlan({ staffId }: { staffId: Id<"staff"> }) {
   const [staleSave, setStaleSave] = useState(false);
   const [cancelState, setCancelState] = useState<CancelScheduledState | null>(null);
 
-  const { confirmDiscard } = useUnsavedGuard(Boolean(draft));
-  useUnsavedGuard(Boolean(cancelState));
+  const draftDirty = Boolean(
+    draft &&
+      planData &&
+      programmeData?.enabled &&
+      (draft.kind === "started"
+        ? draft.hireDate !== planData.staff.hireDate
+        : Boolean(draft.reason.trim()) ||
+          (() => {
+            const atStart = foldPlan(planData.rows, draft.effectiveFrom);
+            if (draft.kind === "level") return draft.levelId !== atStart.levelId;
+            if (draft.kind === "group") return !sameValue(draft.group, atStart.group);
+            if (draft.kind === "salary") {
+              const amount = draft.salaryKind === "none" ? 0 : parseBahtToSatang(draft.amountText);
+              return amount === null || !sameValue({ kind: draft.salaryKind, amount }, atStart.salary);
+            }
+            const floor = draft.enabled ? parseBahtToSatang(draft.amountText) : null;
+            return floor !== atStart.floor;
+          })()),
+  );
+  const { confirmDiscard } = useUnsavedGuard(draftDirty);
+  useUnsavedGuard(Boolean(cancelState?.reason.trim()));
 
   if (planData === undefined || programmeData === undefined) {
     return <Spinner label="Loading pay plan" />;
@@ -227,15 +250,15 @@ export function ProfilePayPlan({ staffId }: { staffId: Id<"staff"> }) {
     dirty: boolean;
     needsConsent: boolean;
   } {
+    const atStart = foldPlan(rows, activeDraft.effectiveFrom);
     if (activeDraft.kind === "level") {
-      const dirty = activeDraft.levelId !== current.levelId;
+      const dirty = activeDraft.levelId !== atStart.levelId;
       const change: PlanChange = { levelId: activeDraft.levelId };
       const problem = dirty ? (planChangeProblems(change, programme)[0] ?? null) : null;
       return { change, problem, dirty, needsConsent: false };
     }
     if (activeDraft.kind === "group") {
-      const currentGroup: PlanGroup = current.followsLevel ? { follow: "level" } : { groupId: current.groupId };
-      const dirty = !sameValue(activeDraft.group, currentGroup);
+      const dirty = !sameValue(activeDraft.group, atStart.group);
       const change: PlanChange = { group: activeDraft.group };
       const problem = dirty ? (planChangeProblems(change, programme)[0] ?? null) : null;
       return { change, problem, dirty, needsConsent: false };
@@ -251,11 +274,10 @@ export function ProfilePayPlan({ staffId }: { staffId: Id<"staff"> }) {
         };
       }
       const salary: Salary = { kind: activeDraft.salaryKind, amount: amount ?? 0 };
-      const dirty = !sameValue(salary, current.salary);
+      const dirty = !sameValue(salary, atStart.salary);
       const change: PlanChange = { salary };
       const problem = dirty ? (planChangeProblems(change, programme)[0] ?? null) : null;
-      const before = foldPlan(rows, activeDraft.effectiveFrom).salary;
-      const needsConsent = dirty && isSalaryLower(before, salary);
+      const needsConsent = dirty && isSalaryLower(atStart.salary, salary);
       return { change, problem, dirty, needsConsent };
     }
     // floor
@@ -272,7 +294,7 @@ export function ProfilePayPlan({ staffId }: { staffId: Id<"staff"> }) {
       }
       floor = parsed;
     }
-    const dirty = floor !== current.floor;
+    const dirty = floor !== atStart.floor;
     const change: PlanChange = { floor };
     const problem = dirty ? (planChangeProblems(change, programme)[0] ?? null) : null;
     return { change, problem, dirty, needsConsent: false };
@@ -703,13 +725,14 @@ export function ProfilePayPlan({ staffId }: { staffId: Id<"staff"> }) {
                 <Row
                   key={row.rowId}
                   open={Boolean(cancelling)}
-                  onClick={() =>
+                  onClick={() => {
+                    if (cancelState?.busy) return;
                     setCancelState((prev) =>
                       prev?.rowId === row.rowId
                         ? null
                         : { rowId: row.rowId, reason: "", error: null, busy: false },
-                    )
-                  }
+                    );
+                  }}
                   title={`Starts ${fullDate(row.effectiveFrom)}`}
                   subtitle={`${planChangeSummary(row.change, programme)} · ${row.reason}`}
                   trailing={

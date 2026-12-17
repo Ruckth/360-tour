@@ -61,7 +61,7 @@ export const changePaidSeller = staffMutation({
     await logOrder(ctx, order._id, actor.email, 'seller_changed', {
       reason, before: { name: line.name, seller: previous?.name ?? 'No seller' }, after: { name: line.name, seller: seller.name },
     });
-    await scheduleOrderCommission(ctx, order._id, now, 'seller_change', actor.email);
+    await scheduleOrderCommission(ctx, order._id, now, 'seller_change', actor.email, line._id);
     return { replayed: false };
   },
 });

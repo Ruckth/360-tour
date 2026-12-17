@@ -5,7 +5,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { sameValue } from "convex/shared/referralProgram";
 import { firstOfNextMonth } from "convex/shared/staffPay/plans";
 import {
-  METRIC_IDS,
+  CHALLENGE_METRICS,
   METRIC_META,
   type Challenge,
   type MetricId,
@@ -32,6 +32,7 @@ import {
   challengeSummary,
   currentAndNextMonths,
   defaultMetricCondition,
+  fullDate,
   metricStepperBounds,
   monthYearLabel,
   slugId,
@@ -62,7 +63,12 @@ type RemoveChallengeConfirm = {
 
 type CommitInstantFn = (
   change: (p: PayProgramme) => PayProgramme,
-  opts: { key: string; what: string; onError?: (msg: string) => void },
+  opts: {
+    key: string;
+    what: string;
+    onError?: (msg: string) => void;
+    onSaved?: (saved: { token: ProgrammeToken; programme: PayProgramme }) => void;
+  },
 ) => Promise<boolean>;
 
 type CommitMoneyFn = (
@@ -91,7 +97,7 @@ export function ChallengesSection({
   commitInstant: CommitInstantFn;
   commitMoney: CommitMoneyFn;
 }) {
-  const team = useQuery(api.services.pay.plans.team, {});
+  const team = useQuery(api.services.pay.plans.team, { includeArchived: true });
   const today = resortTodayIso();
   const [thisMonth, nextMonth] = currentAndNextMonths(today);
 
@@ -99,6 +105,7 @@ export function ChallengesSection({
   const [draft, setDraft] = useState<ChallengeDraft | null>(null);
   const [removeConfirm, setRemoveConfirm] = useState<RemoveChallengeConfirm | null>(null);
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
 
   const original = draft && !draft.isNew ? programme.challenges.find((c) => c.id === draft.challenge.id) : null;
   const dirty = Boolean(
@@ -236,6 +243,7 @@ export function ChallengesSection({
 
       if (detailsChanged) {
         let instantError: string | null = null;
+        let savedState: { token: ProgrammeToken; programme: PayProgramme } | null = null;
         const ok = await commitInstant(
           (p) => ({
             ...p,
@@ -249,23 +257,21 @@ export function ChallengesSection({
             onError: (msg) => {
               instantError = msg;
             },
+            onSaved: (saved) => {
+              savedState = saved;
+            },
           },
         );
         if (!ok) {
           setDraft((prev) => (prev ? { ...prev, error: instantError ?? "Couldn’t save challenge." } : null));
           return;
         }
-        baseProg = {
-          ...baseProg,
-          challenges: baseProg.challenges.map((c) =>
-            c.id === nextChallenge.id ? { ...nextDetails, amount: origAmount } : c,
-          ),
-        };
-        expectedTok = {
-          version: expectedTok.version + 1,
-          inForce: expectedTok.version + 1,
-          scheduled: expectedTok.scheduled,
-        };
+        if (savedState) {
+          const nextSaved = savedState as { token: ProgrammeToken; programme: PayProgramme };
+          baseProg = nextSaved.programme;
+          expectedTok = nextSaved.token;
+          setDraft((prev) => (prev ? { ...prev, token: nextSaved.token, baseProgramme: nextSaved.programme } : null));
+        }
       }
 
       if (amountChanged) {
@@ -300,27 +306,32 @@ export function ChallengesSection({
   }
 
   async function confirmRemove(challenge: Challenge) {
-    if (!removeConfirm || removeConfirm.challengeId !== challenge.id) return;
+    if (!removeConfirm || removeConfirm.challengeId !== challenge.id || removing) return;
     if (!removeConfirm.reason.trim()) {
       setRemoveConfirm({ ...removeConfirm, error: "Add a reason before removing this challenge." });
       return;
     }
-    const res = await commitMoney(
-      (p) => ({ ...p, challenges: p.challenges.filter((c) => c.id !== challenge.id) }),
-      {
-        key: `challenge-remove:${challenge.id}`,
-        what: `${challenge.title} challenge`,
-        reason: removeConfirm.reason,
-        expectedToken: removeConfirm.token,
-        baseProgramme: removeConfirm.baseProgramme,
-      },
-    );
-    if (res.ok) {
-      setRemoveConfirm(null);
-      setDraft(null);
-      setOpenId(null);
-    } else {
-      setRemoveConfirm((prev) => (prev ? { ...prev, error: res.error } : null));
+    setRemoving(true);
+    try {
+      const res = await commitMoney(
+        (p) => ({ ...p, challenges: p.challenges.filter((c) => c.id !== challenge.id) }),
+        {
+          key: `challenge-remove:${challenge.id}`,
+          what: `${challenge.title} challenge`,
+          reason: removeConfirm.reason,
+          expectedToken: removeConfirm.token,
+          baseProgramme: removeConfirm.baseProgramme,
+        },
+      );
+      if (res.ok) {
+        setRemoveConfirm(null);
+        setDraft(null);
+        setOpenId(null);
+      } else {
+        setRemoveConfirm((prev) => (prev ? { ...prev, error: res.error } : null));
+      }
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -381,7 +392,10 @@ export function ChallengesSection({
                 const starter = defaultMetricCondition(metric).value;
                 updateDraftChallenge({ metric, target: Math.max(metricStepperBounds(metric, true).min, starter) });
               }}
-              options={METRIC_IDS.map((id) => ({ value: id, label: METRIC_META[id].label }))}
+              options={[
+                ...CHALLENGE_METRICS,
+                ...((CHALLENGE_METRICS as readonly MetricId[]).includes(c.metric) ? [] : [c.metric]),
+              ].map((id) => ({ value: id, label: METRIC_META[id].label }))}
             />
           </div>
 
@@ -460,52 +474,62 @@ export function ChallengesSection({
           </ToggleGroup>
 
           {c.who.kind === "people" ? (
-            team === undefined ? (
-              <p className="text-xs text-muted-foreground">Loading team…</p>
-            ) : team.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No active staff found.</p>
-            ) : (
-              <ToggleGroupPrimitive.Root
-                type="multiple"
-                aria-label="Choose staff for challenge"
-                value={c.who.staffIds}
-                onValueChange={(values) =>
-                  updateDraftChallenge({ who: { kind: "people", staffIds: values as Id<"staff">[] } })
-                }
-                className="-mx-1 flex flex-wrap"
-              >
-                {team.map((member) => {
-                  const firstName = member.name.split(" ")[0] ?? member.name;
-                  return (
-                    <ToggleGroupPrimitive.Item
-                      key={member.staffId}
-                      value={member.staffId}
-                      aria-label={member.name}
-                      className="group/pick grid w-[4.75rem] content-start justify-items-center gap-1 rounded-lg px-1 py-2 text-center transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-[state=on]:bg-muted motion-reduce:transition-none"
-                    >
-                      <span className="relative">
-                        <StaffAvatar
-                          staff={{ name: member.name, color: member.color, avatarUrl: member.avatarUrl ?? undefined }}
-                          className="size-10 text-sm"
-                        />
-                        <span
-                          aria-hidden
-                          className="absolute -end-1 -bottom-1 hidden size-4.5 place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-background group-data-[state=on]/pick:grid"
-                        >
-                          <Check className="size-2.5" strokeWidth={3} />
+            (() => {
+              const selectedIds = new Set(c.who.staffIds);
+              const visibleTeam = team?.filter((member) => member.status === "active" || selectedIds.has(member.staffId));
+              return visibleTeam === undefined ? (
+                <p className="text-xs text-muted-foreground">Loading team…</p>
+              ) : visibleTeam.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No active staff found.</p>
+              ) : (
+                <ToggleGroupPrimitive.Root
+                  type="multiple"
+                  aria-label="Choose staff for challenge"
+                  value={c.who.staffIds}
+                  onValueChange={(values) =>
+                    updateDraftChallenge({ who: { kind: "people", staffIds: values as Id<"staff">[] } })
+                  }
+                  className="-mx-1 flex flex-wrap"
+                >
+                  {visibleTeam.map((member) => {
+                    const firstName = member.name.split(" ")[0] ?? member.name;
+                    const label = member.status === "active" ? member.name : `${member.name} (archived)`;
+                    return (
+                      <ToggleGroupPrimitive.Item
+                        key={member.staffId}
+                        value={member.staffId}
+                        aria-label={label}
+                        className="group/pick grid w-[4.75rem] content-start justify-items-center gap-1 rounded-lg px-1 py-2 text-center transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-[state=on]:bg-muted motion-reduce:transition-none"
+                      >
+                        <span className="relative">
+                          <StaffAvatar
+                            staff={{ name: member.name, color: member.color, avatarUrl: member.avatarUrl ?? undefined }}
+                            className="size-10 text-sm"
+                          />
+                          <span
+                            aria-hidden
+                            className="absolute -end-1 -bottom-1 hidden size-4.5 place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-background group-data-[state=on]/pick:grid"
+                          >
+                            <Check className="size-2.5" strokeWidth={3} />
+                          </span>
                         </span>
-                      </span>
-                      <span className="w-full truncate text-xs font-medium">{firstName}</span>
-                    </ToggleGroupPrimitive.Item>
-                  );
-                })}
-              </ToggleGroupPrimitive.Root>
-            )
+                        <span className="w-full truncate text-xs font-medium">{firstName}</span>
+                      </ToggleGroupPrimitive.Item>
+                    );
+                  })}
+                </ToggleGroupPrimitive.Root>
+              );
+            })()
           ) : null}
         </div>
 
         {needsReason ? (
           <div className="grid gap-2 border-t border-dashed border-border pt-3">
+            {!currentDraft.isNew && c.month === nextMonth ? (
+              <p className="text-xs text-muted-foreground">
+                Bonus change starts {fullDate(firstOfNextMonth(today))} (shown under Scheduled changes until then).
+              </p>
+            ) : null}
             <ReasonField
               compact
               id={`challenge-reason-${c.id}`}
@@ -544,12 +568,12 @@ export function ChallengesSection({
                 type="button"
                 size="sm"
                 variant="destructive"
-                disabled={!confirmingRemove.reason.trim() || stale}
+                disabled={!confirmingRemove.reason.trim() || stale || removing}
                 onClick={() => void confirmRemove(savedChallenge)}
               >
-                Confirm removal
+                {removing ? "Removing…" : "Confirm removal"}
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => setRemoveConfirm(null)}>
+              <Button type="button" size="sm" variant="outline" disabled={removing} onClick={() => setRemoveConfirm(null)}>
                 Cancel
               </Button>
             </div>

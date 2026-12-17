@@ -69,6 +69,7 @@ export function PayLevelsTab() {
   const [groupDraft, setGroupDraft] = useState<GroupDraft | null>(null);
   const [adding, setAdding] = useState<NewLevelDraft | null>(null);
   const [savingGroup, setSavingGroup] = useState(false);
+  const [savingNew, setSavingNew] = useState(false);
 
   const programme = pay.programme;
   const hasDirtyName = Boolean(
@@ -84,8 +85,8 @@ export function PayLevelsTab() {
       programme.levels.find((l) => l.id === groupDraft.levelId)?.groupId !== groupDraft.groupId,
   );
   const hasDirtyNew = Boolean(adding && adding.name.trim().length > 0);
-  const { confirmDiscard } = useUnsavedGuard(hasDirtyGroup);
-  useUnsavedGuard(hasDirtyName || hasDirtyNew);
+  const { confirmDiscard } = useUnsavedGuard(hasDirtyGroup || hasDirtyName);
+  useUnsavedGuard(hasDirtyNew);
 
   if (pay.loading) {
     return <Spinner label="Loading levels" />;
@@ -119,6 +120,9 @@ export function PayLevelsTab() {
         what,
         onError: (msg) => {
           if (patch.name !== undefined) setNameError((e) => ({ ...e, [levelId]: msg }));
+        },
+        onSaved: (saved) => {
+          setGroupDraft((prev) => (prev ? { ...prev, token: saved.token, baseProgramme: saved.programme } : null));
         },
       },
     );
@@ -158,19 +162,25 @@ export function PayLevelsTab() {
     });
   }
 
-  function reorderLevel(index: number, delta: -1 | 1) {
-    const target = index + delta;
-    if (target < 0 || target >= programme!.levels.length) return;
-    const moved = programme!.levels[index]!;
+  function reorderLevel(levelId: string, name: string, delta: -1 | 1) {
     void pay.commitInstant(
       (p) => {
+        const index = p.levels.findIndex((l) => l.id === levelId);
+        const target = index + delta;
+        if (index < 0 || target < 0 || target >= p.levels.length) return p;
         const next = [...p.levels];
         const [item] = next.splice(index, 1);
         if (!item) return p;
         next.splice(target, 0, item);
         return { ...p, levels: next };
       },
-      { key: `level-order:${moved.id}`, what: `${moved.name} order` },
+      {
+        key: `level-order:${levelId}`,
+        what: `${name} order`,
+        onSaved: (saved) => {
+          setGroupDraft((prev) => (prev ? { ...prev, token: saved.token, baseProgramme: saved.programme } : null));
+        },
+      },
     );
   }
 
@@ -246,7 +256,7 @@ export function PayLevelsTab() {
   }
 
   async function saveNewLevel() {
-    if (!adding) return;
+    if (!adding || savingNew) return;
     const trimmed = adding.name.trim();
     if (!trimmed || trimmed.length > 40) {
       setAdding({ ...adding, error: "Enter a level name of 1–40 characters." });
@@ -265,21 +275,26 @@ export function PayLevelsTab() {
       groupId: adding.groupId,
     };
     let errorMsg: string | null = null;
-    const ok = await pay.commitInstant(
-      (p) => ({ ...p, levels: [...p.levels, created] }),
-      {
-        key: `level-add:${id}`,
-        what: `${trimmed} level`,
-        onError: (msg) => {
-          errorMsg = msg;
+    setSavingNew(true);
+    try {
+      const ok = await pay.commitInstant(
+        (p) => ({ ...p, levels: [...p.levels, created] }),
+        {
+          key: `level-add:${id}`,
+          what: `${trimmed} level`,
+          onError: (msg) => {
+            errorMsg = msg;
+          },
         },
-      },
-    );
-    if (ok) {
-      setAdding(null);
-      setOpenId(id);
-    } else if (errorMsg) {
-      setAdding((prev) => (prev ? { ...prev, error: errorMsg } : null));
+      );
+      if (ok) {
+        setAdding(null);
+        setOpenId(id);
+      } else if (errorMsg) {
+        setAdding((prev) => (prev ? { ...prev, error: errorMsg } : null));
+      }
+    } finally {
+      setSavingNew(false);
     }
   }
 
@@ -335,6 +350,20 @@ export function PayLevelsTab() {
                 open={isOpen}
                 onClick={() => void confirmDiscard().then((discard) => {
                   if (!discard) return;
+                  if (openId) {
+                    setNameEdits((prev) => {
+                      if (!(openId in prev)) return prev;
+                      const next = { ...prev };
+                      delete next[openId];
+                      return next;
+                    });
+                    setNameError((prev) => {
+                      if (!(openId in prev)) return prev;
+                      const next = { ...prev };
+                      delete next[openId];
+                      return next;
+                    });
+                  }
                   setGroupDraft(null);
                   setOpenId((prev) => (prev === level.id ? null : level.id));
                 })}
@@ -452,9 +481,11 @@ export function PayLevelsTab() {
                             }
                           />
                           <span className="text-muted-foreground">
-                            · {activeGroupDraft.effectiveFrom > today
+                            · {activeGroupDraft.effectiveFrom >= nextFirst
                               ? `${monthOnlyLabel(today)} keeps the old group (${fullDate(activeGroupDraft.effectiveFrom)})`
-                              : "Applies today"}
+                              : activeGroupDraft.effectiveFrom > today
+                                ? `Applies from ${fullDate(activeGroupDraft.effectiveFrom)}`
+                                : "Applies today"}
                           </span>
                         </div>
                         <ReasonField
@@ -495,7 +526,7 @@ export function PayLevelsTab() {
                         variant="outline"
                         disabled={index === 0}
                         aria-label={`Move ${level.name} up`}
-                        onClick={() => reorderLevel(index, -1)}
+                        onClick={() => reorderLevel(level.id, level.name, -1)}
                       >
                         <ArrowUp aria-hidden className="size-4" />
                         Move up
@@ -506,7 +537,7 @@ export function PayLevelsTab() {
                         variant="outline"
                         disabled={index === programme.levels.length - 1}
                         aria-label={`Move ${level.name} down`}
-                        onClick={() => reorderLevel(index, 1)}
+                        onClick={() => reorderLevel(level.id, level.name, 1)}
                       >
                         <ArrowDown aria-hidden className="size-4" />
                         Move down
@@ -605,10 +636,10 @@ export function PayLevelsTab() {
               </div>
               {adding.error ? <p role="alert" className="text-xs text-destructive">{adding.error}</p> : null}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" disabled={!adding.name.trim()} onClick={() => void saveNewLevel()}>
-                  Save level
+                <Button type="button" size="sm" disabled={!adding.name.trim() || savingNew} onClick={() => void saveNewLevel()}>
+                  {savingNew ? "Saving…" : "Save level"}
                 </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => setAdding(null)}>
+                <Button type="button" size="sm" variant="outline" disabled={savingNew} onClick={() => setAdding(null)}>
                   Cancel
                 </Button>
               </div>

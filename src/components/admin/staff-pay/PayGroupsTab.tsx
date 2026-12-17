@@ -13,7 +13,6 @@ import {
 import { resortTodayIso } from "convex/shared/time";
 import { BedDouble, CalendarCheck, Flower2, Package, Plus, Repeat, ShoppingBag, Trash2, X } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -85,6 +84,8 @@ export function PayGroupsTab() {
   const [addingGroup, setAddingGroup] = useState<{ name: string; error: string | null } | null>(null);
   const [removeConfirm, setRemoveConfirm] = useState<RemoveConfirm | null>(null);
   const [savingRates, setSavingRates] = useState(false);
+  const [savingNew, setSavingNew] = useState(false);
+  const [removing, setRemoving] = useState(false);
 
   const programme = pay.programme;
   const openGroup = programme && draft ? programme.groups.find((g) => g.id === draft.groupId) : null;
@@ -100,8 +101,8 @@ export function PayGroupsTab() {
         return g !== undefined && value.trim() !== g.name;
       }),
   );
-  const { confirmDiscard } = useUnsavedGuard(ratesDirty || Boolean(removeConfirm));
-  useUnsavedGuard(nameDirty || Boolean(addingGroup?.name.trim()));
+  const { confirmDiscard } = useUnsavedGuard(ratesDirty || Boolean(removeConfirm) || nameDirty);
+  useUnsavedGuard(Boolean(addingGroup?.name.trim()));
 
   if (pay.loading) {
     return <Spinner label="Loading commission groups" />;
@@ -114,8 +115,25 @@ export function PayGroupsTab() {
   const activeToken = pay.token;
   const stale = pay.isDraftStale(draft?.token ?? removeConfirm?.token ?? null);
 
+  function clearNameEdit(id: string | null) {
+    if (!id) return;
+    setNameEdits((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setNameError((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }
+
   async function openGroupRow(group: Group) {
-    if (savingRates || !(await confirmDiscard())) return;
+    if (savingRates || removing || !(await confirmDiscard())) return;
+    clearNameEdit(openId);
     if (openId === group.id) {
       setOpenId(null);
       setDraft(null);
@@ -191,6 +209,10 @@ export function PayGroupsTab() {
         key: `group-name:${group.id}`,
         what: `${group.name} name`,
         onError: (msg) => setNameError((prev) => ({ ...prev, [group.id]: msg })),
+        onSaved: (saved) => {
+          setDraft((prev) => (prev ? { ...prev, token: saved.token, baseProgramme: saved.programme } : null));
+          setRemoveConfirm((prev) => (prev ? { ...prev, token: saved.token, baseProgramme: saved.programme } : null));
+        },
       },
     );
     setNameEdits((prev) => {
@@ -237,7 +259,7 @@ export function PayGroupsTab() {
   }
 
   async function saveNewGroup() {
-    if (!addingGroup) return;
+    if (!addingGroup || savingNew) return;
     const trimmed = addingGroup.name.trim();
     if (!trimmed || trimmed.length > 40) {
       setAddingGroup({ ...addingGroup, error: "Enter a group name of 1–40 characters." });
@@ -249,31 +271,41 @@ export function PayGroupsTab() {
     );
     const created: Group = { id, name: trimmed, rates: structuredClone(NO_RATES), overrides: [] };
     let errorMsg: string | null = null;
-    const ok = await pay.commitInstant(
-      (p) => ({ ...p, groups: [...p.groups, created] }),
-      {
-        key: `group-add:${id}`,
-        what: `${trimmed} group`,
-        onError: (msg) => {
-          errorMsg = msg;
+    let savedState: { token: ProgrammeToken; programme: PayProgramme } | null = null;
+    setSavingNew(true);
+    try {
+      const ok = await pay.commitInstant(
+        (p) => ({ ...p, groups: [...p.groups, created] }),
+        {
+          key: `group-add:${id}`,
+          what: `${trimmed} group`,
+          onError: (msg) => {
+            errorMsg = msg;
+          },
+          onSaved: (saved) => {
+            savedState = saved;
+          },
         },
-      },
-    );
-    if (ok) {
-      setAddingGroup(null);
-      setOpenId(id);
-      setDraft({
-        groupId: id,
-        rates: structuredClone(created.rates),
-        overrides: [],
-        effectiveFrom: nextFirst,
-        reason: "",
-        error: null,
-        token: { version: activeToken.version + 1, inForce: activeToken.version + 1, scheduled: activeToken.scheduled },
-        baseProgramme: { ...programme!, groups: [...programme!.groups, created] },
-      });
-    } else if (errorMsg) {
-      setAddingGroup({ ...addingGroup, error: errorMsg });
+      );
+      if (ok && savedState) {
+        const nextSaved = savedState as { token: ProgrammeToken; programme: PayProgramme };
+        setAddingGroup(null);
+        setOpenId(id);
+        setDraft({
+          groupId: id,
+          rates: structuredClone(created.rates),
+          overrides: [],
+          effectiveFrom: nextFirst,
+          reason: "",
+          error: null,
+          token: nextSaved.token,
+          baseProgramme: nextSaved.programme,
+        });
+      } else if (errorMsg) {
+        setAddingGroup((prev) => (prev ? { ...prev, error: errorMsg } : null));
+      }
+    } finally {
+      setSavingNew(false);
     }
   }
 
@@ -300,27 +332,32 @@ export function PayGroupsTab() {
   }
 
   async function confirmRemoveGroup(group: Group) {
-    if (!removeConfirm || removeConfirm.groupId !== group.id) return;
+    if (!removeConfirm || removeConfirm.groupId !== group.id || removing) return;
     if (!removeConfirm.reason.trim()) {
       setRemoveConfirm({ ...removeConfirm, error: "Add a reason before removing a group with rates." });
       return;
     }
-    const result = await pay.commitMoney(
-      (p) => ({ ...p, groups: p.groups.filter((g) => g.id !== group.id) }),
-      {
-        key: `group-remove:${group.id}`,
-        what: `${group.name} group`,
-        reason: removeConfirm.reason,
-        expectedToken: removeConfirm.token,
-        baseProgramme: removeConfirm.baseProgramme,
-      },
-    );
-    if (result.ok) {
-      setRemoveConfirm(null);
-      setOpenId(null);
-      setDraft(null);
-    } else {
-      setRemoveConfirm((prev) => (prev ? { ...prev, error: result.error } : null));
+    setRemoving(true);
+    try {
+      const result = await pay.commitMoney(
+        (p) => ({ ...p, groups: p.groups.filter((g) => g.id !== group.id) }),
+        {
+          key: `group-remove:${group.id}`,
+          what: `${group.name} group`,
+          reason: removeConfirm.reason,
+          expectedToken: removeConfirm.token,
+          baseProgramme: removeConfirm.baseProgramme,
+        },
+      );
+      if (result.ok) {
+        setRemoveConfirm(null);
+        setOpenId(null);
+        setDraft(null);
+      } else {
+        setRemoveConfirm((prev) => (prev ? { ...prev, error: result.error } : null));
+      }
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -546,9 +583,11 @@ export function PayGroupsTab() {
                             }
                           />
                           <span className="text-muted-foreground">
-                            · {activeDraft.effectiveFrom > today
+                            · {activeDraft.effectiveFrom >= nextFirst
                               ? `${monthOnlyLabel(today)} keeps the old rates (${fullDate(activeDraft.effectiveFrom)})`
-                              : "Applies to paid lines from today"}
+                              : activeDraft.effectiveFrom > today
+                                ? `Applies from ${fullDate(activeDraft.effectiveFrom)}`
+                                : "Applies to paid lines from today"}
                           </span>
                         </div>
                         <ReasonField
@@ -597,12 +636,12 @@ export function PayGroupsTab() {
                             type="button"
                             size="sm"
                             variant="destructive"
-                            disabled={!confirmingRemove.reason.trim() || stale}
+                            disabled={!confirmingRemove.reason.trim() || stale || removing}
                             onClick={() => void confirmRemoveGroup(group)}
                           >
-                            Confirm removal
+                            {removing ? "Removing…" : "Confirm removal"}
                           </Button>
-                          <Button type="button" size="sm" variant="outline" onClick={() => setRemoveConfirm(null)}>
+                          <Button type="button" size="sm" variant="outline" disabled={removing} onClick={() => setRemoveConfirm(null)}>
                             Cancel
                           </Button>
                         </div>
@@ -654,10 +693,15 @@ export function PayGroupsTab() {
             </div>
             {addingGroup.error ? <p role="alert" className="text-xs text-destructive">{addingGroup.error}</p> : null}
             <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" disabled={!addingGroup.name.trim() || ratesDirty || Boolean(removeConfirm)} onClick={() => void saveNewGroup()}>
-                Save group
+              <Button
+                type="button"
+                size="sm"
+                disabled={!addingGroup.name.trim() || ratesDirty || Boolean(removeConfirm) || savingNew}
+                onClick={() => void saveNewGroup()}
+              >
+                {savingNew ? "Saving…" : "Save group"}
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => setAddingGroup(null)}>
+              <Button type="button" size="sm" variant="outline" disabled={savingNew} onClick={() => setAddingGroup(null)}>
                 Cancel
               </Button>
             </div>
@@ -700,30 +744,24 @@ function OverrideAdder({
 }) {
   const [saleType, setSaleType] = useState<SaleType>("service");
   const [scope, setScope] = useState<"item" | "category">("item");
-  const branch = useAdminBranch();
-  const branchId = branch.current?.id ?? branch.branches[0]?.id ?? null;
 
   const services = useQuery(
     api.services.admin.listServices,
     saleType === "service" || saleType === "session" ? { includeArchived: false } : "skip",
   );
-  const stockAccess = useQuery(
-    api.commerce.stock.access,
-    saleType === "product" && branchId ? { branchId } : "skip",
-  );
   const productCategories = useQuery(
-    api.commerce.stock.listCategories,
-    saleType === "product" && branchId && stockAccess?.read ? { branchId } : "skip",
+    api.services.pay.programme.productCategoryOptions,
+    saleType === "product" ? {} : "skip",
   );
   const productPage = usePaginatedQuery(
-    api.commerce.stock.listProducts,
-    saleType === "product" && branchId && stockAccess?.read ? { branchId, status: "active" } : "skip",
-    { initialNumItems: 25 },
+    api.services.pay.programme.productOptions,
+    saleType === "product" ? {} : "skip",
+    { initialNumItems: 50 },
   );
   const packagePage = usePaginatedQuery(
     api.services.pay.programme.packageOptions,
     saleType === "package" ? {} : "skip",
-    { initialNumItems: 25 },
+    { initialNumItems: 50 },
   );
   const membershipPlans = useQuery(
     api.pos.memberships.listPlans,
@@ -736,6 +774,13 @@ function OverrideAdder({
 
   const effectiveScope: "item" | "category" = HAS_CATEGORIES.has(saleType) ? scope : "item";
   const page = saleType === "package" ? packagePage : saleType === "product" && effectiveScope === "item" ? productPage : null;
+  const loadingOptions =
+    (saleType === "service" || saleType === "session") ? services === undefined
+      : saleType === "product"
+        ? (effectiveScope === "item" ? productPage.status === "LoadingFirstPage" : productCategories === undefined)
+        : saleType === "package"
+          ? (packagePage.status === "LoadingFirstPage" || membershipPlans === undefined)
+          : stayAddOns === undefined;
   const taken = useMemo(
     () => new Set(existing.map((o) => `${o.saleType}|${o.scope}|${o.refId}`)),
     [existing],
@@ -782,6 +827,12 @@ function OverrideAdder({
     return raw.filter((opt) => !taken.has(`${saleType}|${effectiveScope}|${opt.value}`));
   }, [effectiveScope, membershipPlans, packagePage.results, productCategories, productPage.results, saleType, services, stayAddOns, taken]);
 
+  const emptyLabel = loadingOptions
+    ? "Loading…"
+    : page?.status === "CanLoadMore"
+      ? "All loaded items are already overridden. Load more below."
+      : "Nothing else available to override.";
+
   return (
     <div className="grid gap-2 rounded-lg border border-dashed border-border p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -826,17 +877,17 @@ function OverrideAdder({
             saleType,
             scope: effectiveScope,
             refId,
-            label: picked.label.slice(0, 80),
+            label: picked.label.trim().slice(0, 80).trim(),
             rate: defaultOverrideRate(group, saleType),
           });
         }}
         placeholder={`Choose ${effectiveScope === "category" ? "a category" : "an item"}…`}
         searchLabel={`Search ${SALE_TYPE_META[saleType].short.toLowerCase()}`}
-        emptyLabel="Nothing else available to override."
-        noResultsLabel="No match."
+        emptyLabel={emptyLabel}
+        noResultsLabel={page?.status === "CanLoadMore" ? "No match in loaded items. Load more below." : "No match."}
       />
       {page?.status === "CanLoadMore" || page?.status === "LoadingMore" ? (
-        <Button type="button" size="sm" variant="outline" disabled={page.isLoading} onClick={() => page.loadMore(25)}>
+        <Button type="button" size="sm" variant="outline" disabled={page.isLoading} onClick={() => page.loadMore(50)}>
           {page.isLoading ? "Loading…" : saleType === "package" ? "Load more packages" : "Load more products"}
         </Button>
       ) : null}

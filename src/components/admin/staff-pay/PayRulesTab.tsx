@@ -23,6 +23,7 @@ export function PayRulesTab() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [newRule, setNewRule] = useState<Rule | null>(null);
   const [ruleError, setRuleError] = useState<string | null>(null);
+  const [savingRule, setSavingRule] = useState(false);
   useUnsavedGuard(Boolean(newRule));
 
   if (pay.loading) {
@@ -47,7 +48,7 @@ export function PayRulesTab() {
   const canAddUpRule = nextUpFromIndex >= 0 && programme.rules.length < 30;
 
   const usedKeepFor = new Set(keepRules.map((r) => r.levelId));
-  const nextKeepLevel = programme.levels.find((level) => !usedKeepFor.has(level.id));
+  const nextKeepLevel = programme.levels.slice(1).find((level) => !usedKeepFor.has(level.id));
   const canAddKeepRule = Boolean(nextKeepLevel) && programme.rules.length < 30;
 
   function updateRuleInstant(ruleId: string, next: Rule, label: string) {
@@ -119,24 +120,29 @@ export function PayRulesTab() {
   }
 
   async function saveNewRule() {
-    if (!newRule) return;
+    if (!newRule || savingRule) return;
     let err: string | null = null;
-    const ok = await pay.commitInstant(
-      (p) => ({ ...p, rules: [...p.rules, newRule] }),
-      {
-        key: `rule-add:${newRule.id}`,
-        what: "rule",
-        onError: (msg) => {
-          err = msg;
+    setSavingRule(true);
+    try {
+      const ok = await pay.commitInstant(
+        (p) => ({ ...p, rules: [...p.rules, newRule] }),
+        {
+          key: `rule-add:${newRule.id}`,
+          what: "rule",
+          onError: (msg) => {
+            err = msg;
+          },
         },
-      },
-    );
-    if (ok) {
-      setOpenId(newRule.id);
-      setNewRule(null);
-      setRuleError(null);
-    } else if (err) {
-      setRuleError(err);
+      );
+      if (ok) {
+        setOpenId(newRule.id);
+        setNewRule(null);
+        setRuleError(null);
+      } else if (err) {
+        setRuleError(err);
+      }
+    } finally {
+      setSavingRule(false);
     }
   }
 
@@ -258,13 +264,14 @@ export function PayRulesTab() {
                   }}
                   footer={
                     <>
-                      <Button type="button" size="sm" onClick={() => void saveNewRule()}>
-                        Save rule
+                      <Button type="button" size="sm" disabled={savingRule} onClick={() => void saveNewRule()}>
+                        {savingRule ? "Saving…" : "Save rule"}
                       </Button>
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
+                        disabled={savingRule}
                         onClick={() => {
                           setNewRule(null);
                           setRuleError(null);

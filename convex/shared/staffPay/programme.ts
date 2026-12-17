@@ -26,6 +26,13 @@ export const METRIC_IDS = [
   'serviceSales', 'servicesDone', 'addOnRate', 'rebookRate', 'lateCancels', 'monthsAtShop', 'retailSales', 'packagesSold',
 ] as const;
 export type MetricId = (typeof METRIC_IDS)[number];
+/** Higher-is-better performance metrics permitted for monthly challenges (excludes late cancels and tenure). */
+export const CHALLENGE_METRICS = [
+  'serviceSales', 'servicesDone', 'addOnRate', 'rebookRate', 'retailSales', 'packagesSold',
+] as const satisfies readonly MetricId[];
+export function isChallengeMetric(metric: MetricId): boolean {
+  return (CHALLENGE_METRICS as readonly MetricId[]).includes(metric);
+}
 const metricValidator = v.union(
   v.literal('serviceSales'), v.literal('servicesDone'), v.literal('addOnRate'), v.literal('rebookRate'),
   v.literal('lateCancels'), v.literal('monthsAtShop'), v.literal('retailSales'), v.literal('packagesSold'),
@@ -482,6 +489,7 @@ export function payProblems(p: PayProgramme): string[] {
     const label = `Challenge ${c.title.trim() || c.id}`;
     check(goodName(c.title), `${label}: a title is 1–40 characters.`);
     check(MONTH.test(c.month), `${label}: pick a month.`);
+    check(isChallengeMetric(c.metric), `${label}: pick a sales, count or rate metric.`);
     check(Number.isSafeInteger(c.target) && c.target > 0 && c.target <= 1_000_000_000, `${label}: the target is above 0.`);
     check(METRIC_META[c.metric].unit !== 'percent' || c.target <= 10_000, `${label}: a rate target is at most 100%.`);
     check(isInt(c.amount, 100, 10_000_000), `${label}: the bonus is ฿1–100,000.`);

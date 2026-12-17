@@ -101,6 +101,40 @@ export const packageOptions = staffQuery({
   },
 });
 
+/** Company-wide active products for commission-group overrides (owner only, independent of branch stock grants). */
+export const productOptions = staffQuery({
+  capability: 'manageTeam',
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    if (!flags.staffPay()) return { page: [], isDone: true, continueCursor: '' };
+    const result = await ctx.db.query('products')
+      .withIndex('by_status_and_sort', q => q.eq('status', 'active'))
+      .paginate({ ...paginationOpts, numItems: Math.min(50, paginationOpts.numItems) });
+    const categoryNames = new Map<string, string>();
+    const page = [];
+    for (const product of result.page) {
+      let categoryName = categoryNames.get(product.categoryId);
+      if (categoryName === undefined) {
+        categoryName = (await ctx.db.get(product.categoryId))?.name ?? '';
+        categoryNames.set(product.categoryId, categoryName);
+      }
+      page.push({ _id: product._id, name: product.name, ...(categoryName ? { categoryName } : {}) });
+    }
+    return { ...result, page };
+  },
+});
+
+/** Company-wide product categories for commission-group overrides (owner only). */
+export const productCategoryOptions = staffQuery({
+  capability: 'manageTeam',
+  args: {},
+  handler: async ctx => {
+    if (!flags.staffPay()) return [];
+    const rows = await ctx.db.query('productCategories').withIndex('by_name').take(200);
+    return rows.map(({ _id, name }) => ({ _id, name }));
+  },
+});
+
 export const history = staffQuery({
   capability: 'manageTeam',
   args: { paginationOpts: paginationOptsValidator },

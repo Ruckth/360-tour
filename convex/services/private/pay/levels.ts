@@ -86,6 +86,54 @@ function asSnapshots(rows: readonly Doc<'staffMonthMetrics'>[]): MetricSnapshot[
 }
 
 /**
+ * When the person moved into `levelId` from an earlier level (or via a rule/request), returns the
+ * ISO date that tenure at `levelId` started so earlier months spent at another level don't trigger
+ * immediate demotions or cascading double-promotions. Returns `null` for an opening manual plan.
+ */
+function levelEnteredFrom(rows: readonly Doc<'staffPayPlans'>[], today: string, levelId: string): string | null {
+  const levelRows = rows
+    .filter(row => row.status === 'active' && row.effectiveFrom <= today && row.change.levelId !== undefined)
+    .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a._creationTime - b._creationTime);
+  if (levelRows.length === 0) return null;
+  let runStart = levelRows.length - 1;
+  if (levelRows[runStart]!.change.levelId !== levelId) return null;
+  while (runStart > 0 && levelRows[runStart - 1]!.change.levelId === levelId) {
+    runStart--;
+  }
+  const firstOfRun = levelRows[runStart]!;
+  if (runStart > 0 || firstOfRun.source === 'rule' || firstOfRun.source === 'request') {
+    return firstOfRun.effectiveFrom;
+  }
+  return null;
+}
+
+/** Supersedes unapplied pending requests for a staff member (never drops already-applied salary reviews). */
+export async function supersedeUnappliedRequests(
+  ctx: MutationCtx,
+  args: { staffId: Id<'staff'>; actor: string; reason: string; requests?: readonly Doc<'payChangeRequests'>[] },
+): Promise<void> {
+  const list = args.requests ?? budgetPage(ctx, {
+    page: await ctx.db.query('payChangeRequests')
+      .withIndex('by_staffId_and_createdAt', q => q.eq('staffId', args.staffId))
+      .order('desc')
+      .take(PERSON_REQUEST_SCAN),
+  }).page;
+  for (const prior of list) {
+    if (prior.status !== 'pending' || prior.applied) continue;
+    await ctx.db.patch(prior._id, { status: 'superseded' });
+    await appendRecordHistory(ctx, {
+      entityType: 'staffPayRequest',
+      entityId: args.staffId,
+      actor: args.actor,
+      kind: 'superseded',
+      reason: args.reason,
+      before: { requestId: prior._id, status: 'pending', applied: prior.applied },
+      after: { requestId: prior._id, status: 'superseded' },
+    });
+  }
+}
+
+/**
  * Evaluates one active staff member against the programme's up and keep rules for `evaluatedMonth`.
  * Idempotent per (staffId, ruleId, effectiveFrom). Returns 1 if a request was created, else 0.
  */
@@ -104,8 +152,9 @@ export async function evaluateStaffMember(
   const programme = inForce.programme;
   const rows = await planRows(ctx, staff._id);
   const plan = planAt(rows, today, programme);
+  const planAtStart = foldPlan(rows, effectiveFrom);
   // A manual change already due by the start date takes precedence over a rule for today's level.
-  if (plan.levelId === null || foldPlan(rows, effectiveFrom).levelId !== plan.levelId) return 0;
+  if (plan.levelId === null || planAtStart.levelId !== plan.levelId) return 0;
   if (!programme.levels.some(level => level.id === plan.levelId)) return 0;
 
   const metricRows = budgetPage(ctx, {
@@ -114,7 +163,14 @@ export async function evaluateStaffMember(
       .order('desc')
       .take(PERSON_SNAPSHOT_SCAN),
   }).page;
-  const snapshots = asSnapshots(metricRows);
+  const allSnapshots = asSnapshots(metricRows);
+  const enteredFrom = levelEnteredFrom(rows, today, plan.levelId);
+  const upSnapshots = enteredFrom
+    ? allSnapshots.filter(snap => monthBounds(snap.month).endDate >= enteredFrom)
+    : allSnapshots;
+  const keepSnapshots = enteredFrom
+    ? allSnapshots.filter(snap => monthBounds(snap.month).startDate >= enteredFrom)
+    : allSnapshots;
 
   const existingRequests = budgetPage(ctx, {
     page: await ctx.db.query('payChangeRequests')
@@ -123,32 +179,31 @@ export async function evaluateStaffMember(
       .take(PERSON_REQUEST_SCAN),
   }).page;
 
-  const supersedePending = async () => {
-    for (const prior of existingRequests) {
-      if (prior.status === 'pending') await ctx.db.patch(prior._id, { status: 'superseded' });
-    }
-  };
-
   // 1. Check level-up rule for the person's current level.
   const upRule = programme.rules.find((rule): rule is UpRule => rule.kind === 'up' && rule.fromLevelId === plan.levelId);
-  if (upRule && upDue(upRule, snapshots, evaluatedMonth)) {
+  if (upRule && upDue(upRule, upSnapshots, evaluatedMonth)) {
     const toLevel = programme.levels.find(level => level.id === upRule.toLevelId);
     if (!toLevel) return 0;
     if (existingRequests.some(req => req.ruleId === upRule.id && req.effectiveFrom === effectiveFrom)) return 0;
 
-    const window = consecutiveFinalWindow(snapshots, upRule.months, evaluatedMonth);
+    const window = consecutiveFinalWindow(upSnapshots, upRule.months, evaluatedMonth);
     const months = window.map(snap => ({
       month: snap.month,
       values: definedMetricRecord(snap.values),
       met: ruleMet(upRule, snap.values),
     }));
     const monthsList = formatMonthListShort(months.map(m => m.month));
-    const salary = suggestSalary(plan.salary, toLevel);
+    const salary = suggestSalary(planAtStart.salary, toLevel);
     const isAuto = upRule.groupChange === 'auto';
     const bornApproved = isAuto && salary === null;
     const ruleReason = `Level-up rule met: ${monthsList}`;
 
-    await supersedePending();
+    await supersedeUnappliedRequests(ctx, {
+      staffId: staff._id,
+      actor: 'rule',
+      reason: `Superseded by ${ruleReason}`,
+      requests: existingRequests,
+    });
 
     const requestId = await ctx.db.insert('payChangeRequests', {
       staffId: staff._id,
@@ -204,10 +259,10 @@ export async function evaluateStaffMember(
   // 2. Check keep rule for the person's current level (only when above the first level).
   const keepRule = programme.rules.find((rule): rule is KeepRule => rule.kind === 'keep' && rule.levelId === plan.levelId);
   const previous = prevLevel(programme, plan.levelId);
-  if (keepRule && previous && keepFailed(keepRule, snapshots, evaluatedMonth)) {
+  if (keepRule && previous && keepFailed(keepRule, keepSnapshots, evaluatedMonth)) {
     if (existingRequests.some(req => req.ruleId === keepRule.id && req.effectiveFrom === effectiveFrom)) return 0;
 
-    const window = consecutiveFinalWindow(snapshots, keepRule.graceMonths + 1, evaluatedMonth);
+    const window = consecutiveFinalWindow(keepSnapshots, keepRule.graceMonths + 1, evaluatedMonth);
     const months = window.map(snap => ({
       month: snap.month,
       values: definedMetricRecord(snap.values),
@@ -216,7 +271,12 @@ export async function evaluateStaffMember(
     const monthsList = formatMonthListShort(months.map(m => m.month));
     const keepReason = `Below keep bar: ${monthsList}`;
 
-    await supersedePending();
+    await supersedeUnappliedRequests(ctx, {
+      staffId: staff._id,
+      actor: 'rule',
+      reason: `Superseded by ${keepReason}`,
+      requests: existingRequests,
+    });
 
     const requestId = await ctx.db.insert('payChangeRequests', {
       staffId: staff._id,
@@ -265,34 +325,46 @@ export async function buildPendingRequestView(
   request: Doc<'payChangeRequests'>,
   programme: PayProgramme,
   today: string,
+  versionCache?: Map<number, PayProgramme>,
 ) {
   const staff = await ctx.db.get(request.staffId);
-  if (!staff) return null;
-  const fallbackProgramme = (await payProgrammeVersion(ctx, request.programmeVersion))?.programme ?? programme;
+  if (!staff || staff.status !== 'active') return null;
+  let fallbackProgramme = versionCache?.get(request.programmeVersion);
+  if (!fallbackProgramme) {
+    fallbackProgramme = (await payProgrammeVersion(ctx, request.programmeVersion))?.programme ?? programme;
+    versionCache?.set(request.programmeVersion, fallbackProgramme);
+  }
+
+  const rows = await planRows(ctx, request.staffId);
+  const startDate = request.effectiveFrom > today ? request.effectiveFrom : firstOfNextMonth(today);
+  const startProgramme = (await payProgrammeAt(ctx, resortMidnight(startDate))).programme;
+  const currentPlan = planAt(rows, today, programme);
+  const startPlan = planAt(rows, startDate, startProgramme);
+
+  const expectedToday = request.applied && today >= request.effectiveFrom ? request.toLevelId : request.fromLevelId;
+  const expectedAtStart = request.applied ? request.toLevelId : request.fromLevelId;
+  if (currentPlan.levelId !== expectedToday || startPlan.levelId !== expectedAtStart) return null;
 
   const findLevel = (id: string): Level =>
-    programme.levels.find(level => level.id === id)
+    startProgramme.levels.find(level => level.id === id)
+    ?? programme.levels.find(level => level.id === id)
     ?? fallbackProgramme.levels.find(level => level.id === id)
     ?? { id, name: id, metal: 'bronze', salary: 0, groupId: SYSTEM_GROUP_ID };
 
   const fromLevel = findLevel(request.fromLevelId);
   const toLevel = findLevel(request.toLevelId);
 
-  const rows = await planRows(ctx, request.staffId);
-  const startDate = request.effectiveFrom > today ? request.effectiveFrom : firstOfNextMonth(today);
-  const currentPlan = planAt(rows, today, programme);
-  const startPlan = foldPlan(rows, startDate);
-
   const findGroup = (id: string) => {
-    const found = programme.groups.find(group => group.id === id)
+    const found = startProgramme.groups.find(group => group.id === id)
+      ?? programme.groups.find(group => group.id === id)
       ?? fallbackProgramme.groups.find(group => group.id === id)
       ?? programme.groups.find(group => group.id === SYSTEM_GROUP_ID)!;
     return { id: found.id, name: found.name, rates: found.rates };
   };
 
-  const follows = currentPlan.followsLevel;
-  const fromGroupId = follows ? fromLevel.groupId : currentPlan.groupId;
-  const toGroupId = follows ? toLevel.groupId : currentPlan.groupId;
+  const follows = startPlan.followsLevel;
+  const fromGroupId = follows ? fromLevel.groupId : startPlan.groupId;
+  const toGroupId = follows ? toLevel.groupId : startPlan.groupId;
 
   const matchedRule = fallbackProgramme.rules.find(rule => rule.id === request.ruleId);
   const ruleMetrics: MetricId[] = matchedRule
@@ -350,9 +422,9 @@ export async function approvePayRequest(
   const liveToday = foldPlan(rows, today);
   const liveAtStart = foldPlan(rows, startDate);
 
-  const expectedLevel = request.applied ? request.toLevelId : request.fromLevelId;
-  if (staff.status !== 'active' || liveAtStart.levelId !== expectedLevel ||
-      (!request.applied && liveToday.levelId !== request.fromLevelId)) {
+  const expectedToday = request.applied && today >= request.effectiveFrom ? request.toLevelId : request.fromLevelId;
+  const expectedAtStart = request.applied ? request.toLevelId : request.fromLevelId;
+  if (staff.status !== 'active' || liveToday.levelId !== expectedToday || liveAtStart.levelId !== expectedAtStart) {
     refuse('STALE_PAY_PLAN', 'The staff member or their level changed. Review their plan before making another change.');
   }
 
@@ -373,16 +445,16 @@ export async function approvePayRequest(
     if (liveAtStart.salary.kind !== 'monthly') {
       refuse('STALE_PAY_PLAN', 'This person’s pay plan changed since the request was created. Update their salary on their profile instead.');
     }
-    const liveCurrent = Math.max(
+    const minSalary = Math.max(
       request.salary.current,
       liveToday.salary.kind === 'monthly' ? liveToday.salary.amount : 0,
       liveAtStart.salary.amount,
     );
-    if (args.salary < liveCurrent) {
+    if (args.salary < minSalary) {
       refuse('SALARY_DECREASE', "Salary can't go below the current salary.");
     }
     approvedSalary = args.salary;
-    shouldWriteSalary = args.salary > liveCurrent;
+    shouldWriteSalary = args.salary > liveAtStart.salary.amount;
   }
 
   if (!request.applied) {
@@ -517,14 +589,33 @@ function progressNote(args: {
   next: Level;
   monthsMet: number;
   currentMonth: string;
+  prevMonth: string;
+  settlingPrev: boolean;
+  scheduledStart: string | null;
+  pendingApprovalStart: string | null;
 }): string {
-  const { rule, next, monthsMet, currentMonth } = args;
+  const { rule, next, monthsMet, currentMonth, prevMonth, settlingPrev, scheduledStart, pendingApprovalStart } = args;
+  if (scheduledStart) {
+    return `${next.name} starts on 1 ${shortMonthName(scheduledStart.slice(0, 7))}.`;
+  }
+  if (pendingApprovalStart) {
+    return `${next.name} is waiting for approval (starts on 1 ${shortMonthName(pendingApprovalStart.slice(0, 7))}).`;
+  }
   const monthName = fullMonthName(currentMonth);
   const condPhrase = rule.conditions.length === 1
     ? 'this condition'
     : rule.match === 'all'
       ? `all ${rule.conditions.length}`
       : 'any condition';
+  if (settlingPrev && monthsMet + 1 >= rule.months) {
+    const startMonth = shiftMonth(currentMonth, 1);
+    const outcome = rule.groupChange === 'auto' ? 'starts' : 'can start with approval';
+    return `${fullMonthName(prevMonth)} is checked on the ${METRICS_FINAL_DAY}rd; if it meets ${condPhrase}, ${next.name} ${outcome} on 1 ${shortMonthName(startMonth)}.`;
+  }
+  if (monthsMet >= rule.months) {
+    const startMonth = shiftMonth(currentMonth, 1);
+    return `Met ${condPhrase} for ${rule.months} ${rule.months === 1 ? 'month' : 'months'} running; ${next.name} is checked for 1 ${shortMonthName(startMonth)}.`;
+  }
   if (monthsMet + 1 >= rule.months) {
     const startMonth = shiftMonth(currentMonth, 2);
     const outcome = rule.groupChange === 'auto' ? 'starts' : 'can start with approval';
@@ -543,7 +634,8 @@ export async function progressFor(ctx: QueryCtx, staffId: Id<'staff'>): Promise<
   const currentMonth = monthOf(today);
   const prevMonth = shiftMonth(currentMonth, -1);
   const { programme } = await payProgrammeAt(ctx, now);
-  const plan = await payPlanAt(ctx, staffId, today, programme);
+  const rows = await planRows(ctx, staffId);
+  const plan = planAt(rows, today, programme);
   const level = plan.levelId ? (programme.levels.find(item => item.id === plan.levelId) ?? null) : null;
   const rule = level ? (programme.rules.find((item): item is UpRule => item.kind === 'up' && item.fromLevelId === level.id) ?? null) : null;
   const next = rule
@@ -560,12 +652,39 @@ export async function progressFor(ctx: QueryCtx, staffId: Id<'staff'>): Promise<
       .order('desc')
       .take(PERSON_SNAPSHOT_SCAN),
   }).page;
+  const enteredFrom = level ? levelEnteredFrom(rows, today, level.id) : null;
+  const eligibleHistory = enteredFrom
+    ? asSnapshots(historyRows).filter(snap => monthBounds(snap.month).endDate >= enteredFrom)
+    : asSnapshots(historyRows);
   const hasFinalPrev = historyRows.some(row => row.month === prevMonth && row.final);
   const settling = Number(today.slice(8)) < METRICS_FINAL_DAY;
+  const settlingPrev = settling && !hasFinalPrev;
   const anchorMonth = hasFinalPrev || !settling ? prevMonth : shiftMonth(currentMonth, -2);
-  const monthsMet = monthsRunning(rule, asSnapshots(historyRows), anchorMonth);
+  const monthsMet = monthsRunning(rule, eligibleHistory, anchorMonth);
 
-  const live = await monthMetrics(ctx, { staff, month: currentMonth, settings: programme.metrics });
+  const scheduledNext = next
+    ? rows
+      .filter(row => row.status === 'active' && row.effectiveFrom > today && row.change.levelId === next.id)
+      .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))[0] ?? null
+    : null;
+  const pendingReqs = next && !scheduledNext
+    ? budgetPage(ctx, {
+      page: await ctx.db.query('payChangeRequests')
+        .withIndex('by_staffId_and_createdAt', q => q.eq('staffId', staffId))
+        .order('desc')
+        .take(20),
+    }).page
+    : [];
+  const pendingNext = next
+    ? pendingReqs.find(req => req.status === 'pending' && req.kind === 'level_up' && req.toLevelId === next.id) ?? null
+    : null;
+
+  const live = await monthMetrics(ctx, {
+    staff,
+    month: currentMonth,
+    settings: programme.metrics,
+    metrics: rule.conditions.map(c => c.metric),
+  });
   const liveValues = live.values;
 
   const conditions: ProgressCondition[] = rule.conditions.map(condition => {
@@ -590,39 +709,100 @@ export async function progressFor(ctx: QueryCtx, staffId: Id<'staff'>): Promise<
     monthsMet,
     monthsNeeded: rule.months,
     conditions,
-    note: next ? progressNote({ rule, next, monthsMet, currentMonth }) : null,
+    note: next
+      ? progressNote({
+        rule,
+        next,
+        monthsMet,
+        currentMonth,
+        prevMonth,
+        settlingPrev,
+        scheduledStart: scheduledNext?.effectiveFrom ?? null,
+        pendingApprovalStart: pendingNext?.effectiveFrom ?? null,
+      })
+      : null,
     partial: live.partial,
   };
 }
 
-/** Loads metric values per person for a month: live for current month, final snapshots for past months. */
+/** Resolves the programme in force for a challenge month (preserves past versions and scheduled next-month edits). */
+async function programmeForChallengeMonth(ctx: QueryCtx, month: string, currentMonth: string, now: number): Promise<PayProgramme> {
+  if (month === currentMonth) return (await payProgrammeAt(ctx, now)).programme;
+  const targetAt = month > currentMonth
+    ? resortMidnight(monthBounds(month).startDate)
+    : resortMidnight(monthBounds(month).endDate);
+  const resolved = await payProgrammeAt(ctx, targetAt);
+  if (month < currentMonth && resolved.version === 0) {
+    return (await payProgrammeAt(ctx, now)).programme;
+  }
+  return resolved.programme;
+}
+
+/** Loads metric values per person for a month: live (metric-scoped) for current month, snapshots for past months. */
 async function metricValuesForMonth(
   ctx: QueryCtx,
-  args: { month: string; people: readonly Doc<'staff'>[]; programme: PayProgramme; now: number },
-): Promise<Map<Id<'staff'>, MetricValues>> {
+  args: { month: string; people: readonly Doc<'staff'>[]; programme: PayProgramme; now: number; metrics: readonly MetricId[] },
+): Promise<{ values: Map<Id<'staff'>, MetricValues>; partial: boolean; final: boolean }> {
   const currentMonth = monthOf(resortTodayIso(args.now));
-  const result = new Map<Id<'staff'>, MetricValues>();
+  const values = new Map<Id<'staff'>, MetricValues>();
+  let partial = false;
+  let final = args.month < currentMonth;
 
   if (args.month === currentMonth) {
+    final = false;
+    let fallbackSnapshots: Map<Id<'staff'>, Doc<'staffMonthMetrics'>> | null = null;
     for (const staff of args.people) {
-      const live = await monthMetrics(ctx, { staff, month: args.month, settings: args.programme.metrics });
-      if (live.partial) refuse('INCOMPLETE_METRICS', 'Some sales or visits could not be counted. Challenge totals are unavailable.');
-      result.set(staff._id, live.values);
+      const live = await monthMetrics(ctx, {
+        staff,
+        month: args.month,
+        settings: args.programme.metrics,
+        metrics: args.metrics,
+      });
+      if (!live.partial) {
+        values.set(staff._id, live.values);
+        continue;
+      }
+      if (!fallbackSnapshots) {
+        const snapRows = budgetPage(ctx, {
+          page: await ctx.db.query('staffMonthMetrics')
+            .withIndex('by_month_and_staffId', q => q.eq('month', args.month))
+            .take(MONTH_SNAPSHOT_SCAN + 1),
+        }).page;
+        if (snapRows.length > MONTH_SNAPSHOT_SCAN) partial = true;
+        fallbackSnapshots = new Map(snapRows.slice(0, MONTH_SNAPSHOT_SCAN).map(row => [row.staffId, row]));
+      }
+      const snap = fallbackSnapshots.get(staff._id);
+      if (snap && !snap.partial) {
+        values.set(staff._id, snap.values);
+      } else {
+        partial = true;
+        values.set(staff._id, live.values);
+      }
     }
-    return result;
+    return { values, partial, final };
   }
 
   if (args.month < currentMonth) {
-    const snapshots = budgetPage(ctx, {
+    const rawSnapshots = budgetPage(ctx, {
       page: await ctx.db.query('staffMonthMetrics')
         .withIndex('by_month_and_staffId', q => q.eq('month', args.month))
-        .take(MONTH_SNAPSHOT_SCAN),
+        .take(MONTH_SNAPSHOT_SCAN + 1),
     }).page;
-    for (const row of snapshots) {
-      if (row.final && !row.partial) result.set(row.staffId, row.values);
+    if (rawSnapshots.length > MONTH_SNAPSHOT_SCAN) partial = true;
+    const snapshots = rawSnapshots.slice(0, MONTH_SNAPSHOT_SCAN);
+    const byStaff = new Map(snapshots.map(row => [row.staffId, row]));
+    for (const person of args.people) {
+      const row = byStaff.get(person._id);
+      if (!row) {
+        final = false;
+        continue;
+      }
+      if (!row.final) final = false;
+      if (row.partial) partial = true;
+      values.set(row.staffId, row.values);
     }
   }
-  return result;
+  return { values, partial, final };
 }
 
 /** Resolves eligible staff for a list of challenges in a month. */
@@ -649,7 +829,7 @@ export async function challengesForMonth(ctx: QueryCtx, month: string) {
   assertMonthKey(month);
   const now = Date.now();
   const currentMonth = monthOf(resortTodayIso(now));
-  const { programme } = await payProgrammeAt(ctx, now);
+  const programme = await programmeForChallengeMonth(ctx, month, currentMonth, now);
   const matching = programme.challenges.filter(c => c.month === month);
   if (matching.length === 0) return [];
 
@@ -661,11 +841,12 @@ export async function challengesForMonth(ctx: QueryCtx, month: string) {
     perChallengePeople.set(challenge.id, eligible);
     for (const person of eligible) needed.set(person._id, person);
   }
-  const valuesByStaff = await metricValuesForMonth(ctx, {
+  const { values: valuesByStaff, partial, final } = await metricValuesForMonth(ctx, {
     month,
     people: [...needed.values()],
     programme,
     now,
+    metrics: [...new Set(matching.map(c => c.metric))],
   });
 
   return matching.map(challenge => {
@@ -684,6 +865,8 @@ export async function challengesForMonth(ctx: QueryCtx, month: string) {
         amount: challenge.amount,
         total: evaluated.total,
         met: evaluated.met,
+        partial,
+        final,
         people: evaluated.people.map(entry => ({
           staffId: entry.staffId,
           name: names.get(entry.staffId) ?? '',
@@ -696,6 +879,8 @@ export async function challengesForMonth(ctx: QueryCtx, month: string) {
       mode: 'each' as const,
       target: challenge.target,
       amount: challenge.amount,
+      partial,
+      final,
       people: evaluated.people.map(entry => ({
         staffId: entry.staffId,
         name: names.get(entry.staffId) ?? '',
@@ -714,9 +899,12 @@ export async function challengeProgressFor(ctx: QueryCtx, staffId: Id<'staff'>, 
   if (!staff) return [];
   const now = Date.now();
   const currentMonth = monthOf(resortTodayIso(now));
-  const { programme } = await payProgrammeAt(ctx, now);
+  const programme = await programmeForChallengeMonth(ctx, month, currentMonth, now);
   const matching = programme.challenges.filter(
-    c => c.month === month && (c.who.kind === 'everyone' || c.who.staffIds.includes(staffId)),
+    c => c.month === month && (
+      (c.who.kind === 'everyone' && onTeam(staff, month))
+      || (c.who.kind === 'people' && c.who.staffIds.includes(staffId))
+    ),
   );
   if (matching.length === 0) return [];
 
@@ -731,11 +919,12 @@ export async function challengeProgressFor(ctx: QueryCtx, staffId: Id<'staff'>, 
     perChallengePeople.set(challenge.id, eligible);
     for (const person of eligible) needed.set(person._id, person);
   }
-  const valuesByStaff = await metricValuesForMonth(ctx, {
+  const { values: valuesByStaff, partial, final } = await metricValuesForMonth(ctx, {
     month,
     people: [...needed.values()],
     programme,
     now,
+    metrics: [...new Set(matching.map(c => c.metric))],
   });
 
   return matching.map(challenge => {
@@ -760,6 +949,8 @@ export async function challengeProgressFor(ctx: QueryCtx, staffId: Id<'staff'>, 
         target: challenge.target,
         amount: challenge.amount,
         met: total >= challenge.target,
+        partial,
+        final,
       };
     }
     return {
@@ -773,6 +964,8 @@ export async function challengeProgressFor(ctx: QueryCtx, staffId: Id<'staff'>, 
       target: challenge.target,
       amount: challenge.amount,
       met: ownValue >= challenge.target,
+      partial,
+      final,
     };
   });
 }
@@ -818,11 +1011,12 @@ export async function leaderboardFor(
   if (!isLeaderboardMetric(metric) || METRIC_META[metric].unit === 'money') return null;
   const unit = METRIC_META[metric].unit as 'percent' | 'count';
 
-  const snapshots = budgetPage(ctx, {
+  const rawSnapshots = budgetPage(ctx, {
     page: await ctx.db.query('staffMonthMetrics')
       .withIndex('by_month_and_staffId', q => q.eq('month', month))
-      .take(MONTH_SNAPSHOT_SCAN),
+      .take(MONTH_SNAPSHOT_SCAN + 1),
   }).page;
+  const snapshots = rawSnapshots.slice(0, MONTH_SNAPSHOT_SCAN);
 
   const planDate = month === currentMonth ? today : monthBounds(month).endDate;
   const entries: {

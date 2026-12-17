@@ -3,10 +3,12 @@ import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
 import { readBudget } from '../../../lib/readBudget';
 import { DAY_MS } from '../../../shared/time';
+import { unitsRounded } from '../../../shared/staffPay/commission';
 import {
   firstVisits, monthValues, monthWindow, onTeam, rebookOf, startedOn,
   type MetricSettings, type MonthMetricValues,
 } from '../../../shared/staffPay/metrics';
+import type { MetricId } from '../../../shared/staffPay/programme';
 import { payProgrammeAt } from './programme';
 
 /**
@@ -46,27 +48,32 @@ export async function readCapped<T>(ctx: object, range: AsyncIterable<T>, cap: n
  */
 export async function monthMetrics(
   ctx: Pick<QueryCtx, 'db'>,
-  { staff, month, settings, bounds }: { staff: Doc<'staff'>; month: string; settings: MetricSettings; bounds?: Partial<MetricBounds> },
+  { staff, month, settings, bounds, metrics }: { staff: Doc<'staff'>; month: string; settings: MetricSettings; bounds?: Partial<MetricBounds>; metrics?: readonly MetricId[] },
 ): Promise<MonthMetricsResult> {
   const limits = { ...METRIC_BOUNDS, ...bounds };
   const { from, to } = monthWindow(month);
+  const want = metrics ? new Set<MetricId>(metrics) : null;
+  const needCompleted = !want || want.has('serviceSales') || want.has('servicesDone') || want.has('addOnRate') || want.has('rebookRate');
+  const needCancelled = !want || want.has('lateCancels');
+  const needRebook = !want || want.has('rebookRate');
+  const needEntries = !want || want.has('retailSales') || want.has('packagesSold') || want.has('serviceSales') || want.has('servicesDone');
   const inMonth = (status: 'completed' | 'cancelled') => readCapped(ctx, ctx.db.query('appointments')
     .withIndex('by_staffId_and_status_and_start', q => q.eq('staffId', staff._id).eq('status', status).gte('start', from).lt('start', to)), limits.appointments);
-  const completed = await inMonth('completed');
-  const cancelled = await inMonth('cancelled');
-  const guests = firstVisits(completed.rows);
+  const completed = needCompleted ? await inMonth('completed') : { rows: [], cut: false };
+  const cancelled = needCancelled ? await inMonth('cancelled') : { rows: [], cut: false };
+  const guests = needRebook ? firstVisits(completed.rows) : [];
   // Newest first, so a cut keeps the visits closest to the month.
-  const earlier = guests.length === 0 ? { rows: [], cut: false } : await readCapped(ctx, ctx.db.query('appointments')
+  const earlier = !needRebook || guests.length === 0 ? { rows: [], cut: false } : await readCapped(ctx, ctx.db.query('appointments')
     .withIndex('by_staffId_and_status_and_start', q => q.eq('staffId', staff._id).eq('status', 'completed').gte('start', from - settings.rebookWindowDays * DAY_MS).lt('start', from))
     .order('desc'), limits.lookbackVisits);
   const knownAfter = earlier.cut ? (earlier.rows[earlier.rows.length - 1]?.start ?? from) : undefined;
-  const undecided = guests.some(guest => rebookOf(guest, earlier.rows, settings.rebookWindowDays, knownAfter) === null);
+  const undecided = needRebook && guests.some(guest => rebookOf(guest, earlier.rows, settings.rebookWindowDays, knownAfter) === null);
   const values = monthValues({
     staffId: staff._id, month, firstDay: startedOn(staff), settings,
     appointments: [...completed.rows, ...cancelled.rows], previous: earlier.rows, previousKnownAfter: knownAfter,
   });
   let partial = completed.cut || cancelled.cut || undecided;
-  if (flags.staffPay()) {
+  if (flags.staffPay() && needEntries) {
     const entries = await readCapped(ctx, ctx.db.query('commissionEntries').withIndex('by_staffId_and_month_and_saleType',
       q => q.eq('staffId', staff._id).eq('month', month)), 4000);
     partial ||= entries.cut;
@@ -80,6 +87,8 @@ export async function monthMetrics(
         values.servicesDone += entry.units;
       }
     }
+    values.packagesSold = unitsRounded(values.packagesSold);
+    values.servicesDone = unitsRounded(values.servicesDone);
   }
   return { values, partial };
 }

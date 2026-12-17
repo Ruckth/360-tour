@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AlertTriangle, Check, UserRoundCheck } from "lucide-react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -7,7 +7,7 @@ import { METRIC_META, rateText, type MetricId } from "convex/shared/staffPay/pro
 import { firstNameOf, fullMonthName } from "convex/shared/staffPay/rules";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { HoldButton, PLAIN_CONFIRM_TONE, ignoreKeyRepeat } from "@/components/ui/hold-button";
+import { HoldButton, PLAIN_CONFIRM_TONE, ignoreKeyRepeat, useCatchFocus } from "@/components/ui/hold-button";
 import { Row } from "@/components/ui/layout/row";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { ReasonField } from "@/components/ui/reason-field";
@@ -39,7 +39,7 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-function monthValuesText(values: Record<string, number>, ruleMetrics: readonly MetricId[]): string {
+function monthValuesText(values: Record<string, number>, ruleMetrics: readonly MetricId[], conservative = false): string {
   const keys = ruleMetrics.length > 0
     ? ruleMetrics
     : (Object.keys(values) as MetricId[]).filter((key) => key in METRIC_META);
@@ -49,7 +49,8 @@ function monthValuesText(values: Record<string, number>, ruleMetrics: readonly M
     if (!meta) continue;
     const value = values[metric];
     if (value === undefined) continue;
-    parts.push(`${meta.label} ${metricText(meta.unit, value)}`);
+    const round = conservative ? (metric === "lateCancels" ? "up" : "down") : "nearest";
+    parts.push(`${meta.label} ${metricText(meta.unit, value, round)}`);
   }
   return parts.join(" · ");
 }
@@ -118,7 +119,14 @@ function ApproveLevelSheetBody({
   const [declineError, setDeclineError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const submittingRef = useRef(false);
+  const confirmButtonRef = useRef<HTMLButtonElement>(null);
+  const declineButtonRef = useRef<HTMLButtonElement>(null);
 
+  useCatchFocus(confirmButtonRef, confirming && !declining);
+  useCatchFocus(declineButtonRef, declining);
+
+  const effectiveSalary = Math.max(salary, currentSalary);
   const name = firstNameOf(item.staff.name);
   const levelDate = item.request.applied ? item.request.effectiveFrom : item.startDate;
   const startShort = formatDate(levelDate, { style: "short" });
@@ -132,18 +140,20 @@ function ApproveLevelSheetBody({
     : [defaultReason, "Yearly review", "Matched an offer"];
 
   async function handleApprove(): Promise<boolean> {
+    if (submittingRef.current) return false;
     const trimmed = reason.trim();
     if (!trimmed) {
       setApproveReasonError("Give a reason.");
       return false;
     }
+    submittingRef.current = true;
     setBusy(true);
     setError("");
     setApproveReasonError("");
     try {
       const result = await approve({
         requestId: item.request._id,
-        ...(hasSalary ? { salary } : {}),
+        ...(hasSalary ? { salary: effectiveSalary } : {}),
         reason: trimmed,
       });
       onOpenChange(false);
@@ -158,16 +168,19 @@ function ApproveLevelSheetBody({
       setError(errorMessage(failure, "Couldn't approve this request. Try again."));
       return false;
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   }
 
   async function handleDecline() {
+    if (submittingRef.current) return;
     const trimmed = declineReason.trim();
     if (!trimmed) {
       setDeclineError("Give a reason to decline.");
       return;
     }
+    submittingRef.current = true;
     setBusy(true);
     setError("");
     setDeclineError("");
@@ -178,6 +191,7 @@ function ApproveLevelSheetBody({
     } catch (failure) {
       setError(errorMessage(failure, "Couldn't decline this request. Try again."));
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   }
@@ -233,7 +247,7 @@ function ApproveLevelSheetBody({
               <span className="grid">
                 <span className="font-medium">{fullMonthName(entry.month)}</span>
                 <span className="text-xs text-muted-foreground">
-                  {monthValuesText(entry.values, item.ruleMetrics)}
+                  {monthValuesText(entry.values, item.ruleMetrics, !entry.met)}
                 </span>
               </span>
             </li>
@@ -275,11 +289,11 @@ function ApproveLevelSheetBody({
               disabled
               tone="warning"
               title="Salary"
-              subtitle={`${formatMoney(currentSalary)} → ${formatMoney(salary)} a month`}
+              subtitle={`${formatMoney(currentSalary)} → ${formatMoney(effectiveSalary)} a month`}
               meta={<StatusBadge tone="warning" label="Needs you" />}
               controls={
                 <QuantityStepper
-                  value={salary}
+                  value={effectiveSalary}
                   min={currentSalary}
                   max={SALARY_MAX}
                   step={SALARY_STEP}
@@ -287,7 +301,9 @@ function ApproveLevelSheetBody({
                   onChange={setSalary}
                   decreaseLabel="Lower new salary"
                   increaseLabel="Raise new salary"
-                  limitMessage="Can't go below the current salary"
+                  minLimitMessage="Can't go below the current salary"
+                  limitMessage="฿1,000,000 at most"
+                  disabled={busy}
                 />
               }
             />
@@ -315,6 +331,7 @@ function ApproveLevelSheetBody({
               {confirming ? (
                 <div className="grid gap-2" data-testid="approve-level-confirm">
                   <Button
+                    ref={confirmButtonRef}
                     type="button"
                     variant="outline"
                     className={PLAIN_CONFIRM_TONE.calm}
@@ -345,7 +362,7 @@ function ApproveLevelSheetBody({
                   }
                   doneLabel={doneLabel}
                   disabled={!reason.trim() || busy}
-                  resetKey={`${item.request._id}:${salary}:${reason}`}
+                  resetKey={`${item.request._id}:${effectiveSalary}:${reason}`}
                   copy={{
                     hint: "Press and hold for 1 second",
                     holding: isStepDown ? "Keep holding to step down" : "Keep holding to approve",
@@ -406,6 +423,7 @@ function ApproveLevelSheetBody({
             />
             <div className="flex flex-wrap gap-2">
               <Button
+                ref={declineButtonRef}
                 type="button"
                 size="sm"
                 variant="destructive"

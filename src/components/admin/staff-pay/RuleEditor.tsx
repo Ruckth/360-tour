@@ -136,7 +136,7 @@ export function RuleEditor({
           aria-label="Keep rule level"
           value={rule.levelId}
           onValueChange={(levelId) => onChange({ ...rule, levelId })}
-          options={levels.map((l) => ({ value: l.id, label: l.name, disabled: takenKeep.has(l.id) }))}
+          options={levels.map((l, idx) => ({ value: l.id, label: l.name, disabled: idx === 0 || takenKeep.has(l.id) }))}
         />
       </div>
     );

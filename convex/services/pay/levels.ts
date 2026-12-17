@@ -49,7 +49,7 @@ export const evaluate = internalMutation({
     if (Number(today.slice(8)) < METRICS_FINAL_DAY) return null;
     const done = await ctx.db.query('payEvaluations')
       .withIndex('by_month', q => q.eq('month', evaluatedMonth))
-      .unique();
+      .first();
     if (done) return null;
     if (args.cursor === null && (await monthsMissingFinal(ctx, [evaluatedMonth])).length) return null;
 
@@ -61,7 +61,11 @@ export const evaluate = internalMutation({
 
     let created = args.requests ?? 0;
     for (const staff of page.page) {
-      created += await evaluateStaffMember(ctx, { staff, evaluatedMonth, today, effectiveFrom, inForce, now });
+      try {
+        created += await evaluateStaffMember(ctx, { staff, evaluatedMonth, today, effectiveFrom, inForce, now });
+      } catch (error) {
+        console.error(`Staff pay levels: skipped ${staff._id} for ${evaluatedMonth}`, error);
+      }
     }
 
     if (!page.isDone) {
@@ -74,11 +78,16 @@ export const evaluate = internalMutation({
       return null;
     }
 
-    await ctx.db.insert('payEvaluations', {
-      month: evaluatedMonth,
-      evaluatedAt: Date.now(),
-      requests: created,
-    });
+    const alreadyDone = await ctx.db.query('payEvaluations')
+      .withIndex('by_month', q => q.eq('month', evaluatedMonth))
+      .first();
+    if (!alreadyDone) {
+      await ctx.db.insert('payEvaluations', {
+        month: evaluatedMonth,
+        evaluatedAt: Date.now(),
+        requests: created,
+      });
+    }
     return null;
   },
 });
@@ -124,9 +133,10 @@ export const pending = staffQuery({
         .take(REQUEST_LIST_LIMIT),
     }).page;
 
+    const versionCache = new Map<number, typeof programme>();
     const requests = [];
     for (const row of rows) {
-      const view = await buildPendingRequestView(ctx, row, programme, today);
+      const view = await buildPendingRequestView(ctx, row, programme, today, versionCache);
       if (view) requests.push(view);
     }
     return { enabled: true as const, requests };

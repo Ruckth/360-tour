@@ -40,6 +40,8 @@ export function QuantityStepper({
   decreaseLabel,
   increaseLabel,
   limitMessage,
+  minLimitMessage,
+  disabled = false,
   className,
 }: {
   value: number;
@@ -55,6 +57,9 @@ export function QuantityStepper({
   increaseLabel: string;
   /** Shown and announced when + is pressed at the most, e.g. "Pool Villa hosts up to 6 guests." */
   limitMessage?: string;
+  /** Shown and announced when − is pressed at the least, e.g. "Can't go below the current salary." */
+  minLimitMessage?: string;
+  disabled?: boolean;
   className?: string;
 }) {
   const [shake, setShake] = useState<keyof typeof SHAKE>("rest");
@@ -65,15 +70,15 @@ export function QuantityStepper({
   }, [value]);
   // 0 until the first step, so the first count shows as it is and only changes roll in.
   const [direction, setDirection] = useState<-1 | 0 | 1>(0);
-  const [limitShown, setLimitShown] = useState(false);
+  const [shownLimit, setShownLimit] = useState<string | null>(null);
   const limitTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(limitTimer.current), []);
 
-  const showLimit = () => {
-    if (!limitMessage) return;
-    setLimitShown(true);
+  const showLimit = (message?: string) => {
+    if (!message) return;
+    setShownLimit(message);
     clearTimeout(limitTimer.current);
-    limitTimer.current = setTimeout(() => setLimitShown(false), LIMIT_FOR);
+    limitTimer.current = setTimeout(() => setShownLimit(null), LIMIT_FOR);
     setShake((last) => (last === "a" ? "b" : "a"));
   };
 
@@ -81,10 +86,11 @@ export function QuantityStepper({
 
   /** One step snapped to the `min + k * increment` grid; false when it can't happen, which ends a hold. */
   const applyStep = (by: 1 | -1) => {
+    if (disabled) return false;
     if (by > 0) {
       const next = nextStepUp(current.current, min, increment);
       if (next > max) {
-        showLimit();
+        showLimit(limitMessage);
         return false;
       }
       current.current = next;
@@ -92,7 +98,10 @@ export function QuantityStepper({
       onChange(next);
       return true;
     }
-    if (current.current <= min) return false;
+    if (current.current <= min) {
+      showLimit(minLimitMessage);
+      return false;
+    }
     const next = nextStepDown(current.current, min, increment);
     current.current = next;
     setDirection(by);
@@ -100,6 +109,7 @@ export function QuantityStepper({
     return true;
   };
 
+  const atMin = value <= min;
   const atMax = nextStepUp(value, min, increment) > max;
   const format = formatValue ?? String;
   const formattedValue = format(value);
@@ -108,7 +118,12 @@ export function QuantityStepper({
 
   return (
     <div className={cn("relative flex items-center gap-2", SHAKE[shake], className)}>
-      <HoldButton label={decreaseLabel} disabled={value <= min} onStep={() => applyStep(-1)}>
+      <HoldButton
+        label={decreaseLabel}
+        disabled={disabled || (!minLimitMessage && atMin)}
+        softDisabled={!disabled && Boolean(minLimitMessage) && atMin}
+        onStep={() => applyStep(-1)}
+      >
         <Minus aria-hidden className="size-4" />
       </HoldButton>
       {/* The rolling copy is visual only; this one is what's read. */}
@@ -145,19 +160,19 @@ export function QuantityStepper({
           </>
         ) : null}
       </span>
-      <HoldButton label={increaseLabel} softDisabled={atMax} onStep={() => applyStep(1)}>
+      <HoldButton label={increaseLabel} disabled={disabled} softDisabled={!disabled && atMax} onStep={() => applyStep(1)}>
         <Plus aria-hidden className="size-4" />
       </HoldButton>
-      {limitShown && limitMessage ? (
+      {shownLimit ? (
         <span
           data-stepper-limit="true"
           className="stepper-note-in pointer-events-none absolute top-full right-0 z-10 mt-1.5 w-max max-w-64 rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background shadow-md"
         >
-          {limitMessage}
+          {shownLimit}
         </span>
       ) : null}
       {/* Always in the tree, so the message is announced when it appears. */}
-      <span role="status" className="sr-only">{limitShown ? limitMessage : ""}</span>
+      <span role="status" className="sr-only">{shownLimit ?? ""}</span>
     </div>
   );
 }
