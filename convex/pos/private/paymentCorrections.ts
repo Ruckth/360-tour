@@ -1,3 +1,4 @@
+import { scheduleOrderCommission } from '../../services/model';
 import { MEMBERSHIP_PAYER_FIXED } from '../../shared/membership';
 import { assertNoActivePayment } from './paymentAttempt';
 import type { Infer } from 'convex/values';
@@ -149,6 +150,7 @@ export async function prepareAmendOrderPayment(
 		// A corrected payer moves the receipt's value between customers; corrected tenders change it.
 		await markCustomerValueStale(ctx, [order.customerId, patch.customerId]);
 		await markOrderValueStale(ctx, order);
+		await scheduleOrderCommission(ctx, order._id, now, 'resync', admin.email);
 
 		// Both checkout sources and later links follow the same correction rules.
 		const [chargedRows, linkedRows] = await Promise.all([
@@ -280,6 +282,7 @@ export async function executeVoidUnreceivedOrder(
 			status: 'void', voidedAt: now, voidedBy: admin.email, voidReason: reason, voidUnreceived: true, correctionRevision: sequence, updatedAt: now
 		});
 		await markOrderValueStale(ctx, order);
+		await scheduleOrderCommission(ctx, order._id, now, 'void', admin.email);
 		await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		await ctx.db.insert('orderCorrections', { orderId: order._id, sequence, kind: 'void_unreceived', reason, actor: admin.email, recordedAt: now, idempotencyKey: key, ...commerceEffects });
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'void', note: `Recorded in error, no money received: ${reason}` });

@@ -140,7 +140,7 @@ export const commerceTables = {
   packages: defineTable({
     name: v.string(), currentVersionId: v.optional(v.id('packageVersions')),
     status: catalogueStatus, sort: v.number(), revision: v.number(),
-  }),
+  }).index('by_status_and_sort', ['status', 'sort']),
 
   packageVersions: defineTable({
     packageId: v.id('packages'),

@@ -4,7 +4,8 @@ import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRange
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
-import { payProgrammeValidator } from '../shared/staffPay/programme';
+import { commissionReason } from '../shared/staffPay/commission';
+import { payProgrammeValidator, rateValidator, saleTypeValidator } from '../shared/staffPay/programme';
 import { planChangeValidator } from '../shared/staffPay/plans';
 
 // Owned by services; assembled only by convex/schema.ts.
@@ -417,4 +418,61 @@ export const servicesTables = {
 			lateCancels: v.number(), monthsAtShop: v.number(), retailSales: v.optional(v.number()), packagesSold: v.optional(v.number()) }),
 		final: v.boolean(), partial: v.boolean(), computedAt: v.number(),
 	}).index('by_month_and_staffId', ['month', 'staffId']).index('by_staffId_and_month', ['staffId', 'month']),
+
+  commissionEntries: defineTable({
+    staffId: v.id('staff'), month: v.string(), saleType: saleTypeValidator, sourceKey: v.string(),
+    orderId: v.optional(v.id('orders')), lineId: v.optional(v.id('orderLines')), appointmentId: v.optional(v.id('appointments')),
+    label: v.string(), base: v.number(), units: v.number(), amount: v.number(),
+    rate: rateValidator, rateScope: v.union(v.literal('group'), v.literal('category'), v.literal('item'), v.literal('override')),
+    // A cleared override restores the original plan rate, even if the first sale was overridden.
+    planRate: rateValidator, planScope: v.union(v.literal('group'), v.literal('category'), v.literal('item')),
+    groupId: v.string(), programmeVersion: v.number(), shareBps: v.number(),
+    reason: commissionReason,
+    eventAt: v.number(), paidAt: v.number(), createdAt: v.number(), actor: v.optional(v.string()),
+  }).index('by_sourceKey', ['sourceKey']).index('by_month_and_staffId', ['month', 'staffId']).index('by_staffId_and_month_and_saleType', ['staffId', 'month', 'saleType']),
+  commissionSourceRules: defineTable({
+    sourceKey: v.string(), override: v.optional(rateValidator),
+    shares: v.optional(v.array(v.object({ staffId: v.id('staff'), bps: v.number() }))),
+    reason: v.string(), updatedAt: v.number(), updatedBy: v.string(), revision: v.number(),
+  }).index('by_sourceKey', ['sourceKey']),
+  payMonths: defineTable({
+    month: v.string(), status: v.union(v.literal('open'), v.literal('closed'), v.literal('paid')),
+    closedAt: v.optional(v.number()), closedBy: v.optional(v.string()), paidAt: v.optional(v.number()), paidBy: v.optional(v.string()),
+    totals: v.optional(v.object({ commission: v.number(), salaries: v.number(), bonuses: v.number(), topUps: v.number(), adjustments: v.number() })),
+    revision: v.number(),
+  }).index('by_month', ['month']),
+
+	// Staff pay level engine: change requests and monthly evaluation markers.
+	payChangeRequests: defineTable({
+		staffId: v.id('staff'),
+		kind: v.union(v.literal('level_up'), v.literal('step_down')),
+		ruleId: v.string(),
+		fromLevelId: v.string(),
+		toLevelId: v.string(),
+		effectiveFrom: v.string(),
+		months: v.array(v.object({
+			month: v.string(),
+			values: v.record(v.string(), v.number()),
+			met: v.boolean(),
+		})),
+		groupChange: v.union(v.literal('auto'), v.literal('ask')),
+		applied: v.boolean(),
+		salary: v.union(v.null(), v.object({ current: v.number(), suggested: v.number() })),
+		status: v.union(v.literal('pending'), v.literal('approved'), v.literal('declined'), v.literal('superseded')),
+		decision: v.optional(v.object({
+			salary: v.optional(v.number()),
+			reason: v.string(),
+			by: v.string(),
+			at: v.number(),
+		})),
+		programmeVersion: v.number(),
+		createdAt: v.number(),
+	}).index('by_status_and_createdAt', ['status', 'createdAt'])
+		.index('by_staffId_and_createdAt', ['staffId', 'createdAt']),
+
+	payEvaluations: defineTable({
+		month: v.string(),
+		evaluatedAt: v.number(),
+		requests: v.number(),
+	}).index('by_month', ['month']),
 };

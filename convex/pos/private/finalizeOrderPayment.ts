@@ -1,3 +1,4 @@
+import { scheduleOrderCommission } from '../../services/model';
 import { ConvexError, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
@@ -145,6 +146,7 @@ export async function writeOrderPayment(
 			paymentEffectiveAt: effectiveAt, ...(tripBookingCode ? { tripBookingCode } : {}), ...(settledRevision !== undefined ? { settledRevision } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})
 		});
 		if (!paidShares) await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
+		await scheduleOrderCommission(ctx, order._id, effectiveAt, 'paid', admin.email);
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'paid', toPrice: collected });
 		// The payer's value is recomputed after this transaction; each stay's guest was queued by its stay payment (writeBooking).
 		await markCustomerValueStale(ctx, [order.customerId]);

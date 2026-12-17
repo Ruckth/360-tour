@@ -1,3 +1,4 @@
+import { scheduleOrderCommission } from '../../services/model';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
@@ -385,6 +386,8 @@ async function startReturn(
     hasReplacementSlips = hasReplacementEffects(row.effectsApplied.slice(priorEffects), row.voucherCredits);
     row.status = 'completed';
     row.completedAt = now;
+    // Voucher-only returns complete here, without an external payout mutation.
+    await scheduleOrderCommission(ctx, order._id, now, 'refund', actor.email);
   }
   await ctx.db.patch(returnId, { effectsApplied: row.effectsApplied, status: row.status, completedAt: row.completedAt,
     hasReplacementSlips });
@@ -713,6 +716,7 @@ export async function recordReturnPayout(ctx: MutationCtx, actor: StaffActor, ar
     });
     // The payout is money back: the receipt's value is recomputed for its payer (or its stay's guest).
     await markOrderValueStale(ctx, order);
+    await scheduleOrderCommission(ctx, order._id, givenAt, 'refund', actor.email);
     if (snapshotRefers(order.affiliateSnapshot)) {
       // Partner credit follows external money from credit-earning rows only (vouchers and packages don't earn).
       const credited = planned.rows.reduce((sum, item, rowIndex) => excludesAffiliateCredit(item.line) ? sum : sum + shares[rowIndex], 0);

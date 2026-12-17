@@ -1,11 +1,11 @@
-import { Undo2, X } from "lucide-react";
+import { Undo2, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 /** A button on the toast, e.g. Undo. The toast closes once it resolves, or shows its error. */
-export type ToastAction = { label: string; retryOnError?: boolean; run: () => unknown | Promise<unknown> };
+export type ToastAction = { label: string; icon?: LucideIcon; retryOnError?: boolean; run: () => unknown | Promise<unknown> };
 
 /** `tone: "error"`: a failure to report where the person is looking (the row it came from may be gone). */
 export type ToastState = { id: number; message: string; action?: ToastAction; tone?: "error" };
@@ -108,6 +108,7 @@ export function Toast({
   className?: string;
 }) {
   const action = current?.action;
+  const ActionIcon = action?.icon ?? Undo2;
   const failure = error || (current?.tone === "error" ? current.message : "");
   return (
     <div
@@ -136,7 +137,7 @@ export function Toast({
           <p className={cn("min-w-0 flex-1 py-1 font-medium [overflow-wrap:anywhere]", failure && "text-destructive")}>{failure || current.message}</p>
           {action && (!error || action.retryOnError) ? (
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run?.()}>
-              {busy ? <Spinner label={`${action.label}…`} className="text-current" /> : <Undo2 aria-hidden className="size-4" />}
+              {busy ? <Spinner label={`${action.label}…`} className="text-current" /> : <ActionIcon aria-hidden className="size-4" />}
               {action.label}
             </Button>
           ) : null}

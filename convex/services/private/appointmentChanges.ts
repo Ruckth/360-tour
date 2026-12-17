@@ -5,6 +5,8 @@ import type { PaginationOptions } from 'convex/server';
 import schema from '../../schema';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { flags } from '../../lib/env';
+import { scheduleCommission, sourceRule } from './pay/ledger';
 import { deliveryCostVersion } from './costSchedule';
 import { appointmentRevision } from '../../shared/appointmentWindow';
 import { appointmentLookupFields } from './serviceSlots';
@@ -117,6 +119,37 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 	}
 	if ((appointment.attendeeId || patch.attendeeId) && changes.some(change => POINTS_FIELDS.has(change.field))) {
 		await schedulePointsSource(ctx, `service:${appointment._id}`);
+	}
+	if (flags.staffPay()) {
+		const fields = (['staffId', 'paymentStatus', 'amountPaid', 'amountRefunded', 'receiptVatShare', 'price', 'status', 'coverage', 'rangeFinal'] as const)
+			.filter(field => field in patch && JSON.stringify(patch[field]) !== JSON.stringify(appointment[field]));
+		if (fields.length) {
+			const sourceKey = `appointment:${appointment._id}`;
+			const now = Date.now();
+			if (fields.includes('staffId')) {
+				const rule = await sourceRule(ctx, sourceKey);
+				if (rule?.shares?.length) {
+					const reason = entry.reason ?? 'Therapist changed';
+					const change = { shares: undefined, revision: rule.revision + 1, reason, updatedAt: now, updatedBy: entry.actor };
+					await ctx.db.patch(rule._id, change);
+					await appendRecordHistory(ctx, {
+						entityType: 'commissionSource', entityId: sourceKey, actor: entry.actor, reason,
+						kind: 'split', before: rule, after: { ...rule, ...change },
+					});
+				}
+			}
+			const coverageRemoved = Boolean(appointment.coverage && 'coverage' in patch && !patch.coverage);
+			const reason = fields.includes('staffId')
+				? 'staff_change'
+				: (patch.amountRefunded ?? 0) > appointment.amountRefunded || coverageRemoved
+					? 'refund'
+					: patch.paymentStatus === 'unpaid' && appointment.paymentStatus !== 'unpaid'
+						? 'void'
+						: fields.length === 1 && fields[0] === 'status'
+							? 'status'
+							: 'paid';
+			await scheduleCommission(ctx, sourceKey, reason === 'staff_change' ? now : effectiveAt, reason, entry.actor);
+		}
 	}
 	const audit = {
 		appointmentId: appointment._id, at: Date.now(), actor: entry.actor, kind: entry.kind,

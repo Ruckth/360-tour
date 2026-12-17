@@ -415,16 +415,16 @@ const functionReferenceAllowlist: Record<string, string> = {
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 
-  "services/pay/programme:current": "Staged for the owner’s staff pay settings.",
-  "services/pay/programme:history": "Staged for the owner’s staff pay settings.",
-  "services/pay/programme:save": "Staged for the owner’s staff pay settings.",
-  "services/pay/programme:undo": "Staged for the owner’s staff pay settings.",
-  "services/pay/programme:cancelScheduled": "Staged for the owner’s staff pay settings.",
-  "services/pay/plans:team": "Staged for the owner’s staff pay settings.",
-  "services/pay/plans:forStaff": "Staged for the owner’s staff profile view.",
-  "services/pay/plans:set": "Staged for the owner’s staff pay settings.",
-  "services/pay/plans:cancelScheduled": "Staged for the owner’s staff pay settings.",
-  "services/pay/plans:setHireDate": "Staged for the owner’s staff pay settings.",
+  "services/pay/commission:forOrder": "Staged for the checkout commission breakdown.",
+  "services/pay/commission:previewStaffChange": "Staged for the reschedule preview.",
+  "services/pay/commission:setShares": "Staged for the service split editor.",
+  "services/pay/commission:setOverride": "Staged for the receipt rate editor.",
+  "services/pay/commission:alerts": "Staged for monthly pay alerts.",
+  "services/pay/commission:personLines": "Staged for staff profile earnings.",
+
+  "services/pay/levels:challenges": "Staged for the owner’s staff pay month view.",
+  "services/pay/levels:forStaff": "Staged for the owner’s staff profile view.",
+  "services/pay/levels:progress": "Staged for the owner’s staff profile view.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

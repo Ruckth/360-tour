@@ -86,7 +86,7 @@ const access = (role: ShellRole, staffPay = false) => {
 };
 const staffTabs = (role: ShellRole, staffPay = false) =>
   adminNavFor(access(role, staffPay)).find((item) => item.label === "Staff bookings")?.children?.map((child) => child.label);
-const render = (node: ReactNode) => act(async () => root.render(node));
+const render = (node: ReactNode) => act(async () => root.render(createElement(ConfirmProvider, null, node)));
 const stubs = () => [...document.querySelectorAll("p")].filter((p) => p.textContent === "Coming soon.");
 const as = (role: ShellRole, staffPay: boolean, node: ReactNode) => createElement(StaffAccessProvider, { access: access(role, staffPay) }, node);
 /** Lets lazy chunks (the Pay screen) load. */
@@ -160,7 +160,7 @@ describe("Staff pay pages refuse without staff pay", () => {
     }
     await render(as("owner", true, createElement(profile)));
     expect(document.body.textContent).toContain("Kanya Srisuk");
-    expect(stubs()).toHaveLength(4);
+    expect(stubs()).toHaveLength(3);
   });
 });
 
@@ -224,16 +224,20 @@ describe("Pay tab", () => {
     expect(document.querySelector("h1, h2")?.textContent).toBe("PayOwner only");
     expect(document.body.textContent).toContain("Salary, commission and levels for the spa team. Staff see only their own.");
     expect([...document.querySelectorAll('[role="tab"]')].map((button) => button.textContent)).toEqual(["Month", "Levels", "Commission groups", "Level-up rules"]);
-    // Pending requests and the month summary each have a placeholder.
+    // Month summary still has its placeholder while PayRequests renders only when pending items exist.
     expect(panel().id).toBe("staff-pay-panel-month");
     expect(panel().getAttribute("aria-labelledby")).toBe("staff-pay-tab-month");
     expect(tab("Month").getAttribute("aria-selected")).toBe("true");
-    expect(stubs()).toHaveLength(2);
-    for (const section of ["levels", "groups", "rules"]) {
+    expect(stubs()).toHaveLength(1);
+    for (const [section, label] of [
+      ["levels", "Loading levels"],
+      ["groups", "Loading commission groups"],
+      ["rules", "Loading level-up rules"],
+    ] as const) {
       state.section = section;
       await render(createElement(PayScreen));
       expect(panel().id).toBe(`staff-pay-panel-${section}`);
-      expect(stubs()).toHaveLength(1);
+      expect(panel().querySelector('[role="status"]')?.getAttribute("aria-label")).toBe(label);
     }
     state.section = "bogus";
     await render(createElement(PayScreen));
@@ -263,8 +267,9 @@ describe("Staff profile", () => {
     expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/staff/staff");
     const calendar = [...document.querySelectorAll("a")].find((a) => a.textContent === "Calendar")!;
     expect(calendar.getAttribute("href")).toBe(`/admin/staff/calendar?staff=${staffId}`);
-    expect(stubs()).toHaveLength(4);
+    expect(stubs()).toHaveLength(3);
     expect(stubs().every((p) => p.dataset.staffId === staffId)).toBe(true);
+    expect(document.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Loading pay plan");
     expect(document.querySelectorAll('aside[aria-label="Level"] p')).toHaveLength(1);
   });
 

@@ -1,3 +1,4 @@
+import { scheduleOrderCommission } from '../../services/model';
 import { profitReceiptReader } from './profitReceipt';
 import type { Infer } from 'convex/values';
 import { ConvexError } from 'convex/values';
@@ -83,6 +84,7 @@ export async function executeLinkPaidLine(ctx: MutationCtx, args: Infer<typeof l
 		await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		// The receipt's stays changed, so who its money is credited to may have (payer, guests before and after).
 		await markOrderValueStale(ctx, order);
+		await scheduleOrderCommission(ctx, order._id, effectiveAt, 'status', admin.email, line._id);
 		return { sequence, linkId, replayed: false };
 }
 
@@ -116,5 +118,6 @@ export async function executeUnlinkPaidLine(ctx: MutationCtx, args: Infer<typeof
 		await ctx.db.patch(order._id, { correctionRevision: sequence, updatedAt: now });
 		await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email, 'payment_unlinked');
 		await markOrderValueStale(ctx, order);
+		await scheduleOrderCommission(ctx, order._id, now, 'status', admin.email, link.lineId);
 		return { sequence, replayed: false };
 }
