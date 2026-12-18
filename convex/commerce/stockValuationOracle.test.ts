@@ -22,16 +22,25 @@ import { resolveCommerceSettings } from './validators';
  * rounded half up, all of it on the last unit, and a supplier return at its receipt's own cost, never more than the
  * stock is worth; an inbound fills deficits first at its own cost.
  *
- * Bounds. FIFO is exact. Moving average rounds each take, so the two runs may differ by at most one satang per
- * rounding step at the branch since it last ran out (each run is within half a satang of exact per step, and later
- * issues only shrink an earlier error): issues, returns, inbound rows and their fills, and entered costs. A cap makes
- * the value no longer linear in the costs: a supplier return the stock's value caps or just reaches (in either run),
- * or an entered cost the engine holds back so the stock stays at zero (its value then lacked costs still to come).
- * Until the branch runs out only value ≥ 0 is checked: the engine can't redo a cap without replaying the history.
+ * Bounds. FIFO is exact, but for one accepted split: an issue while deficits wait for the scheduled fill can take units
+ * set aside for them, so the value splits differently between it and the fill, and may round a satang apart per such
+ * issue until the branch runs out (`split`).
+ *
+ * Moving average rounds each take, so the two runs may drift apart by rounding: one satang per rounded step (an issue,
+ * return, inbound row and its fills, or entered cost), where an issue of q of Q units first takes q/Q of the drift
+ * before it with it. Supplier returns are capped at the stock's value, and the engine redoes the last return's cap
+ * when a cost comes in (its pool), so a single return since the branch last ran out is exact. When a later return
+ * replaces that pool, the earlier return's cap stays as the engine had it: from then on the value may differ by up to
+ * what that return took past the stock's value (in the engine then, or in this run), shrunk by later issues like the
+ * drift (`slack`). The value is never below zero.
  *
  * Needs a cost must list exactly the estimates that still move the value: an exact re-run (no rounding) with the row
  * one satang a unit dearer moves the branch's value by more than a millionth of a satang, the engine's own line for a
- * share that no longer counts.
+ * share that no longer counts. A cap makes that derivative zero while a larger change still moves the value, so the
+ * listing is checked only while nothing since the branch last ran out was capped.
+ *
+ * At the end the same ledger goes through the backfill, which must value the item from its history (not set it aside)
+ * as this re-run does under the method then in force, with no costs entered.
  *
  * STOCK_ORACLE_SEEDS=200 runs seeds 1–200 for both methods (to hunt); the default runs a fixed few.
  */
@@ -86,13 +95,22 @@ type Fixture = Awaited<ReturnType<typeof setup>>;
 // ---- The re-run ----
 
 type Event =
-  /** An inbound row: its units and the value it came in at. */
-  | { kind: 'in'; branch: Branch; rowId: RowId; quantity: number; value: number }
-  /** An issue; `estimate` is the value its part past on-hand was estimated at. */
-  | { kind: 'out'; branch: Branch; quantity: number; estimate: number }
-  /** A supplier return of `rowId`'s receipt; `engineCapped` when the engine's own return was capped at the stock's value. */
-  | { kind: 'back'; branch: Branch; quantity: number; rowId: RowId; estimate: number; engineCapped: boolean }
-  /** An entered cost; `engineCapped` when the engine held it back so the stock's value stays at zero, not below. */
+  /** An inbound row of `movementId`: its units and the value it came in at. */
+  | { kind: 'in'; branch: Branch; movementId: Id<'stockMovements'>; rowId: RowId; quantity: number; value: number }
+  /**
+   * An issue; `estimate` is the value its part past on-hand was estimated at; `duringFill` when deficits were waiting
+   * for the scheduled fill as it posted.
+   */
+  | { kind: 'out'; branch: Branch; movementId: Id<'stockMovements'>; quantity: number; estimate: number; duringFill: boolean }
+  /**
+   * A supplier return of `rowId`'s receipt. `engineCapped` when the engine's own return was capped at the stock's
+   * value; `engineClip` how far below zero the engine's pool from the return before stood when this one replaced it.
+   */
+  | {
+    kind: 'back'; branch: Branch; movementId: Id<'stockMovements'>; quantity: number; rowId: RowId; estimate: number; duringFill: boolean;
+    engineCapped: boolean; engineClip: number;
+  }
+  /** An entered cost; `engineCapped` when it didn't move the value linearly (the pool capped it, or held it at zero). */
   | { kind: 'enter'; branch: Branch; engineCapped: boolean }
   /** A method change: the branch restarts from the balance rows it wrote and the deficits still open. */
   | { kind: 'restart'; branch: Branch; method: Method; stock: { rowId: RowId; quantity: number; value: number }[]; deficits: OpenAmount[] };
@@ -100,10 +118,25 @@ type Event =
 type Lot = OpenAmount & { rowId: RowId };
 type BranchRun = {
   method: Method; lots: Lot[]; free: { quantity: number; value: number }; deficits: OpenAmount[];
-  /** Rounding steps since the branch last ran out (moving average). */
+  /**
+   * Moving average: how far the two runs' rounding can have drifted apart, in satang. Each rounded step adds one; an
+   * issue of q of Q shrinks what came before by q/Q (it takes that share of any error with it). Zero when it runs out.
+   */
   steps: number;
-  /** A capped supplier return since the branch last ran out. */
-  capped: boolean;
+  /** How far the last supplier return took past the stock's value in this run (0 if it didn't), shrunk like `steps`. */
+  clip: number;
+  /**
+   * What the engine can't redo: when a supplier return replaces the pool of the one before, that earlier return's cap
+   * stays as the engine had it, so the value may differ from this run by up to the larger of the two runs' clips then.
+   */
+  slack: number;
+  /** A cap (in either run) or an entered cost the value didn't follow linearly, since the branch last ran out. */
+  kinked: boolean;
+  /**
+   * FIFO: issues while deficits waited for the scheduled fill. Such an issue can take units set aside for them: the
+   * same units leave, but the value splits differently between it and the fill, so rounding may differ by a satang.
+   */
+  split: number;
 };
 
 /**
@@ -120,7 +153,7 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
   const runs = new Map<Branch, BranchRun>();
   const receipts = new Map<RowId, UnitCost>();
   const run = (branch: Branch) => {
-    if (!runs.has(branch)) runs.set(branch, { method, lots: [], free: { quantity: 0, value: 0 }, deficits: [], steps: 0, capped: false });
+    if (!runs.has(branch)) runs.set(branch, { method, lots: [], free: { quantity: 0, value: 0 }, deficits: [], steps: 0, clip: 0, slack: 0, kinked: false, split: 0 });
     return runs.get(branch)!;
   };
   const valued = (rowId: RowId, quantity: number, value: number) => costs.has(rowId) ? costs.get(rowId)! * quantity : value;
@@ -138,11 +171,9 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
     }
     branch.lots = branch.lots.filter(lot => lot.remainingQty > 0);
   };
+  const reset = (branch: BranchRun) => Object.assign(branch, { steps: 0, clip: 0, slack: 0, kinked: false, split: 0 });
   const ranOut = (branch: BranchRun) => {
-    if (onHand(branch) === 0) {
-      branch.steps = 0;
-      branch.capped = false;
-    }
+    if (onHand(branch) === 0) reset(branch);
   };
   for (const event of events) {
     const branch = run(event.branch);
@@ -170,18 +201,29 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
       const held = onHand(branch);
       const covered = Math.min(event.quantity, held);
       if (covered > 0) {
-        branch.steps++;
         if (branch.method === 'fifo') {
+          branch.steps++;
+          if (event.duringFill) branch.split++;
           const first = event.kind === 'back' ? branch.lots.find(lot => lot.rowId === event.rowId) : undefined;
           drain(branch, first ? [first, ...branch.lots.filter(lot => lot !== first)] : branch.lots, covered);
         } else {
           let taken = math.share(branch.free.value, covered, held);
           if (event.kind === 'back' && covered < held) {
-            // A supplier return leaves at its receipt's own cost, never more than the stock is worth.
+            // A supplier return leaves at its receipt's own cost, never more than the stock is worth. It replaces the
+            // engine's pool of the return before: that return's cap is now fixed as the engine had it.
             const want = math.at(receipts.get(event.rowId)!, covered);
-            // At or past the stock's value, a dearer cost would take no more: the value no longer follows the cost.
-            if (want >= branch.free.value || event.engineCapped) branch.capped = true;
+            branch.slack += Math.max(branch.clip, event.engineClip);
+            branch.clip = Math.max(0, want - branch.free.value);
+            // At or past the stock's value a dearer cost would take no more: the value no longer follows the cost.
+            if (want >= branch.free.value || event.engineCapped) branch.kinked = true;
             taken = Math.min(want, branch.free.value);
+            branch.steps++;
+          } else {
+            // An issue at the average takes its share of every earlier difference, and rounds once more.
+            const kept = 1 - covered / held;
+            branch.steps = branch.steps * kept + 1;
+            branch.clip *= kept;
+            branch.slack *= kept;
           }
           branch.free = { quantity: branch.free.quantity - covered, value: branch.free.value - taken };
         }
@@ -190,7 +232,7 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
       if (held > 0) ranOut(branch);
     } else if (event.kind === 'enter') {
       branch.steps++;
-      if (event.engineCapped) branch.capped = true;
+      if (event.engineCapped) branch.kinked = true;
     } else {
       branch.method = event.method;
       const stock = event.stock.map(row => ({ rowId: row.rowId, remainingQty: row.quantity, remainingValue: valued(row.rowId, row.quantity, row.value) }));
@@ -198,8 +240,7 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
       branch.lots = event.method === 'fifo' ? stock : [];
       branch.free = stock.reduce((sum, lot) => ({ quantity: sum.quantity + lot.remainingQty, value: sum.value + lot.remainingValue }), { quantity: 0, value: 0 });
       branch.deficits = event.deficits.map(row => ({ ...row }));
-      branch.steps = 0;
-      branch.capped = false;
+      reset(branch);
     }
   }
   return (branch: Branch) => {
@@ -210,7 +251,7 @@ function replay(events: Event[], method: Method, costs: Map<RowId, number>, math
     return {
       quantity: stock.quantity + state.deficits.reduce((sum, row) => sum + row.remainingQty, 0),
       value: stock.value + state.deficits.reduce((sum, row) => sum + row.remainingValue, 0),
-      steps: state.steps, capped: state.capped,
+      steps: state.steps, slack: state.slack, kinked: state.kinked, split: state.split,
     };
   };
 }
@@ -240,6 +281,10 @@ async function history(seed: number, method: Method, steps: number) {
   const { t, owner, mask } = fx;
   const branches = [fx.beach, fx.town];
   const pick = random(seed * 7_919 + (method === 'fifo' ? 1 : 2));
+  // A unit price. STOCK_ORACLE_SKEW=1 (to hunt caps) makes prices very cheap or very dear, so returns at an estimate
+  // often take more than the stock is worth.
+  const skew = Boolean(process.env.STOCK_ORACLE_SKEW);
+  const price = () => skew ? (pick(2) ? 1 + pick(50) : 1_000 + pick(9_000)) : 100 + pick(900);
   let keys = 0;
   const key = (prefix: string) => `${prefix}-${++keys}`;
   const view = await owner.query(sv.overview, { branchId: fx.beach });
@@ -253,7 +298,8 @@ async function history(seed: number, method: Method, steps: number) {
   const sales: { branch: Branch; id: Id<'stockMovements'>; left: number }[] = [];
   const received: { branch: Branch; id: Id<'stockMovements'>; rowId: RowId; left: number }[] = [];
   const seen = {
-    pending: 0, engineCapped: 0, capped: 0, entered: 0, returned: 0, transfers: 0, compared: 0, listingChecks: 0, maxDiff: 0, switched: false,
+    pending: 0, engineCapped: 0, kinked: 0, slackCompared: 0, splitCompared: 0, poolReplaced: 0, entered: 0, returned: 0, transfers: 0, compared: 0,
+    listingChecks: 0, maxDiff: 0, maxSlackDiff: 0, maxSteps: 0, switched: false, backfillCompared: 0,
   };
 
   const layers = () => t.run(ctx => ctx.db.query('stockValuationLayers').collect());
@@ -268,7 +314,7 @@ async function history(seed: number, method: Method, steps: number) {
   /** The inbound rows a movement wrote, as the re-run's input. */
   const inbound = async (branch: Branch, id: Id<'stockMovements'>) => {
     for (const row of branchRows(await layers(), id).filter(item => item.quantity > 0)) {
-      events.push({ kind: 'in', branch, rowId: row._id, quantity: row.quantity, value: row.value });
+      events.push({ kind: 'in', branch, movementId: id, rowId: row._id, quantity: row.quantity, value: row.value });
     }
   };
   const estimateOf = (rows: Doc<'stockValuationLayers'>[]) => -(rows.find(row => row.source === 'deficit')?.value ?? 0);
@@ -279,12 +325,58 @@ async function history(seed: number, method: Method, steps: number) {
     const line = (await t.run(ctx => ctx.db.query('supplierReceiptLines').withIndex('by_receiptId', q => q.eq('receiptId', posted.id as Id<'supplierReceipts'>)).first()))!;
     const [row] = branchRows(await layers(), line.movementId!);
     received.push({ branch, id: line.movementId!, rowId: row._id, left: quantity });
-    if (unitCost === undefined) trueCost.set(row._id, 100 + pick(900));
-    events.push({ kind: 'in', branch, rowId: row._id, quantity, value: row.value });
+    if (unitCost === undefined) trueCost.set(row._id, price());
+    events.push({ kind: 'in', branch, movementId: line.movementId!, rowId: row._id, quantity, value: row.value });
   };
 
   const trace: string[] = [];
   const name = (at: Branch) => at === fx.beach ? 'beach' : 'town';
+
+  /**
+   * Each branch against the re-run of `against`: its units exactly; its value never below zero, and within the bound
+   * (FIFO exact; moving average the rounding drift, plus under live valuation what an earlier return's cap may leave);
+   * and, when settled and nothing since the branch last ran out was capped, Needs a cost lists exactly the estimates
+   * whose cost still moves the value.
+   */
+  async function check(label: string, against: Event[], from: Method, known: Map<RowId, number>, settled: boolean, run: 'live' | 'backfill') {
+    const expected = replay(against, from, known);
+    const rows = await layers();
+    for (const at of branches) {
+      const engine = await totalsAt(at);
+      if (engine?.pending) continue;
+      const want = expected(at);
+      const where = `${label} at ${name(at)}`;
+      const got = { quantity: engine?.quantity ?? 0, value: engine?.value ?? 0 };
+      expect(got.quantity, where).toBe(want.quantity);
+      if (got.quantity >= 0) expect(got.value, `${where}: value below zero`).toBeGreaterThanOrEqual(0);
+      if (got.quantity === 0) expect(got.value, where).toBe(0);
+      // No cost is entered in the backfill's run, so no cap there depends on one: rounding is all that may differ.
+      const slack = run === 'live' ? want.slack : 0;
+      const bound = (engine?.method ?? from) === 'fifo' ? want.split : want.steps + slack;
+      const diff = Math.abs(got.value - want.value);
+      expect(diff, `${where}: engine ${got.value}, re-run ${want.value}, bound ${bound}`).toBeLessThanOrEqual(bound);
+      if (run === 'backfill') seen.backfillCompared++;
+      else {
+        seen.compared++;
+        if (want.kinked) seen.kinked++;
+        if (want.split > 0) seen.splitCompared++;
+        if (slack > 0) {
+          seen.slackCompared++;
+          seen.maxSlackDiff = Math.max(seen.maxSlackDiff, diff);
+        } else seen.maxDiff = Math.max(seen.maxDiff, diff);
+        if (from === 'average') seen.maxSteps = Math.max(seen.maxSteps, want.steps);
+      }
+      if (!settled || want.kinked) continue;
+      // Needs a cost lists exactly the estimates whose cost still moves the value.
+      if (run === 'live') seen.listingChecks++;
+      for (const row of rows.filter(item => item.scope === 'branch' && item.branchId === at && item.cost !== 'actual' && item.remainingQty >= 0)) {
+        // The engine's line: a row moving the value by a millionth of a unit's worth or less is off the list.
+        const moves = Math.abs(costMoves(against, from, known, row._id, at)) > 1e-6;
+        expect(row.listed, `${where}: row ${row._id} (${row.source}, ${row.remainingQty} left, share ${row.averageUnits}) moves the value: ${moves}`).toBe(moves);
+      }
+      expect(engine?.needsCost ?? false, where).toBe(rows.some(row => row.branchId === at && row.listed));
+    }
+  }
   for (let step = 0; step < steps; step++) {
     const eventsBefore = events.length;
     const branch = branches[pick(2)];
@@ -292,7 +384,8 @@ async function history(seed: number, method: Method, steps: number) {
     const total = await totalsAt(branch);
     const onHand = total?.quantity ?? 0;
     const label = `seed ${seed} ${method} step ${step}`;
-    if (action < 20) await receiveAt(branch, 1 + pick(6), 100 + pick(900));
+    const duringFill = Boolean(total?.pending);
+    if (action < 20) await receiveAt(branch, 1 + pick(6), price());
     else if (action < 34) await receiveAt(branch, 1 + pick(6));
     else if (action < 60) {
       // A busy spell now and then: one-unit sales in a row, so deficits pile up past the per-call fill cap.
@@ -300,7 +393,7 @@ async function history(seed: number, method: Method, steps: number) {
         const quantity = count > 1 ? 1 : 1 + pick(5);
         const id = await move(branch, -quantity, 'sale');
         sales.push({ branch, id, left: quantity });
-        events.push({ kind: 'out', branch, quantity, estimate: estimateOf(branchRows(await layers(), id)) });
+        events.push({ kind: 'out', branch, movementId: id, quantity, estimate: estimateOf(branchRows(await layers(), id)), duringFill });
       }
     } else if (action < 68) {
       const candidates = received.filter(item => item.branch === branch && item.left > 0);
@@ -310,6 +403,10 @@ async function history(seed: number, method: Method, steps: number) {
       receipt.left -= quantity;
       const before = await t.run(ctx => ctx.db.get('stockValuationLayers', receipt.rowId));
       const free = Math.max(0, total?.quantity ?? 0);
+      // The engine's pool from the return before, which this one replaces: how far below zero it stands now.
+      const pool = total?.averagePool;
+      const engineClip = pool ? Math.max(0, -pool.lin * Math.exp(pool.at - (total.averageLog ?? 0))) : 0;
+      if (pool) seen.poolReplaced++;
       const id = await move(branch, -quantity, 'supplier_return', { originalMovementId: receipt.id });
       const rows = branchRows(await layers(), id);
       const covered = Math.min(quantity, free);
@@ -318,7 +415,7 @@ async function history(seed: number, method: Method, steps: number) {
       const engineCapped = (total?.method ?? method) === 'average' && covered > 0 && covered < free && taken < valueAt(rate, covered);
       if (engineCapped) seen.engineCapped++;
       seen.returned++;
-      events.push({ kind: 'back', branch, quantity, rowId: receipt.rowId, estimate: estimateOf(rows), engineCapped });
+      events.push({ kind: 'back', branch, movementId: id, quantity, rowId: receipt.rowId, estimate: estimateOf(rows), duringFill, engineCapped, engineClip });
     } else if (action < 72) {
       const candidates = sales.filter(item => item.branch === branch && item.left > 0);
       if (!candidates.length) continue;
@@ -330,7 +427,7 @@ async function history(seed: number, method: Method, steps: number) {
       const delta = pick(2) ? 1 + pick(4) : -(1 + pick(4));
       const id = await move(branch, delta, 'count');
       if (delta > 0) await inbound(branch, id);
-      else events.push({ kind: 'out', branch, quantity: -delta, estimate: estimateOf(branchRows(await layers(), id)) });
+      else events.push({ kind: 'out', branch, movementId: id, quantity: -delta, estimate: estimateOf(branchRows(await layers(), id)), duringFill });
     } else if (action < 83) {
       if (onHand <= 0 || total?.pending) continue;
       const to = branch === fx.beach ? fx.town : fx.beach;
@@ -338,16 +435,18 @@ async function history(seed: number, method: Method, steps: number) {
       const transferId = await owner.mutation(transfers.createTransfer, { originId: branch, destinationId: to, requestId: key('transfer'), lines: [{ variantId: mask, quantity }] });
       await owner.mutation(transfers.sendTransfer, { transferId, revision: 0 });
       const line = (await t.run(ctx => ctx.db.query('stockTransferLines').withIndex('by_transferId', q => q.eq('transferId', transferId)).first()))!;
-      events.push({ kind: 'out', branch, quantity, estimate: 0 });
+      const legs = () => t.run(ctx => ctx.db.query('stockMovements').collect());
+      const outLeg = (await legs()).find(row => row.kind === 'transfer_out' && row.sourceKey.endsWith(line._id))!;
+      events.push({ kind: 'out', branch, movementId: outLeg._id, quantity, estimate: 0, duringFill });
       await owner.mutation(transfers.receiveTransfer, { transferId, requestId: key('receive'), lines: [{ lineId: line._id, quantity }] });
-      const inLeg = (await t.run(ctx => ctx.db.query('stockMovements').collect())).find(row => row.kind === 'transfer_in' && row.sourceKey.endsWith(line._id))!;
+      const inLeg = (await legs()).find(row => row.kind === 'transfer_in' && row.sourceKey.endsWith(line._id))!;
       await inbound(to, inLeg._id);
       seen.transfers++;
     } else if (action < 97) {
       const listed = (await layers()).filter(row => row.listed);
       if (!listed.length) continue;
       const row = listed[pick(listed.length)];
-      const unitCost = trueCost.get(row._id) ?? 100 + pick(900);
+      const unitCost = trueCost.get(row._id) ?? price();
       const before = (await totalsAt(row.branchId))!;
       const { revaluation } = await owner.mutation(sv.enterCost, { branchId: row.branchId, layerId: row._id, unitCost, per: 'unit', reason: 'Invoice' });
       costs.set(row._id, unitCost);
@@ -393,54 +492,68 @@ async function history(seed: number, method: Method, steps: number) {
     }
     const settled = pick(4) !== 0 || step === steps - 1;
     if (settled) await t.finishAllScheduledFunctions(vi.runAllTimers);
-    const expected = replay(events, method, costs);
-    const rows = await layers();
     try {
-    for (const at of branches) {
-      const engine = await totalsAt(at);
-      if (engine?.pending) continue;
-      const want = expected(at);
-      const where = `${label} at ${at === fx.beach ? 'beach' : 'town'}`;
-      const got = { quantity: engine?.quantity ?? 0, value: engine?.value ?? 0 };
-      expect(got.quantity, where).toBe(want.quantity);
-      if (got.quantity >= 0) expect(got.value, `${where}: value below zero`).toBeGreaterThanOrEqual(0);
-      if (got.quantity === 0) expect(got.value, where).toBe(0);
-      if (want.capped) seen.capped++;
-      else {
-        const diff = Math.abs(got.value - want.value);
-        seen.maxDiff = Math.max(seen.maxDiff, diff);
-        seen.compared++;
-        const bound = (engine?.method ?? method) === 'fifo' ? 0 : want.steps;
-        expect(diff, `${where}: engine ${got.value}, re-run ${want.value}, bound ${bound}`).toBeLessThanOrEqual(bound);
-      }
-      if (!settled || want.capped) continue;
-      // Needs a cost lists exactly the estimates whose cost still moves the value.
-      seen.listingChecks++;
-      for (const row of rows.filter(item => item.scope === 'branch' && item.branchId === at && item.cost !== 'actual' && item.remainingQty >= 0)) {
-        // The engine's line: a row moving the value by a millionth of a unit's worth or less is off the list.
-        const moves = Math.abs(costMoves(events, method, costs, row._id, at)) > 1e-6;
-        expect(row.listed, `${where}: row ${row._id} (${row.source}, ${row.remainingQty} left, share ${row.averageUnits}) moves the value: ${moves}`).toBe(moves);
-      }
-      expect(engine?.needsCost ?? false, where).toBe(rows.some(row => row.branchId === at && row.listed));
-    }
+      await check(label, events, method, costs, settled, 'live');
     } catch (error) {
       if (!process.env.STOCK_ORACLE_TRACE) throw error;
       throw new Error(`${(error as Error).message}\ncosts ${JSON.stringify([...costs])}\n${trace.join('\n')}`);
     }
   }
+
+  // The same ledger through the backfill: valuation starts afresh, and each item must be valued from its history (not
+  // set aside) as a re-run of it under the method now in force gives, with no costs entered.
+  const final = seen.switched ? (method === 'fifo' ? 'average' : 'fifo') : method;
+  const receiptMovement = new Map(events.flatMap(event => event.kind === 'in' ? [[event.rowId, event.movementId] as const] : []));
+  await t.run(async ctx => {
+    for (const table of ['stockValuationLayers', 'stockValues', 'stockValuationBackfill', 'stockValuationOversized'] as const) {
+      for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(table, row._id);
+    }
+    await ctx.db.insert('stockValuationBackfill', { state: 'running', throughCreationTime: 0, variantsDone: 0, oversizedCount: 0, startedAt: Date.now() });
+  });
+  await t.mutation(internal.commerce.stockValuation.backfill, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await t.run(ctx => ctx.db.query('stockValuationOversized').collect()), `seed ${seed} ${method}: backfill set the item aside`).toEqual([]);
+  expect(await t.run(async ctx => (await ctx.db.query('stockValuationBackfill').first())?.state)).toBe('done');
+  const backfilled = await layers();
+  const rowsOf = (id: Id<'stockMovements'>) => branchRows(backfilled, id);
+  const replayed: Event[] = [];
+  const inbounds = new Set<Id<'stockMovements'>>();
+  for (const event of events) {
+    if (event.kind === 'in') {
+      if (inbounds.has(event.movementId)) continue;
+      inbounds.add(event.movementId);
+      for (const row of rowsOf(event.movementId).filter(item => item.quantity > 0)) {
+        replayed.push({ ...event, rowId: row._id, quantity: row.quantity, value: row.value });
+      }
+    } else if (event.kind === 'out') replayed.push({ ...event, estimate: estimateOf(rowsOf(event.movementId)), duringFill: false });
+    else if (event.kind === 'back') {
+      const [receipt] = rowsOf(receiptMovement.get(event.rowId)!).filter(item => item.quantity > 0);
+      replayed.push({ ...event, rowId: receipt._id, estimate: estimateOf(rowsOf(event.movementId)), duringFill: false, engineCapped: false, engineClip: 0 });
+    }
+  }
+  await check(`seed ${seed} backfill under ${final}`, replayed, final, new Map(), true, 'backfill');
   return seen;
 }
 
 const hunt = Number(process.env.STOCK_ORACLE_SEEDS ?? 0);
 const only = process.env.STOCK_ORACLE_ONLY?.split(',').map(Number);
-const seeds = only ?? (hunt > 0 ? Array.from({ length: hunt }, (_, index) => index + 1) : [3, 11, 29, 47]);
+// 101, 137, 209 and 283 once took the value below zero (an entered cost past a capped return), before the pool.
+const seeds = only ?? (hunt > 0 ? Array.from({ length: hunt }, (_, index) => index + 1) : [3, 11, 29, 47, 101, 137, 209, 283]);
+
+/** What a committed seed is there for, so a change to the histories can't lose it quietly. */
+const reaches: Record<string, ('engineCapped' | 'poolReplaced' | 'slackCompared')[]> = {
+  'average 101': ['engineCapped'],
+  'average 137': ['engineCapped', 'poolReplaced', 'slackCompared'],
+};
 
 describe.each(['fifo', 'average'] as const)('%s against a re-run with the entered costs known from the start', method => {
   it.each(seeds)('seed %i', async seed => {
-    const seen = await history(seed, method, Number(process.env.STOCK_ORACLE_STEPS ?? 60));
+    const steps = Number(process.env.STOCK_ORACLE_STEPS ?? 60);
+    const seen = await history(seed, method, steps);
     // The history reaches the cases it is for.
     expect(seen.compared).toBeGreaterThan(30);
     expect(seen.entered + seen.returned).toBeGreaterThan(0);
+    if (!hunt && !only && steps === 60) for (const key of reaches[`${method} ${seed}`] ?? []) expect(seen[key], key).toBeGreaterThan(0);
     coverage.push({ method, seed, ...seen });
   });
 });
@@ -450,8 +563,12 @@ const coverage: Record<string, unknown>[] = [];
 afterAll(() => {
   if (!process.env.STOCK_ORACLE_LOG) return;
   const sumOf = (key: string) => coverage.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
-  const summary = ['pending', 'engineCapped', 'capped', 'entered', 'returned', 'transfers', 'compared', 'listingChecks'].map(key => `${key} ${sumOf(key)}`);
-  const maxDiff = Math.max(...coverage.map(row => Number(row.maxDiff)));
+  const summary = [
+    'pending', 'engineCapped', 'kinked', 'poolReplaced', 'slackCompared', 'splitCompared', 'entered', 'returned', 'transfers', 'compared', 'listingChecks', 'backfillCompared',
+  ].map(key => `${key} ${sumOf(key)}`);
+  const maxOf = (key: string) => Math.max(...coverage.map(row => Number(row[key])));
   const switched = coverage.filter(row => row.switched).length;
-  throw new Error(`STOCK_ORACLE_LOG runs ${coverage.length}: ${summary.join(', ')}, switched ${switched}, max rounding diff ${maxDiff}`);
+  const runs = process.env.STOCK_ORACLE_LOG === 'runs'
+    ? `\n${coverage.map(row => `${row.method} ${row.seed}: capped ${row.engineCapped}, pools replaced ${row.poolReplaced}, with slack ${row.slackCompared}`).join('\n')}` : '';
+  throw new Error(`STOCK_ORACLE_LOG runs ${coverage.length}: ${summary.join(', ')}, switched ${switched}, max diff ${maxOf('maxDiff')} (with slack ${maxOf('maxSlackDiff')}), max rounding bound ${maxOf('maxSteps').toFixed(2)}${runs}`);
 });
