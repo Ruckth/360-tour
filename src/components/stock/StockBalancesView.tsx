@@ -691,7 +691,7 @@ export function StockBalancesView() {
             variantLabel: item.label,
             sku: item.sku,
             onHand: item.onHand,
-            onOrder: item.onOrder,
+            onOrder: item.onOrder, pack: item.purchasePack, stockUnit: item.stockUnit,
             lotTracked: item.lotTracked,
             quantityText: "",
             unitCostText: "",

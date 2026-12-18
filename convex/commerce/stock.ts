@@ -1,3 +1,4 @@
+import { purchasePack } from '../shared/commerce/stock';
 import { assertRangedPrice, rangedPriceValidator, sameRangedPrice } from '../shared/rangedPrice';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { mergedStream, stream } from 'convex-helpers/server/stream';
@@ -139,6 +140,8 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
     status: productStatus === 'active' ? variant.status : productStatus,
     price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: balance?.onHand ?? 0, onOrder: incoming?.quantity ?? 0,
     revision: balance?.revision ?? 0, needsRecount: balance?.needsRecount ?? false, hasBalance: balance !== null,
+    ...(variant.stockUnit ? { stockUnit: variant.stockUnit } : {}),
+    ...(variant.purchasePack ? { purchasePack: variant.purchasePack } : {}),
     lotTracked: variant.lotTracked === true,
     ...(reorderPoint ? {
       reorderPointRevision: reorderPoint.revision,
@@ -647,11 +650,12 @@ export const productHistory = staffQuery({
 
 const productVariantInput = v.object({
   variantId: v.optional(v.id('productVariants')), label: v.string(), sku: v.optional(v.string()),
+  stockUnit: v.optional(v.union(v.string(), v.null())), purchasePack: v.optional(v.union(purchasePack, v.null())),
   price: v.number(), rangedPrice: v.optional(rangedPriceValidator), status: v.optional(catalogueStatus),
 });
 
 type ProductEdit = Pick<Doc<'products'>, 'categoryId' | 'name' | 'status' | 'vatProfile' | 'minPrice' | 'maxPrice' | 'variantCount'>;
-type VariantEdit = Pick<Doc<'productVariants'>, 'label' | 'sku' | 'price' | 'status' | 'rangedPrice'>;
+type VariantEdit = Pick<Doc<'productVariants'>, 'label' | 'sku' | 'price' | 'status' | 'rangedPrice' | 'stockUnit' | 'purchasePack'>;
 
 async function queueVariantSearchRefresh(ctx: MutationCtx, productId: Id<'products'>) {
   await ctx.scheduler.runAfter(0, internal.commerce.stock.backfillVariantSearch, {
@@ -683,6 +687,8 @@ export const saveProduct = staffMutation({
         const old = row.variantId ? byId.get(row.variantId) : undefined;
         return !old || normalizeStockSku(row.label) !== normalizeStockSku(old.label) ||
           normalizeStockSku(row.sku ?? '') !== normalizeStockSku(old.sku ?? '') ||
+          (row.stockUnit !== undefined && (row.stockUnit ?? undefined) !== old.stockUnit) ||
+          (row.purchasePack !== undefined && (row.purchasePack?.size !== old.purchasePack?.size || row.purchasePack?.label !== old.purchasePack?.label)) ||
           !sameRangedPrice(row.rangedPrice, old.rangedPrice) || row.price !== old.price || (row.status ?? old.status) !== old.status;
       });
       if (editedVariant) stockError('STOCK_PRODUCT_LIMIT', 'This imported product has over 50 variants. Save the product details without changing its variants.');
@@ -722,7 +728,16 @@ export const saveProduct = staffMutation({
       if (sku && (sku !== oldVariant?.sku || oldVariant?.normalizedSku !== normalizeStockSku(sku))) {
         await requireUniqueStockSku(ctx, sku, pendingSkus, oldVariant?._id);
       }
-      const fields: VariantEdit = { label, sku, price, status, rangedPrice };
+      // Missing fields from older clients preserve the setting. Explicit null clears it.
+      const stockUnit = inputVariant.stockUnit === undefined ? oldVariant?.stockUnit : stockText(inputVariant.stockUnit ?? undefined, 'Stock unit', 24);
+      const pack = inputVariant.purchasePack === undefined ? oldVariant?.purchasePack : inputVariant.purchasePack;
+      const fields: VariantEdit = {
+        label, sku, price, status, rangedPrice, stockUnit,
+        purchasePack: pack ? {
+          label: stockText(pack.label, 'Purchase pack', 40, true)!,
+          size: stockQuantity(pack.size, 'Units per pack', 2, PURCHASING_MAX_QUANTITY),
+        } : undefined,
+      };
       variants.push({ fields, oldVariant });
     }
     for (const oldVariant of oldVariants) {

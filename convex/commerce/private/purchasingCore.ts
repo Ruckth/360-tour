@@ -1,4 +1,5 @@
 /** Shared purchasing rules: access, replay, references, bounded input, snapshots, On order and history. */
+import { purchaseValue, type PurchasePack } from '../../shared/commerce/stock';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -266,7 +267,24 @@ export async function readItem(ctx: QueryCtx, variantId: Id<'productVariants'>):
   const variant = await ctx.db.get(variantId);
   const product = variant && await ctx.db.get(variant.productId);
   if (!variant || !product) fail('ITEM_NOT_FOUND', 'This item no longer exists.', { variantId });
-  return { variant, product, item: { productName: product.name, variantLabel: variant.label, ...(variant.sku ? { sku: variant.sku } : {}) } };
+  const item = {
+    productName: product.name, variantLabel: variant.label,
+    ...(variant.sku ? { sku: variant.sku } : {}),
+    ...(variant.stockUnit ? { stockUnit: variant.stockUnit } : {}),
+  };
+  return { variant, product, item };
+}
+
+const samePack = (a?: PurchasePack, b?: PurchasePack) => a?.label === b?.label && a?.size === b?.size;
+
+/** Pack pricing is opt-in so a unit price from an older client can never become a pack price.
+ * Existing drafts and request-backed lines (`source`) keep their original conversion even after catalogue edits. */
+export function purchaseSnapshot(read: ItemRead, pack?: PurchasePack, source?: { pack?: PurchasePack; item: ItemRead['item'] }) {
+  const expected = source ? source.pack : read.variant.purchasePack;
+  if ((pack || source?.pack) && !samePack(pack, expected)) {
+    fail('STALE_PURCHASE_PACK', 'The purchase pack changed. Reload and review the quantity and price.');
+  }
+  return { item: source ? { ...read.item, stockUnit: source.item.stockUnit } : read.item, ...(pack ? { pack } : {}) };
 }
 
 export function itemActive({ variant, product }: ItemRead) {
@@ -353,7 +371,7 @@ export async function correctionClosesRemainder(ctx: QueryCtx, order: Doc<'purch
 
 /**
  * Header counters and status from its lines (≤ 50). An explicitly closed order stays closed.
- * Value: received at receipt costs plus the open commitment (due × current cost); `totalCost` is their sum, so a
+ * Value: received at receipt costs plus the open commitment at the current price. Their sum is `totalCost`, so a
  * repriced amendment changes only what is still outstanding. `unpricedLines` counts committed lines with no cost.
  * While any line with accepted units is pre-feature, `receivedValue` is unknown (omitted) and `totalCost` keeps its
  * pre-feature meaning (committed × current cost); no estimated historical value is stored.
@@ -370,9 +388,10 @@ export function orderSummary(order: Doc<'purchaseOrders'>, lines: Doc<'purchaseO
     dueUnits += due;
     if (due > 0) openLineCount++;
     receivedValue += line.acceptedValue;
-    outstandingValue += Math.max(0, due) * (line.unitCost ?? 0);
+    outstandingValue += purchaseValue(Math.max(0, due), line).value;
     if (committed > 0 && line.unitCost === undefined) unpricedLines++;
   }
+  if (!Number.isSafeInteger(receivedValue + outstandingValue)) fail('TOTAL_TOO_LARGE', 'Split this order into smaller orders.');
   let status: OrderStatus = order.status;
   if (status === 'closed_short' || status === 'cancelled') {
     status = acceptedUnits > 0 ? 'closed_short' : 'cancelled';
@@ -387,10 +406,10 @@ export function orderSummary(order: Doc<'purchaseOrders'>, lines: Doc<'purchaseO
 }
 
 /** Line subtotals and the order total must stay exact integers of satang. Checked wherever cost or quantity can grow. */
-export function assertSafeTotals(lines: Pick<Doc<'purchaseOrderLines'>, 'ordered' | 'cancelled' | 'unitCost'>[]) {
+export function assertSafeTotals(lines: Pick<Doc<'purchaseOrderLines'>, 'ordered' | 'cancelled' | 'unitCost' | 'pack'>[]) {
   let total = 0;
   for (const line of lines) {
-    const subtotal = (line.ordered - line.cancelled) * (line.unitCost ?? 0);
+    const subtotal = purchaseValue(line.ordered - line.cancelled, line).value;
     total += subtotal;
     if (!Number.isSafeInteger(subtotal) || !Number.isSafeInteger(total)) {
       fail('TOTAL_TOO_LARGE', 'This order total is too large. Split it into smaller orders.');

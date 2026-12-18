@@ -25,6 +25,7 @@ import {
   parseStockError,
   STOCK_PAGE_SIZE,
 } from "./stock-format";
+import { formatPackQuantity } from "./purchase-pack";
 import type { CatalogueStatus } from "./stock-types";
 import { ProductEditorSheet } from "./ProductEditorSheet";
 
@@ -377,7 +378,7 @@ function ProductVariants({ branchId, product }: { branchId: Id<"branches">; prod
           {detail.balances.map(variant => (
             <li key={variant.variantId}>
               <strong>{variant.label}</strong>
-              <span className="block text-muted-foreground">{variant.sku ?? "No SKU"} · {formatMoney(variant.price)}{variant.rangedPrice && `–${formatMoney(variant.rangedPrice.maximum)} · ${rangeT("depositAmount", { amount: formatMoney(variant.rangedPrice.deposit) })}`} · {variant.onHand} on hand</span>
+              <span className="block text-muted-foreground">{variant.sku ?? "No SKU"} · {formatMoney(variant.price)}{variant.rangedPrice && `–${formatMoney(variant.rangedPrice.maximum)} · ${rangeT("depositAmount", { amount: formatMoney(variant.rangedPrice.deposit) })}`} · {formatPackQuantity(variant.onHand, variant)} on hand</span>
             </li>
           ))}
           {detail.hasMoreVariants && <li>Showing the first 50 variants.</li>}

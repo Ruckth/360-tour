@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { AlertTriangle } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Callout, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
+import { Callout, EditorSheet, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
@@ -14,10 +14,13 @@ import {
   CORRECTION_REASON_CHIPS, createOperationKey, parseStockError, parseWholeQuantity, RETURN_OUTCOME_OPTIONS, SUPPLIER_RETURN_REASON_CHIPS,
   type ReturnOutcomeValue,
 } from "./stock-format";
+import { PackQuantityField } from "./PackQuantityField";
+import { formatPackQuantity, formatUnits, packTextChanged, parsePackQuantity, type PackText } from "./purchase-pack";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type ReceiptLineRow = FunctionReturnType<typeof api.commerce.purchasing.receipt>["lines"][number];
 type AdjustmentRow = FunctionReturnType<typeof api.commerce.purchasing.receiptAdjustments>["page"][number];
+const BLANK: PackText = { quantityText: "" };
 
 export function CorrectReceiptLineSheet({
   line,
@@ -34,7 +37,7 @@ export function CorrectReceiptLineSheet({
   onSwitchToReturn?: () => void;
 }) {
   const correctReceipt = useMutation(api.commerce.purchasing.correctReceipt);
-  const [qtyText, setQtyText] = useState("");
+  const [qty, setQty] = useState<PackText>(BLANK);
   const [reason, setReason] = useState("");
   const [report, setReport] = useState<{ id: Id<"stockProblemReports">; revision: number; quantity: number } | null>(null);
   const [blockedMessage, setBlockedMessage] = useState("");
@@ -46,14 +49,14 @@ export function CorrectReceiptLineSheet({
   const [opKey, setOpKey] = useState(() => createOperationKey("gr-corr"));
 
   const isDirty =
-    qtyText.trim() !== "" ||
+    packTextChanged(qty, BLANK) ||
     reason.trim() !== "" ||
     countedText.trim() !== "" ||
     confirmNegative ||
     report !== null;
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
 
-  const parsedQty = parseWholeQuantity(qtyText, { allowZero: false, max: line.eligible });
+  const parsedQty = parsePackQuantity(qty, line, { max: line.eligible });
   const quantity = parsedQty.ok ? parsedQty.value : undefined;
   const previewResult = useQueryStatus(api.commerce.purchasing.correctionPreview, quantity ? { receiptLineId: line._id, quantity } : "skip");
   const previewError = previewResult.error ?? null;
@@ -68,7 +71,7 @@ export function CorrectReceiptLineSheet({
       (line.eligible !== reviewedSnapshot.eligible ||
         (preview !== undefined && (preview.stockRevision !== reviewedSnapshot.stockRevision || preview.eligible !== reviewedSnapshot.eligible))),
   );
-  const inlineQtyError = qtyText.trim() !== "" && !parsedQty.ok ? parsedQty.error : undefined;
+  const inlineQtyError = packTextChanged(qty, BLANK) && !parsedQty.ok ? parsedQty.error : undefined;
   const currentReport = report && preview?.stockRevision === report.revision && quantity === report.quantity ? report : null;
   const mayConfirmNegative = preview?.blockedBy === "negative_stock" && currentReport !== null;
 
@@ -147,7 +150,7 @@ export function CorrectReceiptLineSheet({
         <>
           <SheetTitle>Correct quantity</SheetTitle>
           <SheetDescription>
-            {line.item.productName} · {line.item.variantLabel} (up to {line.eligible} eligible). For counting or posting errors: the units become due again on the order.
+            {line.item.productName} · {line.item.variantLabel} · Up to {formatPackQuantity(line.eligible, line)} eligible. For counting or posting errors: the units become due again on the order.
           </SheetDescription>
         </>
       }
@@ -190,21 +193,18 @@ export function CorrectReceiptLineSheet({
           </Callout>
         ) : null}
 
-        <div className="grid gap-1.5">
-          <Label htmlFor="gr-corr-qty">Units to remove (max {line.eligible})</Label>
-          <NumberField
-            id="gr-corr-qty"
-            value={qtyText}
-            aria-invalid={inlineQtyError || previewError ? true : undefined}
-            aria-describedby={inlineQtyError ? "gr-corr-qty-err" : undefined}
-            onChange={(e) => {
-              setQtyText(e.target.value);
-              setOpKey(createOperationKey("gr-corr"));
-            }}
-            placeholder="0"
-          />
-          <FieldError id="gr-corr-qty-err">{inlineQtyError}</FieldError>
-        </div>
+        <PackQuantityField
+          id="gr-corr-qty"
+          label={`Units to remove (max ${formatUnits(line.eligible, line)})`}
+          line={line}
+          value={qty}
+          max={line.eligible}
+          error={inlineQtyError}
+          onChange={(patch) => {
+            setQty((current) => ({ ...current, ...patch }));
+            setOpKey(createOperationKey("gr-corr"));
+          }}
+        />
 
         {previewError ? (
           <Callout tone="warning" role="alert" title="Cannot preview correction">
@@ -216,11 +216,11 @@ export function CorrectReceiptLineSheet({
             title={preview.blockedBy === "lot_reconciliation" ? "Review the affected lots" : preview.negative ? "Balance would become negative" : "Effect preview"}
           >
             <p className="tabular-nums">
-              On hand: <strong>{preview.onHand}</strong> → <strong>{preview.onHandAfter}</strong>
+              On hand: <strong>{formatUnits(preview.onHand, line)}</strong> → <strong>{formatUnits(preview.onHandAfter, line)}</strong>
             </p>
             {preview.dueBefore !== null && preview.dueAfter !== null ? (
               <p className="tabular-nums">
-                Order still due: <strong>{preview.dueBefore}</strong> → <strong>{preview.dueAfter}</strong>
+                Order still due: <strong>{formatUnits(preview.dueBefore, line)}</strong> → <strong>{formatUnits(preview.dueAfter, line)}</strong>
                 {preview.remainderClosed ? " (corrected units stay closed)" : ""}
               </p>
             ) : null}
@@ -253,7 +253,7 @@ export function CorrectReceiptLineSheet({
               <span>Reconciliation report opened. Record physical shelf count to confirm negative override (sets Needs recount).</span>
             </div>
             <div className="grid gap-1">
-              <Label htmlFor="gr-corr-count">Physical count on shelf</Label>
+              <Label htmlFor="gr-corr-count">Physical count on shelf{line.item.stockUnit ? ` (${line.item.stockUnit})` : ""}</Label>
               <NumberField
                 id="gr-corr-count"
                 value={countedText}
@@ -290,7 +290,7 @@ export function ReturnToSupplierSheet({
   onDone: (result: { adjustmentId: Id<"supplierReceiptAdjustments">; outcome: ReturnOutcomeValue; quantity: number }) => void;
 }) {
   const submitReturn = useMutation(api.commerce.purchasing.supplierReturn);
-  const [qtyText, setQtyText] = useState("");
+  const [qty, setQty] = useState<PackText>(BLANK);
   const [reason, setReason] = useState("");
   const [outcome, setOutcome] = useState<ReturnOutcomeValue | null>(null);
   const [supplierReference, setSupplierReference] = useState("");
@@ -298,13 +298,13 @@ export function ReturnToSupplierSheet({
   const [error, setError] = useState("");
   const [opKey, setOpKey] = useState(() => createOperationKey("gr-ret"));
 
-  const isDirty = qtyText.trim() !== "" || reason.trim() !== "" || supplierReference.trim() !== "" || outcome !== null;
+  const isDirty = packTextChanged(qty, BLANK) || reason.trim() !== "" || supplierReference.trim() !== "" || outcome !== null;
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
-    const parsed = parseWholeQuantity(qtyText, { allowZero: false, max: line.eligible });
+    const parsed = parsePackQuantity(qty, line, { max: line.eligible });
     if (!parsed.ok || !parsed.value) {
       setError(parsed.ok ? "Enter return quantity." : parsed.error);
       document.getElementById("ret-qty")?.focus();
@@ -347,16 +347,20 @@ export function ReturnToSupplierSheet({
         <>
           <SheetTitle>Return to supplier</SheetTitle>
           <SheetDescription>
-            {line.item.productName} · {line.item.variantLabel} (up to {line.eligible} eligible). Order accepted quantities stay unchanged.
+            {line.item.productName} · {line.item.variantLabel} · Up to {formatPackQuantity(line.eligible, line)} eligible. Order accepted quantities stay unchanged.
           </SheetDescription>
         </>
       }
     >
       <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post supplier return">
-        <div className="grid gap-1.5">
-          <Label htmlFor="ret-qty">Quantity leaving stock (max {line.eligible})</Label>
-          <NumberField id="ret-qty" value={qtyText} onChange={(e) => setQtyText(e.target.value)} placeholder="0" />
-        </div>
+        <PackQuantityField
+          id="ret-qty"
+          label={`Quantity leaving stock (max ${formatUnits(line.eligible, line)})`}
+          line={line}
+          value={qty}
+          max={line.eligible}
+          onChange={(patch) => setQty((current) => ({ ...current, ...patch }))}
+        />
         <ReasonField
           id="ret-reason"
           label="Reason"

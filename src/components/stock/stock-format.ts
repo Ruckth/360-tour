@@ -379,7 +379,7 @@ export function returnOutcomeLabel(value: string | undefined): string | undefine
 }
 
 /**
- * Invoice price variance against Σ accepted × recorded unit cost. Flagged when the difference exceeds ฿1 or 1% of the
+ * Invoice price variance against the recorded receipt value. Flagged when the difference exceeds ฿1 or 1% of the
  * receipt value, whichever is larger. `null` when either amount is missing.
  */
 export function invoiceVariance(invoiceTotal: number | undefined, acceptedValue: number | undefined) {

@@ -3,13 +3,16 @@ import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { resortMidnight } from "convex/shared/time";
 import type { PoLineFieldErrors, ReceiveAcceptableHold, ReceiveOrderDetail } from "./ReceiveDeliverySections";
-import { lotExpiryCheck, overReceiptAllowance, parseWholeQuantity, type RejectReasonCodeValue } from "./stock-format";
+import { formatPackQuantity, formatUnits, packTextChanged, parsePackQuantity, type PackText } from "./purchase-pack";
+import { lotExpiryCheck, overReceiptAllowance, type RejectReasonCodeValue } from "./stock-format";
 
 type ReceiveOrderArgs = FunctionArgs<typeof api.commerce.purchasing.receivePurchaseOrder>;
+const BLANK: PackText = { quantityText: "" };
 
 export type OrderReceiptInputs = {
-  acceptedByLine: Record<string, string>;
-  rejectedByLine: Record<string, string>;
+  /** Whole packs plus loose units, or plain units, as typed. */
+  acceptedByLine: Record<string, PackText>;
+  rejectedByLine: Record<string, PackText>;
   rejectReasonByLine: Record<string, string>;
   rejectCodeByLine: Record<string, RejectReasonCodeValue | undefined>;
   selectedHoldByLine: Record<string, Id<"purchaseHolds"> | "">;
@@ -38,11 +41,12 @@ export function buildOrderReceiptLines(orderDetail: ReceiveOrderDetail, inputs: 
   const usedHoldIds = new Set<string>();
 
   for (const line of orderDetail.lines) {
-    const accRaw = (acceptedByLine[line._id] ?? "").trim();
-    const rejRaw = (rejectedByLine[line._id] ?? "").trim();
-    if (!accRaw && !rejRaw) continue;
-    const accParsed = parseWholeQuantity(accRaw || "0", { allowZero: true, label: "Accepted quantity" });
-    const rejParsed = parseWholeQuantity(rejRaw || "0", { allowZero: true, label: "Rejected quantity" });
+    const acc = acceptedByLine[line._id] ?? BLANK;
+    const rej = rejectedByLine[line._id] ?? BLANK;
+    if (!packTextChanged(acc, BLANK) && !packTextChanged(rej, BLANK)) continue;
+    // A blank side counts as zero once the other side has a value.
+    const accParsed = parsePackQuantity({ ...acc, quantityText: acc.quantityText.trim() || "0" }, line, { allowZero: true, label: "Accepted quantity" });
+    const rejParsed = parsePackQuantity({ ...rej, quantityText: rej.quantityText.trim() || "0" }, line, { allowZero: true, label: "Rejected quantity" });
     if (!accParsed.ok || accParsed.value === undefined) {
       nextPoErrors[line._id] = { ...(nextPoErrors[line._id] ?? {}), accepted: accParsed.ok ? "Invalid accepted quantity." : accParsed.error };
       firstInvalidId ??= `po-acc-${line._id}`;
@@ -60,8 +64,8 @@ export function buildOrderReceiptLines(orderDetail: ReceiveOrderDetail, inputs: 
       nextPoErrors[line._id] = {
         ...(nextPoErrors[line._id] ?? {}),
         accepted: allowance > 0
-          ? `At most ${line.due + allowance} (${line.due} due + ${allowance} tolerance). Hold the excess.`
-          : `At most ${line.due} still due on this line. Hold the excess.`,
+          ? `At most ${formatUnits(line.due + allowance, line)} (${formatUnits(line.due, line)} due + ${formatUnits(allowance, line)} tolerance). Hold the excess.`
+          : `At most ${formatPackQuantity(line.due, line)} still due on this line. Hold the excess.`,
       };
       firstInvalidId ??= `po-acc-${line._id}`;
     }

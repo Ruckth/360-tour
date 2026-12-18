@@ -11,7 +11,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { createOperationKey, parseOptionalSatang, parseStockError, parseWholeQuantity } from "./stock-format";
+import { PackQuantityField } from "./PackQuantityField";
+import { formatPackQuantity, packDraft, packTextChanged, parsePackQuantity, unitCostLabel, type PackText } from "./purchase-pack";
+import { createOperationKey, parseOptionalSatang, parseStockError } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { StockVariantPickerDialog } from "./StockVariantPicker";
 
@@ -57,8 +59,9 @@ export function ReasonSheet({
   );
 }
 
-type AddedLine = {
-  variantId: Id<"productVariants">; label: string; quantityText: string; unitCostText: string; priceTbc: boolean;
+type AddedLine = PackText & {
+  pack?: OrderLineRow["pack"]; stockUnit?: string;
+  variantId: Id<"productVariants">; label: string; unitCostText: string; priceTbc: boolean;
   /** From the order's approved request: at most `available` units, no direct-order policy needed. */
   requestLineId?: Id<"purchaseRequestLines">; available?: number;
 };
@@ -91,7 +94,7 @@ export function AmendOrderSheet({
     expectedDate?: string;
     supplierReference?: string;
     lines: { orderLineId: Id<"purchaseOrderLines">; due?: number; unitCost?: number }[];
-    addLines?: { variantId: Id<"productVariants">; quantity: number; unitCost?: number; priceTbc?: boolean; requestLineId?: Id<"purchaseRequestLines"> }[];
+    addLines?: { variantId: Id<"productVariants">; quantity: number; pack?: OrderLineRow["pack"]; unitCost?: number; priceTbc?: boolean; requestLineId?: Id<"purchaseRequestLines"> }[];
     operationKey: string;
   }) => Promise<{ id: string }>;
 }) {
@@ -101,7 +104,7 @@ export function AmendOrderSheet({
   const [initialState] = useState(() => ({
     expectedDate: order.expectedDate ?? "",
     supplierReference: order.supplierReference ?? "",
-    dueByLine: Object.fromEntries(lines.map((line) => [line._id, String(line.due)])),
+    dueByLine: Object.fromEntries(lines.map((line): [string, PackText] => [line._id, packDraft(line.due, line)])),
     costByLine: Object.fromEntries(
       lines.map((line) => [line._id, line.unitCost !== undefined ? (line.unitCost / 100).toString() : ""]),
     ),
@@ -109,7 +112,10 @@ export function AmendOrderSheet({
   const [expectedDate, setExpectedDate] = useState(initialState.expectedDate);
   const [supplierReference, setSupplierReference] = useState(initialState.supplierReference);
   const [reason, setReason] = useState("");
-  const [dueByLine, setDueByLine] = useState<Record<string, string>>(initialState.dueByLine);
+  const [dueByLine, setDueByLine] = useState<Record<string, PackText>>(initialState.dueByLine);
+  // A line that appears while the sheet is open starts at its current due quantity.
+  const savedDue = (line: OrderLineRow) => initialState.dueByLine[line._id] ?? packDraft(line.due, line);
+  const dueText = (line: OrderLineRow) => dueByLine[line._id] ?? savedDue(line);
   const [costByLine, setCostByLine] = useState<Record<string, string>>(initialState.costByLine);
   const [lineErrors, setLineErrors] = useState<Record<string, { due?: string; cost?: string }>>({});
   const [saving, setSaving] = useState(false);
@@ -123,7 +129,7 @@ export function AmendOrderSheet({
     supplierReference.trim() !== initialState.supplierReference.trim() ||
     lines.some(
       (line) =>
-        (dueByLine[line._id] ?? "").trim() !== (initialState.dueByLine[line._id] ?? "") ||
+        packTextChanged(dueText(line), savedDue(line)) ||
         (costByLine[line._id] ?? "").trim() !== (initialState.costByLine[line._id] ?? ""),
     );
   const isDirty = hasChanges || reason.trim() !== "";
@@ -137,7 +143,7 @@ export function AmendOrderSheet({
     let firstInvalidId: string | undefined;
     const payloadLines: { orderLineId: Id<"purchaseOrderLines">; due?: number; unitCost?: number }[] = [];
     for (const line of lines) {
-      const parsedDue = parseWholeQuantity(dueByLine[line._id] ?? "", { allowZero: true, label: "Due quantity" });
+      const parsedDue = parsePackQuantity(dueText(line), line, { allowZero: true, label: "Due quantity" });
       if (!parsedDue.ok || parsedDue.value === undefined) {
         nextLineErrors[line._id] = {
           ...(nextLineErrors[line._id] ?? {}),
@@ -166,9 +172,9 @@ export function AmendOrderSheet({
         }
       }
     }
-    const addLines: { variantId: Id<"productVariants">; quantity: number; unitCost?: number; priceTbc?: boolean; requestLineId?: Id<"purchaseRequestLines"> }[] = [];
+    const addLines: { variantId: Id<"productVariants">; quantity: number; pack?: OrderLineRow["pack"]; unitCost?: number; priceTbc?: boolean; requestLineId?: Id<"purchaseRequestLines"> }[] = [];
     for (const line of added) {
-      const qty = parseWholeQuantity(line.quantityText, { label: "Quantity", max: line.available });
+      const qty = parsePackQuantity(line, line, { max: line.available });
       const cost = parseOptionalSatang(line.unitCostText);
       if (!qty.ok || qty.value === undefined) {
         nextLineErrors[`add-${line.variantId}`] = { due: qty.ok ? "Enter a quantity." : qty.error };
@@ -186,7 +192,7 @@ export function AmendOrderSheet({
         continue;
       }
       addLines.push({
-        variantId: line.variantId, quantity: qty.value, ...(cost.value !== undefined ? { unitCost: cost.value } : {}),
+        variantId: line.variantId, pack: line.pack, quantity: qty.value, ...(cost.value !== undefined ? { unitCost: cost.value } : {}),
         ...(line.priceTbc && cost.value === undefined ? { priceTbc: true } : {}), ...(line.requestLineId ? { requestLineId: line.requestLineId } : {}),
       });
     }
@@ -286,27 +292,23 @@ export function AmendOrderSheet({
                   <span className="font-medium text-foreground">
                     {line.item.productName} · {line.item.variantLabel}
                   </span>
-                  <span className="font-mono text-xs text-muted-foreground">Accepted so far: {line.accepted}</span>
+                  <span className="font-mono text-xs text-muted-foreground">Accepted so far: {formatPackQuantity(line.accepted, line)}</span>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
+                  <PackQuantityField
+                    id={`amend-due-${line._id}`}
+                    label="New still-due quantity"
+                    line={line}
+                    value={dueText(line)}
+                    error={err?.due}
+                    onChange={(patch) => {
+                      setDueByLine((c) => ({ ...c, [line._id]: { ...(c[line._id] ?? savedDue(line)), ...patch } }));
+                      setLineErrors((c) => (c[line._id]?.due ? { ...c, [line._id]: { ...c[line._id], due: undefined } } : c));
+                      setOpKey(createOperationKey("po-amend"));
+                    }}
+                  />
                   <div className="grid gap-1">
-                    <Label htmlFor={`amend-due-${line._id}`}>New still-due quantity</Label>
-                    <NumberField
-                      id={`amend-due-${line._id}`}
-                      value={dueByLine[line._id] ?? ""}
-                      aria-invalid={err?.due ? true : undefined}
-                      aria-describedby={err?.due ? `amend-due-${line._id}-err` : undefined}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDueByLine((c) => ({ ...c, [line._id]: val }));
-                        setLineErrors((c) => (c[line._id]?.due ? { ...c, [line._id]: { ...c[line._id], due: undefined } } : c));
-                        setOpKey(createOperationKey("po-amend"));
-                      }}
-                    />
-                    <FieldError id={`amend-due-${line._id}-err`}>{err?.due}</FieldError>
-                  </div>
-                  <div className="grid gap-1">
-                    <Label htmlFor={`amend-cost-${line._id}`}>Unit cost (THB)</Label>
+                    <Label htmlFor={`amend-cost-${line._id}`}>{unitCostLabel(line)}</Label>
                     <NumberField
                       id={`amend-cost-${line._id}`}
                       prefix="฿"
@@ -342,31 +344,34 @@ export function AmendOrderSheet({
                   <div className="flex justify-between gap-2 text-sm">
                     <span className="font-medium text-foreground">
                       New line · {line.label}
-                      {line.requestLineId ? <span className="block text-xs font-normal text-muted-foreground">From {requestReference ?? "the request"} · up to {line.available} approved</span> : null}
+                      {line.requestLineId ? <span className="block text-xs font-normal text-muted-foreground">From {requestReference ?? "the request"} · up to {formatPackQuantity(line.available ?? 0, line)} approved</span> : null}
                     </span>
                     <Button type="button" variant="ghost" size="sm" onClick={() => setAdded((rows) => rows.filter((row) => row.variantId !== line.variantId))}>
                       Remove
                     </Button>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <PackQuantityField
+                      id={`amend-add-qty-${line.variantId}`}
+                      label="Quantity"
+                      line={line}
+                      value={line}
+                      max={line.available}
+                      error={err?.due}
+                      onChange={update}
+                    />
                     <div className="grid gap-1">
-                      <Label htmlFor={`amend-add-qty-${line.variantId}`}>Quantity</Label>
-                      <NumberField id={`amend-add-qty-${line.variantId}`} value={line.quantityText} aria-invalid={err?.due ? true : undefined}
-                        onChange={(e) => update({ quantityText: e.target.value })} />
-                      <FieldError id={`amend-add-qty-${line.variantId}-err`}>{err?.due}</FieldError>
-                    </div>
-                    <div className="grid gap-1">
-                      <Label htmlFor={`amend-add-cost-${line.variantId}`}>Unit cost (THB)</Label>
+                      <Label htmlFor={`amend-add-cost-${line.variantId}`}>{unitCostLabel(line)}</Label>
                       <NumberField id={`amend-add-cost-${line.variantId}`} prefix="฿" inputMode="decimal" value={line.unitCostText}
-                        aria-invalid={err?.cost ? true : undefined} disabled={line.priceTbc}
-                        onChange={(e) => update({ unitCostText: e.target.value })} />
+                        aria-invalid={err?.cost ? true : undefined} aria-describedby={err?.cost ? `amend-add-cost-${line.variantId}-err` : undefined}
+                        disabled={line.priceTbc} onChange={(e) => update({ unitCostText: e.target.value })} />
                       <FieldError id={`amend-add-cost-${line.variantId}-err`}>{err?.cost}</FieldError>
+                      <label className="mt-1 inline-flex items-center gap-2 text-xs text-muted-foreground">
+                        <input type="checkbox" className="size-4 accent-foreground" checked={line.priceTbc}
+                          onChange={(e) => update({ priceTbc: e.target.checked, unitCostText: e.target.checked ? "" : line.unitCostText })} />
+                        Price to be confirmed
+                      </label>
                     </div>
-                    <label className="inline-flex items-center gap-2 self-end pb-2 text-xs text-muted-foreground">
-                      <input type="checkbox" className="size-4 accent-foreground" checked={line.priceTbc}
-                        onChange={(e) => update({ priceTbc: e.target.checked, unitCostText: e.target.checked ? "" : line.unitCostText })} />
-                      Price to be confirmed
-                    </label>
                   </div>
                 </li>
               );
@@ -381,11 +386,11 @@ export function AmendOrderSheet({
                 <Button key={line.requestLineId} type="button" variant="outline" size="sm" onClick={() => {
                   setAdded((rows) => [...rows, {
                     variantId: line.variantId, label: `${line.item.productName} · ${line.item.variantLabel}${line.item.sku ? ` (${line.item.sku})` : ""}`,
-                    quantityText: String(line.available), unitCostText: "", priceTbc: false, requestLineId: line.requestLineId, available: line.available,
+                    ...packDraft(line.available, line), unitCostText: "", priceTbc: false, requestLineId: line.requestLineId, available: line.available,
                   }]);
                   setOpKey(createOperationKey("po-amend"));
                 }}>
-                  {line.item.productName} · {line.item.variantLabel} ({line.available} approved)
+                  {line.item.productName} · {line.item.variantLabel} ({formatPackQuantity(line.available, line)} approved)
                 </Button>
               ))}
             </div>
@@ -410,7 +415,7 @@ export function AmendOrderSheet({
             if (lines.some((line) => line.variantId === item.variantId) || added.some((line) => line.variantId === item.variantId)) return;
             setAdded((rows) => [...rows, {
               variantId: item.variantId, label: `${item.productName} · ${item.label}${item.sku ? ` (${item.sku})` : ""}`,
-              quantityText: "1", unitCostText: "", priceTbc: false,
+              pack: item.purchasePack, stockUnit: item.stockUnit, quantityText: "1", unitCostText: "", priceTbc: false,
             }]);
             setOpKey(createOperationKey("po-amend"));
           }}

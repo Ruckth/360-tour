@@ -1,8 +1,10 @@
+import { purchaseValue } from "convex/shared/commerce/stock";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { staffDateTime } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
+import { formatPackQuantity, formatTotalUnits, formatUnitCost, formatUnits } from "./purchase-pack";
 import type { StockItemSnapshot, StockSupplierSnapshot } from "./stock-types";
 
 export type PrintableOrderRevision = {
@@ -27,6 +29,7 @@ export type PrintableOrderRevision = {
     ordered: number;
     cancelled: number;
     unitCost?: number;
+    pack?: { label: string; size: number };
     /** Price to be confirmed by the supplier. */
     priceTbc?: boolean;
   }[];
@@ -49,10 +52,11 @@ export function PurchaseOrderPrintDialog({
 
   const activeLines = order.lines.map((line) => {
     const netQty = Math.max(0, line.ordered - line.cancelled);
-    const lineTotal = line.unitCost !== undefined ? line.unitCost * netQty : undefined;
+    const lineTotal = line.unitCost !== undefined ? purchaseValue(netQty, line).value : undefined;
     return { ...line, netQty, lineTotal };
   });
-  const totalUnits = activeLines.reduce((sum, line) => sum + line.netQty, 0);
+  // Blank when lines count in different units: a supplier cannot add ml to pieces.
+  const totalUnits = formatTotalUnits(activeLines.map((line) => [line.netQty, line]));
   const totalSatang = activeLines.reduce((sum, line) => sum + (line.lineTotal ?? 0), 0);
   const hasCosts = activeLines.some((line) => line.unitCost !== undefined);
   const hasTbc = activeLines.some((line) => line.unitCost === undefined && line.priceTbc);
@@ -140,15 +144,15 @@ export function PurchaseOrderPrintDialog({
                     </td>
                     <td className="py-2 pr-3 font-mono text-muted-foreground">{line.item.sku ?? "—"}</td>
                     <td className="py-2 pr-3 text-right tabular-nums text-foreground">
-                      {line.netQty.toLocaleString("en-US")}
+                      {formatPackQuantity(line.netQty, line)}
                       {line.cancelled > 0 ? (
                         <span className="block text-[11px] text-muted-foreground">
-                          ({line.ordered} − {line.cancelled} cancelled)
+                          ({formatUnits(line.ordered, line)} − {formatUnits(line.cancelled, line)} cancelled)
                         </span>
                       ) : null}
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums text-foreground">
-                      {line.unitCost === undefined && line.priceTbc ? "TBC" : line.unitCost === undefined ? "—" : formatMoney(line.unitCost)}
+                      {line.unitCost === undefined && line.priceTbc ? "TBC" : line.unitCost === undefined ? "—" : formatUnitCost(line.unitCost, line)}
                     </td>
                     <td className="py-2 text-right tabular-nums font-medium text-foreground">
                       {line.unitCost === undefined && line.priceTbc ? "TBC" : line.lineTotal === undefined ? "—" : formatMoney(line.lineTotal)}
@@ -159,7 +163,7 @@ export function PurchaseOrderPrintDialog({
               <tfoot>
                 <tr className="border-t-2 border-border font-semibold text-foreground">
                   <td colSpan={2} className="py-2.5 pr-3">Total</td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{totalUnits.toLocaleString("en-US")}</td>
+                  <td className="py-2.5 pr-3 text-right tabular-nums">{totalUnits}</td>
                   <td className="py-2.5 pr-3" />
                   <td className="py-2.5 text-right tabular-nums">
                     {hasCosts ? `${formatMoney(totalSatang)}${hasTbc ? " + TBC" : ""}` : hasTbc ? "TBC" : "—"}

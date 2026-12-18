@@ -1,3 +1,4 @@
+import { purchasePack } from '../shared/commerce/stock';
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { purchasingTables } from './purchasingTables';
 import { stockExpansionTables } from './stockExpansionTables';
@@ -76,6 +77,7 @@ export const commerceTables = {
     label: v.string(),
     sku: v.optional(v.string()),
     barcode: v.optional(v.string()),
+    stockUnit: v.optional(v.string()), purchasePack: v.optional(purchasePack),
     photoId: v.optional(v.id('_storage')),
     price: v.number(),
     rangedPrice: v.optional(rangedPriceValidator),

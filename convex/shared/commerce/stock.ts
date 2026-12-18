@@ -18,3 +18,26 @@ const strictness: Record<StockSellMode, number> = { off: 0, warn: 1, block: 2 };
 export function loosensSellMode(from: StockSellMode, to: StockSellMode) {
   return strictness[to] < strictness[from];
 }
+
+export const purchasePack = v.object({ label: v.string(), size: v.number() });
+export type PurchasePack = Infer<typeof purchasePack>;
+
+/**
+ * unitCost is satang per purchase pack when present, per stock unit otherwise.
+ * Round cumulative value half up. Carry the signed numerator left after rounding
+ * (denominator = pack size) into the next delivery, outstanding balance or
+ * negative correction. This also works across price changes. Only the integer
+ * satang result and the bounded remainder ever leave this calculation.
+ */
+export function purchaseValue(
+  units: number,
+  { unitCost = 0, pack, valueRemainder = 0 }: { unitCost?: number; pack?: PurchasePack; valueRemainder?: number },
+) {
+  if (!pack) return { value: units * unitCost, remainder: 0 };
+  const size = BigInt(pack.size);
+  const numerator = BigInt(units) * BigInt(unitCost) + BigInt(valueRemainder);
+  // BigInt division truncates towards zero. Use floor for negative corrections too.
+  const shifted = numerator + size / 2n;
+  const rounded = shifted < 0n ? (shifted - size + 1n) / size : shifted / size;
+  return { value: Number(rounded), remainder: Number(numerator - rounded * size) };
+}

@@ -427,3 +427,91 @@ it('refuses a lot dated exactly now, and receipts into a named lot that has expi
   await direct({ lotAllocations: [{ lotId: goodLot, quantity: 2 }] });
   expect(await onHand()).toBe(4);
 });
+
+it('orders and receives three bottles in base units and preserves their price and size across catalogue changes', async () => {
+  const { t, ann, supplierId, branchId, variantId, onHand, onOrder, receive } = await setup();
+  const pack = { label: 'Bottle', size: 500 };
+  await t.run(ctx => ctx.db.patch(variantId, { stockUnit: 'ml', purchasePack: pack }));
+  const lines = [{ variantId, quantity: 1_500, pack, unitCost: 45_000 }];
+  const draft = await ann.mutation(p.saveOrder, { branchId, supplierId, lines, operationKey: key() });
+  const orderId = draft.id as Id<'purchaseOrders'>;
+  await t.run(ctx => ctx.db.patch(variantId, { purchasePack: { label: 'Case', size: 6_000 }, stockUnit: 'piece' }));
+  expect(await code(ann.mutation(p.saveOrder, { branchId, supplierId, lines, operationKey: key() }))).toBe('STALE_PURCHASE_PACK');
+  const edited = await ann.mutation(p.saveOrder, { branchId, supplierId, lines, orderId, expectedRevision: draft.revision, note: 'Deliver Monday', operationKey: key() });
+  await ann.mutation(p.issuePurchaseOrder, { orderId, expectedRevision: edited.revision!, operationKey: key() });
+  const detail = () => ann.query(p.order, { orderId });
+  expect((await detail()).order).toMatchObject({ dueUnits: 1_500, totalCost: 135_000, outstandingValue: 135_000 });
+  expect((await ann.query(p.orderRevision, { orderId, revision: 1 })).lines[0]).toMatchObject({ pack, unitCost: 45_000, ordered: 1_500, item: { stockUnit: 'ml' } });
+  expect(await onOrder()).toBe(1_500);
+  const first = await receive(orderId, { accepted: 1_000 }, { invoiceTotal: 90_000 });
+  expect(await onHand()).toBe(1_000);
+  expect(await onOrder()).toBe(500);
+  const receipt = await ann.query(p.receipt, { receiptId: first.id as Id<'supplierReceipts'> });
+  expect(receipt.receipt).toMatchObject({ invoiceTotal: 90_000, acceptedValue: 90_000 });
+  expect(receipt.lines[0]).toMatchObject({ pack, accepted: 1_000, unitCost: 45_000, item: { stockUnit: 'ml' } });
+  expect((await detail()).order).toMatchObject({ receivedValue: 90_000, outstandingValue: 45_000, totalCost: 135_000 });
+  await receive(orderId, { accepted: 500 });
+  expect(await onHand()).toBe(1_500);
+  expect(await onOrder()).toBe(0);
+  expect((await detail()).order).toMatchObject({ status: 'received', receivedValue: 135_000, totalCost: 135_000 });
+  const receiptLineId = receipt.lines[0]._id;
+  await ann.mutation(p.correctReceipt, { receiptLineId, quantity: 25, reason: 'Overcount', operationKey: key() });
+  expect(await onHand()).toBe(1_475);
+  expect(await onOrder()).toBe(25);
+  await ann.mutation(p.supplierReturn, { receiptLineId, quantity: 500, outcome: 'credit_expected', reason: 'Damaged', operationKey: key() });
+  expect(await onHand()).toBe(975);
+  expect((await detail()).order).toMatchObject({ acceptedUnits: 1_475, dueUnits: 25, receivedValue: 132_750, outstandingValue: 2_250 });
+  expect((await ann.query(p.receipt, { receiptId: receipt.receipt._id })).receipt.acceptedValue).toBe(90_000);
+});
+
+it('allocates indivisible satang over loose receipts, corrections and repricing without exposing costs to receivers', async () => {
+  const { t, ann, dan, supplierId, branchId, variantId, receive, onHand } = await setup();
+  const pack = { label: 'Box', size: 3 };
+  await t.run(ctx => ctx.db.patch(variantId, { purchasePack: pack }));
+  const lines = [{ variantId, quantity: 3, pack, unitCost: 100 }];
+  const draft = await ann.mutation(p.saveOrder, { branchId, supplierId, lines, operationKey: key() });
+  const orderId = draft.id as Id<'purchaseOrders'>;
+  await ann.mutation(p.issuePurchaseOrder, { orderId, expectedRevision: draft.revision!, operationKey: key() });
+  const detail = () => ann.query(p.order, { orderId });
+  const receiptIds = [];
+  for (const expected of [33, 34, 33]) {
+    const posted = await receive(orderId, { accepted: 1 });
+    const receiptId = posted.id as Id<'supplierReceipts'>;
+    receiptIds.push(receiptId);
+    expect((await ann.query(p.receipt, { receiptId })).receipt.acceptedValue).toBe(expected);
+    expect((await detail()).order.totalCost).toBe(100);
+    expect((await dan.query(p.receipt, { receiptId })).lines[0]).not.toHaveProperty('valueRemainder');
+    expect((await dan.query(p.order, { orderId })).lines[0]).not.toHaveProperty('valueRemainder');
+  }
+  expect(await onHand()).toBe(3);
+  const correct = async (receiptId: Id<'supplierReceipts'>) => {
+    const receiptLineId = (await ann.query(p.receipt, { receiptId })).lines[0]._id;
+    await ann.mutation(p.correctReceipt, { receiptLineId, quantity: 1, reason: 'Overcount', operationKey: key() });
+  };
+  await correct(receiptIds[0]);
+  const current = await detail();
+  expect(current.order).toMatchObject({ receivedValue: 67, outstandingValue: 33 });
+  await ann.mutation(p.amendPurchaseOrder, {
+    orderId, expectedRevision: current.order.revision, reason: 'Price increase',
+    lines: [{ orderLineId: current.lines[0]._id, unitCost: 200 }], operationKey: key(),
+  });
+  await correct(receiptIds[2]);
+  expect((await detail()).order).toMatchObject({ receivedValue: 33, outstandingValue: 134, totalCost: 167 });
+  await receive(orderId, { accepted: 2 });
+  expect((await detail()).order).toMatchObject({ status: 'received', receivedValue: 167 });
+});
+
+it('values direct receipts by pack and continues to accept legacy base-unit prices', async () => {
+  const { t, ann, supplierId, branchId, variantId, onHand } = await setup();
+  const pack = { label: 'Case', size: 12 };
+  await t.run(ctx => ctx.db.patch(variantId, { purchasePack: pack }));
+  const direct = async (line: { accepted: number; pack?: typeof pack; unitCost: number }) => {
+    const posted = await ann.mutation(p.receiveWithoutOrder, {
+      branchId, supplierId, lines: [{ variantId, ...line }], reason: 'Walk-in delivery', operationKey: key(),
+    });
+    return ann.query(p.receipt, { receiptId: posted.id as Id<'supplierReceipts'> });
+  };
+  expect((await direct({ accepted: 18, pack, unitCost: 101 })).receipt.acceptedValue).toBe(152);
+  expect((await direct({ accepted: 2, unitCost: 101 })).receipt.acceptedValue).toBe(202);
+  expect(await onHand()).toBe(20);
+});

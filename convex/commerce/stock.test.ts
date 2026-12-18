@@ -712,3 +712,21 @@ it('summarizes active fixed and ranged variants and replaces terms only after a 
   expect(reset.product).toMatchObject({ minPrice: 25000, maxPrice: 42000 });
   expect(reset.variants.find(row => row._id === ranged._id)?.rangedPrice).toBeUndefined();
 });
+
+it('validates, exposes and clears purchase packs on individual stock variants', async () => {
+  const { manager, branchId, productId, variantId } = await fixture();
+  const save = async (purchasePack: { label: string; size: number } | null) => {
+    const product = await manager.query(stock.getProduct, { branchId, productId });
+    return manager.mutation(stock.saveProduct, {
+      branchId, productId, expectedRevision: product!.product.revision, name: 'Handwoven Robe', vatProfile: 'standard',
+      variants: [{ variantId, label: 'Medium', sku: 'ROB-019', price: 74_900, stockUnit: ' piece ', purchasePack }],
+    });
+  };
+  for (const size of [1, 2.5, 1_000_001]) await expect(save({ label: 'Box', size })).rejects.toMatchObject({ data: { code: 'INVALID_STOCK_QUANTITY' } });
+  await expect(save({ label: ' ', size: 3 })).rejects.toMatchObject({ data: { code: 'INVALID_STOCK_TEXT' } });
+  await save({ label: ' Box ', size: 3 });
+  const balances = () => manager.query(stock.selectedBalances, { branchId, variantIds: [variantId] });
+  expect((await balances())[0]).toMatchObject({ stockUnit: 'piece', purchasePack: { label: 'Box', size: 3 } });
+  await save(null);
+  expect((await balances())[0].purchasePack).toBeUndefined();
+});
