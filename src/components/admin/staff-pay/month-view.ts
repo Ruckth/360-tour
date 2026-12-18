@@ -43,5 +43,9 @@ export function payTerms(person: Pick<MonthPerson, "salary" | "floor">): string 
   return parts.join(" · ");
 }
 
+/** A challenge with incomplete results: they never block closing, so the owner can add a bonus by hand. */
+export const challengeWarningText = (warning: Pick<MonthReport["challengeWarnings"][number], "title">) =>
+  `Some ${warning.title} results are incomplete; bonuses are awarded from the figures available. Add a bonus by hand if someone missed out.`;
+
 /** The payroll CSV's file name. */
 export const csvFileName = (month: string) => `staff-pay-${month}.csv`;

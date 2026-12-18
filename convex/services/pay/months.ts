@@ -41,7 +41,7 @@ export const close = staffMutation({
 
 export const reopen = staffMutation({
   capability: 'manageTeam',
-  args: { month: v.string(), reason: v.string() },
+  args: { month: v.string(), reason: v.string(), expectedRevision: v.number() },
   handler: async (ctx, args) => {
     requirePayOn();
     return reopenPayMonth(ctx, { ...args, actor: ctx.staff.email });
@@ -50,7 +50,7 @@ export const reopen = staffMutation({
 
 export const markPaid = staffMutation({
   capability: 'manageTeam',
-  args: { month: v.string() },
+  args: { month: v.string(), expectedRevision: v.number() },
   handler: async (ctx, args) => {
     requirePayOn();
     return markPayMonthPaid(ctx, { ...args, actor: ctx.staff.email });
@@ -59,7 +59,7 @@ export const markPaid = staffMutation({
 
 export const undoPaid = staffMutation({
   capability: 'manageTeam',
-  args: { month: v.string() },
+  args: { month: v.string(), expectedRevision: v.number() },
   handler: async (ctx, args) => {
     requirePayOn();
     return undoPayMonthPaid(ctx, { ...args, actor: ctx.staff.email });
