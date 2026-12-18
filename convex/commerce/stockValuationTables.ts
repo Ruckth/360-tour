@@ -48,7 +48,9 @@ export const stockValuationTables = {
     /**
      * Moving average only: this row's units still blended into the item's value, as of the item's `averageLog` value
      * `averageAt`. Each average issue of q out of Q units takes q/Q of every unit's share, so a later cost entered for
-     * the row moves the value by the change per unit × these units (what re-running the history would leave).
+     * the row moves the value by the change per unit × these units (what re-running the history would leave). Negative
+     * once a supplier return took back more of the row than its share: the return took the row's estimate, so a cost
+     * entered later still moves the value, the other way.
      */
     averageUnits: v.optional(v.number()),
     averageAt: v.optional(v.number()),
@@ -56,13 +58,15 @@ export const stockValuationTables = {
     costNow: v.optional(unitCost),
     /**
      * On Needs a cost: a stock row whose cost isn't actual while its estimate still counts in the value. FIFO: while
-     * it holds units. Moving average: while its share of the blended value lasts, which outlives its own units until
-     * the item runs out. Kept by the engine on every write (`listedNow`).
+     * it holds units. Moving average: while its share of the blended value lasts (or, after a return, its negative
+     * share), which outlives its own units until the item runs out. Kept by the engine on every write (`listedNow`).
      */
     listed: v.boolean(),
   })
     .index('by_movementId', ['movementId'])
     .index('by_scope_and_branchId_and_variantId_and_open', ['scope', 'branchId', 'variantId', 'open'])
+    // Moving average issues read actual stock first without walking older estimates.
+    .index('by_scope_and_branchId_and_variantId_and_open_and_cost', ['scope', 'branchId', 'variantId', 'open', 'cost'])
     .index('by_scope_and_branchId_and_variantId_and_listed', ['scope', 'branchId', 'variantId', 'listed'])
     .index('by_branchId_and_kind_and_createdAt', ['branchId', 'kind', 'createdAt'])
     .index('by_transferLineId', ['transferLineId'])
@@ -89,9 +93,19 @@ export const stockValuationTables = {
     /**
      * Deficits a capped receipt left for the scheduled fill, beside stock that will fill them (and any issued past
      * on-hand meanwhile): their units (negative) and value. Until the fill ends, the stock alone (`value − pending`)
-     * is what an average issue takes from, and receipts don't fill deficits out of turn.
+     * is what an average issue takes from, and receipts don't fill deficits out of turn. `reserved` is the stock
+     * each receipt since set aside for them, oldest first, at that receipt's own cost: the fill draws on it in turn,
+     * so each deficit is corrected at the rate of the receipt that covers it.
      */
-    pending: v.optional(v.object({ quantity: v.number(), value: v.number() })),
+    pending: v.optional(
+      v.object({
+        quantity: v.number(),
+        value: v.number(),
+        reserved: v.array(
+          v.object({ quantity: v.number(), value: v.number(), cost: stockCostQuality, at: v.number() }),
+        ),
+      }),
+    ),
     revision: v.number(),
   })
     .index('by_branchId_and_variantId', ['branchId', 'variantId'])

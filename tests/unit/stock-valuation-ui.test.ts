@@ -61,7 +61,7 @@ const totals = (over: Record<string, unknown> = {}) => ({ value: 0, items: 0, ne
 const needsCostRow = (over: Record<string, unknown> = {}) => ({
   layerId: "layer_1", branchId, branchName: "Beach shop", variantId: "variant_1", itemLabel: "Massage oil · 1 L", sku: "OIL-1",
   stockUnit: "ml", purchasePack: BOTTLE, balance: null, kind: "purchase_receipt", sourceId: "receipt_1", sourceRef: "GR-0001", createdAt: started,
-  remainingQty: 600, remainingValue: 27_000, cost: "estimated", usedUp: false, unitCost: { value: 27_000, quantity: 600 }, ...over,
+  remainingQty: 600, remainingValue: 27_000, cost: "estimated", usedUp: false, returned: false, unitCost: { value: 27_000, quantity: 600 }, ...over,
 });
 const started = Date.UTC(2026, 11, 18, 3);
 
@@ -304,6 +304,22 @@ describe("stock valuation view", () => {
     expect(text()).toContain("the stock's value moves by their share");
     await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "500");
     // Its units are gone, so there is no new value to preview.
+    expect(text()).not.toContain("New value");
+  });
+
+  it("lists an estimate returned to the supplier past its share as still moving the average", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
+    mock.queries.set(name(sv.totals), totals({ value: 3_000, items: 1, needsCost: 1 }));
+    mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({
+      remainingQty: 0, remainingValue: 0, usedUp: true, returned: true, unitCost: { value: 45_000, quantity: 1000 },
+    })]);
+    await render(createElement(StockValuationView));
+    await click(tab("Needs a cost"));
+    expect(text()).toContain("Returned to supplier, still affects the average · 1 × 1 L bottle (1,000 ml) came in estimated at ฿450.00");
+    await click(button("Enter cost")!);
+    expect(text()).toContain("1 × 1 L bottle (1,000 ml), returned to supplier");
+    expect(text()).toContain("so the stock's value moves the other way");
+    await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "500");
     expect(text()).not.toContain("New value");
   });
 

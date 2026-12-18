@@ -241,10 +241,10 @@ it.each(['fifo', 'average'] as const)('%s: a sale beside deficits still waiting 
   expect([corrections.length, new Set(corrections.map(row => row.value))]).toEqual([600, new Set([-20])]);
 });
 
-it('a second receipt while deficits still wait fills nothing itself, so they fill oldest first from the first', async () => {
+it.each(['fifo', 'average'] as const)('%s: a second receipt while deficits still wait fills nothing itself, so they fill oldest first, each at its receipt\'s cost', async method => {
   const fx = await setup(1);
   const [variantId] = fx.variantIds;
-  await deficits(fx, 1_200);
+  await deficits(fx, 1_200, method);
   await receive(fx, 1_000, 120, 'first-receipt');
   await receive(fx, 100, 150, 'second-receipt');
   expect(await openDeficits(fx)).toBe(700);
@@ -253,6 +253,7 @@ it('a second receipt while deficits still wait fills nothing itself, so they fil
   const deficitAt = new Map(rows.filter(row => row.source === 'deficit').map(row => [row._id, row.createdAt]));
   const corrections = rows.filter(row => row.source === 'correction').sort((a, b) => deficitAt.get(a.linkedLayerId!)! - deficitAt.get(b.linkedLayerId!)!);
   // The first 1,000 deficits take the first receipt's 120 (20 more each), the next 100 the second's 150; 100 still wait.
+  // Under average too: the fill runs after the second receipt, but each receipt set its units aside at its own cost.
   expect(corrections.map(row => row.value)).toEqual([...Array<number>(1_000).fill(-20), ...Array<number>(100).fill(-50)]);
   const [first, second] = (await receiptsOf(fx)).sort((a, b) => a.createdAt - b.createdAt);
   expect(corrections.slice(1_000).every(row => row.createdAt === second.createdAt)).toBe(true);
@@ -261,6 +262,26 @@ it('a second receipt while deficits still wait fills nothing itself, so they fil
   const done = await fx.values(variantId);
   expect(done).toMatchObject({ quantity: -100, value: -10_000 });
   expect(done?.pending).toBeUndefined();
+});
+
+it('average: an estimate set aside whole for waiting deficits fills them at its estimate, so its cost later moves nothing', async () => {
+  const fx = await setup(1);
+  const [variantId] = fx.variantIds;
+  await deficits(fx, 600, 'average');
+  // To be confirmed, at the last cost (100): 500 fill at once, the other 100 are set aside; none share in the average.
+  await fx.owner.mutation(api.commerce.purchasing.receiveWithoutOrder, {
+    branchId: fx.branchId, reason: 'Delivery', operationKey: 'tbc-receipt', lines: [{ variantId, accepted: 600 }],
+  });
+  await receive(fx, 300, 120, 'priced-receipt');
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await openDeficits(fx)).toBe(0);
+  expect(await fx.values(variantId)).toMatchObject({ quantity: 300, value: 36_000 });
+  const [tbc] = (await layers(fx)).filter(row => row.kind === 'direct_receipt' && row.cost === 'estimated');
+  expect(tbc.averageUnits).toBeUndefined();
+  // Uncapped, all 600 would have filled deficits at the estimate: the 300 on hand are the priced receipt's alone.
+  expect(await fx.owner.mutation(sv.enterCost, { branchId: fx.branchId, layerId: tbc._id, unitCost: 150, per: 'unit', reason: 'Invoice' }))
+    .toMatchObject({ revaluation: 0 });
+  expect(await fx.values(variantId)).toMatchObject({ quantity: 300, value: 36_000 });
 });
 
 it('stops a page before an item whose receipt lines would read past the budget, and values it in the next run', async () => {

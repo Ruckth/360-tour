@@ -608,6 +608,28 @@ it('keeps the extra reads of a sale small once valuation runs', async () => {
   expect(on.documents - off.documents).toBeLessThanOrEqual(3);
 });
 
+it('keeps the extra reads of an average sale small behind many older estimates: actual stock is read first', async () => {
+  const fx = await setup();
+  const sell = (sourceKey: string) => fx.t.run(async ctx => {
+    const budget = readBudget(ctx);
+    const before = { ranges: budget.ranges, documents: budget.documents };
+    await writeStockMovement(ctx, { branchId: fx.beach, variantId: fx.shampoo, delta: -1, kind: 'sale', actor: 'till', sourceKey });
+    return { ranges: budget.ranges - before.ranges, documents: budget.documents - before.documents };
+  });
+  await fx.receive(fx.beach, fx.shampoo, 1, { unitCost: 10_000 });
+  await fx.move(fx.beach, fx.shampoo, -1, 'sale');
+  // 30 estimates stay open, all older than the one priced receipt.
+  for (let index = 0; index < 30; index++) await fx.receive(fx.beach, fx.shampoo, 1);
+  await fx.receive(fx.beach, fx.shampoo, 5, { unitCost: 10_000 });
+  const off = await sell('sale-off');
+  await fx.start('average');
+  expect((await fx.openRows(fx.beach, fx.shampoo)).filter(row => row.cost === 'estimated')).toHaveLength(30);
+  const on = await sell('sale-on');
+  // Progress, the item's running total, its actual open rows (one here) and nothing else: no estimate is read.
+  expect(on.ranges - off.ranges).toBeLessThanOrEqual(3);
+  expect(on.documents - off.documents).toBeLessThanOrEqual(3);
+});
+
 it('T11: the backfill writes the same rows and totals as live valuation, and starts oversized items at a missing cost', async () => {
   /** T1–T9's movements without the cost entries (they need valuation running), through their real commands. */
   async function history(fx: Fixture) {
@@ -974,7 +996,8 @@ describe.each(methods)('%s cost details', method => {
     expect(await fx.values(fx.town, fx.oil)).toMatchObject({ quantity: 600, value: 30_000 });
     await fx.receive(fx.town, fx.oil, 1000, { unitCost: 50_000, pack: BOTTLE });
     await fx.move(fx.town, fx.oil, -600, 'service_use');
-    expect((await fx.rows(tbc.movementId))[0]).toMatchObject({ remainingQty: 0, costNow: { value: 30_000, quantity: 600 } });
+    // The entered cost is kept over the row's whole receipt.
+    expect((await fx.rows(tbc.movementId))[0]).toMatchObject({ remainingQty: 0, costNow: { value: 50_000, quantity: 1000 } });
     // ฿500.00 a bottle is 10,000 for 200 ml, not the 9,000 its estimate of ฿450.00 a bottle came in at.
     const out = await fx.move(fx.town, fx.oil, -200, 'supplier_return', { originalMovementId: tbc.movementId });
     expect(await fx.cost(out)).toBe(-10_000);
@@ -1087,6 +1110,90 @@ describe('moving average keeps an estimate on Needs a cost while it counts in th
     await fx.move(fx.beach, fx.shampoo, -10, 'sale');
     expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 0, value: 0, estimatedRows: 0, needsCost: false });
     expect((await needs(fx)).page).toEqual([]);
+    await invariants(fx);
+  });
+
+  const enter = (fx: Fixture, layerId: Id<'stockValuationLayers'>, unitCost: number, per: 'unit' | 'pack' = 'unit') =>
+    fx.owner.mutation(sv.enterCost, { branchId: fx.beach, layerId, unitCost, per, reason: 'Invoice' });
+
+  // A 10 at 100 and X 10 to be confirmed (estimated at 1,000); 10 sold, so half of X is still blended in; B 10 at 300.
+  it('F1: a supplier return past an estimate\'s share keeps it listed with a negative share, and its cost moves the value back', async () => {
+    const fx = await setup();
+    await fx.start('average');
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 100 });
+    const x = await fx.receive(fx.beach, fx.shampoo, 10);
+    await fx.move(fx.beach, fx.shampoo, -10, 'sale');
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 300 });
+    // All 10 of X go back at its estimate: 1,000, though only 5 of its units were still in the average.
+    const out = await fx.move(fx.beach, fx.shampoo, -10, 'supplier_return', { originalMovementId: x.movementId });
+    expect(await fx.cost(out)).toBe(-1_000);
+    const [row] = await fx.rows(x.movementId);
+    expect([row.remainingQty, row.listed, row.averageUnits]).toEqual([0, true, expect.closeTo(-5, 9)]);
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 10, value: 3_000, needsCost: true, estimatedRows: 1, estimatedQty: 0 });
+    expect((await needs(fx)).page.map(item => [item.layerId, item.usedUp, item.returned])).toEqual([[row._id, true, true]]);
+    await invariants(fx);
+    // Re-running the history at 200 a unit: 3,000 for 20, 10 sold at 150, B in at 3,000, X back at 2,000: 2,500 left.
+    expect(await enter(fx, row._id, 200)).toEqual({ revaluation: -500, units: 0 });
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 10, value: 2_500, needsCost: false });
+    await invariants(fx);
+  });
+
+  it('F1: a supplier return of an estimate after the item ran out lists it again, so its cost still corrects the value', async () => {
+    const fx = await setup();
+    await fx.start('average');
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 100 });
+    const x = await fx.receive(fx.beach, fx.shampoo, 10);
+    await fx.move(fx.beach, fx.shampoo, -20, 'sale');
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 0, value: 0, needsCost: false });
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 300 });
+    const out = await fx.move(fx.beach, fx.shampoo, -5, 'supplier_return', { originalMovementId: x.movementId });
+    expect(await fx.cost(out)).toBe(-500);
+    const [row] = await fx.rows(x.movementId);
+    expect([row.remainingQty, row.listed, row.averageUnits]).toEqual([0, true, expect.closeTo(-5, 9)]);
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 5, value: 2_500, needsCost: true, estimatedRows: 1 });
+    await invariants(fx);
+    // At 200 a unit the 5 went back at 1,000, not 500: 5 left worth 2,000.
+    expect(await enter(fx, row._id, 200)).toEqual({ revaluation: -500, units: 0 });
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 5, value: 2_000, needsCost: false });
+    await invariants(fx);
+  });
+
+  it('F2: a cost for an estimate with a few units left moves the average by the change over its whole receipt', async () => {
+    const fx = await setup();
+    await fx.start('average');
+    await twoOilReceipts(fx);
+    await fx.move(fx.beach, fx.oil, -3000, 'service_use');
+    // Both come in at the last average, 142,000 for 3,000 ml: 94,667 for 2,000 ml.
+    const x1 = await fx.receive(fx.beach, fx.oil, 2000, { pack: BOTTLE });
+    await fx.receive(fx.beach, fx.oil, 2000, { pack: BOTTLE });
+    await fx.move(fx.beach, fx.oil, -1999, 'service_use');
+    const [row] = await fx.rows(x1.movementId);
+    expect([row.value, row.remainingQty, row.remainingValue, row.cost]).toEqual([94_667, 1, 47, 'estimated']);
+    // ฿500.00 a bottle is 100,000 for its 2,000 ml, 5,333 more; 2,001 of 4,000 ml are left, so 1,000.5 ml of it count.
+    expect(await enter(fx, row._id, 50_000, 'pack')).toEqual({ revaluation: 2_668, units: 1 });
+    expect((await fx.rows(x1.movementId))[0]).toMatchObject({ cost: 'actual', costNow: { value: 100_000, quantity: 2000 } });
+    await invariants(fx);
+  });
+
+  it('F4: after average, FIFO and average again, a return moves the value back by its own units only', async () => {
+    const fx = await setup();
+    await fx.start('average');
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 100 });
+    await fx.move(fx.beach, fx.shampoo, -5, 'sale');
+    const x = await fx.receive(fx.beach, fx.shampoo, 10);
+    await fx.move(fx.beach, fx.shampoo, -5, 'sale');
+    for (const method of ['fifo', 'average'] as const) {
+      await switchMethod(fx, method);
+      await fx.t.mutation(internal.commerce.stockValuation.mergeMethod, { cursor: null });
+      expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ method, quantity: 10, value: 1_000 });
+    }
+    // The second average starts afresh: X's own row has no share left, so returning 2 of it leaves -2.
+    const out = await fx.move(fx.beach, fx.shampoo, -2, 'supplier_return', { originalMovementId: x.movementId });
+    expect(await fx.cost(out)).toBe(-200);
+    const [row] = await fx.rows(x.movementId);
+    expect([row.listed, row.averageUnits]).toEqual([true, expect.closeTo(-2, 9)]);
+    expect(await enter(fx, row._id, 200)).toEqual({ revaluation: -200, units: 0 });
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 8, value: 600 });
     await invariants(fx);
   });
 });

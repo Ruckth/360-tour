@@ -41,8 +41,12 @@ type ValuesState = {
   _id?: Id<'stockValues'>;
   branchId: Id<'branches'>; variantId: Id<'productVariants'>;
   quantity: number; value: number; estimatedQty: number; missingQty: number; estimatedRows: number; missingRows: number;
-  lastCost?: UnitCost; method: CostMethod; averageLog?: number; pending?: { quantity: number; value: number }; revision: number;
+  lastCost?: UnitCost; method: CostMethod; averageLog?: number; pending?: Pending; revision: number;
 };
+/** Inbound stock set aside for deficits waiting for the scheduled fill: its units, value, cost and time, oldest first. */
+type Reserved = { quantity: number; value: number; cost: CostQuality; at: number };
+/** Deficits a capped inbound left for the scheduled fill (units negative), and the stock set aside to fill them. */
+type Pending = { quantity: number; value: number; reserved: Reserved[] };
 type Pricing = { value: number; cost: CostQuality; source: Source; linkedLayerId?: Id<'stockValuationLayers'> };
 type Part = { quantity: number; value: number; cost: CostQuality };
 /** Whose value effect a row records: a movement, or the item's balance itself (a seed or a method merge). */
@@ -59,6 +63,8 @@ const REVERSAL_OUT_KINDS = new Set<Kind>(['correction', 'supplier_return']);
 const FILLS_PER_CALL = 500;
 /** An item that runs out under moving average: every earlier unit's share is gone (e^−1000 is 0). */
 const EMPTIED = 1000;
+/** A share smaller than this (a millionth of a unit) moves no satang: the row's estimate no longer counts. */
+const SHARE_EPSILON = 1e-6;
 
 /** `-value` without a negative zero: a row worth nothing is stored as 0. */
 const negative = (value: number) => 0 - value;
@@ -75,11 +81,12 @@ const averageShare = (values: ValuesState, method: CostMethod, units: number) =>
 /**
  * Whether a row belongs on Needs a cost: a branch stock row whose cost isn't actual while its estimate still counts in
  * the value. FIFO: while it holds units (issued units take their estimate with them). Moving average: also after its
- * units are issued, while its share of the blended value lasts, which is until the item runs out.
+ * units are gone, while it has a share of the blended value, which lasts until the item runs out. The share is below
+ * zero when more of its units went back (to the supplier, at its own cost) than the average still held of it.
  */
 function listedNow(row: Pick<LayerFields, 'scope' | 'cost' | 'remainingQty' | 'averageUnits' | 'averageAt'>, values: ValuesState) {
   if (row.scope !== 'branch' || row.cost === 'actual' || row.remainingQty < 0) return false;
-  return row.remainingQty > 0 || (values.method === 'average' && (blendedUnits(row, values) ?? 0) > 0);
+  return row.remainingQty > 0 || (values.method === 'average' && Math.abs(blendedUnits(row, values) ?? 0) > SHARE_EPSILON);
 }
 
 /** Adds (1) or removes (−1) a listed row's part of its item's counts. */
@@ -97,11 +104,24 @@ function tally(values: ValuesState, row: Pick<LayerFields, 'listed' | 'branchId'
 /** The quality of what the item's value holds: the worst cost among its listed rows. */
 const listedQuality = (values: ValuesState) => averageQuality({ estimated: values.estimatedRows, missing: values.missingRows });
 
-/** What an average issue takes from: the item's stock, without deficits still waiting for the scheduled fill. */
-function averageBasis(values: ValuesState) {
+/** The stock the item's rows hold: its total without the deficits still waiting for the scheduled fill. */
+function heldStock(values: ValuesState) {
   return values.pending
     ? { quantity: values.quantity - values.pending.quantity, value: values.value - values.pending.value }
     : { quantity: values.quantity, value: values.value };
+}
+
+const reservedTotal = (values: ValuesState) => (values.pending?.reserved ?? []).reduce(
+  (sum, part) => ({ quantity: sum.quantity + part.quantity, value: sum.value + part.value }), { quantity: 0, value: 0 });
+
+/**
+ * What an average issue takes from: the stock without what is set aside for waiting deficits, which is what an
+ * uncapped fill would have left on hand.
+ */
+function averageBasis(values: ValuesState) {
+  const held = heldStock(values);
+  const reserved = reservedTotal(values);
+  return { quantity: held.quantity - reserved.quantity, value: held.value - reserved.value };
 }
 
 /** A row's own unit cost: what it holds, else its entered or balance cost, else what it came in at. */
@@ -122,7 +142,7 @@ export function readStockValues(ctx: QueryCtx, branchId: Id<'branches'>, variant
 type OpenRowsOptions = {
   /** At most this many rows. */
   limit?: number;
-  /** Actual rows first, then the rest (each oldest first): moving average keeps estimates in stock longest. */
+  /** By cost: actual rows, then estimated, then missing (each oldest first). Moving average keeps estimates in stock longest. */
   actualFirst?: boolean;
 };
 
@@ -183,24 +203,35 @@ async function writeValues(ctx: MutationCtx, values: ValuesState) {
 
 const byOpenSign = (sign: 'stock' | 'deficit') => (row: Row) => sign === 'stock' ? row.remainingQty > 0 : row.remainingQty < 0;
 
-/** Picks open rows of a sign until they cover `need` (actual ones first when asked), at most `limit`. */
+const COST_ORDER: CostQuality[] = ['actual', 'estimated', 'missing'];
+
+/**
+ * Picks open rows of a sign until they cover `need`, at most `limit`: oldest first, or with `actualFirst` actual rows,
+ * then estimated, then missing (each oldest first). `add` says when what it has seen covers the need: the live store
+ * reads each cost in turn and stops there; the backfill's store offers every open row, oldest first, and by cost it
+ * ignores the answer. Either way `rows` picks the same rows.
+ */
 function pickRows(sign: 'stock' | 'deficit', need: number, { limit = Number.POSITIVE_INFINITY, actualFirst = false }: OpenRowsOptions) {
-  const rows: Row[] = [];
-  const later: Row[] = [];
+  const seen: Row[] = [];
   let covered = 0;
   return {
-    /** Takes a row; returns true once enough are taken. */
     add(row: Row) {
       if (!byOpenSign(sign)(row)) return false;
-      if (actualFirst && row.cost !== 'actual') {
-        later.push(row);
-        return false;
-      }
-      rows.push(row);
+      seen.push(row);
       covered += Math.abs(row.remainingQty);
-      return covered >= need || rows.length >= limit;
+      return covered >= need || seen.length >= limit;
     },
-    rows: () => [...rows, ...later].slice(0, limit),
+    rows() {
+      const ordered = actualFirst ? COST_ORDER.flatMap(cost => seen.filter(row => row.cost === cost)) : seen;
+      const picked: Row[] = [];
+      let taken = 0;
+      for (const row of ordered) {
+        if (taken >= need || picked.length >= limit) break;
+        picked.push(row);
+        taken += Math.abs(row.remainingQty);
+      }
+      return picked;
+    },
   };
 }
 
@@ -217,13 +248,20 @@ function liveStore(ctx: MutationCtx, variantId: Id<'productVariants'>, method: C
     saveValues: values => writeValues(ctx, values),
     async openRows(branchId, sign, need, options = {}) {
       const budget = readBudget(ctx);
-      budget.range();
       const pick = pickRows(sign, need, options);
-      for await (const row of ctx.db.query('stockValuationLayers').withIndex('by_scope_and_branchId_and_variantId_and_open', q =>
-        q.eq('scope', 'branch').eq('branchId', branchId).eq('variantId', variantId).eq('open', true))) {
-        budget.document(row);
-        budget.assert();
-        if (pick.add(row)) break;
+      // By cost, one range per cost: actual rows are read first, however many older estimates are open.
+      const ranges = options.actualFirst
+        ? COST_ORDER.map(cost => ctx.db.query('stockValuationLayers').withIndex('by_scope_and_branchId_and_variantId_and_open_and_cost', q =>
+          q.eq('scope', 'branch').eq('branchId', branchId).eq('variantId', variantId).eq('open', true).eq('cost', cost)))
+        : [ctx.db.query('stockValuationLayers').withIndex('by_scope_and_branchId_and_variantId_and_open', q =>
+          q.eq('scope', 'branch').eq('branchId', branchId).eq('variantId', variantId).eq('open', true))];
+      ranges: for (const range of ranges) {
+        budget.range();
+        for await (const row of range) {
+          budget.document(row);
+          budget.assert();
+          if (pick.add(row)) break ranges;
+        }
       }
       return pick.rows();
     },
@@ -300,7 +338,7 @@ export function memoryStore(ctx: MutationCtx, variantId: Id<'productVariants'>, 
     async openRows(branchId, sign, need, options = {}) {
       const pick = pickRows(sign, need, options);
       for (const row of open.get(branchId) ?? []) {
-        if (row.open && pick.add(row)) break;
+        if (row.open && pick.add(row) && !options.actualFirst) break;
       }
       return pick.rows();
     },
@@ -395,22 +433,23 @@ function rowFor(origin: Origin, values: ValuesState, fields: Pick<NewRow, 'quant
   return { scope: 'branch', branchId: values.branchId, variantId: values.variantId, ...from, remainingQty: 0, remainingValue: 0, open: false, ...fields };
 }
 
-const QUALITY_ORDER: CostQuality[] = ['actual', 'estimated', 'missing'];
-
 /**
  * A changed company method takes effect per item on its next movement (and through the scheduled merge): open stock
  * rows merge into one balance row per cost quality, Odoo's empty-and-replenish without a change in value. The stock's
  * total is authoritative, so it is shared by quantity across the costed groups; units with no cost stay at none
  * unless they are all there is. Estimates still in a moving average after their own units left go into the merged
- * stock's cost, so it stays on Needs a cost until someone enters them.
+ * stock's cost, so it stays on Needs a cost until someone enters them. A new moving average starts a new blend: rows
+ * from an earlier one have no share in it.
  */
 async function followMethod(store: Store, values: ValuesState, method: CostMethod, at: number) {
   if (values.method === method) return;
   const rows = await store.openRows(values.branchId, 'stock', Number.POSITIVE_INFINITY);
-  const held = values.method === 'average' ? (await store.listedRows(values.branchId, FILLS_PER_CALL)).filter(row => row.remainingQty === 0) : [];
-  const heldCost = held.reduce<CostQuality>((worst, row) => worstQuality(worst, row.cost), 'actual');
+  // Listed rows that are not open stock: estimates the average still holds after their own units left.
+  const listedHere = (cost: CostQuality) => rows.filter(row => row.listed && row.cost === cost).length;
+  const heldCost: CostQuality = values.method !== 'average' ? 'actual'
+    : values.missingRows > listedHere('missing') ? 'missing' : values.estimatedRows > listedHere('estimated') ? 'estimated' : 'actual';
   values.method = method;
-  values.averageLog = method === 'average' ? values.averageLog ?? 0 : undefined;
+  if (method === 'average') values.averageLog = (values.averageLog ?? 0) + EMPTIED;
   const groups = new Map<CostQuality, number>();
   let rowsValue = 0;
   for (const row of rows) {
@@ -419,11 +458,13 @@ async function followMethod(store: Store, values: ValuesState, method: CostMetho
     rowsValue += row.remainingValue;
     await setRow(store, values, row, { remainingQty: 0, remainingValue: 0, open: false });
   }
-  const merged = QUALITY_ORDER.filter(cost => groups.has(cost)).map(cost => ({ cost, quantity: groups.get(cost)! }));
+  const merged = COST_ORDER.filter(cost => groups.has(cost)).map(cost => ({ cost, quantity: groups.get(cost)! }));
   const units = merged.reduce((sum, group) => sum + group.quantity, 0);
   // The stock's value without deficits still waiting for the scheduled fill; else what the rows themselves hold.
-  const basis = averageBasis(values);
-  let left = units === basis.quantity ? basis.value : rowsValue;
+  const held = heldStock(values);
+  let left = units === held.quantity ? held.value : rowsValue;
+  // Stock set aside for those deficits leaves at its own cost, so only the rest shares in a new average.
+  const shared = units > 0 ? Math.max(0, averageBasis(values).quantity) / units : 0;
   const costed = merged.some(group => group.cost !== 'missing') ? merged.filter(group => group.cost !== 'missing') : merged;
   let leftUnits = costed.reduce((sum, group) => sum + group.quantity, 0);
   for (const group of merged) {
@@ -435,7 +476,7 @@ async function followMethod(store: Store, values: ValuesState, method: CostMetho
     }
     await addRow(store, values, rowFor({ at }, values, {
       quantity: 0, value: 0, remainingQty: group.quantity, remainingValue: value, open: true, cost: group.cost, source: 'merge',
-      costNow: { value, quantity: group.quantity }, ...averageShare(values, method, group.quantity),
+      costNow: { value, quantity: group.quantity }, ...averageShare(values, method, group.quantity * Math.min(1, shared)),
     }));
   }
   await unlistGone(store, values, at);
@@ -445,7 +486,9 @@ async function followMethod(store: Store, values: ValuesState, method: CostMetho
  * Inbound: fill deficits first (correcting the issues that made them, Odoo's vacuum), then open a row for the rest. A
  * deficit that a fill closes takes the worst cost its fills came at. Past the call's fill budget the rest of the
  * deficits are left to a scheduled run (`pending`), and the inbound opens a row for what it didn't fill. While a
- * scheduled fill is pending, an inbound fills nothing: the stock before it fills the deficits first.
+ * scheduled fill is pending, an inbound fills nothing itself: the stock before it fills the deficits first. Either
+ * way, what the waiting deficits will take is set aside (`reserved`) at the inbound's own cost, as an uncapped fill
+ * would have taken it, and has no share in a moving average.
  */
 async function receive(store: Store, values: ValuesState, method: CostMethod, origin: Origin, quantity: number, pricing: Pricing) {
   let rest = { quantity, value: pricing.value };
@@ -479,14 +522,21 @@ async function receive(store: Store, values: ValuesState, method: CostMethod, or
     }
     rest = plan.rest;
     if (found.length > deficits.length && rest.quantity > 0) {
-      values.pending = { quantity: values.quantity + filled.quantity, value: values.value - filled.estimate };
+      values.pending = { quantity: values.quantity + filled.quantity, value: values.value - filled.estimate, reserved: [] };
       await store.deferFill(values.branchId, at);
+    }
+  }
+  let reserved = 0;
+  if (values.pending && rest.quantity > 0) {
+    reserved = Math.min(rest.quantity, Math.max(0, -values.pending.quantity - reservedTotal(values).quantity));
+    if (reserved > 0) {
+      values.pending.reserved.push({ quantity: reserved, value: proportionalValue(rest.value, reserved, rest.quantity), cost: pricing.cost, at });
     }
   }
   await addRow(store, values, rowFor(origin, values, {
     quantity, value: pricing.value, remainingQty: rest.quantity, remainingValue: rest.value, open: rest.quantity > 0,
     cost: pricing.cost, source: pricing.source, ...(pricing.linkedLayerId ? { linkedLayerId: pricing.linkedLayerId } : {}),
-    ...averageShare(values, method, rest.quantity),
+    ...averageShare(values, method, rest.quantity - reserved),
   }));
   values.quantity += quantity;
   values.value += pricing.value + corrections;
@@ -540,9 +590,11 @@ async function issue(store: Store, values: ValuesState, method: CostMethod, move
         if (original && rate) {
           taken = emptied ? basis.value : Math.min(valueAt(rate, covered), basis.value);
           cost = (first ?? original).cost;
-          // Units returned at their own cost take their share of the average with them, nobody else's.
-          const units = blendedUnits(original, values);
-          if (units !== undefined) await setRow(store, values, original, { averageUnits: Math.max(0, units - covered), averageAt: values.averageLog ?? 0 });
+          // Units returned at their own cost take their share of the average with them, nobody else's. More can go back
+          // than the average still holds of the row (actual rows leave first): its share then turns negative, and its
+          // estimate still counts, the other way.
+          const units = blendedUnits(original, values) ?? 0;
+          await setRow(store, values, original, { averageUnits: units - covered, averageAt: values.averageLog ?? 0 });
           if (emptied) shrinkShares(values, covered, basis.quantity);
         } else {
           taken = averageIssue(basis, covered);
@@ -575,7 +627,7 @@ async function issue(store: Store, values: ValuesState, method: CostMethod, move
     cost = cost ? worstQuality(cost, deficitCost) : deficitCost;
     // Stock is still waiting to fill earlier deficits: this one joins them for the scheduled fill.
     if (values.pending) {
-      values.pending = { quantity: values.pending.quantity - deficit, value: values.pending.value - estimate };
+      values.pending = { ...values.pending, quantity: values.pending.quantity - deficit, value: values.pending.value - estimate };
       await store.deferFill(values.branchId, movement.createdAt);
     }
   }
@@ -746,9 +798,10 @@ export async function valueStockMovement(ctx: MutationCtx, movement: ValuedMovem
 
 /**
  * Enter a cost for a listed row: revalue it in a linked row (Odoo's Adjust Valuation). FIFO: the row's units change
- * from what they hold to the new price. Moving average: the item's value moves by the change per unit × the row's
- * units still blended into it, which is what re-running the history with the right cost would leave on hand, even
- * when the row's own units are already issued; issued units keep their cost and flag either way.
+ * from what they hold to the new price. Moving average: the item's value moves by the change per unit (over the row's
+ * whole cost) × the row's units still blended into it, which is what re-running the history with the right cost would
+ * leave on hand, even when the row's own units are already issued, and negative after a return took back more than
+ * its share; issued units keep their cost and flag either way.
  */
 export async function revalueLayer(ctx: MutationCtx, args: {
   layerId: Id<'stockValuationLayers'>; branchId: Id<'branches'>; price: { unitCost: number; pack?: PurchasePack }; actor: string; reason: string;
@@ -771,9 +824,13 @@ export async function revalueLayer(ctx: MutationCtx, args: {
   // A pack price rounds half up over the pack size, the same rule purchasing values packs by (#296).
   const priced = ledgerValue(purchaseValue(was.quantity, args.price).value);
   if (!priced) stockError('INVALID_STOCK_COST', 'Enter a cost of zero or more.');
-  const units = method === 'average' ? blendedUnits(row, values) : undefined;
-  const change = priced.value - was.value;
-  const delta = units === undefined || Math.abs(units - was.quantity) < 1e-9 ? change : Math.round((change * units) / was.quantity);
+  // A row with no share (all its units set aside for deficits, filled at its estimate) moves nothing under average.
+  const units = method === 'average' ? blendedUnits(row, values) ?? 0 : undefined;
+  // The row's whole cost, so the change per unit doesn't rest on a rounded remainder of a few units.
+  const own = row.costNow && row.costNow.quantity > 0 ? row.costNow : row.quantity > 0 ? { value: row.value, quantity: row.quantity } : was;
+  const ownPriced = ledgerValue(purchaseValue(own.quantity, args.price).value);
+  if (!ownPriced) stockError('INVALID_STOCK_COST', 'Enter a cost of zero or more.');
+  const delta = units === undefined ? priced.value - was.value : Math.round(((ownPriced.value - own.value) * units) / own.quantity);
   await addRow(store, values, {
     scope: 'branch', branchId: row.branchId, variantId: row.variantId,
     ...(row.movementId ? { movementId: row.movementId, kind: row.kind } : { kind: 'opening' as const }), createdAt: now,
@@ -781,9 +838,9 @@ export async function revalueLayer(ctx: MutationCtx, args: {
     linkedLayerId: row._id, actor: args.actor, reason: args.reason,
   });
   values.value += delta;
-  if (priced.value > 0) values.lastCost = { value: priced.value, quantity: was.quantity };
+  if (ownPriced.value > 0) values.lastCost = { value: ownPriced.value, quantity: own.quantity };
   await setRow(store, values, row, {
-    remainingValue: row.remainingQty > 0 ? priced.value : 0, cost: 'actual', costNow: { value: priced.value, quantity: was.quantity },
+    remainingValue: row.remainingQty > 0 ? priced.value : 0, cost: 'actual', costNow: { value: ownPriced.value, quantity: own.quantity },
   });
   await store.saveValues(values);
   return { revaluation: delta, units: row.remainingQty };
@@ -801,12 +858,32 @@ export async function mergeForMethod(ctx: MutationCtx, row: Doc<'stockValues'>) 
   await store.saveValues(values);
 }
 
+/** Takes up to `quantity` units of the set-aside stock, oldest first: their value (each part's last unit exact), worst cost and latest time. */
+function takeReserved(pending: Pending, quantity: number) {
+  let left = quantity;
+  let value = 0;
+  let cost: CostQuality = 'actual';
+  let at = 0;
+  while (left > 0 && pending.reserved.length) {
+    const part = pending.reserved[0];
+    const units = Math.min(left, part.quantity);
+    const share = proportionalValue(part.value, units, part.quantity);
+    value += share;
+    cost = worstQuality(cost, part.cost);
+    at = Math.max(at, part.at);
+    left -= units;
+    if (units === part.quantity) pending.reserved.shift();
+    else pending.reserved[0] = { ...part, quantity: part.quantity - units, value: part.value - share };
+  }
+  return { quantity: quantity - left, value, cost, at };
+}
+
 /**
  * The scheduled run after an inbound or an emptying went past its budget: unlist rows whose estimate is gone, then
- * fill the deficits waiting beside stock from it, oldest first, with a correction on each original issue dated when
- * the cost became known: `at` (the inbound's time), or the stock's or the issue's own time if later. FIFO takes the
- * rows' own costs; moving average takes the stock's average, as an issue would. Returns whether it used its whole
- * budget (so more may remain).
+ * fill the waiting deficits, oldest first, from the stock set aside for them, as the uncapped inbound would have: at
+ * that inbound's own cost under moving average (FIFO takes the rows' own costs, oldest first), with a correction on
+ * each original issue dated when the cost became known (the inbound's time, or the issue's own if later). Returns
+ * whether it used its whole budget (so more may remain).
  */
 export async function fillPendingDeficits(ctx: MutationCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>, at: number) {
   const gate = await valuationGate(ctx);
@@ -817,33 +894,29 @@ export async function fillPendingDeficits(ctx: MutationCtx, branchId: Id<'branch
   const before = JSON.stringify(values);
   await followMethod(store, values, method, at);
   await unlistGone(store, values, at);
-  const deficits = await store.openRows(branchId, 'deficit', Number.POSITIVE_INFINITY, { limit: Math.max(0, store.fillsLeft()) });
+  const pending = values.pending;
+  const available = pending ? reservedTotal(values).quantity : 0;
+  const deficits = available > 0 ? await store.openRows(branchId, 'deficit', available, { limit: Math.max(0, store.fillsLeft()) }) : [];
   const owed = deficits.reduce((sum, row) => sum - row.remainingQty, 0);
-  const stock = owed > 0 ? await store.openRows(branchId, 'stock', owed, { actualFirst: method === 'average' }) : [];
+  // The rows that hold the set-aside units: FIFO's values, and under average where the units leave from.
+  const stock = owed > 0 ? await store.openRows(branchId, 'stock', Math.min(owed, available), { actualFirst: method === 'average' }) : [];
   let filledRows = 0;
-  for (const deficit of deficits) {
-    const plan = drainPlan(stock, -deficit.remainingQty);
-    if (plan.quantity === 0) break;
-    const basis = averageBasis(values);
-    let cost: CostQuality = method === 'average' ? listedQuality(values) : 'actual';
-    // The cost became known when the stock that fills the deficit came in (a later inbound's stock, at its own time).
-    let known = Math.max(at, deficit.createdAt);
+  for (const deficit of pending ? deficits : []) {
+    const part = takeReserved(pending!, -deficit.remainingQty);
+    if (part.quantity === 0) break;
+    const plan = drainPlan(stock, part.quantity);
+    if (plan.quantity !== part.quantity) console.error('Stock valuation rows do not hold the stock set aside for deficits', variantId, branchId);
+    let cost: CostQuality = method === 'average' ? part.cost : 'actual';
     for (const take of plan.takes) {
       const row = stock[take.index];
       if (method === 'fifo') cost = worstQuality(cost, row.cost);
-      known = Math.max(known, row.createdAt);
       const remainingQty = row.remainingQty - take.quantity;
       await setRow(store, values, row, { remainingQty, remainingValue: row.remainingValue - take.value, open: remainingQty !== 0 });
     }
-    let value = plan.value;
-    let emptied = false;
-    if (method === 'average') {
-      value = averageIssue(basis, Math.min(plan.quantity, basis.quantity));
-      emptied = shrinkShares(values, plan.quantity, basis.quantity);
-    }
-    const estimate = proportionalValue(deficit.remainingValue, plan.quantity, -deficit.remainingQty);
+    const value = method === 'average' ? part.value : plan.value;
+    const estimate = proportionalValue(deficit.remainingValue, part.quantity, -deficit.remainingQty);
     const correction = 0 - value - estimate;
-    const remainingQty = deficit.remainingQty + plan.quantity;
+    const remainingQty = deficit.remainingQty + part.quantity;
     const filledCost = worstQuality(deficit.filledCost ?? 'actual', cost);
     await setRow(store, values, deficit, {
       remainingQty, remainingValue: deficit.remainingValue - estimate, open: remainingQty !== 0, filledCost,
@@ -851,17 +924,17 @@ export async function fillPendingDeficits(ctx: MutationCtx, branchId: Id<'branch
     });
     await addRow(store, values, {
       scope: 'branch', branchId, variantId, ...(deficit.movementId ? { movementId: deficit.movementId } : {}), kind: deficit.kind,
-      createdAt: known, quantity: 0, value: correction, remainingQty: 0, remainingValue: 0, open: false, cost,
+      createdAt: Math.max(part.at, deficit.createdAt), quantity: 0, value: correction, remainingQty: 0, remainingValue: 0, open: false, cost,
       source: 'correction', linkedLayerId: deficit._id,
     });
     values.value += correction;
-    if (values.pending) values.pending = { quantity: values.pending.quantity + plan.quantity, value: values.pending.value - estimate };
+    pending!.quantity += part.quantity;
+    pending!.value -= estimate;
     filledRows++;
-    if (emptied) await unlistGone(store, values, at);
   }
   store.useFills(filledRows);
   const more = store.fillsLeft() <= 0;
-  // Nothing more to fill (no deficit left, or no stock to fill one): what is left is an ordinary deficit.
+  // Nothing more to fill (no deficit left, or no stock set aside for one): what is left is an ordinary deficit.
   if (!more) values.pending = undefined;
   if (JSON.stringify(values) !== before) await store.saveValues(values);
   return more;

@@ -38,8 +38,8 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
   return (
     <div {...tabPanelProps("valuation-view", "needsCost")} className="grid gap-3">
       <p className="text-sm text-muted-foreground">
-        Units with an estimated or missing cost, and under moving average estimates already used up that still count in the
-        average. Enter what they cost; units already sold keep the cost they left at.
+        Units with an estimated or missing cost, and under moving average estimates already used up or returned that still
+        count in the average. Enter what they cost; units already sold keep the cost they left at.
       </p>
       <Card className="overflow-hidden">
         {status === "LoadingFirstPage" ? (
@@ -58,7 +58,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
                   </span>
                   <span className="text-xs">
                     {row.usedUp
-                      ? `Used up, still in the average · ${formatPackQuantity(row.unitCost.quantity, row)} came in ${row.cost === "missing" ? "with no cost" : `estimated at ${formatStockCost(row.unitCost.value)}`}`
+                      ? `${row.returned ? "Returned to supplier, still affects the average" : "Used up, still in the average"} · ${formatPackQuantity(row.unitCost.quantity, row)} came in ${row.cost === "missing" ? "with no cost" : `estimated at ${formatStockCost(row.unitCost.value)}`}`
                       : `${formatPackQuantity(row.remainingQty, row)} · ${row.cost === "missing" ? "No cost" : `Estimated ${formatStockCost(row.remainingValue)}`}`}
                   </span>
                 </div>
@@ -90,7 +90,7 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
   const parsed = parseOptionalSatang(price);
   const perLabel = per === "pack" && pack ? pack.label : unit ?? "unit";
   // The value the server will give these units: per unit, or per pack rounded half up as purchasing does. A used-up
-  // row's units are gone, so its cost moves the average by its share instead: no preview for it.
+  // (or returned) row's units are gone, so its cost moves the average by its share instead: no preview for it.
   const preview = !row.usedUp && parsed.ok && parsed.value !== undefined
     ? purchaseValue(row.remainingQty, { unitCost: parsed.value, pack: per === "pack" ? pack : undefined }).value
     : null;
@@ -129,7 +129,7 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
         <>
           <SheetTitle>Enter cost</SheetTitle>
           <SheetDescription>
-            {row.itemLabel} · {row.usedUp ? `${formatPackQuantity(row.unitCost.quantity, row)}, used up` : `${formatPackQuantity(row.remainingQty, row)} in stock`}
+            {row.itemLabel} · {row.usedUp ? `${formatPackQuantity(row.unitCost.quantity, row)}, ${row.returned ? "returned to supplier" : "used up"}` : `${formatPackQuantity(row.remainingQty, row)} in stock`}
           </SheetDescription>
         </>
       }
@@ -151,9 +151,11 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
           <NumberField id="enter-cost-price" prefix="฿" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} />
         </div>
         <p className="text-sm text-muted-foreground">
-          {row.usedUp
-            ? "These units are used up but their estimate is still part of the average, so the stock's value moves by their share."
-            : "Only units still in stock change value."}{" "}
+          {row.returned
+            ? "These units went back to the supplier at their estimate, which took more out of the average than they had put in, so the stock's value moves the other way."
+            : row.usedUp
+              ? "These units are used up but their estimate is still part of the average, so the stock's value moves by their share."
+              : "Only units still in stock change value."}{" "}
           Units that already left keep the cost they left at, marked {row.cost === "missing" ? "No cost" : "Estimated"}.
         </p>
         <ReasonField id="enter-cost-reason" value={reason} onChange={setReason} chips={COST_REASONS} maxLength={500} />
