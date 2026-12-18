@@ -224,11 +224,12 @@ describe("Pay tab", () => {
     expect(document.querySelector("h1, h2")?.textContent).toBe("PayOwner only");
     expect(document.body.textContent).toContain("Salary, commission and levels for the spa team. Staff see only their own.");
     expect([...document.querySelectorAll('[role="tab"]')].map((button) => button.textContent)).toEqual(["Month", "Levels", "Commission groups", "Level-up rules"]);
-    // Month summary still has its placeholder while PayRequests renders only when pending items exist.
+    // Month loads its report; no placeholder is left.
     expect(panel().id).toBe("staff-pay-panel-month");
     expect(panel().getAttribute("aria-labelledby")).toBe("staff-pay-tab-month");
     expect(tab("Month").getAttribute("aria-selected")).toBe("true");
-    expect(stubs()).toHaveLength(1);
+    expect(stubs()).toHaveLength(0);
+    expect(panel().querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Loading the month");
     for (const [section, label] of [
       ["levels", "Loading levels"],
       ["groups", "Loading commission groups"],
