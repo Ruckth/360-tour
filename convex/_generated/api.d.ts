@@ -485,8 +485,10 @@ import type * as services_maintenance from "../services/maintenance.js";
 import type * as services_model from "../services/model.js";
 import type * as services_pay_commission from "../services/pay/commission.js";
 import type * as services_pay_levels from "../services/pay/levels.js";
+import type * as services_pay_me from "../services/pay/me.js";
 import type * as services_pay_metricSnapshots from "../services/pay/metricSnapshots.js";
 import type * as services_pay_plans from "../services/pay/plans.js";
+import type * as services_pay_profile from "../services/pay/profile.js";
 import type * as services_pay_programme from "../services/pay/programme.js";
 import type * as services_payments_stripe from "../services/payments/stripe.js";
 import type * as services_private_addOns from "../services/private/addOns.js";
@@ -502,6 +504,7 @@ import type * as services_private_pay_ledger from "../services/private/pay/ledge
 import type * as services_private_pay_levels from "../services/private/pay/levels.js";
 import type * as services_private_pay_metrics from "../services/private/pay/metrics.js";
 import type * as services_private_pay_plans from "../services/private/pay/plans.js";
+import type * as services_private_pay_profile from "../services/private/pay/profile.js";
 import type * as services_private_pay_programme from "../services/private/pay/programme.js";
 import type * as services_private_photos from "../services/private/photos.js";
 import type * as services_private_profitHistory from "../services/private/profitHistory.js";
@@ -644,6 +647,7 @@ import type * as shared_staffPay_commission from "../shared/staffPay/commission.
 import type * as shared_staffPay_lines from "../shared/staffPay/lines.js";
 import type * as shared_staffPay_metrics from "../shared/staffPay/metrics.js";
 import type * as shared_staffPay_plans from "../shared/staffPay/plans.js";
+import type * as shared_staffPay_profile from "../shared/staffPay/profile.js";
 import type * as shared_staffPay_programme from "../shared/staffPay/programme.js";
 import type * as shared_staffPay_rates from "../shared/staffPay/rates.js";
 import type * as shared_staffPay_rules from "../shared/staffPay/rules.js";
@@ -1143,8 +1147,10 @@ declare const fullApi: ApiFromModules<{
   "services/model": typeof services_model;
   "services/pay/commission": typeof services_pay_commission;
   "services/pay/levels": typeof services_pay_levels;
+  "services/pay/me": typeof services_pay_me;
   "services/pay/metricSnapshots": typeof services_pay_metricSnapshots;
   "services/pay/plans": typeof services_pay_plans;
+  "services/pay/profile": typeof services_pay_profile;
   "services/pay/programme": typeof services_pay_programme;
   "services/payments/stripe": typeof services_payments_stripe;
   "services/private/addOns": typeof services_private_addOns;
@@ -1160,6 +1166,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/pay/levels": typeof services_private_pay_levels;
   "services/private/pay/metrics": typeof services_private_pay_metrics;
   "services/private/pay/plans": typeof services_private_pay_plans;
+  "services/private/pay/profile": typeof services_private_pay_profile;
   "services/private/pay/programme": typeof services_private_pay_programme;
   "services/private/photos": typeof services_private_photos;
   "services/private/profitHistory": typeof services_private_profitHistory;
@@ -1302,6 +1309,7 @@ declare const fullApi: ApiFromModules<{
   "shared/staffPay/lines": typeof shared_staffPay_lines;
   "shared/staffPay/metrics": typeof shared_staffPay_metrics;
   "shared/staffPay/plans": typeof shared_staffPay_plans;
+  "shared/staffPay/profile": typeof shared_staffPay_profile;
   "shared/staffPay/programme": typeof shared_staffPay_programme;
   "shared/staffPay/rates": typeof shared_staffPay_rates;
   "shared/staffPay/rules": typeof shared_staffPay_rules;

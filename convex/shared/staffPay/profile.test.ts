@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import { resortDateTime } from '../time';
+import type { PlanChange } from './plans';
+import { PAY_DEFAULTS, type PayProgramme } from './programme';
+import {
+  amountThrough, byType, chartMonths, dailySeries, isNewLevel, levelSince, monthSalary, payHistory, rateChangeText,
+  samePointLastMonth, tenureText, typeSubtitle,
+} from './profile';
+
+const row = (effectiveFrom: string, change: PlanChange, recordedAt = 1, status: 'active' | 'cancelled' = 'active') =>
+  ({ effectiveFrom, recordedAt, status, change });
+const monthly = (amount: number) => ({ kind: 'monthly', amount }) as const;
+
+describe('monthSalary', () => {
+  it('prorates monthly salaries by calendar day over each part of the month', () => {
+    const rows = [row('2026-11-01', { salary: monthly(1_500_000) }), row('2026-12-16', { salary: monthly(1_860_000) })];
+    // 15 days at 15,000 and 16 days at 18,600 out of 31.
+    expect(monthSalary(rows, '2026-12', '2026-12-10')).toEqual({
+      salary: monthly(1_500_000), monthFigure: Math.round(1_500_000 * 15 / 31 + 1_860_000 * 16 / 31),
+    });
+    expect(monthSalary(rows, '2026-11', '2026-12-10').monthFigure).toBe(1_500_000);
+  });
+
+  it('counts only the days a monthly plan was in force, and has no figure for a daily or hourly rate', () => {
+    expect(monthSalary([row('2026-12-11', { salary: monthly(3_100_000) })], '2026-12', '2026-12-20').monthFigure).toBe(2_100_000);
+    expect(monthSalary([row('2026-12-01', { salary: { kind: 'daily', amount: 60_000 } })], '2026-12', '2026-12-20'))
+      .toEqual({ salary: { kind: 'daily', amount: 60_000 }, monthFigure: null });
+    expect(monthSalary([], '2026-12', '2026-12-20')).toEqual({ salary: { kind: 'none', amount: 0 }, monthFigure: 0 });
+    // Cancelled rows don't count.
+    expect(monthSalary([row('2026-12-01', { salary: monthly(1_000_000) }, 1, 'cancelled')], '2026-12', '2026-12-20').monthFigure).toBe(0);
+  });
+});
+
+describe('levelSince', () => {
+  it('is the start of the current run of the level', () => {
+    const rows = [
+      row('2025-03-03', { levelId: 'trainee' }),
+      row('2025-06-01', { levelId: 'therapist' }),
+      row('2026-03-01', { salary: monthly(1) }),
+      row('2026-04-01', { levelId: 'therapist' }),
+      row('2027-01-01', { levelId: 'senior' }),
+    ];
+    expect(levelSince(rows, '2026-12-16', 'therapist')).toBe('2025-06-01');
+    expect(levelSince(rows, '2027-01-02', 'senior')).toBe('2027-01-01');
+    expect(levelSince(rows, '2026-12-16', 'senior')).toBeNull();
+    expect(levelSince([], '2026-12-16', 'senior')).toBeNull();
+  });
+});
+
+describe('small rules', () => {
+  it('writes tenure, the same point last month and new-level days', () => {
+    expect(tenureText('2025-03-03', '2026-12-16')).toBe('1 yr 9 mo');
+    expect(tenureText('2025-12-16', '2026-12-16')).toBe('1 yr');
+    expect(tenureText('2026-12-10', '2026-12-16')).toBe('Under a month');
+    expect(samePointLastMonth('2026-12-16')).toBe('2026-11-16');
+    expect(samePointLastMonth('2026-03-31')).toBe('2026-02-28');
+    expect(isNewLevel('2027-01-01', '2027-01-07')).toBe(true);
+    expect(isNewLevel('2027-01-01', '2027-01-08')).toBe(false);
+    expect(isNewLevel('2027-01-01', '2026-12-31')).toBe(false);
+    expect(isNewLevel(null, '2027-01-01')).toBe(false);
+  });
+
+  it('writes the per-type subtitles', () => {
+    expect(typeSubtitle('service', 44, 6_840_000)).toBe('44 treatments · ฿68,400 after discounts');
+    expect(typeSubtitle('product', 1, 69_000)).toBe('1 item · ฿690');
+    expect(typeSubtitle('session', 9, 0)).toBe('9 prepaid sessions');
+    expect(typeSubtitle('stayAddon', 0, 0)).toBe('None this month');
+  });
+
+  it('says what a level-up changed in the rates', () => {
+    const none = { kind: 'none' } as const;
+    const before = { service: { kind: 'percent', bps: 1000 }, product: none, package: none, session: { kind: 'fixed', amount: 10_000 }, stayAddon: none } as const;
+    const after = { ...before, service: { kind: 'percent', bps: 1200 }, session: { kind: 'fixed', amount: 12_000 } } as const;
+    expect(rateChangeText(before, after)).toBe('Services now earn 12% and each prepaid session now earns ฿120.');
+    expect(rateChangeText(before, before)).toBeNull();
+  });
+});
+
+describe('commission sums', () => {
+  const entry = (saleType: 'service' | 'product', amount: number, date: string, base = amount * 10, units = 1) =>
+    ({ saleType, amount, base, units, eventAt: resortDateTime(date, '23:30') });
+  const entries = [entry('service', 28_000, '2026-12-16'), entry('product', 6_900, '2026-12-15'), entry('service', -28_000, '2026-12-16', -280_000, -1),
+    entry('service', 16_000, '2026-11-10'), entry('service', 9_000, '2026-11-20')];
+
+  it('totals by type and by resort day over 60 days, oldest first', () => {
+    expect(byType(entries).service).toEqual({ amount: 25_000, base: 250_000, units: 2 });
+    const series = dailySeries(entries, '2026-12-16');
+    expect(series).toHaveLength(60);
+    expect(series[0]!.date).toBe('2026-10-18');
+    expect(series[59]).toEqual({ date: '2026-12-16', parts: [0, 0, 0, 0, 0] });
+    expect(series[58]).toEqual({ date: '2026-12-15', parts: [0, 6_900, 0, 0, 0] });
+    expect(chartMonths('2026-12-16')).toEqual(['2026-12', '2026-11', '2026-10']);
+  });
+
+  it('sums last month up to the same day', () => {
+    expect(amountThrough(entries, '2026-11-16')).toBe(16_000);
+  });
+});
+
+describe('payHistory', () => {
+  const programme: PayProgramme = {
+    ...PAY_DEFAULTS,
+    groups: [...PAY_DEFAULTS.groups,
+      { id: 'starter', name: 'Starter', rates: PAY_DEFAULTS.groups[0]!.rates, overrides: [] },
+      { id: 'therapist', name: 'Therapist', rates: PAY_DEFAULTS.groups[0]!.rates, overrides: [] }],
+    levels: [
+      { id: 'trainee', name: 'Trainee', metal: 'bronze', salary: 0, groupId: 'starter' },
+      { id: 'therapist', name: 'Therapist', metal: 'silver', salary: 0, groupId: 'therapist' },
+    ],
+  };
+  const plan = (id: string, effectiveFrom: string, change: PlanChange, extra: { source?: 'manual' | 'rule' | 'request'; reason?: string; actor?: string } = {}) =>
+    ({ _id: id, ...row(effectiveFrom, change), source: extra.source ?? 'manual', reason: extra.reason ?? 'New hire', actor: extra.actor ?? 'owner@example.com' });
+
+  it('merges plan changes, decided requests and the hire date, newest first', () => {
+    const history = payHistory({
+      rows: [
+        plan('a', '2025-03-03', { levelId: 'trainee', salary: monthly(1_400_000) }),
+        plan('b', '2025-06-01', { levelId: 'therapist' }, { source: 'request', reason: 'Rule met' }),
+        plan('c', '2026-03-01', { salary: monthly(1_500_000) }, { reason: 'Yearly review' }),
+      ],
+      requests: [
+        { _id: 'r1', kind: 'level_up', status: 'approved', fromLevelId: 'trainee', toLevelId: 'therapist', effectiveFrom: '2025-06-01',
+          createdAt: resortDateTime('2025-06-03', '00:20'), months: [{ month: '2025-03', met: true }, { month: '2025-04', met: true }, { month: '2025-05', met: true }],
+          decision: { by: 'owner@example.com', at: resortDateTime('2025-06-04', '10:00'), reason: 'Well done' } },
+        { _id: 'r2', kind: 'level_up', status: 'pending', fromLevelId: 'therapist', toLevelId: 'senior', effectiveFrom: '2027-01-01',
+          createdAt: 0, months: [] },
+      ],
+      hireDate: '2025-03-03', role: 'Therapist', programme,
+    });
+    expect(history.map(h => [h.date, h.what, h.why])).toEqual([
+      ['2026-03-01', 'Salary ฿14,000 → ฿15,000', 'Yearly review · owner@example.com'],
+      ['2025-06-04', 'Level-up Trainee → Therapist approved', 'Rule met in Mar, Apr and May · approved by owner@example.com'],
+      ['2025-06-01', 'Level Trainee → Therapist', 'Rule met · owner@example.com'],
+      ['2025-06-01', 'Commission group Starter → Therapist', 'Automatic with the level'],
+      ['2025-03-03', 'Level set to Trainee', 'New hire · owner@example.com'],
+      ['2025-03-03', 'Commission group No commission → Starter', 'Automatic with the level'],
+      ['2025-03-03', 'Salary set to ฿14,000', 'New hire · owner@example.com'],
+      ['2025-03-03', 'Started as Trainee', 'Hire date'],
+    ]);
+    expect(payHistory({ rows: [], requests: [], hireDate: '2025-03-03', role: 'Therapist', programme }, 100))
+      .toEqual([{ key: 'hired', date: '2025-03-03', what: 'Started as Therapist', why: 'Hire date' }]);
+  });
+});
