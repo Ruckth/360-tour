@@ -3,8 +3,8 @@
 import type { Infer } from 'convex/values';
 import { escapeHtml } from '../../lib/email';
 import { formatStockQuantity } from '../../shared/commerce/stock';
-import { LINE_TEXT_MAX } from '../../shared/lineQuota';
-import { itemLotsHref, lowStockHref, purchaseRequestHref, stockExpiryHref } from '../../shared/commerce/stockLinks';
+import { LINE_EXTERNAL_BROWSER_PARAM, LINE_TEXT_MAX } from '../../shared/lineQuota';
+import { itemLotsHref, lowStockHref, purchaseStartHref, stockExpiryHref, type PurchaseAct } from '../../shared/commerce/stockLinks';
 import { DAY_MS, resortDateLabel, resortTodayIso } from '../../shared/time';
 import type { stockDigestItem, stockDigestSection } from '../stockCoreTables';
 
@@ -16,8 +16,9 @@ export type DigestContent = DigestSections & {
 };
 type SectionKey = keyof DigestSections;
 
-/** Ends a LINE text that had to drop item lines to fit LINE_TEXT_MAX. */
-const LINE_TRIMMED = 'Full list in the email.';
+/** Ends a LINE text that had to drop item lines to fit LINE_TEXT_MAX. Not everyone on the staff LINE gets the email. */
+const LINE_TRIMMED = "Some lines were left out; open a section's link for the full list.";
+const LINE_TRIMMED_UNLINKED = 'Some lines were left out.';
 
 /** In the order staff should act: take expired stock off the shelf, reorder, then use what expires soon. */
 const SECTIONS: readonly { key: SectionKey; title: string }[] = [
@@ -27,9 +28,9 @@ const SECTIONS: readonly { key: SectionKey; title: string }[] = [
   { key: 'expiring', title: 'Expiring within 7 days: use first' },
   { key: 'untracked', title: 'Returned before lot tracking' },
 ];
-/** The subject's counts. Placeholder lots are listed but never counted. */
+/** The subject's counts, in the body's order. Placeholder lots are listed but never counted. */
 const SUBJECT_COUNTS: readonly { key: SectionKey; word: string }[] = [
-  { key: 'out', word: 'out' }, { key: 'low', word: 'low' }, { key: 'expired', word: 'expired' }, { key: 'expiring', word: 'expiring soon' },
+  { key: 'expired', word: 'expired' }, { key: 'out', word: 'out' }, { key: 'low', word: 'low' }, { key: 'expiring', word: 'expiring soon' },
 ];
 
 /** Whether the digest has anything to say: placeholder lots alone are not a reason to send it. */
@@ -77,7 +78,9 @@ const itemHref = (item: DigestItem, branchId: string) => (item.lotId ? itemLotsH
 /**
  * The subject, email HTML and LINE text for one branch's digest. `link` turns an app path into a full URL (undefined
  * without SITE_URL: lines then go unlinked). The section headings link to their filtered view; item lines link only to
- * their own lots; Out and Low end with a purchase request for their most urgent items.
+ * their own lots. Out and Low end with a link to start buying their most urgent items: `html(act)` gives each email
+ * the one its reader may use (a request, a direct order, or none); the shared LINE message carries the request link,
+ * and the purchasing page turns it into an order for a buyer who may only order.
  */
 export function renderStockDigest(digest: DigestContent, link: (path: string) => string | undefined) {
   const { branchId, branchName, day } = digest;
@@ -87,14 +90,18 @@ export function renderStockDigest(digest: DigestContent, link: (path: string) =>
   const heading = `Morning stock report · ${branchName}`;
   const date = resortDateLabel(day, { weekday: true });
 
-  // The purchase request link follows the last of Out and Low.
+  // The link to start buying follows the last of Out and Low. It holds at most a request's 50 most urgent lines.
   const requestIds = digest.requestVariantIds;
   const requestAfter: SectionKey | null = !requestIds.length ? null : digest.low.total > 0 ? 'low' : digest.out.total > 0 ? 'out' : null;
-  const requestUrl = requestAfter ? link(purchaseRequestHref(requestIds, branchId)) : undefined;
-  const requestText = `Start a purchase request for ${requestIds.length === 1 ? 'this item' : `these ${requestIds.length} items`}`;
+  const unlisted = digest.out.capped || digest.low.capped || digest.out.total + digest.low.total > requestIds.length;
+  const actItems = unlisted
+    ? requestIds.length === 1 ? 'the most urgent item' : `the ${requestIds.length} most urgent items`
+    : requestIds.length === 1 ? 'this item' : `these ${requestIds.length} items`;
+  const actText = (act: PurchaseAct) => `Start a purchase ${act === 'order' ? 'order' : 'request'} for ${actItems}`;
+  const actUrl = (act: PurchaseAct) => (requestAfter ? link(purchaseStartHref(act, requestIds, branchId)) : undefined);
 
   const anchor = (url: string | undefined, text: string) => (url ? `<a href="${escapeHtml(url)}">${escapeHtml(text)}</a>` : escapeHtml(text));
-  const html = `<h2 style="margin: 0 0 4px;">${escapeHtml(heading)}</h2><p style="margin: 0; color: #666;">${escapeHtml(date)}</p>`
+  const html = (act?: PurchaseAct) => `<h2 style="margin: 0 0 4px;">${escapeHtml(heading)}</h2><p style="margin: 0; color: #666;">${escapeHtml(date)}</p>`
     + shown.map(({ key, title }) => {
       const section = digest[key];
       const url = link(sectionHref(key, branchId));
@@ -104,7 +111,8 @@ export function renderStockDigest(digest: DigestContent, link: (path: string) =>
       }).join('');
       const rest = section.total - section.items.length;
       const more = rest > 0 || section.capped ? `<p style="margin: 4px 0 0;">${anchor(url, `And ${rest}${section.capped ? '+' : ''} more: open all ${totalText(section)} →`)}</p>` : '';
-      const request = key === requestAfter && requestUrl ? `<p style="margin: 8px 0 0;">${anchor(requestUrl, `${requestText} →`)}</p>` : '';
+      const startUrl = act && key === requestAfter ? actUrl(act) : undefined;
+      const request = act && startUrl ? `<p style="margin: 8px 0 0;">${anchor(startUrl, `${actText(act)} →`)}</p>` : '';
       return `<h3 style="margin: 20px 0 6px;">${anchor(url, `${title} (${totalText(section)})`)}</h3><ul style="margin: 0; padding-left: 20px;">${lines}</ul>${more}${request}`;
     }).join('')
     + `<p style="color: #999; font-size: 12px; margin-top: 32px;">You get this as a stock lead or buyer at ${escapeHtml(branchName)}. The owner can turn this report off in Stock settings.</p>`;
@@ -112,26 +120,27 @@ export function renderStockDigest(digest: DigestContent, link: (path: string) =>
   // LINE: the links open in the phone's browser, where staff are signed in (openExternalBrowser is LINE's own parameter).
   const lineUrl = (path: string) => {
     const url = link(path);
-    return url ? `${url}${url.includes('?') ? '&' : '?'}openExternalBrowser=1` : undefined;
+    return url ? `${url}${url.includes('?') ? '&' : '?'}${LINE_EXTERNAL_BROWSER_PARAM}=1` : undefined;
   };
   const lineText = (shownItems: ReadonlyMap<SectionKey, number>) => [`${heading} · ${date}`, ...shown.flatMap(({ key, title }) => {
     const section = digest[key];
     const count = shownItems.get(key) ?? 0;
     const rest = section.total - count;
     const url = lineUrl(sectionHref(key, branchId));
-    const requestLink = key === requestAfter ? lineUrl(purchaseRequestHref(requestIds, branchId)) : undefined;
+    const requestLink = key === requestAfter ? lineUrl(purchaseStartHref('request', requestIds, branchId)) : undefined;
     return [
       '', `${title} (${totalText(section)})`,
       ...section.items.slice(0, count).map(item => `• ${itemName(item)}: ${itemDetail(key, item, day)}`),
       ...(rest > 0 || section.capped ? [`And ${rest}${section.capped ? '+' : ''} more.`] : []),
       ...(url ? [`All at ${branchName}: ${url}`] : []),
-      ...(requestLink ? [`${requestText}: ${requestLink}`] : []),
+      ...(requestLink ? [`${actText('request')}: ${requestLink}`] : []),
     ];
   })].join('\n');
   // Too long for one LINE message: drop item lines, from the fullest section and the bottom up, never a heading or link.
   const shownItems = new Map(shown.map(({ key }) => [key, digest[key].items.length]));
   let trimmed = false;
-  const withNote = (text: string) => (trimmed ? `${text}\n\n${LINE_TRIMMED}` : text);
+  const note = link(sectionHref('low', branchId)) ? LINE_TRIMMED : LINE_TRIMMED_UNLINKED;
+  const withNote = (text: string) => (trimmed ? `${text}\n\n${note}` : text);
   let line = lineText(shownItems);
   while (withNote(line).length > LINE_TEXT_MAX) {
     const fullest = [...shownItems].reduce<[SectionKey, number] | null>((most, entry) => (entry[1] > 0 && (!most || entry[1] >= most[1]) ? entry : most), null);

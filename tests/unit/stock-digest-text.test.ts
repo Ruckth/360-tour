@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
 import { digestHasNews, renderStockDigest, type DigestContent, type DigestItem } from "convex/commerce/private/stockDigestText";
 import { formatStockQuantity, stockExpiryWindow } from "convex/shared/commerce/stock";
-import { itemLotsHref, lowStockHref, purchaseRequestHref, stockExpiryHref } from "convex/shared/commerce/stockLinks";
+import { itemLotsHref, lowStockHref, purchaseStartHref, stockExpiryHref } from "convex/shared/commerce/stockLinks";
 import { resortDateLabel } from "convex/shared/time";
 
 const SITE = "https://resort.example";
@@ -28,7 +28,7 @@ function digest(over: Partial<DigestContent> = {}): DigestContent {
 describe("renderStockDigest", () => {
   it("writes the subject and the LINE message", () => {
     const { subject, line } = renderStockDigest(digest(), link);
-    expect(subject).toMatchInlineSnapshot(`"Main stock, 18 Dec: 1 out · 12 low · 1 expired · 1 expiring soon"`);
+    expect(subject).toMatchInlineSnapshot(`"Main stock, 18 Dec: 1 expired · 1 out · 12 low · 1 expiring soon"`);
     expect(line).toMatchInlineSnapshot(`
       "Morning stock report · Main · Fri 18 Dec 2026
 
@@ -44,7 +44,7 @@ describe("renderStockDigest", () => {
       • Massage oil · Lavender (OIL-L): 1,500 ml on hand · reorder point 2,000 ml
       And 11 more.
       All at Main: https://resort.example/admin/stock/balances?view=low-stock&branch=branch1&openExternalBrowser=1
-      Start a purchase request for these 2 items: https://resort.example/admin/stock/purchasing?tab=requests&new=1&variants=variant2%2Cvariant1&branch=branch1&openExternalBrowser=1
+      Start a purchase request for the 2 most urgent items: https://resort.example/admin/stock/purchasing?tab=requests&new=1&variants=variant2%2Cvariant1&branch=branch1&openExternalBrowser=1
 
       Expiring within 7 days: use first (1)
       • Aloe gel · 100 ml: lot L-SOON · 4 on hand · expires Mon 21 Dec (in 3 days)
@@ -53,19 +53,33 @@ describe("renderStockDigest", () => {
   });
 
   it("links section headings to their view, lot lines to their own lots, and the rest of a long section", () => {
-    const { html } = renderStockDigest(digest(), link);
+    const html = renderStockDigest(digest(), link).html("request");
     expect(html).toContain('<h2 style="margin: 0 0 4px;">Morning stock report · Main</h2>');
     expect(html).toContain('<a href="https://resort.example/admin/stock/balances?view=low-stock&amp;branch=branch1">Low: reorder soon (12)</a>');
     expect(html).toContain('<a href="https://resort.example/admin/stock/balances?view=low-stock&amp;branch=branch1">And 11 more: open all 12 →</a>');
     expect(html).toContain('<li><a href="https://resort.example/admin/stock/expansion?view=lots&amp;variantId=variant3&amp;lotId=lot1&amp;branch=branch1">Aloe gel · 100 ml</a>: lot L-EXP');
     // A reorder line has no page of its own.
     expect(html).toContain("<li>Massage oil · Lavender (OIL-L): 1,500 ml on hand · reorder point 2,000 ml</li>");
-    expect(html).toContain("Start a purchase request for these 2 items →</a>");
+    expect(html).toContain("Start a purchase request for the 2 most urgent items →</a>");
     expect(html).toContain("The owner can turn this report off in Stock settings.");
   });
 
+  it("gives each reader the link to start buying that they may use", () => {
+    const content = renderStockDigest(digest(), link);
+    const start = (tab: string) => `https://resort.example/admin/stock/purchasing?tab=${tab}&amp;new=1&amp;variants=variant2%2Cvariant1&amp;branch=branch1`;
+    expect(content.html("request")).toContain(`<a href="${start("requests")}">Start a purchase request for the 2 most urgent items →</a>`);
+    expect(content.html("order")).toContain(`<a href="${start("orders")}">Start a purchase order for the 2 most urgent items →</a>`);
+    expect(content.html()).not.toContain("Start a purchase");
+    // When the link holds every out and low item, it says so.
+    const all = renderStockDigest(digest({ low: { ...digest().low, total: 1 } }), link).html("request");
+    expect(all).toContain("Start a purchase request for these 2 items →");
+    const one = renderStockDigest(digest({ low: empty, requestVariantIds: [variant(2)] }), link).html("order");
+    expect(one).toContain("Start a purchase order for this item →");
+  });
+
   it("goes unlinked without a site address", () => {
-    const { html, line } = renderStockDigest(digest(), () => undefined);
+    const content = renderStockDigest(digest(), () => undefined);
+    const [html, line] = [content.html("request"), content.line];
     expect(html).not.toContain("<a ");
     expect(line).not.toContain("http");
     expect(line).not.toContain("All at Main");
@@ -75,21 +89,27 @@ describe("renderStockDigest", () => {
     const item = (n: number): DigestItem => ({ variantId: variant(n), name: `${"Very long product name ".repeat(8)}${n}`, onHand: 1, reorderPoint: 5 });
     const section = (from: number) => ({ total: 40, capped: false, items: Array.from({ length: 10 }, (_, index) => item(from + index)) });
     const long = digest({ out: section(0), low: section(100), untracked: { total: 3, capped: false, items: [{ variantId: variant(9), name: "Body lotion", onHand: 3, lotId: lot(9) }] } });
-    const { line, html } = renderStockDigest(long, link);
+    const content = renderStockDigest(long, link);
+    const [line, html] = [content.line, content.html("request")];
     expect(line.length).toBeLessThanOrEqual(5_000);
-    expect(line.endsWith("\n\nFull list in the email.")).toBe(true);
+    // Not everyone on the staff LINE gets the email, and some days nobody does.
+    expect(line.endsWith("\n\nSome lines were left out; open a section's link for the full list.")).toBe(true);
     for (const heading of ["Expired: take off the shelf (1)", "Out of stock: reorder now (40)", "Low: reorder soon (40)", "Expiring within 7 days: use first (1)", "Returned before lot tracking (3)"]) {
       expect(line).toContain(heading);
     }
     expect(line.match(/^All at Main: /gm)).toHaveLength(5);
-    expect(line).toContain("Start a purchase request for these 2 items: ");
+    expect(line).toContain("Start a purchase request for the 2 most urgent items: ");
     // "And N more" counts what LINE left out; the email keeps every line.
     const outShown = line.split("Out of stock")[1]!.split("Low: reorder soon")[0]!.match(/^• /gm)?.length ?? 0;
     expect(line).toContain(`And ${40 - outShown} more.`);
     expect(outShown).toBeLessThan(10);
     expect(html.match(/<li>/g)).toHaveLength(23);
-    // A short digest isn't cut.
-    expect(renderStockDigest(digest(), link).line).not.toContain("Full list in the email.");
+    // A short digest isn't cut; without a site there are no links to point to.
+    expect(renderStockDigest(digest(), link).line).not.toContain("Some lines were left out");
+    const longer = (from: number) => ({ ...section(from), items: section(from).items.map((row) => ({ ...row, name: `${row.name} ${"extra words ".repeat(10)}` })) });
+    const unlinked = renderStockDigest(digest({ out: longer(0), low: longer(100) }), () => undefined).line;
+    expect(unlinked.length).toBeLessThanOrEqual(5_000);
+    expect(unlinked.endsWith("\n\nSome lines were left out.")).toBe(true);
   });
 
   it("lists stock returned before lot tracking, but only expired, out, low and expiring lots are news", () => {
@@ -103,8 +123,9 @@ describe("renderStockDigest", () => {
   });
 
   it("says a capped count with a plus", () => {
-    const { subject, html } = renderStockDigest(digest({ expired: { ...digest().expired, total: 100, capped: true } }), link);
-    expect(subject).toBe("Main stock, 18 Dec: 1 out · 12 low · 100+ expired · 1 expiring soon");
+    const content = renderStockDigest(digest({ expired: { ...digest().expired, total: 100, capped: true } }), link);
+    const [subject, html] = [content.subject, content.html()];
+    expect(subject).toBe("Main stock, 18 Dec: 100+ expired · 1 out · 12 low · 1 expiring soon");
     expect(html).toContain("And 99+ more: open all 100+ →");
   });
 });
@@ -114,7 +135,8 @@ describe("stock links and words", () => {
     expect(lowStockHref("b1")).toBe("/admin/stock/balances?view=low-stock&branch=b1");
     expect(stockExpiryHref("week", "b1")).toBe("/admin/stock/expansion?view=lots&expiry=week&branch=b1");
     expect(itemLotsHref("v1", "b1", "l1")).toBe("/admin/stock/expansion?view=lots&variantId=v1&lotId=l1&branch=b1");
-    expect(purchaseRequestHref(["v1", "v2"], "b1")).toBe("/admin/stock/purchasing?tab=requests&new=1&variants=v1%2Cv2&branch=b1");
+    expect(purchaseStartHref("request", ["v1", "v2"], "b1")).toBe("/admin/stock/purchasing?tab=requests&new=1&variants=v1%2Cv2&branch=b1");
+    expect(purchaseStartHref("order", ["v1"], "b1")).toBe("/admin/stock/purchasing?tab=orders&new=1&variants=v1&branch=b1");
   });
 
   it("reads an expiry window from a link", () => {

@@ -20,8 +20,10 @@ const MORNING = Date.UTC(2026, 11, 18, 1, 0);
 const SITE = 'https://resort.example';
 const noRoles = { requester: false, approver: false, buyer: false, receiver: false, lead: false };
 
-type Email = { to: string; subject: string; html: string; key: string | null };
+type Email = { to: string; subject: string; html: string; key: string | null; validation: string | null };
 let sent: { emails: Email[]; line: { to: string; text: string }[] };
+/** Addresses Resend refuses in a batch (permissive validation: the rest still go). */
+let refused: Set<string>;
 /** What LINE's quota endpoints answer: no monthly limit unless a test sets one. */
 let lineQuota: { quota: Record<string, unknown>; usage: number };
 
@@ -35,6 +37,7 @@ beforeEach(() => {
   vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'line-tok');
   vi.stubEnv('STAFF_LINE_USER_ID', 'U-staff');
   sent = { emails: [], line: [] };
+  refused = new Set();
   lineQuota = { quota: { type: 'none' }, usage: 0 };
   vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const href = String(url);
@@ -43,10 +46,13 @@ beforeEach(() => {
     if (href === 'https://api.line.me/v2/bot/message/quota/consumption') return json({ totalUsage: lineQuota.usage });
     const body = JSON.parse(String(init?.body)) as unknown;
     if (href.startsWith('https://api.resend.com/emails')) {
-      const key = new Headers(init?.headers).get('Idempotency-Key');
-      const emails = (Array.isArray(body) ? body : [body]) as Omit<Email, 'key'>[];
-      sent.emails.push(...emails.map(email => ({ ...email, key })));
-      return json(Array.isArray(body) ? { data: emails.map((_, index) => ({ id: `email-${index}` })) } : { id: 'email-1' });
+      const headers = new Headers(init?.headers);
+      const [key, validation] = [headers.get('Idempotency-Key'), headers.get('x-batch-validation')];
+      const emails = (Array.isArray(body) ? body : [body]) as Omit<Email, 'key' | 'validation'>[];
+      const errors = emails.flatMap((email, index) => (refused.has(email.to) ? [{ index, message: `Invalid \`to\` field: ${email.to}` }] : []));
+      sent.emails.push(...emails.filter(email => !refused.has(email.to)).map(email => ({ ...email, key, validation })));
+      if (!Array.isArray(body)) return json({ id: 'email-1' });
+      return json({ data: emails.filter(email => !refused.has(email.to)).map((_, index) => ({ id: `email-${index}` })), errors });
     }
     if (href === 'https://api.line.me/v2/bot/message/push') {
       const push = body as { to: string; messages: { text: string }[] };
@@ -133,9 +139,12 @@ async function fixture(key = 'beach-shop') {
   return { t, owner, lead, branchId, staff, item, lots, untracked, digests, runMorning };
 }
 
-/** The usual stock team: a lead and a buyer get it; a receiver, an open invitation and a removed lead don't. */
+/**
+ * The usual stock team: a lead (who may also raise requests) and a buyer get it; a receiver, an open invitation and a
+ * removed lead don't.
+ */
 async function team(f: Awaited<ReturnType<typeof fixture>>) {
-  await f.staff('lead@example.com', { lead: true, receiver: true });
+  await f.staff('lead@example.com', { lead: true, receiver: true, requester: true });
   await f.staff('Buyer@Example.com ', { buyer: true });
   await f.staff('receiver@example.com', { receiver: true });
   await f.staff('invited@example.com', { lead: true }, { tokenIdentifier: undefined, inviteExpiresAt: MORNING + day });
@@ -158,6 +167,8 @@ async function stockedBranch() {
 }
 
 const amp = (url: string) => url.replace(/&/g, '&amp;');
+const TEAM = [{ email: 'buyer@example.com' }, { email: 'lead@example.com', act: 'request' }];
+const emailTo = (address: string) => sent.emails.find(email => email.to === address)!;
 const subjectOf = (branch: string, counts: string) => `${branch} stock, 18 Dec: ${counts}`;
 
 it('runs at 08:00 Bangkok every day', () => {
@@ -175,7 +186,7 @@ it('sends one digest to each branch lead and buyer and the staff LINE, and every
   expect(await f.digests()).toHaveLength(1);
   expect(row).toMatchObject({
     branchId: f.branchId, day: '2026-12-18', status: 'done', email: 'sent', line: 'sent',
-    recipients: ['buyer@example.com', 'lead@example.com'],
+    recipients: TEAM,
   });
   expect([row!.expired.total, row!.out.total, row!.low.total, row!.expiring.total, row!.untracked.total]).toEqual([1, 2, 1, 1, 0]);
   expect(row!.low.items).toEqual([{ variantId: f.low, name: 'Sun cream · SPF 50', sku: 'SUN-50', onHand: 2, reorderPoint: 5 }]);
@@ -187,11 +198,13 @@ it('sends one digest to each branch lead and buyer and the staff LINE, and every
   expect(row!.expiring.items).toMatchObject([{ lotCode: 'L-SOON', onHand: 4, lotId: f.lotted.lotIds[1] }]);
   expect(row!.requestVariantIds).toEqual([f.negative, f.out, f.low]);
 
-  // One email per person: nobody sees who else got it. Resend can't send the batch twice.
+  // One email per person: nobody sees who else got it. Resend can't send the batch twice, and one bad address
+  // doesn't stop the rest.
   expect(sent.emails.map(email => email.to)).toEqual(['buyer@example.com', 'lead@example.com']);
   expect(new Set(sent.emails.map(email => email.key))).toEqual(new Set([`stock-digest/${row!._id}`]));
-  const email = sent.emails[0]!;
-  expect(email.subject).toBe(subjectOf('beach-shop', '2 out · 1 low · 1 expired · 1 expiring soon'));
+  expect(new Set(sent.emails.map(email => email.validation))).toEqual(new Set(['permissive']));
+  const email = emailTo('lead@example.com');
+  expect(email.subject).toBe(subjectOf('beach-shop', '1 expired · 2 out · 1 low · 1 expiring soon'));
   expect(email.html).toContain('Morning stock report · beach-shop');
   expect(email.html).toContain('below zero (−2) · count it · reorder point 1');
   expect(email.html).toContain('lot L-SOON · 4 on hand · expires Mon 21 Dec (in 3 days)');
@@ -228,9 +241,10 @@ it('sends one digest to each branch lead and buyer and the staff LINE, and every
   const lotView = await f.lead.query(api.commerce.stockExpansion.lotBalances, { branchId: branch, variantId: f.lotted.variantId });
   expect(lotView.lots.map(lot => lot.lotId)).toEqual(expect.arrayContaining(f.lotted.lotIds.slice(0, 2)));
   expect(email.html).not.toContain('>Sun cream · SPF 50 (SUN-50)</a>');
-  // Out and Low end with one purchase request for their items, most urgent first.
+  // Out and Low end with one purchase request for their items, most urgent first: for the lead, who may raise one.
   const request = `/admin/stock/purchasing?tab=requests&new=1&variants=${encodeURIComponent([f.negative, f.out, f.low].join(','))}&branch=${branch}`;
   expect(email.html).toContain(`<a href="${amp(SITE + request)}">Start a purchase request for these 3 items →</a>`);
+  expect(emailTo('buyer@example.com').html).not.toContain('Start a purchase');
   expect(text).toContain(`Start a purchase request for these 3 items: ${SITE}${request}&openExternalBrowser=1`);
   expect(email.html.indexOf('Start a purchase request')).toBeGreaterThan(email.html.indexOf('Low: reorder soon'));
   expect(email.html.indexOf('Start a purchase request')).toBeLessThan(email.html.indexOf('Expiring within 7 days'));
@@ -344,10 +358,100 @@ it('lets the owner switch a branch off, and a switched-off branch gets nothing',
   expect(sent.emails).toHaveLength(2);
 });
 
-it('tells the owner how many people the email reaches', async () => {
+it('tells the owner how many people the email reaches, or that email is not set up', async () => {
   const f = await stockedBranch();
-  expect(await f.owner.query(api.commerce.stockDigest.audience, { branchId: f.branchId })).toBe(2);
+  expect(await f.owner.query(api.commerce.stockDigest.audience, { branchId: f.branchId })).toEqual({ emailConfigured: true, count: 2 });
   await expect(f.lead.query(api.commerce.stockDigest.audience, { branchId: f.branchId })).rejects.toThrow();
+  vi.stubEnv('RESEND_API_KEY', '');
+  expect(await f.owner.query(api.commerce.stockDigest.audience, { branchId: f.branchId })).toEqual({ emailConfigured: false, count: 0 });
+});
+
+it('gives each reader the purchasing link their roles allow, and the staff LINE the request link', async () => {
+  const f = await fixture();
+  await f.staff('requester@example.com', { lead: true, requester: true });
+  await f.staff('buyer@example.com', { buyer: true });
+  await f.staff('lead@example.com', { lead: true });
+  const soap = await f.item('Soap', 'Bar', { onHand: 1, reorderPoint: 4 });
+  const start = (tab: string) => `${SITE}/admin/stock/purchasing?tab=${tab}&new=1&variants=${soap}&branch=${f.branchId}`;
+  await f.runMorning();
+  // Without direct ordering at the branch, a buyer can't start either.
+  expect((await f.digests())[0]!.recipients).toEqual([
+    { email: 'buyer@example.com' }, { email: 'lead@example.com' }, { email: 'requester@example.com', act: 'request' },
+  ]);
+  expect(emailTo('requester@example.com').html).toContain(`<a href="${amp(start('requests'))}">Start a purchase request for this item →</a>`);
+  expect(emailTo('buyer@example.com').html).not.toContain('Start a purchase');
+  expect(emailTo('lead@example.com').html).not.toContain('Start a purchase');
+  expect(sent.line[0]!.text).toContain(`Start a purchase request for this item: ${start('requests')}&openExternalBrowser=1`);
+
+  // Where buyers may order directly, the buyer's email starts an order for the same items instead.
+  vi.setSystemTime(MORNING + day);
+  sent = { emails: [], line: [] };
+  await f.t.run(ctx => ctx.db.insert('stockBranchPolicies', {
+    branchId: f.branchId, directOrder: true, directReceipt: false, revision: 1, changedBy: 'owner', changedAt: Date.now(),
+  }));
+  await f.runMorning();
+  expect((await f.digests())[1]!.recipients).toEqual([
+    { email: 'buyer@example.com', act: 'order' }, { email: 'lead@example.com' }, { email: 'requester@example.com', act: 'request' },
+  ]);
+  expect(emailTo('buyer@example.com').html).toContain(`<a href="${amp(start('orders'))}">Start a purchase order for this item →</a>`);
+  expect(emailTo('requester@example.com').html).toContain('Start a purchase request for this item →');
+  expect(emailTo('lead@example.com').html).not.toContain('Start a purchase');
+});
+
+it('sends to the rest when Resend refuses one address, and logs which without the address', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const f = await stockedBranch();
+  refused = new Set(['buyer@example.com']);
+  await f.runMorning();
+  expect((await f.digests()).map(row => [row.status, row.email])).toEqual([['done', 'sent']]);
+  expect(sent.emails.map(email => email.to)).toEqual(['lead@example.com']);
+  expect(error).toHaveBeenCalledWith('morning stock digest email: 1 of 2 messages were refused (batch positions 0)');
+  expect(JSON.stringify(error.mock.calls)).not.toContain('buyer@example.com');
+
+  // Every address refused: the email failed.
+  vi.setSystemTime(MORNING + day);
+  refused = new Set(['buyer@example.com', 'lead@example.com']);
+  await f.runMorning();
+  expect((await f.digests()).map(row => row.email)).toEqual(['sent', 'failed']);
+  error.mockRestore();
+});
+
+it('leaves a claimed digest queued during maintenance and sends it once maintenance ends', async () => {
+  const f = await stockedBranch();
+  const digestId = await f.t.run(ctx => ctx.db.insert('stockDigests', {
+    branchId: f.branchId, day: '2026-12-18', createdAt: MORNING, status: 'queued', recipients: [{ email: 'lead@example.com' }],
+    expired: { total: 0, capped: false, items: [] }, out: { total: 0, capped: false, items: [] }, expiring: { total: 0, capped: false, items: [] },
+    untracked: { total: 0, capped: false, items: [] }, requestVariantIds: [],
+    low: { total: 1, capped: false, items: [{ variantId: f.low, name: 'Sun cream · SPF 50', onHand: 2, reorderPoint: 5 }] },
+  }));
+  vi.stubEnv('ARCH_RESET_PAUSED', '1');
+  await f.t.action(digest.send, { digestId });
+  expect((await f.digests()).map(row => row.status)).toEqual(['queued']);
+  expect(sent).toEqual({ emails: [], line: [] });
+  vi.stubEnv('ARCH_RESET_PAUSED', '');
+  await f.t.action(digest.send, { digestId });
+  expect((await f.digests()).map(row => [row.status, row.email, row.line])).toEqual([['done', 'sent', 'sent']]);
+});
+
+it('logs, without addresses, when more leads and buyers have email than one digest goes to', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const f = await fixture();
+  await f.t.run(async ctx => {
+    for (let index = 0; index < 52; index++) {
+      const email = `lead${String(index).padStart(2, '0')}@example.com`;
+      const staffGrantId = await ctx.db.insert('staffGrants', {
+        email, role: 'manager', branchIds: [f.branchId], tokenIdentifier: email, createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com',
+      });
+      await ctx.db.insert('stockGrants', { branchId: f.branchId, staffGrantId, roles: { ...noRoles, lead: true }, revision: 1, changedBy: 'seed', changedAt: 1 });
+    }
+  });
+  await f.item('Sun cream', 'SPF 50', { onHand: 2, reorderPoint: 5 });
+  await f.runMorning();
+  expect((await f.digests())[0]!.recipients).toHaveLength(50);
+  expect(sent.emails).toHaveLength(50);
+  expect(warn).toHaveBeenCalledWith(`Morning stock digest at branch ${f.branchId}: 2 stock leads and buyers left out, past the 50-address limit`);
+  expect(JSON.stringify(warn.mock.calls)).not.toContain('@example.com');
+  warn.mockRestore();
 });
 
 it('stops a digest whose branch was switched off while its pages ran', async () => {
@@ -375,7 +479,7 @@ it('skips recipients without a usable email, and still tells the staff LINE when
   vi.setSystemTime(MORNING + day);
   await f.staff('lead@example.com', { lead: true });
   await f.runMorning();
-  expect((await f.digests()).map(row => row.recipients)).toEqual([[], ['lead@example.com']]);
+  expect((await f.digests()).map(row => row.recipients)).toEqual([[], [{ email: 'lead@example.com' }]]);
   expect(sent.emails.map(email => email.to)).toEqual(['lead@example.com']);
 });
 
@@ -394,7 +498,7 @@ it('finds every lead and buyer however many other stock roles the branch has', a
   await f.staff('late-buyer@example.com', { buyer: true });
   await f.item('Sun cream', 'SPF 50', { onHand: 2, reorderPoint: 5 });
   await f.runMorning();
-  expect((await f.digests()).map(row => row.recipients)).toEqual([['late-buyer@example.com', 'late-lead@example.com']]);
+  expect((await f.digests()).map(row => row.recipients)).toEqual([[{ email: 'late-buyer@example.com' }, { email: 'late-lead@example.com' }]]);
 });
 
 it('skips the staff LINE when it is not set up or its quota is low, and email when Resend is not, without failing the other', async () => {
@@ -487,10 +591,10 @@ it('reads a branch of many watched items in scheduled pages and lists the most u
   expect(row!.low.items.map(line => line.name)).toEqual(['Soap 150 · Bar', ...Array.from({ length: 9 }, (_, index) => `Soap 00${index} · Bar`)]);
   // A request holds 50 lines: the most urgent 50.
   expect(row!.requestVariantIds).toHaveLength(50);
-  const html = sent.emails[0]!.html;
+  const html = emailTo('lead@example.com').html;
   expect(html).toContain('Low: reorder soon (205)</a>');
   expect(html).toContain('And 195 more: open all 205 →</a>');
-  expect(html).toContain('Start a purchase request for these 50 items →');
+  expect(html).toContain('Start a purchase request for the 50 most urgent items →');
   const text = sent.line[0]!.text;
   expect(text.indexOf('And 195 more.')).toBeLessThan(text.indexOf('All at beach-shop:'));
 });
@@ -511,11 +615,11 @@ it('starts every active branch and only those', async () => {
   await f.runMorning();
   const rows = await f.digests();
   expect(rows.map(row => [row.branchId, row.recipients])).toEqual(expect.arrayContaining([
-    [f.branchId, ['buyer@example.com', 'lead@example.com']], [other.hill, ['hill@example.com']],
+    [f.branchId, TEAM], [other.hill, [{ email: 'hill@example.com' }]],
   ]));
   expect(rows).toHaveLength(2);
   expect([...new Set(sent.emails.map(email => email.subject))].sort()).toEqual([
-    subjectOf('beach-shop', '2 out · 1 low · 1 expired · 1 expiring soon'),
+    subjectOf('beach-shop', '1 expired · 2 out · 1 low · 1 expiring soon'),
     subjectOf('hill-shop', '1 low'),
   ]);
 });

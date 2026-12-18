@@ -18,6 +18,11 @@ export const stockDigestItem = v.object({
 export const stockDigestSection = v.object({ total: v.number(), capped: v.boolean(), items: v.array(stockDigestItem) });
 /** Items for the digest's purchase request link, most urgent first, with what ranks them. */
 export const stockDigestRequestItem = v.object({ variantId: v.id('productVariants'), name: v.string(), urgency: v.number() });
+/**
+ * One digest email's address, and the purchasing link it carries (PurchaseAct): `request` for Requesters, `order` for
+ * buyers at a branch that allows direct orders, none for anyone who can't start either.
+ */
+export const stockDigestRecipient = v.object({ email: v.string(), act: v.optional(v.union(v.literal('request'), v.literal('order'))) });
 const digestDelivery = v.union(v.literal('sent'), v.literal('skipped'), v.literal('failed'));
 
 export const stockCoreTables = {
@@ -30,8 +35,8 @@ export const stockCoreTables = {
   stockDigests: defineTable({
     branchId: v.id('branches'), day: v.string(), createdAt: v.number(),
     status: v.union(v.literal('queued'), v.literal('done'), v.literal('failed')),
-    /** The stock leads' and buyers' addresses, one email each. Empty: LINE only. */
-    recipients: v.array(v.string()),
+    /** The stock leads and buyers, one email each, as the claim read them. Empty: LINE only. */
+    recipients: v.array(stockDigestRecipient),
     expired: stockDigestSection, out: stockDigestSection, low: stockDigestSection, expiring: stockDigestSection,
     /** Placeholder lots (stock returned before lot tracking): listed, never counted as expired or a reason to send. */
     untracked: stockDigestSection,

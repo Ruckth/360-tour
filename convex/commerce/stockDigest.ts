@@ -81,7 +81,8 @@ export const collect = internalMutation({
     if (!digestHasNews(sections)) return null;
     // Again at the claim: the switch, or another run for the same day, may have moved while the pages ran.
     if (!(await digestWanted(ctx, branchId, day))) return null;
-    const recipients = staffEmailConfigured() ? await digestRecipients(ctx, branchId) : [];
+    const { recipients, dropped } = staffEmailConfigured() ? await digestRecipients(ctx, branchId) : { recipients: [], dropped: 0 };
+    if (dropped) console.warn(`Morning stock digest at branch ${branchId}: ${dropped} stock leads and buyers left out, past the ${recipients.length}-address limit`);
     if (!recipients.length && !staffLineConfigured()) {
       console.warn(`No stock lead or buyer with an email at branch ${branchId}, and no staff LINE; skipping the morning stock digest`);
       return null;
@@ -110,13 +111,15 @@ export const queued = internalQuery({
 });
 
 /**
- * Sends a claimed digest once: one email to each of the branch's leads and buyers, and one message to the staff
- * LINE unless its push quota is low. Whatever happens, the row ends `done` or `failed` and is never sent again.
+ * Sends a claimed digest once: one email to each of the branch's leads and buyers, with the purchasing link their
+ * roles allow, and one message to the staff LINE unless its push quota is low. Whatever happens, the row ends `done`
+ * or `failed` and is never sent again. During maintenance it sends nothing and the row stays queued.
  */
 export const send = internalAction({
   args: { digestId: v.id('stockDigests') },
   returns: v.null(),
   handler: async (ctx, { digestId }) => {
+    if (maintenancePaused()) return null;
     const digest: QueuedDigest | null = await ctx.runQuery(internal.commerce.stockDigest.queued, { digestId });
     if (!digest) return null;
     let email: StaffDelivery | undefined;
@@ -125,9 +128,10 @@ export const send = internalAction({
     try {
       if (!staffLink('/')) console.warn('SITE_URL not configured, the morning stock digest will not include links');
       const content = renderStockDigest(digest, staffLink);
-      email = digest.recipients.length
-        ? await sendStaffEmail(await loadSettings(ctx), { to: digest.recipients, subject: content.subject, html: content.html },
-          'morning stock digest email', `stock-digest/${digestId}`)
+      const html = { request: content.html('request'), order: content.html('order'), none: content.html() };
+      const messages = digest.recipients.map(({ email: to, act }) => ({ to, subject: content.subject, html: html[act ?? 'none'] }));
+      email = messages.length
+        ? await sendStaffEmail(await loadSettings(ctx), messages, 'morning stock digest email', `stock-digest/${digestId}`)
         : 'skipped';
       line = await pushStaffLine(content.line, 'morning stock digest LINE message', { spareQuota: true });
       await ctx.runMutation(internal.commerce.stockDigest.finish, { digestId, status: 'done', email, line });
@@ -156,14 +160,18 @@ export const finish = internalMutation({
   },
 });
 
-/** How many of the branch's stock leads and buyers the digest email reaches, for the switch in Stock settings. */
+/**
+ * Who the digest email reaches at the branch, for the switch in Stock settings: how many stock leads and buyers, or
+ * `emailConfigured: false` when this deployment can't send staff email at all.
+ */
 export const audience = staffQuery({
   capability: 'manageTeam', scope: 'selectedBranch',
   args: { branchId: v.id('branches') },
-  returns: v.number(),
+  returns: v.object({ emailConfigured: v.boolean(), count: v.number() }),
   handler: async (ctx, { branchId }) => {
     await requireBranchAccess(ctx, ctx.staff, branchId);
-    return (await digestRecipients(ctx, branchId)).length;
+    if (!staffEmailConfigured()) return { emailConfigured: false, count: 0 };
+    return { emailConfigured: true, count: (await digestRecipients(ctx, branchId)).recipients.length };
   },
 });
 

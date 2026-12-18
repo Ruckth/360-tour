@@ -6,6 +6,7 @@ import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { usePagePathname, usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
 import { unsafeHref, type Href } from "@/platform/href";
 import { BRANCH_LINK_PARAM } from "convex/shared/branchTypes";
+import { LINE_EXTERNAL_BROWSER_PARAM } from "convex/shared/lineQuota";
 import {
   branchReadOnlyRoute,
   branchRouteScope,
@@ -42,6 +43,9 @@ export type AdminBranch = {
    */
   revoked: { from: string | null; to: string | null; discarded: boolean } | null;
   dismissRevoked: () => void;
+  /** A link named a branch this person can't open: the page shows the working branch instead, and says so once. */
+  linkRefused: boolean;
+  dismissLinkRefused: () => void;
   /** After a switch closed a record: the branch to go back to (offered on the page it landed on). */
   returnTo: { name: string } | null;
   /** Switches back and reopens the record, through the same unsaved-changes and access checks. */
@@ -103,6 +107,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
   // from the URL below. Taken once per link, so a later switch while the param is still in the URL stays put.
   const linkParam = scope === "branch" && !readOnly ? search.get(BRANCH_LINK_PARAM) : null;
   const [linkSeen, setLinkSeen] = useState<string | null>(null);
+  const [linkRefused, setLinkRefused] = useState(false);
   let linkedId: AdminBranchId | null = null;
   if (linkParam !== linkSeen) {
     setLinkSeen(linkParam);
@@ -110,6 +115,9 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     if (linked) {
       linkedId = linked;
       setRemembered((prev) => ({ ...prev, session: linked }));
+      setLinkRefused(false);
+    } else if (linkParam) {
+      setLinkRefused(true);
     }
   }
 
@@ -192,12 +200,14 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     cleanedLater.current = cleanLater;
   }, [cleanLater, settledEntry, pathname, search, router, leaving]);
 
-  // Once the router settles on this page, drop a link's branch param and keep everything else (`view`, `q`,
-  // `expiry`). A page writing its own URL meanwhile goes first: this runs again once that write lands.
+  // Once the router settles on this page, drop a link's branch param, and LINE's openExternalBrowser that came with
+  // it, and keep everything else (`view`, `q`, `expiry`). A page writing its own URL meanwhile goes first: this runs
+  // again once that write lands.
   useEffect(() => {
     if (!linkParam || settledEntry === null || leaving()) return;
     const params = new URLSearchParams(search);
     params.delete(BRANCH_LINK_PARAM);
+    params.delete(LINE_EXTERNAL_BROWSER_PARAM);
     const query = params.toString();
     // The page's own path, from the router.
     router.replace(unsafeHref(query ? `${pathname}?${query}` : pathname), { ignoreBlocker: true, onlyWhileOn: pathname });
@@ -239,6 +249,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
       if (href) router.replace(href, { ignoreBlocker: true });
       setCleanLater(later ? { page: pathname } : null);
       setRevoked(null);
+      setLinkRefused(false);
       setCurrentId(id);
       setRemembered({ session: id, device: id });
       writeStorage(session, keys.session, id);
@@ -250,6 +261,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
   const select = useCallback(async (id: AdminBranchId) => (await switchTo(id)) !== false, [switchTo]);
 
   const dismissRevoked = useCallback(() => setRevoked(null), []);
+  const dismissLinkRefused = useCallback(() => setLinkRefused(false), []);
   const returnBranch = previous && pathname === previous.landedOn ? previousBranch : undefined;
   const returnToPrevious = useCallback(async () => {
     const target = previous;
@@ -277,11 +289,13 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
       needsChoice: working.kind === "choose" && !readOnly && scope === "branch",
       revoked,
       dismissRevoked,
+      linkRefused: linkRefused && switchable && currentBranch !== null,
+      dismissLinkRefused,
       returnTo: returnBranch && switchable ? { name: returnBranch.name } : null,
       returnToPrevious,
       dismissReturn,
     }),
-    [branches, currentBranch, select, readOnly, scope, switchable, working.kind, revoked, dismissRevoked, returnBranch, returnToPrevious, dismissReturn],
+    [branches, currentBranch, select, readOnly, scope, switchable, working.kind, revoked, dismissRevoked, linkRefused, dismissLinkRefused, returnBranch, returnToPrevious, dismissReturn],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
@@ -296,6 +310,8 @@ const NO_BRANCH: AdminBranch = {
   needsChoice: false,
   revoked: null,
   dismissRevoked: () => {},
+  linkRefused: false,
+  dismissLinkRefused: () => {},
   returnTo: null,
   returnToPrevious: async () => false,
   dismissReturn: () => {},

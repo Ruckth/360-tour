@@ -19,7 +19,7 @@ const mock = vi.hoisted(() => ({
   access: undefined as unknown,
   accessThrows: false,
   accessArgs: [] as unknown[],
-  audience: undefined as number | undefined,
+  audience: undefined as { emailConfigured: boolean; count: number } | undefined,
   branch: null as unknown,
   connection: { hasEverConnected: true, isWebSocketConnected: true },
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
@@ -432,16 +432,20 @@ describe("morning stock digest switch", () => {
   });
 
   it("says how many people get the email, or that nobody can", async () => {
-    mock.audience = 3;
+    mock.audience = { emailConfigured: true, count: 3 };
     await sheet();
     expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("Goes to 3 people");
     expect(digestSwitch().getAttribute("aria-describedby")).toBe("stock-digest-help stock-digest-audience");
-    mock.audience = 1;
+    mock.audience = { emailConfigured: true, count: 1 };
     await sheet();
     expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("Goes to 1 person");
-    mock.audience = 0;
+    mock.audience = { emailConfigured: true, count: 0 };
     await sheet();
     expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("No stock lead or buyer at Koh Samui has an email yet");
+    // A site without email set up says so, rather than counting people who would get nothing.
+    mock.audience = { emailConfigured: false, count: 0 };
+    await sheet();
+    expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("Email isn't set up on this site, so nobody gets this report by email.");
   });
 
   it("shows the switch off for a branch that turned it off", async () => {

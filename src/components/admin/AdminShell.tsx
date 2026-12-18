@@ -14,7 +14,7 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import { adminAccessRedirect, adminNoAccess, adminTillOnly, type StaffAccessView } from "@/components/admin/admin-access";
 import { AdminBranchProvider, useAdminBranch } from "@/components/admin/branch/branch-context";
-import { BranchChooser, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
+import { BranchChooser, BranchLinkRefusedBanner, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
 import { ADMIN_MARKETING_PAGES, adminNavItem } from "@/components/admin/admin-routes";
 import { ROLE_LABELS, StaffAccessProvider, useStaffAccess } from "@/components/admin/staff-access";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -261,6 +261,7 @@ function AdminFrameBody({ userEmail, children }: { userEmail?: string; children:
         ) : null}
         <BranchRevokedBanner />
         <BranchReturnBanner />
+        <BranchLinkRefusedBanner />
         {access.marketingInvitation ? (
           <div className="flex items-center gap-2 px-4 py-2 text-sm">
             <span>You have a Marketing invitation.</span>

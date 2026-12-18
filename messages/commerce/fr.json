@@ -1202,11 +1202,14 @@
         "help": "Chaque jour à 08:00, les responsables du stock et les acheteurs de {branch} reçoivent un e-mail, et le LINE de l'équipe un message, sur les articles à leur point de commande ou en dessous et les lots périmés ou qui périment sous 7 jours. Rien n'est envoyé les jours sans rien à signaler.",
         "audience": "Envoyé à {count, plural, one {# personne} other {# personnes}}",
         "noAudience": "Aucun responsable du stock ni acheteur de {branch} n'a encore d'e-mail",
+        "emailOff": "L'e-mail n'est pas configuré sur ce site : personne ne reçoit ce récap par e-mail.",
         "savedOn": "{branch} : récap stock du matin activé",
         "savedOff": "{branch} : récap stock du matin désactivé",
         "allSaved": "{branch} : réglages du stock enregistrés",
         "partSaved": "{branch} : vos autres changements sont enregistrés, mais pas le récap stock du matin. Réessayez.",
-        "ruleAndDigestUnsaved": "{branch} : {state} est enregistré. La règle de recomptage et le récap stock du matin n'ont pas été enregistrés. Réessayez."
+        "ruleAndDigestUnsaved": "{branch} : {state} est enregistré. La règle de recomptage et le récap stock du matin n'ont pas été enregistrés. Réessayez.",
+        "linkBranchRefused": "Ce lien concerne un point de vente que vous ne pouvez pas ouvrir ; affichage de {branch}.",
+        "dismiss": "Fermer"
       },
       "goLive": {
         "open": "Configurer la vente sur stock",

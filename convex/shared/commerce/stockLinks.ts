@@ -4,7 +4,7 @@ import type { StockExpiryWindow } from './stock';
 /**
  * The Stock views a link can open already filtered, and the search params they read. Stock › Balances reads `view`
  * and `q`. Lots (`/admin/stock/expansion?view=lots`) reads `expiry` for its expiry window, or `variantId` and
- * `lotId` for one item's lots. Purchasing opens a new request for `variants`. Links from outside the admin (the
+ * `lotId` for one item's lots. Purchasing opens a new request or order for `variants`. Links from outside the admin (the
  * morning stock digest) also name their branch, which the admin adopts for that tab (BRANCH_LINK_PARAM).
  */
 export const STOCK_BALANCES_PATH = '/admin/stock/balances';
@@ -31,7 +31,13 @@ export function itemLotsHref(variantId: string, branchId: BranchRef, lotId?: str
   return withBranch('/admin/stock/expansion', { view: 'lots', variantId, ...(lotId ? { lotId } : {}) }, branchId);
 }
 
-/** Purchasing with a new request open for these items. A request holds at most 50 lines; the page keeps the first 50. */
-export function purchaseRequestHref(variantIds: readonly string[], branchId: BranchRef) {
-  return withBranch('/admin/stock/purchasing', { tab: 'requests', new: '1', variants: variantIds.join(',') }, branchId);
+/** Who may start buying from a link: Requesters raise a request; buyers at a direct-order branch go straight to an order. */
+export type PurchaseAct = 'request' | 'order';
+
+/**
+ * Purchasing with a new request (or, for `order`, a new purchase order) open for these items. Either holds at most
+ * 50 lines; the page keeps the first 50.
+ */
+export function purchaseStartHref(act: PurchaseAct, variantIds: readonly string[], branchId: BranchRef) {
+  return withBranch('/admin/stock/purchasing', { tab: act === 'order' ? 'orders' : 'requests', new: '1', variants: variantIds.join(',') }, branchId);
 }

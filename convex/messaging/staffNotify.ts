@@ -31,14 +31,20 @@ export function staffLink(path: string) {
   return site ? `${site}${path}` : undefined;
 }
 
+/** One staff email: one address, its own subject and HTML. */
+type StaffEmail = { to: string; subject: string; html: string };
+const isBatch = (message: StaffEmail | readonly StaffEmail[]): message is readonly StaffEmail[] => Array.isArray(message);
+
 /**
- * Sends an email from EMAIL_FROM (display name from Settings). A list of addresses gets one message each, in one
- * Resend batch, so no one sees who else it went to. `idempotencyKey` makes a retried send a no-op at Resend.
- * `label` names it in the logs.
+ * Sends email from EMAIL_FROM (display name from Settings). A list goes as one Resend batch (the first
+ * STAFF_EMAIL_MAX_RECIPIENTS), one message per address, so no one sees who else it went to and each can carry its own
+ * links. The batch is checked message by message: an address Resend refuses fails alone, and the batch counts as
+ * sent when any message went out. `idempotencyKey` makes a retried send a no-op at Resend. `label` names it in the
+ * logs, which never carry addresses.
  */
 export async function sendStaffEmail(
   settings: EffectiveSettings,
-  message: { to: string | readonly string[]; subject: string; html: string },
+  message: StaffEmail | readonly StaffEmail[],
   label: string,
   idempotencyKey?: string,
 ): Promise<StaffDelivery> {
@@ -49,19 +55,27 @@ export async function sendStaffEmail(
     return 'skipped';
   }
   const sender = fromHeader(from, settings);
-  const options = idempotencyKey ? { idempotencyKey } : undefined;
   try {
     const resend = new Resend(apiKey);
-    let error: unknown;
-    if (typeof message.to === 'string') {
-      ({ error } = await resend.emails.send({ from: sender, to: message.to, subject: message.subject, html: message.html }, options));
-    } else {
-      const to = message.to.slice(0, STAFF_EMAIL_MAX_RECIPIENTS);
-      if (!to.length) return 'skipped';
-      ({ error } = await resend.batch.send(to.map(address => ({ from: sender, to: address, subject: message.subject, html: message.html })), options));
+    if (!isBatch(message)) {
+      const { error } = await resend.emails.send({ from: sender, ...message }, idempotencyKey ? { idempotencyKey } : undefined);
+      if (!error) return 'sent';
+      console.error(`Failed to send ${label}:`, error);
+      return 'failed';
     }
-    if (!error) return 'sent';
-    console.error(`Failed to send ${label}:`, error);
+    const batch = message.slice(0, STAFF_EMAIL_MAX_RECIPIENTS);
+    if (!batch.length) return 'skipped';
+    const { data, error } = await resend.batch.send(batch.map(email => ({ from: sender, ...email })), {
+      ...(idempotencyKey ? { idempotencyKey } : {}), batchValidation: 'permissive',
+    });
+    if (error || !data) {
+      console.error(`Failed to send ${label}:`, error);
+      return 'failed';
+    }
+    // Resend's reasons can quote the address: log only which messages failed.
+    const refused = (data.errors ?? []).map(item => item.index).sort((a, b) => a - b);
+    if (refused.length) console.error(`${label}: ${refused.length} of ${batch.length} messages were refused (batch positions ${refused.join(', ')})`);
+    return refused.length < batch.length ? 'sent' : 'failed';
   } catch (error) {
     console.error(`Failed to send ${label}:`, error);
   }

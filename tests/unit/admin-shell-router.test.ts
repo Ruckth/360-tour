@@ -3,7 +3,7 @@
 // another page loads, the page on screen stays mounted as it is, acts on its own URL, and focus is
 // never stranded on <body>.
 import type { Window as HappyDOMWindow } from 'happy-dom';
-import { act, createElement, useEffect, type ReactNode } from 'react';
+import { act, createElement, useEffect, type ComponentProps, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getFunctionName, type FunctionReference } from 'convex/server';
@@ -14,6 +14,8 @@ import { useUnsavedGuard } from '@/hooks/use-unsaved-guard';
 import { branchStorageKeys } from '@/components/admin/branch/branch-selection';
 import { StockBalancesView } from '@/components/stock/StockBalancesView';
 import { parseUrlSearch, stringifyUrlSearch } from '@/platform/search';
+import { IntlProvider } from 'use-intl';
+import commerce from '../../messages/commerce/en.json';
 import { KOH_SAMUI, PHUKET } from './admin-shell-convex';
 
 /** The manager's branches; null for the default (Koh Samui only). */
@@ -99,8 +101,11 @@ function DirtyBalancesPage() {
 /** What /admin/stock/balances renders: the stand-in above, or the real page. */
 let balancesView: () => ReturnType<typeof createElement> | null = BalancesPage;
 
+/** The admin route supplies the Commerce messages (CommerceMessages); here, English. */
+const intl = { locale: 'en', messages: commerce, timeZone: 'Asia/Bangkok', children: null } satisfies ComponentProps<typeof IntlProvider>;
+
 function shellRouter(entries: string[], index = entries.length - 1) {
-  const root = createRootRoute({ component: () => createElement(Outlet) });
+  const root = createRootRoute({ component: () => createElement(IntlProvider, intl, createElement(Outlet)) });
   const admin = createRoute({ getParentRoute: () => root, path: '/admin', component: () => createElement(AdminShell, null, createElement(Outlet)) });
   const page = (path: string, text: string) =>
     createRoute({ getParentRoute: () => admin, path, loader: slow, component: () => createElement('p', null, text) });
@@ -635,18 +640,20 @@ it('opens a digest link in the branch it names, keeping the filter and the devic
   // A lead at both branches who last worked in Koh Samui on this device, opening the link in a new tab.
   localStorage.setItem(keys.device, KOH_SAMUI.id);
   balancesView = StockBalancesView;
-  const router = await open([`/admin/stock/balances?view=low-stock&branch=${PHUKET.id}`], 'Balances');
+  const router = await open([`/admin/stock/balances?view=low-stock&branch=${PHUKET.id}&openExternalBrowser=1`], 'Balances');
   await settle(router);
 
+  // LINE's openExternalBrowser goes with the branch param.
   expect(router.state.location.href).toBe('/admin/stock/balances?view=low-stock');
   expect(stockTab('Low stock').getAttribute('aria-selected')).toBe('true');
   expect(hasText('No items are at or below their reorder point at Phuket.')).toBe(true);
   expect(sessionStorage.getItem(keys.session)).toBe(PHUKET.id);
   expect(localStorage.getItem(keys.device)).toBe(KOH_SAMUI.id);
   expect(router.history.length).toBe(1);
+  expect(hasText("That link is for a branch you can't open")).toBe(false);
 });
 
-it('ignores a digest link to a branch this person may not open, and drops it from the URL', async () => {
+it('says once that a digest link is for a branch this person may not open, and drops it from the URL', async () => {
   const keys = inKohSamui();
   balancesView = StockBalancesView;
   const router = await open(['/admin/stock/balances?view=low-stock&branch=branch_elsewhere'], 'Balances');
@@ -655,4 +662,8 @@ it('ignores a digest link to a branch this person may not open, and drops it fro
   expect(router.state.location.href).toBe('/admin/stock/balances?view=low-stock');
   expect(hasText('No items are at or below their reorder point at Koh Samui.')).toBe(true);
   expect(sessionStorage.getItem(keys.session)).toBe(KOH_SAMUI.id);
+  const notice = () => [...document.querySelectorAll('[role="status"]')].find((element) => element.textContent?.includes("That link is for a branch you can't open"));
+  expect(notice()?.textContent).toContain("That link is for a branch you can't open; showing Koh Samui.");
+  await act(async () => button('Dismiss').click());
+  expect(notice()).toBeUndefined();
 });

@@ -279,7 +279,8 @@ export function StockSettingsSheet({
             <p id="stock-digest-help" className="text-sm text-muted-foreground">{digestT("help", { branch: branchName })}</p>
             {audience === undefined ? null : (
               <p id="stock-digest-audience" className="text-sm text-muted-foreground">
-                {audience ? digestT("audience", { count: audience }) : digestT("noAudience", { branch: branchName })}
+                {!audience.emailConfigured ? digestT("emailOff")
+                  : audience.count ? digestT("audience", { count: audience.count }) : digestT("noAudience", { branch: branchName })}
               </p>
             )}
           </div>

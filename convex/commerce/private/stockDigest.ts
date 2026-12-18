@@ -6,7 +6,7 @@ import { readStockPolicy, validStaffEmail } from '../../auth/model';
 import { readBranch } from '../../branches/model';
 import { STAFF_EMAIL_MAX_RECIPIENTS } from '../../messaging/model';
 import { reorderAlert } from '../../shared/commerce/stock';
-import type { stockDigestRequestItem } from '../stockCoreTables';
+import type { stockDigestRecipient, stockDigestRequestItem } from '../stockCoreTables';
 import { activeAtBranch, morningDigestOn } from './stockAccess';
 import { stockItemLabel } from './stockAvailability';
 import { EXPIRY_COUNT_CAP, lotsInExpiryWindow, placeholderLotsInStock } from './stockExpiry';
@@ -15,6 +15,7 @@ import { STOCK_LINE_LIMIT } from './stockOperations';
 import type { DigestItem, DigestSection } from './stockDigestText';
 
 type RequestItem = Infer<typeof stockDigestRequestItem>;
+export type DigestRecipient = Infer<typeof stockDigestRecipient>;
 type ReorderFound = { low: DigestSection; out: DigestSection; request: RequestItem[] };
 
 /** Lines listed per section, most urgent first; the total and the section's view cover the rest. */
@@ -124,25 +125,38 @@ export async function readUntrackedLots(ctx: QueryCtx, branchId: Id<'branches'>)
   return { total: Math.min(rows.length, EXPIRY_COUNT_CAP), capped: rows.length > EXPIRY_COUNT_CAP, items: await lotLines(ctx, rows, true) };
 }
 
+/** Two grants with one address get the more useful link. */
+const ACT_RANK = { none: 0, order: 1, request: 2 } as const;
+
 /**
  * The branch's stock leads and buyers who can be emailed: bound staff the app treats as active there (owner, or
- * assigned to the branch; invitations and removed staff never count), each address once. Read through the lead
- * and buyer indexes, so other stock roles never crowd them out. Anyone without a usable address is left out.
+ * assigned to the branch; invitations and removed staff never count), each address once, sorted. Read through the lead
+ * and buyer indexes, so other stock roles never crowd them out. Anyone without a usable address is left out. Each
+ * gets the purchasing link their roles allow (stockDigestRecipient). Past STAFF_EMAIL_MAX_RECIPIENTS, `dropped` says
+ * how many were left out.
  */
-export async function digestRecipients(ctx: QueryCtx, branchId: Id<'branches'>) {
-  const [leads, buyers] = await Promise.all([
+export async function digestRecipients(ctx: QueryCtx, branchId: Id<'branches'>): Promise<{ recipients: DigestRecipient[]; dropped: number }> {
+  const [leads, buyers, policy] = await Promise.all([
     stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_lead', q => q.eq('branchId', branchId).eq('roles.lead', true)).take(DIGEST_ROLE_READ)),
     stockRead(ctx, () => ctx.db.query('stockGrants').withIndex('by_branch_buyer', q => q.eq('branchId', branchId).eq('roles.buyer', true)).take(DIGEST_ROLE_READ)),
+    stockRead(ctx, () => readStockPolicy(ctx, branchId)),
   ]);
-  const staffIds = [...new Set([...leads, ...buyers].map(grant => grant.staffGrantId))];
-  const staff = await Promise.all(staffIds.map(id => stockRead(ctx, () => ctx.db.get(id))));
-  const emails = new Set<string>();
+  const directOrder = policy?.directOrder ?? false;
+  const roles = new Map([...leads, ...buyers].map(grant => [grant.staffGrantId, grant.roles]));
+  const staff = await Promise.all([...roles.keys()].map(id => stockRead(ctx, () => ctx.db.get(id))));
+  const byEmail = new Map<string, DigestRecipient>();
   for (const row of staff) {
     if (!activeAtBranch(row, branchId)) continue;
     const email = usableEmail(row.email);
-    if (email) emails.add(email);
+    const role = roles.get(row._id);
+    if (!email || !role) continue;
+    // As purchasing allows it: Requesters raise requests; a buyer orders directly only where the branch allows it.
+    const act = role.requester ? 'request' as const : role.buyer && directOrder ? 'order' as const : undefined;
+    const known = byEmail.get(email);
+    if (!known || ACT_RANK[act ?? 'none'] > ACT_RANK[known.act ?? 'none']) byEmail.set(email, act ? { email, act } : { email });
   }
-  return [...emails].sort().slice(0, STAFF_EMAIL_MAX_RECIPIENTS);
+  const all = [...byEmail.values()].sort((a, b) => (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));
+  return { recipients: all.slice(0, STAFF_EMAIL_MAX_RECIPIENTS), dropped: Math.max(0, all.length - STAFF_EMAIL_MAX_RECIPIENTS) };
 }
 
 function usableEmail(raw: string) {

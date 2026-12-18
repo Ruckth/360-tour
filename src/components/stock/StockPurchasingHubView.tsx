@@ -195,11 +195,17 @@ export function StockPurchasingHubView() {
       setPendingAutoOpen(null);
     } else if (!(pendingAutoOpen.variantIds.length > 0 && prefillLoading)) {
       setPendingAutoOpen(null);
-      if (pendingAutoOpen.action === "request" && !access.requester) {
-        show("Requester access is required to create a purchase request.", "danger");
-      } else if (pendingAutoOpen.action === "order" && !access.directOrder) {
+      // A request link (the morning stock digest's LINE message goes to all staff) opened by someone who can't raise
+      // requests: a buyer who may order directly here gets a new order for the same items instead.
+      const action = pendingAutoOpen.action === "request" && !access.requester && access.directOrder ? "order" : pendingAutoOpen.action;
+      if (action === "request" && !access.requester) {
+        show(
+          `Starting a purchase request at ${branch.name} needs Requester access. Ask the owner to add it, or pass the list to someone who has it.`,
+          "danger",
+        );
+      } else if (action === "order" && !access.directOrder) {
         show("Direct purchase order access is required for this branch.", "danger");
-      } else if (pendingAutoOpen.action === "receive" && !access.receiver) {
+      } else if (action === "receive" && !access.receiver) {
         show("Receiver access is required to receive deliveries.", "danger");
       } else {
         if (missingPrefillIds.length > 0) {
@@ -208,12 +214,12 @@ export function StockPurchasingHubView() {
             "danger",
           );
         }
-        if (pendingAutoOpen.action === "request") {
+        if (action === "request") {
           setNewRequestPrefill(
             resolvedPrefillItems.map(newRequestLine),
           );
           setNewRequestOpen(true);
-        } else if (pendingAutoOpen.action === "order") {
+        } else if (action === "order") {
           setNewOrderForHold(null);
           setNewOrderPrefill(
             resolvedPrefillItems.map((item) => ({
