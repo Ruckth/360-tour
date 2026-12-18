@@ -94,10 +94,10 @@ async function setup(items: number) {
   /** `units` in, then sold one at a time down to one: a history of `units` movements. */
   const longHistory = (variantId: Id<'productVariants'>, units: number) => history(variantId, [units, ...Array<number>(units - 1).fill(-1)]);
 
-  async function start() {
+  async function start(method: 'fifo' | 'average' = 'fifo') {
     const view = await owner.query(sv.overview, { branchId: ids.branchId });
     if (!view.canRead) throw new Error('The owner reads costs');
-    await owner.mutation(sv.start, { method: 'fifo', reason: 'Accountant confirmed', settingsRevision: view.settingsRevision, key: 'limits-start' });
+    await owner.mutation(sv.start, { method, reason: 'Accountant confirmed', settingsRevision: view.settingsRevision, key: 'limits-start' });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
   }
   const progress = () => t.run(async ctx => (await ctx.db.query('stockValuationBackfill').first())!);
@@ -135,6 +135,49 @@ it('sets aside an item whose replay does not match the ledger, starting it from 
   expect(await fx.values(broken)).toMatchObject({ quantity: 11, value: 0, missingQty: 11, needsCost: true });
   expect(await fx.values(first)).toMatchObject({ quantity: 6 });
   expect(await fx.values(last)).toMatchObject({ quantity: 5 });
+});
+
+/** Before Start: a direct receipt of the one item (no price: to be confirmed), and its movement. */
+async function receiveBefore(fx: Awaited<ReturnType<typeof setup>>, accepted: number, unitCost?: number) {
+  const posted = await fx.owner.mutation(api.commerce.purchasing.receiveWithoutOrder, {
+    branchId: fx.branchId, reason: 'Delivery', operationKey: `before-${Math.random()}`,
+    lines: [{ variantId: fx.variantIds[0], accepted, ...(unitCost === undefined ? {} : { unitCost }) }],
+  });
+  const line = await fx.t.run(ctx => ctx.db.query('supplierReceiptLines').withIndex('by_receiptId', q => q.eq('receiptId', posted.id as Id<'supplierReceipts'>)).first());
+  return line!.movementId!;
+}
+const moveBefore = (fx: Awaited<ReturnType<typeof setup>>, delta: number, kind: 'sale' | 'supplier_return', originalMovementId?: Id<'stockMovements'>) =>
+  fx.t.run(ctx => writeStockMovement(ctx, {
+    branchId: fx.branchId, variantId: fx.variantIds[0], delta, kind, actor: 'test', sourceKey: `before-${kind}-${Math.random()}`,
+    ...(originalMovementId ? { originalMovementId } : {}),
+  }));
+
+// Under moving average an estimate is listed by its share of the value, so the backfill's check must not ask for
+// every estimate holding units to be listed: X holds 5 units here with no share (case 1), or a faded one (case 2).
+it.each([
+  ['5 of X back take its share', async (fx: Awaited<ReturnType<typeof setup>>, x: Id<'stockMovements'>) => {
+    await moveBefore(fx, -10, 'sale');
+    await moveBefore(fx, -5, 'supplier_return', x);
+  }],
+  ['40 receipts sold through fade its share', async (fx: Awaited<ReturnType<typeof setup>>) => {
+    await moveBefore(fx, -10, 'sale');
+    for (let round = 0; round < 40; round++) {
+      await receiveBefore(fx, 10, 100);
+      await moveBefore(fx, -10, 'sale');
+    }
+    await moveBefore(fx, -5, 'sale');
+  }],
+] as const)('average backfill: A 10 at 100, X 10 to be confirmed, then %s: valued at 5 worth 500, none set aside', async (_case, then) => {
+  const fx = await setup(1);
+  await receiveBefore(fx, 10, 100);
+  const x = await receiveBefore(fx, 10);
+  await then(fx, x);
+  await fx.start('average');
+  expect(await fx.progress()).toMatchObject({ state: 'done', variantsDone: 1, oversizedCount: 0 });
+  expect(await fx.setAside()).toEqual([]);
+  expect(await fx.values(fx.variantIds[0])).toMatchObject({ quantity: 5, value: 500, needsCost: false });
+  const [xRow] = (await layers(fx)).filter(row => row.movementId === x);
+  expect([xRow.cost, xRow.remainingQty, xRow.listed]).toEqual(['estimated', 5, false]);
 });
 
 it('stops when a run fails, resumes one item per run, and sets aside an item that fails again', async () => {
