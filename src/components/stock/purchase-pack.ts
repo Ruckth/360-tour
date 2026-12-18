@@ -49,6 +49,24 @@ export function formatUnitCost(unitCost: number, line: PackLine) {
   return per ? `${formatMoney(unitCost)} per ${per}` : formatMoney(unitCost);
 }
 
+/** A stock cost or value in baht, always with satang ("฿1,420.00"): costs are compared to the satang. */
+export function formatStockCost(satang: number) {
+  return formatMoney(satang, "THB", { decimals: "always" });
+}
+
+/**
+ * The unit cost of what is on hand: "฿0.47 per ml · ฿473.33 per 1 L bottle", "฿125.71 per piece", or the money alone
+ * for a plain item with no unit or pack. "—" when nothing is on hand.
+ */
+export function formatValuationUnitCost(value: number, quantity: number, line: PackLine) {
+  if (quantity <= 0) return "—";
+  const unit = stockUnitOf(line);
+  const pack = packOf(line);
+  const perUnit = formatStockCost(Math.round(value / quantity));
+  const base = unit ? `${perUnit} per ${unit}` : pack ? `${perUnit} per unit` : perUnit;
+  return pack ? `${base} · ${formatStockCost(Math.round((value * pack.size) / quantity))} per ${pack.label}` : base;
+}
+
 /** Price input label: "Price per Bottle (THB)", or the caller's plain-item label. */
 export function unitCostLabel(line: PackLine, plain = "Unit cost (THB)") {
   const per = pricedPer(line);

@@ -1799,6 +1799,52 @@
           "elsewhere": "이 실사는 다른 탭에서 열려 있습니다.",
           "useHere": "여기서 사용"
         }
+      },
+      "valuation": {
+        "methods": {
+          "fifo": "선입선출법(FIFO)",
+          "average": "가중평균법"
+        },
+        "methodHelp": {
+          "fifo": "선입선출. 판매나 시술마다 선반에서 가장 오래된 재고의 원가를 쓰므로, 남은 재고는 최근 매입가로 평가됩니다.",
+          "average": "가중평균. 입고될 때마다 지점별·품목별 하나의 평균 원가로 합쳐지므로, 선반의 모든 단위가 같은 원가를 가집니다."
+        },
+        "since": "{method} · {date}부터",
+        "sinceValued": "{method} · {date}부터 · 기존 재고 평가 완료",
+        "locked": "잠김:",
+        "intro": "재고 평가는 재고의 모든 단위에 원가를 매겨, 지점별 재고 가치와 판매나 시술마다 쓴 원가를 볼 수 있게 합니다.",
+        "oneMethod": "회사는 모든 지점과 품목에 하나의 원가 계산 방법을 씁니다. 장부에서 어떤 방법을 쓰는지 회계 담당자에게 확인하세요.",
+        "startOpen": "재고 평가 시작…",
+        "ownerStarts": "재고 평가가 아직 시작되지 않았습니다. 대표가 시작합니다.",
+        "start": {
+          "title": "재고 평가 시작",
+          "description": "회사의 원가 계산 방법을 선택하세요.",
+          "methodLabel": "원가 계산 방법",
+          "fifoOption": "FIFO(추천)",
+          "fifoSuggested": "회사가 장부에 재고를 계상한 적이 없다면 추천합니다. 계상한 적이 있다면 그 장부의 방법을 쓰세요.",
+          "lockTitle": "되돌릴 수 없습니다",
+          "lockBody": "이 방법은 회사 전체에 고정됩니다. 나중에 바꾸려면 태국 국세청(Revenue Department)의 승인이 필요합니다.",
+          "reasonLabel": "사유",
+          "reasonPlaceholder": "선택하거나 입력",
+          "reasons": {
+            "accountant": "회계 담당자가 방법을 확인함",
+            "accounts": "장부와 같은 방법"
+          },
+          "reasonRequired": "사유를 입력하세요. 예: 방법을 확인한 사람",
+          "submit": "{method} 방법으로 시작",
+          "confirmTitle": "회사 전체에 {method} 방법을 고정할까요?",
+          "confirmBody": "이후에는 앱에서 원가 계산 방법을 바꿀 수 없습니다. 나중에 바꾸려면 태국 국세청(Revenue Department)의 승인이 필요합니다.",
+          "confirmLabel": "{method} 방법 고정 후 시작",
+          "started": "재고 평가를 시작했습니다({method}). 기존 재고를 평가하는 중입니다.",
+          "failed": "재고 평가를 시작하지 못했습니다. 다시 시도하세요."
+        },
+        "stopped": {
+          "title": "기존 재고 평가가 중단되었습니다",
+          "body": "{count, plural, other {#개 품목}}을 평가한 뒤 중단되었습니다. 아직 평가되지 않은 품목은 원가가 없으며 합계에서 빠져 있습니다.",
+          "resume": "다시 시작",
+          "resumed": "기존 재고 평가를 다시 시작했습니다.",
+          "failed": "다시 시작하지 못했습니다. 다시 시도하세요."
+        }
       }
     },
     "calendar": {

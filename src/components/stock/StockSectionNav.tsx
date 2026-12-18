@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { ADMIN_STOCK_PAGES, adminStockPath } from "@/components/admin/admin-routes";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChoices } from "@/components/admin/branch/BranchScreens";
@@ -14,13 +14,25 @@ import { useSelectedLayoutSegment } from "@/platform/navigation";
 export function StockSectionShell({ children }: { children: ReactNode }) {
   const segment = useSelectedLayoutSegment("/admin/stock");
   const { current: branch, branches } = useAdminBranch();
+  const strip = useRef<HTMLUListElement>(null);
+  // Scroll the strip (never the page) so the current page's link is in view.
+  useEffect(() => {
+    const list = strip.current;
+    const current = list?.querySelector('[aria-current="page"]');
+    if (!list || !current) return;
+    const row = list.getBoundingClientRect();
+    const item = current.getBoundingClientRect();
+    if (item.left < row.left) list.scrollLeft -= row.left - item.left;
+    else if (item.right > row.right) list.scrollLeft += item.right - row.right;
+  }, [segment]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b border-border xl:group-has-[[data-stock-pages]]/sidebar-wrapper:hidden">
         <div className="mx-auto flex w-full max-w-7xl px-4 sm:px-6">
           <nav aria-label="Stock pages" className="min-w-0 w-full">
-            <ul className="flex max-w-full flex-wrap justify-between sm:justify-start sm:gap-x-6">
+            {/* One row that scrolls sideways on phones: seven pages don't fit, and a second row would push the page down. */}
+            <ul ref={strip} className="flex max-w-full flex-nowrap gap-x-4 overflow-x-auto sm:gap-x-6">
               {ADMIN_STOCK_PAGES.map(({ id, label }) => {
                 const current = segment === id;
                 return (

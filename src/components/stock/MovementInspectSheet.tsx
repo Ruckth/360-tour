@@ -12,7 +12,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { formatMoney } from "@/shared/format";
 import { staffDateTime } from "@/shared/format/dates";
 import { staffCalendarHref } from "@/lib/staff-links";
 import {
@@ -27,6 +26,7 @@ import {
   serviceUseAppointment,
   stockLotHref,
 } from "./stock-format";
+import { formatStockCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
@@ -59,8 +59,8 @@ export function MovementInspectSheet({
       : "skip",
   );
   const lotEvidence = useQuery(api.commerce.stockExpansion.movementLots, { branchId, movementId });
-  // Stock valuation: the cost this movement moved, for the owner, buyers and stock leads (null before valuation starts).
-  const valued = useQuery(api.commerce.stockValuation.movementCost, access.canManageGrants || access.buyer || access.lead ? { branchId, movementId } : "skip");
+  // Stock valuation: the value this movement moved, for the owner, buyers and stock leads (null before valuation starts).
+  const valued = useQuery(api.commerce.stockValuation.movementCost, access.canReadCost ? { branchId, movementId } : "skip");
   const {
     results: relatedMovements,
     status: sourceActivityStatus,
@@ -508,9 +508,9 @@ export function MovementInspectSheet({
               </div>
               {valued ? (
                 <div className="col-span-2">
-                  <dt className="text-xs text-muted-foreground">Cost</dt>
+                  <dt className="text-xs text-muted-foreground">Value</dt>
                   <dd className="mt-0.5 text-foreground">
-                    <span className="font-mono tabular-nums">{formatMoney(valued.value, "THB", { decimals: "always" })}</span>
+                    <span className="font-mono tabular-nums">{formatStockCost(Math.abs(valued.value))}</span> {valued.value < 0 ? "out" : "in"}
                     {[valued.cost === "missing" ? "No cost" : valued.cost === "estimated" ? "Estimated" : null, valued.inTransit ? "In transit" : null]
                       .filter(Boolean).map(note => <span key={note} className="text-muted-foreground"> · {note}</span>)}
                   </dd>

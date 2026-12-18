@@ -50,21 +50,24 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
     await page.setViewportSize(viewport);
     await page.goto(path);
     const nav = page.getByRole('navigation', { name: 'Stock pages' });
-    await expect(nav.getByRole('link')).toHaveCount(6);
+    await expect(nav.getByRole('link')).toHaveCount(7);
     await expect(nav.getByRole('link', { name: 'Purchasing' })).toHaveAttribute('aria-current', 'page');
+    // The links are one row that scrolls sideways; the page itself never does, and the current page is in view.
+    await expect(nav.getByRole('link', { name: 'Purchasing' })).toBeInViewport({ ratio: 1 });
     const pageOverflows = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(pageOverflows).toBe(false);
     const navLinks = nav.getByRole('link');
     await navLinks.first().focus();
-    for (let index = 1; index < 6; index++) {
+    for (let index = 1; index < 7; index++) {
       await page.keyboard.press('Tab');
       await expect(navLinks.nth(index)).toBeFocused();
+      await expect(navLinks.nth(index)).toBeInViewport();
     }
     const links = await nav.getByRole('link').evaluateAll(items => items.map(item => {
       const { x, y, width, height } = item.getBoundingClientRect();
       return { x, y, width, height, tabIndex: (item as HTMLElement).tabIndex };
     }));
-    expect(links.every(link => link.x >= 0 && link.x + link.width <= viewport.width && link.height >= 44 && link.tabIndex === 0)).toBe(true);
+    expect(links.every(link => link.height >= 44 && link.tabIndex === 0)).toBe(true);
     const issue = page.getByRole('button', { name: 'Issue order', exact: true });
     await expect(issue).toBeInViewport({ ratio: 1 });
     await test.info().attach(`stock-layout-${viewport.width}`, { contentType: 'application/json', body: JSON.stringify({ viewport, links, issue: await issue.boundingBox() }) });
@@ -376,7 +379,7 @@ test('Stock sections stay keyboard reachable with an expanded sidebar, icon rail
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/stock\/activity/);
   await page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).first().click();
-  await expect(local.getByRole('link')).toHaveCount(6);
+  await expect(local.getByRole('link')).toHaveCount(7);
   await expect(local.getByRole('link', { name: 'Activity' })).toHaveAttribute('aria-current', 'page');
   await page.setViewportSize({ width: 390, height: 844 });
   await local.getByRole('link', { name: 'Balances' }).focus();

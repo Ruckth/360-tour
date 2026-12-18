@@ -1799,6 +1799,52 @@
           "elsewhere": "This count is open in another tab.",
           "useHere": "Use it here"
         }
+      },
+      "valuation": {
+        "methods": {
+          "fifo": "FIFO",
+          "average": "Weighted average"
+        },
+        "methodHelp": {
+          "fifo": "First in, first out. Each sale or service uses the cost of the oldest stock on the shelf, so what's left is valued at your latest prices.",
+          "average": "Weighted average. Each delivery is blended into one average cost per item at each branch, so every unit on the shelf has the same cost."
+        },
+        "since": "{method} · since {date}",
+        "sinceValued": "{method} · since {date} · existing stock valued",
+        "locked": "Locked:",
+        "intro": "Valuation gives every unit in stock a cost, so you can see what your stock is worth at each branch and what each sale or service used.",
+        "oneMethod": "The company uses one cost method for every branch and item. Ask your accountant which one your books use.",
+        "startOpen": "Start valuation…",
+        "ownerStarts": "Valuation has not started. The owner starts it.",
+        "start": {
+          "title": "Start valuation",
+          "description": "Choose the company's cost method.",
+          "methodLabel": "Cost method",
+          "fifoOption": "FIFO (suggested)",
+          "fifoSuggested": "Suggested if your company has never reported stock in its accounts. If it has, use the method from those accounts.",
+          "lockTitle": "You can't undo this",
+          "lockBody": "The method locks for the whole company. Changing it later needs Revenue Department approval.",
+          "reasonLabel": "Reason",
+          "reasonPlaceholder": "Pick one or type",
+          "reasons": {
+            "accountant": "Our accountant confirmed the method",
+            "accounts": "Same method as our accounts"
+          },
+          "reasonRequired": "Enter a reason, for example who confirmed the method.",
+          "submit": "Start with {method}",
+          "confirmTitle": "Lock {method} for the whole company?",
+          "confirmBody": "You can't change the cost method in the app after this. Changing it later needs Revenue Department approval.",
+          "confirmLabel": "Lock {method} and start",
+          "started": "Valuation started with {method}. Existing stock is being valued.",
+          "failed": "Could not start valuation. Try again."
+        },
+        "stopped": {
+          "title": "Valuing existing stock has stopped",
+          "body": "It stopped after {count, plural, one {# item} other {# items}}. Items it hasn't reached have no cost yet and are missing from the totals.",
+          "resume": "Resume",
+          "resumed": "Valuing existing stock has resumed.",
+          "failed": "Could not resume. Try again."
+        }
       }
     },
     "calendar": {

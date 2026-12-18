@@ -1799,6 +1799,52 @@
           "elsewhere": "Diese Inventur ist in einem anderen Tab geöffnet.",
           "useHere": "Hier verwenden"
         }
+      },
+      "valuation": {
+        "methods": {
+          "fifo": "FIFO",
+          "average": "Gewichteter Durchschnitt"
+        },
+        "methodHelp": {
+          "fifo": "First in, first out. Jeder Verkauf und jede Behandlung verbraucht die Kosten des ältesten Bestands im Regal, sodass der Rest zu Ihren aktuellen Preisen bewertet ist.",
+          "average": "Gewichteter Durchschnitt. Jede Lieferung fließt in einen Durchschnittspreis pro Artikel und Filiale ein, sodass jede Einheit im Regal dieselben Kosten hat."
+        },
+        "since": "{method} · seit {date}",
+        "sinceValued": "{method} · seit {date} · Bestand bewertet",
+        "locked": "Gesperrt:",
+        "intro": "Die Bewertung gibt jeder Einheit im Bestand einen Einstandspreis. So sehen Sie, was Ihr Bestand in jeder Filiale wert ist und was jeder Verkauf und jede Behandlung verbraucht hat.",
+        "oneMethod": "Das Unternehmen verwendet eine Bewertungsmethode für alle Filialen und Artikel. Fragen Sie Ihre Buchhaltung, welche Methode Ihre Bücher verwenden.",
+        "startOpen": "Bewertung starten…",
+        "ownerStarts": "Die Bewertung wurde noch nicht gestartet. Der Inhaber startet sie.",
+        "start": {
+          "title": "Bewertung starten",
+          "description": "Wählen Sie die Bewertungsmethode des Unternehmens.",
+          "methodLabel": "Bewertungsmethode",
+          "fifoOption": "FIFO (empfohlen)",
+          "fifoSuggested": "Empfohlen, wenn Ihr Unternehmen noch nie Bestände in der Buchhaltung ausgewiesen hat. Falls doch, verwenden Sie die Methode aus dieser Buchhaltung.",
+          "lockTitle": "Das lässt sich nicht rückgängig machen",
+          "lockBody": "Die Methode gilt dann fest für das ganze Unternehmen. Eine spätere Änderung braucht die Genehmigung der thailändischen Steuerbehörde (Revenue Department).",
+          "reasonLabel": "Grund",
+          "reasonPlaceholder": "Auswählen oder eingeben",
+          "reasons": {
+            "accountant": "Unsere Buchhaltung hat die Methode bestätigt",
+            "accounts": "Dieselbe Methode wie in unserer Buchhaltung"
+          },
+          "reasonRequired": "Geben Sie einen Grund ein, zum Beispiel wer die Methode bestätigt hat.",
+          "submit": "Mit {method} starten",
+          "confirmTitle": "{method} für das ganze Unternehmen festlegen?",
+          "confirmBody": "Danach können Sie die Bewertungsmethode in der App nicht mehr ändern. Eine spätere Änderung braucht die Genehmigung der thailändischen Steuerbehörde (Revenue Department).",
+          "confirmLabel": "{method} festlegen und starten",
+          "started": "Bewertung mit {method} gestartet. Der vorhandene Bestand wird bewertet.",
+          "failed": "Die Bewertung konnte nicht gestartet werden. Versuchen Sie es erneut."
+        },
+        "stopped": {
+          "title": "Die Bewertung des vorhandenen Bestands wurde angehalten",
+          "body": "Sie hat nach {count, plural, one {# Artikel} other {# Artikeln}} angehalten. Artikel, die sie noch nicht erreicht hat, haben noch keine Kosten und fehlen in den Summen.",
+          "resume": "Fortsetzen",
+          "resumed": "Die Bewertung des vorhandenen Bestands läuft wieder.",
+          "failed": "Fortsetzen ist fehlgeschlagen. Versuchen Sie es erneut."
+        }
       }
     },
     "calendar": {

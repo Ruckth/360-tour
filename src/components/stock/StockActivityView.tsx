@@ -26,6 +26,7 @@ import {
   formatSignedDelta,
   STOCK_ACTIVITY_REASONS,
   MOVEMENT_KIND_META,
+  operationLabel,
   PROBLEM_STATUS_META,
   sanitizeStockReturnTo,
   serviceUseAppointment,
@@ -43,13 +44,6 @@ const ALL_MOVEMENT_KINDS = Object.keys(MOVEMENT_KIND_META) as StockMovementKind[
 
 function deltaClass(delta: number) {
   return cn("font-mono font-semibold tabular-nums", delta > 0 && "text-emerald-700 dark:text-emerald-300", delta < 0 && "text-red-700 dark:text-red-300");
-}
-
-function operationLabel(movement: { kind: StockMovementKind; sourceId?: string; sourceRef?: string }) {
-  const { sourceId, sourceRef } = movement;
-  return sourceRef && sourceRef !== sourceId && !sourceRef.startsWith("[")
-    ? sourceRef
-    : MOVEMENT_KIND_META[movement.kind].label;
 }
 
 function sourceHeading(rows: { kind: StockMovementKind; sourceId?: string; sourceRef?: string; reasonCode?: string }[]) {

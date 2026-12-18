@@ -1799,6 +1799,52 @@
           "elsewhere": "Este recuento está abierto en otra pestaña.",
           "useHere": "Usarlo aquí"
         }
+      },
+      "valuation": {
+        "methods": {
+          "fifo": "FIFO",
+          "average": "Promedio ponderado"
+        },
+        "methodHelp": {
+          "fifo": "Primero en entrar, primero en salir. Cada venta o servicio usa el costo del stock más antiguo del estante, así que lo que queda se valora a tus precios más recientes.",
+          "average": "Promedio ponderado. Cada entrega se mezcla en un único costo promedio por artículo en cada sucursal, así que cada unidad del estante tiene el mismo costo."
+        },
+        "since": "{method} · desde el {date}",
+        "sinceValued": "{method} · desde el {date} · stock existente valorado",
+        "locked": "Bloqueado:",
+        "intro": "La valoración da un costo a cada unidad en stock, para que veas cuánto vale tu stock en cada sucursal y qué consumió cada venta o servicio.",
+        "oneMethod": "La empresa usa un único método de costo para todas las sucursales y artículos. Pregunta a tu contador cuál usan tus libros.",
+        "startOpen": "Iniciar valoración…",
+        "ownerStarts": "La valoración no ha comenzado. La inicia el propietario.",
+        "start": {
+          "title": "Iniciar valoración",
+          "description": "Elige el método de costo de la empresa.",
+          "methodLabel": "Método de costo",
+          "fifoOption": "FIFO (sugerido)",
+          "fifoSuggested": "Sugerido si tu empresa nunca ha declarado inventario en sus cuentas. Si lo ha hecho, usa el método de esas cuentas.",
+          "lockTitle": "No se puede deshacer",
+          "lockBody": "El método queda bloqueado para toda la empresa. Cambiarlo más adelante requiere la aprobación del Departamento de Ingresos de Tailandia.",
+          "reasonLabel": "Motivo",
+          "reasonPlaceholder": "Elige uno o escribe",
+          "reasons": {
+            "accountant": "Nuestro contador confirmó el método",
+            "accounts": "El mismo método que nuestras cuentas"
+          },
+          "reasonRequired": "Escribe un motivo, por ejemplo quién confirmó el método.",
+          "submit": "Iniciar con {method}",
+          "confirmTitle": "¿Bloquear {method} para toda la empresa?",
+          "confirmBody": "Después ya no podrás cambiar el método de costo en la app. Cambiarlo más adelante requiere la aprobación del Departamento de Ingresos de Tailandia.",
+          "confirmLabel": "Bloquear {method} e iniciar",
+          "started": "Valoración iniciada con {method}. Se está valorando el stock existente.",
+          "failed": "No se pudo iniciar la valoración. Inténtalo de nuevo."
+        },
+        "stopped": {
+          "title": "La valoración del stock existente se detuvo",
+          "body": "Se detuvo después de {count, plural, one {# artículo} other {# artículos}}. Los artículos a los que no llegó aún no tienen costo y faltan en los totales.",
+          "resume": "Reanudar",
+          "resumed": "La valoración del stock existente se reanudó.",
+          "failed": "No se pudo reanudar. Inténtalo de nuevo."
+        }
       }
     },
     "calendar": {
