@@ -177,8 +177,8 @@ function rowMovement(ctx: QueryCtx, row: Doc<'stockValuationLayers'>) {
  * Needs a cost: the listed rows, oldest first, with where their units came from: a movement, or a balance (`seed`:
  * stock from before valuation the backfill couldn't replay; `merge`: a method change). Under moving average a row
  * whose units are used up stays listed while the average still carries its estimate (`usedUp`), and one whose units
- * went back to the supplier past its share stays listed while that return still moves the average (`returned`, a
- * used-up row with a negative share); `unitCost` is the row's own estimate, for `unitCost.quantity` units.
+ * went back to the supplier past its share stays listed while that return still moves the average (`returned`: its
+ * share is negative, with or without units left); `unitCost` is the row's own estimate, for `unitCost.quantity` units.
  */
 export const listNeedsCost = staffQuery({
   capability: 'checkout', scope: selected,
@@ -199,7 +199,7 @@ export const listNeedsCost = staffQuery({
         balance: row.source === 'seed' || row.source === 'merge' ? row.source : null,
         kind: movement?.kind ?? row.kind, sourceId: movement?.sourceId, sourceRef: movement?.sourceRef, createdAt: row.createdAt,
         remainingQty: row.remainingQty, remainingValue: row.remainingValue, cost: row.cost,
-        usedUp: row.remainingQty === 0, returned: row.remainingQty === 0 && (row.averageUnits ?? 0) < 0,
+        usedUp: row.remainingQty === 0, returned: (row.averageUnits ?? 0) < 0,
         unitCost: rowCost(row) ?? { value: 0, quantity: 0 },
       };
     }));

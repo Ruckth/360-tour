@@ -318,8 +318,23 @@ describe("stock valuation view", () => {
     expect(text()).toContain("Returned to supplier, still affects the average · 1 × 1 L bottle (1,000 ml) came in estimated at ฿450.00");
     await click(button("Enter cost")!);
     expect(text()).toContain("1 × 1 L bottle (1,000 ml), returned to supplier");
-    expect(text()).toContain("so the stock's value moves the other way");
+    expect(text()).toContain("so entering its cost moves the stock's value the other way");
     await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "500");
+    expect(text()).not.toContain("New value");
+  });
+
+  it("marks an estimate with units left but a return past its share, without a preview", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
+    mock.queries.set(name(sv.totals), totals({ value: 200, items: 1, needsCost: 1 }));
+    mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ remainingQty: 2, remainingValue: 200, returned: true, unitCost: { value: 200, quantity: 2 } })]);
+    await render(createElement(StockValuationView));
+    await click(tab("Needs a cost"));
+    expect(text()).toContain("Some returned to supplier, still affects the average");
+    await click(button("Enter cost")!);
+    expect(text()).toContain("in stock, some returned to supplier");
+    expect(text()).toContain("so entering its cost moves the stock's value the other way");
+    await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "500");
+    // Its cost moves the value the other way, not to what its units would be worth: no preview.
     expect(text()).not.toContain("New value");
   });
 

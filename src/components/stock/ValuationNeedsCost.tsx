@@ -59,7 +59,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
                   <span className="text-xs">
                     {row.usedUp
                       ? `${row.returned ? "Returned to supplier, still affects the average" : "Used up, still in the average"} · ${formatPackQuantity(row.unitCost.quantity, row)} came in ${row.cost === "missing" ? "with no cost" : `estimated at ${formatStockCost(row.unitCost.value)}`}`
-                      : `${formatPackQuantity(row.remainingQty, row)} · ${row.cost === "missing" ? "No cost" : `Estimated ${formatStockCost(row.remainingValue)}`}`}
+                      : `${formatPackQuantity(row.remainingQty, row)} · ${row.cost === "missing" ? "No cost" : `Estimated ${formatStockCost(row.remainingValue)}`}${row.returned ? " · Some returned to supplier, still affects the average" : ""}`}
                   </span>
                 </div>
                 <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => setActive(row)}>Enter cost</Button>
@@ -90,8 +90,8 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
   const parsed = parseOptionalSatang(price);
   const perLabel = per === "pack" && pack ? pack.label : unit ?? "unit";
   // The value the server will give these units: per unit, or per pack rounded half up as purchasing does. A used-up
-  // (or returned) row's units are gone, so its cost moves the average by its share instead: no preview for it.
-  const preview = !row.usedUp && parsed.ok && parsed.value !== undefined
+  // or returned row's cost moves the average by its share instead (the other way after a return): no preview for it.
+  const preview = !row.usedUp && !row.returned && parsed.ok && parsed.value !== undefined
     ? purchaseValue(row.remainingQty, { unitCost: parsed.value, pack: per === "pack" ? pack : undefined }).value
     : null;
   const inUse = row.cost === "missing"
@@ -129,7 +129,9 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
         <>
           <SheetTitle>Enter cost</SheetTitle>
           <SheetDescription>
-            {row.itemLabel} · {row.usedUp ? `${formatPackQuantity(row.unitCost.quantity, row)}, ${row.returned ? "returned to supplier" : "used up"}` : `${formatPackQuantity(row.remainingQty, row)} in stock`}
+            {row.itemLabel} · {row.usedUp
+              ? `${formatPackQuantity(row.unitCost.quantity, row)}, ${row.returned ? "returned to supplier" : "used up"}`
+              : `${formatPackQuantity(row.remainingQty, row)} in stock${row.returned ? ", some returned to supplier" : ""}`}
           </SheetDescription>
         </>
       }
@@ -152,7 +154,7 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
         </div>
         <p className="text-sm text-muted-foreground">
           {row.returned
-            ? "These units went back to the supplier at their estimate, which took more out of the average than they had put in, so the stock's value moves the other way."
+            ? "Units of this receipt went back to the supplier at its estimate, more than it still had in the average, so entering its cost moves the stock's value the other way."
             : row.usedUp
               ? "These units are used up but their estimate is still part of the average, so the stock's value moves by their share."
               : "Only units still in stock change value."}{" "}
