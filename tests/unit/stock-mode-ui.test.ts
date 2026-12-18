@@ -19,6 +19,7 @@ const mock = vi.hoisted(() => ({
   access: undefined as unknown,
   accessThrows: false,
   accessArgs: [] as unknown[],
+  audience: undefined as number | undefined,
   branch: null as unknown,
   connection: { hasEverConnected: true, isWebSocketConnected: true },
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
@@ -26,6 +27,7 @@ const mock = vi.hoisted(() => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (args !== "skip" && getFunctionName(ref) === getFunctionName(api.commerce.stockDigest.audience)) return mock.audience;
     if (args === "skip" || getFunctionName(ref) !== getFunctionName(api.commerce.stock.access)) return undefined;
     mock.accessArgs.push(args);
     if (mock.accessThrows) throw new Error("access failed");
@@ -84,6 +86,7 @@ beforeEach(() => {
   mock.access = undefined;
   mock.accessThrows = false;
   mock.accessArgs = [];
+  mock.audience = undefined;
   mock.branch = samui;
   mock.connection = { hasEverConnected: true, isWebSocketConnected: true };
   mock.mutations.clear();
@@ -417,11 +420,28 @@ describe("morning stock digest switch", () => {
     await sheet();
     expect(digestSwitch().getAttribute("role")).toBe("switch");
     expect(digestSwitch().checked).toBe(true);
-    expect(document.querySelector("#stock-digest-label")!.textContent).toBe("Morning stock digest");
+    const label = document.querySelector("#stock-digest-label")!;
+    expect(label.textContent).toBe("Morning stock digest");
+    expect(label.closest("h3")).not.toBeNull();
+    expect(label.closest("section")!.getAttribute("aria-labelledby")).toBe("stock-digest-label");
     expect(document.querySelector("#stock-digest-help")!.textContent).toBe(
-      "At 08:00 every day, stock leads and buyers at Koh Samui get an email, and the staff LINE a message, listing items that are low, out of stock, expiring within 7 days or expired. Nothing is sent on a day with nothing to report.",
+      "Every day at 08:00, stock leads and buyers at Koh Samui get an email, and the staff LINE a message, about items at or below their reorder point and lots that are expired or expire within 7 days. Nothing is sent on days with nothing to report.",
     );
+    expect(digestSwitch().getAttribute("aria-describedby")).toBe("stock-digest-help");
     expect(button("Save")!.disabled).toBe(true);
+  });
+
+  it("says how many people get the email, or that nobody can", async () => {
+    mock.audience = 3;
+    await sheet();
+    expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("Goes to 3 people");
+    expect(digestSwitch().getAttribute("aria-describedby")).toBe("stock-digest-help stock-digest-audience");
+    mock.audience = 1;
+    await sheet();
+    expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("Goes to 1 person");
+    mock.audience = 0;
+    await sheet();
+    expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("No stock lead or buyer at Koh Samui has an email yet");
   });
 
   it("shows the switch off for a branch that turned it off", async () => {
@@ -464,6 +484,21 @@ describe("morning stock digest switch", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("names the recount rule and the digest when both fail after the mode saved", async () => {
+    setStockMode().mockResolvedValue(4);
+    mutationNamed(api.commerce.stockCount.setCountRule).mockRejectedValue(new Error("offline"));
+    await sheet({ blockUnlocked: true });
+    await click(modeItem("Block"));
+    await act(async () => type(document.querySelector<HTMLInputElement>("#count-rule")!, "6"));
+    await click(digestSwitch());
+    await click(button("Save")!);
+    expect(setMorningDigest()).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe(
+      "Koh Samui: Block is saved. The recount rule and the morning stock digest weren't saved. Try again.",
+    );
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it("follows a change made elsewhere when the owner hasn't touched the switch", async () => {
     await sheet();
     await sheet({ morningDigest: false, policyRevision: 4 });
@@ -482,6 +517,12 @@ describe("stock mode history", () => {
   it("reads a mode change in words", () => {
     expect(historyChanges({ before: { sellMode: "warn" }, after: { sellMode: "off" } })).toEqual([
       { field: "sellMode", label: "Stock mode", before: "Warn", after: "Off" },
+    ]);
+  });
+
+  it("names the recount rule", () => {
+    expect(historyChanges({ before: { countRecountUnits: 4 }, after: { countRecountUnits: 6 } })).toEqual([
+      { field: "countRecountUnits", label: "Recount rule", before: "4", after: "6" },
     ]);
   });
 });

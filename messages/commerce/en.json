@@ -1179,7 +1179,7 @@
         "offlineSheet": "Connection lost. You can save once you are back online.",
         "ownerOnly": "Only the owner can change the stock mode.",
         "title": "Stock settings",
-        "description": "{branch} · Owner only · changes apply to new payments at once",
+        "description": "{branch} · Owner only",
         "picker": "When stock is short at checkout",
         "current": "current",
         "blockLocked": "Count the whole {branch} to use Block.",
@@ -1199,11 +1199,14 @@
       },
       "digest": {
         "title": "Morning stock digest",
-        "help": "At 08:00 every day, stock leads and buyers at {branch} get an email, and the staff LINE a message, listing items that are low, out of stock, expiring within 7 days or expired. Nothing is sent on a day with nothing to report.",
+        "help": "Every day at 08:00, stock leads and buyers at {branch} get an email, and the staff LINE a message, about items at or below their reorder point and lots that are expired or expire within 7 days. Nothing is sent on days with nothing to report.",
+        "audience": "Goes to {count, plural, one {# person} other {# people}}",
+        "noAudience": "No stock lead or buyer at {branch} has an email yet",
         "savedOn": "{branch}: morning stock digest is on",
         "savedOff": "{branch}: morning stock digest is off",
         "allSaved": "{branch}: stock settings saved",
-        "partSaved": "{branch}: your other changes are saved, but the morning stock digest isn't. Try again."
+        "partSaved": "{branch}: your other changes are saved, but the morning stock digest isn't. Try again.",
+        "ruleAndDigestUnsaved": "{branch}: {state} is saved. The recount rule and the morning stock digest weren't saved. Try again."
       },
       "goLive": {
         "open": "Set up stock selling",

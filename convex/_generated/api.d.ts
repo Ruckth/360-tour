@@ -141,6 +141,7 @@ import type * as commerce_private_stockCountPosting from "../commerce/private/st
 import type * as commerce_private_stockCountPrepare from "../commerce/private/stockCountPrepare.js";
 import type * as commerce_private_stockCountReview from "../commerce/private/stockCountReview.js";
 import type * as commerce_private_stockDigest from "../commerce/private/stockDigest.js";
+import type * as commerce_private_stockDigestText from "../commerce/private/stockDigestText.js";
 import type * as commerce_private_stockExceptions from "../commerce/private/stockExceptions.js";
 import type * as commerce_private_stockExpansionLedger from "../commerce/private/stockExpansionLedger.js";
 import type * as commerce_private_stockExpiry from "../commerce/private/stockExpiry.js";
@@ -273,6 +274,7 @@ import type * as messaging_channels_graphClient from "../messaging/channels/grap
 import type * as messaging_channels_images from "../messaging/channels/images.js";
 import type * as messaging_channels_index from "../messaging/channels/index.js";
 import type * as messaging_channels_line from "../messaging/channels/line.js";
+import type * as messaging_channels_lineQuota from "../messaging/channels/lineQuota.js";
 import type * as messaging_channels_meta from "../messaging/channels/meta.js";
 import type * as messaging_channels_metaSignals from "../messaging/channels/metaSignals.js";
 import type * as messaging_channels_profile from "../messaging/channels/profile.js";
@@ -804,6 +806,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/stockCountPrepare": typeof commerce_private_stockCountPrepare;
   "commerce/private/stockCountReview": typeof commerce_private_stockCountReview;
   "commerce/private/stockDigest": typeof commerce_private_stockDigest;
+  "commerce/private/stockDigestText": typeof commerce_private_stockDigestText;
   "commerce/private/stockExceptions": typeof commerce_private_stockExceptions;
   "commerce/private/stockExpansionLedger": typeof commerce_private_stockExpansionLedger;
   "commerce/private/stockExpiry": typeof commerce_private_stockExpiry;
@@ -936,6 +939,7 @@ declare const fullApi: ApiFromModules<{
   "messaging/channels/images": typeof messaging_channels_images;
   "messaging/channels/index": typeof messaging_channels_index;
   "messaging/channels/line": typeof messaging_channels_line;
+  "messaging/channels/lineQuota": typeof messaging_channels_lineQuota;
   "messaging/channels/meta": typeof messaging_channels_meta;
   "messaging/channels/metaSignals": typeof messaging_channels_metaSignals;
   "messaging/channels/profile": typeof messaging_channels_profile;

@@ -3,14 +3,14 @@ import { reserveWrites } from '../lib/readBudget';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { CHECKOUT_STOCK_HOLD_MS, MAX_TRANSFER_LINES } from '../shared/commerce/caps';
-import type { StockExpiryWindow } from '../shared/commerce/stockLinks';
+import { stockExpiryWindowValidator, type StockExpiryWindow } from '../shared/commerce/stock';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { sha256 } from '../shared/displayTokens';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, transferEventKind, transferState } from './stockExpansionTables';
 import { requireStockAccess } from './private/stockAccess';
-import { lotsInExpiryWindow } from './private/stockExpiry';
+import { EXPIRY_COUNT_CAP, lotsInExpiryWindow } from './private/stockExpiry';
 import {
   activeReservations, allocateStockLots, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, physicalLots, readBinPositions, readsTracking,
   saleLotHint, stockAvailability, stockText, stockUnits,
@@ -457,9 +457,6 @@ export const findCountLot = staffQuery({
   },
 });
 
-/** Tab counts stop at 101 rows; the list shows "100+" past 100. */
-const expiryCountCap = 100;
-
 /**
  * The lot the till's own allocator takes next for a paid sale of this item (past the checkout hold), or none when its
  * stock can't be read cleanly. Needs the item's holds and bins too: both take units out of a lot's free count.
@@ -483,8 +480,8 @@ export const branchExpiryCounts = staffQuery({
   handler: async (ctx, { branchId }) => {
     await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const now = Date.now();
-    // Index ranges only: each count reads at most 101 rows.
-    const count = async (window: StockExpiryWindow) => (await lotsInExpiryWindow(ctx, branchId, window, now).take(expiryCountCap + 1)).length;
+    // Index ranges only: each count reads at most EXPIRY_COUNT_CAP + 1 rows.
+    const count = async (window: StockExpiryWindow) => (await lotsInExpiryWindow(ctx, branchId, window, now).take(EXPIRY_COUNT_CAP + 1)).length;
     const [expired, week, month] = await Promise.all([count('expired'), count('week'), count('month')]);
     return { expired, week, month };
   },
@@ -495,7 +492,7 @@ export const branchExpiry = staffQuery({
   scope: 'selectedBranch',
   args: {
     branchId: scope.branchId, paginationOpts: paginationOptsValidator,
-    window: v.union(v.literal('expired'), v.literal('week'), v.literal('month')),
+    window: stockExpiryWindowValidator,
   },
   handler: async (ctx, args) => {
     await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');

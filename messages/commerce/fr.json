@@ -1179,7 +1179,7 @@
         "offlineSheet": "Connexion perdue. Vous pourrez enregistrer une fois la connexion revenue.",
         "ownerOnly": "Seul le propriétaire peut changer le mode de stock.",
         "title": "Réglages du stock",
-        "description": "{branch} · Propriétaire uniquement · s'applique tout de suite aux nouveaux paiements",
+        "description": "{branch} · Propriétaire uniquement",
         "picker": "Quand le stock manque à l'encaissement",
         "current": "actuel",
         "blockLocked": "Comptez tout le site {branch} pour utiliser Bloquer.",
@@ -1199,11 +1199,14 @@
       },
       "digest": {
         "title": "Récap stock du matin",
-        "help": "Chaque jour à 08:00, les responsables du stock et les acheteurs de {branch} reçoivent un e-mail, et le LINE de l'équipe un message, avec les articles en stock bas, en rupture, qui expirent sous 7 jours ou expirés. Rien n'est envoyé les jours sans rien à signaler.",
+        "help": "Chaque jour à 08:00, les responsables du stock et les acheteurs de {branch} reçoivent un e-mail, et le LINE de l'équipe un message, sur les articles à leur point de commande ou en dessous et les lots périmés ou qui périment sous 7 jours. Rien n'est envoyé les jours sans rien à signaler.",
+        "audience": "Envoyé à {count, plural, one {# personne} other {# personnes}}",
+        "noAudience": "Aucun responsable du stock ni acheteur de {branch} n'a encore d'e-mail",
         "savedOn": "{branch} : récap stock du matin activé",
         "savedOff": "{branch} : récap stock du matin désactivé",
         "allSaved": "{branch} : réglages du stock enregistrés",
-        "partSaved": "{branch} : vos autres changements sont enregistrés, mais pas le récap stock du matin. Réessayez."
+        "partSaved": "{branch} : vos autres changements sont enregistrés, mais pas le récap stock du matin. Réessayez.",
+        "ruleAndDigestUnsaved": "{branch} : {state} est enregistré. La règle de recomptage et le récap stock du matin n'ont pas été enregistrés. Réessayez."
       },
       "goLive": {
         "open": "Configurer la vente sur stock",

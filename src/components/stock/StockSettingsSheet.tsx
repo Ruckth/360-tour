@@ -1,4 +1,4 @@
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { loosensSellMode, STOCK_MODE_REASON_MAX, type StockSellMode } from "convex/shared/commerce/stock";
@@ -62,6 +62,8 @@ export function StockSettingsSheet({
   const setStockMode = useMutation(api.commerce.stock.setStockMode);
   const setCountRule = useMutation(api.commerce.stockCount.setCountRule);
   const setMorningDigest = useMutation(api.commerce.stockDigest.setMorningDigest);
+  // Who the digest email reaches: the branch's stock leads and buyers with an address.
+  const audience = useQuery(api.commerce.stockDigest.audience, { branchId });
   // What the owner is changing from, and the revision the save sends.
   const [read, setRead] = useState({ mode: access.sellMode, revision: access.policyRevision, units: access.countRecountUnits, digest: access.morningDigest });
   const [choice, setChoice] = useState<StockSellMode>(access.sellMode);
@@ -135,22 +137,35 @@ export function StockSettingsSheet({
         revision = await setMorningDigest({ branchId, enabled: digest, expectedRevision: revision });
         setRead({ ...saved, revision, digest });
       }
-      const count = units.kind === "value" ? units.value : 0;
-      onSaved(digestChanged && (modeChanged || ruleChanged) ? digestT("allSaved", { branch: branchName })
-        : digestChanged ? digestT(digest ? "savedOn" : "savedOff", { branch: branchName })
-          : modeChanged && ruleChanged ? countT("rule.bothSaved", { branch: branchName, state: t(choice), count })
-            : modeChanged ? t("saved", { branch: branchName, state: t(choice) })
-              : countT("rule.saved", { branch: branchName, count }));
+      onSaved(savedMessage());
       onClose();
     } catch (err) {
       const failed = failureOf(err);
-      // The rule failed after the mode saved; or the digest failed after either saved.
-      setFailure(modeSaved && !ruleSaved && ruleChanged ? { ...failed, message: countT("rule.partSaved", { branch: branchName, state: t(choice), count: read.units }) }
-        : modeSaved || ruleSaved ? { ...failed, message: digestT("partSaved", { branch: branchName }) }
-          : failed);
+      setFailure({ ...failed, message: partSavedMessage(modeSaved, ruleSaved) ?? failed.message });
     } finally {
       setSaving(false);
     }
+  }
+
+  /** The toast after a save: the one change that was made, or all of them. */
+  function savedMessage() {
+    const branch = branchName;
+    const count = units.kind === "value" ? units.value : 0;
+    if (digestChanged && (modeChanged || ruleChanged)) return digestT("allSaved", { branch });
+    if (digestChanged) return digestT(digest ? "savedOn" : "savedOff", { branch });
+    if (modeChanged && ruleChanged) return countT("rule.bothSaved", { branch, state: t(choice), count });
+    if (modeChanged) return t("saved", { branch, state: t(choice) });
+    return countT("rule.saved", { branch, count });
+  }
+
+  /** When a later save failed after an earlier one stuck: what is saved and what isn't. Null when nothing saved. */
+  function partSavedMessage(modeSaved: boolean, ruleSaved: boolean) {
+    const branch = branchName;
+    if (modeSaved && ruleChanged && !ruleSaved) {
+      return digestChanged ? digestT("ruleAndDigestUnsaved", { branch, state: t(choice) })
+        : countT("rule.partSaved", { branch, state: t(choice), count: read.units });
+    }
+    return modeSaved || ruleSaved ? digestT("partSaved", { branch }) : null;
   }
 
   function failureOf(err: unknown) {
@@ -256,20 +271,27 @@ export function StockSettingsSheet({
           <p id="count-rule-help" className="text-sm text-muted-foreground">{countT("rule.help")}</p>
           {unitsValid ? null : <p id="count-rule-error" role="alert" className="text-sm text-destructive">{countT("rule.invalid")}</p>}
         </section>
-        <label htmlFor="stock-digest" className="flex min-h-11 items-center justify-between gap-4">
-          <span className="grid gap-1">
-            <span id="stock-digest-label" className="text-sm font-semibold">{digestT("title")}</span>
-            <span id="stock-digest-help" className="text-sm text-muted-foreground">{digestT("help", { branch: branchName })}</span>
-          </span>
+        <section className="flex items-start justify-between gap-3" aria-labelledby="stock-digest-label">
+          <div className="grid min-w-0 gap-0.5">
+            <h3 className="text-sm font-semibold">
+              <label id="stock-digest-label" htmlFor="stock-digest">{digestT("title")}</label>
+            </h3>
+            <p id="stock-digest-help" className="text-sm text-muted-foreground">{digestT("help", { branch: branchName })}</p>
+            {audience === undefined ? null : (
+              <p id="stock-digest-audience" className="text-sm text-muted-foreground">
+                {audience ? digestT("audience", { count: audience }) : digestT("noAudience", { branch: branchName })}
+              </p>
+            )}
+          </div>
           <Switch
             id="stock-digest"
             checked={digest}
             onCheckedChange={(next) => { setDigest(next); setFailure(null); }}
             disabled={saving}
             aria-labelledby="stock-digest-label"
-            aria-describedby="stock-digest-help"
+            aria-describedby={audience === undefined ? "stock-digest-help" : "stock-digest-help stock-digest-audience"}
           />
-        </label>
+        </section>
         <HistoryDisclosure label={t("history")}>
           <RecordHistoryPanel entityType="stockBranchPolicy" entityId={branchId} title={t("history")} />
         </HistoryDisclosure>

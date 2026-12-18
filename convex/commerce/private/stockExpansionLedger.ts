@@ -17,6 +17,8 @@ function nonSellableMovement(kind: StockMovementInput['kind']) {
 }
 
 export const legacyUnattributedLotCode = 'Pre-tracking stock (verify lot)';
+/** The placeholder lot's stand-in expiry: long past, so its units never sell until staff identify the lot. */
+export const PLACEHOLDER_LOT_EXPIRES_AT = 1;
 /** The placeholder lot for units returned before tracking began: it has no real code or date. */
 export const isPlaceholderLot = (code: string | undefined) => code === legacyUnattributedLotCode;
 
@@ -128,7 +130,7 @@ async function legacyMovementAllocations(ctx: MutationCtx, args: StockMovementIn
   if (args.delta <= 0 || (!legacyTransfer && !legacyReturn && !legacySupplierReversal && !legacyServiceReversal)) return undefined;
   // Pre-conversion movements have no physical lot evidence. A dedicated expired position
   // keeps the original return valid and the units out of sales until staff identify the lot.
-  const lotId = await receiptLot(ctx, { ...args, lotReceipt: { code: legacyUnattributedLotCode, expiresAt: 1 } }, true);
+  const lotId = await receiptLot(ctx, { ...args, lotReceipt: { code: legacyUnattributedLotCode, expiresAt: PLACEHOLDER_LOT_EXPIRES_AT } }, true);
   return [{ lotId, quantity: args.delta }];
 }
 

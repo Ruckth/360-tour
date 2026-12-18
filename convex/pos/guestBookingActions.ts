@@ -7,7 +7,7 @@ import { cancelAppointmentRecord } from '../services/model';
 import { appointmentRevision } from '../shared/appointmentWindow';
 import { bookingRevision } from '../shared/bookingMoney';
 import { addDays, isCalendarDate } from '../shared/dates';
-import { resortLocalParts, resortTodayIso } from '../shared/time';
+import { resortDateLabel, resortLocalParts, resortTodayIso } from '../shared/time';
 import { closeTask, MAX_FOLLOW_UPS, syncChase } from './private/followUpModel';
 import { serviceEligibility, servicePolicy, stayEligibility, stayPolicy, type Eligibility } from './private/guestBookingPolicy';
 import {
@@ -171,9 +171,6 @@ export const cancelBooking = authenticatedMutation({
 const MESSAGE_MAX = 500;
 const TITLE_MAX = 200;
 
-function dayLabel(date: string) {
-	return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-}
 
 function requestTitle(kind: RequestKind, target: Target, preferred: string | null, message: string) {
 	const what = kind === 'cancel' ? 'Guest asks to cancel' : target.kind === 'stay' ? 'Guest asks to change dates' : 'Guest asks to change date or time';
@@ -191,10 +188,10 @@ function preferredText(target: Target, from: string | null, to: string | null, t
 	if (target.kind === 'stay') {
 		if (to === null || to <= from) throw new ConvexError({ code: 'INVALID_DATES', message: 'Choose a check-out after the check-in.' });
 		if (to > addDays(from, 60)) throw new ConvexError({ code: 'INVALID_DATES', message: 'Ask for at most 60 nights. The resort can arrange longer stays with you.' });
-		return `${dayLabel(from)} to ${dayLabel(to)}`;
+		return `${resortDateLabel(from)} to ${resortDateLabel(to)}`;
 	}
 	if (to !== null) throw new ConvexError({ code: 'INVALID_DATES', message: 'Choose one date for a service.' });
-	return dayLabel(from);
+	return resortDateLabel(from);
 }
 
 /**

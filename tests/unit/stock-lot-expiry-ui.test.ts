@@ -2,14 +2,14 @@
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 import { resortMidnight, resortTodayIso } from "convex/shared/time";
-import { stockExpiryHref, stockExpiryWindow } from "convex/shared/commerce/stockLinks";
-import { act, createElement, type ReactNode } from "react";
+import type { StockExpiryWindow } from "convex/shared/commerce/stock";
+import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import commerce from "../../messages/commerce/en.json";
 import { LotExpiryNotice } from "@/components/stock/ReceiveDeliverySections";
-import { BranchExpiry } from "@/components/stock/StockExpansionView";
+import { BranchExpiry, StockExpansionView } from "@/components/stock/StockExpansionView";
 import { lotExpiryCheck } from "@/components/stock/stock-format";
 
 // Lot expiry list (tab counts, "Sells first") and the short-date warning on receive.
@@ -25,13 +25,23 @@ vi.mock("convex/react", () => ({
     args === "skip" ? { results: [], status: "Exhausted", loadMore: vi.fn() } : mockConvex.paginated(getFunctionName(ref), args),
   useMutation: () => vi.fn(),
 }));
+const page = vi.hoisted(() => ({ search: "", replace: vi.fn(), push: vi.fn() }));
 vi.mock("@/platform/navigation", () => ({
   usePathname: () => "/admin/stock/expansion",
-  useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(page.search),
+  useRouter: () => ({ push: page.push, replace: page.replace }),
 }));
+vi.mock("@/components/admin/branch/branch-context", () => {
+  const branch = { id: "branch_1", name: "Koh Samui" };
+  return { useAdminBranch: () => ({ current: branch, branches: [branch] }) };
+});
 
 const DAY = 86_400_000;
+/** The list on a page: the window lives with the page (its `expiry` param), here in state. */
+function Expiry({ initial = "month", onSelect = vi.fn() }: { initial?: StockExpiryWindow; onSelect?: (id: Id<"productVariants">) => void }) {
+  const [window, setWindow] = useState<StockExpiryWindow>(initial);
+  return createElement(BranchExpiry, { branchId: "branch_1" as Id<"branches">, initiallyOpen: true, window, onWindowChange: setWindow, onSelect });
+}
 const intl = { locale: "en", messages: commerce, timeZone: "Asia/Bangkok", children: null } as const;
 let root: Root;
 let host: HTMLDivElement;
@@ -48,6 +58,8 @@ afterEach(() => {
   host.remove();
   mockConvex.query.mockReset();
   mockConvex.paginated.mockReset();
+  page.search = "";
+  page.replace.mockReset();
 });
 
 describe("receiving lot expiry check", () => {
@@ -85,7 +97,7 @@ describe("lot expiry list", () => {
       ],
     }));
     const onSelect = vi.fn();
-    await render(createElement(BranchExpiry, { branchId: "branch_1" as Id<"branches">, initiallyOpen: true, onSelect }));
+    await render(createElement(Expiry, { onSelect }));
     expect(text()).toContain("Lot expiry");
     expect(commerce.Commerce.stock.lots.expiry.empty).toBe("No lots with stock expire within this window.");
     const tabs = [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
@@ -100,15 +112,21 @@ describe("lot expiry list", () => {
     expect(mockConvex.paginated).toHaveBeenLastCalledWith("commerce/stockExpansion:branchExpiry", { branchId: "branch_1", window: "expired" });
   });
 
-  it("opens on the window a link names, as the morning stock digest's links do", async () => {
-    mockConvex.query.mockImplementation((name) => (name === "commerce/stockExpansion:branchExpiryCounts" ? { expired: 1, week: 2, month: 3 } : undefined));
+  it("opens on the window the page's link names, and keeps the link in step as staff change tabs", async () => {
+    mockConvex.query.mockImplementation((name) => (name === "commerce/stockExpansion:branchExpiryCounts" ? { expired: 1, week: 2, month: 3 }
+      : name === "commerce/stock:access" ? { read: true, requester: false } : undefined));
     mockConvex.paginated.mockImplementation(() => ({ status: "Exhausted", loadMore: vi.fn(), results: [] }));
-    await render(createElement(BranchExpiry, { branchId: "branch_1" as Id<"branches">, initiallyOpen: true, initialWindow: stockExpiryWindow("week")!, onSelect: vi.fn() }));
+    page.search = "view=lots&expiry=week";
+    await render(createElement(StockExpansionView));
     expect(mockConvex.paginated).toHaveBeenLastCalledWith("commerce/stockExpansion:branchExpiry", { branchId: "branch_1", window: "week" });
-    expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("Next 7 days 2");
-    expect(stockExpiryWindow("expired")).toBe("expired");
-    expect(stockExpiryWindow("soon")).toBeNull();
-    expect(stockExpiryHref("week")).toBe("/admin/stock/expansion?view=lots&expiry=week");
+    const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => item.textContent?.startsWith(label))!;
+    expect(tab("Next 7 days").getAttribute("aria-selected")).toBe("true");
+
+    await act(async () => tab("Expired").click());
+    expect(page.replace).toHaveBeenLastCalledWith("/admin/stock/expansion?view=lots&expiry=expired", { scroll: false });
+    // Next 30 days is the list's own default: the param goes.
+    await act(async () => tab("Next 30 days").click());
+    expect(page.replace).toHaveBeenLastCalledWith("/admin/stock/expansion?view=lots", { scroll: false });
   });
 
   it("names the placeholder lot instead of its code and placeholder date", async () => {
@@ -118,7 +136,7 @@ describe("lot expiry list", () => {
         { _id: "row_1", variantId: "variant_1", name: "Sunscreen SPF50", label: "50 ml", code: "Pre-tracking stock (verify lot)", expiresAt: 1, onHand: 2, expired: true, sellsFirst: false, unidentified: true },
       ],
     }));
-    await render(createElement(BranchExpiry, { branchId: "branch_1" as Id<"branches">, initiallyOpen: true, onSelect: vi.fn() }));
+    await render(createElement(Expiry));
     const row = document.querySelector("li")!.textContent!;
     expect(row).toContain(commerce.Commerce.stock.lots.unidentified);
     expect(row).toContain("2 on hand");

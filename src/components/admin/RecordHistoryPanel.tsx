@@ -161,6 +161,7 @@ const LABELS: Record<string, string> = {
   terms: "Terms",
   // Stock settings, per branch.
   sellMode: "Stock mode",
+  countRecountUnits: "Recount rule",
   morningDigest: "Morning stock digest",
 };
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -182,7 +183,8 @@ const KINDS: Record<string, string> = {
   status_changed: "Status changed",
   version_added: "New version saved",
   sell_mode_changed: "Stock mode changed",
-  stock_digest_changed: "Morning stock digest changed",
+  count_rule_changed: "Recount rule changed",
+  morning_digest_changed: "Morning stock digest changed",
   supplies: "Supplies used changed",
   unarchived: "Restored",
 };

@@ -1,8 +1,9 @@
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
-import type { QueryCtx } from '../../_generated/server';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { findStaffGrantByEmail, readStockGrant, readStockPolicy, stockGrantRoles, type StaffActor } from '../../auth/model';
+import { appendRecordHistory } from '../../audit/model';
 import { requireBranchAccess } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
 import type { StockSellMode } from '../../shared/commerce/stock';
@@ -60,6 +61,30 @@ export function sellModeOf(policy: Doc<'stockBranchPolicies'> | null): StockSell
 /** Whether the branch gets the morning stock digest. The only place the default (on) lives. */
 export function morningDigestOn(policy: Doc<'stockBranchPolicies'> | null) {
   return policy?.morningDigest ?? true;
+}
+
+/** The branch's stock policy for a Stock settings save; refused when it moved past the revision the owner's sheet read. */
+export async function readPolicyForSave(ctx: QueryCtx, branchId: Id<'branches'>, expectedRevision: number) {
+  const current = await readStockPolicy(ctx, branchId);
+  if ((current?.revision ?? 0) !== expectedRevision) stockError('STALE_STOCK_POLICY', 'This branch policy changed. Reload and try again.');
+  return current;
+}
+
+/**
+ * One Stock settings save (stock mode, recount rule or morning digest) on the branch's policy row: the next
+ * revision, who changed it and when, and its history entry. Returns the new revision.
+ */
+export async function writeStockPolicy(ctx: MutationCtx, save: {
+  branchId: Id<'branches'>; current: Doc<'stockBranchPolicies'> | null; actor: StaffActor;
+  values: Partial<Pick<Doc<'stockBranchPolicies'>, 'sellMode' | 'countRecountUnits' | 'morningDigest'>>;
+  history: { kind: string; before: object; after: object; reason?: string };
+}) {
+  const revision = (save.current?.revision ?? 0) + 1;
+  const values = { ...save.values, revision, changedBy: save.actor.tokenIdentifier, changedAt: Date.now() };
+  if (save.current) await ctx.db.patch(save.current._id, values);
+  else await ctx.db.insert('stockBranchPolicies', { ...values, branchId: save.branchId, directOrder: false, directReceipt: false });
+  await appendRecordHistory(ctx, { entityType: 'stockBranchPolicy', entityId: save.branchId, actor: save.actor.email, ...save.history });
+  return revision;
 }
 
 /** Read inside the mutation that relies on it, never from a mode the browser cached. */

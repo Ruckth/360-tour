@@ -2,6 +2,9 @@ import { v } from 'convex/values';
 
 export const LINE_PUSH_QUOTA_LOW_THRESHOLD = 0.1;
 
+/** LINE's limit on one text message, in characters. */
+export const LINE_TEXT_MAX = 5000;
+
 export const linePushQuotaValidator = v.union(
   v.object({ state: v.literal('unconfigured') }),
   v.object({

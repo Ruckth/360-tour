@@ -3,8 +3,7 @@ import { internalAction } from '../auth/model';
 import { loadSettings } from '../settings/model';
 import { channelDisplayName } from '../shared/socialAccounts';
 import { escapeHtml, ownerNotificationEmail } from '../lib/email';
-import { readEnv } from '../lib/env';
-import { pushStaffLine, sendStaffEmail } from './staffNotify';
+import { pushStaffLine, sendStaffEmail, staffLink } from './staffNotify';
 
 export const sendStaffAlert = internalAction({
 	args: {
@@ -15,8 +14,7 @@ export const sendStaffAlert = internalAction({
 	},
 	handler: async (ctx, args) => {
 		const settings = await loadSettings(ctx);
-		const siteUrl = readEnv('SITE_URL')?.replace(/\/+$/, '');
-		const link = siteUrl ? `${siteUrl}/admin/chats?session=${encodeURIComponent(args.sessionId)}` : undefined;
+		const link = staffLink(`/admin/chats?session=${encodeURIComponent(args.sessionId)}`);
 		const owner = ownerNotificationEmail(settings);
 		const channelLabel = channelDisplayName(args.channel);
 		if (!link) console.warn('SITE_URL not configured, staff alert will not include an admin link');

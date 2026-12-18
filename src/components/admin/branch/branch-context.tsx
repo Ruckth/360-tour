@@ -4,7 +4,8 @@ import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { usePagePathname, usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
-import type { Href } from "@/platform/href";
+import { unsafeHref, type Href } from "@/platform/href";
+import { BRANCH_LINK_PARAM } from "convex/shared/branchTypes";
 import {
   branchReadOnlyRoute,
   branchRouteScope,
@@ -97,7 +98,22 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
   // The branches as last seen, so a branch removed mid-session can still be named.
   const [seen, setSeen] = useState(branches);
 
-  const working = resolveWorkingBranch(branches, { current: currentId, ...remembered });
+  // A link from outside the admin (the morning stock digest) names its branch: this tab works there if the person
+  // may, before the page under it reads its filters. It never becomes the device's default; the param is dropped
+  // from the URL below. Taken once per link, so a later switch while the param is still in the URL stays put.
+  const linkParam = scope === "branch" && !readOnly ? search.get(BRANCH_LINK_PARAM) : null;
+  const [linkSeen, setLinkSeen] = useState<string | null>(null);
+  let linkedId: AdminBranchId | null = null;
+  if (linkParam !== linkSeen) {
+    setLinkSeen(linkParam);
+    const linked = linkParam ? branches.find((branch) => branch.id === linkParam)?.id : undefined;
+    if (linked) {
+      linkedId = linked;
+      setRemembered((prev) => ({ ...prev, session: linked }));
+    }
+  }
+
+  const working = resolveWorkingBranch(branches, { current: linkedId ?? currentId, ...remembered });
   const resolvedId = working.kind === "selected" ? working.id : null;
   const switchable = scope === "branch" && !readOnly;
   const redirect = adminAccessRedirect(pathname, search.get("tab"), access);
@@ -175,6 +191,17 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     // Done: written, nothing to clean, or the router settled on another page.
     cleanedLater.current = cleanLater;
   }, [cleanLater, settledEntry, pathname, search, router, leaving]);
+
+  // Once the router settles on this page, drop a link's branch param and keep everything else (`view`, `q`,
+  // `expiry`). A page writing its own URL meanwhile goes first: this runs again once that write lands.
+  useEffect(() => {
+    if (!linkParam || settledEntry === null || leaving()) return;
+    const params = new URLSearchParams(search);
+    params.delete(BRANCH_LINK_PARAM);
+    const query = params.toString();
+    // The page's own path, from the router.
+    router.replace(unsafeHref(query ? `${pathname}?${query}` : pathname), { ignoreBlocker: true, onlyWhileOn: pathname });
+  }, [linkParam, settledEntry, pathname, search, router, leaving]);
 
   /** Switches; false when staff stay or it isn't allowed, "later" when the URL waits for the router to settle. */
   const switchTo = useCallback(

@@ -1179,7 +1179,7 @@
         "offlineSheet": "连接已断开。恢复联网后即可保存。",
         "ownerOnly": "只有所有者可以更改库存模式。",
         "title": "库存设置",
-        "description": "{branch} · 仅限所有者 · 立即对新付款生效",
+        "description": "{branch} · 仅限所有者",
         "picker": "结账时库存不足时",
         "current": "当前",
         "blockLocked": "先盘点整个 {branch} 才能使用阻止。",
@@ -1199,11 +1199,14 @@
       },
       "digest": {
         "title": "早间库存摘要",
-        "help": "每天 08:00，{branch} 的库存负责人和采购会收到一封邮件，员工 LINE 会收到一条消息，列出库存偏低、缺货、7 天内到期或已过期的商品。没有需要提醒的内容时不会发送。",
+        "help": "每天 08:00，{branch} 的库存负责人和采购会收到一封邮件，员工 LINE 会收到一条消息，列出已达到或低于再订货点的商品，以及已过期或将在 7 天内过期的批次。没有需要提醒的内容时不会发送。",
+        "audience": "将发送给 {count, plural, other {# 人}}",
+        "noAudience": "{branch} 的库存负责人和采购都还没有邮箱",
         "savedOn": "{branch}：早间库存摘要已开启",
         "savedOff": "{branch}：早间库存摘要已关闭",
         "allSaved": "{branch}：库存设置已保存",
-        "partSaved": "{branch}：其他更改已保存，但早间库存摘要未保存。请重试。"
+        "partSaved": "{branch}：其他更改已保存，但早间库存摘要未保存。请重试。",
+        "ruleAndDigestUnsaved": "{branch}：{state} 已保存。复盘规则和早间库存摘要未保存。请重试。"
       },
       "goLive": {
         "open": "设置库存销售",

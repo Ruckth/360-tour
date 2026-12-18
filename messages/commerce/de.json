@@ -1179,7 +1179,7 @@
         "offlineSheet": "Verbindung unterbrochen. Speichern ist möglich, sobald Sie wieder online sind.",
         "ownerOnly": "Nur der Inhaber kann den Lagermodus ändern.",
         "title": "Lagereinstellungen",
-        "description": "{branch} · Nur Inhaber · gilt sofort für neue Zahlungen",
+        "description": "{branch} · Nur Inhaber",
         "picker": "Wenn an der Kasse Bestand fehlt",
         "current": "aktuell",
         "blockLocked": "Zählen Sie den gesamten Standort {branch}, um Sperren zu nutzen.",
@@ -1199,11 +1199,14 @@
       },
       "digest": {
         "title": "Morgendlicher Lagerbericht",
-        "help": "Jeden Tag um 08:00 Uhr erhalten Lagerleitung und Einkauf von {branch} eine E-Mail und das Team-LINE eine Nachricht mit Artikeln, die knapp, ausverkauft, innerhalb von 7 Tagen ablaufend oder abgelaufen sind. An Tagen ohne Meldung wird nichts gesendet.",
+        "help": "Jeden Tag um 08:00 Uhr erhalten Lagerleitung und Einkauf von {branch} eine E-Mail und das Team-LINE eine Nachricht zu Artikeln, die ihren Meldebestand erreicht oder unterschritten haben, und zu Chargen, die abgelaufen sind oder innerhalb von 7 Tagen ablaufen. An Tagen ohne Meldung wird nichts gesendet.",
+        "audience": "Geht an {count, plural, one {# Person} other {# Personen}}",
+        "noAudience": "Bei {branch} hat noch niemand aus Lagerleitung oder Einkauf eine E-Mail-Adresse",
         "savedOn": "{branch}: Morgendlicher Lagerbericht ist an",
         "savedOff": "{branch}: Morgendlicher Lagerbericht ist aus",
         "allSaved": "{branch}: Lagereinstellungen gespeichert",
-        "partSaved": "{branch}: Ihre anderen Änderungen sind gespeichert, der morgendliche Lagerbericht nicht. Versuchen Sie es erneut."
+        "partSaved": "{branch}: Ihre anderen Änderungen sind gespeichert, der morgendliche Lagerbericht nicht. Versuchen Sie es erneut.",
+        "ruleAndDigestUnsaved": "{branch}: {state} ist gespeichert. Die Nachzählregel und der morgendliche Lagerbericht wurden nicht gespeichert. Versuchen Sie es erneut."
       },
       "goLive": {
         "open": "Lagerverkauf einrichten",

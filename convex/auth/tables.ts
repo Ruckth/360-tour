@@ -28,8 +28,10 @@ export const authTables = {
   branchId: v.id('branches'), staffGrantId: v.id('staffGrants'), roles: stockGrantRoles,
   revision: v.number(), changedBy: v.string(), changedAt: v.number(),
  }).index('by_branch_staff', ['branchId', 'staffGrantId'])
-  /** Stock leads at a branch, for the stocktake approver rule. */
-  .index('by_branch_lead', ['branchId', 'roles.lead']),
+  /** Stock leads at a branch, for the stocktake approver rule and the morning stock digest. */
+  .index('by_branch_lead', ['branchId', 'roles.lead'])
+  /** Buyers at a branch, for the morning stock digest. */
+  .index('by_branch_buyer', ['branchId', 'roles.buyer']),
  stockBranchPolicies: defineTable({
   branchId: v.id('branches'), directOrder: v.boolean(), directReceipt: v.boolean(),
   /** Purchasing policies (optional; absent = off). The order issuer may not receive it. */

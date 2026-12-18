@@ -3,27 +3,40 @@ import { v } from 'convex/values';
 import { stockSellMode } from '../shared/commerce/stock';
 import { stockOperationKind, stockOperationPreviewLine } from './stockValidators';
 
-/** One digest line: what the item or lot is, its numbers, and the app path of the filtered view it opens. */
+/**
+ * One line of the morning stock digest. Reorder lines carry `reorderPoint`; lot lines carry the lot (`lotId`, and
+ * `lotCode`/`expiresAt` unless it is the placeholder for stock returned before lot tracking). `stockUnit` and
+ * `packed` give quantities their unit (formatStockQuantity).
+ */
 export const stockDigestItem = v.object({
-  name: v.string(), sku: v.optional(v.string()), onHand: v.number(),
-  reorderPoint: v.optional(v.number()), lotCode: v.optional(v.string()), expiresAt: v.optional(v.number()),
-  href: v.string(),
+  variantId: v.id('productVariants'), name: v.string(), sku: v.optional(v.string()), onHand: v.number(),
+  stockUnit: v.optional(v.string()), packed: v.optional(v.boolean()),
+  reorderPoint: v.optional(v.number()),
+  lotId: v.optional(v.id('stockLots')), lotCode: v.optional(v.string()), expiresAt: v.optional(v.number()),
 });
-/** A digest section: how many there were (`capped`: at least that many) and the first few, in view order. */
+/** A digest section: how many there were (`capped`: at least that many) and the most urgent few. */
 export const stockDigestSection = v.object({ total: v.number(), capped: v.boolean(), items: v.array(stockDigestItem) });
+/** Items for the digest's purchase request link, most urgent first, with what ranks them. */
+export const stockDigestRequestItem = v.object({ variantId: v.id('productVariants'), name: v.string(), urgency: v.number() });
 const digestDelivery = v.union(v.literal('sent'), v.literal('skipped'), v.literal('failed'));
 
 export const stockCoreTables = {
   /**
    * The morning stock digest: at most one per branch and Bangkok day (`day`, YYYY-MM-DD), written only when the
-   * branch had something to report and someone to tell. The row is the claim: a rerun that finds it sends nothing.
+   * branch had something to report and a way to tell someone. The row is the claim: a rerun that finds it sends
+   * nothing. `done` once both channels were tried (each records sent, skipped or failed); `failed` when the send
+   * itself broke. Either way it is never sent again.
    */
   stockDigests: defineTable({
     branchId: v.id('branches'), day: v.string(), createdAt: v.number(),
-    status: v.union(v.literal('queued'), v.literal('sent')),
-    /** The stock leads' and buyers' addresses it went to. */
+    status: v.union(v.literal('queued'), v.literal('done'), v.literal('failed')),
+    /** The stock leads' and buyers' addresses, one email each. Empty: LINE only. */
     recipients: v.array(v.string()),
-    low: stockDigestSection, out: stockDigestSection, expiring: stockDigestSection, expired: stockDigestSection,
+    expired: stockDigestSection, out: stockDigestSection, low: stockDigestSection, expiring: stockDigestSection,
+    /** Placeholder lots (stock returned before lot tracking): listed, never counted as expired or a reason to send. */
+    untracked: stockDigestSection,
+    /** Out and low items for the purchase request link, most urgent first (at most a request's 50 lines). */
+    requestVariantIds: v.array(v.id('productVariants')),
     email: v.optional(digestDelivery), line: v.optional(digestDelivery), sentAt: v.optional(v.number()),
   }).index('by_branchId_and_day', ['branchId', 'day']),
   stockBins: defineTable({

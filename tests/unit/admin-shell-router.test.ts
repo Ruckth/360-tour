@@ -627,3 +627,32 @@ it('sets data-hotel-pages only when the desktop sidebar is expanded and omits it
   await wait(0);
   expect(document.querySelector('[data-hotel-pages]')).not.toBeNull();
 });
+
+// A morning stock digest link names its branch: the tab works there, the device default stays, the filter stays.
+it('opens a digest link in the branch it names, keeping the filter and the device default', async () => {
+  access.branches = [KOH_SAMUI, PHUKET];
+  const keys = branchStorageKeys('staff@example.com');
+  // A lead at both branches who last worked in Koh Samui on this device, opening the link in a new tab.
+  localStorage.setItem(keys.device, KOH_SAMUI.id);
+  balancesView = StockBalancesView;
+  const router = await open([`/admin/stock/balances?view=low-stock&branch=${PHUKET.id}`], 'Balances');
+  await settle(router);
+
+  expect(router.state.location.href).toBe('/admin/stock/balances?view=low-stock');
+  expect(stockTab('Low stock').getAttribute('aria-selected')).toBe('true');
+  expect(hasText('No items are at or below their reorder point at Phuket.')).toBe(true);
+  expect(sessionStorage.getItem(keys.session)).toBe(PHUKET.id);
+  expect(localStorage.getItem(keys.device)).toBe(KOH_SAMUI.id);
+  expect(router.history.length).toBe(1);
+});
+
+it('ignores a digest link to a branch this person may not open, and drops it from the URL', async () => {
+  const keys = inKohSamui();
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/stock/balances?view=low-stock&branch=branch_elsewhere'], 'Balances');
+  await settle(router);
+
+  expect(router.state.location.href).toBe('/admin/stock/balances?view=low-stock');
+  expect(hasText('No items are at or below their reorder point at Koh Samui.')).toBe(true);
+  expect(sessionStorage.getItem(keys.session)).toBe(KOH_SAMUI.id);
+});

@@ -1,4 +1,4 @@
-import type { PurchasePack } from "convex/shared/commerce/stock";
+import { formatStockQuantity, type PurchasePack } from "convex/shared/commerce/stock";
 import { formatMoney, formatNumber } from "@/shared/format";
 import { parseWholeQuantity, STOCK_MAX_QUANTITY } from "./stock-format";
 
@@ -18,8 +18,7 @@ export const unitName = (line: PackLine) => stockUnitOf(line) ?? "units";
 
 /** "1,500 ml", "1 unit", "12 units". Plain items with no unit or pack keep a bare number, as before packs, unless `word` is set. */
 export function formatUnits(units: number, line: PackLine, word = false) {
-  if (!word && !stockUnitOf(line) && !packOf(line)) return formatNumber(units);
-  return `${formatNumber(units)} ${stockUnitOf(line) ?? (units === 1 ? "unit" : "units")}`;
+  return formatStockQuantity(units, { stockUnit: stockUnitOf(line), packed: Boolean(packOf(line)) }, { word, formatNumber: (value) => formatNumber(value) });
 }
 
 /** "3 × Bottle" or "2 × Bottle + 50 ml". Undefined without a pack or below one whole pack. */

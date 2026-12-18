@@ -9,6 +9,7 @@ import schema from '../schema';
 import { resortLocalParts } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { stockSearchFields } from './private/stockCatalog';
+import { legacyUnattributedLotCode, PLACEHOLDER_LOT_EXPIRES_AT } from './private/stockExpansionLedger';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const digest = internal.commerce.stockDigest;
@@ -19,8 +20,10 @@ const MORNING = Date.UTC(2026, 11, 18, 1, 0);
 const SITE = 'https://resort.example';
 const noRoles = { requester: false, approver: false, buyer: false, receiver: false, lead: false };
 
-type Email = { to: string[]; subject: string; html: string };
+type Email = { to: string; subject: string; html: string; key: string | null };
 let sent: { emails: Email[]; line: { to: string; text: string }[] };
+/** What LINE's quota endpoints answer: no monthly limit unless a test sets one. */
+let lineQuota: { quota: Record<string, unknown>; usage: number };
 
 beforeEach(() => {
   // Scheduled pages run only when a test drains them; the clock is set per test.
@@ -32,15 +35,22 @@ beforeEach(() => {
   vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'line-tok');
   vi.stubEnv('STAFF_LINE_USER_ID', 'U-staff');
   sent = { emails: [], line: [] };
+  lineQuota = { quota: { type: 'none' }, usage: 0 };
   vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const href = String(url);
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    if (href.startsWith('https://api.resend.com/')) {
-      sent.emails.push(body as unknown as Email);
-      return new Response(JSON.stringify({ id: `email-${sent.emails.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (href === 'https://api.line.me/v2/bot/message/quota') return json(lineQuota.quota);
+    if (href === 'https://api.line.me/v2/bot/message/quota/consumption') return json({ totalUsage: lineQuota.usage });
+    const body = JSON.parse(String(init?.body)) as unknown;
+    if (href.startsWith('https://api.resend.com/emails')) {
+      const key = new Headers(init?.headers).get('Idempotency-Key');
+      const emails = (Array.isArray(body) ? body : [body]) as Omit<Email, 'key'>[];
+      sent.emails.push(...emails.map(email => ({ ...email, key })));
+      return json(Array.isArray(body) ? { data: emails.map((_, index) => ({ id: `email-${index}` })) } : { id: 'email-1' });
     }
-    if (href.startsWith('https://api.line.me/')) {
-      sent.line.push({ to: body.to as string, text: (body.messages as { text: string }[])[0]!.text });
+    if (href === 'https://api.line.me/v2/bot/message/push') {
+      const push = body as { to: string; messages: { text: string }[] };
+      sent.line.push({ to: push.to, text: push.messages[0]!.text });
       return new Response('{}', { status: 200 });
     }
     throw new Error(`Unexpected fetch to ${href}`);
@@ -52,7 +62,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type Item = { sku?: string; onHand?: number; reorderPoint?: number; productStatus?: 'active' | 'archived' };
+type Item = {
+  sku?: string; onHand?: number; reorderPoint?: number; productStatus?: 'active' | 'archived';
+  stockUnit?: string; purchasePack?: { label: string; size: number };
+};
 
 /** A branch with its stock staff, and a way to add items and lots to it. */
 async function fixture(key = 'beach-shop') {
@@ -81,6 +94,7 @@ async function fixture(key = 'beach-shop') {
     const variant = { label, ...(item.sku ? { sku: item.sku } : {}) };
     const variantId = await ctx.db.insert('productVariants', {
       productId, optionValueIds: [], price: 1000, status: 'active', revision: 0, ...variant, ...stockSearchFields(product, variant),
+      ...(item.stockUnit ? { stockUnit: item.stockUnit } : {}), ...(item.purchasePack ? { purchasePack: item.purchasePack } : {}),
     });
     if (item.onHand !== undefined) await ctx.db.insert('stockLevels', { branchId: at, variantId, productId, onHand: item.onHand, revision: 1 });
     if (item.reorderPoint !== undefined) {
@@ -97,13 +111,18 @@ async function fixture(key = 'beach-shop') {
       const variantId = await insertItem(ctx, name, label, { onHand });
       await ctx.db.patch(variantId, { lotTracked: true });
       await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: 1 });
+      const lotIds = [];
       for (const [code, expiresAt, units] of rows) {
         const lotId = await ctx.db.insert('stockLots', { variantId, code, expiresAt, receivedAt: MORNING - 200 * day });
         await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt, onHand: units, inStock: true, revision: 1 });
+        lotIds.push(lotId);
       }
-      return variantId;
+      return { variantId, lotIds };
     });
   }
+  /** Units returned before lot tracking began: the placeholder lot, with its stand-in date. */
+  const untracked = (name: string, label: string, units: number) =>
+    lots(name, label, [[legacyUnattributedLotCode, PLACEHOLDER_LOT_EXPIRES_AT, units]]);
 
   const digests = () => t.run(ctx => ctx.db.query('stockDigests').collect());
   /** The 08:00 run, with every scheduled page and send drained. */
@@ -111,7 +130,7 @@ async function fixture(key = 'beach-shop') {
     await t.mutation(digest.start, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
   }
-  return { t, owner, lead, branchId, staff, item, lots, digests, runMorning };
+  return { t, owner, lead, branchId, staff, item, lots, untracked, digests, runMorning };
 }
 
 /** The usual stock team: a lead and a buyer get it; a receiver, an open invitation and a removed lead don't. */
@@ -138,6 +157,9 @@ async function stockedBranch() {
   return { ...f, low, out, negative, lotted };
 }
 
+const amp = (url: string) => url.replace(/&/g, '&amp;');
+const subjectOf = (branch: string, counts: string) => `${branch} stock, 18 Dec: ${counts}`;
+
 it('runs at 08:00 Bangkok every day', () => {
   const job = (crons as unknown as { crons: Record<string, { name: string; schedule: unknown }> }).crons['stock morning digest'];
   expect(job.schedule).toEqual({ type: 'cron', cron: '0 1 * * *' });
@@ -145,64 +167,92 @@ it('runs at 08:00 Bangkok every day', () => {
   expect(resortLocalParts(MORNING)).toMatchObject({ date: '2026-12-18', time: '08:00' });
 });
 
-it('sends one digest to the branch leads and buyers, by email and staff LINE, and every line opens its filtered view', async () => {
+it('sends one digest to each branch lead and buyer and the staff LINE, and every link opens its view at the branch', async () => {
   const f = await stockedBranch();
   await f.runMorning();
 
   const [row] = await f.digests();
   expect(await f.digests()).toHaveLength(1);
   expect(row).toMatchObject({
-    branchId: f.branchId, day: '2026-12-18', status: 'sent', email: 'sent', line: 'sent',
+    branchId: f.branchId, day: '2026-12-18', status: 'done', email: 'sent', line: 'sent',
     recipients: ['buyer@example.com', 'lead@example.com'],
   });
-  expect([row!.low.total, row!.out.total, row!.expired.total, row!.expiring.total]).toEqual([1, 2, 1, 1]);
-  expect(row!.low.items).toEqual([{ name: 'Sun cream · SPF 50', sku: 'SUN-50', onHand: 2, reorderPoint: 5, href: '/admin/stock/balances?view=low-stock' }]);
-  expect(row!.out.items.map(line => [line.name, line.onHand, line.href])).toEqual(expect.arrayContaining([
-    ['After-sun gel · 200 ml', 0, '/admin/stock/balances?q=GEL-200'],
-    ['Beach towel · Blue', -2, '/admin/stock/balances?q=Beach+towel'],
-  ]));
+  expect([row!.expired.total, row!.out.total, row!.low.total, row!.expiring.total, row!.untracked.total]).toEqual([1, 2, 1, 1, 0]);
+  expect(row!.low.items).toEqual([{ variantId: f.low, name: 'Sun cream · SPF 50', sku: 'SUN-50', onHand: 2, reorderPoint: 5 }]);
+  // Most urgent first: below zero before none.
+  expect(row!.out.items.map(line => [line.name, line.onHand])).toEqual([['Beach towel · Blue', -2], ['After-sun gel · 200 ml', 0]]);
   expect(row!.expired.items).toEqual([{
-    name: 'Aloe gel · 100 ml', onHand: 2, lotCode: 'L-EXP', expiresAt: MORNING - day, href: '/admin/stock/expansion?view=lots&expiry=expired',
+    variantId: f.lotted.variantId, name: 'Aloe gel · 100 ml', onHand: 2, lotId: f.lotted.lotIds[0], lotCode: 'L-EXP', expiresAt: MORNING - day,
   }]);
-  expect(row!.expiring.items).toMatchObject([{ lotCode: 'L-SOON', onHand: 4, href: '/admin/stock/expansion?view=lots&expiry=week' }]);
+  expect(row!.expiring.items).toMatchObject([{ lotCode: 'L-SOON', onHand: 4, lotId: f.lotted.lotIds[1] }]);
+  expect(row!.requestVariantIds).toEqual([f.negative, f.out, f.low]);
 
-  expect(sent.emails).toHaveLength(1);
-  const [email] = sent.emails;
-  expect(email!.to).toEqual(['buyer@example.com', 'lead@example.com']);
-  expect(email!.subject).toBe('Stock at beach-shop, 18 Dec 2026: 2 out, 1 low, 1 expired, 1 expiring');
-  expect(sent.line).toEqual([{ to: 'U-staff', text: expect.stringContaining('Morning stock digest · beach-shop · 18 Dec 2026') as unknown as string }]);
+  // One email per person: nobody sees who else got it. Resend can't send the batch twice.
+  expect(sent.emails.map(email => email.to)).toEqual(['buyer@example.com', 'lead@example.com']);
+  expect(new Set(sent.emails.map(email => email.key))).toEqual(new Set([`stock-digest/${row!._id}`]));
+  const email = sent.emails[0]!;
+  expect(email.subject).toBe(subjectOf('beach-shop', '2 out · 1 low · 1 expired · 1 expiring soon'));
+  expect(email.html).toContain('Morning stock report · beach-shop');
+  expect(email.html).toContain('below zero (−2) · count it · reorder point 1');
+  expect(email.html).toContain('lot L-SOON · 4 on hand · expires Mon 21 Dec (in 3 days)');
+  expect(email.html).toContain('lot L-EXP · 2 on hand · expired Thu 17 Dec (yesterday)');
   const text = sent.line[0]!.text;
-  expect(text).toContain('• Sun cream · SPF 50 (SUN-50): 2 on hand, reorder at 5');
-  expect(text).toContain('• Aloe gel · 100 ml: lot L-SOON, 4 on hand, expires 21 Dec 2026');
+  expect(sent.line).toHaveLength(1);
+  expect(text.split('\n')[0]).toBe('Morning stock report · beach-shop · Fri 18 Dec 2026');
+  expect(text).toContain('• Sun cream · SPF 50 (SUN-50): 2 on hand · reorder point 5');
 
-  // Every line, in the email and on LINE, links to the view it came from, and that view lists it.
-  const lines = [row!.low, row!.out, row!.expired, row!.expiring].flatMap(section => section.items);
-  for (const line of lines) {
-    const link = `${SITE}${line.href}`;
-    expect(email!.html).toContain(`<a href="${link.replace(/&/g, '&amp;')}">`);
-    expect(text).toContain(link);
-    const url = new URL(link);
-    if (url.pathname === '/admin/stock/balances') {
-      const view = url.searchParams.get('view');
-      const search = url.searchParams.get('q');
-      const listed = await f.lead.query(api.commerce.stock.listBalances, {
-        branchId: f.branchId, includeReorderPoint: true, paginationOpts: { numItems: 25, cursor: null },
-        ...(view === 'low-stock' ? { lowOnly: true } : { search: search! }),
-      });
-      expect(listed.page.map(balance => `${balance.productName} · ${balance.label}`), line.href).toContain(line.name);
-    } else {
-      expect(url.pathname).toBe('/admin/stock/expansion');
-      expect(url.searchParams.get('view')).toBe('lots');
-      const window = url.searchParams.get('expiry') as 'expired' | 'week';
-      const listed = await f.lead.query(api.commerce.stockExpansion.branchExpiry, { branchId: f.branchId, window, paginationOpts: { numItems: 25, cursor: null } });
-      expect(listed.page.map(lot => lot.code), line.href).toContain(line.lotCode);
-    }
+  // Every section heading links to its view at this branch, and that view lists every line of the section.
+  const branch = f.branchId;
+  const views = {
+    expired: `/admin/stock/expansion?view=lots&expiry=expired&branch=${branch}`,
+    reorder: `/admin/stock/balances?view=low-stock&branch=${branch}`,
+    expiring: `/admin/stock/expansion?view=lots&expiry=week&branch=${branch}`,
+  };
+  expect(email.html).toContain(`<a href="${amp(SITE + views.expired)}">Expired: take off the shelf (1)</a>`);
+  expect(email.html).toContain(`<a href="${amp(SITE + views.reorder)}">Out of stock: reorder now (2)</a>`);
+  expect(email.html).toContain(`<a href="${amp(SITE + views.reorder)}">Low: reorder soon (1)</a>`);
+  expect(email.html).toContain(`<a href="${amp(SITE + views.expiring)}">Expiring within 7 days: use first (1)</a>`);
+  for (const view of Object.values(views)) expect(text).toContain(`All at beach-shop: ${SITE}${view}&openExternalBrowser=1`);
+  const page = { paginationOpts: { numItems: 25, cursor: null } };
+  const lowView = await f.lead.query(api.commerce.stock.listBalances, { branchId: branch, includeReorderPoint: true, lowOnly: true, ...page });
+  expect(lowView.page.map(balance => `${balance.productName} · ${balance.label}`).sort())
+    .toEqual([...row!.out.items, ...row!.low.items].map(line => line.name).sort());
+  for (const window of ['expired', 'week'] as const) {
+    const listed = await f.lead.query(api.commerce.stockExpansion.branchExpiry, { branchId: branch, window, ...page });
+    expect(listed.page.map(lot => lot.code)).toEqual([window === 'expired' ? 'L-EXP' : 'L-SOON']);
   }
+  // A lot line opens that item's lots, at the lot; a reorder line has no page of its own, so it isn't a link.
+  for (const lotId of f.lotted.lotIds.slice(0, 2)) {
+    expect(email.html).toContain(`<a href="${amp(`${SITE}/admin/stock/expansion?view=lots&variantId=${f.lotted.variantId}&lotId=${lotId}&branch=${branch}`)}">Aloe gel · 100 ml</a>`);
+  }
+  const lotView = await f.lead.query(api.commerce.stockExpansion.lotBalances, { branchId: branch, variantId: f.lotted.variantId });
+  expect(lotView.lots.map(lot => lot.lotId)).toEqual(expect.arrayContaining(f.lotted.lotIds.slice(0, 2)));
+  expect(email.html).not.toContain('>Sun cream · SPF 50 (SUN-50)</a>');
+  // Out and Low end with one purchase request for their items, most urgent first.
+  const request = `/admin/stock/purchasing?tab=requests&new=1&variants=${encodeURIComponent([f.negative, f.out, f.low].join(','))}&branch=${branch}`;
+  expect(email.html).toContain(`<a href="${amp(SITE + request)}">Start a purchase request for these 3 items →</a>`);
+  expect(text).toContain(`Start a purchase request for these 3 items: ${SITE}${request}&openExternalBrowser=1`);
+  expect(email.html.indexOf('Start a purchase request')).toBeGreaterThan(email.html.indexOf('Low: reorder soon'));
+  expect(email.html.indexOf('Start a purchase request')).toBeLessThan(email.html.indexOf('Expiring within 7 days'));
+
   // Healthy, never stocked, archived, unwatched and later-expiring stock stays out of it.
   for (const quiet of ['Flip flops', 'Sarong', 'Old hat', 'Postcard', 'L-LATER']) {
-    expect(email!.html).not.toContain(quiet);
+    expect(email.html).not.toContain(quiet);
     expect(text).not.toContain(quiet);
   }
+});
+
+it('gives quantities their unit', async () => {
+  const f = await fixture();
+  await team(f);
+  await f.item('Massage oil', 'Lavender', { onHand: 1_500, reorderPoint: 2_000, stockUnit: 'ml', purchasePack: { label: 'Bottle', size: 500 } });
+  await f.item('Candle', 'Tall', { onHand: 1, reorderPoint: 3, purchasePack: { label: 'Box', size: 12 } });
+  await f.item('Soap', 'Bar', { onHand: 2, reorderPoint: 4 });
+  await f.runMorning();
+  const html = sent.emails[0]!.html;
+  expect(html).toContain('Massage oil · Lavender: 1,500 ml on hand · reorder point 2,000 ml');
+  expect(html).toContain('Candle · Tall: 1 unit on hand · reorder point 3 units');
+  expect(html).toContain('Soap · Bar: 2 on hand · reorder point 4');
 });
 
 it('sends nothing and writes nothing for a branch with nothing to report', async () => {
@@ -213,6 +263,27 @@ it('sends nothing and writes nothing for a branch with nothing to report', async
   await f.runMorning();
   expect(await f.digests()).toEqual([]);
   expect(sent).toEqual({ emails: [], line: [] });
+});
+
+it('never counts stock returned before lot tracking as expired, and lists it only when the digest goes out anyway', async () => {
+  const f = await fixture();
+  await team(f);
+  const returned = await f.untracked('Body lotion', '250 ml', 3);
+  await f.runMorning();
+  expect(await f.digests()).toEqual([]);
+  expect(sent).toEqual({ emails: [], line: [] });
+
+  vi.setSystemTime(MORNING + day);
+  await f.item('Sun cream', 'SPF 50', { onHand: 2, reorderPoint: 5 });
+  await f.runMorning();
+  const [row] = await f.digests();
+  expect([row!.expired.total, row!.untracked.total]).toEqual([0, 1]);
+  expect(row!.untracked.items).toEqual([{ variantId: returned.variantId, name: 'Body lotion · 250 ml', onHand: 3, lotId: returned.lotIds[0] }]);
+  const email = sent.emails[0]!;
+  expect(email.subject).toBe('beach-shop stock, 19 Dec: 1 low');
+  expect(email.html).toContain('Returned before lot tracking (1)');
+  expect(email.html).toContain('Body lotion · 250 ml</a>: returned before lot tracking · 3 on hand · write off or count into a lot');
+  expect(email.html).not.toContain('Expired');
 });
 
 it('sends nothing new on a rerun the same Bangkok day, and again the next day from midnight Bangkok', async () => {
@@ -226,12 +297,12 @@ it('sends nothing new on a rerun the same Bangkok day, and again the next day fr
   vi.setSystemTime(Date.UTC(2026, 11, 18, 16, 59, 59)); // 23:59:59 in Bangkok
   await f.runMorning();
   expect(await f.digests()).toHaveLength(1);
-  expect([sent.emails.length, sent.line.length]).toEqual([1, 1]);
+  expect([sent.emails.length, sent.line.length]).toEqual([2, 1]);
 
   vi.setSystemTime(Date.UTC(2026, 11, 18, 17, 0)); // 00:00 on 19 Dec in Bangkok
   await f.runMorning();
   expect((await f.digests()).map(row => row.day)).toEqual(['2026-12-18', '2026-12-19']);
-  expect([sent.emails.length, sent.line.length]).toEqual([2, 2]);
+  expect([sent.emails.length, sent.line.length]).toEqual([4, 2]);
 });
 
 it('claims the day once when two runs overlap', async () => {
@@ -240,7 +311,8 @@ it('claims the day once when two runs overlap', async () => {
   await f.t.mutation(digest.start, {});
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await f.digests()).toHaveLength(1);
-  expect(sent.emails).toHaveLength(1);
+  expect(sent.emails).toHaveLength(2);
+  expect(sent.line).toHaveLength(1);
 });
 
 it('lets the owner switch a branch off, and a switched-off branch gets nothing', async () => {
@@ -258,7 +330,7 @@ it('lets the owner switch a branch off, and a switched-off branch gets nothing',
   const history = await f.t.run(ctx => ctx.db.query('recordChanges')
     .withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'stockBranchPolicy').eq('entityId', branchId)).collect());
   expect(history.map(row => [row.kind, row.before, row.after, row.actor])).toEqual([
-    ['stock_digest_changed', { morningDigest: true }, { morningDigest: false }, 'owner@example.com'],
+    ['morning_digest_changed', { morningDigest: true }, { morningDigest: false }, 'owner@example.com'],
   ]);
 
   await f.runMorning();
@@ -269,7 +341,13 @@ it('lets the owner switch a branch off, and a switched-off branch gets nothing',
   expect(await f.owner.mutation(api.commerce.stockDigest.setMorningDigest, { branchId, enabled: true, expectedRevision: 1 })).toBe(2);
   await f.runMorning();
   expect(await f.digests()).toHaveLength(1);
-  expect(sent.emails).toHaveLength(1);
+  expect(sent.emails).toHaveLength(2);
+});
+
+it('tells the owner how many people the email reaches', async () => {
+  const f = await stockedBranch();
+  expect(await f.owner.query(api.commerce.stockDigest.audience, { branchId: f.branchId })).toBe(2);
+  await expect(f.lead.query(api.commerce.stockDigest.audience, { branchId: f.branchId })).rejects.toThrow();
 });
 
 it('stops a digest whose branch was switched off while its pages ran', async () => {
@@ -280,69 +358,114 @@ it('stops a digest whose branch was switched off while its pages ran', async () 
   }));
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await f.digests()).toEqual([]);
-  expect(sent.emails).toEqual([]);
+  expect(sent).toEqual({ emails: [], line: [] });
 });
 
-it('skips recipients without a usable email, and the branch when nobody is left', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+it('skips recipients without a usable email, and still tells the staff LINE when nobody is left', async () => {
   const f = await fixture();
   await f.staff('not-an-email', { lead: true });
   await f.staff('invited@example.com', { buyer: true }, { tokenIdentifier: undefined, inviteExpiresAt: MORNING + day });
   await f.staff('receiver@example.com', { receiver: true });
   await f.item('Sun cream', 'SPF 50', { sku: 'SUN-50', onHand: 2, reorderPoint: 5 });
   await f.runMorning();
-  expect(await f.digests()).toEqual([]);
-  expect(sent).toEqual({ emails: [], line: [] });
-  expect(warn).toHaveBeenCalledWith(expect.stringContaining('No stock lead or buyer with an email'));
+  expect((await f.digests()).map(row => [row.recipients, row.status, row.email, row.line])).toEqual([[[], 'done', 'skipped', 'sent']]);
+  expect([sent.emails.length, sent.line.length]).toEqual([0, 1]);
 
-  // A lead with a usable address gets it; the one without is left out.
+  // The next day a lead with a usable address gets it too; the one without is still left out.
+  vi.setSystemTime(MORNING + day);
   await f.staff('lead@example.com', { lead: true });
   await f.runMorning();
-  expect((await f.digests()).map(row => row.recipients)).toEqual([['lead@example.com']]);
-  expect(sent.emails.map(email => email.to)).toEqual([['lead@example.com']]);
-  warn.mockRestore();
+  expect((await f.digests()).map(row => row.recipients)).toEqual([[], ['lead@example.com']]);
+  expect(sent.emails.map(email => email.to)).toEqual(['lead@example.com']);
 });
 
-it('skips the staff LINE when it is not set up, and email when Resend is not, without failing the other', async () => {
+it('finds every lead and buyer however many other stock roles the branch has', async () => {
+  const f = await fixture();
+  await f.t.run(async ctx => {
+    for (let index = 0; index < 210; index++) {
+      const staffGrantId = await ctx.db.insert('staffGrants', {
+        email: `counter${index}@example.com`, role: 'manager', branchIds: [f.branchId], tokenIdentifier: `counter${index}`,
+        createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com',
+      });
+      await ctx.db.insert('stockGrants', { branchId: f.branchId, staffGrantId, roles: { ...noRoles, receiver: true }, revision: 1, changedBy: 'seed', changedAt: 1 });
+    }
+  });
+  await f.staff('late-lead@example.com', { lead: true });
+  await f.staff('late-buyer@example.com', { buyer: true });
+  await f.item('Sun cream', 'SPF 50', { onHand: 2, reorderPoint: 5 });
+  await f.runMorning();
+  expect((await f.digests()).map(row => row.recipients)).toEqual([['late-buyer@example.com', 'late-lead@example.com']]);
+});
+
+it('skips the staff LINE when it is not set up or its quota is low, and email when Resend is not, without failing the other', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const f = await stockedBranch();
   vi.stubEnv('STAFF_LINE_USER_ID', '');
   await f.runMorning();
   expect((await f.digests()).map(row => [row.email, row.line])).toEqual([['sent', 'skipped']]);
-  expect([sent.emails.length, sent.line.length]).toEqual([1, 0]);
+  expect([sent.emails.length, sent.line.length]).toEqual([2, 0]);
 
   vi.setSystemTime(Date.UTC(2026, 11, 19, 1, 0));
   vi.stubEnv('STAFF_LINE_USER_ID', 'U-staff');
   vi.stubEnv('RESEND_API_KEY', '');
   await f.runMorning();
-  expect((await f.digests()).map(row => [row.day, row.email, row.line])).toEqual([['2026-12-18', 'sent', 'skipped'], ['2026-12-19', 'skipped', 'sent']]);
-  expect([sent.emails.length, sent.line.length]).toEqual([1, 1]);
+  expect((await f.digests()).map(row => [row.day, row.recipients.length, row.email, row.line]))
+    .toEqual([['2026-12-18', 2, 'sent', 'skipped'], ['2026-12-19', 0, 'skipped', 'sent']]);
+  expect([sent.emails.length, sent.line.length]).toEqual([2, 1]);
 
-  // Neither channel set up: nothing is claimed, so a later run that day can still send it.
+  // Under 10% of this month's LINE pushes left: guest replies keep them, the digest goes by email only.
   vi.setSystemTime(Date.UTC(2026, 11, 20, 1, 0));
-  vi.stubEnv('STAFF_LINE_USER_ID', '');
+  vi.stubEnv('RESEND_API_KEY', 're_test_only');
+  lineQuota = { quota: { type: 'limited', value: 200 }, usage: 190 };
   await f.runMorning();
-  expect((await f.digests()).map(row => row.day)).toEqual(['2026-12-18', '2026-12-19']);
+  expect((await f.digests()).find((row) => row.day === '2026-12-20')).toMatchObject({ email: 'sent', line: 'skipped' });
+  expect([sent.emails.length, sent.line.length]).toEqual([4, 1]);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('LINE push quota is low'));
+
+  // Neither channel set up: the run reads nothing and claims nothing, so a later run that day can still send it.
+  vi.setSystemTime(Date.UTC(2026, 11, 21, 1, 0));
+  vi.stubEnv('STAFF_LINE_USER_ID', '');
+  vi.stubEnv('RESEND_API_KEY', '');
+  await f.t.mutation(digest.start, {});
+  const jobs = await f.t.run(ctx => ctx.db.system.query('_scheduled_functions').collect());
+  expect(jobs.filter(job => job.scheduledTime >= Date.now() && job.name === 'commerce/stockDigest:collect')).toEqual([]);
+  expect((await f.digests()).map(row => row.day)).not.toContain('2026-12-21');
   warn.mockRestore();
 });
 
-it('records a failed send without retrying it', async () => {
+it('records a failed send as done with each channel failed, and never retries it', async () => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   const f = await stockedBranch();
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'down' }), { status: 500, headers: { 'Content-Type': 'application/json' } })));
   await f.runMorning();
-  expect((await f.digests()).map(row => [row.status, row.email, row.line])).toEqual([['sent', 'failed', 'failed']]);
+  expect((await f.digests()).map(row => [row.status, row.email, row.line])).toEqual([['done', 'failed', 'failed']]);
   await f.runMorning();
   expect(await f.digests()).toHaveLength(1);
   error.mockRestore();
 });
 
-it('reads a branch of many watched items in scheduled pages and lists the first ten with the total', async () => {
+it('marks a digest failed when sending breaks before it finishes', async () => {
+  const f = await stockedBranch();
+  vi.stubEnv('SITE_URL', '');
+  const warn = vi.spyOn(console, 'warn').mockImplementation((message: unknown) => {
+    if (String(message).startsWith('SITE_URL not configured')) throw new Error('logging broke');
+  });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await f.runMorning();
+  expect((await f.digests()).map(row => [row.status, row.email, row.line])).toEqual([['failed', undefined, undefined]]);
+  expect(sent).toEqual({ emails: [], line: [] });
+  await f.runMorning();
+  expect(await f.digests()).toHaveLength(1);
+  warn.mockRestore();
+  vi.restoreAllMocks();
+});
+
+it('reads a branch of many watched items in scheduled pages and lists the most urgent ten with the total', async () => {
   const f = await fixture();
   await team(f);
   await f.t.run(async ctx => {
+    const categoryId = (await ctx.db.query('productCategories').first())!._id;
     for (let index = 0; index < 205; index++) {
-      const categoryId = (await ctx.db.query('productCategories').first())!._id;
       const product = { name: `Soap ${String(index).padStart(3, '0')}`, status: 'active' as const };
       const productId = await ctx.db.insert('products', {
         categoryId, ...product, vatProfile: 'standard', options: [], minPrice: 100, maxPrice: 100, variantCount: 1, sort: index, revision: 0,
@@ -350,8 +473,9 @@ it('reads a branch of many watched items in scheduled pages and lists the first 
       const variantId = await ctx.db.insert('productVariants', {
         productId, optionValueIds: [], price: 100, status: 'active', revision: 0, label: 'Bar', ...stockSearchFields(product, { label: 'Bar' }),
       });
-      await ctx.db.insert('stockLevels', { branchId: f.branchId, variantId, productId, onHand: 1, revision: 1 });
-      await ctx.db.insert('stockReorderPoints', { branchId: f.branchId, variantId, quantity: 2, revision: 1, changedBy: 'seed', changedAt: 1 });
+      // Soap 150 has least left for its reorder point.
+      await ctx.db.insert('stockLevels', { branchId: f.branchId, variantId, productId, onHand: index === 150 ? 1 : 2, revision: 1 });
+      await ctx.db.insert('stockReorderPoints', { branchId: f.branchId, variantId, quantity: 4, revision: 1, changedBy: 'seed', changedAt: 1 });
     }
   });
   await f.t.mutation(digest.start, {});
@@ -360,10 +484,15 @@ it('reads a branch of many watched items in scheduled pages and lists the first 
   expect(pages.filter(job => job.name === 'commerce/stockDigest:collect')).toHaveLength(2);
   const [row] = await f.digests();
   expect(row!.low).toMatchObject({ total: 205, capped: false });
-  expect(row!.low.items).toHaveLength(10);
-  expect(sent.emails[0]!.html).toContain('Low stock (205)');
-  expect(sent.emails[0]!.html).toContain('And 195 more.');
-  expect(sent.line[0]!.text).toContain('And 195 more.');
+  expect(row!.low.items.map(line => line.name)).toEqual(['Soap 150 · Bar', ...Array.from({ length: 9 }, (_, index) => `Soap 00${index} · Bar`)]);
+  // A request holds 50 lines: the most urgent 50.
+  expect(row!.requestVariantIds).toHaveLength(50);
+  const html = sent.emails[0]!.html;
+  expect(html).toContain('Low: reorder soon (205)</a>');
+  expect(html).toContain('And 195 more: open all 205 →</a>');
+  expect(html).toContain('Start a purchase request for these 50 items →');
+  const text = sent.line[0]!.text;
+  expect(text.indexOf('And 195 more.')).toBeLessThan(text.indexOf('All at beach-shop:'));
 });
 
 it('starts every active branch and only those', async () => {
@@ -385,8 +514,8 @@ it('starts every active branch and only those', async () => {
     [f.branchId, ['buyer@example.com', 'lead@example.com']], [other.hill, ['hill@example.com']],
   ]));
   expect(rows).toHaveLength(2);
-  expect(sent.emails.map(email => email.subject).sort()).toEqual([
-    'Stock at beach-shop, 18 Dec 2026: 2 out, 1 low, 1 expired, 1 expiring',
-    'Stock at hill-shop, 18 Dec 2026: 1 low',
+  expect([...new Set(sent.emails.map(email => email.subject))].sort()).toEqual([
+    subjectOf('beach-shop', '2 out · 1 low · 1 expired · 1 expiring soon'),
+    subjectOf('hill-shop', '1 low'),
   ]);
 });

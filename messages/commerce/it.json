@@ -1179,7 +1179,7 @@
         "offlineSheet": "Connessione persa. Potrai salvare quando sarai di nuovo online.",
         "ownerOnly": "Solo il proprietario può cambiare la modalità scorte.",
         "title": "Impostazioni scorte",
-        "description": "{branch} · Solo proprietario · vale subito per i nuovi pagamenti",
+        "description": "{branch} · Solo proprietario",
         "picker": "Quando le scorte mancano alla cassa",
         "current": "attuale",
         "blockLocked": "Conta tutta la sede {branch} per usare Blocca.",
@@ -1199,11 +1199,14 @@
       },
       "digest": {
         "title": "Riepilogo scorte del mattino",
-        "help": "Ogni giorno alle 08:00 i responsabili di magazzino e gli addetti agli acquisti di {branch} ricevono un’email, e il LINE del personale un messaggio, con gli articoli in esaurimento, esauriti, in scadenza entro 7 giorni o scaduti. Nei giorni senza nulla da segnalare non viene inviato niente.",
+        "help": "Ogni giorno alle 08:00 i responsabili di magazzino e gli addetti agli acquisti di {branch} ricevono un'email, e il LINE dello staff un messaggio, sugli articoli al punto di riordino o sotto e sui lotti scaduti o in scadenza entro 7 giorni. Nei giorni senza nulla da segnalare non viene inviato nulla.",
+        "audience": "Arriva a {count, plural, one {# persona} other {# persone}}",
+        "noAudience": "Nessun responsabile di magazzino o addetto agli acquisti di {branch} ha ancora un'email",
         "savedOn": "{branch}: riepilogo scorte del mattino attivo",
         "savedOff": "{branch}: riepilogo scorte del mattino disattivato",
         "allSaved": "{branch}: impostazioni scorte salvate",
-        "partSaved": "{branch}: le altre modifiche sono salvate, ma il riepilogo scorte del mattino no. Riprova."
+        "partSaved": "{branch}: le altre modifiche sono salvate, ma il riepilogo scorte del mattino no. Riprova.",
+        "ruleAndDigestUnsaved": "{branch}: {state} è salvato. La regola di riconteggio e il riepilogo scorte del mattino non sono stati salvati. Riprova."
       },
       "goLive": {
         "open": "Configura la vendita da magazzino",

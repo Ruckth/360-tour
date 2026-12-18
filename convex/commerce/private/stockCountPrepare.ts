@@ -3,9 +3,9 @@ import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { budgetPage } from '../../lib/readBudget';
-import { physicalLots, readBinPositions, readsTracking } from './stockAvailability';
+import { physicalLots, readBinPositions, readsTracking, stockItemLabel } from './stockAvailability';
 import {
-  COUNT_LINE_CAP, countItemLabel, countLineBase, countLinesForItem, firstCountLineForItem, insertCountLines, type CountLineSeed,
+  COUNT_LINE_CAP, countLineBase, countLinesForItem, firstCountLineForItem, insertCountLines, type CountLineSeed,
 } from './stockCountLines';
 import { readStockLevel, stockError, stockRead } from './stockLedger';
 
@@ -25,7 +25,7 @@ type Session = Doc<'stockCountSessions'>;
  * item, otherwise one. In a bin round only that bin's positions count.
  */
 export async function itemLines(ctx: QueryCtx, session: Session, variant: Doc<'productVariants'>, level?: Doc<'stockLevels'> | null): Promise<CountLineSeed[]> {
-  const base = countLineBase(session, variant, await countItemLabel(ctx, variant));
+  const base = countLineBase(session, variant, await stockItemLabel(ctx, variant));
   const tracked = Boolean(await readsTracking(ctx, variant._id));
   const scope = { branchId: session.branchId, variantId: variant._id };
   const binId = session.scope.binId;
@@ -132,7 +132,7 @@ async function readPreparePage(ctx: QueryCtx, session: Session, step: PrepareSte
       const variant = await stockRead(ctx, () => ctx.db.get(position.variantId));
       if (!variant) continue;
       seeds.push(...await unlisted(ctx, session, [{
-        ...countLineBase(session, variant, await countItemLabel(ctx, variant)), binId, lotId: position.lotId, snapshotOnHand: position.quantity,
+        ...countLineBase(session, variant, await stockItemLabel(ctx, variant)), binId, lotId: position.lotId, snapshotOnHand: position.quantity,
       }]));
     }
     return { seeds, next: rest(result.page, result.isDone, result.continueCursor, index, null) };
