@@ -100,6 +100,11 @@ export function budgetPage<T extends { page: unknown[] }>(ctx: object, result: T
 export const WRITE_BUDGET_DOCUMENTS = 12_000;
 const writes = new WeakMap<object, number>();
 
+/** Writes this invocation has reserved so far, for work that checks its room before starting a unit of work. */
+export function writesReserved(ctx: object) {
+	return writes.get(ctx) ?? 0;
+}
+
 /** Counts `count` upcoming writes for this invocation; throws before the transaction limit is reached. */
 export function reserveWrites(ctx: object, count: number) {
 	const total = (writes.get(ctx) ?? 0) + count;

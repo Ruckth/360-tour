@@ -1,11 +1,11 @@
-import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { readBudget, reserveWrites } from '../../lib/readBudget';
+import { reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
 import { readBinPositions } from './stockAvailability';
 import { addNewStockToOpenCount } from './stockCountLines';
 import { prepareStockExpansionMovement } from './stockExpansionLedger';
+import { stockError, stockRead } from './stockReads';
 import { valueStockMovement } from './stockValuation';
 
 export type StockMovementInput = {
@@ -35,13 +35,9 @@ export type StockMovementInput = {
   reservationId?: Id<'stockReservations'>;
   /** Stock valuation: the satang value of an inbound movement the caller knows (a priced receipt, an entered cost). */
   cost?: { value: number };
-  /** Stock valuation: the transfer line of a transfer leg (its source key already names it). */
-  transferLineId?: Id<'stockTransferLines'>;
 };
 
-export function stockError(code: string, message: string, data: Record<string, string | number> = {}): never {
-  throw new ConvexError({ ...data, code, message });
-}
+export { stockError, stockRead };
 
 export function stockQuantity(value: number, label: string, min = 0, max = Number.MAX_SAFE_INTEGER) {
   if (!Number.isSafeInteger(value) || value < min || value > max) {
@@ -56,20 +52,6 @@ export function stockText(value: string | undefined, label: string, max: number,
     stockError('INVALID_STOCK_TEXT', label + (required ? ' is required and must contain at most ' : ' must contain at most ') + max + ' characters.');
   }
   return trimmed || undefined;
-}
-
-export async function stockRead<T>(ctx: QueryCtx, read: () => Promise<T>) {
-  const budget = readBudget(ctx);
-  budget.range();
-  budget.assert();
-  const result = await read();
-  if (Array.isArray(result)) {
-    for (const row of result) budget.document(row);
-  } else if (result !== null && result !== undefined) {
-    budget.document(result);
-  }
-  budget.assert();
-  return result;
 }
 
 export function readStockLevel(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>) {
@@ -118,7 +100,7 @@ async function movementFingerprint(input: StockMovementInput) {
     // Added only when set, so every movement written before the flag keeps its fingerprint.
     ...(input.verifiedCount ? ['verifiedCount'] : []),
   ]));
-  // The valuation `cost` and `transferLineId` stay out: the receipt, operation or transfer line fixes them.
+  // The valuation `cost` stays out: the receipt or operation line its source key names fixes it.
 }
 
 /** Apply one ledger line and its balance atomically. Callers authorize source and branch before writing. */
@@ -199,9 +181,9 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
   });
   await finalizeExpansion?.(movementId);
   // Cost layers for the same movement, in this transaction. Valuation not started: one settings read.
-  await valueStockMovement(ctx, { _id: movementId, branchId, variantId, delta, kind, createdAt, originalMovementId: input.originalMovementId }, variant, {
-    cost: input.cost, transferLineId: input.transferLineId,
-  });
+  await valueStockMovement(ctx, {
+    _id: movementId, branchId, variantId, delta, kind, createdAt, sourceKey, originalMovementId: input.originalMovementId,
+  }, variant, input.cost);
   // Stock that arrives while a count round is open joins it as an uncounted line. With no round open: one indexed read.
   await addNewStockToOpenCount(ctx, {
     branchId, variantId, delta, kind, movementId, variant, level: { onHand: after }, lotEvidence: finalizeExpansion !== undefined,

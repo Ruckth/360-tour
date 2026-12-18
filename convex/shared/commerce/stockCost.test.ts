@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { purchaseValue } from './stock';
-import { averageIssue, drainPlan, fillDeficits, originalCostShare, proportionalValue, takeFrom, valueAt, worstQuality } from './stockCost';
+import {
+  averageIssue, averageQuality, costInput, drainPlan, enteredValue, fillDeficits, ledgerValue, methodAt, originalCostShare, proportionalValue,
+  receiptValue, takeFrom, valueAt, worstQuality,
+} from './stockCost';
 
 describe('stock cost math', () => {
   it('rounds a share half up like purchaseValue, and the last take is exact', () => {
@@ -75,5 +78,39 @@ describe('stock cost math', () => {
     expect(worstQuality('actual', 'estimated')).toBe('estimated');
     expect(worstQuality('missing', 'estimated')).toBe('missing');
     expect(worstQuality('actual', 'actual')).toBe('actual');
+    // An average is as good as its worst open units.
+    expect(averageQuality({ estimatedQty: 0, missingQty: 0 })).toBe('actual');
+    expect(averageQuality({ estimatedQty: 3, missingQty: 0 })).toBe('estimated');
+    expect(averageQuality({ estimatedQty: 3, missingQty: 1 })).toBe('missing');
+  });
+});
+
+describe('stock cost rules', () => {
+  it('takes the method in effect at a time: the started one, then each approved change from its date', () => {
+    const costing = { method: 'fifo' as const, changes: [{ to: 'fifo' as const, effectiveAt: 300 }, { to: 'average' as const, effectiveAt: 100 }] };
+    expect(methodAt({ method: 'average' }, 0)).toBe('average');
+    expect(methodAt(costing, 99)).toBe('fifo');
+    expect(methodAt(costing, 100)).toBe('average');
+    expect(methodAt(costing, 299)).toBe('average');
+    expect(methodAt(costing, 300)).toBe('fifo');
+  });
+
+  it('carries only whole satang of zero or more into the ledger', () => {
+    expect(ledgerValue(0)).toEqual({ value: 0 });
+    expect(ledgerValue(12_345)).toEqual({ value: 12_345 });
+    for (const value of [undefined, -1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) expect(ledgerValue(value)).toBeUndefined();
+    expect(costInput(ledgerValue(5))).toEqual({ cost: { value: 5 } });
+    expect(costInput(undefined)).toEqual({});
+  });
+
+  it('values an entered unit cost and a receipt line like purchasing does', () => {
+    expect(enteredValue(1_234, 10)).toEqual({ value: 12_340 });
+    expect(enteredValue(undefined, 10)).toBeUndefined();
+    expect(enteredValue(1_234, -10)).toBeUndefined();
+    const line = { unitCost: 10_000, pack: { label: 'Box of 3', size: 3 } };
+    expect(receiptValue(1, line)).toEqual({ value: 3_333 });
+    expect(receiptValue(2, { ...line, valueRemainder: purchaseValue(1, line).remainder })).toEqual({ value: 6_667 });
+    expect(receiptValue(5, { pack: line.pack })).toBeUndefined();
+    expect(receiptValue(0, line)).toBeUndefined();
   });
 });

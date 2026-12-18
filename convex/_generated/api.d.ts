@@ -148,9 +148,11 @@ import type * as commerce_private_stockExpiry from "../commerce/private/stockExp
 import type * as commerce_private_stockGoLive from "../commerce/private/stockGoLive.js";
 import type * as commerce_private_stockLedger from "../commerce/private/stockLedger.js";
 import type * as commerce_private_stockOperations from "../commerce/private/stockOperations.js";
+import type * as commerce_private_stockReads from "../commerce/private/stockReads.js";
 import type * as commerce_private_stockReservations from "../commerce/private/stockReservations.js";
 import type * as commerce_private_stockTransfers from "../commerce/private/stockTransfers.js";
 import type * as commerce_private_stockValuation from "../commerce/private/stockValuation.js";
+import type * as commerce_private_stockValuationBackfill from "../commerce/private/stockValuationBackfill.js";
 import type * as commerce_private_supplierActivity from "../commerce/private/supplierActivity.js";
 import type * as commerce_private_voucherCodes from "../commerce/private/voucherCodes.js";
 import type * as commerce_purchasing from "../commerce/purchasing.js";
@@ -817,9 +819,11 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/stockGoLive": typeof commerce_private_stockGoLive;
   "commerce/private/stockLedger": typeof commerce_private_stockLedger;
   "commerce/private/stockOperations": typeof commerce_private_stockOperations;
+  "commerce/private/stockReads": typeof commerce_private_stockReads;
   "commerce/private/stockReservations": typeof commerce_private_stockReservations;
   "commerce/private/stockTransfers": typeof commerce_private_stockTransfers;
   "commerce/private/stockValuation": typeof commerce_private_stockValuation;
+  "commerce/private/stockValuationBackfill": typeof commerce_private_stockValuationBackfill;
   "commerce/private/supplierActivity": typeof commerce_private_supplierActivity;
   "commerce/private/voucherCodes": typeof commerce_private_voucherCodes;
   "commerce/purchasing": typeof commerce_purchasing;

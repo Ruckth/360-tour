@@ -116,7 +116,7 @@ export async function sendStockTransfer(ctx: MutationCtx, actor: StaffActor, id:
     }
     const { movementId } = await writeStockMovement(ctx, {
       branchId: transfer.originId, variantId: line.variantId, delta: -line.quantity, kind: 'transfer_out',
-      sourceKey: `transfer:${id}:out:${line._id}`, sourceId: id, actor: actor.tokenIdentifier, transferLineId: line._id,
+      sourceKey: `transfer:${id}:out:${line._id}`, sourceId: id, actor: actor.tokenIdentifier,
     });
     const lotMovement = await readLotMovement(ctx, movementId);
     await ctx.db.patch(line._id, { dispatchMovementId: movementId, allocations: lotMovement?.allocations ?? [] });
@@ -188,7 +188,7 @@ export async function receiveStockTransfer(ctx: MutationCtx, actor: StaffActor, 
       branchId: transfer.destinationId, variantId: line.variantId, delta: quantity, kind: 'transfer_in',
       sourceKey: `transfer:${id}:in:${operationHash}:${line._id}`, sourceId: id, actor: actor.tokenIdentifier,
       lotAllocations: input.allocations,
-      originalMovementId: cutoverReceipt ? line.dispatchMovementId : undefined, transferLineId: line._id,
+      originalMovementId: cutoverReceipt ? line.dispatchMovementId : undefined,
     });
     line.received += quantity;
     await ctx.db.patch(line._id, { received: line.received, receivedLots });
@@ -240,7 +240,7 @@ export async function closeStockTransfer(
       const { movementId } = await writeStockMovement(ctx, {
         branchId: actingBranchId, variantId: line.variantId, delta: 0, kind: 'transfer_short',
         actor: actor.tokenIdentifier, actorLabel: actor.email, reason, sourceId: id, sourceRef: id,
-        sourceKey: `transfer:${id}:short:${line._id}`, originalMovementId: line.dispatchMovementId, transferLineId: line._id,
+        sourceKey: `transfer:${id}:short:${line._id}`, originalMovementId: line.dispatchMovementId,
       });
       shortages.push({ lineId: line._id, quantity, movementId, allocations });
     }

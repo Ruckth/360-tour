@@ -8,6 +8,7 @@
  */
 
 import { v, type Infer } from 'convex/values';
+import { purchaseValue, type PurchasePack } from './stock';
 
 /** The company's one cost method (TAS 2 ¶25, TFRS for NPAEs 8.9): FIFO or moving weighted average. */
 export const stockCostMethod = v.union(v.literal('fifo'), v.literal('average'));
@@ -119,4 +120,41 @@ export function originalCostShare(
   if (original.quantity <= 0) return 0;
   if (prior.quantity + quantity >= original.quantity) return original.value - prior.value;
   return proportionalValue(original.value, quantity, original.quantity);
+}
+
+/** The company's cost setting as the rules need it: the started method and each approved change. */
+export type CostingRules = { method: CostMethod; changes?: { to: CostMethod; effectiveAt: number }[] };
+
+/** The method in effect at `at`: the started method, then each approved change from its effective date. */
+export function methodAt(costing: CostingRules, at: number): CostMethod {
+  let method = costing.method;
+  for (const change of [...costing.changes ?? []].sort((a, b) => a.effectiveAt - b.effectiveAt)) {
+    if (change.effectiveAt <= at) method = change.to;
+  }
+  return method;
+}
+
+/** The quality of an average: missing if any open units lack a cost, estimated if any are estimated. */
+export function averageQuality(open: { estimatedQty: number; missingQty: number }): CostQuality {
+  return open.missingQty > 0 ? 'missing' : open.estimatedQty > 0 ? 'estimated' : 'actual';
+}
+
+/** A known inbound value the ledger can carry: whole satang, zero or more. */
+export function ledgerValue(value: number | undefined): { value: number } | undefined {
+  return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? { value } : undefined;
+}
+
+/** An operation line's entered cost (satang per base unit) for its inbound units. */
+export function enteredValue(unitCost: number | undefined, quantity: number) {
+  return ledgerValue(unitCost === undefined || quantity <= 0 ? undefined : unitCost * quantity);
+}
+
+/** A priced receipt line's value for its accepted units: the same satang purchasing records (pack cost, remainder). */
+export function receiptValue(units: number, line: { unitCost?: number; pack?: PurchasePack; valueRemainder?: number }) {
+  return ledgerValue(line.unitCost === undefined || units <= 0 ? undefined : purchaseValue(units, line).value);
+}
+
+/** The movement input that carries a known value: `{ cost }`, or nothing when the value is unknown. */
+export function costInput(cost: { value: number } | undefined): { cost?: { value: number } } {
+  return cost ? { cost } : {};
 }

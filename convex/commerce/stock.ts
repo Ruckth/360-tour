@@ -16,7 +16,8 @@ import { reorderAlert } from '../shared/commerce/stock';
 import { MAX_MONEY } from '../shared/money';
 import { catalogueFields, recordCatalogueEdit, recordSkuRepairEdit } from './private/adjustments';
 import {
-  listBranchStockGrants, purchasingPolicyPatch, readPolicyForSave, readStockAccess, requireStockAccess, sellModeOf, writeStockPolicy, type StockPermission,
+  canReadStockCost, listBranchStockGrants, purchasingPolicyPatch, readPolicyForSave, readStockAccess, requireStockAccess, sellModeOf, writeStockPolicy,
+  type StockPermission,
 } from './private/stockAccess';
 import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared/commerce/stock';
 import { findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
@@ -31,7 +32,7 @@ import { readCommerceSettings } from './private/readSettings';
 import { readGoLiveChecks, startStockSelling } from './private/stockGoLive';
 import { supplyItem } from './private/serviceUse';
 import { refuseItemsInOpenCount } from './private/stockCount';
-import { enteredValue } from './private/stockValuation';
+import { costInput, enteredValue } from '../shared/commerce/stockCost';
 
 const branchIdArg = { branchId: v.id('branches') };
 const operationLine = v.object(stockOperationLine);
@@ -81,6 +82,8 @@ export const access = staffQuery({
       branchName: branch.name,
       actorEmail: ctx.staff.email,
       canChangeMode: ctx.staff.capabilities.manageTeam,
+      /** Unit costs and stock value: the owner, buyers and stock leads. */
+      canReadCost: canReadStockCost(ctx.staff, access),
       /** Stocktake rounds: leads start them; leads and receivers count. The owner may do both. */
       canStartCount: access.lead || ctx.staff.role === 'owner',
       canCount: access.lead || access.receiver || ctx.staff.role === 'owner',
@@ -316,7 +319,7 @@ export const getOperation = staffQuery({
     const access = await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const operation = await stockRead(ctx, () => ctx.db.get(operationId));
     if (!operation || operation.branchId !== branchId) stockError('STOCK_OPERATION_NOT_FOUND', 'This operation was not found in the selected branch.');
-    const canReadCost = access.buyer || access.lead;
+    const canReadCost = canReadStockCost(ctx.staff, access);
     return {
       ...operation,
       actor: undefined,
@@ -391,13 +394,12 @@ export const postOperation = staffMutation({
     for (const [index, line] of preview.lines.entries()) {
       const damagedStock = kind === 'adjust' && line.delta < 0 && ['damaged', 'expired', 'lost'].includes(header.reasonCode ?? '');
       const unitCost = input.lines[index].unitCost;
-      const cost = enteredValue(unitCost, line.delta);
       const movement = await writeStockMovement(ctx, {
         ...header, variantId: line.variantId, delta: line.delta, kind: damagedStock ? 'write_off' : kind,
         sourceKey: `stock:${operationId}:${line.variantId}`,
         sourceId: operationId, sourceRef: operationId, clearRecount: kind === 'count', lotReceipt: input.lines[index].lotReceipt,
         // Stock valuation: inbound units at the line's entered cost.
-        ...(cost ? { cost } : {}),
+        ...costInput(enteredValue(unitCost, line.delta)),
       });
       lines.push({ ...line, movementId: movement.movementId, ...(unitCost !== undefined ? { unitCost } : {}) });
     }

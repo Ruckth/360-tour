@@ -7,18 +7,20 @@ import { findStaffGrantByEmail, internalMutation, staffCapabilities, staffMutati
 import { listBranchesForAccess } from '../branches/model';
 import { budgetPage } from '../lib/readBudget';
 import { type PurchasePack } from '../shared/commerce/stock';
-import { stockCostMethod, worstQuality, type CostMethod, type CostQuality } from '../shared/commerce/stockCost';
+import { methodAt, stockCostMethod, worstQuality, type CostMethod, type CostQuality } from '../shared/commerce/stockCost';
 import { resortLocalParts, resortMidnight } from '../shared/time';
 import { PURCHASING_MAX_UNIT_COST } from './purchasingTables';
 import { readCommerceSettings } from './private/readSettings';
 import { editCommerceSettings, type AuditValues } from './private/settings';
-import { readStockAccess } from './private/stockAccess';
+import { canReadStockCost, readStockAccess } from './private/stockAccess';
+import { stockItemLabel } from './private/stockAvailability';
 import { stockSearchTerm } from './private/stockCatalog';
 import { stockError, stockQuantity, stockRead, stockText } from './private/stockLedger';
 import { stockPage } from './private/stockOperations';
 import {
-  backfillValuationPage, mergeForMethod, methodAt, readStockValues, readValuationBackfill, revalueLayer,
+  fillPendingDeficits, mergeForMethod, readStockValues, readValuationBackfill, receiptLineOf, revalueLayer,
 } from './private/stockValuation';
+import { backfillStopped, backfillValuationPage, resumeBackfill, startBackfill } from './private/stockValuationBackfill';
 
 /**
  * Stock › Valuation (B1). Costs are for the owner and the branch's buyers and stock leads only, the same rule as an
@@ -33,15 +35,12 @@ const scopeArgs = { ...branchIdArg, allBranches: v.optional(v.boolean()) };
 const TOTALS_LIMIT = 4000;
 const SEARCH_LIMIT = 20;
 
-async function costAccess(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>) {
-  const access = await readStockAccess(ctx, actor, branchId);
-  return actor.role === 'owner' || access.buyer || access.lead;
-}
-
-/** Cost readers only; All branches is the owner's. Returns the branches the read covers, with their names. */
+/** Cost readers only; All branches is the owner's. Returns the names of the branches the read covers. */
 async function requireCostReader(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>, allBranches?: boolean) {
-  if (!await costAccess(ctx, actor, branchId)) stockError('STOCK_FORBIDDEN', 'Only the owner, buyers and stock leads see stock costs.');
-  if (allBranches && actor.role !== 'owner') stockError('STOCK_FORBIDDEN', 'Only the owner sees all branches together.');
+  const access = await readStockAccess(ctx, actor, branchId);
+  if (!canReadStockCost(actor, access)) stockError('STOCK_FORBIDDEN', 'Only the owner, buyers and stock leads see stock costs.');
+  if (!allBranches) return new Map([[branchId, access.branch.name]]);
+  if (actor.role !== 'owner') stockError('STOCK_FORBIDDEN', 'Only the owner sees all branches together.');
   const branches = await listBranchesForAccess(ctx, actor);
   return new Map(branches.map(branch => [branch._id, branch.name]));
 }
@@ -58,7 +57,7 @@ export const overview = staffQuery({
   args: branchIdArg,
   handler: async (ctx, { branchId }) => {
     const isOwner = ctx.staff.role === 'owner';
-    if (!await costAccess(ctx, ctx.staff, branchId)) return { canRead: false as const, isOwner };
+    if (!canReadStockCost(ctx.staff, await readStockAccess(ctx, ctx.staff, branchId))) return { canRead: false as const, isOwner };
     const settings = await readCommerceSettings(ctx);
     const costing = settings.stockCosting;
     const started = costing?.startedAt !== undefined ? costing : undefined;
@@ -67,20 +66,19 @@ export const overview = staffQuery({
     const changes = [...started?.changes ?? []].sort((a, b) => a.effectiveAt - b.effectiveAt);
     const pending = changes.find(change => change.effectiveAt > now);
     const applied = changes.filter(change => change.effectiveAt <= now);
-    const branches = isOwner ? (await listBranchesForAccess(ctx, ctx.staff)).filter(branch => branch.state !== 'archived') : [];
     return {
       canRead: true as const, isOwner, settingsRevision: settings.revision,
       method: started ? methodAt(started, now) : null,
-      startedAt: started?.startedAt ?? null,
       since: applied.length ? applied[applied.length - 1].effectiveAt : started?.startedAt ?? null,
       pendingChange: pending ? { to: pending.to, effectiveAt: pending.effectiveAt } : null,
-      backfill: progress ? { state: progress.state, variantsDone: progress.variantsDone, oversized: progress.oversized.length } : null,
-      branches: branches.map(branch => ({ branchId: branch._id, name: branch.name })),
+      backfill: progress ? {
+        state: progress.state, variantsDone: progress.variantsDone, oversized: progress.oversizedCount, stopped: await backfillStopped(ctx, progress),
+      } : null,
     };
   },
 });
 
-/** Stock value, units, in transit (all branches), and how many items need a cost or are below zero. */
+/** Stock value, items in stock, value in transit (all branches), and how many items need a cost or are below zero. */
 export const totals = staffQuery({
   capability: 'checkout', scope: selected,
   args: scopeArgs,
@@ -94,30 +92,35 @@ export const totals = staffQuery({
       q.eq('scope', 'transit').eq('open', true)).take(TOTALS_LIMIT + 1)) : null;
     return {
       value: counted.reduce((sum, row) => sum + row.value, 0),
-      units: counted.reduce((sum, row) => sum + row.quantity, 0),
+      items: counted.filter(row => row.quantity > 0).length,
       needsCost: counted.filter(row => row.needsCost).length,
       belowZero: counted.filter(row => row.quantity < 0).length,
-      inTransit: transit && {
-        value: transit.slice(0, TOTALS_LIMIT).reduce((sum, row) => sum + row.remainingValue, 0),
-        units: transit.slice(0, TOTALS_LIMIT).reduce((sum, row) => sum + row.remainingQty, 0),
-      },
+      inTransit: transit && { value: transit.slice(0, TOTALS_LIMIT).reduce((sum, row) => sum + row.remainingValue, 0) },
       partial: rows.length > TOTALS_LIMIT || (transit?.length ?? 0) > TOTALS_LIMIT,
     };
   },
 });
 
-async function readVariant(ctx: QueryCtx, variantId: Id<'productVariants'>) {
-  const variant = await stockRead(ctx, () => ctx.db.get(variantId));
-  const product = variant && !variant.productName ? await stockRead(ctx, () => ctx.db.get(variant.productId)) : null;
-  return { variant, name: variant?.productName ?? product?.name };
+type VariantInfo = { variant: Doc<'productVariants'> | null; label: string };
+
+/** Items read once per call: an item listed at several branches, or with several rows, reads its variant once. */
+function variantReader(ctx: QueryCtx) {
+  const cache = new Map<Id<'productVariants'>, Promise<VariantInfo>>();
+  return (variantId: Id<'productVariants'>) => {
+    let info = cache.get(variantId);
+    if (!info) {
+      info = stockRead(ctx, () => ctx.db.get('productVariants', variantId)).then(async variant =>
+        ({ variant, label: variant ? await stockItemLabel(ctx, variant) : 'Stock item' }));
+      cache.set(variantId, info);
+    }
+    return info;
+  };
 }
 
-async function itemRow(ctx: QueryCtx, row: Doc<'stockValues'>, branchNames: Map<Id<'branches'>, string>) {
-  const { variant, name } = await readVariant(ctx, row.variantId);
+function itemRow(row: Doc<'stockValues'>, { variant, label }: VariantInfo, branchNames: Map<Id<'branches'>, string>) {
   return {
     id: row._id, branchId: row.branchId, branchName: branchNames.get(row.branchId) ?? '', variantId: row.variantId,
-    itemLabel: variant ? (name ? `${name} · ${variant.label}` : variant.label) : 'Stock item',
-    sku: variant?.sku, stockUnit: variant?.stockUnit, purchasePack: variant?.purchasePack,
+    itemLabel: label, sku: variant?.sku, stockUnit: variant?.stockUnit, purchasePack: variant?.purchasePack,
     quantity: row.quantity, value: row.value, estimatedQty: row.estimatedQty, missingQty: row.missingQty,
   };
 }
@@ -151,19 +154,27 @@ export const listItems = staffQuery({
         : await ctx.db.query('stockValues').withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId)).paginate(options));
     }
     const page = result.page.filter(matchesFlag(flag));
-    return { ...result, page: await Promise.all(page.map(row => itemRow(ctx, row, branchNames))) };
+    const variantOf = variantReader(ctx);
+    return { ...result, page: await Promise.all(page.map(async row => itemRow(row, await variantOf(row.variantId), branchNames))) };
   },
 });
 
 /** The purchase pack a cost row's units came in: the receipt line's (a snapshot), else the item's. */
 async function rowPack(ctx: QueryCtx, movement: Doc<'stockMovements'> | null, variant: Doc<'productVariants'> | null): Promise<PurchasePack | undefined> {
-  const lineId = movement?.sourceKey.startsWith('purchasing:receipt:')
-    ? ctx.db.normalizeId('supplierReceiptLines', movement.sourceKey.slice('purchasing:receipt:'.length)) : null;
-  const line = lineId ? await stockRead(ctx, () => ctx.db.get(lineId)) : null;
+  const lineId = movement ? receiptLineOf(ctx, movement) : undefined;
+  const line = lineId ? await stockRead(ctx, () => ctx.db.get('supplierReceiptLines', lineId)) : null;
   return line ? line.pack : variant?.purchasePack;
 }
 
-/** Needs a cost: the open stock rows with an estimated or missing cost, oldest first, with where their units came from. */
+function rowMovement(ctx: QueryCtx, row: Doc<'stockValuationLayers'>) {
+  const { movementId } = row;
+  return movementId ? stockRead(ctx, () => ctx.db.get('stockMovements', movementId)) : Promise.resolve(null);
+}
+
+/**
+ * Needs a cost: the open stock rows with an estimated or missing cost, oldest first, with where their units came from:
+ * a movement, or a balance (`seed`: stock from before valuation the backfill couldn't replay; `merge`: a method change).
+ */
 export const listNeedsCost = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...scopeArgs, paginationOpts: paginationOptsValidator },
@@ -177,16 +188,14 @@ export const listNeedsCost = staffQuery({
         q.eq('scope', 'branch').eq('branchId', branchId).eq('open', true).gt('cost', 'actual')).paginate(options));
     // Deficit rows (below zero) are open too; they get their cost from the next receipt, not from a person.
     const rows = result.page.filter(row => row.remainingQty > 0);
-    const variants = new Map<Id<'productVariants'>, Awaited<ReturnType<typeof readVariant>>>();
-    for (const row of rows) if (!variants.has(row.variantId)) variants.set(row.variantId, await readVariant(ctx, row.variantId));
+    const variantOf = variantReader(ctx);
     const page = await Promise.all(rows.map(async row => {
-      const { variant, name } = variants.get(row.variantId)!;
-      const movement = await stockRead(ctx, () => ctx.db.get(row.movementId));
+      const [{ variant, label }, movement] = await Promise.all([variantOf(row.variantId), rowMovement(ctx, row)]);
       return {
         layerId: row._id, branchId: row.branchId, branchName: branchNames.get(row.branchId) ?? '', variantId: row.variantId,
-        itemLabel: variant ? (name ? `${name} · ${variant.label}` : variant.label) : 'Stock item', sku: variant?.sku,
-        stockUnit: variant?.stockUnit, purchasePack: await rowPack(ctx, movement, variant),
-        kind: movement?.kind ?? row.kind, sourceRef: movement?.sourceRef, createdAt: row.createdAt,
+        itemLabel: label, sku: variant?.sku, stockUnit: variant?.stockUnit, purchasePack: await rowPack(ctx, movement, variant),
+        balance: row.source === 'seed' || row.source === 'merge' ? row.source : null,
+        kind: movement?.kind ?? row.kind, sourceId: movement?.sourceId, sourceRef: movement?.sourceRef, createdAt: row.createdAt,
         remainingQty: row.remainingQty, remainingValue: row.remainingValue, cost: row.cost,
       };
     }));
@@ -194,13 +203,16 @@ export const listNeedsCost = staffQuery({
   },
 });
 
-/** The movement's cost for the inspect sheet: the value it moved at the branch (else in transit) and its quality. */
+/**
+ * The movement's cost for the inspect sheet: the value it moved at the branch (else in transit) and its quality,
+ * corrections and entered costs included. Balance rows (seed, merge) belong to no movement and never count here.
+ */
 export const movementCost = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...branchIdArg, movementId: v.id('stockMovements') },
   handler: async (ctx, { branchId, movementId }) => {
     await requireCostReader(ctx, ctx.staff, branchId);
-    const movement = await stockRead(ctx, () => ctx.db.get(movementId));
+    const movement = await stockRead(ctx, () => ctx.db.get('stockMovements', movementId));
     if (!movement || movement.branchId !== branchId) stockError('STOCK_MOVEMENT_NOT_FOUND', 'This movement was not found in the selected branch.');
     const rows = await stockRead(ctx, () => ctx.db.query('stockValuationLayers').withIndex('by_movementId', q => q.eq('movementId', movementId)).take(100));
     const branchRows = rows.filter(row => row.scope === 'branch' && row.branchId === branchId);
@@ -223,11 +235,11 @@ export const enterCost = staffMutation({
     await requireCostReader(ctx, ctx.staff, branchId);
     stockQuantity(unitCost, 'Unit cost in satang', 0, PURCHASING_MAX_UNIT_COST);
     const why = stockText(reason, 'Reason', 500, true)!;
-    const row = await stockRead(ctx, () => ctx.db.get(layerId));
+    const row = await stockRead(ctx, () => ctx.db.get('stockValuationLayers', layerId));
     let pack: PurchasePack | undefined;
     if (per === 'pack') {
       const [movement, variant] = row ? await Promise.all([
-        stockRead(ctx, () => ctx.db.get(row.movementId)), stockRead(ctx, () => ctx.db.get(row.variantId)),
+        rowMovement(ctx, row), stockRead(ctx, () => ctx.db.get('productVariants', row.variantId)),
       ]) : [null, null];
       pack = await rowPack(ctx, movement, variant);
       if (!pack) stockError('STOCK_PACK_UNKNOWN', 'These units have no purchase pack. Enter the cost per unit.');
@@ -253,12 +265,7 @@ async function startValuation(ctx: MutationCtx, actor: StaffActor, args: { metho
   }, async current => {
     if (current.stockCosting?.startedAt !== undefined) stockError('STOCK_COSTING_LOCKED', 'The cost method is locked. Changing it needs Revenue Department approval.');
     return { stockCosting: { method: args.method, startedAt, startedBy: actor.email } };
-  }, async () => {
-    if (!await readValuationBackfill(ctx)) {
-      await ctx.db.insert('stockValuationBackfill', { state: 'running', throughCreationTime: 0, variantsDone: 0, oversized: [], startedAt });
-    }
-    await ctx.scheduler.runAfter(0, internal.commerce.stockValuation.backfill, {});
-  }, stockCostingAudit);
+  }, () => startBackfill(ctx, startedAt), stockCostingAudit);
   const saved = (await readCommerceSettings(ctx)).stockCosting;
   if (saved?.startedAt === undefined) throw new Error('Stock valuation start was not saved'); // invariant-only: the settings edit must write it
   return { method: saved.method, startedAt: saved.startedAt };
@@ -277,8 +284,29 @@ export const backfill = internalMutation({
   args: { maxMovements: v.optional(v.number()) },
   returns: v.null(),
   handler: async (ctx, { maxMovements }) => {
-    if (await backfillValuationPage(ctx, maxMovements)) {
-      await ctx.scheduler.runAfter(0, internal.commerce.stockValuation.backfill, maxMovements ? { maxMovements } : {});
+    await backfillValuationPage(ctx, maxMovements);
+    return null;
+  },
+});
+
+/** Resume valuing existing stock after a run failed (owner only); see `resumeBackfill`. */
+export const resume = staffMutation({
+  capability: 'settings',
+  args: {},
+  returns: v.null(),
+  handler: async ctx => {
+    await resumeBackfill(ctx);
+    return null;
+  },
+});
+
+/** Deficits an inbound left for later (past its fill budget): filled a batch per run until none can be. */
+export const fillDeficits = internalMutation({
+  args: { branchId: v.id('branches'), variantId: v.id('productVariants') },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (await fillPendingDeficits(ctx, args.branchId, args.variantId)) {
+      await ctx.scheduler.runAfter(0, internal.commerce.stockValuation.fillDeficits, args);
     }
     return null;
   },

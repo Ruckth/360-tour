@@ -579,7 +579,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     await t.run(async (ctx) => {
       const settings = (await ctx.db.query('commerceSettings').first())!;
       await ctx.db.patch(settings._id, { stockCosting: { method: 'fifo', startedAt: now, startedBy: 'test|buyer20' } });
-      await ctx.db.insert('stockValuationBackfill', { state: 'running', throughCreationTime: 0, variantsDone: 0, oversized: [], startedAt: now });
+      await ctx.db.insert('stockValuationBackfill', { state: 'running', throughCreationTime: 0, variantsDone: 0, oversizedCount: 0, startedAt: now });
     });
     const backfillState = () => t.run(async (ctx) => (await ctx.db.query('stockValuationBackfill').first())!.state);
     for (let run = 0; run < 20 && await backfillState() !== 'done'; run++) await t.mutation(internal.commerce.stockValuation.backfill, {});
