@@ -1,5 +1,5 @@
 import { UserRound } from "lucide-react";
-import { useState } from "react";
+import { Children, useState, type ReactNode } from "react";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { firstNameOf } from "convex/shared/staffPay/rules";
@@ -35,8 +35,11 @@ function rowSubtitle(item: PendingPayRequestItem): string {
   return `${item.monthsText} · level change needs your approval`;
 }
 
-/** Pending level-up and step-down approvals in Pay › Month › Needs you. Hidden when off or empty. */
-export function PayRequests() {
+/**
+ * Pending level-up and step-down approvals in Pay › Month › Needs you, followed by the month's other rows
+ * (`children`, each a `Row`) in the same divided list. Hidden when there is nothing to show.
+ */
+export function PayRequests({ children }: { children?: ReactNode }) {
   const pending = useQuery(api.services.pay.levels.pending, {});
   const router = useRouter();
   const toast = useToast();
@@ -86,7 +89,7 @@ export function PayRequests() {
 
   return (
     <>
-      {requests.length > 0 ? (
+      {requests.length > 0 || Children.count(children) > 0 ? (
         <section aria-labelledby="pay-needs-you" className="grid gap-2">
           <h3
             id="pay-needs-you"
@@ -122,6 +125,7 @@ export function PayRequests() {
                 }
               />
             ))}
+            {children}
           </ul>
         </section>
       ) : null}

@@ -486,4 +486,14 @@ export const servicesTables = {
 		evaluatedAt: v.number(),
 		requests: v.number(),
 	}).index('by_month', ['month']),
+
+	// Staff pay PR8: bonus, top-up and adjustment lines of a pay month (shared/staffPay/month). Closing a month writes
+	// its top-ups and challenge bonuses (`fromClose`); reopening and removing set `status: 'removed'`, never delete.
+	payLines: defineTable({
+		staffId: v.id('staff'), month: v.string(),
+		kind: v.union(v.literal('bonus'), v.literal('top_up'), v.literal('adjustment')),
+		/** Signed satang: a deduction is negative. */
+		amount: v.number(), label: v.string(), challengeId: v.optional(v.string()), reason: v.optional(v.string()),
+		fromClose: v.boolean(), status: v.union(v.literal('active'), v.literal('removed')), actor: v.string(), createdAt: v.number(),
+	}).index('by_month_and_staffId', ['month', 'staffId']).index('by_staffId_and_month', ['staffId', 'month']),
 };

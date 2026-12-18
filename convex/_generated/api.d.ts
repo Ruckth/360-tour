@@ -486,6 +486,7 @@ import type * as services_model from "../services/model.js";
 import type * as services_pay_commission from "../services/pay/commission.js";
 import type * as services_pay_levels from "../services/pay/levels.js";
 import type * as services_pay_metricSnapshots from "../services/pay/metricSnapshots.js";
+import type * as services_pay_months from "../services/pay/months.js";
 import type * as services_pay_plans from "../services/pay/plans.js";
 import type * as services_pay_programme from "../services/pay/programme.js";
 import type * as services_payments_stripe from "../services/payments/stripe.js";
@@ -501,6 +502,7 @@ import type * as services_private_pay_commissionViews from "../services/private/
 import type * as services_private_pay_ledger from "../services/private/pay/ledger.js";
 import type * as services_private_pay_levels from "../services/private/pay/levels.js";
 import type * as services_private_pay_metrics from "../services/private/pay/metrics.js";
+import type * as services_private_pay_months from "../services/private/pay/months.js";
 import type * as services_private_pay_plans from "../services/private/pay/plans.js";
 import type * as services_private_pay_programme from "../services/private/pay/programme.js";
 import type * as services_private_photos from "../services/private/photos.js";
@@ -643,6 +645,7 @@ import type * as shared_staffDiscount from "../shared/staffDiscount.js";
 import type * as shared_staffPay_commission from "../shared/staffPay/commission.js";
 import type * as shared_staffPay_lines from "../shared/staffPay/lines.js";
 import type * as shared_staffPay_metrics from "../shared/staffPay/metrics.js";
+import type * as shared_staffPay_month from "../shared/staffPay/month.js";
 import type * as shared_staffPay_plans from "../shared/staffPay/plans.js";
 import type * as shared_staffPay_programme from "../shared/staffPay/programme.js";
 import type * as shared_staffPay_rates from "../shared/staffPay/rates.js";
@@ -1144,6 +1147,7 @@ declare const fullApi: ApiFromModules<{
   "services/pay/commission": typeof services_pay_commission;
   "services/pay/levels": typeof services_pay_levels;
   "services/pay/metricSnapshots": typeof services_pay_metricSnapshots;
+  "services/pay/months": typeof services_pay_months;
   "services/pay/plans": typeof services_pay_plans;
   "services/pay/programme": typeof services_pay_programme;
   "services/payments/stripe": typeof services_payments_stripe;
@@ -1159,6 +1163,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/pay/ledger": typeof services_private_pay_ledger;
   "services/private/pay/levels": typeof services_private_pay_levels;
   "services/private/pay/metrics": typeof services_private_pay_metrics;
+  "services/private/pay/months": typeof services_private_pay_months;
   "services/private/pay/plans": typeof services_private_pay_plans;
   "services/private/pay/programme": typeof services_private_pay_programme;
   "services/private/photos": typeof services_private_photos;
@@ -1301,6 +1306,7 @@ declare const fullApi: ApiFromModules<{
   "shared/staffPay/commission": typeof shared_staffPay_commission;
   "shared/staffPay/lines": typeof shared_staffPay_lines;
   "shared/staffPay/metrics": typeof shared_staffPay_metrics;
+  "shared/staffPay/month": typeof shared_staffPay_month;
   "shared/staffPay/plans": typeof shared_staffPay_plans;
   "shared/staffPay/programme": typeof shared_staffPay_programme;
   "shared/staffPay/rates": typeof shared_staffPay_rates;

@@ -419,10 +419,8 @@ const functionReferenceAllowlist: Record<string, string> = {
   "services/pay/commission:previewStaffChange": "Staged for the reschedule preview.",
   "services/pay/commission:setShares": "Staged for the service split editor.",
   "services/pay/commission:setOverride": "Staged for the receipt rate editor.",
-  "services/pay/commission:alerts": "Staged for monthly pay alerts.",
   "services/pay/commission:personLines": "Staged for staff profile earnings.",
 
-  "services/pay/levels:challenges": "Staged for the owner’s staff pay month view.",
   "services/pay/levels:forStaff": "Staged for the owner’s staff profile view.",
   "services/pay/levels:progress": "Staged for the owner’s staff profile view.",
 };
