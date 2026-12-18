@@ -159,10 +159,12 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
     setError("");
     setNotice("");
     try {
+      // Like the other field groups, supplies go only when edited, so a save never overwrites a newer list.
+      const suppliesChange = supplies.payload ? { supplies: supplies.payload } : {};
       const save = (imageStorageId?: Id<"_storage"> | null) =>
         base
-          ? updateService({ serviceId: base._id, supplies: supplies.payload, ...fields, ...(changed?.terms ? terms : {}), imageStorageId, expectedRevision: base.revision ?? 0 })
-          : createService({ ...values, supplies: supplies.payload, ...terms, slug: slugify(values.name), currency, imageStorageId: imageStorageId ?? undefined });
+          ? updateService({ serviceId: base._id, ...suppliesChange, ...fields, ...(changed?.terms ? terms : {}), imageStorageId, expectedRevision: base.revision ?? 0 })
+          : createService({ ...values, ...suppliesChange, ...terms, slug: slugify(values.name), currency, imageStorageId: imageStorageId ?? undefined });
       await photo.save(save);
       onClose();
     } catch (err) {
