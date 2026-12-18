@@ -30,6 +30,8 @@ import { errorText } from "@/shared/format/errors";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { ApprovalRequest, Catalog, OrderLine, OrderView } from "./types";
 import { SellerSheet } from "./SellerSheet";
+import type { BillCommissionLine } from "./CommissionAside";
+import { CommissionLineEditor } from "./CommissionLineEditor";
 import { useCheckoutActions } from "./checkout-actions";
 import { amountInput, depositSurplusLabel, scheduleLabel } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
@@ -75,10 +77,12 @@ function PickupAdvance({ line, surplus }: { line: OrderLine; surplus: number }) 
   );
 }
 
-export function OrderLineRow({ line, catalog, sellers, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
+export function OrderLineRow({ line, catalog, sellers, commission, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
   line: OrderLine; catalog: Catalog | undefined; open: boolean; onToggle: () => void; run: Run; now: number; waiting: boolean;
   /** Staff pay: the order's named sellers (getOrder `sellers`), archived people included. */
   sellers?: OrderView["sellers"];
+  /** Staff pay, managers and the owner only: this line's commission, with its rate and split editor. */
+  commission?: BillCommissionLine;
   /** This line's request: waiting for a manager, or its recent outcome. */
   request: ApprovalRequest | null;
   /** A discount request was sent from the editor; it closes, and the request shows in its place. */
@@ -165,7 +169,7 @@ export function OrderLineRow({ line, catalog, sellers, open, onToggle, run, now,
         {takeBack}
         {request ? <ApprovalInline key={request._id} request={request} lineName={line.name} /> : null}
       </>}
-      detail={line.fee ? null : <LineEditor line={line} catalog={catalog} run={run} waiting={waiting} onSent={onSent} />}
+      detail={line.fee ? null : <LineEditor line={line} catalog={catalog} commission={commission} run={run} waiting={waiting} onSent={onSent} />}
     />
   );
 }
@@ -372,7 +376,7 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
   );
 }
 
-function LineEditor({ line, catalog, run, waiting, onSent }: { line: OrderLine; catalog: Catalog | undefined; run: Run; waiting: boolean; onSent: () => void }) {
+function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line: OrderLine; catalog: Catalog | undefined; commission?: BillCommissionLine; run: Run; waiting: boolean; onSent: () => void }) {
   const actions = useCheckoutActions();
   const access = useStaffAccess();
   const cashier = access.role === "cashier";
@@ -443,6 +447,7 @@ function LineEditor({ line, catalog, run, waiting, onSent }: { line: OrderLine; 
       {line.kind === "service" ? (
         <ScheduleRow line={line} eligible={eligible} catalogLoaded={Boolean(catalog)} run={run} />
       ) : null}
+      {commission ? <CommissionLineEditor line={line} bill={commission} team={catalog?.staff} /> : null}
 
       {line.membershipPlanId || line.retailRange ? null : line.kind === "booking" ? (
         // The booking records the stay as paid in full, so its price is changed on the booking.

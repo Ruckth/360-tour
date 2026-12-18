@@ -7,6 +7,7 @@ import { internalMutation, staffMutation, staffQuery, type StaffActor } from '..
 import { flags } from '../../lib/env';
 import { readRangeWithinBudget } from '../../lib/readBudget';
 import { orderSellingBranch } from '../../shared/branchTypes';
+import { monthOf } from '../../shared/calendar';
 import { isIsoDate } from '../../shared/dates';
 import { refuse } from '../../shared/refuse';
 import { commissionReason, validShares } from '../../shared/staffPay/commission';
@@ -187,11 +188,14 @@ export const previewStaffChange = staffQuery({
     const fromAmount = splitCleared
       ? entries.reduce((n, e) => n + e.amount, 0)
       : entries.reduce((n, e) => n + (e.staffId === visit.staffId ? e.amount : 0), 0);
+    const at = entries[0]?.paidAt ?? source?.paidAt ?? Date.now();
     return { enabled: true as const,
       from: entries.length ? { staffId: visit.staffId, amount: fromAmount } : null,
       to: { staffId, amount: targets.find(t => t.staffId === staffId)?.amount ?? 0 },
       splitCleared,
-      ...await postingMonth(ctx, entries[0]?.paidAt ?? source?.paidAt ?? Date.now()) };
+      // The bill's own month: when it is closed, `month` names the open month the change counts in instead.
+      paidMonth: monthOf(resortTodayIso(at)),
+      ...await postingMonth(ctx, at) };
   },
 });
 

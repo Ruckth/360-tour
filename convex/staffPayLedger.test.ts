@@ -72,6 +72,9 @@ it('moves a backdated refund to the open month and keeps manual costs ahead of c
   });
   await s.drain();
   expect(await s.rows(key)).toMatchObject([{ amount: 5000 }, { reason: 'refund', amount: -2500, month: '2027-01' }]);
+  // A therapist change on a bill from a closed month names both months for the reschedule preview.
+  expect(await s.manager.query(commission.previewStaffChange, { appointmentId: id, staffId: s.b }))
+    .toMatchObject({ paidMonth: '2026-12', month: '2027-01', monthClosed: true });
   expect((await report()).lines[0]).toMatchObject({ costBasis: 'Actual', cost: { staff: 300, materials: 100, tools: 20 } });
   expect(await s.owner.query(commission.personLines, { staffId: s.a, month: '2027-01', saleType: 'service' }))
     .toMatchObject({ partial: false, lines: [{ amount: -2500, confirmationCode: 'SPA001' }] });
