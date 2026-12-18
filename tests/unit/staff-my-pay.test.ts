@@ -49,10 +49,11 @@ const SUMMARY = {
     month: "2026-12", salary: { kind: "monthly", amount: 1_500_000, monthFigure: 1_500_000 },
     commission: { service: 1_014_000, product: 6_900, package: 0, session: 90_000, stayAddon: 0 },
     commissionTotal: 1_110_900, counts: { service: 44, product: 1, package: 0, session: 9, stayAddon: 0 },
-    paySoFar: 2_610_900, lastMonthSamePoint: 0,
+    bonus: 0, topUp: 0, adjustments: 0, paySoFar: 2_610_900, lastMonthSamePoint: 0,
     subtitles: { service: "", product: "", package: "", session: "", stayAddon: "" },
   },
   rates: { groupId: "therapist", groupName: "Therapist rates", rates: { service: { kind: "percent", bps: 1000 }, product: { kind: "percent", bps: 1000 }, package: { kind: "percent", bps: 500 }, session: { kind: "fixed", amount: 10_000 }, stayAddon: none }, overrides: [] },
+  payLines: [] as { id: string; kind: string; label: string; amount: number }[],
   lastMonth: { month: "2026-11", total: 2_400_000, status: "closed" },
   challenge: [{ id: "dec", title: "Sell 5 packages", month: "2026-12", metric: "packagesSold", unit: "count", mode: "each", value: 3, target: 5, amount: 100_000, met: false, partial: false, final: false }],
   leaderboard: { mode: "top3", month: "2026-12", metric: "rebookRate", unit: "percent",
@@ -125,6 +126,23 @@ describe("My pay", () => {
     ]);
     expect(board.textContent).not.toContain("฿");
     expect(flips()).toHaveLength(0);
+  });
+
+  it("adds own bonuses and deductions to So far and lists them", async () => {
+    await render(createElement(MyPay));
+    expect(document.querySelector('section[aria-labelledby="my-pay-lines"]')).toBeNull();
+    expect(document.querySelector('[data-slot="stat-strip"] dl > div')?.textContent).toContain("Salary + commission");
+    state.results["services/pay/me:summary"] = {
+      ...SUMMARY,
+      month: { ...SUMMARY.month, adjustments: 50_000, paySoFar: 2_660_900 },
+      payLines: [{ id: "l1", kind: "adjustment", label: "Sunday cover", amount: 50_000 }],
+    };
+    await render(createElement(MyPay));
+    const soFar = document.querySelector('[data-slot="stat-strip"] dl > div')?.textContent;
+    expect(soFar).toContain("฿26,609");
+    expect(soFar).toContain("Salary + commission + bonus");
+    const lines = document.querySelector('ul[aria-label="Bonuses and deductions"]')!;
+    expect([...lines.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Sunday coverBonus฿500"]);
   });
 
   it("hides the leaderboard when it's off, and shows team totals only in team mode", async () => {

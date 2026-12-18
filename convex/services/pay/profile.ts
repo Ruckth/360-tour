@@ -33,7 +33,7 @@ export const profile = staffQuery({
     const staff = await ctx.db.get(staffId);
     if (!staff) return { enabled: true as const, found: false as const };
     const now = Date.now();
-    const pay = await personPay(ctx, staffId, now, { chart: true });
+    const pay = await personPay(ctx, staff, now, { chart: true });
     const hireDate = hireDateOf(staff);
     return {
       enabled: true as const,
@@ -45,9 +45,11 @@ export const profile = staffQuery({
         hireDate, tenureText: tenureText(hireDate, pay.today), loginEmail: await loginEmail(ctx, staffId),
       },
       level: await personLevel(ctx, staff, pay.rows, pay.programme, pay.today),
-      // Staff pay PR8: bonus, top-up and adjustment lines from monthPayLines().
       month: { ...pay.month, challenge: await challengeProgressFor(ctx, staffId, pay.month.month) },
-      // Staff pay PR8: bonus, top-up and adjustment lines from monthPayLines().
+      /** This month's bonuses and deductions, as Pay › Month lists them (challenge bonuses and top-ups come at close). */
+      payLines: pay.payLines.map(line => ({
+        id: line._id, kind: line.kind, label: line.label, amount: line.amount, ...(line.reason !== undefined ? { reason: line.reason } : {}),
+      })),
       lastMonth: pay.lastMonth,
       daily: pay.daily,
       rates: pay.rates,

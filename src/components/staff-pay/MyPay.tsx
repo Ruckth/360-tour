@@ -46,6 +46,14 @@ export function MyPay() {
 }
 
 const lastMonthHint = (status: Summary["lastMonth"]["status"]) => (status === "paid" ? "paid" : status === "closed" ? "owed" : "not closed yet");
+/** What "So far" adds up: "Salary + commission + bonus". */
+function soFarHint(month: Summary["month"]) {
+  const parts = [month.salary.monthFigure ? "salary" : null, "commission", month.bonus + month.topUp + month.adjustments ? "bonus" : null];
+  const text = parts.filter(Boolean).join(" + ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+const lineKind = (line: Summary["payLines"][number]) =>
+  line.kind === "bonus" ? "Challenge bonus" : line.kind === "top_up" ? "Top-up" : line.amount < 0 ? "Deduction" : "Bonus";
 const UNIT_NOUN: Record<SaleType, string> = { service: "treatments", product: "items", package: "packages", session: "sessions", stayAddon: "add-ons" };
 
 function MyPaySummary() {
@@ -84,8 +92,8 @@ function MyPaySummary() {
       ) : null}
 
       <StatStrip items={[
-        { label: "So far", value: baht(month.paySoFar), hint: month.salary.monthFigure ? "Salary + commission" : "Commission",
-          info: `Final once ${monthName} is closed by the owner.` },
+        { label: "So far", value: baht(month.paySoFar), hint: soFarHint(month),
+          info: `Your salary for the month, commission, and any bonus or deduction. Final once ${monthName} is closed by the owner.` },
         { label: "Commission", value: baht(month.commissionTotal), hint: month.counts.service ? `${month.counts.service} ${UNIT_NOUN.service}` : undefined },
         { label: "Last month", value: baht(lastMonth.total), hint: `${monthOnlyLabel(lastMonth.month)}, ${lastMonthHint(lastMonth.status)}` },
       ]} />
@@ -120,6 +128,15 @@ function MyPaySummary() {
         ) : <p className="text-sm text-muted-foreground">Nothing earned yet this month.</p>}
       </section>
       <LinesSheet saleType={openType} onClose={() => setOpenType(null)} />
+
+      {me.payLines.length ? (
+        <section aria-labelledby="my-pay-lines" className="grid gap-1">
+          <SectionTitle id="my-pay-lines">Bonuses and deductions</SectionTitle>
+          <ItemList label="Bonuses and deductions">
+            {me.payLines.map((line) => <ItemRow key={line.id} title={line.label} detail={lineKind(line)} value={baht(line.amount)} />)}
+          </ItemList>
+        </section>
+      ) : null}
 
       <section aria-labelledby="my-pay-rates" className="grid gap-1">
         <SectionTitle id="my-pay-rates">My rates</SectionTitle>

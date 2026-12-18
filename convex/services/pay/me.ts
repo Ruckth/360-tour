@@ -60,8 +60,7 @@ export const summary = authenticatedQuery({
   handler: async ctx => {
     const staff = await requireMe(ctx, ctx.identity);
     const now = Date.now();
-    // Staff pay PR8: bonus, top-up and adjustment lines from monthPayLines().
-    const pay = await personPay(ctx, staff._id, now, { chart: false });
+    const pay = await personPay(ctx, staff, now, { chart: false });
     const { programme, rows, today } = pay;
     const level = await personLevel(ctx, staff, rows, programme, today);
     const { rebookWindowDays, lateCancelHours } = programme.metrics;
@@ -92,6 +91,8 @@ export const summary = authenticatedQuery({
       level,
       celebrate,
       month: { ...pay.month, subtitles: pay.subtitles },
+      /** Their own bonuses and deductions this month: label and amount only (never the reason or who added it). */
+      payLines: pay.payLines.map(line => ({ id: line._id, kind: line.kind, label: line.label, amount: line.amount })),
       rates: pay.rates,
       lastMonth: pay.lastMonth,
       challenge: await challengeProgressFor(ctx, staff._id, pay.month.month),

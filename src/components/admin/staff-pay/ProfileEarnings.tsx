@@ -17,6 +17,7 @@ import { LIST, SALE_TYPE_META, baht, monthOnlyLabel, salaryText } from "./staff-
 
 type Profile = Extract<FunctionReturnType<typeof api.services.pay.profile.profile>, { found: true }>;
 type Challenge = Profile["month"]["challenge"][number];
+type PayLine = Profile["payLines"][number];
 
 const H3 = "text-sm font-semibold";
 
@@ -25,6 +26,10 @@ function challengeText(challenge: Challenge) {
   const unit = challenge.unit;
   return `${METRIC_META[challenge.metric].label} ${metricText(unit, challenge.value, "down")} of ${metricText(unit, challenge.target)}`;
 }
+
+/** "Challenge bonus", "Top-up", or a hand-added "Bonus" / "Deduction" by its sign. */
+const lineKind = (line: Pick<PayLine, "kind" | "amount">) =>
+  line.kind === "bonus" ? "Challenge bonus" : line.kind === "top_up" ? "Top-up" : line.amount < 0 ? "Deduction" : "Bonus";
 
 function salaryValue(salary: Profile["month"]["salary"]) {
   if (salary.monthFigure !== null) return { value: baht(salary.monthFigure), hint: salary.kind === "monthly" ? "Monthly" : "No salary" };
@@ -41,17 +46,19 @@ export function ProfileEarnings({ staffId }: { staffId: Id<"staff"> }) {
   const monthName = monthOnlyLabel(month.month);
   const salary = salaryValue(month.salary);
   const challenge = month.challenge[0];
-  const bonus = month.challenge.reduce((sum, item) => sum + (item.met ? item.amount : 0), 0);
+  // Challenge bonuses and bonuses or deductions added by hand, as Pay › Month counts them.
+  const bonus = month.bonus + month.adjustments;
   const overrides = rates.overrides;
   return (
     <>
       <StatStrip items={[
-        { label: "Pay so far", value: baht(month.paySoFar), hint: monthToDateText(view.today), info: `Salary for the month, plus commission earned so far. Final once ${monthName} is closed.` },
+        { label: "Pay so far", value: baht(month.paySoFar), hint: monthToDateText(view.today),
+          info: `Salary for the month, commission earned so far, and bonuses or deductions. Final once ${monthName} is closed.` },
         { label: "Salary", value: salary.value, hint: salary.hint, info: "From the pay plan. Daily and hourly rates aren’t added to month totals." },
         { label: "Commission", value: baht(month.commissionTotal), hint: `${monthOnlyLabel(shiftMonth(month.month, -1)).slice(0, 3)} at this point: ${baht(month.lastMonthSamePoint)}`,
           info: "Earned on paid lines, after discounts, excluding VAT. Refunds take it back in the month they happen." },
-        { label: "Bonus", value: challenge ? baht(bonus) : "—", hint: challenge ? challengeText(challenge) : "No challenge this month",
-          info: challenge ? `${monthName} challenge: ${challenge.title}, for a ${baht(challenge.amount)} bonus. Paid when the month is closed.` : undefined },
+        { label: "Bonus", value: baht(bonus), hint: challenge ? challengeText(challenge) : "No challenge this month",
+          info: `Challenge bonuses, and bonuses or deductions added on Pay › Month.${challenge ? ` ${monthName} challenge: ${challenge.title}, for a ${baht(challenge.amount)} bonus, added when ${monthName} is closed.` : ""}` },
       ]} />
       {view.partial ? <p className="text-xs text-muted-foreground">Some lines couldn’t be read, so these totals may be low.</p> : null}
 
@@ -74,6 +81,23 @@ export function ProfileEarnings({ staffId }: { staffId: Id<"staff"> }) {
           ))}
         </ul>
       </section>
+
+      {view.payLines.length ? (
+        <section aria-labelledby="profile-pay-lines" className="grid gap-2">
+          <h3 id="profile-pay-lines" className={H3}>Bonuses and deductions in {monthName}</h3>
+          <ul className={LIST}>
+            {view.payLines.map((line) => (
+              <li key={line.id} className="flex items-baseline justify-between gap-3 px-3 py-2.5 text-sm sm:px-4">
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="[overflow-wrap:anywhere]">{line.label} <span className="text-xs text-muted-foreground">· {lineKind(line)}</span></span>
+                  {line.reason ? <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{line.reason}</span> : null}
+                </span>
+                <span className="shrink-0 font-medium tabular-nums">{baht(line.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section aria-labelledby="profile-rates" className="grid gap-2">
         <h3 id="profile-rates" className={H3}>Rates</h3>

@@ -8,38 +8,14 @@ import { groupIdFor } from './rates';
 import { formatMonthList } from './rules';
 
 /**
- * Pure rules for the staff profile and My pay: monthly salary for a month, when a level started, tenure, commission
- * by sale type and by day, last month at the same point, the per-type subtitles and the merged pay history.
+ * Pure rules for the staff profile and My pay: when a level started, tenure, commission by sale type and by day, last
+ * month at the same point, the per-type subtitles and the merged pay history. A month's salary comes from Pay › Month
+ * (`salaryForMonth` in ./month), so the profile, My pay and the month report agree.
  */
 
 type FoldRow = { effectiveFrom: string; recordedAt: number; status: 'active' | 'cancelled'; change: PlanChange };
 
 export const daysInMonth = (month: string) => Number(monthBounds(month).endDate.slice(8));
-
-/**
- * The salary in force on `asOf` (clamped into `month`), and the month's salary figure: monthly salaries prorated by
- * calendar day over each part of the month a plan was in force, rounded to the satang. Daily and hourly salaries have
- * no month figure (there are no hours or attendance), so `monthFigure` is null when one is in force on `asOf`.
- */
-export function monthSalary(rows: readonly FoldRow[], month: string, asOf: string): { salary: Salary; monthFigure: number | null } {
-  const { startDate, endDate } = monthBounds(month);
-  const on = asOf < startDate ? startDate : asOf > endDate ? endDate : asOf;
-  const salary = foldPlan(rows, on).salary;
-  if (salary.kind === 'daily' || salary.kind === 'hourly') return { salary, monthFigure: null };
-  const starts = [...new Set([startDate, ...rows
-    .filter(row => row.status === 'active' && row.effectiveFrom > startDate && row.effectiveFrom <= endDate)
-    .map(row => row.effectiveFrom)])].sort();
-  const days = daysInMonth(month);
-  let total = 0;
-  for (const [i, from] of starts.entries()) {
-    const segment = foldPlan(rows, from).salary;
-    if (segment.kind !== 'monthly') continue;
-    const until = starts[i + 1] ?? addDays(endDate, 1);
-    const inForce = Math.round((Date.parse(until) - Date.parse(from)) / 86_400_000);
-    total += segment.amount * inForce / days;
-  }
-  return { salary, monthFigure: Math.round(total) };
-}
 
 /** The start of the current run of `levelId` up to `today` (the row that set it), or null when no row set it. */
 export function levelSince(rows: readonly FoldRow[], today: string, levelId: string): string | null {
