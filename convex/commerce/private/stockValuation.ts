@@ -463,16 +463,39 @@ async function valueMovement(store: Store, method: CostMethod, movement: ValuedM
   await store.saveValues(values);
 }
 
+type ValuationGate = { costing: Costing; progress: Doc<'stockValuationBackfill'> } | null;
+
 /**
- * The hook in `applyStockMovement`. Valuation off: one settings read. While the backfill runs, an item it hasn't
- * reached yet is skipped (the backfill replays its whole history), and the progress row it reads makes the two
- * conflict and retry rather than value a movement twice.
+ * Whether valuation is on, read once per invocation however many movements it writes (a 50-line receipt reads the
+ * settings once, not 50 times). Only start, the method change and the backfill write these rows, and none of them
+ * writes a movement afterwards.
+ */
+const gates = new WeakMap<object, Promise<ValuationGate>>();
+
+function valuationGate(ctx: MutationCtx) {
+  let gate = gates.get(ctx);
+  if (!gate) {
+    gate = (async () => {
+      const costing = (await settingsDocument(ctx))?.stockCosting;
+      if (!costing?.startedAt) return null;
+      const progress = await readValuationBackfill(ctx);
+      return progress ? { costing, progress } : null;
+    })();
+    gates.set(ctx, gate);
+  }
+  return gate;
+}
+
+/**
+ * The hook in `applyStockMovement`. Valuation off: one settings read per invocation. While the backfill runs, an
+ * item it hasn't reached yet is skipped (the backfill replays its whole history), and the progress row it reads
+ * makes the two conflict and retry rather than value a movement twice.
  */
 export async function valueStockMovement(ctx: MutationCtx, movement: ValuedMovement, variant: Doc<'productVariants'>, hint: ValuationHint) {
-  const costing = (await settingsDocument(ctx))?.stockCosting;
-  if (!costing?.startedAt) return;
-  const progress = await readValuationBackfill(ctx);
-  if (!progress || (progress.state !== 'done' && variant._creationTime > progress.throughCreationTime)) return;
+  const gate = await valuationGate(ctx);
+  if (!gate) return;
+  const { costing, progress } = gate;
+  if (progress.state !== 'done' && variant._creationTime > progress.throughCreationTime) return;
   const method = methodAt(costing, Date.now());
   await valueMovement(liveStore(ctx, variant._id, method), method, movement, hint);
 }
