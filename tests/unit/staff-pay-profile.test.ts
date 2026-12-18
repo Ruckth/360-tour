@@ -1,0 +1,176 @@
+// @vitest-environment happy-dom
+import { act, createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import type { Id } from "convex/_generated/dataModel";
+
+const state = vi.hoisted(() => ({
+  results: {} as Record<string, unknown>,
+  calls: [] as { name: string; args: unknown }[],
+}));
+vi.mock("convex/react", () => ({
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (args === "skip") return undefined;
+    const name = getFunctionName(ref);
+    state.calls.push({ name, args });
+    return state.results[name];
+  },
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useMutation: () => vi.fn(),
+}));
+vi.mock("@/components/admin/staff-pay/ProfilePayPlan", () => ({ ProfilePayPlan: () => null }));
+
+import { StaffProfile } from "@/components/admin/staff-pay/StaffProfile";
+import { roadSteps } from "@/components/admin/staff-pay/LevelRoad";
+
+const staffId = "k57kanya0001" as Id<"staff">;
+const none = { kind: "none" } as const;
+const PROFILE = {
+  enabled: true, found: true, business: "Auralis Cove Retreat", today: "2026-12-16",
+  header: { name: "Kanya Srisuk", avatarUrl: null, color: "#c2410c", role: "Therapist", hireDate: "2025-03-03", tenureText: "1 yr 9 mo", loginEmail: "kanya@example.com" },
+  level: {
+    current: { id: "therapist", name: "Therapist", metal: "silver" }, since: "2025-06-01",
+    ladder: [{ id: "therapist", name: "Therapist", metal: "silver" }, { id: "senior", name: "Senior", metal: "gold" }], heldIndex: 0,
+    next: { id: "senior", name: "Senior", metal: "gold" }, monthsMet: 2, monthsNeeded: 3,
+    conditions: [{ id: "rebookRate", label: "Rebook rate", op: "gte", target: 4_000, now: 3_700, unit: "percent", met: false }],
+    note: "If December meets this condition, Senior starts on 1 Feb (checked on the 3rd of next month).", partial: false,
+  },
+  month: {
+    month: "2026-12", salary: { kind: "monthly", amount: 1_500_000, monthFigure: 1_500_000 },
+    commission: { service: 1_014_000, product: 6_900, package: 60_000, session: 90_000, stayAddon: 0 },
+    commissionTotal: 1_170_900, counts: { service: 44, product: 1, package: 1, session: 9, stayAddon: 0 },
+    paySoFar: 2_670_900, lastMonthSamePoint: 867_000,
+    challenge: [{ id: "dec", title: "Sell 5 packages", month: "2026-12", metric: "packagesSold", unit: "count", mode: "each", value: 3, target: 5, amount: 100_000, met: false, partial: false, final: false }],
+  },
+  lastMonth: { month: "2026-11", total: 2_400_000, status: "paid" },
+  daily: Array.from({ length: 60 }, (_, i) => ({ date: `2026-${i < 29 ? "10" : "11"}-01`, parts: [i * 100, 0, 0, 0, 0] })),
+  rates: { groupId: "therapist", groupName: "Therapist rates", rates: { service: { kind: "percent", bps: 1000 }, product: { kind: "percent", bps: 1000 }, package: { kind: "percent", bps: 500 }, session: { kind: "fixed", amount: 10_000 }, stayAddon: none },
+    overrides: [{ saleType: "service", label: "Signature ritual", rate: { kind: "fixed", amount: 35_000 } }] },
+  subtitles: { service: "44 treatments · ฿68,400 after discounts", product: "1 item · ฿690", package: "1 package · ฿12,000", session: "9 prepaid sessions", stayAddon: "None this month" },
+  partial: false,
+};
+const LINES = {
+  enabled: true, partial: false,
+  lines: [{ _id: "e1", orderId: "o1207", receiptNumber: 1207, day: "2026-12-16", label: "Thai massage · 90 min", base: 280_000, rate: { kind: "percent", bps: 1000 }, amount: 28_000 }],
+};
+
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  state.results = {
+    "services/admin:listStaff": [{ _id: staffId, name: "Kanya Srisuk", role: "Therapist", color: "#c2410c", status: "active", workingHours: [], breaks: [], createdAt: 0, updatedAt: 0 }],
+    "services/pay/profile:profile": PROFILE,
+    "services/pay/profile:history": { enabled: true, rows: [
+      { key: "a", date: "2026-03-01", what: "Salary ฿14,000 → ฿15,000", why: "Yearly review · owner@example.com" },
+      { key: "hired", date: "2025-03-03", what: "Started as Trainee", why: "Hire date" },
+    ] },
+  };
+  state.calls = [];
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const render = (node: ReactNode) => act(async () => root.render(node));
+const text = () => document.body.textContent ?? "";
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button[data-slot="row-action"]')].find((b) => b.textContent?.includes(label))!;
+
+describe("Staff profile", () => {
+  it("shows the header, the level card and the road", async () => {
+    await render(createElement(StaffProfile, { staffId }));
+    expect(text()).toContain("Started 3 Mar 2025 · 1 yr 9 mo · Signs in as kanya@example.com");
+    const card = document.querySelector('[data-testid="staff-level-card"]')!;
+    expect(card.getAttribute("aria-label")).toBe("Kanya Srisuk · Therapist level");
+    expect(card.textContent).toContain("Auralis Cove Retreat");
+    expect(card.textContent).toContain("Therapist since 1 Jun 2025");
+    expect(card.textContent).toContain("2 of 3 months met");
+    expect(text()).toContain("Road to Senior");
+    expect(text()).toContain("If December meets this condition");
+    expect(document.querySelector('ul[aria-label="December against the Senior rule"] li')?.getAttribute("data-met")).toBe("false");
+  });
+
+  it("says when no login is linked", async () => {
+    state.results["services/pay/profile:profile"] = { ...PROFILE, header: { ...PROFILE.header, loginEmail: null } };
+    await render(createElement(StaffProfile, { staffId }));
+    expect(text()).toContain("1 yr 9 mo · No login linked");
+  });
+
+  it("puts this month's pay on one strip", async () => {
+    await render(createElement(StaffProfile, { staffId }));
+    const strip = [...document.querySelectorAll('[data-slot="stat-strip"] dl > div')].map((item) => item.textContent);
+    expect(strip[0]).toContain("Pay so far");
+    expect(strip[0]).toContain("฿26,709");
+    expect(strip[0]).toContain("1–16 Dec");
+    expect(strip[1]).toContain("฿15,000");
+    expect(strip[1]).toContain("Monthly");
+    expect(strip[2]).toContain("฿11,709");
+    expect(strip[2]).toContain("Nov at this point: ฿8,670");
+    expect(strip[3]).toContain("Packages sold 3 of 5");
+    expect(text()).toContain("Commission in December");
+    expect(text()).toContain("44 treatments · ฿68,400 after discounts · 10%");
+    expect(text()).toContain("Signature ritual");
+    expect(text()).toContain("Last month (November): ฿24,000 · paid");
+  });
+
+  it("opens a sale type to its bills, each linking to the receipt", async () => {
+    state.results["services/pay/commission:personLines"] = LINES;
+    await render(createElement(StaffProfile, { staffId }));
+    expect(state.calls.some((call) => call.name === "services/pay/commission:personLines")).toBe(false);
+    await act(async () => button("Services").click());
+    expect(button("Services").getAttribute("aria-expanded")).toBe("true");
+    expect(state.calls.find((call) => call.name === "services/pay/commission:personLines")?.args).toEqual({ staffId, month: "2026-12", saleType: "service" });
+    const link = document.querySelector<HTMLAnchorElement>('a[href="/admin/receipt/o1207"]')!;
+    expect(link.textContent).toBe("#1207");
+    expect(link.closest("tr")?.textContent).toContain("Thai massage · 90 min");
+    expect(text()).toContain("The rate is saved on each line when it’s paid");
+    state.results["services/pay/commission:personLines"] = { enabled: true, partial: false, lines: [] };
+    await act(async () => button("Products").click());
+    expect(text()).toContain("Nothing this month.");
+  });
+
+  it("shows history newest first", async () => {
+    await render(createElement(StaffProfile, { staffId }));
+    const history = document.querySelector('section[aria-labelledby="profile-history"]')!;
+    expect([...history.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "Salary ฿14,000 → ฿15,000Yearly review · owner@example.com1 Mar 2026",
+      "Started as TraineeHire date3 Mar 2025",
+    ]);
+  });
+
+  it("loads, then shows nothing extra without a level", async () => {
+    delete state.results["services/pay/profile:profile"];
+    delete state.results["services/pay/profile:history"];
+    await render(createElement(StaffProfile, { staffId }));
+    const loading = [...document.querySelectorAll('[role="status"]')].map((node) => node.getAttribute("aria-label"));
+    expect(loading).toEqual(expect.arrayContaining(["Loading level", "Loading earnings", "Loading history"]));
+    state.results["services/pay/profile:profile"] = { ...PROFILE, level: { ...PROFILE.level, current: null, since: null, heldIndex: -1, next: null } };
+    await render(createElement(StaffProfile, { staffId }));
+    expect(text()).toContain("No level yet");
+    expect(document.querySelector('[data-testid="staff-level-card"]')).toBeNull();
+  });
+
+  it("shows the top level", async () => {
+    state.results["services/pay/profile:profile"] = { ...PROFILE, level: { ...PROFILE.level, next: null, monthsNeeded: 0, monthsMet: 0, conditions: [], note: null } };
+    await render(createElement(StaffProfile, { staffId }));
+    expect(text()).toContain("Top level");
+    expect(text()).not.toContain("Road to");
+  });
+});
+
+describe("road steps", () => {
+  it("marks met months done, this month running and later months pending", () => {
+    const conditions = PROFILE.level.conditions as never;
+    expect(roadSteps("2026-12", 2, 3, conditions).map((step) => [step.title, step.status, step.detail])).toEqual([
+      ["October", "done", "Met"], ["November", "done", "Met"], ["December, so far", "running", "Rebook rate 37% of 40%"],
+    ]);
+    expect(roadSteps("2026-12", 0, 3, conditions).map((step) => [step.title, step.status])).toEqual([
+      ["December, so far", "running"], ["January", "pending"], ["February", "pending"],
+    ]);
+    expect(roadSteps("2026-12", 3, 3, conditions).every((step) => step.status === "done")).toBe(true);
+  });
+});

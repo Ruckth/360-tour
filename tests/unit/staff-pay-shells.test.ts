@@ -3,7 +3,6 @@ import { act, createElement, type ComponentProps, type ComponentType, type React
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { rootRouteId } from "@tanstack/react-router";
 import type { Id } from "convex/_generated/dataModel";
 import { staffAccessFor, type ShellRole } from "./admin-shell-convex";
 
@@ -46,7 +45,7 @@ vi.mock("@clerk/tanstack-react-start", () => ({
   SignOutButton: ({ children }: { children: ReactNode }) => children,
   SignInButton: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@/components/staff-pay/use-my-pay", () => ({ myPayAvailable: () => state.myPay, useMyPayAvailable: () => state.myPay }));
+vi.mock("@/components/staff-pay/use-my-pay", () => ({ useMyPayAvailable: () => state.myPay }));
 
 import { IntlProvider } from "use-intl";
 import commerce from "../../messages/commerce/en.json";
@@ -156,11 +155,11 @@ describe("Staff pay pages refuse without staff pay", () => {
       await render(as(role, false, createElement(profile)));
       expect(document.querySelector("h2")?.textContent, role).toBe(REFUSED);
       expect(document.body.textContent).not.toContain("Kanya Srisuk");
-      expect(stubs()).toHaveLength(0);
+      expect(document.querySelector('aside[aria-label="Level"]')).toBeNull();
     }
     await render(as("owner", true, createElement(profile)));
     expect(document.body.textContent).toContain("Kanya Srisuk");
-    expect(stubs()).toHaveLength(3);
+    expect(document.querySelector('aside[aria-label="Level"]')).not.toBeNull();
   });
 });
 
@@ -203,14 +202,10 @@ describe("Staff bookings tab strip", () => {
 });
 
 describe("/my-pay", () => {
-  it("returns the site's global 404 before rendering while My pay is unavailable", async () => {
-    const beforeLoad = MyPayRoute.options.beforeLoad as () => void;
-    expect(beforeLoad).toThrow(expect.objectContaining({ isNotFound: true, routeId: rootRouteId }));
-    state.myPay = true;
-    expect(beforeLoad).not.toThrow();
+  it("renders for a signed-in person and waits for availability from the server", async () => {
+    expect(MyPayRoute.options.beforeLoad).toBeUndefined();
     await render(createElement(routeComponent(MyPayRoute)));
-    expect(document.querySelector("h1")?.textContent).toBe("My pay");
-    expect(document.body.textContent).toContain("Not available yet.");
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("Loading My pay");
   });
 });
 
@@ -268,20 +263,19 @@ describe("Staff profile", () => {
     expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/staff/staff");
     const calendar = [...document.querySelectorAll("a")].find((a) => a.textContent === "Calendar")!;
     expect(calendar.getAttribute("href")).toBe(`/admin/staff/calendar?staff=${staffId}`);
-    expect(stubs()).toHaveLength(3);
-    expect(stubs().every((p) => p.dataset.staffId === staffId)).toBe(true);
-    expect(document.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Loading pay plan");
-    expect(document.querySelectorAll('aside[aria-label="Level"] p')).toHaveLength(1);
+    expect([...document.querySelectorAll('[role="status"]')].map((node) => node.getAttribute("aria-label")))
+      .toEqual(["Loading level", "Loading earnings", "Loading pay plan", "Loading history"]);
+    expect(document.querySelector('aside[aria-label="Level"] [role="status"]')?.getAttribute("aria-label")).toBe("Loading level");
   });
 
   it("shows loading, then says when the person is gone", async () => {
     await render(createElement(StaffProfile, { staffId }));
     expect(document.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Loading profile");
-    expect(stubs()).toHaveLength(0);
+    expect(document.querySelector('aside[aria-label="Level"]')).toBeNull();
     state.staff = [];
     await render(createElement(StaffProfile, { staffId }));
     expect(document.body.textContent).toContain("This person isn’t on the team any more.");
-    expect(stubs()).toHaveLength(0);
+    expect(document.querySelector('aside[aria-label="Level"]')).toBeNull();
   });
 });
 
