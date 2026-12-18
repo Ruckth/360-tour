@@ -2,25 +2,25 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useConvexAuth } from "convex/react";
 import { SignInButton } from "@clerk/tanstack-react-start";
 import { MyPay } from "@/components/staff-pay/MyPay";
-import { myPayAvailable } from "@/components/staff-pay/use-my-pay";
 import { Button } from "@/components/ui/button";
-import { globalNotFound } from "../not-found";
 
 export const Route = createFileRoute("/my-pay")({
-  // Keep the global 404 title until self-service is available.
-  beforeLoad: () => { if (!myPayAvailable()) throw globalNotFound(); },
-  head: () => ({ meta: [{ name: "robots", content: "noindex" }] }),
+  head: () => ({ meta: [{ title: "My pay" }, { name: "robots", content: "noindex" }] }),
   component: MyPayRoute,
 });
 
-/** A staff page outside the guest site, like /service-fulfillment. Until My pay is available it is the site's own 404, as before. */
+/** A staff page outside the guest site, like /service-fulfillment: the signed-in person's own pay, when the owner has turned it on. */
 function MyPayRoute() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   return (
-    <main className="mx-auto grid max-w-xl gap-4 px-5 py-12">
+    <main className="mx-auto grid w-full max-w-md gap-4 px-4 py-8 sm:py-12">
       {isLoading ? <p role="status">Loading…</p>
-        : !isAuthenticated ? <SignInButton mode="modal"><Button className="justify-self-start">Sign in with your staff account</Button></SignInButton>
-          : <MyPay />}
+        : !isAuthenticated ? (
+          <>
+            <h1 className="text-xl font-semibold">My pay</h1>
+            <SignInButton mode="modal"><Button className="justify-self-start">Sign in with your staff account</Button></SignInButton>
+          </>
+        ) : <MyPay />}
     </main>
   );
 }
