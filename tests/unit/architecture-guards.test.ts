@@ -415,11 +415,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
 
-  "services/pay/commission:forOrder": "Staged for the checkout commission breakdown.",
-  "services/pay/commission:previewStaffChange": "Staged for the reschedule preview.",
-  "services/pay/commission:setShares": "Staged for the service split editor.",
-  "services/pay/commission:setOverride": "Staged for the receipt rate editor.",
-
   "services/pay/levels:forStaff": "Staged for the owner’s staff profile view.",
   "services/pay/levels:progress": "Staged for the owner’s staff profile view.",
 };

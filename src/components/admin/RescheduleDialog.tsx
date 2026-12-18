@@ -4,6 +4,7 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import { appointmentRevision, movedWindow } from "convex/shared/appointmentWindow";
 import { useRef, useState } from "react";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
+import { CommissionMove } from "@/components/checkout/CommissionMove";
 import { StaffPicker } from "@/components/admin/StaffPicker";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
@@ -176,6 +177,7 @@ export function RescheduleDialog({
           )}
         </fieldset>
       )}
+      <CommissionMove appointment={original} staffId={staffId} nameOf={staffName} />
       {review?.warnings.map(warning => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
       {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="rs-reason">Reason for the historical overlap</Label><Input id="rs-reason" required maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></div> : null}
       {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
