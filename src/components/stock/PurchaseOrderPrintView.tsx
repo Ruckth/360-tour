@@ -1,3 +1,5 @@
+import { purchaseQuantity } from "./stock-format";
+import { purchaseValue } from "convex/shared/commerce/stock";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -27,6 +29,7 @@ export type PrintableOrderRevision = {
     ordered: number;
     cancelled: number;
     unitCost?: number;
+    pack?: { label: string; size: number };
     /** Price to be confirmed by the supplier. */
     priceTbc?: boolean;
   }[];
@@ -49,7 +52,7 @@ export function PurchaseOrderPrintDialog({
 
   const activeLines = order.lines.map((line) => {
     const netQty = Math.max(0, line.ordered - line.cancelled);
-    const lineTotal = line.unitCost !== undefined ? line.unitCost * netQty : undefined;
+    const lineTotal = line.unitCost !== undefined ? purchaseValue(netQty, line).value : undefined;
     return { ...line, netQty, lineTotal };
   });
   const totalUnits = activeLines.reduce((sum, line) => sum + line.netQty, 0);
@@ -127,7 +130,7 @@ export function PurchaseOrderPrintDialog({
                   <th scope="col" className="py-2 pr-3 font-medium">Item</th>
                   <th scope="col" className="py-2 pr-3 font-medium">SKU</th>
                   <th scope="col" className="py-2 pr-3 text-right font-medium">Qty</th>
-                  <th scope="col" className="py-2 pr-3 text-right font-medium">Unit cost</th>
+                  <th scope="col" className="py-2 pr-3 text-right font-medium">{activeLines.some(line => line.pack) ? "Price" : "Unit cost"}</th>
                   <th scope="col" className="py-2 text-right font-medium">Line total</th>
                 </tr>
               </thead>
@@ -140,7 +143,7 @@ export function PurchaseOrderPrintDialog({
                     </td>
                     <td className="py-2 pr-3 font-mono text-muted-foreground">{line.item.sku ?? "—"}</td>
                     <td className="py-2 pr-3 text-right tabular-nums text-foreground">
-                      {line.netQty.toLocaleString("en-US")}
+                      {purchaseQuantity(line.netQty, line)}
                       {line.cancelled > 0 ? (
                         <span className="block text-[11px] text-muted-foreground">
                           ({line.ordered} − {line.cancelled} cancelled)
@@ -148,7 +151,7 @@ export function PurchaseOrderPrintDialog({
                       ) : null}
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums text-foreground">
-                      {line.unitCost === undefined && line.priceTbc ? "TBC" : line.unitCost === undefined ? "—" : formatMoney(line.unitCost)}
+                      {line.unitCost === undefined && line.priceTbc ? "TBC" : line.unitCost === undefined ? "—" : formatMoney(line.unitCost) + (line.pack ? ` / ${line.pack.label}` : "")}
                     </td>
                     <td className="py-2 text-right tabular-nums font-medium text-foreground">
                       {line.unitCost === undefined && line.priceTbc ? "TBC" : line.lineTotal === undefined ? "—" : formatMoney(line.lineTotal)}

@@ -6,11 +6,11 @@ import { reserveWrites } from '../../lib/readBudget';
 import type { PurchasingResult, RequestStatus } from '../purchasingTables';
 import {
   actorOf, draftChanges, expectRevision, fail, futureIsoDate, HISTORY_MAX_CHANGES, itemActive, itemLabel, lineCount, newReference, purchasingAccess,
-  quantity, readItem, readRequestLines, reason, recordEvent, referenceCode, requireActiveItems, runOnce, text, uniqueBy, type Actor,
+  purchaseSnapshot, quantity, readItem, readRequestLines, reason, recordEvent, referenceCode, requireActiveItems, runOnce, text, uniqueBy, type Actor,
 } from './purchasingCore';
 import { otherApproverCount } from './stockAccess';
 
-type Line = { variantId: Id<'productVariants'>; quantity: number };
+type Line = { pack?: Doc<'purchaseRequestLines'>['pack']; variantId: Id<'productVariants'>; quantity: number };
 
 export type SaveRequestArgs = {
   branchId: Id<'branches'>; requestId?: Id<'purchaseRequests'>; expectedRevision?: number;
@@ -63,6 +63,7 @@ export async function saveRequestDraft(ctx: MutationCtx, staff: StaffActor, args
     }));
     const itemSummary = reads.slice(0, ITEM_SUMMARY_SIZE).map(read => read.item.productName);
     const now = Date.now();
+    const prior = new Map<Id<'productVariants'>, Doc<'purchaseRequestLines'>>();
     let request: Doc<'purchaseRequests'>;
     let changes: ReturnType<typeof draftChanges> | undefined;
     let needBy: string | undefined;
@@ -75,6 +76,7 @@ export async function saveRequestDraft(ctx: MutationCtx, staff: StaffActor, args
       if (request.status !== 'draft' && request.status !== 'needs_changes') fail('REQUEST_LOCKED', 'Withdraw the request before editing it.');
       expectRevision(request.revision, args.expectedRevision ?? -1, 'request');
       const old = await readRequestLines(ctx, request._id);
+      for (const line of old) prior.set(line.variantId, line);
       changes = draftChanges(
         { before: { needBy: request.needBy, note: request.note }, after: { needBy, note } },
         { before: old.map(line => ({ variantId: line.variantId, item: line.item, quantity: line.quantity })),
@@ -101,7 +103,7 @@ export async function saveRequestDraft(ctx: MutationCtx, staff: StaffActor, args
     for (const [sort, line] of args.lines.entries()) {
       await ctx.db.insert('purchaseRequestLines', {
         requestId: request._id, branchId: request.branchId, requesterKey: request.requesterKey,
-        variantId: line.variantId, item: reads[sort].item, quantity: line.quantity,
+        variantId: line.variantId, ...purchaseSnapshot(reads[sort], line.pack, prior.get(line.variantId)), quantity: line.quantity,
         approvedQuantity: 0, committedQuantity: 0, requestStatus: request.status, sort,
       });
     }
@@ -287,8 +289,8 @@ export async function copyRequest(ctx: MutationCtx, staff: StaffActor, args: Cop
     });
     for (const [sort, { line, item }] of kept.entries()) {
       await ctx.db.insert('purchaseRequestLines', {
-        requestId: id, branchId: source.branchId, requesterKey: actor.actorKey, variantId: line.variantId, item,
-        quantity: line.quantity, approvedQuantity: 0, committedQuantity: 0, requestStatus: 'draft', sort,
+        requestId: id, branchId: source.branchId, requesterKey: actor.actorKey, variantId: line.variantId,
+        item: { ...item, stockUnit: line.item.stockUnit }, pack: line.pack, quantity: line.quantity, approvedQuantity: 0, committedQuantity: 0, requestStatus: 'draft', sort,
       });
     }
     const skipped = old.length - kept.length;

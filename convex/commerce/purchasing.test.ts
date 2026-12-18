@@ -1125,3 +1125,22 @@ it('finds supplier terms and activity, defaults dates, and snapshots the terms o
   expect(summary).not.toHaveProperty('paymentTerms');
 });
 
+
+it('keeps approved request packs and base-unit limits when ordering after a pack edit', async () => {
+  const { t, ann, ben, branchId, variantId, supplierId } = await setup();
+  const pack = { label: 'Bottle', size: 500 };
+  await t.run(ctx => ctx.db.patch(variantId, { stockUnit: 'ml', purchasePack: pack }));
+  const draft = await ann.mutation(p.saveRequest, { branchId, lines: [{ variantId, quantity: 1500, pack }], operationKey: key() });
+  const requestId = draft.id as Id<'purchaseRequests'>;
+  const submitted = await ann.mutation(p.submitRequestForApproval, { requestId, expectedRevision: draft.revision!, operationKey: key() });
+  await ben.mutation(p.approvePurchaseRequest, { requestId, expectedRevision: submitted.revision!, operationKey: key() });
+  await t.run(ctx => ctx.db.patch(variantId, { purchasePack: undefined }));
+  const request = await ann.query(p.request, { requestId });
+  expect(request.lines[0]).toMatchObject({ pack, available: 1500 });
+  const order = await ann.mutation(p.saveOrder, {
+    branchId, supplierId, requestId, lines: [{ variantId, requestLineId: request.lines[0]._id, pack, quantity: 1000, unitCost: 45_000 }], operationKey: key(),
+  });
+  const orderId = order.id as Id<'purchaseOrders'>;
+  await ann.mutation(p.issuePurchaseOrder, { orderId, expectedRevision: order.revision!, operationKey: key() });
+  expect((await ann.query(p.request, { requestId })).lines[0]).toMatchObject({ available: 500, context: { lastUnitCost: 45_000, lastPack: pack } });
+});

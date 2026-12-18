@@ -11,7 +11,7 @@ import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import {
-  CORRECTION_REASON_CHIPS, createOperationKey, parseStockError, parseWholeQuantity, RETURN_OUTCOME_OPTIONS, SUPPLIER_RETURN_REASON_CHIPS,
+  CORRECTION_REASON_CHIPS, createOperationKey, parseStockError, parseWholeQuantity, purchaseQuantity, RETURN_OUTCOME_OPTIONS, SUPPLIER_RETURN_REASON_CHIPS,
   type ReturnOutcomeValue,
 } from "./stock-format";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -147,7 +147,7 @@ export function CorrectReceiptLineSheet({
         <>
           <SheetTitle>Correct quantity</SheetTitle>
           <SheetDescription>
-            {line.item.productName} · {line.item.variantLabel} (up to {line.eligible} eligible). For counting or posting errors: the units become due again on the order.
+            {line.item.productName} · {line.item.variantLabel} (up to {purchaseQuantity(line.eligible, line)} eligible). For counting or posting errors: the units become due again on the order.
           </SheetDescription>
         </>
       }
@@ -191,7 +191,7 @@ export function CorrectReceiptLineSheet({
         ) : null}
 
         <div className="grid gap-1.5">
-          <Label htmlFor="gr-corr-qty">Units to remove (max {line.eligible})</Label>
+          <Label htmlFor="gr-corr-qty">Units to remove (max {line.eligible}{line.pack ? ` ${line.item.stockUnit ?? "units"}` : ""})</Label>
           <NumberField
             id="gr-corr-qty"
             value={qtyText}
@@ -347,14 +347,14 @@ export function ReturnToSupplierSheet({
         <>
           <SheetTitle>Return to supplier</SheetTitle>
           <SheetDescription>
-            {line.item.productName} · {line.item.variantLabel} (up to {line.eligible} eligible). Order accepted quantities stay unchanged.
+            {line.item.productName} · {line.item.variantLabel} (up to {purchaseQuantity(line.eligible, line)} eligible). Order accepted quantities stay unchanged.
           </SheetDescription>
         </>
       }
     >
       <SheetForm onSubmit={handleSubmit} onCancel={requestClose} saving={saving} error={error} submitLabel="Post supplier return">
         <div className="grid gap-1.5">
-          <Label htmlFor="ret-qty">Quantity leaving stock (max {line.eligible})</Label>
+          <Label htmlFor="ret-qty">Quantity leaving stock (max {line.eligible}{line.pack ? ` ${line.item.stockUnit ?? "units"}` : ""})</Label>
           <NumberField id="ret-qty" value={qtyText} onChange={(e) => setQtyText(e.target.value)} placeholder="0" />
         </div>
         <ReasonField

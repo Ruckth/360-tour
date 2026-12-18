@@ -2,6 +2,7 @@
  * Supplier receipts post accepted units only. Rejections stay due; excess or substitute goods are held outside On hand.
  * Corrections and supplier returns are linked records; together they never exceed a line's accepted quantity.
  */
+import { purchaseValue, type PurchasePack } from '../../shared/commerce/stock';
 import { projectSupplierDelivery, projectSupplierOrder } from './supplierActivity';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -15,7 +16,7 @@ import type { Infer } from 'convex/values';
 import type { holdHandoff, returnOutcome } from '../purchasingTables';
 import {
   actorOf, adjustIncoming, correctionClosesRemainder, deliveryKey, expectRevision, fail, ISSUED_OPEN, lineDue, lotEvidence, newReference, receiptLotEvidence,
-  orderSummary, purchasingAccess, quantity, readItem, readOrderLines, reason, receiptEntryCount, receiptLotCount, recordEvent, requireActiveItems,
+  orderSummary, purchaseSnapshot, purchasingAccess, quantity, readItem, readOrderLines, reason, receiptEntryCount, receiptLotCount, recordEvent, requireActiveItems,
   refreshFullyOrdered, replacementCoverage, requireSupplier, runOnce, shiftCommitment, supplierSnapshot, text, uniqueBy, unitCost, type Actor,
 } from './purchasingCore';
 import { readStockAccess, type StockPermission } from './stockAccess';
@@ -50,7 +51,7 @@ export type ReceiveDirectArgs = ReceiptCommon & {
   branchId: Id<'branches'>; supplierId?: Id<'suppliers'>; reason: string;
   /** Required to bypass open orders for the same items. */
   bypassOpenOrders?: boolean;
-  lines: ({ variantId: Id<'productVariants'>; accepted: number; unitCost?: number } & ReceiptLotEvidence)[];
+  lines: ({ variantId: Id<'productVariants'>; accepted: number; unitCost?: number; pack?: PurchasePack } & ReceiptLotEvidence)[];
 };
 
 type Duplicate = { duplicateOfReceiptId: Id<'supplierReceipts'>; duplicateOfReference: string; duplicateReason: string };
@@ -196,7 +197,8 @@ async function postReceipt(
   reserveWrites(ctx, 2 + lines.length * 2 + held.length);
   // Value at each line's recorded unit cost; absent when no accepted line is priced.
   const priced = lines.filter(line => line.accepted > 0 && line.unitCost !== undefined);
-  const acceptedValue = priced.length ? priced.reduce((sum, line) => sum + line.accepted * line.unitCost!, 0) : undefined;
+  const acceptedValue = priced.length ? priced.reduce((sum, line) => sum + purchaseValue(line.accepted, line).value, 0) : undefined;
+  if (acceptedValue !== undefined && !Number.isSafeInteger(acceptedValue)) fail('TOTAL_TOO_LARGE', 'Split this delivery into smaller receipts.');
   const receiptId = await ctx.db.insert('supplierReceipts', {
     ...header, kind, reference, lineCount: lines.length, acceptedUnits, rejectedUnits, heldUnits,
     ...(acceptedValue !== undefined ? { acceptedValue } : {}),
@@ -337,7 +339,7 @@ export async function receiveOrder(ctx: MutationCtx, staff: StaffActor, args: Re
       plans.push({
         branchId: order.branchId, orderId: order._id, orderLineId: line._id, holdId: input.holdId,
         ...(input.holdId && input.accepted > 0 ? { holdQuantity: input.accepted } : {}),
-        variantId: line.variantId, item: line.item, accepted: input.accepted, rejected, rejectReason,
+        variantId: line.variantId, item: line.item, pack: line.pack, valueRemainder: line.valueRemainder, accepted: input.accepted, rejected, rejectReason,
         ...(rejectReasonCode ? { rejectReasonCode } : {}), unitCost: line.unitCost,
         lot: await receiptLotEvidence(ctx, input, input.accepted, { orderLineId: line._id }),
       });
@@ -389,9 +391,10 @@ export async function receiveOrder(ctx: MutationCtx, staff: StaffActor, args: Re
       const line = orderLines.get(plan.orderLineId!)!;
       const total = line.accepted + plan.accepted;
       const open = lineDue({ ...line, accepted: total }) > 0;
+      const valuation = purchaseValue(plan.accepted, plan);
       const patch = {
         accepted: total, open, rejected: line.rejected + plan.rejected,
-        acceptedValue: line.acceptedValue + plan.accepted * (plan.unitCost ?? 0),
+        acceptedValue: line.acceptedValue + valuation.value, valueRemainder: valuation.remainder || undefined,
       };
       orderLines.set(line._id, { ...line, ...patch });
       await ctx.db.patch(line._id, patch);
@@ -472,7 +475,7 @@ export async function receiveDirect(ctx: MutationCtx, staff: StaffActor, args: R
       reason: duplicate ? `${why} · ${duplicate.duplicateReason}` : why, note: text(args.note, 'Note', 'note'),
       ...invoiceField(args.invoiceTotal),
     }, args.lines.map((line, i) => ({
-      branchId: args.branchId, variantId: line.variantId, item: reads[i].item, accepted: line.accepted, rejected: 0, unitCost: line.unitCost,
+      branchId: args.branchId, variantId: line.variantId, ...purchaseSnapshot(reads[i], line.pack), accepted: line.accepted, rejected: 0, unitCost: line.unitCost,
       lot: lots[i],
     })), held, followUp, PURCHASING_MOVEMENT_KINDS.direct, undercount);
   });
@@ -676,13 +679,14 @@ export async function correctReceiptLine(ctx: MutationCtx, staff: StaffActor, ar
       // Units that become due again: a tolerated overage was never due, so removing it reopens nothing.
       const reopened = lineDue({ ...orderLine, accepted }) - lineDue(orderLine);
       // Removed units leave the accepted value at the cost the receipt recorded for them (zero if it recorded none).
-      const acceptedValue = Math.max(0, orderLine.acceptedValue - args.quantity * (line.unitCost ?? 0));
+      const valuation = purchaseValue(-args.quantity, { ...orderLine, unitCost: line.unitCost });
+      const valuePatch = { acceptedValue: orderLine.acceptedValue + valuation.value, valueRemainder: valuation.remainder || undefined };
       if (closed) {
-        await ctx.db.patch(orderLine._id, { accepted, acceptedValue, corrected: orderLine.corrected + args.quantity, cancelled: orderLine.cancelled + reopened });
+        await ctx.db.patch(orderLine._id, { accepted, ...valuePatch, corrected: orderLine.corrected + args.quantity, cancelled: orderLine.cancelled + reopened });
         await shiftCommitment(ctx, orderLine.requestLineId, -reopened);
         await refreshFullyOrdered(ctx, order.requestId);
       } else {
-        await ctx.db.patch(orderLine._id, { accepted, acceptedValue, corrected: orderLine.corrected + args.quantity, open: reopened > 0 || orderLine.open });
+        await ctx.db.patch(orderLine._id, { accepted, ...valuePatch, corrected: orderLine.corrected + args.quantity, open: reopened > 0 || orderLine.open });
         if (reopened) await adjustIncoming(ctx, order.branchId, orderLine.variantId, reopened);
       }
       const summary = orderSummary(order, await readOrderLines(ctx, order._id));

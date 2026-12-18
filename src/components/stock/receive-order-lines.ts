@@ -3,12 +3,14 @@ import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { resortMidnight } from "convex/shared/time";
 import type { PoLineFieldErrors, ReceiveAcceptableHold, ReceiveOrderDetail } from "./ReceiveDeliverySections";
-import { lotExpiryCheck, overReceiptAllowance, parseWholeQuantity, type RejectReasonCodeValue } from "./stock-format";
+import { lotExpiryCheck, overReceiptAllowance, parsePurchaseQuantity, type RejectReasonCodeValue } from "./stock-format";
 
 type ReceiveOrderArgs = FunctionArgs<typeof api.commerce.purchasing.receivePurchaseOrder>;
 
 export type OrderReceiptInputs = {
   acceptedByLine: Record<string, string>;
+  looseAcceptedByLine?: Record<string, string>;
+  looseRejectedByLine?: Record<string, string>;
   rejectedByLine: Record<string, string>;
   rejectReasonByLine: Record<string, string>;
   rejectCodeByLine: Record<string, RejectReasonCodeValue | undefined>;
@@ -40,9 +42,11 @@ export function buildOrderReceiptLines(orderDetail: ReceiveOrderDetail, inputs: 
   for (const line of orderDetail.lines) {
     const accRaw = (acceptedByLine[line._id] ?? "").trim();
     const rejRaw = (rejectedByLine[line._id] ?? "").trim();
-    if (!accRaw && !rejRaw) continue;
-    const accParsed = parseWholeQuantity(accRaw || "0", { allowZero: true, label: "Accepted quantity" });
-    const rejParsed = parseWholeQuantity(rejRaw || "0", { allowZero: true, label: "Rejected quantity" });
+    const looseAccepted = inputs.looseAcceptedByLine?.[line._id];
+    const looseRejected = inputs.looseRejectedByLine?.[line._id];
+    if (!accRaw && !rejRaw && !looseAccepted && !looseRejected) continue;
+    const accParsed = parsePurchaseQuantity({ quantityText: accRaw || "0", pack: line.pack, looseText: looseAccepted }, true, "Accepted quantity");
+    const rejParsed = parsePurchaseQuantity({ quantityText: rejRaw || "0", pack: line.pack, looseText: looseRejected }, true, "Rejected quantity");
     if (!accParsed.ok || accParsed.value === undefined) {
       nextPoErrors[line._id] = { ...(nextPoErrors[line._id] ?? {}), accepted: accParsed.ok ? "Invalid accepted quantity." : accParsed.error };
       firstInvalidId ??= `po-acc-${line._id}`;

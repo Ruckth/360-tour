@@ -38,6 +38,7 @@ import { formatMoney } from "@/shared/format";
 import {
   createOperationKey,
   ORDER_STATUS_META,
+  purchaseDraft, purchaseQuantity,
   parseStockError,
   parseWholeQuantity,
   REQUEST_STATUS_META,
@@ -386,16 +387,16 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
                       <RequestStockContext context={line.context} />
                     </td>
                     <td data-label="Requested" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {line.quantity}
+                      {purchaseQuantity(line.quantity, line)}
                     </td>
                     <td data-label="Approved" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {line.approvedQuantity}
+                      {purchaseQuantity(line.approvedQuantity, line)}
                     </td>
                     <td data-label="Committed" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {line.committedQuantity}
+                      {purchaseQuantity(line.committedQuantity, line)}
                     </td>
                     <td data-label="Available" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono font-semibold tabular-nums lg:text-right")}>
-                      {line.available}
+                      {purchaseQuantity(line.available, line)}
                     </td>
                   </tr>
                 ))}
@@ -467,7 +468,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
               productName: line.item.productName,
               variantLabel: line.item.variantLabel,
               sku: line.item.sku,
-              quantityText: String(line.quantity),
+              ...purchaseDraft(line.quantity, line),
             })),
           }}
           // The sheet asks before it closes, and a save keeps the inputs: dropping ?edit=1 never asks again.
@@ -503,7 +504,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
                 requestLineId: line._id,
                 maxQuantity: line.available,
                 availableQuantity: line.available,
-                quantityText: String(line.available),
+                ...purchaseDraft(line.available, line),
                 unitCostText: "",
               })),
           }}
@@ -570,7 +571,7 @@ function RequestStockContext({ context }: { context: RequestLineRow["context"] }
       <div className="flex gap-1"><dt>On order</dt><dd>{context.onOrder}</dd></div>
       <div className="flex gap-1"><dt>Other open demand</dt><dd>{context.otherDemand}</dd></div>
       {context.lastUnitCost !== undefined ? (
-        <div className="flex gap-1"><dt>Last unit cost</dt><dd>{context.lastUnitCost == null ? "—" : formatMoney(context.lastUnitCost)}</dd></div>
+        <div className="flex gap-1"><dt>{context.lastPack ? `Last price per ${context.lastPack.label} (${context.lastPack.size} units)` : "Last unit cost"}</dt><dd>{context.lastUnitCost == null ? "—" : formatMoney(context.lastUnitCost)}</dd></div>
       ) : null}
     </dl>
   );
@@ -706,11 +707,11 @@ function ApproveRequestSheet({
                   <span className="font-medium text-foreground">
                     {line.item.productName} · {line.item.variantLabel}
                   </span>
-                  <span className="font-mono text-xs text-muted-foreground">Requested: {line.quantity}</span>
+                  <span className="font-mono text-xs text-muted-foreground">Requested: {purchaseQuantity(line.quantity, line)}</span>
                 </div>
                 <RequestStockContext context={line.context} />
                 <div className="grid gap-1 sm:max-w-xs">
-                  <Label htmlFor={inputId}>Approved quantity (0–{line.quantity})</Label>
+                  <Label htmlFor={inputId}>Approved quantity (0–{line.quantity}{line.pack ? ` ${line.item.stockUnit ?? "units"}` : ""})</Label>
                   <NumberField
                     id={inputId}
                     value={qtys[line._id] ?? ""}

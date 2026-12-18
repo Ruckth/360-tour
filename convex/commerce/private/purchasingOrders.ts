@@ -1,3 +1,4 @@
+import { purchaseValue, type PurchasePack } from '../../shared/commerce/stock';
 import { projectSupplierOrder } from './supplierActivity';
 import { addDays } from '../../shared/dates';
 import { resortTodayIso } from '../../shared/time';
@@ -10,12 +11,13 @@ import { reserveWrites } from '../../lib/readBudget';
 import type { PurchasingResult } from '../purchasingTables';
 import {
   actorOf, adjustIncoming, assertReplacementLines, assertSafeTotals, availableApproval, draftChanges, expectRevision, fail, futureIsoDate, ISSUED_OPEN, itemLabel, lineCount, lineDue,
-  newReference, orderSummary, otherHoldReplacement, purchasingAccess, quantity, readItem, readOrderLines, readRequestLines, reason,
+  newReference, orderSummary, otherHoldReplacement, purchaseSnapshot, purchasingAccess, quantity, readItem, readOrderLines, readRequestLines, reason,
   recordEvent, referenceCode, refreshFullyOrdered, requireActiveItems, requireSupplier, runOnce, shiftCommitment, supplierSnapshot, text, uniqueBy, unitCost,
   type Actor, type StockAccess,
 } from './purchasingCore';
 
 type DraftLine = {
+  pack?: PurchasePack;
   variantId: Id<'productVariants'>; quantity: number; unitCost?: number; requestLineId?: Id<'purchaseRequestLines'>;
   /** Price to be confirmed: lets the line issue without a unit cost (prints as TBC). */
   priceTbc?: boolean;
@@ -60,7 +62,7 @@ function requireLive(order: Doc<'purchaseOrders'>) {
 async function validateSource(ctx: MutationCtx, branchId: Id<'branches'>, requestId: Id<'purchaseRequests'> | undefined, lines: DraftLine[]) {
   if (!requestId) {
     if (lines.some(line => line.requestLineId)) fail('REQUEST_LINE_MISMATCH', 'Choose the source request for these lines.');
-    return;
+    return new Map<Id<'purchaseRequestLines'>, Doc<'purchaseRequestLines'>>();
   }
   const request = await ctx.db.get(requestId);
   if (!request || request.branchId !== branchId) fail('REQUEST_NOT_FOUND', 'The source request is not available for this branch.');
@@ -70,6 +72,7 @@ async function validateSource(ctx: MutationCtx, branchId: Id<'branches'>, reques
     const source = line.requestLineId && requestLines.get(line.requestLineId);
     if (!source || source.variantId !== line.variantId) fail('REQUEST_LINE_MISMATCH', 'Each line must match an approved line on the request.');
   }
+  return requestLines;
 }
 
 /** A replacement goes to the supplier that delivered the source goods; a substitution changes the item, not the supplier. */
@@ -116,10 +119,12 @@ export async function saveOrderDraft(ctx: MutationCtx, staff: StaffActor, args: 
     uniqueBy(args.lines, line => line.variantId, 'Each item can appear once per order.');
     for (const line of args.lines) {
       quantity(line.quantity, 'Order quantity'); unitCost(line.unitCost);
+      if (line.pack) quantity(line.pack.size, 'Units per pack', 2);
       if (line.priceTbc && line.unitCost !== undefined) fail('INVALID_COST', 'A line with a unit cost is not Price to be confirmed.');
     }
-    assertSafeTotals(args.lines.map(line => ({ ordered: line.quantity, cancelled: 0, unitCost: line.unitCost })));
-    await validateSource(ctx, args.branchId, args.requestId, args.lines);
+    assertSafeTotals(args.lines.map(line => ({ ordered: line.quantity, cancelled: 0, pack: line.pack, unitCost: line.unitCost })));
+    const sources = await validateSource(ctx, args.branchId, args.requestId, args.lines);
+    const prior = new Map<Id<'productVariants'>, Doc<'purchaseOrderLines'>>();
     await validateLink(ctx, args.branchId, args, args.lines.map(line => line.variantId), args.orderId);
     if (args.replacesReturnId) await assertReplacementLines(ctx, args.replacesReturnId, args.lines, args.orderId);
     const supplier = await requireSupplier(ctx, args.supplierId);
@@ -144,6 +149,7 @@ export async function saveOrderDraft(ctx: MutationCtx, staff: StaffActor, args: 
       if (order.status !== 'draft') fail('ORDER_STATE', 'Only a draft can be edited. Use Amend on an issued order.');
       expectRevision(order.revision, args.expectedRevision ?? -1, 'order');
       const old = await readOrderLines(ctx, order._id);
+      for (const line of old) prior.set(line.variantId, line);
       const headerView = (h: Pick<Doc<'purchaseOrders'>, 'supplier' | 'requestId' | 'expectedDate' | 'supplierReference' | 'note' | 'replacesReturnId' | 'forHoldId'>) => ({
         supplier: h.supplier.name, requestId: h.requestId, expectedDate: h.expectedDate, supplierReference: h.supplierReference,
         note: h.note, replacesReturnId: h.replacesReturnId, forHoldId: h.forHoldId,
@@ -172,7 +178,8 @@ export async function saveOrderDraft(ctx: MutationCtx, staff: StaffActor, args: 
     const lines: Doc<'purchaseOrderLines'>[] = [];
     for (const [sort, line] of args.lines.entries()) {
       const id = await ctx.db.insert('purchaseOrderLines', {
-        orderId, branchId: args.branchId, variantId: line.variantId, item: reads[sort].item, requestLineId: line.requestLineId,
+        orderId, branchId: args.branchId, variantId: line.variantId, requestLineId: line.requestLineId,
+        ...purchaseSnapshot(reads[sort], line.pack, prior.get(line.variantId) ?? (line.requestLineId && sources.get(line.requestLineId))),
         ordered: line.quantity, cancelled: 0, accepted: 0, corrected: 0, returned: 0, rejected: 0, acceptedValue: 0, unitCost: line.unitCost,
         ...(line.priceTbc ? { priceTbc: true } : {}), open: false, sort,
       });
@@ -213,7 +220,7 @@ async function writeRevision(ctx: MutationCtx, order: Doc<'purchaseOrders'>, lin
     orderId: order._id, branchId: order.branchId, revision, reference: order.reference, supplier: order.supplier,
     expectedDate: order.expectedDate, supplierReference: order.supplierReference, note: order.note,
     lines: lines.map(line => ({
-      orderLineId: line._id, variantId: line.variantId, item: line.item, ordered: line.ordered, cancelled: line.cancelled, unitCost: line.unitCost,
+      orderLineId: line._id, variantId: line.variantId, item: line.item, pack: line.pack, ordered: line.ordered, cancelled: line.cancelled, unitCost: line.unitCost,
       ...(line.priceTbc ? { priceTbc: true } : {}),
     })),
     reason: why, ...actor, issuedAt: Date.now(),
@@ -241,7 +248,7 @@ export function directCommitment(order: Pick<Doc<'purchaseOrders'>, 'forHoldId' 
   for (const line of lines) {
     if (line.requestLineId) continue;
     const committed = line.ordered - line.cancelled;
-    value += line.acceptedValue + Math.max(0, lineDue(line)) * (line.unitCost ?? 0);
+    value += line.acceptedValue + purchaseValue(Math.max(0, lineDue(line)), line).value;
     if (committed > 0 && line.unitCost === undefined && !order.forHoldId && !order.replacesReturnId) {
       unknown++;
       // More units of an unpriced line is more unvalued commitment, even with the same number of unpriced lines.
@@ -325,8 +332,8 @@ async function performIssue(ctx: MutationCtx, order: Doc<'purchaseOrders'>, acto
     const reads = await requireActiveItems(ctx, drafted.map(line => line.variantId));
     assertSafeTotals(drafted);
     await validateLink(ctx, order.branchId, order, drafted.map(line => line.variantId), order._id);
-    // The supplier copy uses the supplier and item details current at issue, not names captured on the draft.
-    const lines = drafted.map((line, i) => ({ ...line, item: reads[i].item }));
+    // Refresh supplier and item names at issue. The draft owns the pack and stock unit.
+    const lines = drafted.map((line, i) => ({ ...line, ...purchaseSnapshot(reads[i], line.pack, line) }));
     const issued = { ...order, supplier: supplierSnapshot(supplier) };
     if (order.requestId) {
       const request = await ctx.db.get(order.requestId);
@@ -426,14 +433,17 @@ export function amendOrder(ctx: MutationCtx, staff: StaffActor, args: AmendArgs)
       }), ...added], order._id);
     }
     // New lines follow the issue rule: request-backed lines must match an approved line of the order's own request.
-    for (const line of added) {
+    const snapshots = [];
+    for (const [i, line] of added.entries()) {
       if (line.requestLineId) {
         const source = await ctx.db.get(line.requestLineId);
         if (!order.requestId || !source || source.requestId !== order.requestId || source.variantId !== line.variantId) {
           fail('REQUEST_LINE_MISMATCH', 'A new line must match an approved line on this order\'s request.');
         }
+        snapshots.push(purchaseSnapshot(reads[i], line.pack, source));
       } else {
         requireDirect(access);
+        snapshots.push(purchaseSnapshot(reads[i], line.pack));
       }
     }
     assertSafeTotals([...[...lines.values()].map(line => {
@@ -441,9 +451,9 @@ export function amendOrder(ctx: MutationCtx, staff: StaffActor, args: AmendArgs)
       const delta = change?.due === undefined ? 0 : change.due - lineDue(line);
       return {
         ordered: line.ordered + Math.max(0, delta), cancelled: line.cancelled - Math.min(0, delta),
-        unitCost: change?.unitCost ?? line.unitCost,
+        pack: line.pack, unitCost: change?.unitCost ?? line.unitCost,
       };
-    }), ...added.map(line => ({ ordered: line.quantity, cancelled: 0, unitCost: line.unitCost }))]);
+    }), ...added.map(line => ({ ordered: line.quantity, cancelled: 0, pack: line.pack, unitCost: line.unitCost }))]);
     reserveWrites(ctx, args.lines.length + added.length);
     const diff: { field: string; before: string | number | null; after: string | number | null }[] = [];
     for (const change of args.lines) {
@@ -475,7 +485,7 @@ export function amendOrder(ctx: MutationCtx, staff: StaffActor, args: AmendArgs)
     for (const [i, line] of added.entries()) {
       await shiftCommitment(ctx, line.requestLineId, line.quantity);
       await ctx.db.insert('purchaseOrderLines', {
-        orderId: order._id, branchId: order.branchId, variantId: line.variantId, item: reads[i].item, requestLineId: line.requestLineId,
+        orderId: order._id, branchId: order.branchId, variantId: line.variantId, ...snapshots[i], requestLineId: line.requestLineId,
         ordered: line.quantity, cancelled: 0, accepted: 0, corrected: 0, returned: 0, rejected: 0, acceptedValue: 0, unitCost: line.unitCost,
         ...(line.priceTbc ? { priceTbc: true } : {}), open: true, sort: sort++,
       });

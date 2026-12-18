@@ -1,3 +1,4 @@
+import type { PurchasePack } from "convex/shared/commerce/stock";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -31,6 +32,7 @@ export type StockMovementKind =
 export type CatalogueStatus = "draft" | "active" | "archived";
 
 export type StockItemSnapshot = {
+  stockUnit?: string;
   productName: string;
   variantLabel: string;
   sku?: string;
@@ -82,6 +84,9 @@ export type StockLineDraft = {
   variantLabel: string;
   sku?: string;
   quantityText: string;
+  pack?: PurchasePack;
+  stockUnit?: string;
+  looseText?: string;
   quantityHint?: string;
   unitCostText?: string;
   requestLineId?: string;

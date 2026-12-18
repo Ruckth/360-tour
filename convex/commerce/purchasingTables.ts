@@ -3,6 +3,7 @@
  * the per-branch On order projection. Core Commerce owns balances, movements and stock access; the parent spreads
  * `purchasingTables` into `commerceTables`. Validators here are the published browser contract for Stock › Purchasing.
  */
+import { purchasePack } from '../shared/commerce/stock';
 import { defineTable } from 'convex/server';
 import { v, type Infer } from 'convex/values';
 import { lotAllocation, lotReceipt } from './stockExpansionTables';
@@ -10,7 +11,7 @@ import { lotAllocation, lotReceipt } from './stockExpansionTables';
 export const PURCHASING_MAX_LINES = 50;
 export const PURCHASING_PAGE_SIZE = 25;
 export const PURCHASING_MAX_QUANTITY = 1_000_000;
-/** Satang, per unit. */
+/** Satang per purchase pack, or per base unit on unpacked lines. */
 export const PURCHASING_MAX_UNIT_COST = 100_000_000_00;
 export const PURCHASING_TEXT_LIMITS = { name: 120, reference: 64, reason: 500, note: 2_000, contact: 200 } as const;
 /** Lots one receipt, correction, return or reversal line may name. */
@@ -77,7 +78,7 @@ export type OrderStatus = Infer<typeof orderStatus>;
 export type OrderPhase = Infer<typeof orderPhase>;
 
 /** Display snapshot captured when a line is written so lists never join products. */
-export const itemSnapshot = v.object({ productName: v.string(), variantLabel: v.string(), sku: v.optional(v.string()) });
+export const itemSnapshot = v.object({ stockUnit: v.optional(v.string()), productName: v.string(), variantLabel: v.string(), sku: v.optional(v.string()) });
 export const supplierTerms = {
   address: v.optional(v.string()), taxId: v.optional(v.string()),
   paymentTerms: v.optional(v.string()), leadTimeDays: v.optional(v.number()),
@@ -122,7 +123,7 @@ export const requestFields = {
 
 export const requestLineFields = {
   requestId: v.id('purchaseRequests'), branchId: v.id('branches'), requesterKey: v.string(),
-  variantId: v.id('productVariants'), item: itemSnapshot,
+  variantId: v.id('productVariants'), item: itemSnapshot, pack: v.optional(purchasePack),
   quantity: v.number(), approvedQuantity: v.number(),
   /** Ordered − cancelled across issued orders, including already accepted units. */
   committedQuantity: v.number(),
@@ -157,6 +158,8 @@ export const orderFields = {
 
 export const orderLineFields = {
   orderId: v.id('purchaseOrders'), branchId: v.id('branches'), variantId: v.id('productVariants'), item: itemSnapshot,
+  /** unitCost prices this pack, or one base unit when absent. Remainder follows accepted value. */
+  pack: v.optional(purchasePack), valueRemainder: v.optional(v.number()),
   requestLineId: v.optional(v.id('purchaseRequestLines')),
   ordered: v.number(), cancelled: v.number(),
   /** Net accepted: received − corrected. Supplier returns leave it unchanged. */
@@ -173,7 +176,7 @@ export const orderLineFields = {
 };
 
 export const orderRevisionLine = v.object({
-  orderLineId: v.id('purchaseOrderLines'), variantId: v.id('productVariants'), item: itemSnapshot,
+  orderLineId: v.id('purchaseOrderLines'), variantId: v.id('productVariants'), item: itemSnapshot, pack: v.optional(purchasePack),
   ordered: v.number(), cancelled: v.number(), unitCost: v.optional(v.number()), priceTbc: v.optional(v.boolean()),
 });
 export const orderRevisionFields = {
@@ -228,6 +231,8 @@ export const receiptLineFields = {
   /** Accepted units on this line that came out of `holdId` (the rest were new goods). */
   holdQuantity: v.optional(v.number()),
   variantId: v.id('productVariants'), item: itemSnapshot,
+  /** Receipt snapshots the incoming rounding remainder so its original value stays reproducible. */
+  pack: v.optional(purchasePack), valueRemainder: v.optional(v.number()),
   accepted: v.number(), rejected: v.number(), rejectReason: v.optional(v.string()), rejectReasonCode: v.optional(rejectReasonCode),
   corrected: v.number(), returned: v.number(), unitCost: v.optional(v.number()),
   movementId: v.optional(v.id('stockMovements')),

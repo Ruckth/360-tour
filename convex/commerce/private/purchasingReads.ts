@@ -96,12 +96,13 @@ export function orderLineRow(line: Doc<'purchaseOrderLines'>, costs = true) {
   const row: Omit<Doc<'purchaseOrderLines'>, 'acceptedValue'> & { acceptedValue?: number } = { ...line };
   if (!costs) {
     delete row.unitCost;
+    delete row.valueRemainder;
     delete row.acceptedValue;
   }
   return { ...row, due: lineDue(line) };
 }
 export function receiptLineRow(line: Doc<'supplierReceiptLines'>, seeCost = true) {
-  const row: Doc<'supplierReceiptLines'> = seeCost ? line : omit(line, ['unitCost']);
+  const row: Doc<'supplierReceiptLines'> = seeCost ? line : omit(line, ['unitCost', 'valueRemainder']);
   return { ...row, eligible: eligibleUnits(line) };
 }
 /** One row shape for every caller; contact fields are simply absent for non-buyers. */
@@ -248,7 +249,7 @@ async function lineContext(ctx: QueryCtx, branchId: Id<'branches'>, requestId: I
     .sort((a, b) => b._creationTime - a._creationTime)[0];
   return {
     onHand: level?.onHand ?? 0, onOrder: incoming?.quantity ?? 0, otherDemand,
-    ...(latest?.unitCost !== undefined ? { lastUnitCost: latest.unitCost } : {}),
+    ...(latest?.unitCost !== undefined ? { lastUnitCost: latest.unitCost, lastPack: latest.pack } : {}),
   };
 }
 
@@ -393,7 +394,7 @@ async function addableRequestLines(ctx: QueryCtx, order: Doc<'purchaseOrders'>, 
   const onOrder = new Set(lines.map(line => line.variantId));
   return (await readRequestLines(ctx, request._id))
     .filter(line => availableApproval(line) > 0 && !onOrder.has(line.variantId))
-    .map(line => ({ requestLineId: line._id, variantId: line.variantId, item: line.item, available: availableApproval(line) }));
+    .map(line => ({ requestLineId: line._id, variantId: line.variantId, item: line.item, pack: line.pack, available: availableApproval(line) }));
 }
 
 /** Supplier returns on this order still expecting a credit note (bounded), for the order banner. */

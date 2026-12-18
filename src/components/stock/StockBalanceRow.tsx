@@ -7,7 +7,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
-import { balanceStatusBadges, stockLotHref } from "./stock-format";
+import { balanceQuantity, balanceStatusBadges, stockLotHref } from "./stock-format";
 
 export type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
 
@@ -95,6 +95,7 @@ export function StockBalanceRow({
       <td
         className={cn(
           "self-start text-right font-mono tabular-nums @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle",
+          row.purchasePack && "min-w-0 max-w-44 wrap-anywhere",
           showCheckbox ? "col-start-3 row-start-1" : "col-start-2 row-start-1",
           row.onHand < 0
             ? "text-destructive"
@@ -104,7 +105,7 @@ export function StockBalanceRow({
         )}
       >
         <span className="text-lg font-bold leading-tight @2xl/balances:text-sm @2xl/balances:font-semibold">
-          {row.onHand.toLocaleString("en-US")}
+          {balanceQuantity(row.onHand, row)}
         </span>
         <span className="block font-sans text-[11px] font-normal leading-tight text-muted-foreground @2xl/balances:hidden">
           on hand
@@ -121,10 +122,10 @@ export function StockBalanceRow({
         {row.onOrder > 0 ? (
           <Link
             href={`/admin/stock/purchasing?tab=orders&variantId=${row.variantId}&returnTo=${encodeURIComponent(returnTo)}`}
-            aria-label={`+${row.onOrder.toLocaleString("en-US")} incoming · ${row.onOrder.toLocaleString("en-US")} ${row.onOrder === 1 ? "unit" : "units"} on open orders`}
+            aria-label={`+${balanceQuantity(row.onOrder, row)} incoming · ${row.onOrder.toLocaleString("en-US")} ${row.onOrder === 1 ? "unit" : "units"} on open orders`}
             className="inline-flex min-h-11 items-center text-xs font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
           >
-            +{row.onOrder.toLocaleString("en-US")} incoming
+            +{balanceQuantity(row.onOrder, row)} incoming
           </Link>
         ) : (
           <span className="text-muted-foreground" aria-label="No units on open orders">—</span>

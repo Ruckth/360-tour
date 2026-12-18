@@ -1,5 +1,5 @@
 import { unsafeHref, withSearch, type AppHref, type Href } from "@/platform/href";
-import { isLowStock } from "convex/shared/commerce/stock";
+import { isLowStock, type PurchasePack } from "convex/shared/commerce/stock";
 import { bahtToSatang, MAX_MONEY } from "convex/shared/money";
 import { DAY_MS, resortDay, resortMidnight } from "convex/shared/time";
 import type { Tone } from "@/components/admin/status-tones";
@@ -11,6 +11,7 @@ import type {
   PurchaseOrderStatus,
   PurchaseRequestStatus,
   StockMovementKind,
+  StockLineDraft,
   StockProblemStatus,
   SupplierReceiptKind,
   SupplierStatus,
@@ -379,7 +380,7 @@ export function returnOutcomeLabel(value: string | undefined): string | undefine
 }
 
 /**
- * Invoice price variance against Σ accepted × recorded unit cost. Flagged when the difference exceeds ฿1 or 1% of the
+ * Invoice price variance against the recorded receipt value. Flagged when the difference exceeds ฿1 or 1% of the
  * receipt value, whichever is larger. `null` when either amount is missing.
  */
 export function invoiceVariance(invoiceTotal: number | undefined, acceptedValue: number | undefined) {
@@ -401,4 +402,44 @@ export function overReceiptAllowance(line: { ordered: number; cancelled: number;
   if (!(tolerancePct > 0) || line.due <= 0) return 0;
   const net = line.ordered - line.cancelled;
   return Math.max(0, Math.floor((net * tolerancePct) / 100) - Math.max(0, line.accepted - net));
+}
+
+type PurchaseLine = { pack?: PurchasePack; item: { stockUnit?: string } };
+
+export function purchaseQuantity(units: number | undefined, { pack, item }: PurchaseLine) {
+  if (units === undefined) return "";
+  const base = units.toLocaleString("en-US");
+  if (!pack) return item.stockUnit ? `${base} ${item.stockUnit}` : base;
+  const stock = `${base} ${item.stockUnit ?? "units"}`;
+  const whole = Math.floor(units / pack.size);
+  if (!whole) return stock;
+  const loose = units % pack.size;
+  return `${whole.toLocaleString("en-US")} ${pack.label}${loose ? ` + ${loose} ${item.stockUnit ?? "units"}` : ""} (${stock})`;
+}
+
+export function balanceQuantity(units: number, row: { stockUnit?: string; purchasePack?: PurchasePack }) {
+  const base = units.toLocaleString("en-US");
+  const pack = row.purchasePack;
+  if (!pack) return row.stockUnit ? `${base} ${row.stockUnit}` : base;
+  const loose = Math.abs(units) % pack.size;
+  const parts = `${Math.floor(Math.abs(units) / pack.size)} ${pack.label}${loose ? ` + ${loose} loose` : ""}`;
+  return `${base} ${row.stockUnit ?? "units"} (${units < 0 ? "−" : ""}${parts})`;
+}
+
+export function purchaseDraft(units: number, { pack, item }: PurchaseLine) {
+  return {
+    stockUnit: item.stockUnit, pack,
+    quantityText: String(pack ? Math.floor(units / pack.size) : units),
+    looseText: pack && units % pack.size ? String(units % pack.size) : "",
+  };
+}
+
+export function parsePurchaseQuantity(line: Pick<StockLineDraft, "quantityText" | "looseText" | "pack" | "maxQuantity">, allowZero = false, label = "Quantity") {
+  if (!line.pack) return parseWholeQuantity(line.quantityText, { allowZero, max: line.maxQuantity, label });
+  const packs = parseWholeQuantity(line.quantityText.trim() || "0", { allowZero: true, label: "Packs" });
+  const loose = parseWholeQuantity(line.looseText?.trim() || "0", { allowZero: true, label: "Loose units" });
+  if (!packs.ok) return packs;
+  if (!loose.ok) return loose;
+  const units = (packs.value ?? 0) * line.pack.size + (loose.value ?? 0);
+  return parseWholeQuantity(String(units), { allowZero, max: line.maxQuantity, label: "Total stock units" });
 }

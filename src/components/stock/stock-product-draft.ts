@@ -8,6 +8,9 @@ export type VariantDraft = {
   variantId?: Id<"productVariants">;
   label: string;
   sku: string;
+  stockUnit?: string;
+  packLabel?: string;
+  packSize?: string;
   priceBaht: string;
   rangedPrice?: RangedPrice;
   status: CatalogueStatus;
@@ -100,8 +103,29 @@ export function reviewProductDraft(
         conflict: localPriceChanged && remotePriceChanged && !samePrice(local, live),
       });
     }
+    // Review the conversion together: merging a new pack name with a different size could silently change an order.
+    const packKey = live.key + "-pack";
+    const packChanged = (a: VariantDraft, b: VariantDraft) =>
+      (a.packLabel ?? "").trim() !== (b.packLabel ?? "").trim() ||
+      (a.packSize ?? "").trim() !== (b.packSize ?? "").trim() ||
+      (a.stockUnit ?? "").trim() !== (b.stockUnit ?? "").trim();
+    const describePack = (row: VariantDraft) => row.packLabel || row.packSize
+      ? `${row.packLabel || "Pack"} = ${row.packSize || "?"} ${row.stockUnit || "units"}`
+      : row.stockUnit || "Units";
+    const localPackChanged = packChanged(local, base);
+    const remotePackChanged = packChanged(live, base);
+    if (localPackChanged || remotePackChanged) {
+      changes.push({
+        key: packKey, label: base.label + " stock unit and purchase pack",
+        opened: describePack(base), latest: describePack(live), draft: describePack(local),
+        conflict: localPackChanged && remotePackChanged && packChanged(local, live),
+      });
+    }
     merged.variants.push({
       ...live,
+      ...(localPackChanged && !useLatest.has(packKey)
+        ? { stockUnit: local.stockUnit, packLabel: local.packLabel, packSize: local.packSize }
+        : {}),
       rangedPrice: pricing.rangedPrice,
       priceBaht: pricing.priceBaht,
       label: reviewField(`${live.key}-label`, `${base.label} label`, base.label, live.label, local.label),

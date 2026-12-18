@@ -16,7 +16,8 @@ import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { PurchaseRequestDetailView } from "@/components/stock/PurchaseRequestDetailView";
 import { PurchaseOrderDetailView } from "@/components/stock/PurchaseOrderDetailView";
 import { BranchStockAccessSheet } from "@/components/stock/BranchStockAccessSheet";
-import { RequestEditorSheet } from "@/components/stock/PurchasingEditorSheets";
+import { PurchaseOrderPrintDialog } from "@/components/stock/PurchaseOrderPrintView";
+import { OrderEditorSheet, RequestEditorSheet } from "@/components/stock/PurchasingEditorSheets";
 import { purchasingDetailHref, validatePurchasingSearch } from "@/components/stock/purchasing-location";
 import { ReceiveDeliverySheet } from "@/components/stock/ReceiveDeliverySheet";
 import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
@@ -441,6 +442,11 @@ describe("Stock UI components and workflow regressions", () => {
     const name = document.querySelector<HTMLInputElement>("#prod-name");
     expect(name).not.toBeNull();
     await act(async () => { if (name) setInputValue(name, "Organic Massage Oil"); });
+    await act(async () => {
+      setInputValue(document.querySelector<HTMLInputElement>("#var-unit-var_1")!, "ml");
+      setInputValue(document.querySelector<HTMLInputElement>("#var-pack-label-var_1")!, "Bottle");
+      setInputValue(document.querySelector<HTMLInputElement>("#var-pack-size-var_1")!, "500");
+    });
     product.revision = 6;
     variants[0].price = 22000;
     await render();
@@ -450,7 +456,7 @@ describe("Stock UI components and workflow regressions", () => {
     await act(async () => button("Save product")?.click());
     expect(save).toHaveBeenCalledWith(expect.objectContaining({
       expectedRevision: 6, name: "Organic Massage Oil",
-      variants: expect.arrayContaining([expect.objectContaining({ variantId: "var_1", price: 22000 })]),
+      variants: expect.arrayContaining([expect.objectContaining({ variantId: "var_1", price: 22000, stockUnit: "ml", purchasePack: { label: "Bottle", size: 500 } })]),
     }));
     expect(document.querySelector('a[href*="receiveVariantId"]')).toBeNull();
     expect(document.querySelector('input[name="saved-receive-variant"]')).toBeNull();
@@ -514,6 +520,59 @@ describe("Stock UI components and workflow regressions", () => {
     expect(options[1].disabled).toBe(true);
     expect(options[2].disabled).toBe(true);
 
+  });
+
+  it("saves pack quantities and prices in an order and shows the same totals on its supplier copy", async () => {
+    const pack = { label: "Bottle", size: 500 };
+    const variantId = "oil" as Id<"productVariants">;
+    const item = { productName: "Massage Oil", variantLabel: "Standard", stockUnit: "ml" };
+    const save = getMutationSpy(api.commerce.purchasing.saveOrder).mockResolvedValue({ id: "po_1" });
+    await act(async () => root.render(wrap(createElement(OrderEditorSheet, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", canAddSupplier: true,
+      initialSupplier: { id: "sup_1" as Id<"suppliers">, name: "Supply" },
+      initialLines: [{ ...item, pack, variantId, quantityText: "1" }], onClose: vi.fn(), onSaved: vi.fn(),
+    }))));
+    expect(document.body.textContent).toContain("Price per Bottle (THB)");
+    await act(async () => {
+      setInputValue(document.querySelector<HTMLInputElement>("#po-line-qty-oil")!, "3");
+      setInputValue(document.querySelector<HTMLInputElement>("#po-line-cost-oil")!, "450");
+    });
+    expect(document.body.textContent).toContain("฿1,350");
+    await act(async () => { document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ variantId, pack, quantity: 1500, unitCost: 45000 }] }));
+    await act(async () => root.render(wrap(createElement(PurchaseOrderPrintDialog, {
+      open: true, onOpenChange: vi.fn(), order: {
+        reference: "PO-1", revision: 1, branchName: "Koh Samui", supplier: { name: "Supply" },
+        lines: [{ variantId, pack, item, ordered: 1500, cancelled: 0, unitCost: 45000 }],
+      },
+    }))));
+    expect(document.body.textContent).toContain("3 Bottle (1,500 ml)");
+    expect(document.body.textContent).toContain("฿450 / Bottle");
+    expect(document.body.textContent).toContain("฿1,350");
+  });
+
+  it("combines accepted packs and loose units before checking due and posting a receipt", async () => {
+    const receive = getMutationSpy(api.commerce.purchasing.receivePurchaseOrder).mockResolvedValue({ id: "rec_1" });
+    mockConvex.query.mockImplementation(name => name === getFunctionName(api.commerce.purchasing.order) ? {
+      order: { _id: "po_1", supplier: { name: "Supply" }, reference: "PO-1", status: "ordered", issuedRevision: 1, revision: 1, dueUnits: 1500 },
+      lines: [{ _id: "line", variantId: "oil", ordered: 1500, accepted: 0, cancelled: 0, due: 1500,
+        pack: { label: "Bottle", size: 500 }, item: { productName: "Massage Oil", variantLabel: "Standard", stockUnit: "ml" } }],
+      holds: [], acceptableHolds: [], overReceiptTolerancePct: 0, permissions: { receiver: true },
+    } : undefined);
+    await act(async () => root.render(wrap(createElement(ReceiveDeliverySheet, {
+      branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", initialOrderId: "po_1" as Id<"purchaseOrders">,
+      allowDirectReceipt: true, onClose: vi.fn(), onPosted: vi.fn(),
+    }))));
+    expect(document.body.textContent).toContain("Due 3 Bottle (1,500 ml)");
+    const packs = document.querySelector<HTMLInputElement>("#po-acc-line")!;
+    const loose = document.querySelector<HTMLInputElement>("#po-acc-loose-line")!;
+    const submit = () => act(async () => { document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await act(async () => { setInputValue(packs, "3"); setInputValue(loose, "50"); });
+    await submit();
+    expect(receive).not.toHaveBeenCalled();
+    await act(async () => setInputValue(packs, "2"));
+    await submit();
+    expect(receive).toHaveBeenCalledWith(expect.objectContaining({ lines: [expect.objectContaining({ accepted: 1050 })] }));
   });
 
   it("StockLineEditor updates quantities/costs, preserves errors, calculates totals, and removes lines", async () => {

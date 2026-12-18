@@ -13,6 +13,7 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
   createOperationKey,
   parseOptionalSatang,
+  parsePurchaseQuantity,
   parseStockError,
   parseWholeQuantity,
   STOCK_MAX_QUANTITY,
@@ -35,24 +36,31 @@ export function newRequestLine(item: {
   onHand: number;
   onOrder: number;
   reorderPoint?: number;
+  purchasePack?: StockLineDraft["pack"];
+  stockUnit?: string;
 }): StockLineDraft {
   const { variantId, productName, label, sku, onHand, onOrder, reorderPoint } = item;
   const quantity = reorderPoint === undefined ? 1 : Math.min(STOCK_MAX_QUANTITY, Math.max(1, reorderPoint - onHand - onOrder));
+  const size = item.purchasePack?.size ?? 1;
+  const suggested = Math.min(STOCK_MAX_QUANTITY, Math.ceil(quantity / size) * size);
   return {
     variantId, productName, variantLabel: label, sku, onHand, onOrder,
-    quantityText: String(quantity),
+    pack: item.purchasePack, stockUnit: item.stockUnit,
+    quantityText: String(Math.floor(suggested / size)),
+    looseText: suggested % size ? String(suggested % size) : undefined,
     quantityHint: reorderPoint === undefined ? undefined
+      : item.purchasePack ? `Suggested ${suggested.toLocaleString("en-US")} ${item.stockUnit ?? "units"} to cover a shortfall of ${quantity.toLocaleString("en-US")}.`
       : `Suggested ${quantity} · Par ${reorderPoint} − on hand ${onHand} − on order ${onOrder} (minimum 1, maximum ${STOCK_MAX_QUANTITY.toLocaleString("en-US")})`,
   };
 }
 
 type HoldRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
 
-function buildRequestSnapshotKey(needBy: string, note: string, lines: readonly { variantId: string; quantityText: string }[]): string {
+function buildRequestSnapshotKey(needBy: string, note: string, lines: readonly StockLineDraft[]): string {
   return JSON.stringify({
     needBy,
     note: note.trim(),
-    lines: lines.map((line) => ({ variantId: line.variantId, quantityText: line.quantityText.trim() })),
+    lines: lines.map((line) => ({ variantId: line.variantId, quantityText: line.quantityText.trim(), looseText: line.looseText?.trim(), pack: line.pack })),
   });
 }
 
@@ -230,14 +238,14 @@ export function RequestEditorSheet({
       setError("Add at least one item to request.");
       return;
     }
-    const payloadLines: { variantId: Id<"productVariants">; quantity: number }[] = [];
+    const payloadLines: { variantId: Id<"productVariants">; quantity: number; pack?: StockLineDraft["pack"] }[] = [];
     for (const line of lines) {
-      const parsed = parseWholeQuantity(line.quantityText, { allowZero: false });
+      const parsed = parsePurchaseQuantity(line);
       if (!parsed.ok || !parsed.value) {
         errs[line.variantId] = { quantity: parsed.ok ? "Required" : parsed.error };
         firstInvalidId ??= `pr-line-qty-${line.variantId}`;
       } else {
-        payloadLines.push({ variantId: line.variantId, quantity: parsed.value });
+        payloadLines.push({ variantId: line.variantId, pack: line.pack, quantity: parsed.value });
       }
     }
     setLineErrors(errs);
@@ -558,7 +566,7 @@ export function OrderEditorSheet({
       return (
         !init ||
         init.variantId !== line.variantId ||
-        init.quantityText !== line.quantityText ||
+        init.quantityText !== line.quantityText || init.looseText !== line.looseText ||
         (init.unitCostText ?? "") !== (line.unitCostText ?? "")
       );
     });
@@ -587,13 +595,14 @@ export function OrderEditorSheet({
     const payloadLines: {
       variantId: Id<"productVariants">;
       quantity: number;
+      pack?: StockLineDraft["pack"];
       unitCost?: number;
       requestLineId?: Id<"purchaseRequestLines">;
       priceTbc?: boolean;
     }[] = [];
 
     for (const line of lines) {
-      const qtyParsed = parseWholeQuantity(line.quantityText, { allowZero: false, max: line.maxQuantity });
+      const qtyParsed = parsePurchaseQuantity(line);
       const costParsed = parseOptionalSatang(line.unitCostText ?? "");
       if (!qtyParsed.ok || !qtyParsed.value) {
         errs[line.variantId] = { ...(errs[line.variantId] ?? {}), quantity: qtyParsed.ok ? "Required" : qtyParsed.error };
@@ -606,7 +615,7 @@ export function OrderEditorSheet({
       if (qtyParsed.ok && qtyParsed.value && costParsed.ok) {
         payloadLines.push({
           variantId: line.variantId,
-          quantity: qtyParsed.value,
+          quantity: qtyParsed.value, pack: line.pack,
           ...(costParsed.value !== undefined ? { unitCost: costParsed.value } : {}),
           ...(costParsed.value === undefined && tbc.has(line.variantId) ? { priceTbc: true } : {}),
           ...(line.requestLineId ? { requestLineId: line.requestLineId as Id<"purchaseRequestLines"> } : {}),
@@ -818,7 +827,7 @@ export function OrderEditorSheet({
               variantLabel: item.label,
               sku: item.sku,
               onHand: item.onHand,
-              onOrder: item.onOrder,
+              onOrder: item.onOrder, pack: item.purchasePack, stockUnit: item.stockUnit,
               quantityText: "1",
               unitCostText: "",
             })),

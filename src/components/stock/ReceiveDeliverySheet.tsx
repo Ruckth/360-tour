@@ -18,6 +18,7 @@ import {
   expiredLotRefusal,
   lotExpiryCheck,
   parseOptionalSatang,
+  parsePurchaseQuantity, purchaseDraft,
   parseStockError,
   type RejectReasonCodeValue,
   parseWholeQuantity,
@@ -152,6 +153,8 @@ export function ReceiveDeliverySheet({
   );
 
   // PO line inputs (blank by default)
+  const [looseAcceptedByLine, setLooseAcceptedByLine] = useState<Record<string, string>>({});
+  const [looseRejectedByLine, setLooseRejectedByLine] = useState<Record<string, string>>({});
   const [acceptedByLine, setAcceptedByLine] = useState<Record<string, string>>({});
   const [rejectedByLine, setRejectedByLine] = useState<Record<string, string>>({});
   const [rejectReasonByLine, setRejectReasonByLine] = useState<Record<string, string>>({});
@@ -326,6 +329,8 @@ export function ReceiveDeliverySheet({
 
   const isDirty = useMemo(() => {
     const hasPoValues =
+      Object.values(looseAcceptedByLine).some(v => v.trim() !== "") ||
+      Object.values(looseRejectedByLine).some(v => v.trim() !== "") ||
       Object.values(acceptedByLine).some((v) => v.trim() !== "") ||
       Object.values(rejectedByLine).some((v) => v.trim() !== "") ||
       Object.values(rejectReasonByLine).some((v) => v.trim() !== "") ||
@@ -337,7 +342,7 @@ export function ReceiveDeliverySheet({
         return (
           !init ||
           init.variantId !== line.variantId ||
-          line.quantityText !== init.quantityText ||
+          line.quantityText !== init.quantityText || line.looseText !== init.looseText ||
           (line.unitCostText ?? "") !== (init.unitCostText ?? "")
         );
       });
@@ -357,7 +362,7 @@ export function ReceiveDeliverySheet({
       heldLines.length > 0
     );
   }, [
-    acceptedByLine,
+    acceptedByLine, looseAcceptedByLine, looseRejectedByLine,
     rejectedByLine,
     rejectReasonByLine,
     rejectCodeByLine,
@@ -376,9 +381,15 @@ export function ReceiveDeliverySheet({
 
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
 
+  function acceptedUnits(line: { _id: string; pack?: StockLineDraft["pack"] }) {
+    const qty = parsePurchaseQuantity({ pack: line.pack, quantityText: acceptedByLine[line._id] ?? "", looseText: looseAcceptedByLine[line._id] });
+    return qty.ok ? qty.value ?? 0 : 0;
+  }
+
   function receiveAllRemaining() {
     if (!orderDetail) return;
     const next: Record<string, string> = {};
+    const loose: Record<string, string> = {};
     for (const line of orderDetail.lines) {
       if (line.due > 0) {
         const selectedHoldId = selectedHoldByLine[line._id];
@@ -386,10 +397,15 @@ export function ReceiveDeliverySheet({
           ? eligibleHoldsByLine.get(line._id)?.find((h) => h.holdId === selectedHoldId)
           : undefined;
         const cap = hold ? Math.min(line.due, hold.remaining) : line.due;
-        if (cap > 0) next[line._id] = String(cap);
+        if (cap > 0) {
+          const draft = purchaseDraft(cap, line);
+          next[line._id] = draft.quantityText;
+          if (draft.looseText) loose[line._id] = draft.looseText;
+        }
       }
     }
     setAcceptedByLine(next);
+    setLooseAcceptedByLine(loose);
     setPoLineErrors({});
     setOpKey(createOperationKey("recv"));
   }
@@ -489,7 +505,7 @@ export function ReceiveDeliverySheet({
         return;
       }
       const { lineInputs, acceptedSummary, errors: nextPoErrors, firstInvalidId } = buildOrderReceiptLines(orderDetail, {
-        acceptedByLine, rejectedByLine, rejectReasonByLine, rejectCodeByLine, selectedHoldByLine,
+        acceptedByLine, rejectedByLine, looseAcceptedByLine, looseRejectedByLine, rejectReasonByLine, rejectCodeByLine, selectedHoldByLine,
         lotCodeByKey, lotExpiryByKey, trackedVariantIds, eligibleHoldsByLine, expiredLotMessage,
       });
 
@@ -545,7 +561,7 @@ export function ReceiveDeliverySheet({
     let firstDirectInvalidId: string | undefined;
     const directPayload: FunctionArgs<typeof api.commerce.purchasing.receiveWithoutOrder>["lines"] = [];
     for (const line of directLines) {
-      const qtyParsed = parseWholeQuantity(line.quantityText, { allowZero: false });
+      const qtyParsed = parsePurchaseQuantity(line);
       const costParsed = parseOptionalSatang(line.unitCostText ?? "");
       const isTracked = trackedVariantIds.has(line.variantId);
       const lotCode = (lotCodeByKey[line.variantId] ?? "").trim();
@@ -574,7 +590,7 @@ export function ReceiveDeliverySheet({
       if (qtyParsed.ok && qtyParsed.value && costParsed.ok && !errs[line.variantId]) {
         directPayload.push({
           variantId: line.variantId,
-          accepted: qtyParsed.value,
+          accepted: qtyParsed.value, pack: line.pack,
           ...(costParsed.value !== undefined ? { unitCost: costParsed.value } : {}),
           ...(isTracked && lotCode && lotExpiry ? { lotReceipt: { code: lotCode, expiresAt: resortMidnight(lotExpiry) } } : {}),
         });
@@ -670,6 +686,8 @@ export function ReceiveDeliverySheet({
     setSelectedOrderId(orderId);
     setReviewedOrder(null);
     setAcceptedByLine({});
+    setLooseAcceptedByLine({});
+    setLooseRejectedByLine({});
     setRejectedByLine({});
     setRejectReasonByLine({});
     setRejectCodeByLine({});
@@ -683,8 +701,11 @@ export function ReceiveDeliverySheet({
 
   const totalAccepted =
     mode === "po"
-      ? (orderDetail?.lines ?? []).reduce((sum, line) => sum + (Number(acceptedByLine[line._id] ?? 0) || 0), 0)
-      : directLines.reduce((sum, line) => sum + (Number(line.quantityText) || 0), 0);
+      ? (orderDetail?.lines ?? []).reduce((sum, line) => sum + acceptedUnits(line), 0)
+      : directLines.reduce((sum, line) => {
+          const qty = parsePurchaseQuantity(line);
+          return sum + (qty.ok ? qty.value ?? 0 : 0);
+        }, 0);
   const totalHeld = heldLines.reduce((sum, h) => sum + (Number(h.quantityText) || 0), 0);
 
   function addDirectItems(items: BalancePickerRow[]) {
@@ -696,9 +717,9 @@ export function ReceiveDeliverySheet({
         variantLabel: item.label,
         sku: item.sku,
         onHand: item.onHand,
-        onOrder: item.onOrder,
+        onOrder: item.onOrder, pack: item.purchasePack, stockUnit: item.stockUnit,
         lotTracked: item.lotTracked,
-        quantityText: followUp ? String(followUp.quantity) : "",
+        ...(followUp ? purchaseDraft(followUp.quantity, { pack: item.purchasePack, item }) : { quantityText: "" }),
         unitCostText: "",
       })),
     ]);
@@ -802,6 +823,8 @@ export function ReceiveDeliverySheet({
               reviewedOrder={reviewedOrder}
               isOrderStale={isOrderStale}
               acceptedByLine={acceptedByLine}
+              looseAcceptedByLine={looseAcceptedByLine}
+              looseRejectedByLine={looseRejectedByLine}
               rejectedByLine={rejectedByLine}
               rejectReasonByLine={rejectReasonByLine}
               selectedHoldByLine={selectedHoldByLine}
@@ -823,7 +846,7 @@ export function ReceiveDeliverySheet({
                 const errors: PoLineFieldErrors = {};
                 let firstExceeding: string | undefined;
                 for (const change of changes) {
-                  const typed = Number((acceptedByLine[change.lineId] ?? "").trim() || "0");
+                  const typed = acceptedUnits(orderDetail.lines.find(line => line._id === change.lineId)!);
                   if (Number.isFinite(typed) && typed > change.after) {
                     errors[change.lineId] = { accepted: `Due changed ${change.before} → ${change.after}. Enter ${change.after} or less, or hold the excess.` };
                     firstExceeding ??= `po-acc-${change.lineId}`;
@@ -845,12 +868,12 @@ export function ReceiveDeliverySheet({
                 }
               }}
               onReceiveAllRemaining={receiveAllRemaining}
-              onAcceptedChange={(lineId, val) => {
-                setAcceptedByLine((curr) => ({ ...curr, [lineId]: val }));
+              onAcceptedChange={(lineId, val, loose) => {
+                (loose ? setLooseAcceptedByLine : setAcceptedByLine)((curr) => ({ ...curr, [lineId]: val }));
                 setPoLineErrors((curr) => curr[lineId]?.accepted ? { ...curr, [lineId]: { ...curr[lineId], accepted: undefined } } : curr);
                 setOpKey(createOperationKey("recv"));
               }}
-              onRejectedChange={(lineId, val) => { setRejectedByLine((curr) => ({ ...curr, [lineId]: val })); setOpKey(createOperationKey("recv")); }}
+              onRejectedChange={(lineId, val, loose) => { (loose ? setLooseRejectedByLine : setRejectedByLine)((curr) => ({ ...curr, [lineId]: val })); setOpKey(createOperationKey("recv")); }}
               onRejectReasonChange={(lineId, val) => { setRejectReasonByLine((curr) => ({ ...curr, [lineId]: val })); setOpKey(createOperationKey("recv")); }}
               rejectCodeByLine={rejectCodeByLine}
               onRejectCodeChange={(lineId, code) => {

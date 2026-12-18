@@ -1,3 +1,4 @@
+import { purchaseValue } from "convex/shared/commerce/stock";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
@@ -37,6 +38,7 @@ import {
   createOperationKey,
   HOLD_STATUS_META,
   invoiceVariance,
+  purchaseQuantity,
   parseStockError,
   PROBLEM_STATUS_META,
   RECEIPT_KIND_META,
@@ -315,25 +317,25 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                       ) : null}
                     </td>
                     <td data-label="Accepted" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {line.accepted}
+                      {purchaseQuantity(line.accepted, line)}
                     </td>
                     <td data-label="Rejected" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {line.rejected}
+                      {purchaseQuantity(line.rejected, line)}
                     </td>
                     <td data-label="Corrected / Returned" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono text-xs tabular-nums lg:text-right")}>
-                      {line.corrected} / {line.returned}
+                      {purchaseQuantity(line.corrected, line)} / {purchaseQuantity(line.returned, line)}
                     </td>
                     <td data-label="Eligible" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono font-semibold tabular-nums lg:text-right")}>
-                      {line.eligible}
+                      {purchaseQuantity(line.eligible, line)}
                     </td>
                     {seeCost ? (
                       <td data-label="Unit cost" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                        {line.unitCost === undefined ? "—" : formatMoney(line.unitCost)}
+                        {line.unitCost === undefined ? "—" : formatMoney(line.unitCost) + (line.pack ? ` / ${line.pack.label}` : "")}
                       </td>
                     ) : null}
                     {seeCost ? (
                       <td data-label="Line value" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                        {line.unitCost === undefined ? "—" : formatMoney(line.accepted * line.unitCost)}
+                        {line.unitCost === undefined ? "—" : formatMoney(purchaseValue(line.accepted, line).value)}
                       </td>
                     ) : null}
                     <td className={cn(STOCK_TABLE.cell, "lg:text-right")}>
@@ -840,7 +842,7 @@ function ReportReceiptLineProblemSheet({
         <>
           <SheetTitle>Report a problem · {receiptReference}</SheetTitle>
           <SheetDescription>
-            {line.item.productName} · {line.item.variantLabel} (accepted {line.accepted})
+            {line.item.productName} · {line.item.variantLabel} (accepted {purchaseQuantity(line.accepted, line)})
           </SheetDescription>
         </>
       }

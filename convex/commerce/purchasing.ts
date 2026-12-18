@@ -2,6 +2,7 @@
  * Stock › Purchasing endpoints. Every call authenticates staff for the selected branch, then the handler checks the
  * current stock permission for the record's branch before any replay lookup. Writes require an operation key.
  */
+import { purchasePack } from '../shared/commerce/stock';
 import { omit } from 'convex-helpers';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { v } from 'convex/values';
@@ -69,7 +70,7 @@ export const permissionsValidator = v.object({
 });
 /** Approver context for one request line at the request's branch. `lastUnitCost` is for branch-wide roles only. */
 export const requestLineContextValidator = v.object({
-  onHand: v.number(), onOrder: v.number(), otherDemand: v.number(), lastUnitCost: v.optional(v.number()),
+  onHand: v.number(), onOrder: v.number(), otherDemand: v.number(), lastUnitCost: v.optional(v.number()), lastPack: v.optional(purchasePack),
 });
 export const historyRowValidator = v.object({
   ...system('purchaseEvents'), entity: purchasingEntity, entityId: v.string(), branchId: v.optional(v.id('branches')),
@@ -150,7 +151,7 @@ export const copyPurchaseRequest = staffMutation({
   handler: (ctx, args) => copyRequest(ctx, ctx.staff, args),
 });
 
-const requestLineInput = v.object({ variantId: v.id('productVariants'), quantity: v.number() });
+const requestLineInput = v.object({ pack: v.optional(purchasePack), variantId: v.id('productVariants'), quantity: v.number() });
 const transition = { requestId: v.id('purchaseRequests'), expectedRevision: v.number(), ...key };
 
 export const saveRequest = staffMutation({
@@ -236,7 +237,7 @@ export const order = staffQuery({
     sourceRequest: v.union(v.object({ id: v.id('purchaseRequests'), reference: v.string(), status: requestStatus }), v.null()),
     /** Approved source-request lines an amendment may add (not yet on the order, approval left). */
     addableRequestLines: v.array(v.object({
-      requestLineId: v.id('purchaseRequestLines'), variantId: v.id('productVariants'), item: itemSnapshot, available: v.number(),
+      requestLineId: v.id('purchaseRequestLines'), variantId: v.id('productVariants'), item: itemSnapshot, pack: v.optional(purchasePack), available: v.number(),
     })),
     /** Branch over-delivery tolerance (whole percent, 0 = off) the receive form previews against. */
     overReceiptTolerancePct: v.number(),
@@ -293,7 +294,7 @@ export const saveOrder = staffMutation({
     expectedDate: v.optional(v.string()), supplierReference: v.optional(v.string()), note: v.optional(v.string()),
     replacesReturnId: v.optional(v.id('supplierReceiptAdjustments')), forHoldId: v.optional(v.id('purchaseHolds')),
     lines: v.array(v.object({
-      variantId: v.id('productVariants'), quantity: v.number(), unitCost: v.optional(v.number()),
+      variantId: v.id('productVariants'), pack: v.optional(purchasePack), quantity: v.number(), unitCost: v.optional(v.number()),
       requestLineId: v.optional(v.id('purchaseRequestLines')), priceTbc: v.optional(v.boolean()),
     })),
     ...key,
@@ -318,7 +319,7 @@ export const amendPurchaseOrder = staffMutation({
     ...orderAction, reason: v.string(), expectedDate: v.optional(v.string()), supplierReference: v.optional(v.string()),
     lines: v.array(v.object({ orderLineId: v.id('purchaseOrderLines'), due: v.optional(v.number()), unitCost: v.optional(v.number()) })),
     addLines: v.optional(v.array(v.object({
-      variantId: v.id('productVariants'), quantity: v.number(), unitCost: v.optional(v.number()),
+      variantId: v.id('productVariants'), pack: v.optional(purchasePack), quantity: v.number(), unitCost: v.optional(v.number()),
       requestLineId: v.optional(v.id('purchaseRequestLines')), priceTbc: v.optional(v.boolean()),
     }))),
   },
@@ -383,7 +384,7 @@ export const receiveWithoutOrder = staffMutation({
   args: {
     ...receiptCommon, branchId: v.id('branches'), supplierId: v.optional(v.id('suppliers')), reason: v.string(),
     bypassOpenOrders: v.optional(v.boolean()),
-    lines: v.array(v.object({ variantId: v.id('productVariants'), accepted: v.number(), unitCost: v.optional(v.number()), ...receiptLotEvidence })),
+    lines: v.array(v.object({ variantId: v.id('productVariants'), pack: v.optional(purchasePack), accepted: v.number(), unitCost: v.optional(v.number()), ...receiptLotEvidence })),
   },
   returns: purchasingResult,
   handler: (ctx, args) => receiveDirect(ctx, ctx.staff, args),
