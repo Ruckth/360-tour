@@ -36,7 +36,8 @@ export function StockSectionShell({ children }: { children: ReactNode }) {
               {ADMIN_STOCK_PAGES.map(({ id, label }) => {
                 const current = segment === id;
                 return (
-                  <li key={id} className="shrink-0">
+                  // relative: the sr-only "Transfers &" is absolute; positioned here, the row clips it instead of widening the page.
+                  <li key={id} className="relative shrink-0">
                     <Link
                       href={adminStockPath(id)}
                       aria-current={current ? "page" : undefined}
