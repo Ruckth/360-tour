@@ -2,6 +2,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
+import { editorSupplies, usedSupplies } from './private/serviceSupplies';
 import { adminQuery } from '../auth/model';
 import { appointmentAddOns } from './private/addOns';
 import { appointmentAddOnsMinutes, notFreeForExtra } from '../shared/serviceAddOns';
@@ -17,6 +18,16 @@ import { addDays } from '../shared/dates';
 import { MAX_ACTIVE_CALENDAR_STAFF, MAX_ARCHIVED_CALENDAR_STAFF } from '../shared/calendarColors';
 import { DAY, MINUTE, SELECTED_STAFF_READ_LIMIT, ScheduleBlock, adminStarts, assertPageSize, boundedStaff, countUpcoming, loadAppointment } from './private/administration';
 import { refuse } from '../shared/refuse';
+
+export const serviceSupplies = adminQuery({
+  args: { serviceId: v.id('services') },
+  handler: (ctx, { serviceId }) => editorSupplies(ctx, serviceId),
+});
+
+export const appointmentSupplies = adminQuery({
+  args: { appointmentId: v.id('appointments') },
+  handler: (ctx, { appointmentId }) => usedSupplies(ctx, appointmentId),
+});
 
 export const listStaff = adminQuery({
 	args: { includeArchived: v.optional(v.boolean()) },

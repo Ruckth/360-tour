@@ -11,6 +11,7 @@ import { AppointmentIntakeDetails } from "@/components/admin/AppointmentIntakeDe
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
+import type { FunctionReturnType } from "convex/server";
 import {
   appointmentRevision,
   canBookAgain,
@@ -67,6 +68,14 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
       <dd className="min-w-0 break-words text-foreground">{children}</dd>
     </div>
   );
+}
+
+type Shortage = NonNullable<FunctionReturnType<typeof api.services.admin.appointmentSupplies>[number]["shortage"]>;
+
+function shortageNote(posted: number, { quantity, unpostedQuantity }: Shortage) {
+  return unpostedQuantity > 0
+    ? `${posted ? `Only ${posted}` : "None"} of ${quantity} deducted: not enough free stock. Flagged for recount.`
+    : "Stock went below zero. Flagged for recount.";
 }
 
 type StatusAction = "arrived" | "in_service" | "completed" | "no_show";
@@ -142,6 +151,8 @@ export function AppointmentSheet({
   const staffName = (id: string) => staffById.get(id)?.name ?? "Former staff member";
   const addOns = appointment?.addOns ?? [];
   const catalogue = useQuery(api.services.addOns.listAddOns, appointment ? {} : "skip");
+  // Only a completed visit has taken supplies from stock.
+  const suppliesUsed = useQuery(api.services.admin.appointmentSupplies, appointment?.status === "completed" ? { appointmentId: appointment._id } : "skip");
   // Undefined while the add-ons load, so Change add-ons doesn't call a booked one "no longer offered".
   const offered = catalogue === undefined ? undefined : service ? addOnsForService(catalogue, service).map((addOn) => ({ id: addOn._id, name: addOn.name, minutes: addOn.durationMin, price: addOn.price })) : [];
   const lock = appointment ? addOnsLock(appointment, service, now, finance?.openOrderNumber) : null;
@@ -297,6 +308,21 @@ export function AppointmentSheet({
                     </span>
                   </Detail>
                   {addOns.length ? <Detail label="Total">{formatMoney(appointmentTotalPrice(appointment), appointment.currency)}</Detail> : null}
+                  {suppliesUsed?.length ? (
+                    <Detail label="Supplies used">
+                      <ul className="grid gap-1.5">
+                        {suppliesUsed.map((line) => (
+                          <li key={line.variantId}>
+                            <span className="flex items-start justify-between gap-3">
+                              <span className="min-w-0">{[line.productName, line.label].filter(Boolean).join(" · ")}</span>
+                              <span className="shrink-0 tabular-nums">× {line.postedQuantity}</span>
+                            </span>
+                            {line.shortage ? <span className="block text-xs text-amber-700 dark:text-amber-300">{shortageNote(line.postedQuantity, line.shortage)}</span> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </Detail>
+                  ) : null}
                   {appointment.cancelledAt ? (
                     <Detail label="Cancelled">
                       {staffDateTime(appointment.cancelledAt)}

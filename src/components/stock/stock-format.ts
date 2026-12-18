@@ -274,6 +274,7 @@ export const PROBLEM_STATUS_META: Record<StockProblemStatus, { label: string; to
 
 export const MOVEMENT_KIND_META: Record<StockMovementKind, { label: string; tone: Tone }> = {
   opening: { label: "Opening stock", tone: "info" },
+  service_use: { label: "Service use", tone: "neutral" },
   sale: { label: "Sale", tone: "neutral" },
   room_bill: { label: "Room bill", tone: "neutral" },
   taken_back: { label: "Taken back", tone: "info" },

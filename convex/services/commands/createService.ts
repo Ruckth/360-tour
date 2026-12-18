@@ -1,4 +1,5 @@
 import { v } from 'convex/values';
+import { replaceSupplies, supplyList } from '../private/serviceSupplies';
 import { adminMutation } from '../../auth/model';
 import { serviceOptionArgs } from '../validators';
 import { attachServiceImage, logService, required, validateService, validateStaffIds } from '../private/administration';
@@ -6,12 +7,12 @@ import { refuse } from '../../shared/refuse';
 import { assertServiceFitsAddOns } from '../private/addOns';
 
 export const createService = adminMutation({
-	args: { slug: v.string(), name: v.string(), description: v.string(), category: v.string(), ...serviceOptionArgs, bufferMin: v.number(), currency: v.string(), staffIds: v.array(v.id('staff')), imageStorageId: v.optional(v.id('_storage')) },
+	args: { supplies: v.optional(supplyList), slug: v.string(), name: v.string(), description: v.string(), category: v.string(), ...serviceOptionArgs, bufferMin: v.number(), currency: v.string(), staffIds: v.array(v.id('staff')), imageStorageId: v.optional(v.id('_storage')) },
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const slug = required(args.slug, 'Slug').toLowerCase();
 		if (await ctx.db.query('services').withIndex('by_slug', (q) => q.eq('slug', slug)).first()) refuse('refused', 'Service slug already exists');
-		const { options, defaultDurationMin, durationMin, price, rangedPrice, ...fields } = args;
+		const { supplies, options, defaultDurationMin, durationMin, price, rangedPrice, ...fields } = args;
 		const terms = validateService({ options, defaultDurationMin, durationMin, price, rangedPrice, bufferMin: args.bufferMin });
 		await validateStaffIds(ctx, args.staffIds);
 		const now = Date.now();
@@ -25,6 +26,7 @@ export const createService = adminMutation({
 		// A new service in a category with add-ons takes them on, so it must fit in one day with them.
 		await assertServiceFitsAddOns(ctx, created);
 		await logService(ctx, null, created, admin.email, 'created');
+		if (supplies) await replaceSupplies(ctx, id, supplies, admin.email);
 		return id;
 	}
 });

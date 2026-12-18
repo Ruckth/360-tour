@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
+import { replaceSupplies, supplyList } from '../private/serviceSupplies';
 import { adminMutation } from '../../auth/model';
 import { catalogueRevision, recordCatalogueEdit } from '../../commerce/model';
 import { deleteUnreferencedPhoto } from '../private/photos';
@@ -11,15 +12,16 @@ import { serviceOptionArgs } from '../validators';
 import { refuse } from '../../shared/refuse';
 
 export const updateService = adminMutation({
-	args: { serviceId: v.id('services'), slug: v.optional(v.string()), name: v.optional(v.string()), description: v.optional(v.string()), category: v.optional(v.string()), ...serviceOptionArgs, bufferMin: v.optional(v.number()), currency: v.optional(v.string()), staffIds: v.optional(v.array(v.id('staff'))), status: v.optional(serviceStatus),
+	args: { supplies: v.optional(supplyList), serviceId: v.id('services'), slug: v.optional(v.string()), name: v.optional(v.string()), description: v.optional(v.string()), category: v.optional(v.string()), ...serviceOptionArgs, bufferMin: v.optional(v.number()), currency: v.optional(v.string()), staffIds: v.optional(v.array(v.id('staff'))), status: v.optional(serviceStatus),
 		// An uploaded photo to attach, or null to remove the photo. Omitted keeps the current one.
 		imageStorageId: v.optional(v.union(v.id('_storage'), v.null())), expectedRevision: v.optional(v.number()) },
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const service = await ctx.db.get(args.serviceId);
 		if (!service) refuse('not_found', 'Service not found');
-		const { serviceId, imageStorageId, expectedRevision, options, defaultDurationMin, durationMin, price, rangedPrice, ...changes } = args;
+		const { supplies, serviceId, imageStorageId, expectedRevision, options, defaultDurationMin, durationMin, price, rangedPrice, ...changes } = args;
 		const target = { targetType: 'service', targetId: serviceId } as const;
+		if (supplies && expectedRevision === undefined) refuse('refused', 'Review the latest supplies before saving.');
 		const revision = catalogueRevision(target, service, expectedRevision);
 		const slug = changes.slug !== undefined ? required(changes.slug, 'Slug').toLowerCase() : service.slug;
 		const duplicate = await ctx.db.query('services').withIndex('by_slug', (q) => q.eq('slug', slug)).first();
@@ -55,6 +57,7 @@ export const updateService = adminMutation({
 		const next = { ...service, ...patch };
 		await assertServiceFitsAddOns(ctx, next);
 		if (hasRangedPrice(next)) await dropRangedService(ctx, serviceId, admin.email);
+		if (supplies) await replaceSupplies(ctx, serviceId, supplies, admin.email);
 		const edit = await prepareServiceEdit(ctx, service, patch, admin.email);
 		await recordCatalogueEdit(ctx, admin.email, target, revision, edit);
 		// Last, and in this transaction: a failed save rolls the delete back and keeps the old photo.

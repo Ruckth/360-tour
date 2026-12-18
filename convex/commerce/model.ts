@@ -16,3 +16,4 @@ export { readStockReturnLots } from './private/stockExpansionLedger';
 export { canReadStockPolicyHistory, readSellMode } from './private/stockAccess';
 export { readCountPause, type CountPause } from './private/stockCount';
 export { recordOversell } from './private/stockExceptions';
+export { readServiceUse, readSupplyItem, recordServiceUse, reverseServiceUse } from './private/serviceUse';

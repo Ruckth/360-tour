@@ -1,3 +1,4 @@
+import { syncServiceUse } from './serviceSupplies';
 import { deliveryCostVersion } from './costSchedule';
 import { MAX_TIME_OFF_DAYS } from '../../shared/timeOff';
 import type { DayPlan } from '../../shared/serviceScheduleTypes';
@@ -434,6 +435,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	}
 	const confirmationCode = demoCode('SVC', appointmentId);
 	await ctx.db.patch(appointmentId, { confirmationCode });
+	if (completed) await syncServiceUse(ctx, { appointmentId, confirmationCode, actor, serviceId: service._id, revision: 0 });
 	const snapshot = { staffId: chosen._id, staffName: chosen.name, serviceId: service._id, serviceName: service.name, start: input.start, end, blockedUntil, status, paymentStatus: 'unpaid', price: option.price, currency: service.currency, ...(addOns.length ? { addOns } : {}), guestName, guestPhone, guestEmail: guestEmail ?? null, warnings: review.warnings };
 	const audit = { appointmentId, at: Date.now(), actor, kind: 'details' as const, currencyBefore: service.currency, currencyAfter: service.currency,
 		...(reason ? { reason } : {}), changes: [

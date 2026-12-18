@@ -41,3 +41,5 @@ export function purchaseValue(
   const rounded = shifted < 0n ? (shifted - size + 1n) / size : shifted / size;
   return { value: Number(rounded), remainder: Number(numerator - rounded * size) };
 }
+
+export const SERVICE_SUPPLY_LIMIT = 20;

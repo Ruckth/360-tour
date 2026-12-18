@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDateTime } from "@/shared/format/dates";
+import { staffCalendarHref } from "@/lib/staff-links";
 import {
   CORRECTION_REASON_CHIPS,
   createOperationKey,
@@ -511,6 +512,12 @@ export function MovementInspectSheet({
                 <ButtonLink href={`/admin/receipt/${detail.orderId}`} variant="outline" size="sm">
                   <ExternalLink aria-hidden className="size-4" />
                   Open sales receipt
+                </ButtonLink>
+              ) : null}
+              {detail.sourceId && (detail.kind === "service_use" || detail.reasonCode === "service_use") ? (
+                <ButtonLink href={staffCalendarHref({ appointmentId: detail.sourceId })} variant="outline" size="sm">
+                  <ExternalLink aria-hidden className="size-4" />
+                  Open appointment
                 </ButtonLink>
               ) : null}
               {detail.receiptId ? (

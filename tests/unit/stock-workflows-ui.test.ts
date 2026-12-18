@@ -21,6 +21,7 @@ import { OrderEditorSheet, RequestEditorSheet } from "@/components/stock/Purchas
 import { purchasingDetailHref, validatePurchasingSearch } from "@/components/stock/purchasing-location";
 import { ReceiveDeliverySheet } from "@/components/stock/ReceiveDeliverySheet";
 import { MovementInspectSheet } from "@/components/stock/MovementInspectSheet";
+import { ServiceSuppliesEditor, useServiceSupplies } from "@/components/admin/ServiceSuppliesEditor";
 import { StockActivityView } from "@/components/stock/StockActivityView";
 import { StockAdjustSheet } from "@/components/stock/StockBalanceSheets";
 import { StockBalancesView } from "@/components/stock/StockBalancesView";
@@ -844,6 +845,45 @@ describe("Stock UI components and workflow regressions", () => {
       }),
     );
     expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("adds, validates, edits and removes a service supply without reading branch balances", async () => {
+    const item = { variantId: "oil", productName: "Massage oil", label: "Standard", sku: "OIL" };
+    mockConvex.paginated.mockImplementation(name => ({
+      results: name === "commerce/stock:supplyItems" ? [item] : [], status: "Exhausted", loadMore: vi.fn(),
+    }));
+    function Editor() {
+      const supplies = useServiceSupplies();
+      return createElement("div", null, createElement(ServiceSuppliesEditor, { supplies, disabled: false }),
+        createElement("output", null, JSON.stringify(supplies.payload)));
+    }
+    const button = (label: string) => [...document.querySelectorAll("button")].find(row => row.textContent === label)!;
+    await act(async () => root.render(wrap(createElement(Editor))));
+    await act(async () => button("Add supply").click());
+    await act(async () => button("Massage oilStandard · SKU OIL").click());
+    const quantity = document.querySelector<HTMLInputElement>('input[aria-label^="Quantity for"]')!;
+    expect(quantity.value).toBe("1");
+    await act(async () => setInputValue(quantity, "0"));
+    expect(document.body.textContent).toContain("Enter a whole quantity");
+    await act(async () => setInputValue(quantity, "20"));
+    expect(document.querySelector("output")?.textContent).toBe(JSON.stringify([{ variantId: "oil", quantity: 20 }]));
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Remove Massage oil · Standard"]')!.click());
+    expect(document.querySelector("output")?.textContent).toBe("[]");
+  });
+
+  it("filters Service use and opens the appointment from both Activity layouts", async () => {
+    mockConvex.query.mockImplementation(name => name === "commerce/stock:access" ? { read: true } : undefined);
+    mockConvex.paginated.mockImplementation(name => ({
+      results: name === "commerce/stock:listActivity" ? [{
+        _id: "move", kind: "service_use", itemLabel: "Massage oil", sourceId: "visit_1", sourceRef: "SVC-123",
+        createdAt: Date.now(), delta: -20, before: 50, after: 30,
+      }] : [], status: "Exhausted", loadMore: vi.fn(),
+    }));
+    await act(async () => root.render(wrap(createElement(StockActivityView))));
+    const links = document.querySelectorAll('a[href="/admin/staff/calendar?appointment=visit_1"]');
+    expect([...links].map(link => link.textContent)).toEqual(["Service use · SVC-123", "Service use · SVC-123"]);
+    await chooseOption(document.querySelector<HTMLElement>('[aria-label="Movement type"]')!, "Service use");
+    expect(mockConvex.paginated).toHaveBeenCalledWith("commerce/stock:listActivity", expect.objectContaining({ kind: "service_use" }));
   });
 
   it("resets a linked activity item in one action and removes the old filter on reload", async () => {

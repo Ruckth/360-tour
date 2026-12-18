@@ -7,6 +7,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { flags } from '../../lib/env';
 import { scheduleCommission, sourceRule } from './pay/ledger';
+import { syncServiceUse } from './serviceSupplies';
 import { deliveryCostVersion } from './costSchedule';
 import { appointmentRevision } from '../../shared/appointmentWindow';
 import { appointmentLookupFields } from './serviceSlots';
@@ -111,6 +112,15 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 			? await deliveryCostVersion(ctx, patch.serviceId ?? appointment.serviceId, patch.end ?? appointment.end) : {})}
 		: {};
 	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined}), revision: appointmentRevision(appointment) + 1 });
+	const wasCompleted = appointment.status === 'completed';
+	const completed = (patch.status ?? appointment.status) === 'completed';
+	const serviceId = patch.serviceId ?? appointment.serviceId;
+	if (completed !== wasCompleted || (completed && serviceId !== appointment.serviceId)) {
+		await syncServiceUse(ctx, {
+			appointmentId: appointment._id, confirmationCode: appointment.confirmationCode, actor: entry.actor,
+			revision: appointmentRevision(appointment) + 1, serviceId: completed ? serviceId : undefined,
+		});
+	}
 	// Completion, payments, refunds and costs feed the visit customer's value (attendee, else the report customer); notes don't.
 	if (VALUE_FIELDS.some(field => field in patch && JSON.stringify(patch[field] ?? null) !== JSON.stringify(appointment[field] ?? null))) {
 		const nextAttendee = 'attendeeId' in patch ? patch.attendeeId : appointment.attendeeId;

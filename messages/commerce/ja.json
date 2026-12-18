@@ -1121,6 +1121,7 @@
             "writtenOff": "廃棄",
             "adjusted": "在庫調整",
             "correction": "取り消し",
+            "serviceUse": "施術で使用",
             "supplierReturn": "仕入先へ返品"
           },
           "reasons": {
