@@ -633,6 +633,7 @@ describe("Stock UI components and workflow regressions", () => {
       "Balances",
       "Counts",
       "Activity",
+      "Valuation",
       "Products",
       "Purchasing",
       "Transfers & Lots",

@@ -1799,6 +1799,52 @@
           "elsewhere": "Questo inventario è aperto in un'altra scheda.",
           "useHere": "Usalo qui"
         }
+      },
+      "valuation": {
+        "methods": {
+          "fifo": "FIFO",
+          "average": "Media ponderata"
+        },
+        "methodHelp": {
+          "fifo": "Primo entrato, primo uscito. Ogni vendita o servizio usa il costo della merce più vecchia sullo scaffale, così ciò che resta è valutato ai tuoi prezzi più recenti.",
+          "average": "Media ponderata. Ogni consegna confluisce in un unico costo medio per articolo in ogni sede, così ogni unità sullo scaffale ha lo stesso costo."
+        },
+        "since": "{method} · dal {date}",
+        "sinceValued": "{method} · dal {date} · giacenze esistenti valutate",
+        "locked": "Bloccato:",
+        "intro": "La valorizzazione dà un costo a ogni unità in magazzino, così vedi quanto vale il magazzino di ogni sede e cosa ha consumato ogni vendita o servizio.",
+        "oneMethod": "L'azienda usa un solo metodo di costo per tutte le sedi e tutti gli articoli. Chiedi al tuo commercialista quale usa la vostra contabilità.",
+        "startOpen": "Avvia la valorizzazione…",
+        "ownerStarts": "La valorizzazione non è ancora iniziata. La avvia il titolare.",
+        "start": {
+          "title": "Avvia la valorizzazione",
+          "description": "Scegli il metodo di costo dell'azienda.",
+          "methodLabel": "Metodo di costo",
+          "fifoOption": "FIFO (consigliato)",
+          "fifoSuggested": "Consigliato se la tua azienda non ha mai indicato le rimanenze in contabilità. Se lo ha fatto, usa il metodo di quella contabilità.",
+          "lockTitle": "Non si può annullare",
+          "lockBody": "Il metodo resta bloccato per tutta l'azienda. Cambiarlo in seguito richiede l'approvazione del Revenue Department, l'agenzia delle entrate thailandese.",
+          "reasonLabel": "Motivo",
+          "reasonPlaceholder": "Scegli o scrivi",
+          "reasons": {
+            "accountant": "Il nostro commercialista ha confermato il metodo",
+            "accounts": "Lo stesso metodo della nostra contabilità"
+          },
+          "reasonRequired": "Inserisci un motivo, per esempio chi ha confermato il metodo.",
+          "submit": "Avvia con {method}",
+          "confirmTitle": "Bloccare {method} per tutta l'azienda?",
+          "confirmBody": "Dopo non potrai più cambiare il metodo di costo nell'app. Cambiarlo in seguito richiede l'approvazione del Revenue Department, l'agenzia delle entrate thailandese.",
+          "confirmLabel": "Blocca {method} e avvia",
+          "started": "Valorizzazione avviata con {method}. Le giacenze esistenti vengono valutate.",
+          "failed": "Impossibile avviare la valorizzazione. Riprova."
+        },
+        "stopped": {
+          "title": "La valutazione delle giacenze esistenti si è fermata",
+          "body": "Si è fermata dopo {count, plural, one {# articolo} other {# articoli}}. Gli articoli non ancora raggiunti non hanno un costo e mancano dai totali.",
+          "resume": "Riprendi",
+          "resumed": "La valutazione delle giacenze esistenti è ripresa.",
+          "failed": "Impossibile riprendere. Riprova."
+        }
       }
     },
     "calendar": {

@@ -16,7 +16,7 @@ export async function readCommerceSettings(ctx: QueryCtx): Promise<CommerceSetti
   const row = await settingsDocument(ctx);
   if (!row) return resolveCommerceSettings(null);
   const { revision, saleSwitches, paymentsMode, cutover, cutoverStartedAt, stockGoLive } = row;
-  return { ...termsOf(row), revision, saleSwitches, paymentsMode, cutover, cutoverStartedAt, stockGoLive };
+  return { ...termsOf(row), revision, saleSwitches, paymentsMode, cutover, cutoverStartedAt, stockGoLive, stockCosting: row.stockCosting };
 }
 
 export function termsOf(settings: CommerceSettings) {

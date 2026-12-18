@@ -23,6 +23,7 @@ import { readStockAccess, type StockPermission } from './stockAccess';
 import { allocationCounts, stockAvailability, type Allocation } from './stockAvailability';
 import { readLotMovement } from './stockExpansionLedger';
 import { readStockLevel, stockRead, writeNewReceiptMovement, writeStockMovement } from './stockLedger';
+import { costInput, receiptValue } from '../../shared/commerce/stockCost';
 
 type HeldInput = { variantId: Id<'productVariants'>; quantity: number; reason: string };
 type DuplicateConfirmation = { receiptId: Id<'supplierReceipts'>; reason: string };
@@ -215,6 +216,8 @@ async function postReceipt(
     const { movementId } = await writeNewReceiptMovement(ctx, lineId, {
       branchId: header.branchId, variantId: line.variantId, delta: line.accepted, kind: movementKind,
       actor: actor.actorKey, actorLabel: actor.actorLabel, reason: header.reason, sourceRef: reference, sourceId: receiptId, ...lot,
+      // Stock valuation: the exact satang purchasing records for these units (pack cost ÷ pack size, with the line's remainder).
+      ...costInput(receiptValue(line.accepted, line)),
     });
     await ctx.db.patch(lineId, { movementId });
     return movementId;

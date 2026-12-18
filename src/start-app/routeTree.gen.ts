@@ -67,6 +67,7 @@ import { Route as AdminStockActivityRouteImport } from './routes/admin.stock.act
 import { Route as AdminStockBalancesRouteImport } from './routes/admin.stock.balances'
 import { Route as AdminStockExpansionRouteImport } from './routes/admin.stock.expansion'
 import { Route as AdminStockProductsRouteImport } from './routes/admin.stock.products'
+import { Route as AdminStockValuationRouteImport } from './routes/admin.stock.valuation'
 import { Route as ApiAdminConfigStatusRouteImport } from './routes/api.admin.config-status'
 import { Route as ApiInternalVillaCacheRouteImport } from './routes/api.internal.villa-cache'
 import { Route as ApiMessagingImageRouteImport } from './routes/api.messaging.image'
@@ -400,6 +401,11 @@ const AdminStockProductsRoute = AdminStockProductsRouteImport.update({
   path: '/products',
   getParentRoute: () => AdminStockRoute,
 } as any)
+const AdminStockValuationRoute = AdminStockValuationRouteImport.update({
+  id: '/valuation',
+  path: '/valuation',
+  getParentRoute: () => AdminStockRoute,
+} as any)
 const ApiAdminConfigStatusRoute = ApiAdminConfigStatusRouteImport.update({
   id: '/api/admin/config-status',
   path: '/api/admin/config-status',
@@ -641,6 +647,7 @@ export interface FileRoutesByFullPath {
   '/admin/stock/balances': typeof AdminStockBalancesRoute
   '/admin/stock/expansion': typeof AdminStockExpansionRoute
   '/admin/stock/products': typeof AdminStockProductsRoute
+  '/admin/stock/valuation': typeof AdminStockValuationRoute
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
@@ -727,6 +734,7 @@ export interface FileRoutesByTo {
   '/admin/stock/balances': typeof AdminStockBalancesRoute
   '/admin/stock/expansion': typeof AdminStockExpansionRoute
   '/admin/stock/products': typeof AdminStockProductsRoute
+  '/admin/stock/valuation': typeof AdminStockValuationRoute
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
@@ -821,6 +829,7 @@ export interface FileRoutesById {
   '/admin/stock/balances': typeof AdminStockBalancesRoute
   '/admin/stock/expansion': typeof AdminStockExpansionRoute
   '/admin/stock/products': typeof AdminStockProductsRoute
+  '/admin/stock/valuation': typeof AdminStockValuationRoute
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
@@ -916,6 +925,7 @@ export interface FileRouteTypes {
     | '/admin/stock/balances'
     | '/admin/stock/expansion'
     | '/admin/stock/products'
+    | '/admin/stock/valuation'
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
@@ -1002,6 +1012,7 @@ export interface FileRouteTypes {
     | '/admin/stock/balances'
     | '/admin/stock/expansion'
     | '/admin/stock/products'
+    | '/admin/stock/valuation'
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
@@ -1095,6 +1106,7 @@ export interface FileRouteTypes {
     | '/admin/stock/balances'
     | '/admin/stock/expansion'
     | '/admin/stock/products'
+    | '/admin/stock/valuation'
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
@@ -1579,6 +1591,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminStockProductsRouteImport
       parentRoute: typeof AdminStockRoute
     }
+    '/admin/stock/valuation': {
+      id: '/admin/stock/valuation'
+      path: '/valuation'
+      fullPath: '/admin/stock/valuation'
+      preLoaderRoute: typeof AdminStockValuationRouteImport
+      parentRoute: typeof AdminStockRoute
+    }
     '/api/admin/config-status': {
       id: '/api/admin/config-status'
       path: '/api/admin/config-status'
@@ -1882,6 +1901,7 @@ interface AdminStockRouteChildren {
   AdminStockBalancesRoute: typeof AdminStockBalancesRoute
   AdminStockExpansionRoute: typeof AdminStockExpansionRoute
   AdminStockProductsRoute: typeof AdminStockProductsRoute
+  AdminStockValuationRoute: typeof AdminStockValuationRoute
   AdminStockIndexRoute: typeof AdminStockIndexRoute
   AdminStockCountsIdRoute: typeof AdminStockCountsIdRoute
   AdminStockCountsIndexRoute: typeof AdminStockCountsIndexRoute
@@ -1896,6 +1916,7 @@ const AdminStockRouteChildren: AdminStockRouteChildren = {
   AdminStockBalancesRoute: AdminStockBalancesRoute,
   AdminStockExpansionRoute: AdminStockExpansionRoute,
   AdminStockProductsRoute: AdminStockProductsRoute,
+  AdminStockValuationRoute: AdminStockValuationRoute,
   AdminStockIndexRoute: AdminStockIndexRoute,
   AdminStockCountsIdRoute: AdminStockCountsIdRoute,
   AdminStockCountsIndexRoute: AdminStockCountsIndexRoute,

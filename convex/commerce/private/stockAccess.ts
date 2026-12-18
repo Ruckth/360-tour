@@ -43,6 +43,11 @@ export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId
   };
 }
 
+/** Who reads unit costs and stock value at a branch: the owner always, else its buyers and stock leads. */
+export function canReadStockCost(actor: Pick<StaffActor, 'role'>, access: Pick<StockRoles, 'buyer' | 'lead'>) {
+  return actor.role === 'owner' || access.buyer || access.lead;
+}
+
 /**
  * Stock mode history carries reasons and who changed it: the owner sees every branch's, staff only
  * the branch they hold a stock role at.

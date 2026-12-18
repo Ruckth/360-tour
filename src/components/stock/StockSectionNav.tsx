@@ -3,12 +3,20 @@ import { ADMIN_STOCK_PAGES, adminStockPath } from "@/components/admin/admin-rout
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChoices } from "@/components/admin/branch/BranchScreens";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { OpenHoldBadge } from "./open-hold-count";
 import { StockModeChip } from "./StockModeChip";
 import { StockGoLiveEntry } from "./StockGoLive";
-import { cn } from "@/lib/utils";
-import Link from "@/platform/link";
 import { useSelectedLayoutSegment } from "@/platform/navigation";
+
+/** The Stock pages as links; on phones "Transfers & Lots" reads "Lots" (its full name stays for screen readers). */
+const STOCK_SECTIONS = ADMIN_STOCK_PAGES.map(({ id, label }) => ({
+  value: id,
+  href: adminStockPath(id),
+  label: id === "expansion"
+    ? <><span className="max-sm:sr-only sm:mr-1">Transfers &amp; </span>Lots</>
+    : id === "purchasing" ? <>{label}<OpenHoldBadge compact /></> : label,
+}));
 
 /** The local links are visible wherever the sidebar does not already show Stock pages. */
 export function StockSectionShell({ children }: { children: ReactNode }) {
@@ -17,32 +25,12 @@ export function StockSectionShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-border xl:group-has-[[data-stock-pages]]/sidebar-wrapper:hidden">
-        <div className="mx-auto flex w-full max-w-7xl px-4 sm:px-6">
-          <nav aria-label="Stock pages" className="min-w-0 w-full">
-            <ul className="flex max-w-full flex-wrap justify-between sm:justify-start sm:gap-x-6">
-              {ADMIN_STOCK_PAGES.map(({ id, label }) => {
-                const current = segment === id;
-                return (
-                  <li key={id} className="shrink-0">
-                    <Link
-                      href={adminStockPath(id)}
-                      aria-current={current ? "page" : undefined}
-                      className={cn(
-                        "inline-flex items-center justify-center whitespace-nowrap border-b-2 min-h-11 min-w-11 px-0.5 text-xs sm:px-1 sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        current
-                          ? "border-foreground text-foreground"
-                          : "border-transparent text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {id === "expansion" ? <><span className="max-sm:sr-only sm:mr-1">Transfers &amp; </span>Lots</> : label}
-                      {id === "purchasing" ? <OpenHoldBadge compact /> : null}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
+      <div className="xl:group-has-[[data-stock-pages]]/sidebar-wrapper:hidden">
+        <div className="mx-auto w-full max-w-7xl px-4 pt-2 sm:px-6">
+          {/* One row that scrolls sideways on phones, with an edge fade and More pages: seven pages don't fit, and a
+              second row would push the page down. Links stay 44 px tall with any pointer; each item is positioned so
+              the row clips the absolute sr-only "Transfers &" instead of widening the page. */}
+          <SegmentedTabs as="nav" label="Stock pages" tabs={STOCK_SECTIONS} value={segment} className="[&>li]:relative [&_a]:min-h-11 [&_a]:min-w-11" />
         </div>
       </div>
 

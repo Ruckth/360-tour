@@ -1799,6 +1799,52 @@
           "elsewhere": "这次盘点已在另一个标签页中打开。",
           "useHere": "在这里使用"
         }
+      },
+      "valuation": {
+        "methods": {
+          "fifo": "先进先出法（FIFO）",
+          "average": "加权平均法"
+        },
+        "methodHelp": {
+          "fifo": "先进先出。每次销售或服务都使用货架上最早库存的成本，因此剩余库存按您最新的进价计价。",
+          "average": "加权平均。每次到货都会并入各门店每个商品的同一个平均成本，因此货架上每件商品的成本都相同。"
+        },
+        "since": "{method} · 自 {date} 起",
+        "sinceValued": "{method} · 自 {date} 起 · 现有库存已计价",
+        "locked": "已锁定：",
+        "intro": "库存计价为库存中的每件商品确定成本，让您看到各门店的库存价值，以及每笔销售或服务用掉的成本。",
+        "oneMethod": "公司对所有门店和商品使用同一种成本计算方法。请询问您的会计，账簿使用的是哪一种。",
+        "startOpen": "开始库存计价…",
+        "ownerStarts": "库存计价尚未开始，由店主开始。",
+        "start": {
+          "title": "开始库存计价",
+          "description": "选择公司的成本计算方法。",
+          "methodLabel": "成本计算方法",
+          "fifoOption": "FIFO（推荐）",
+          "fifoSuggested": "如果贵公司从未在账簿中列报库存，建议选择此方法。如果列报过，请使用账簿中的方法。",
+          "lockTitle": "无法撤销",
+          "lockBody": "该方法将对整个公司锁定。以后如需更改，须经泰国税务厅（Revenue Department）批准。",
+          "reasonLabel": "原因",
+          "reasonPlaceholder": "选择或输入",
+          "reasons": {
+            "accountant": "我们的会计已确认该方法",
+            "accounts": "与我们账簿相同的方法"
+          },
+          "reasonRequired": "请输入原因，例如由谁确认了该方法。",
+          "submit": "使用{method}开始",
+          "confirmTitle": "要为整个公司锁定{method}吗？",
+          "confirmBody": "此后无法在应用中更改成本计算方法。以后如需更改，须经泰国税务厅（Revenue Department）批准。",
+          "confirmLabel": "锁定{method}并开始",
+          "started": "已使用{method}开始库存计价，正在为现有库存计价。",
+          "failed": "无法开始库存计价，请重试。"
+        },
+        "stopped": {
+          "title": "现有库存计价已停止",
+          "body": "在计价 {count, plural, other {# 件商品}}后停止。尚未计价的商品还没有成本，未计入合计。",
+          "resume": "继续",
+          "resumed": "现有库存计价已继续。",
+          "failed": "无法继续，请重试。"
+        }
       }
     },
     "calendar": {

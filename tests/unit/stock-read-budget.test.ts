@@ -4,6 +4,7 @@
  */
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { internal } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import { reserveStock, resolveCommerceSettings, writeStockMovement } from '../../convex/commerce/model';
 import { stockSearchFields } from '../../convex/commerce/private/stockCatalog';
@@ -562,7 +563,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       const wrapped = { ...ctx, db } as unknown as MutationCtx;
       await postCountPage(wrapped, sessionId, '');
       const after = (await ctx.db.get(sessionId))!;
-      return { ...stats, posted: after.postedLines, state: after.state, cursor: after.postCursor, budgetRanges: readBudget(wrapped).ranges };
+      return { ...stats, sessionId, posted: after.postedLines, state: after.state, cursor: after.postCursor, budgetRanges: readBudget(wrapped).ranges };
     });
     expect(postStats.state).toBe('posting');
     expect(postStats.cursor).toBeTruthy();
@@ -571,6 +572,39 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     expect(postStats.ranges, 'posting page ranges').toBeLessThanOrEqual(600);
     expect(postStats.documents, 'posting page docs read').toBeLessThanOrEqual(500);
     expect(postStats.writes, 'posting page writes').toBeLessThanOrEqual(200);
+
+    // With stock valuation running, started as Start does and its backfill run to the end, the same receipt and the
+    // round's next posting page. Each movement also reads its item's running total and open rows and writes a row and
+    // the total; the settings and progress are read once per call. No chunk size needs lowering.
+    await t.run(async (ctx) => {
+      const settings = (await ctx.db.query('commerceSettings').first())!;
+      await ctx.db.patch(settings._id, { stockCosting: { method: 'fifo', startedAt: now, startedBy: 'test|buyer20' } });
+      await ctx.db.insert('stockValuationBackfill', { state: 'running', throughCreationTime: 0, variantsDone: 0, oversizedCount: 0, startedAt: now });
+    });
+    const backfillState = () => t.run(async (ctx) => (await ctx.db.query('stockValuationBackfill').first())!.state);
+    for (let run = 0; run < 20 && await backfillState() !== 'done'; run++) await t.mutation(internal.commerce.stockValuation.backfill, {});
+    expect(await backfillState()).toBe('done');
+    await setRoundOpen(false);
+    const valuedReceipt = await untrackedReceipt('VALUED');
+    const valuedPost = await t.run(async (ctx) => {
+      const { db, stats } = countDb(ctx.db);
+      const wrapped = { ...ctx, db } as unknown as MutationCtx;
+      const before = (await ctx.db.get(postStats.sessionId))!;
+      await postCountPage(wrapped, postStats.sessionId, postStats.cursor!);
+      const after = (await ctx.db.get(postStats.sessionId))!;
+      return { ...stats, posted: after.postedLines - before.postedLines, budgetRanges: readBudget(wrapped).ranges };
+    });
+    // The untracked receipt gate plus about 1 range and 2 writes per line. Measured: 260 docs, 314 ranges, 409 writes
+    // (off: 207, 263, 309). Bound: <= 400 docs, <= 350 ranges, <= 450 writes.
+    expect(valuedReceipt.documents, 'valued 50-line receipt docs read').toBeLessThanOrEqual(400);
+    expect(valuedReceipt.ranges, 'valued 50-line receipt ranges').toBeLessThanOrEqual(350);
+    expect(valuedReceipt.writes, 'valued 50-line receipt writes').toBeLessThanOrEqual(450);
+    // Reads stay inside the plain page gate, far from the page's stop (1,000 ranges); each count movement writes 2 more.
+    // Measured: 29 lines in 381 ranges, 284 docs, 190 writes. Bound: <= 600 ranges, <= 500 docs, <= 300 writes.
+    expect(valuedPost.posted).toBeGreaterThanOrEqual(25);
+    expect(valuedPost.ranges, 'valued posting page ranges').toBeLessThanOrEqual(600);
+    expect(valuedPost.documents, 'valued posting page docs read').toBeLessThanOrEqual(500);
+    expect(valuedPost.writes, 'valued posting page writes').toBeLessThanOrEqual(300);
   });
 
   it('keeps a posting page of items with many lots, holds and bins inside the invocation budget', { timeout: 60_000 }, async () => {

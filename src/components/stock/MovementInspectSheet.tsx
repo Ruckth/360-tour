@@ -26,6 +26,7 @@ import {
   serviceUseAppointment,
   stockLotHref,
 } from "./stock-format";
+import { formatStockCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 
@@ -58,6 +59,8 @@ export function MovementInspectSheet({
       : "skip",
   );
   const lotEvidence = useQuery(api.commerce.stockExpansion.movementLots, { branchId, movementId });
+  // Stock valuation: the value this movement moved, for the owner, buyers and stock leads (null before valuation starts).
+  const valued = useQuery(api.commerce.stockValuation.movementCost, access.canReadCost ? { branchId, movementId } : "skip");
   const {
     results: relatedMovements,
     status: sourceActivityStatus,
@@ -503,6 +506,16 @@ export function MovementInspectSheet({
                 <dt className="text-xs text-muted-foreground">SKU</dt>
                 <dd className="mt-0.5 font-mono text-foreground">{detail.sku ?? "—"}</dd>
               </div>
+              {valued ? (
+                <div className="col-span-2">
+                  <dt className="text-xs text-muted-foreground">Value</dt>
+                  <dd className="mt-0.5 text-foreground">
+                    <span className="font-mono tabular-nums">{formatStockCost(Math.abs(valued.value))}</span> {detail.delta < 0 ? "out" : "in"}
+                    {[valued.cost === "missing" ? "No cost" : valued.cost === "estimated" ? "Estimated" : null, valued.inTransit ? "In transit" : null]
+                      .filter(Boolean).map(note => <span key={note} className="text-muted-foreground"> · {note}</span>)}
+                  </dd>
+                </div>
+              ) : null}
               <div className="col-span-2">
                 <dt className="text-xs text-muted-foreground">Reason</dt>
                 <dd className="mt-0.5 text-foreground">{detail.reason ?? detail.reasonCode ?? "—"}</dd>

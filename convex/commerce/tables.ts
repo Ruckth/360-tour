@@ -6,6 +6,7 @@ import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { stockCoreTables } from './stockCoreTables';
 import { stockCountTables } from './stockCountTables';
+import { stockValuationTables } from './stockValuationTables';
 import {
   adjustmentConsent, adjustmentEffect, adjustmentFields, adjustmentKind, adjustmentTargets,
   benefitBalances, benefitBucket, benefitPause, catalogueStatus, commerceSaleSource,
@@ -49,6 +50,7 @@ export const commerceTables = {
   ...stockExpansionTables,
   ...stockCoreTables,
   ...stockCountTables,
+  ...stockValuationTables,
 
   productCategories: defineTable({
     name: v.string(), parentId: v.optional(v.id('productCategories')), sort: v.number(),

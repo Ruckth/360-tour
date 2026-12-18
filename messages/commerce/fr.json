@@ -1799,6 +1799,52 @@
           "elsewhere": "Cet inventaire est ouvert dans un autre onglet.",
           "useHere": "L'utiliser ici"
         }
+      },
+      "valuation": {
+        "methods": {
+          "fifo": "PEPS",
+          "average": "Coût moyen pondéré"
+        },
+        "methodHelp": {
+          "fifo": "Premier entré, premier sorti. Chaque vente ou prestation utilise le coût du stock le plus ancien en rayon : ce qui reste est donc valorisé à vos prix les plus récents.",
+          "average": "Coût moyen pondéré. Chaque livraison est fondue dans un seul coût moyen par article et par établissement : chaque unité en rayon a donc le même coût."
+        },
+        "since": "{method} · depuis le {date}",
+        "sinceValued": "{method} · depuis le {date} · stock existant valorisé",
+        "locked": "Verrouillé :",
+        "intro": "La valorisation donne un coût à chaque unité en stock : vous voyez ce que vaut votre stock dans chaque établissement et ce que chaque vente ou prestation a consommé.",
+        "oneMethod": "L'entreprise utilise une seule méthode de coût pour tous les établissements et tous les articles. Demandez à votre comptable laquelle vos comptes utilisent.",
+        "startOpen": "Démarrer la valorisation…",
+        "ownerStarts": "La valorisation n'a pas commencé. C'est le propriétaire qui la démarre.",
+        "start": {
+          "title": "Démarrer la valorisation",
+          "description": "Choisissez la méthode de coût de l'entreprise.",
+          "methodLabel": "Méthode de coût",
+          "fifoOption": "PEPS (suggéré)",
+          "fifoSuggested": "Suggéré si votre entreprise n'a jamais déclaré de stock dans ses comptes. Sinon, utilisez la méthode de ces comptes.",
+          "lockTitle": "Impossible d'annuler",
+          "lockBody": "La méthode est verrouillée pour toute l'entreprise. La changer plus tard nécessite l'accord du Revenue Department, l'administration fiscale thaïlandaise.",
+          "reasonLabel": "Motif",
+          "reasonPlaceholder": "Choisissez ou saisissez",
+          "reasons": {
+            "accountant": "Notre comptable a confirmé la méthode",
+            "accounts": "La même méthode que nos comptes"
+          },
+          "reasonRequired": "Saisissez un motif, par exemple qui a confirmé la méthode.",
+          "submit": "Démarrer avec {method}",
+          "confirmTitle": "Verrouiller {method} pour toute l'entreprise ?",
+          "confirmBody": "Vous ne pourrez plus changer la méthode de coût dans l'application. La changer plus tard nécessite l'accord du Revenue Department, l'administration fiscale thaïlandaise.",
+          "confirmLabel": "Verrouiller {method} et démarrer",
+          "started": "Valorisation démarrée avec {method}. Le stock existant est en cours de valorisation.",
+          "failed": "Impossible de démarrer la valorisation. Réessayez."
+        },
+        "stopped": {
+          "title": "La valorisation du stock existant s'est arrêtée",
+          "body": "Elle s'est arrêtée après {count, plural, one {# article} other {# articles}}. Les articles qu'elle n'a pas encore atteints n'ont pas de coût et manquent dans les totaux.",
+          "resume": "Reprendre",
+          "resumed": "La valorisation du stock existant a repris.",
+          "failed": "Impossible de reprendre. Réessayez."
+        }
       }
     },
     "calendar": {
