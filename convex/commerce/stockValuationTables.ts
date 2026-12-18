@@ -94,15 +94,19 @@ export const stockValuationTables = {
      * Deficits a capped receipt left for the scheduled fill, beside stock that will fill them (and any issued past
      * on-hand meanwhile): their units (negative) and value. Until the fill ends, the stock alone (`value − pending`)
      * is what an average issue takes from, and receipts don't fill deficits out of turn. `reserved` is the stock
-     * each receipt since set aside for them, oldest first, at that receipt's own cost: the fill draws on it in turn,
-     * so each deficit is corrected at the rate of the receipt that covers it.
+     * each receipt since set aside for them, oldest first, at that receipt's own cost and with the rows that hold it:
+     * the fill draws on it in turn, from those rows first, so each deficit is corrected at the rate of the receipt
+     * that covers it. Past 1,000 parts a new one folds into the last.
      */
     pending: v.optional(
       v.object({
         quantity: v.number(),
         value: v.number(),
         reserved: v.array(
-          v.object({ quantity: v.number(), value: v.number(), cost: stockCostQuality, at: v.number() }),
+          v.object({
+            quantity: v.number(), value: v.number(), cost: stockCostQuality, at: v.number(),
+            layerIds: v.array(v.id('stockValuationLayers')),
+          }),
         ),
       }),
     ),

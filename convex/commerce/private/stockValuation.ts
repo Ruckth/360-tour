@@ -6,7 +6,7 @@ import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { purchaseValue, type PurchasePack } from '../../shared/commerce/stock';
 import {
   averageIssue, averageQuality, drainPlan, fillDeficits, ledgerValue, methodAt, originalCostShare, proportionalValue,
-  valueAt, worstQuality, type CostMethod, type CostQuality, type UnitCost,
+  STOCK_FILLS_PER_CALL, valueAt, worstQuality, type CostMethod, type CostQuality, type UnitCost,
 } from '../../shared/commerce/stockCost';
 import type { CommerceSettings } from '../validators';
 import { settingsDocument } from './readSettings';
@@ -43,8 +43,11 @@ type ValuesState = {
   quantity: number; value: number; estimatedQty: number; missingQty: number; estimatedRows: number; missingRows: number;
   lastCost?: UnitCost; method: CostMethod; averageLog?: number; pending?: Pending; revision: number;
 };
-/** Inbound stock set aside for deficits waiting for the scheduled fill: its units, value, cost and time, oldest first. */
-type Reserved = { quantity: number; value: number; cost: CostQuality; at: number };
+/**
+ * Inbound stock set aside for deficits waiting for the scheduled fill, oldest first: its units, value, cost, time and
+ * the rows that hold it (the fill drains those first, as the uncapped inbound would have).
+ */
+type Reserved = { quantity: number; value: number; cost: CostQuality; at: number; layerIds: Id<'stockValuationLayers'>[] };
 /** Deficits a capped inbound left for the scheduled fill (units negative), and the stock set aside to fill them. */
 type Pending = { quantity: number; value: number; reserved: Reserved[] };
 type Pricing = { value: number; cost: CostQuality; source: Source; linkedLayerId?: Id<'stockValuationLayers'> };
@@ -59,8 +62,12 @@ const FOUND_KINDS = new Set<Kind>(['adjust', 'count', 'lot_adjustment']);
 const REVERSAL_IN_KINDS = new Set<Kind>(['return', 'taken_back', 'correction']);
 /** Outbound movements that undo an inbound one: they leave from the original's row first. */
 const REVERSAL_OUT_KINDS = new Set<Kind>(['correction', 'supplier_return']);
-/** Rows one invocation fills (deficits) or unlists; the rest go to a scheduled run, so no call writes too much. */
-const FILLS_PER_CALL = 500;
+/**
+ * Past this many set-aside parts (receipts while one fill waits), a new part folds into the last one, which then
+ * names at most `RESERVED_ROWS_MAX` rows: the running total stays a bounded document.
+ */
+const RESERVED_PARTS_MAX = 1000;
+const RESERVED_ROWS_MAX = 100;
 /** An item that runs out under moving average: every earlier unit's share is gone (e^−1000 is 0). */
 const EMPTIED = 1000;
 /** A share smaller than this (a millionth of a unit) moves no satang: the row's estimate no longer counts. */
@@ -80,13 +87,14 @@ const averageShare = (values: ValuesState, method: CostMethod, units: number) =>
 
 /**
  * Whether a row belongs on Needs a cost: a branch stock row whose cost isn't actual while its estimate still counts in
- * the value. FIFO: while it holds units (issued units take their estimate with them). Moving average: also after its
- * units are gone, while it has a share of the blended value, which lasts until the item runs out. The share is below
- * zero when more of its units went back (to the supplier, at its own cost) than the average still held of it.
+ * the value. FIFO: while it holds units (issued units take their estimate with them). Moving average: while it has a
+ * share of the blended value, which outlives its own units until the item runs out; the units a row still holds are
+ * only where issues drained from, so they don't count. The share is below zero when more of its units went back (to
+ * the supplier, at its own cost) than the average still held of it, and zero when a return took exactly its share.
  */
 function listedNow(row: Pick<LayerFields, 'scope' | 'cost' | 'remainingQty' | 'averageUnits' | 'averageAt'>, values: ValuesState) {
   if (row.scope !== 'branch' || row.cost === 'actual' || row.remainingQty < 0) return false;
-  return row.remainingQty > 0 || (values.method === 'average' && Math.abs(blendedUnits(row, values) ?? 0) > SHARE_EPSILON);
+  return values.method === 'average' ? Math.abs(blendedUnits(row, values) ?? 0) > SHARE_EPSILON : row.remainingQty > 0;
 }
 
 /** Adds (1) or removes (−1) a listed row's part of its item's counts. */
@@ -124,6 +132,12 @@ function averageBasis(values: ValuesState) {
   return { quantity: held.quantity - reserved.quantity, value: held.value - reserved.value };
 }
 
+/** A row's whole cost: its entered or balance cost, else what it came in at (never a rounded remainder of a few units). */
+function receiptCost(row: Row): UnitCost | null {
+  if (row.costNow && row.costNow.quantity > 0) return row.costNow;
+  return row.quantity > 0 ? { value: row.value, quantity: row.quantity } : null;
+}
+
 /** A row's own unit cost: what it holds, else its entered or balance cost, else what it came in at. */
 export function rowCost(row: Row): UnitCost | null {
   if (row.remainingQty > 0) return { value: row.remainingValue, quantity: row.remainingQty };
@@ -157,6 +171,7 @@ type Store = {
   /** A transfer line's open transit rows, oldest first. */
   transitRows(lineId: Id<'stockTransferLines'>): Promise<Row[]>;
   movement(id: Id<'stockMovements'>): Promise<Movement | null>;
+  row(id: Id<'stockValuationLayers'>): Promise<Row | null>;
   movementRows(id: Id<'stockMovements'>): Promise<Row[]>;
   /** Inbound rows already brought back at an outbound movement's own cost. */
   reversalRows(originalId: Id<'stockMovements'>): Promise<Row[]>;
@@ -273,6 +288,7 @@ function liveStore(ctx: MutationCtx, variantId: Id<'productVariants'>, method: C
       return rows.filter(row => row.scope === 'transit' && row.open && row.remainingQty > 0);
     },
     movement: id => stockRead(ctx, () => ctx.db.get('stockMovements', id)),
+    row: id => stockRead(ctx, () => ctx.db.get('stockValuationLayers', id)),
     movementRows: id => stockRead(ctx, () => ctx.db.query('stockValuationLayers').withIndex('by_movementId', q => q.eq('movementId', id)).take(100)),
     async reversalRows(originalId) {
       const reversals = await stockRead(ctx, () => ctx.db.query('stockMovements').withIndex('by_originalMovementId', q =>
@@ -289,7 +305,7 @@ function liveStore(ctx: MutationCtx, variantId: Id<'productVariants'>, method: C
       reserveWrites(ctx, 1);
       await ctx.db.patch('stockValuationLayers', row._id, fields);
     },
-    fillsLeft: () => FILLS_PER_CALL - (fillsUsed.get(ctx) ?? 0),
+    fillsLeft: () => STOCK_FILLS_PER_CALL - (fillsUsed.get(ctx) ?? 0),
     useFills: count => { fillsUsed.set(ctx, (fillsUsed.get(ctx) ?? 0) + count); },
     async deferFill(branchId, at) {
       const deferred = fillsDeferred.get(ctx) ?? new Set<string>();
@@ -345,6 +361,7 @@ export function memoryStore(ctx: MutationCtx, variantId: Id<'productVariants'>, 
     listedRows: async (branchId, limit) => listedAt(branchId).slice(0, limit),
     transitRows: async lineId => (transit.get(lineId) ?? []).filter(row => row.open && row.remainingQty > 0),
     movement: async id => movementById.get(id) ?? null,
+    row: async id => byId.get(id) ?? null,
     movementRows: async id => byMovement.get(id) ?? [],
     reversalRows: async originalId => reversals.get(originalId) ?? [],
     async insert(fields) {
@@ -526,18 +543,16 @@ async function receive(store: Store, values: ValuesState, method: CostMethod, or
       await store.deferFill(values.branchId, at);
     }
   }
-  let reserved = 0;
-  if (values.pending && rest.quantity > 0) {
-    reserved = Math.min(rest.quantity, Math.max(0, -values.pending.quantity - reservedTotal(values).quantity));
-    if (reserved > 0) {
-      values.pending.reserved.push({ quantity: reserved, value: proportionalValue(rest.value, reserved, rest.quantity), cost: pricing.cost, at });
-    }
-  }
-  await addRow(store, values, rowFor(origin, values, {
+  const reserved = values.pending && rest.quantity > 0
+    ? Math.min(rest.quantity, Math.max(0, -values.pending.quantity - reservedTotal(values).quantity)) : 0;
+  const row = await addRow(store, values, rowFor(origin, values, {
     quantity, value: pricing.value, remainingQty: rest.quantity, remainingValue: rest.value, open: rest.quantity > 0,
     cost: pricing.cost, source: pricing.source, ...(pricing.linkedLayerId ? { linkedLayerId: pricing.linkedLayerId } : {}),
     ...averageShare(values, method, rest.quantity - reserved),
   }));
+  if (values.pending && reserved > 0) {
+    reserve(values.pending, { quantity: reserved, value: proportionalValue(rest.value, reserved, rest.quantity), cost: pricing.cost, at, layerIds: [row._id] });
+  }
   values.quantity += quantity;
   values.value += pricing.value + corrections;
   if (pricing.cost === 'actual' && pricing.value > 0) values.lastCost = { value: pricing.value, quantity };
@@ -559,8 +574,8 @@ async function issue(store: Store, values: ValuesState, method: CostMethod, move
     const basis = averageBasis(values);
     const quality = listedQuality(values);
     const first = original?.open && original.remainingQty > 0 && original.branchId === values.branchId ? original : null;
-    // The original's own cost now: what its open row holds, else its entered cost, else what it came in at.
-    const rate = original ? rowCost(original) : null;
+    // The original's own cost: its entered cost, else what it came in at, over the whole receipt.
+    const rate = original ? receiptCost(original) ?? rowCost(original) : null;
     const rest = await store.openRows(values.branchId, 'stock', covered, { actualFirst: method === 'average' });
     const rows = first ? [first, ...rest.filter(row => row._id !== first._id)] : rest;
     const plan = drainPlan(rows, covered);
@@ -827,10 +842,17 @@ export async function revalueLayer(ctx: MutationCtx, args: {
   // A row with no share (all its units set aside for deficits, filled at its estimate) moves nothing under average.
   const units = method === 'average' ? blendedUnits(row, values) ?? 0 : undefined;
   // The row's whole cost, so the change per unit doesn't rest on a rounded remainder of a few units.
-  const own = row.costNow && row.costNow.quantity > 0 ? row.costNow : row.quantity > 0 ? { value: row.value, quantity: row.quantity } : was;
+  const own = receiptCost(row) ?? was;
   const ownPriced = ledgerValue(purchaseValue(own.quantity, args.price).value);
   if (!ownPriced) stockError('INVALID_STOCK_COST', 'Enter a cost of zero or more.');
-  const delta = units === undefined ? priced.value - was.value : Math.round(((ownPriced.value - own.value) * units) / own.quantity);
+  let delta = units === undefined ? priced.value - was.value : Math.round(((ownPriced.value - own.value) * units) / own.quantity);
+  // Under average a supplier return at its own cost never takes more than the stock is worth (issue caps it at the
+  // basis). A re-run with this cost caps the same way, whether the row's own return took past its share (a negative
+  // share) or another receipt's return took more than a lower cost here would have left: never below zero.
+  if (units !== undefined) {
+    const basis = averageBasis(values);
+    if (basis.quantity > 0) delta = Math.max(delta, -basis.value);
+  }
   await addRow(store, values, {
     scope: 'branch', branchId: row.branchId, variantId: row.variantId,
     ...(row.movementId ? { movementId: row.movementId, kind: row.kind } : { kind: 'opening' as const }), createdAt: now,
@@ -858,12 +880,29 @@ export async function mergeForMethod(ctx: MutationCtx, row: Doc<'stockValues'>) 
   await store.saveValues(values);
 }
 
-/** Takes up to `quantity` units of the set-aside stock, oldest first: their value (each part's last unit exact), worst cost and latest time. */
+/** Sets stock aside for the waiting deficits; past `RESERVED_PARTS_MAX` parts it folds into the last one. */
+function reserve(pending: Pending, part: Reserved) {
+  const last = pending.reserved[pending.reserved.length - 1];
+  if (pending.reserved.length < RESERVED_PARTS_MAX) {
+    pending.reserved.push(part);
+    return;
+  }
+  pending.reserved[pending.reserved.length - 1] = {
+    quantity: last.quantity + part.quantity, value: last.value + part.value, cost: worstQuality(last.cost, part.cost),
+    at: Math.max(last.at, part.at), layerIds: [...last.layerIds, ...part.layerIds].slice(0, RESERVED_ROWS_MAX),
+  };
+}
+
+/**
+ * Takes up to `quantity` units of the set-aside stock, oldest first: their value (each part's last unit exact), worst
+ * cost, latest time and the rows that hold them.
+ */
 function takeReserved(pending: Pending, quantity: number) {
   let left = quantity;
   let value = 0;
   let cost: CostQuality = 'actual';
   let at = 0;
+  const layerIds: Id<'stockValuationLayers'>[] = [];
   while (left > 0 && pending.reserved.length) {
     const part = pending.reserved[0];
     const units = Math.min(left, part.quantity);
@@ -871,11 +910,12 @@ function takeReserved(pending: Pending, quantity: number) {
     value += share;
     cost = worstQuality(cost, part.cost);
     at = Math.max(at, part.at);
+    layerIds.push(...part.layerIds);
     left -= units;
     if (units === part.quantity) pending.reserved.shift();
     else pending.reserved[0] = { ...part, quantity: part.quantity - units, value: part.value - share };
   }
-  return { quantity: quantity - left, value, cost, at };
+  return { quantity: quantity - left, value, cost, at, layerIds };
 }
 
 /**
@@ -898,17 +938,32 @@ export async function fillPendingDeficits(ctx: MutationCtx, branchId: Id<'branch
   const available = pending ? reservedTotal(values).quantity : 0;
   const deficits = available > 0 ? await store.openRows(branchId, 'deficit', available, { limit: Math.max(0, store.fillsLeft()) }) : [];
   const owed = deficits.reduce((sum, row) => sum - row.remainingQty, 0);
-  // The rows that hold the set-aside units: FIFO's values, and under average where the units leave from.
-  const stock = owed > 0 ? await store.openRows(branchId, 'stock', Math.min(owed, available), { actualFirst: method === 'average' }) : [];
+  // One object per row, so a row drained for one deficit shows what it has left to the next.
+  const rowsById = new Map<Id<'stockValuationLayers'>, Row>();
+  const known = (row: Row) => rowsById.get(row._id) ?? (rowsById.set(row._id, row), row);
+  let others: Row[] | null = null;
   let filledRows = 0;
   for (const deficit of pending ? deficits : []) {
     const part = takeReserved(pending!, -deficit.remainingQty);
     if (part.quantity === 0) break;
-    const plan = drainPlan(stock, part.quantity);
+    // The rows that set the units aside go first, as the uncapped inbound would have filled from its own units; then
+    // other stock (FIFO oldest first; average actual rows first), when something else took those units meanwhile.
+    const own: Row[] = [];
+    for (const id of new Set(part.layerIds)) {
+      const found = rowsById.get(id) ?? await store.row(id);
+      const row = found && known(found);
+      if (row && row.scope === 'branch' && row.branchId === branchId && row.open && row.remainingQty > 0) own.push(known(row));
+    }
+    let from = own;
+    if (own.reduce((sum, row) => sum + row.remainingQty, 0) < part.quantity) {
+      others ??= (await store.openRows(branchId, 'stock', Math.min(owed, available), { actualFirst: method === 'average' })).map(known);
+      from = [...own, ...others.filter(row => !own.includes(row))];
+    }
+    const plan = drainPlan(from, part.quantity);
     if (plan.quantity !== part.quantity) console.error('Stock valuation rows do not hold the stock set aside for deficits', variantId, branchId);
     let cost: CostQuality = method === 'average' ? part.cost : 'actual';
     for (const take of plan.takes) {
-      const row = stock[take.index];
+      const row = from[take.index];
       if (method === 'fifo') cost = worstQuality(cost, row.cost);
       const remainingQty = row.remainingQty - take.quantity;
       await setRow(store, values, row, { remainingQty, remainingValue: row.remainingValue - take.value, open: remainingQty !== 0 });

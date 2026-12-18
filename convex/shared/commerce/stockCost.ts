@@ -18,6 +18,9 @@ export type CostQuality = Infer<typeof stockCostQuality>;
 /** A unit cost kept as a ratio (satang for `quantity` base units), never rounded per unit. */
 export type UnitCost = { value: number; quantity: number };
 
+/** Deficit rows one invocation fills (or rows it unlists); the rest go to a scheduled run, so no call writes too much. */
+export const STOCK_FILLS_PER_CALL = 500;
+
 const rank: Record<CostQuality, number> = { actual: 0, estimated: 1, missing: 2 };
 
 /** The weaker of two cost qualities: missing, then estimated, then actual. */

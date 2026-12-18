@@ -208,8 +208,8 @@ const sum = <T,>(rows: T[], pick: (row: T) => number) => rows.reduce((total, row
 
 /**
  * What must hold after every movement: per branch and item, the open rows hold the running total's units, which are
- * the on-hand; the listed rows (Needs a cost) are the stock rows whose cost isn't actual (every open one, and under
- * average used-up ones while stock lasts), their counts and units are the item's, and needsCost says whether there
+ * the on-hand; the listed rows (Needs a cost) are the stock rows whose cost isn't actual (FIFO: every open one; average:
+ * every one with a share of the value, used up or not, while stock lasts), their counts and units are the item's, and needsCost says whether there
  * are any; no open stock row is worth less than zero; zero units are worth zero and units on hand zero or more; under
  * FIFO the open rows are the value; and the running total is every row's value. Closed rows hold nothing, transit
  * holds what it took, and each transfer leg moves value without making or losing a satang.
@@ -228,7 +228,10 @@ async function invariants(fx: Fixture) {
     expect(sum(open, row => row.remainingQty), where).toBe(total.quantity);
     expect(levels.find(row => row.branchId === total.branchId && row.variantId === total.variantId)?.onHand ?? 0, where).toBe(total.quantity);
     expect(listed.filter(row => row.cost === 'actual' || row.remainingQty < 0), where).toEqual([]);
-    expect(stock.filter(row => row.cost !== 'actual' && !row.listed), where).toEqual([]);
+    // FIFO lists every open estimate; moving average every estimate with a share of the blended value, units or not.
+    const share = (row: Doc<'stockValuationLayers'>) => (row.averageUnits ?? 0) * Math.exp((row.averageAt ?? 0) - (total.averageLog ?? 0));
+    const counts = (row: Doc<'stockValuationLayers'>) => total.method === 'fifo' ? row.remainingQty > 0 : Math.abs(share(row)) > 1e-6;
+    expect(mine.filter(row => row.cost !== 'actual' && row.remainingQty >= 0 && counts(row) !== row.listed), where).toEqual([]);
     if (total.method === 'fifo' || total.quantity <= 0) expect(listed.filter(row => row.remainingQty === 0), where).toEqual([]);
     for (const cost of ['estimated', 'missing'] as const) {
       const ofCost = listed.filter(row => row.cost === cost);
@@ -1155,6 +1158,55 @@ describe('moving average keeps an estimate on Needs a cost while it counts in th
     // At 200 a unit the 5 went back at 1,000, not 500: 5 left worth 2,000.
     expect(await enter(fx, row._id, 200)).toEqual({ revaluation: -500, units: 0 });
     expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 5, value: 2_000, needsCost: false });
+    await invariants(fx);
+  });
+
+  // A 10 at 100 and X 10 to be confirmed (1,000); 10 sold, so X still has a share of 5.
+  async function returnedPastShare(fx: Fixture, options: { b: boolean; back: number }) {
+    await fx.start('average');
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 100 });
+    const x = await fx.receive(fx.beach, fx.shampoo, 10);
+    await fx.move(fx.beach, fx.shampoo, -10, 'sale');
+    if (options.b) await fx.receive(fx.beach, fx.shampoo, 1, { unitCost: 100 });
+    await fx.move(fx.beach, fx.shampoo, -options.back, 'supplier_return', { originalMovementId: x.movementId });
+    return (await fx.rows(x.movementId))[0];
+  }
+
+  it('M1: a cost entered after a return past the share never takes the value below zero (B 1 at 100, all of X back)', async () => {
+    const fx = await setup();
+    const row = await returnedPastShare(fx, { b: true, back: 10 });
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 1, value: 100 });
+    // Re-run at 130: 2,300 for 20, 10 sold leave 1,150, B makes 1,250 for 11, and X's 1,300 back is capped at 1,250.
+    expect(await enter(fx, row._id, 130)).toEqual({ revaluation: -100, units: 0 });
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 1, value: 0 });
+    await invariants(fx);
+  });
+
+  it('M1: the same without B, 8 of X back', async () => {
+    const fx = await setup();
+    const row = await returnedPastShare(fx, { b: false, back: 8 });
+    expect(row).toMatchObject({ remainingQty: 2, listed: true });
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 2, value: 200 });
+    expect((await needs(fx)).page.map(item => [item.usedUp, item.returned])).toEqual([[false, true]]);
+    // Re-run at 200: 3,000 for 20, 10 sold leave 1,500, and X's 1,600 back is capped at 1,500.
+    expect(await enter(fx, row._id, 200)).toEqual({ revaluation: -200, units: 2 });
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 2, value: 0 });
+    await invariants(fx);
+  });
+
+  it('m1: a supplier return of an estimate with a few units left leaves at its whole receipt\'s cost', async () => {
+    const fx = await setup();
+    await fx.start('average');
+    await twoOilReceipts(fx);
+    await fx.move(fx.beach, fx.oil, -3000, 'service_use');
+    const x1 = await fx.receive(fx.beach, fx.oil, 2000, { pack: BOTTLE });
+    await fx.receive(fx.beach, fx.oil, 2000, { pack: BOTTLE });
+    await fx.move(fx.beach, fx.oil, -1999, 'service_use');
+    expect((await fx.rows(x1.movementId))[0]).toMatchObject({ remainingQty: 1, remainingValue: 47 });
+    // All 2,000 ml go back at 94,667, not at the 47 its last ml holds (which would be 94,000).
+    const out = await fx.move(fx.beach, fx.oil, -2000, 'supplier_return', { originalMovementId: x1.movementId });
+    expect(await fx.cost(out)).toBe(-94_667);
+    expect(await fx.values(fx.beach, fx.oil)).toMatchObject({ quantity: 1, value: 47 });
     await invariants(fx);
   });
 

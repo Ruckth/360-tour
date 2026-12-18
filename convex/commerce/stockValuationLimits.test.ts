@@ -264,7 +264,7 @@ it.each(['fifo', 'average'] as const)('%s: a second receipt while deficits still
   expect(done?.pending).toBeUndefined();
 });
 
-it('average: an estimate set aside whole for waiting deficits fills them at its estimate, so its cost later moves nothing', async () => {
+it('average: an estimate set aside whole fills the deficits from its own units, so it leaves the list and later sales are actual', async () => {
   const fx = await setup(1);
   const [variantId] = fx.variantIds;
   await deficits(fx, 600, 'average');
@@ -275,13 +275,41 @@ it('average: an estimate set aside whole for waiting deficits fills them at its 
   await receive(fx, 300, 120, 'priced-receipt');
   await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await openDeficits(fx)).toBe(0);
-  expect(await fx.values(variantId)).toMatchObject({ quantity: 300, value: 36_000 });
+  // Uncapped, all 600 would have filled deficits: the 300 on hand are the priced receipt's alone.
   const [tbc] = (await layers(fx)).filter(row => row.kind === 'direct_receipt' && row.cost === 'estimated');
-  expect(tbc.averageUnits).toBeUndefined();
-  // Uncapped, all 600 would have filled deficits at the estimate: the 300 on hand are the priced receipt's alone.
-  expect(await fx.owner.mutation(sv.enterCost, { branchId: fx.branchId, layerId: tbc._id, unitCost: 150, per: 'unit', reason: 'Invoice' }))
-    .toMatchObject({ revaluation: 0 });
-  expect(await fx.values(variantId)).toMatchObject({ quantity: 300, value: 36_000 });
+  expect([tbc.remainingQty, tbc.open, tbc.listed]).toEqual([0, false, false]);
+  expect(await fx.values(variantId)).toMatchObject({ quantity: 300, value: 36_000, needsCost: false, estimatedRows: 0 });
+  const { movementId } = await fx.t.run(ctx => writeStockMovement(ctx, {
+    branchId: fx.branchId, variantId, delta: -10, kind: 'sale', actor: 'till', sourceKey: 'after-fill-sale',
+  }));
+  expect((await layers(fx)).filter(row => row.movementId === movementId).map(row => [row.value, row.cost])).toEqual([[-1_200, 'actual']]);
+});
+
+it('average: past 1,000 parts set aside while one fill waits, a new part folds into the last, and the fill still corrects every deficit', async () => {
+  const fx = await setup(1);
+  const [variantId] = fx.variantIds;
+  await deficits(fx, 1_600, 'average');
+  // 600 at 120 fill 500 at once and set 100 aside; then 1,000 found units (at the last cost, 120) set one aside each.
+  await receive(fx, 600, 120, 'first-receipt');
+  // A few per transaction: each one reads the item's running total, which now carries up to 1,000 parts.
+  for (let batch = 0; batch < 100; batch++) {
+    await fx.t.run(async ctx => {
+      for (let index = 0; index < 10; index++) {
+        await writeStockMovement(ctx, { branchId: fx.branchId, variantId, delta: 1, kind: 'count', actor: 'count', sourceKey: `found-${batch}-${index}` });
+      }
+    });
+  }
+  const waiting = (await fx.values(variantId))!.pending!;
+  expect([waiting.quantity, waiting.reserved.length]).toEqual([-1_100, 1_000]);
+  expect(waiting.reserved[999]).toMatchObject({ quantity: 2, value: 240, cost: 'actual' });
+  expect(waiting.reserved[999].layerIds).toHaveLength(2);
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await openDeficits(fx)).toBe(0);
+  const done = await fx.values(variantId);
+  expect(done).toMatchObject({ quantity: 0, value: 0 });
+  expect(done?.pending).toBeUndefined();
+  const corrections = (await layers(fx)).filter(row => row.source === 'correction');
+  expect([corrections.length, new Set(corrections.map(row => row.value))]).toEqual([1_600, new Set([-20])]);
 });
 
 it('stops a page before an item whose receipt lines would read past the budget, and values it in the next run', async () => {
