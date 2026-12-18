@@ -11,3 +11,4 @@ export { inboxProjection, initialInboxProjection } from './inboxProjection';
 export { buildAdminChatMetadataPatch } from './adminChatMetadata';
 export { acceptStaffInbound, recordStaffInbound, handleEmailWebhook, type StaffInboundTurn } from './staffIngress';
 export { handleSmsWebhook } from './smsIngress';
+export { pushStaffLine, sendStaffEmail, STAFF_EMAIL_MAX_RECIPIENTS, staffNotifyConfigured, type StaffDelivery } from './staffNotify';

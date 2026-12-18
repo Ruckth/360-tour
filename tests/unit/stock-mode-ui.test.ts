@@ -76,7 +76,7 @@ function type(input: HTMLInputElement, value: string) {
 }
 
 const access = (over: Partial<StockModeAccess & { read: boolean }> = {}): StockModeAccess & { read: boolean } => ({
-  read: true, sellMode: "warn", blockUnlocked: false, canChangeMode: true, policyRevision: 3, countRecountUnits: 4, ...over,
+  read: true, sellMode: "warn", blockUnlocked: false, canChangeMode: true, policyRevision: 3, countRecountUnits: 4, morningDigest: true, ...over,
 });
 
 beforeEach(() => {
@@ -397,6 +397,84 @@ describe("stock settings sheet", () => {
     await click(button("Save")!);
     expect(document.querySelector('[role="alert"]')!.textContent).toBe("Count the whole Koh Samui before using Block.");
     expect(button("Reload")).toBeUndefined();
+  });
+});
+
+describe("morning stock digest switch", () => {
+  const onSaved = vi.fn();
+  const onClose = vi.fn();
+  const sheet = (over: Partial<StockModeAccess> = {}) =>
+    render(createElement(StockSettingsSheet, { branchId, branchName: "Koh Samui", access: { ...access(), ...over }, offline: false, onClose, onSaved }));
+  const digestSwitch = () => document.querySelector<HTMLInputElement>("#stock-digest")!;
+  const setMorningDigest = () => mutationNamed(api.commerce.stockDigest.setMorningDigest);
+
+  beforeEach(() => {
+    onSaved.mockReset();
+    onClose.mockReset();
+  });
+
+  it("shows the branch's switch, on by default, with what it sends and when", async () => {
+    await sheet();
+    expect(digestSwitch().getAttribute("role")).toBe("switch");
+    expect(digestSwitch().checked).toBe(true);
+    expect(document.querySelector("#stock-digest-label")!.textContent).toBe("Morning stock digest");
+    expect(document.querySelector("#stock-digest-help")!.textContent).toBe(
+      "At 08:00 every day, stock leads and buyers at Koh Samui get an email, and the staff LINE a message, listing items that are low, out of stock, expiring within 7 days or expired. Nothing is sent on a day with nothing to report.",
+    );
+    expect(button("Save")!.disabled).toBe(true);
+  });
+
+  it("shows the switch off for a branch that turned it off", async () => {
+    await sheet({ morningDigest: false });
+    expect(digestSwitch().checked).toBe(false);
+  });
+
+  it("turns it off with the revision it read, and says so", async () => {
+    setMorningDigest().mockResolvedValue(4);
+    await sheet();
+    await click(digestSwitch());
+    expect(digestSwitch().checked).toBe(false);
+    await click(button("Save")!);
+    expect(setMorningDigest()).toHaveBeenCalledWith({ branchId, enabled: false, expectedRevision: 3 });
+    expect(setStockMode()).not.toHaveBeenCalled();
+    expect(onSaved).toHaveBeenCalledWith("Koh Samui: morning stock digest is off");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("saves after the mode, on the revision the mode save returned", async () => {
+    setStockMode().mockResolvedValue(4);
+    setMorningDigest().mockResolvedValue(5);
+    await sheet({ blockUnlocked: true, morningDigest: false });
+    await click(modeItem("Block"));
+    await click(digestSwitch());
+    await click(button("Save")!);
+    expect(setMorningDigest()).toHaveBeenCalledWith({ branchId, enabled: true, expectedRevision: 4 });
+    expect(onSaved).toHaveBeenCalledWith("Koh Samui: stock settings saved");
+  });
+
+  it("says the other changes stuck when only the digest save fails", async () => {
+    setStockMode().mockResolvedValue(4);
+    setMorningDigest().mockRejectedValue(new Error("offline"));
+    await sheet({ blockUnlocked: true });
+    await click(modeItem("Block"));
+    await click(digestSwitch());
+    await click(button("Save")!);
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("Koh Samui: your other changes are saved, but the morning stock digest isn't. Try again.");
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("follows a change made elsewhere when the owner hasn't touched the switch", async () => {
+    await sheet();
+    await sheet({ morningDigest: false, policyRevision: 4 });
+    expect(digestSwitch().checked).toBe(false);
+    expect(button("Save")!.disabled).toBe(true);
+  });
+
+  it("reads the change in history as On and Off", () => {
+    expect(historyChanges({ before: { morningDigest: true }, after: { morningDigest: false } })).toEqual([
+      { field: "morningDigest", label: "Morning stock digest", before: "On", after: "Off" },
+    ]);
   });
 });
 

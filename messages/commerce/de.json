@@ -1197,6 +1197,14 @@
         "saved": "{branch}: {state} · gilt jetzt für neue Zahlungen",
         "history": "Verlauf des Lagermodus"
       },
+      "digest": {
+        "title": "Morgendlicher Lagerbericht",
+        "help": "Jeden Tag um 08:00 Uhr erhalten Lagerleitung und Einkauf von {branch} eine E-Mail und das Team-LINE eine Nachricht mit Artikeln, die knapp, ausverkauft, innerhalb von 7 Tagen ablaufend oder abgelaufen sind. An Tagen ohne Meldung wird nichts gesendet.",
+        "savedOn": "{branch}: Morgendlicher Lagerbericht ist an",
+        "savedOff": "{branch}: Morgendlicher Lagerbericht ist aus",
+        "allSaved": "{branch}: Lagereinstellungen gespeichert",
+        "partSaved": "{branch}: Ihre anderen Änderungen sind gespeichert, der morgendliche Lagerbericht nicht. Versuchen Sie es erneut."
+      },
       "goLive": {
         "open": "Lagerverkauf einrichten",
         "checking": "Alle Filialen werden geprüft…",

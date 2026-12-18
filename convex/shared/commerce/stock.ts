@@ -5,6 +5,15 @@ export function isLowStock(onHand: number, reorderPoint?: number): boolean {
   return onHand > 0 && reorderPoint !== undefined && onHand <= reorderPoint;
 }
 
+/**
+ * Where an item with a reorder point and a stock balance stands: Balances' Out or Negative badge (none or less
+ * on hand) reads as out, its Low badge (isLowStock) as low. Null when it is above the reorder point.
+ */
+export function reorderAlert(onHand: number, reorderPoint: number): 'low' | 'out' | null {
+  if (onHand <= 0) return 'out';
+  return isLowStock(onHand, reorderPoint) ? 'low' : null;
+}
+
 /** How checkout treats a short, unprotected product line at a branch. A branch without one is in Warn. */
 export const stockSellMode = v.union(v.literal('off'), v.literal('warn'), v.literal('block'));
 export type StockSellMode = Infer<typeof stockSellMode>;

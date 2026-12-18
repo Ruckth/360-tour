@@ -1197,6 +1197,14 @@
         "saved": "{branch}: {state} · ya se aplica a los pagos nuevos",
         "history": "Historial del modo de stock"
       },
+      "digest": {
+        "title": "Resumen de stock matutino",
+        "help": "Cada día a las 08:00, los responsables de stock y de compras de {branch} reciben un correo, y el LINE del equipo un mensaje, con los artículos con stock bajo, agotados, que caducan en 7 días o caducados. Los días sin nada que informar no se envía nada.",
+        "savedOn": "{branch}: resumen de stock matutino activado",
+        "savedOff": "{branch}: resumen de stock matutino desactivado",
+        "allSaved": "{branch}: ajustes de stock guardados",
+        "partSaved": "{branch}: tus otros cambios están guardados, pero el resumen de stock matutino no. Inténtalo de nuevo."
+      },
       "goLive": {
         "open": "Configurar la venta con stock",
         "checking": "Comprobando todas las sucursales…",

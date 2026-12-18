@@ -2,6 +2,7 @@
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 import { resortMidnight, resortTodayIso } from "convex/shared/time";
+import { stockExpiryHref, stockExpiryWindow } from "convex/shared/commerce/stockLinks";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
@@ -97,6 +98,17 @@ describe("lot expiry list", () => {
 
     await act(async () => (document.querySelector('[role="tab"]') as HTMLElement).click());
     expect(mockConvex.paginated).toHaveBeenLastCalledWith("commerce/stockExpansion:branchExpiry", { branchId: "branch_1", window: "expired" });
+  });
+
+  it("opens on the window a link names, as the morning stock digest's links do", async () => {
+    mockConvex.query.mockImplementation((name) => (name === "commerce/stockExpansion:branchExpiryCounts" ? { expired: 1, week: 2, month: 3 } : undefined));
+    mockConvex.paginated.mockImplementation(() => ({ status: "Exhausted", loadMore: vi.fn(), results: [] }));
+    await render(createElement(BranchExpiry, { branchId: "branch_1" as Id<"branches">, initiallyOpen: true, initialWindow: stockExpiryWindow("week")!, onSelect: vi.fn() }));
+    expect(mockConvex.paginated).toHaveBeenLastCalledWith("commerce/stockExpansion:branchExpiry", { branchId: "branch_1", window: "week" });
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("Next 7 days 2");
+    expect(stockExpiryWindow("expired")).toBe("expired");
+    expect(stockExpiryWindow("soon")).toBeNull();
+    expect(stockExpiryHref("week")).toBe("/admin/stock/expansion?view=lots&expiry=week");
   });
 
   it("names the placeholder lot instead of its code and placeholder date", async () => {

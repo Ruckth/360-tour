@@ -45,6 +45,8 @@ crons.interval('sweep guest email deliveries', { minutes: 30 }, internal.booking
 crons.interval('affiliate release', { hours: 1 }, internal.marketing.referralLedger.release, { phase: 'complete', cursor: null });
 // 00:10 resort time. On the day after a payout period ends, each partner's payable lines close into a statement.
 crons.cron('affiliate statements', '10 17 * * *', internal.marketing.statements.close, { cursor: null });
+// 08:00 Asia/Bangkok. The morning stock digest: one per active branch and Bangkok day, only when there is something to report.
+crons.cron('stock morning digest', '0 1 * * *', internal.commerce.stockDigest.start, {});
 // 00:05 resort time. Staff pay metric snapshots: the current month, and last month (final from the 3rd). Idle while staff pay is off.
 crons.cron('staff pay metrics', '5 17 * * *', internal.services.pay.metricSnapshots.run, { step: 'start', cursor: null, runAt: 0 });
 // 00:20 resort time. Monthly level-up and step-down evaluation once last month's snapshots are final (from the 3rd). Idle while staff pay is off.

@@ -3,13 +3,14 @@ import { reserveWrites } from '../lib/readBudget';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { CHECKOUT_STOCK_HOLD_MS, MAX_TRANSFER_LINES } from '../shared/commerce/caps';
-import { DAY_MS } from '../shared/time';
+import type { StockExpiryWindow } from '../shared/commerce/stockLinks';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { sha256 } from '../shared/displayTokens';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { lotAllocation, lotConversionBranch, lotReceipt, transferEvidence, transferEventKind, transferState } from './stockExpansionTables';
 import { requireStockAccess } from './private/stockAccess';
+import { lotsInExpiryWindow } from './private/stockExpiry';
 import {
   activeReservations, allocateStockLots, expansionError, expansionRead, holdNeedsLotsUntil, maxActiveLots, physicalLots, readBinPositions, readsTracking,
   saleLotHint, stockAvailability, stockText, stockUnits,
@@ -483,11 +484,8 @@ export const branchExpiryCounts = staffQuery({
     await requireStockAccess(ctx, ctx.staff, branchId, 'read');
     const now = Date.now();
     // Index ranges only: each count reads at most 101 rows.
-    const count = async (from: number, to: number) => (await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt',
-      q => q.eq('branchId', branchId).eq('inStock', true).gte('expiresAt', from).lte('expiresAt', to)).take(expiryCountCap + 1)).length;
-    const [expired, week, month] = await Promise.all([
-      count(Number.MIN_SAFE_INTEGER, now), count(now + 1, now + 7 * DAY_MS), count(now + 1, now + 30 * DAY_MS),
-    ]);
+    const count = async (window: StockExpiryWindow) => (await lotsInExpiryWindow(ctx, branchId, window, now).take(expiryCountCap + 1)).length;
+    const [expired, week, month] = await Promise.all([count('expired'), count('week'), count('month')]);
     return { expired, week, month };
   },
 });
@@ -502,11 +500,7 @@ export const branchExpiry = staffQuery({
   handler: async (ctx, args) => {
     await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');
     const now = Date.now();
-    const page = await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_inStock_and_expiresAt', q => {
-      const range = q.eq('branchId', args.branchId).eq('inStock', true);
-      return args.window === 'expired' ? range.lte('expiresAt', now)
-        : range.gt('expiresAt', now).lte('expiresAt', now + (args.window === 'week' ? 7 : 30) * DAY_MS);
-    }).paginate(stockPage(args.paginationOpts));
+    const page = await lotsInExpiryWindow(ctx, args.branchId, args.window, now).paginate(stockPage(args.paginationOpts));
     // One availability read per item on the page (at most 25), shared by its rows. A row expiring inside the checkout
     // hold can never sell first, so the expired tab reads no item stock.
     const nextLots = new Map<Id<'productVariants'>, Promise<Id<'stockLots'> | undefined>>();

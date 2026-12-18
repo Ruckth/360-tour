@@ -1197,6 +1197,14 @@
         "saved": "{branch}: {state} · vale ora per i nuovi pagamenti",
         "history": "Cronologia modalità scorte"
       },
+      "digest": {
+        "title": "Riepilogo scorte del mattino",
+        "help": "Ogni giorno alle 08:00 i responsabili di magazzino e gli addetti agli acquisti di {branch} ricevono un’email, e il LINE del personale un messaggio, con gli articoli in esaurimento, esauriti, in scadenza entro 7 giorni o scaduti. Nei giorni senza nulla da segnalare non viene inviato niente.",
+        "savedOn": "{branch}: riepilogo scorte del mattino attivo",
+        "savedOff": "{branch}: riepilogo scorte del mattino disattivato",
+        "allSaved": "{branch}: impostazioni scorte salvate",
+        "partSaved": "{branch}: le altre modifiche sono salvate, ma il riepilogo scorte del mattino no. Riprova."
+      },
       "goLive": {
         "open": "Configura la vendita da magazzino",
         "checking": "Controllo di tutte le filiali…",

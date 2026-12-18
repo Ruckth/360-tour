@@ -35,6 +35,8 @@ export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId
     /** Stocktake recount rule in units and when a whole-branch count last posted. */
     countRecountUnits: policy?.countRecountUnits ?? COUNT_RECOUNT_DEFAULT,
     lastFullCountAt: policy?.lastFullCountAt ?? null,
+    /** Whether the branch gets the 08:00 morning stock digest. */
+    morningDigest: morningDigestOn(policy),
     /** `expectedRevision` for setStockMode (and the purchasing policy, which shares the row). */
     policyRevision: policy?.revision ?? 0,
   };
@@ -53,6 +55,11 @@ export async function canReadStockPolicyHistory(ctx: QueryCtx, actor: StaffActor
 /** The branch's checkout stock mode. The only place the default (Warn) lives. */
 export function sellModeOf(policy: Doc<'stockBranchPolicies'> | null): StockSellMode {
   return policy?.sellMode ?? 'warn';
+}
+
+/** Whether the branch gets the morning stock digest. The only place the default (on) lives. */
+export function morningDigestOn(policy: Doc<'stockBranchPolicies'> | null) {
+  return policy?.morningDigest ?? true;
 }
 
 /** Read inside the mutation that relies on it, never from a mode the browser cached. */

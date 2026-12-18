@@ -1197,6 +1197,14 @@
         "saved": "{branch} : {state} · s'applique dès maintenant aux nouveaux paiements",
         "history": "Historique du mode de stock"
       },
+      "digest": {
+        "title": "Récap stock du matin",
+        "help": "Chaque jour à 08:00, les responsables du stock et les acheteurs de {branch} reçoivent un e-mail, et le LINE de l'équipe un message, avec les articles en stock bas, en rupture, qui expirent sous 7 jours ou expirés. Rien n'est envoyé les jours sans rien à signaler.",
+        "savedOn": "{branch} : récap stock du matin activé",
+        "savedOff": "{branch} : récap stock du matin désactivé",
+        "allSaved": "{branch} : réglages du stock enregistrés",
+        "partSaved": "{branch} : vos autres changements sont enregistrés, mais pas le récap stock du matin. Réessayez."
+      },
       "goLive": {
         "open": "Configurer la vente sur stock",
         "checking": "Vérification de toutes les succursales…",

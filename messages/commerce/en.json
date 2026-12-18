@@ -1197,6 +1197,14 @@
         "saved": "{branch}: {state} · applies to new payments now",
         "history": "Stock mode history"
       },
+      "digest": {
+        "title": "Morning stock digest",
+        "help": "At 08:00 every day, stock leads and buyers at {branch} get an email, and the staff LINE a message, listing items that are low, out of stock, expiring within 7 days or expired. Nothing is sent on a day with nothing to report.",
+        "savedOn": "{branch}: morning stock digest is on",
+        "savedOff": "{branch}: morning stock digest is off",
+        "allSaved": "{branch}: stock settings saved",
+        "partSaved": "{branch}: your other changes are saved, but the morning stock digest isn't. Try again."
+      },
       "goLive": {
         "open": "Set up stock selling",
         "checking": "Checking every branch…",

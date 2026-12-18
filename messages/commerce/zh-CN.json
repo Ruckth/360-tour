@@ -1197,6 +1197,14 @@
         "saved": "{branch}：{state} · 已对新付款生效",
         "history": "库存模式历史"
       },
+      "digest": {
+        "title": "早间库存摘要",
+        "help": "每天 08:00，{branch} 的库存负责人和采购会收到一封邮件，员工 LINE 会收到一条消息，列出库存偏低、缺货、7 天内到期或已过期的商品。没有需要提醒的内容时不会发送。",
+        "savedOn": "{branch}：早间库存摘要已开启",
+        "savedOff": "{branch}：早间库存摘要已关闭",
+        "allSaved": "{branch}：库存设置已保存",
+        "partSaved": "{branch}：其他更改已保存，但早间库存摘要未保存。请重试。"
+      },
       "goLive": {
         "open": "设置库存销售",
         "checking": "正在检查所有分店…",

@@ -48,6 +48,8 @@ export const authTables = {
   countRecountUnits: v.optional(v.number()),
   /** When a whole-branch count last posted. */
   lastFullCountAt: v.optional(v.number()),
+  /** The 08:00 morning stock digest (absent = on). Only the owner changes it (commerce.stockDigest.setMorningDigest). */
+  morningDigest: v.optional(v.boolean()),
   revision: v.number(), changedBy: v.string(), changedAt: v.number(),
  }).index('by_branch', ['branchId']),
  // A sign-in bound to exactly one outside partner (marketingAffiliates), any Clerk method.

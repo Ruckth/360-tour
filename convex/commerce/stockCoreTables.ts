@@ -3,7 +3,29 @@ import { v } from 'convex/values';
 import { stockSellMode } from '../shared/commerce/stock';
 import { stockOperationKind, stockOperationPreviewLine } from './stockValidators';
 
+/** One digest line: what the item or lot is, its numbers, and the app path of the filtered view it opens. */
+export const stockDigestItem = v.object({
+  name: v.string(), sku: v.optional(v.string()), onHand: v.number(),
+  reorderPoint: v.optional(v.number()), lotCode: v.optional(v.string()), expiresAt: v.optional(v.number()),
+  href: v.string(),
+});
+/** A digest section: how many there were (`capped`: at least that many) and the first few, in view order. */
+export const stockDigestSection = v.object({ total: v.number(), capped: v.boolean(), items: v.array(stockDigestItem) });
+const digestDelivery = v.union(v.literal('sent'), v.literal('skipped'), v.literal('failed'));
+
 export const stockCoreTables = {
+  /**
+   * The morning stock digest: at most one per branch and Bangkok day (`day`, YYYY-MM-DD), written only when the
+   * branch had something to report and someone to tell. The row is the claim: a rerun that finds it sends nothing.
+   */
+  stockDigests: defineTable({
+    branchId: v.id('branches'), day: v.string(), createdAt: v.number(),
+    status: v.union(v.literal('queued'), v.literal('sent')),
+    /** The stock leads' and buyers' addresses it went to. */
+    recipients: v.array(v.string()),
+    low: stockDigestSection, out: stockDigestSection, expiring: stockDigestSection, expired: stockDigestSection,
+    email: v.optional(digestDelivery), line: v.optional(digestDelivery), sentAt: v.optional(v.number()),
+  }).index('by_branchId_and_day', ['branchId', 'day']),
   stockBins: defineTable({
     branchId: v.id('branches'), name: v.string(), normalizedName: v.string(),
   }).index('by_branchId_and_normalizedName', ['branchId', 'normalizedName']),
