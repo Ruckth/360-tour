@@ -12,12 +12,13 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { adminQuery, internalMutation, staffMutation, staffQuery, type StaffActor, readStockGrant, readStockPolicy, stockGrantRoles } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
 import { budgetPage } from '../lib/readBudget';
-import { isLowStock } from '../shared/commerce/stock';
+import { reorderAlert } from '../shared/commerce/stock';
 import { MAX_MONEY } from '../shared/money';
 import { catalogueFields, recordCatalogueEdit, recordSkuRepairEdit } from './private/adjustments';
-import { listBranchStockGrants, purchasingPolicyPatch, readStockAccess, requireStockAccess, sellModeOf, type StockPermission } from './private/stockAccess';
+import {
+  listBranchStockGrants, purchasingPolicyPatch, readPolicyForSave, readStockAccess, requireStockAccess, sellModeOf, writeStockPolicy, type StockPermission,
+} from './private/stockAccess';
 import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared/commerce/stock';
-import { appendRecordHistory } from '../audit/model';
 import { findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
 import { normalizeStockFilter, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
@@ -197,7 +198,8 @@ export const listBalances = staffQuery({
       const page = await Promise.all(result.page.map(async reorderPoint => {
         if (reorderPoint.quantity === undefined) return null;
         const balance = await readStockLevel(ctx, branchId, reorderPoint.variantId);
-        if (!balance || !isLowStock(balance.onHand, reorderPoint.quantity)) return null;
+        // Low stock lists every item at or below its reorder point: low, out and below zero (its badge tells which).
+        if (!balance || reorderAlert(balance.onHand, reorderPoint.quantity) === null) return null;
         const variant = await stockRead(ctx, () => ctx.db.get(reorderPoint.variantId));
         if (!variant) return null;
         const row = await stockBalanceRow(ctx, branchId, variant, { balance, reorderPoint });
@@ -983,8 +985,7 @@ export const setStockMode = staffMutation({
   returns: v.number(),
   handler: async (ctx, { branchId, sellMode, reason, expectedRevision }) => {
     const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
-    const current = await readStockPolicy(ctx, branchId);
-    if ((current?.revision ?? 0) !== expectedRevision) stockError('STALE_STOCK_POLICY', 'This branch policy changed. Reload and try again.');
+    const current = await readPolicyForSave(ctx, branchId, expectedRevision);
     const before = sellModeOf(current);
     if (before === sellMode) return expectedRevision;
     if (sellMode === 'block' && current?.blockUnlockedAt === undefined) {
@@ -993,14 +994,10 @@ export const setStockMode = staffMutation({
     const why = reason?.trim() || undefined;
     if (why && why.length > STOCK_MODE_REASON_MAX) stockError('reason_too_long', `Keep the reason within ${STOCK_MODE_REASON_MAX} characters.`);
     if (loosensSellMode(before, sellMode) && !why) stockError('reason_required', 'Choose a reason first.');
-    const values = { sellMode, revision: expectedRevision + 1, changedBy: ctx.staff.tokenIdentifier, changedAt: Date.now() };
-    if (current) await ctx.db.patch(current._id, values);
-    else await ctx.db.insert('stockBranchPolicies', { ...values, branchId, directOrder: false, directReceipt: false });
-    await appendRecordHistory(ctx, {
-      entityType: 'stockBranchPolicy', entityId: branchId, actor: ctx.staff.email, kind: 'sell_mode_changed',
-      before: { sellMode: before }, after: { sellMode }, ...(why ? { reason: why } : {}),
+    return await writeStockPolicy(ctx, {
+      branchId, current, actor: ctx.staff, values: { sellMode },
+      history: { kind: 'sell_mode_changed', before: { sellMode: before }, after: { sellMode }, ...(why ? { reason: why } : {}) },
     });
-    return values.revision;
   },
 });
 

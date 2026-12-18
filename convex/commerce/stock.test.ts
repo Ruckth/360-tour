@@ -136,7 +136,7 @@ it('supplies branch reorder points to both request lookups without changing stoc
   expect(await t.run(ctx => ctx.db.query('stockMovements').first())).toBeNull();
 });
 
-it('keeps configured low balances within the selected branch and separate from out-of-stock items', async () => {
+it('keeps configured low balances within the selected branch, out of stock and below zero included', async () => {
   const { t, owner, manager, managerId, branchId, otherBranchId, variantId } = await fixture();
   await owner.mutation(stock.setGrant, {
     branchId: otherBranchId, staffGrantId: managerId, roles: { ...emptyStockRoles, lead: true }, expectedRevision: 0,
@@ -149,7 +149,12 @@ it('keeps configured low balances within the selected branch and separate from o
   await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, kind: 'opening', delta: 8, sourceKey: 'low-stock-opening', actor: 'manager' }));
   await expect(low(branchId)).resolves.toMatchObject({ page: [{ variantId, onHand: 8, reorderPoint: 8 }] });
   await expect(low(otherBranchId)).resolves.toMatchObject({ page: [] });
+  // Out of stock and below zero stay on the list: it is everything at or below the reorder point.
   await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, kind: 'adjust', delta: -8, sourceKey: 'low-stock-empty', actor: 'manager' }));
+  await expect(low(branchId)).resolves.toMatchObject({ page: [{ variantId, onHand: 0, reorderPoint: 8 }] });
+  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, kind: 'sale', delta: -2, sourceKey: 'low-stock-oversold', actor: 'cashier', allowNegative: true }));
+  await expect(low(branchId)).resolves.toMatchObject({ page: [{ variantId, onHand: -2, reorderPoint: 8 }] });
+  await t.run(ctx => writeStockMovement(ctx, { branchId, variantId, kind: 'adjust', delta: 11, sourceKey: 'low-stock-refilled', actor: 'manager' }));
   await expect(low(branchId)).resolves.toMatchObject({ page: [] });
   await expect(manager.query(stock.listBalances, { branchId, lowOnly: true, recountOnly: true, paginationOpts }))
     .rejects.toMatchObject({ data: { code: 'STOCK_FILTER_CONFLICT' } });

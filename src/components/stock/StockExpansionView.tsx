@@ -2,6 +2,7 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { STOCK_EXPIRY_WINDOWS, stockExpiryWindow, type StockExpiryWindow } from "convex/shared/commerce/stock";
 import { flushSync } from "react-dom";
 import { ArrowRightLeft, ArrowLeft, Filter, Layers, Plus, Send } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
@@ -92,6 +93,8 @@ export function StockExpansionView() {
   const activeTransferId = searchParams.get("transferId");
   const returnTo = sanitizeStockReturnTo(searchParams.get("returnTo"));
   const viewParam = searchParams.get("view");
+  // The branch expiry list's window, kept in the URL (Next 30 days when absent) so a link opens it on one window.
+  const expiryWindow = stockExpiryWindow(searchParams.get("expiry")) ?? "month";
   const tab = viewParam === "transfers" || viewParam === "lots" || viewParam === "holds"
     ? viewParam : !activeTransferId && variantIdParam ? "lots" : "transfers";
   const direction: TransferDirection = searchParams.get("direction") === "destination" ? "destination" : "origin";
@@ -346,6 +349,8 @@ export function StockExpansionView() {
             key={`${branch.id}:${variantIdParam ?? ""}`}
             branchId={branch.id}
             initiallyOpen={!variantIdParam}
+            window={expiryWindow}
+            onWindowChange={(next) => updateSearch({ expiry: next === "month" ? null : next })}
             onSelect={openLots}
           />
         </div>
@@ -417,18 +422,18 @@ function SellsFirstHint({ branchId, variantId }: { branchId: Id<"branches">; var
   return <Callout tone="info">{t("shelfHint", { code: lot.code ?? t("lot") })}</Callout>;
 }
 
-type ExpiryWindow = "expired" | "week" | "month";
-
 const expiryCount = (count: number | undefined) => (count === undefined ? "" : count > 100 ? "100+" : String(count));
 
-export function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
+export function BranchExpiry({ branchId, initiallyOpen, window: expiryWindow, onWindowChange, onSelect }: {
   branchId: Id<"branches">;
   initiallyOpen: boolean;
+  /** The window shown, from the page's `expiry` param. */
+  window: StockExpiryWindow;
+  onWindowChange: (window: StockExpiryWindow) => void;
   onSelect: (id: Id<"productVariants">) => void;
 }) {
   const t = useTranslations("Commerce.stock.lots.expiry");
   const lots = useTranslations("Commerce.stock.lots");
-  const [expiryWindow, setExpiryWindow] = useState<ExpiryWindow>("month");
   const [open, setOpen] = useState(initiallyOpen);
   const counts = useQuery(api.commerce.stockExpansion.branchExpiryCounts, open ? { branchId } : "skip");
   const { results, status, loadMore } = usePaginatedQuery(api.commerce.stockExpansion.branchExpiry,
@@ -442,9 +447,9 @@ export function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
             id="lot-expiry"
             label={t("tabsLabel")}
             value={expiryWindow}
-            onValueChange={setExpiryWindow}
+            onValueChange={onWindowChange}
             controls="lot-expiry-list"
-            tabs={(["expired", "week", "month"] as const).map((value) => ({
+            tabs={STOCK_EXPIRY_WINDOWS.map((value) => ({
               value,
               label: <>{t(`tabs.${value}`)} <span className="tabular-nums text-muted-foreground">{expiryCount(counts?.[value])}</span></>,
             }))}

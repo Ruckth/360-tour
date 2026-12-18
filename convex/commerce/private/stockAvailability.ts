@@ -26,6 +26,15 @@ export function stockText(value: string, limit: number, field: string) {
   return trimmed;
 }
 
+/**
+ * An item's name as stock lists show it: "Product · Variant", or the variant label alone when the product is gone.
+ * Variants saved before product names were copied onto them read the product.
+ */
+export async function stockItemLabel(ctx: QueryCtx, variant: Doc<'productVariants'>) {
+  const name = variant.productName ?? (await expansionRead(ctx, () => ctx.db.get(variant.productId)))?.name;
+  return name ? `${name} · ${variant.label}` : variant.label;
+}
+
 export async function expansionRead<T>(ctx: QueryCtx, read: () => Promise<T>) {
   const budget = readBudget(ctx);
   budget.range();

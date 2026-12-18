@@ -1179,7 +1179,7 @@
         "offlineSheet": "Sin conexión. Podrás guardar cuando vuelvas a estar en línea.",
         "ownerOnly": "Solo el propietario puede cambiar el modo de stock.",
         "title": "Ajustes de stock",
-        "description": "{branch} · Solo propietario · se aplica al instante a los pagos nuevos",
+        "description": "{branch} · Solo propietario",
         "picker": "Cuando falta stock al cobrar",
         "current": "actual",
         "blockLocked": "Cuenta todo {branch} para usar Bloquear.",
@@ -1196,6 +1196,20 @@
         "changedElsewhere": "Cambiado a {state} desde otro lugar. Vuelve a elegir.",
         "saved": "{branch}: {state} · ya se aplica a los pagos nuevos",
         "history": "Historial del modo de stock"
+      },
+      "digest": {
+        "title": "Resumen de stock matutino",
+        "help": "Cada día a las 08:00, los responsables de stock y de compras de {branch} reciben un correo, y el LINE del personal un mensaje, sobre los artículos en su punto de pedido o por debajo y los lotes caducados o que caducan en 7 días. Los días sin nada que avisar no se envía nada.",
+        "audience": "Llega a {count, plural, one {# persona} other {# personas}}",
+        "noAudience": "Ningún responsable de stock ni de compras de {branch} tiene correo todavía",
+        "emailOff": "El correo no está configurado en este sitio, así que nadie recibe este informe por correo.",
+        "savedOn": "{branch}: resumen de stock matutino activado",
+        "savedOff": "{branch}: resumen de stock matutino desactivado",
+        "allSaved": "{branch}: ajustes de stock guardados",
+        "partSaved": "{branch}: tus otros cambios están guardados, pero el resumen de stock matutino no. Inténtalo de nuevo.",
+        "ruleAndDigestUnsaved": "{branch}: {state} está guardado. La regla de recuento y el resumen de stock matutino no se guardaron. Inténtalo de nuevo.",
+        "linkBranchRefused": "Ese enlace es de una sucursal que no puedes abrir; se muestra {branch}.",
+        "dismiss": "Cerrar"
       },
       "goLive": {
         "open": "Configurar la venta con stock",

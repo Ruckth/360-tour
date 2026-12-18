@@ -9,10 +9,10 @@ import { COUNT_ITEM_LIMIT, COUNT_MAX_COUNTERS, COUNT_RECOUNT_DEFAULT } from '../
 import { sha256 } from '../../shared/displayTokens';
 import type { countEntryMode, countLineStatus, countSalesMode, countScopeInput } from '../stockValidators';
 import { activeAtBranch, activeLeads, readStockAccess } from './stockAccess';
-import { expansionError, readBinPositions, readsTracking, stockText as lotText } from './stockAvailability';
+import { expansionError, readBinPositions, readsTracking, stockItemLabel, stockText as lotText } from './stockAvailability';
 import { findStockSku } from './stockCatalog';
 import {
-  changeTotals, COUNT_LINE_CAP, countItemLabel, countLineBase, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem,
+  changeTotals, COUNT_LINE_CAP, countLineBase, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem,
   insertCountLines, lineTotals, lotByCode, newStockMessage, readOpenRoundMarker, removeOpenRoundMarker, type CountLineSeed,
 } from './stockCountLines';
 import { legacyUnattributedLotCode } from './stockExpansionLedger';
@@ -413,7 +413,7 @@ export async function findCountLine(ctx: QueryCtx, actor: StaffActor, args: {
   const variant = await findStockSku(ctx, code);
   if (!variant) return { kind: 'none' as const };
   const lines = await countLinesForItem(ctx, session._id, variant._id);
-  const label = lines[0]?.label ?? await countItemLabel(ctx, variant);
+  const label = lines[0]?.label ?? await stockItemLabel(ctx, variant);
   return lines.length
     ? { kind: 'match' as const, variantId: variant._id, label, lineIds: lines.map(line => line._id), lots: lines.some(line => Boolean(line.lotId || line.foundLot)) }
     : { kind: 'notInCount' as const, variantId: variant._id, label };
@@ -661,7 +661,7 @@ export async function addItemToCount(ctx: MutationCtx, actor: StaffActor, args: 
   }
   const seeds = await itemLines(ctx, session, variant);
   if (!seeds.length) {
-    const item = await countItemLabel(ctx, variant);
+    const item = await stockItemLabel(ctx, variant);
     stockError('COUNT_ITEM_NO_LOTS', `${item} has no lots in stock here. Add the lot you find as a found lot.`, { item });
   }
   // Every line the item brings must fit: an item is never half added.
@@ -708,7 +708,7 @@ export async function addFoundLotToCount(ctx: MutationCtx, actor: StaffActor, ar
   const balance = lot ? await stockRead(ctx, () => ctx.db.query('stockLotBalances').withIndex('by_branchId_and_lotId', q =>
     q.eq('branchId', session.branchId).eq('lotId', lot._id)).unique()) : null;
   const seed: CountLineSeed = {
-    ...countLineBase(session, variant, await countItemLabel(ctx, variant)), lotId: lot?._id, binId: session.scope.binId,
+    ...countLineBase(session, variant, await stockItemLabel(ctx, variant)), lotId: lot?._id, binId: session.scope.binId,
     ...(balance?.inStock ? {} : { foundLot: { code, expiresAt: args.expiresAt } }),
   };
   const [lineId] = await insertCountLines(ctx, [{ ...seed, snapshotOnHand: await liveBalance(ctx, seed) }]);
@@ -812,7 +812,7 @@ async function refuseItemsInRound(ctx: QueryCtx, session: Session, variantIds: I
   for (const variantId of variantIds) {
     if (!await roundHoldsItem(ctx, session, variantId)) continue;
     const variant = await stockRead(ctx, () => ctx.db.get(variantId));
-    const item = variant ? await countItemLabel(ctx, variant) : 'This item';
+    const item = variant ? await stockItemLabel(ctx, variant) : 'This item';
     const scope = await countScopeLabel(ctx, session);
     stockError('stock_in_open_count', `${item} is in the open count at ${scope}. Count it there.`, { item, scope });
   }

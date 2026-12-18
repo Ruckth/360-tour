@@ -1261,6 +1261,46 @@ describe("Stock UI components and workflow regressions", () => {
       .toContain("Par 15 − on hand 6 − on order 2");
   });
 
+  describe("a purchase request link opened without Requester access", () => {
+    const spaOil = {
+      variantId: "var_1", productId: "prod_1", productName: "Spa Oil", label: "250 ml", sku: "OIL-250", status: "active", price: 15000,
+      onHand: 6, onOrder: 2, reorderPoint: 12, reorderPointRevision: 3, revision: 3, needsRecount: false, lotTracked: false, hasBalance: true,
+    };
+    const openLink = async (roles: { buyer: boolean; directOrder: boolean }) => {
+      mockNav.segment = "purchasing";
+      mockNav.searchParams = new URLSearchParams("tab=requests&new=1&variants=var_1");
+      mockConvex.query.mockImplementation((name) => {
+        if (name === getFunctionName(api.commerce.stock.access)) {
+          return { read: true, requester: false, approver: false, receiver: false, lead: true, directReceipt: false, branchName: "Koh Samui", ...roles };
+        }
+        if (name === getFunctionName(api.commerce.stock.selectedBalances)) return [spaOil];
+        return undefined;
+      });
+      await act(async () => root.render(wrap(createElement(StockPurchasingHubView))));
+    };
+
+    it("opens a new purchase order for the same items when the buyer may order directly", async () => {
+      await openLink({ buyer: true, directOrder: true });
+      // On the Orders tab, in the same write that drops the one-shot flags.
+      expect(mockNav.replace).toHaveBeenCalledTimes(1);
+      expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/purchasing?tab=orders", { onlyWhileOn: "/admin/stock/purchasing" });
+      expect(document.body.textContent).toContain("Create purchase order · Koh Samui");
+      expect(document.body.textContent).toContain("Spa Oil");
+      expect(document.body.textContent).not.toContain("Request stock · Koh Samui");
+      expect(document.body.textContent).not.toContain("needs Requester access");
+    });
+
+    it("says what to do instead of failing when they can't order either", async () => {
+      await openLink({ buyer: true, directOrder: false });
+      expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/purchasing?tab=requests", { onlyWhileOn: "/admin/stock/purchasing" });
+      expect(document.body.textContent).not.toContain("Create purchase order · Koh Samui");
+      expect(document.body.textContent).not.toContain("Request stock · Koh Samui");
+      expect(document.body.textContent).toContain(
+        "Starting a purchase request at Koh Samui needs Requester access. Ask the owner to add it, or pass the list to someone who has it.",
+      );
+    });
+  });
+
   it("shows the requester note and branch stock context while reviewing an approval", async () => {
     mockConvex.query.mockImplementation((name) => name === getFunctionName(api.commerce.purchasing.request) ? {
       request: {

@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { withSearch } from "@/platform/href";
 import Link from "@/platform/link";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { HeldGoodsPanel } from "./HeldGoodsPanel";
@@ -32,7 +33,6 @@ import {
   REQUEST_STATUS_META,
   STOCK_PAGE_SIZE,
   stockReturnLabel,
-  stripSearchParams,
 } from "./stock-format";
 import type { StockLineDraft } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
@@ -64,6 +64,12 @@ function resolveAutoOpenFromParams(
   if (openNew && tabParam === "orders") return { action: "order", variantIds, branchId };
   return null;
 }
+
+/**
+ * A request link (the morning stock digest's LINE message goes to all staff) opened by someone who can't raise
+ * requests: a buyer who may order directly here gets a new order for the same items instead.
+ */
+const requestOpensOrder = (access: { requester: boolean; directOrder: boolean }) => !access.requester && access.directOrder;
 
 /** A populated list that may scroll sideways for extreme values is a labelled, keyboard-focusable region. */
 const scrollRegion = (label: string) => ({ role: "region", "aria-label": label, tabIndex: 0 }) as const;
@@ -147,11 +153,18 @@ export function StockPurchasingHubView() {
     if (next) setPendingAutoOpen(next);
   }
 
-  // Strip one-shot flags from history with router.replace so Back doesn't reopen.
+  // Strip one-shot flags from history with router.replace so Back doesn't reopen. A request link that opens as an
+  // order moves to Orders in the same write, so the two can't race; which it is is known once access loads.
+  const linkAction = resolveAutoOpenFromParams(tabParam, openNewFromParam, openReceiveFromParam, variantsParam, null)?.action;
+  const accessPending = linkAction === "request" && branch !== null && access === undefined;
+  const linkOpensOrder = linkAction === "request" && access !== undefined && requestOpensOrder(access);
   useEffect(() => {
-    if (!openNewFromParam && !openReceiveFromParam && !variantsParam) return;
-    router.replace(stripSearchParams(PURCHASING_HUB_PATH, searchParams, ["new", "receive", "variants"]), { onlyWhileOn: PURCHASING_HUB_PATH });
-  }, [openNewFromParam, openReceiveFromParam, variantsParam, router, searchParams]);
+    if ((!openNewFromParam && !openReceiveFromParam && !variantsParam) || accessPending) return;
+    const next = new URLSearchParams(searchParams);
+    for (const flag of ["new", "receive", "variants"]) next.delete(flag);
+    if (linkOpensOrder) next.set("tab", "orders");
+    router.replace(withSearch(PURCHASING_HUB_PATH, next), { onlyWhileOn: PURCHASING_HUB_PATH });
+  }, [openNewFromParam, openReceiveFromParam, variantsParam, accessPending, linkOpensOrder, router, searchParams]);
 
   // Drop pending auto-open if branch switched before resolving
   if (branch && pendingAutoOpen?.branchId && pendingAutoOpen.branchId !== branch.id) {
@@ -195,11 +208,15 @@ export function StockPurchasingHubView() {
       setPendingAutoOpen(null);
     } else if (!(pendingAutoOpen.variantIds.length > 0 && prefillLoading)) {
       setPendingAutoOpen(null);
-      if (pendingAutoOpen.action === "request" && !access.requester) {
-        show("Requester access is required to create a purchase request.", "danger");
-      } else if (pendingAutoOpen.action === "order" && !access.directOrder) {
+      const action = pendingAutoOpen.action === "request" && requestOpensOrder(access) ? "order" : pendingAutoOpen.action;
+      if (action === "request" && !access.requester) {
+        show(
+          `Starting a purchase request at ${branch.name} needs Requester access. Ask the owner to add it, or pass the list to someone who has it.`,
+          "danger",
+        );
+      } else if (action === "order" && !access.directOrder) {
         show("Direct purchase order access is required for this branch.", "danger");
-      } else if (pendingAutoOpen.action === "receive" && !access.receiver) {
+      } else if (action === "receive" && !access.receiver) {
         show("Receiver access is required to receive deliveries.", "danger");
       } else {
         if (missingPrefillIds.length > 0) {
@@ -208,12 +225,12 @@ export function StockPurchasingHubView() {
             "danger",
           );
         }
-        if (pendingAutoOpen.action === "request") {
+        if (action === "request") {
           setNewRequestPrefill(
             resolvedPrefillItems.map(newRequestLine),
           );
           setNewRequestOpen(true);
-        } else if (pendingAutoOpen.action === "order") {
+        } else if (action === "order") {
           setNewOrderForHold(null);
           setNewOrderPrefill(
             resolvedPrefillItems.map((item) => ({

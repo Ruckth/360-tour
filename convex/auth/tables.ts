@@ -28,8 +28,10 @@ export const authTables = {
   branchId: v.id('branches'), staffGrantId: v.id('staffGrants'), roles: stockGrantRoles,
   revision: v.number(), changedBy: v.string(), changedAt: v.number(),
  }).index('by_branch_staff', ['branchId', 'staffGrantId'])
-  /** Stock leads at a branch, for the stocktake approver rule. */
-  .index('by_branch_lead', ['branchId', 'roles.lead']),
+  /** Stock leads at a branch, for the stocktake approver rule and the morning stock digest. */
+  .index('by_branch_lead', ['branchId', 'roles.lead'])
+  /** Buyers at a branch, for the morning stock digest. */
+  .index('by_branch_buyer', ['branchId', 'roles.buyer']),
  stockBranchPolicies: defineTable({
   branchId: v.id('branches'), directOrder: v.boolean(), directReceipt: v.boolean(),
   /** Purchasing policies (optional; absent = off). The order issuer may not receive it. */
@@ -48,6 +50,8 @@ export const authTables = {
   countRecountUnits: v.optional(v.number()),
   /** When a whole-branch count last posted. */
   lastFullCountAt: v.optional(v.number()),
+  /** The 08:00 morning stock digest (absent = on). Only the owner changes it (commerce.stockDigest.setMorningDigest). */
+  morningDigest: v.optional(v.boolean()),
   revision: v.number(), changedBy: v.string(), changedAt: v.number(),
  }).index('by_branch', ['branchId']),
  // A sign-in bound to exactly one outside partner (marketingAffiliates), any Clerk method.

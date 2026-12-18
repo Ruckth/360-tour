@@ -1179,7 +1179,7 @@
         "offlineSheet": "연결이 끊겼습니다. 다시 온라인이 되면 저장할 수 있습니다.",
         "ownerOnly": "재고 모드는 소유자만 바꿀 수 있습니다.",
         "title": "재고 설정",
-        "description": "{branch} · 소유자 전용 · 새 결제에 바로 적용",
+        "description": "{branch} · 소유자 전용",
         "picker": "결제 시 재고가 부족할 때",
         "current": "현재",
         "blockLocked": "차단을 쓰려면 {branch} 전체를 실사하세요.",
@@ -1196,6 +1196,20 @@
         "changedElsewhere": "다른 곳에서 {state}(으)로 바뀌었습니다. 다시 선택하세요.",
         "saved": "{branch}: {state} · 이제 새 결제에 적용됩니다",
         "history": "재고 모드 기록"
+      },
+      "digest": {
+        "title": "아침 재고 요약",
+        "help": "매일 08:00에 {branch}의 재고 책임자와 구매 담당자에게 이메일이, 직원 LINE에 메시지가 갑니다. 재주문점 이하인 품목과 유통기한이 지났거나 7일 이내에 지나는 로트를 알려 드립니다. 알릴 내용이 없는 날에는 보내지 않습니다.",
+        "audience": "{count, plural, other {#명}}에게 갑니다",
+        "noAudience": "{branch}의 재고 책임자와 구매 담당자 중 아직 이메일이 있는 사람이 없습니다",
+        "emailOff": "이 사이트에 이메일이 설정되어 있지 않아 이 요약을 이메일로 받는 사람이 없습니다.",
+        "savedOn": "{branch}: 아침 재고 요약이 켜졌습니다",
+        "savedOff": "{branch}: 아침 재고 요약이 꺼졌습니다",
+        "allSaved": "{branch}: 재고 설정을 저장했습니다",
+        "partSaved": "{branch}: 다른 변경 사항은 저장했지만 아침 재고 요약은 저장되지 않았습니다. 다시 시도하세요.",
+        "ruleAndDigestUnsaved": "{branch}: {state}은(는) 저장했습니다. 재실사 기준과 아침 재고 요약은 저장되지 않았습니다. 다시 시도하세요.",
+        "linkBranchRefused": "열 수 없는 지점의 링크입니다. {branch}을(를) 표시합니다.",
+        "dismiss": "닫기"
       },
       "goLive": {
         "open": "재고 판매 설정",

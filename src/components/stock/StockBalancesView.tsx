@@ -30,6 +30,7 @@ import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
+import { LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared/commerce/stockLinks";
 import { withSearch } from "@/platform/href";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
@@ -77,7 +78,7 @@ export function StockBalancesView() {
   // This page's own URL: a navigation to another page that has started doesn't empty its filters.
   const searchParams = usePageSearchParams();
   const viewParam = searchParams.get("view");
-  const view = viewParam === "recount" || viewParam === "low-stock" ? viewParam : "catalog";
+  const view = viewParam === "recount" || viewParam === LOW_STOCK_VIEW ? viewParam : "catalog";
   const urlSearch = view === "catalog" ? searchParams.get("q") ?? "" : "";
   // The search box and the filtering follow what staff type here; each edit replaces this entry's URL,
   // which commits a moment later and never feeds back. The URL's search takes over when staff move to
@@ -100,11 +101,10 @@ export function StockBalancesView() {
 
   const debouncedSearch = useDebounced(search.trim(), 200);
   const [mobileSelectMode, setMobileSelectMode] = useState(false);
-  const balancesPath = "/admin/stock/balances";
   const returnParams = new URLSearchParams();
   if (view !== "catalog") returnParams.set("view", view);
   else if (search.trim()) returnParams.set("q", search.trim());
-  const currentBalancesHref = withSearch(balancesPath, returnParams);
+  const currentBalancesHref = withSearch(STOCK_BALANCES_PATH, returnParams);
   const encodedReturnTo = encodeURIComponent(currentBalancesHref);
 
   /** This page's URL: the committed one, with the search staff see now (and `view`, if given). */
@@ -120,10 +120,10 @@ export function StockBalancesView() {
   function replaceFilters(nextView: BalanceView, nextSearch = "") {
     // Dropped while staff are on their way to another page: it would replace that page's entry and pull
     // the router back. The edit stays on screen and is owed to the URL (see below).
-    const leaving = router.latestLocation().pathname !== balancesPath;
+    const leaving = router.latestLocation().pathname !== STOCK_BALANCES_PATH;
     setBox((current) => ({ ...current, search: nextView === "catalog" ? nextSearch : "", typed: true, owed: leaving ? nextView : null }));
     const params = pageParams(nextView, nextSearch);
-    router.replace(params.size ? `${balancesPath}?${params}` : balancesPath, { scroll: false, onlyWhileOn: balancesPath });
+    router.replace(params.size ? `${STOCK_BALANCES_PATH}?${params}` : STOCK_BALANCES_PATH, { scroll: false, onlyWhileOn: STOCK_BALANCES_PATH });
   }
 
   // Active sheets (ordered targets frozen into batchSession at launch, capped at STOCK_MAX_LINES)
@@ -193,11 +193,11 @@ export function StockBalancesView() {
   // Built from the latest committed URL: with nothing owed, only the flags go and everything else stays as
   // it is. While staff are on their way elsewhere it waits: Back to this entry settles the router here again.
   const flagUsed = Boolean(routeFlagKey) && !pendingRouteAction;
-  const settledHref = stripSearchParams(balancesPath, box.owed ? pageParams(box.owed) : searchParams, flagUsed ? ["receiveVariantId", "countVariantId"] : []);
+  const settledHref = stripSearchParams(STOCK_BALANCES_PATH, box.owed ? pageParams(box.owed) : searchParams, flagUsed ? ["receiveVariantId", "countVariantId"] : []);
   useEffect(() => {
     if (settledEntry === null) return;
-    if (flagUsed && expansionRedirectId) router.replace(stockLotHref(expansionRedirectId, currentBalancesHref), { onlyWhileOn: balancesPath });
-    else if (flagUsed || box.owed) router.replace(settledHref, { scroll: false, onlyWhileOn: balancesPath });
+    if (flagUsed && expansionRedirectId) router.replace(stockLotHref(expansionRedirectId, currentBalancesHref), { onlyWhileOn: STOCK_BALANCES_PATH });
+    else if (flagUsed || box.owed) router.replace(settledHref, { scroll: false, onlyWhileOn: STOCK_BALANCES_PATH });
   }, [box.owed, currentBalancesHref, expansionRedirectId, flagUsed, router, settledEntry, settledHref]);
 
   if (branch && pendingRouteAction) {
@@ -601,9 +601,9 @@ export function StockBalancesView() {
                     View full catalog
                   </Button>
                 </div>
-              ) : view === "low-stock" ? (
+              ) : view === LOW_STOCK_VIEW ? (
                 <EmptyState compact>
-                  {status === "Exhausted" ? `No items are low on stock at ${branch.name}.` : "No low-stock items on the loaded pages."}
+                  {status === "Exhausted" ? `No items are at or below their reorder point at ${branch.name}.` : "No items at or below their reorder point on the loaded pages."}
                 </EmptyState>
               ) : (
                 <EmptyState compact
@@ -701,7 +701,7 @@ export function StockBalancesView() {
             // Posted: the sheet closes first, so only other unsaved work asks, and a post that
             // finishes after staff left this page doesn't move them.
             flushSync(() => setReceivePrefillItems(null));
-            router.push(`/admin/stock/purchasing/receipts/${receiptId}?returnTo=${encodedReturnTo}`, { onlyWhileOn: balancesPath });
+            router.push(`/admin/stock/purchasing/receipts/${receiptId}?returnTo=${encodedReturnTo}`, { onlyWhileOn: STOCK_BALANCES_PATH });
           }}
         />
       ) : null}

@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { reserveWrites } from '../../lib/readBudget';
-import { expansionRead, maxActiveLots } from './stockAvailability';
+import { expansionRead, maxActiveLots, stockItemLabel } from './stockAvailability';
 import { legacyUnattributedLotCode, readLotMovement } from './stockExpansionLedger';
 
 /**
@@ -75,11 +75,6 @@ export async function countLineLot(ctx: QueryCtx, line: Pick<Line, 'lotId' | 'fo
   };
 }
 
-export async function countItemLabel(ctx: QueryCtx, variant: Doc<'productVariants'>) {
-  const name = variant.productName ?? (await expansionRead(ctx, () => ctx.db.get(variant.productId)))?.name;
-  return name ? `${name} · ${variant.label}` : variant.label;
-}
-
 export function countLineBase(round: RoundRef, variant: Doc<'productVariants'>, label: string): CountLineSeed {
   return {
     sessionId: round._id, branchId: round.branchId, variantId: variant._id,
@@ -146,7 +141,7 @@ export async function addNewStockToOpenCount(ctx: MutationCtx, movement: {
   const evidence = movement.lotEvidence ? await readLotMovement(ctx, movement.movementId) : null;
   if (!evidence && !wholeBranch) return;
   const seed = async (): Promise<CountLineSeed> => ({
-    ...countLineBase({ _id: sessionId, branchId }, movement.variant, await countItemLabel(ctx, movement.variant)),
+    ...countLineBase({ _id: sessionId, branchId }, movement.variant, await stockItemLabel(ctx, movement.variant)),
     addedAfterStart: true, newStockPending: true,
   });
   const lotLines = (lotId: Id<'stockLots'> | undefined) => ctx.db.query('stockCountLines').withIndex('by_sessionId_and_variantId_and_lotId', q =>
