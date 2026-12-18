@@ -89,9 +89,10 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
   const [error, setError] = useState("");
   const parsed = parseOptionalSatang(price);
   const perLabel = per === "pack" && pack ? pack.label : unit ?? "unit";
-  // The value the server will give these units: per unit, or per pack rounded half up as purchasing does. A used-up
-  // or returned row's cost moves the average by its share instead (the other way after a return): no preview for it.
-  const preview = !row.usedUp && !row.returned && parsed.ok && parsed.value !== undefined
+  // The value the server will give these units: per unit, or per pack rounded half up as purchasing does. Under moving
+  // average a cost moves the stock's value by the row's share of the average instead (the other way after a return),
+  // so there is no preview of what its units would be worth.
+  const preview = !row.averaged && !row.usedUp && !row.returned && parsed.ok && parsed.value !== undefined
     ? purchaseValue(row.remainingQty, { unitCost: parsed.value, pack: per === "pack" ? pack : undefined }).value
     : null;
   const inUse = row.cost === "missing"
@@ -157,7 +158,9 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
             ? "Units of this receipt went back to the supplier at its estimate, more than it still had in the average, so entering its cost moves the stock's value the other way."
             : row.usedUp
               ? "These units are used up but their estimate is still part of the average, so the stock's value moves by their share."
-              : "Only units still in stock change value."}{" "}
+              : row.averaged
+                ? "The stock's value moves by this receipt's share of the average, not to what its units in stock would be worth."
+                : "Only units still in stock change value."}{" "}
           Units that already left keep the cost they left at, marked {row.cost === "missing" ? "No cost" : "Estimated"}.
         </p>
         <ReasonField id="enter-cost-reason" value={reason} onChange={setReason} chips={COST_REASONS} maxLength={500} />

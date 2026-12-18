@@ -61,7 +61,7 @@ const totals = (over: Record<string, unknown> = {}) => ({ value: 0, items: 0, ne
 const needsCostRow = (over: Record<string, unknown> = {}) => ({
   layerId: "layer_1", branchId, branchName: "Beach shop", variantId: "variant_1", itemLabel: "Massage oil · 1 L", sku: "OIL-1",
   stockUnit: "ml", purchasePack: BOTTLE, balance: null, kind: "purchase_receipt", sourceId: "receipt_1", sourceRef: "GR-0001", createdAt: started,
-  remainingQty: 600, remainingValue: 27_000, cost: "estimated", usedUp: false, returned: false, unitCost: { value: 27_000, quantity: 600 }, ...over,
+  remainingQty: 600, remainingValue: 27_000, cost: "estimated", usedUp: false, returned: false, averaged: false, unitCost: { value: 27_000, quantity: 600 }, ...over,
 });
 const started = Date.UTC(2026, 11, 18, 3);
 
@@ -248,7 +248,7 @@ describe("stock valuation view", () => {
   });
 
   it("enters a cost per pack for a needs-a-cost row and previews the new value", async () => {
-    mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
     mock.queries.set(name(sv.totals), totals({ value: 27_000, items: 1, needsCost: 1 }));
     mock.paginated.set(name(sv.listNeedsCost), [needsCostRow()]);
     await render(createElement(StockValuationView));
@@ -294,7 +294,7 @@ describe("stock valuation view", () => {
   it("lists an estimate already used up but still in the average, priced at what it came in at", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
     mock.queries.set(name(sv.totals), totals({ value: 1_000, items: 1, needsCost: 1 }));
-    mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ remainingQty: 0, remainingValue: 0, usedUp: true, unitCost: { value: 45_000, quantity: 1000 } })]);
+    mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ remainingQty: 0, remainingValue: 0, usedUp: true, averaged: true, unitCost: { value: 45_000, quantity: 1000 } })]);
     await render(createElement(StockValuationView));
     await click(tab("Needs a cost"));
     expect(text()).toContain("Used up, still in the average · 1 × 1 L bottle (1,000 ml) came in estimated at ฿450.00");
@@ -311,7 +311,7 @@ describe("stock valuation view", () => {
     mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
     mock.queries.set(name(sv.totals), totals({ value: 3_000, items: 1, needsCost: 1 }));
     mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({
-      remainingQty: 0, remainingValue: 0, usedUp: true, returned: true, unitCost: { value: 45_000, quantity: 1000 },
+      remainingQty: 0, remainingValue: 0, usedUp: true, returned: true, averaged: true, unitCost: { value: 45_000, quantity: 1000 },
     })]);
     await render(createElement(StockValuationView));
     await click(tab("Needs a cost"));
@@ -326,7 +326,7 @@ describe("stock valuation view", () => {
   it("marks an estimate with units left but a return past its share, without a preview", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
     mock.queries.set(name(sv.totals), totals({ value: 200, items: 1, needsCost: 1 }));
-    mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ remainingQty: 2, remainingValue: 200, returned: true, unitCost: { value: 200, quantity: 2 } })]);
+    mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ remainingQty: 2, remainingValue: 200, returned: true, averaged: true, unitCost: { value: 200, quantity: 2 } })]);
     await render(createElement(StockValuationView));
     await click(tab("Needs a cost"));
     expect(text()).toContain("Some returned to supplier, still affects the average");
@@ -335,6 +335,19 @@ describe("stock valuation view", () => {
     expect(text()).toContain("so entering its cost moves the stock's value the other way");
     await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "500");
     // Its cost moves the value the other way, not to what its units would be worth: no preview.
+    expect(text()).not.toContain("New value");
+  });
+
+  it("under moving average, shows no new value for an estimate still in stock: its cost moves the value by its share", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
+    mock.queries.set(name(sv.totals), totals({ value: 27_000, items: 1, needsCost: 1 }));
+    mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ averaged: true })]);
+    await render(createElement(StockValuationView));
+    await click(tab("Needs a cost"));
+    expect(text()).toContain("Estimated ฿270.00");
+    await click(button("Enter cost")!);
+    expect(text()).toContain("The stock's value moves by this receipt's share of the average");
+    await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "500");
     expect(text()).not.toContain("New value");
   });
 

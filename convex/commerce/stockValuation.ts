@@ -18,7 +18,7 @@ import { stockSearchTerm } from './private/stockCatalog';
 import { stockError, stockQuantity, stockRead, stockText } from './private/stockLedger';
 import { stockPage } from './private/stockOperations';
 import {
-  fillPendingDeficits, mergeForMethod, readStockValues, readValuationBackfill, receiptLineOf, revalueLayer, rowCost,
+  fillPendingDeficits, mergeForMethod, readStockValues, readValuationBackfill, receiptLineOf, revalueLayer, rowCost, stillListed,
 } from './private/stockValuation';
 import { backfillStopped, backfillValuationPage, resumeBackfill, startBackfill } from './private/stockValuationBackfill';
 
@@ -179,6 +179,9 @@ function rowMovement(ctx: QueryCtx, row: Doc<'stockValuationLayers'>) {
  * whose units are used up stays listed while the average still carries its estimate (`usedUp`), and one whose units
  * went back to the supplier past its share stays listed while that return still moves the average (`returned`: its
  * share is negative, with or without units left); `unitCost` is the row's own estimate, for `unitCost.quantity` units.
+ * A share that has faded below a millionth of a unit since the row was last written is skipped (its cost moves
+ * nothing). `averaged`: the item is under moving average, where a cost moves the value by the row's share, not to
+ * what its units in stock would be worth.
  */
 export const listNeedsCost = staffQuery({
   capability: 'checkout', scope: selected,
@@ -191,7 +194,15 @@ export const listNeedsCost = staffQuery({
       : await ctx.db.query('stockValuationLayers').withIndex('by_scope_and_branchId_and_listed', q =>
         q.eq('scope', 'branch').eq('branchId', branchId).eq('listed', true)).paginate(options));
     const variantOf = variantReader(ctx);
-    const page = await Promise.all(result.page.map(async row => {
+    const items = new Map<string, Promise<Doc<'stockValues'> | null>>();
+    const itemValues = (row: Doc<'stockValuationLayers'>) => {
+      const key = `${row.branchId}:${row.variantId}`;
+      if (!items.has(key)) items.set(key, readStockValues(ctx, row.branchId, row.variantId));
+      return items.get(key)!;
+    };
+    const counted = (await Promise.all(result.page.map(async row => ({ row, values: await itemValues(row) }))))
+      .filter(({ row, values }) => stillListed(row, values));
+    const page = await Promise.all(counted.map(async ({ row, values }) => {
       const [{ variant, label }, movement] = await Promise.all([variantOf(row.variantId), rowMovement(ctx, row)]);
       return {
         layerId: row._id, branchId: row.branchId, branchName: branchNames.get(row.branchId) ?? '', variantId: row.variantId,
@@ -199,7 +210,7 @@ export const listNeedsCost = staffQuery({
         balance: row.source === 'seed' || row.source === 'merge' ? row.source : null,
         kind: movement?.kind ?? row.kind, sourceId: movement?.sourceId, sourceRef: movement?.sourceRef, createdAt: row.createdAt,
         remainingQty: row.remainingQty, remainingValue: row.remainingValue, cost: row.cost,
-        usedUp: row.remainingQty === 0, returned: (row.averageUnits ?? 0) < 0,
+        usedUp: row.remainingQty === 0, returned: (row.averageUnits ?? 0) < 0, averaged: values?.method === 'average',
         unitCost: rowCost(row) ?? { value: 0, quantity: 0 },
       };
     }));
