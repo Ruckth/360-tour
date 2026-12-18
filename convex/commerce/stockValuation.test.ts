@@ -139,6 +139,34 @@ async function twoOilReceipts(fx: Fixture) {
   return { r1, r2 };
 }
 
+/** T3's order at Beach: cotton pads, "Box of 3" at ฿100.00 a box, received 1 unit and then 2 on the same order line. */
+async function packOrder(fx: Fixture) {
+  const pack = { label: 'Box of 3', size: 3 };
+  const supplierId = (await fx.owner.mutation(p.addSupplier, { branchId: fx.beach, name: 'Cotton Co', phone: '0800', operationKey: fx.key('supplier') })).id as Id<'suppliers'>;
+  const draft = await fx.owner.mutation(p.saveOrder, {
+    branchId: fx.beach, supplierId, lines: [{ variantId: fx.pads, quantity: 3, pack, unitCost: 10_000 }], operationKey: fx.key('order'),
+  });
+  const orderId = draft.id as Id<'purchaseOrders'>;
+  await fx.owner.mutation(p.issuePurchaseOrder, { orderId, expectedRevision: draft.revision!, operationKey: fx.key('issue') });
+  const movements: Id<'stockMovements'>[] = [];
+  for (const accepted of [1, 2]) {
+    const detail = await fx.owner.query(p.order, { orderId });
+    const posted = await fx.owner.mutation(p.receivePurchaseOrder, {
+      orderId, expectedIssuedRevision: detail.order.issuedRevision, lines: [{ orderLineId: detail.lines[0]._id, accepted }], operationKey: fx.key('receive'),
+    });
+    const line = (await fx.t.run(ctx => ctx.db.query('supplierReceiptLines').withIndex('by_receiptId', q => q.eq('receiptId', posted.id as Id<'supplierReceipts'>)).first()))!;
+    movements.push(line.movementId!);
+  }
+  return { orderId, movements };
+}
+
+/** Every ledger kind, for T10's coverage check. */
+const ALL_KINDS: StockMovementInput['kind'][] = [
+  'opening', 'sale', 'service_use', 'room_bill', 'taken_back', 'return', 'write_off', 'adjust', 'count', 'purchase_receipt',
+  'direct_receipt', 'correction', 'supplier_return', 'transfer_out', 'transfer_in', 'transfer_short', 'lot_adjustment',
+];
+const STEPS = 90;
+
 describe.each(methods)('%s', method => {
   const fifo = method === 'fifo';
 
@@ -312,33 +340,48 @@ describe.each(methods)('%s', method => {
   it('T10: after a random sequence of every movement kind, rows, balances and movement costs agree', async () => {
     const fx = await setup();
     await fx.start(method);
+    // mulberry32 picks the order, branch, item and quantity; each step type takes its kinds in turn, so all are reached.
     let seed = method === 'fifo' ? 17 : 29;
-    const random = (n: number) => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return seed % n; };
+    const random = (n: number) => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+      return ((x ^ (x >>> 14)) >>> 0) % n;
+    };
+    const turns = new Map<string, number>();
+    const turn = <T,>(name: string, options: readonly T[]) => {
+      const taken = turns.get(name) ?? 0;
+      turns.set(name, taken + 1);
+      return options[taken % options.length];
+    };
     const sales: { id: Id<'stockMovements'>; branchId: Id<'branches'>; variantId: Id<'productVariants'>; left: number }[] = [];
     const receipts: typeof sales = [];
     const items = [fx.oil, fx.shampoo];
     const onHand = async (branchId: Id<'branches'>, variantId: Id<'productVariants'>) => (await fx.t.run(ctx => ctx.db.query('stockLevels')
       .withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique()))?.onHand ?? 0;
     await fx.opening(fx.town, fx.shampoo, 4);
-    for (let step = 0; step < 36; step++) {
+    // An order receipt (purchase_receipt); the loop's receipts are direct ones.
+    await packOrder(fx);
+    await fx.move(fx.beach, fx.pads, -2, 'sale');
+    for (let step = 0; step < STEPS; step++) {
       const branchId = random(3) === 0 ? fx.town : fx.beach;
       const variantId = items[random(2)];
       const quantity = 1 + random(40);
-      switch (random(12)) {
+      switch (random(10)) {
         case 0: case 1: {
           const posted = await fx.receive(branchId, variantId, quantity, random(4) === 0 ? {} : { unitCost: 1_000 + random(500) * 7 });
           receipts.push({ id: posted.movementId, branchId, variantId, left: quantity });
           break;
         }
         case 2: case 3: sales.push({ id: await fx.move(branchId, variantId, -quantity, 'sale'), branchId, variantId, left: quantity }); break;
-        case 4: await fx.move(branchId, variantId, -quantity, random(2) ? 'service_use' : 'write_off'); break;
-        case 5: await fx.move(branchId, variantId, random(2) ? quantity : -quantity, random(2) ? 'adjust' : 'count'); break;
+        case 4: await fx.move(branchId, variantId, -quantity, turn('out', ['service_use', 'write_off', 'room_bill'] as const)); break;
+        case 5: await fx.move(branchId, variantId, random(2) ? quantity : -quantity, turn('found', ['adjust', 'count', 'lot_adjustment'] as const)); break;
         case 6: {
           const sale = sales.find(row => row.left > 0);
           if (!sale) break;
           const back = Math.min(sale.left, quantity);
           sale.left -= back;
-          await fx.move(sale.branchId, sale.variantId, back, random(2) ? 'return' : 'taken_back', { originalMovementId: sale.id });
+          await fx.move(sale.branchId, sale.variantId, back, turn('back', ['return', 'taken_back'] as const), { originalMovementId: sale.id });
           break;
         }
         case 7: {
@@ -346,20 +389,23 @@ describe.each(methods)('%s', method => {
           if (!receipt) break;
           const out = Math.min(receipt.left, quantity);
           receipt.left -= out;
-          await fx.move(receipt.branchId, receipt.variantId, -out, random(2) ? 'supplier_return' : 'correction', { originalMovementId: receipt.id });
+          await fx.move(receipt.branchId, receipt.variantId, -out, turn('undo', ['supplier_return', 'correction'] as const), { originalMovementId: receipt.id });
           break;
         }
         case 8: {
-          const sent = Math.min(quantity, await onHand(fx.beach, variantId));
+          // From the branch that has the item, to the other.
+          const [originId, destinationId] = await onHand(fx.beach, variantId) > 0 ? [fx.beach, fx.town] : [fx.town, fx.beach];
+          const sent = Math.min(quantity, await onHand(originId, variantId));
           if (sent <= 0) break;
           const transferId = await fx.owner.mutation(transfers.createTransfer, {
-            originId: fx.beach, destinationId: fx.town, requestId: fx.key('transfer'), lines: [{ variantId, quantity: sent }],
+            originId, destinationId, requestId: fx.key('transfer'), lines: [{ variantId, quantity: sent }],
           });
           await fx.owner.mutation(transfers.sendTransfer, { transferId, revision: 0 });
           const line = (await fx.t.run(ctx => ctx.db.query('stockTransferLines').withIndex('by_transferId', q => q.eq('transferId', transferId)).first()))!;
           const got = random(sent + 1);
           if (got) await fx.owner.mutation(transfers.receiveTransfer, { transferId, requestId: fx.key('receive'), lines: [{ lineId: line._id, quantity: got }] });
-          if (got < sent && random(2)) {
+          // Every other part-received transfer closes its shortfall; the rest stay in transit.
+          if (got < sent && turn('short', [true, false])) {
             await fx.owner.mutation(transfers.closeTransferShort, { transferId, requestId: fx.key('short'), reason: 'Short', reviewed: [{ lineId: line._id, quantity: sent - got }] });
           }
           break;
@@ -370,13 +416,16 @@ describe.each(methods)('%s', method => {
           if (row) await fx.owner.mutation(sv.enterCost, { branchId, layerId: row.layerId, unitCost: 1_234, per: 'unit', reason: 'Priced' });
           break;
         }
-        default: await fx.move(branchId, variantId, -quantity, 'sale');
       }
     }
     const layers = await fx.t.run(ctx => ctx.db.query('stockValuationLayers').collect());
     const totals = await fx.t.run(ctx => ctx.db.query('stockValues').collect());
+    // The run reached every ledger kind and an entered cost.
+    const kinds = new Set((await fx.t.run(ctx => ctx.db.query('stockMovements').collect())).map(row => row.kind));
+    expect([...kinds].sort()).toEqual([...ALL_KINDS].sort());
+    expect(layers.some(row => row.source === 'revaluation')).toBe(true);
     for (const branchId of [fx.beach, fx.town]) {
-      for (const variantId of items) {
+      for (const variantId of [...items, fx.pads]) {
         const total = totals.find(row => row.branchId === branchId && row.variantId === variantId);
         const open = layers.filter(row => row.scope === 'branch' && row.open && row.branchId === branchId && row.variantId === variantId);
         const quantity = total?.quantity ?? 0;
@@ -402,22 +451,9 @@ describe.each(methods)('%s', method => {
 it('T3: pack rounding carries the order line\'s remainder, and the rows total the line\'s accepted value', async () => {
   const fx = await setup();
   await fx.start('fifo');
-  const pack = { label: 'Box of 3', size: 3 };
-  const supplierId = (await fx.owner.mutation(p.addSupplier, { branchId: fx.beach, name: 'Cotton Co', phone: '0800', operationKey: fx.key('supplier') })).id as Id<'suppliers'>;
-  const draft = await fx.owner.mutation(p.saveOrder, {
-    branchId: fx.beach, supplierId, lines: [{ variantId: fx.pads, quantity: 3, pack, unitCost: 10_000 }], operationKey: fx.key('order'),
-  });
-  const orderId = draft.id as Id<'purchaseOrders'>;
-  await fx.owner.mutation(p.issuePurchaseOrder, { orderId, expectedRevision: draft.revision!, operationKey: fx.key('issue') });
+  const { orderId, movements } = await packOrder(fx);
   const values = [];
-  for (const accepted of [1, 2]) {
-    const detail = await fx.owner.query(p.order, { orderId });
-    const posted = await fx.owner.mutation(p.receivePurchaseOrder, {
-      orderId, expectedIssuedRevision: detail.order.issuedRevision, lines: [{ orderLineId: detail.lines[0]._id, accepted }], operationKey: fx.key('receive'),
-    });
-    const line = (await fx.t.run(ctx => ctx.db.query('supplierReceiptLines').withIndex('by_receiptId', q => q.eq('receiptId', posted.id as Id<'supplierReceipts'>)).first()))!;
-    values.push(await fx.cost(line.movementId!));
-  }
+  for (const movementId of movements) values.push(await fx.cost(movementId));
   expect(values).toEqual([3_333, 6_667]);
   expect((await fx.owner.query(p.order, { orderId })).lines[0].acceptedValue).toBe(10_000);
   expect(await fx.values(fx.beach, fx.pads)).toMatchObject({ quantity: 3, value: 10_000 });
@@ -454,6 +490,7 @@ it('T11: the backfill writes the same rows and totals as live valuation, and sta
   /** T1–T9's movements without the cost entries (they need valuation running), through their real commands. */
   async function history(fx: Fixture) {
     await twoOilReceipts(fx);
+    await packOrder(fx);
     await fx.move(fx.beach, fx.oil, -1500, 'service_use');
     const transferId = await fx.owner.mutation(transfers.createTransfer, {
       originId: fx.beach, destinationId: fx.town, requestId: 'oil-to-town', lines: [{ variantId: fx.oil, quantity: 300 }],
