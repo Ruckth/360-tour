@@ -54,6 +54,11 @@ export const stockValuationTables = {
      */
     averageUnits: v.optional(v.number()),
     averageAt: v.optional(v.number()),
+    /**
+     * Moving average only: the supplier return this row came in after, while that return's `averagePool` was the
+     * item's. A cost entered for such a row moves the value linearly; rows from before it go through the pool.
+     */
+    afterReturn: v.optional(v.id('stockMovements')),
     /** The row's unit cost now: set on balance rows when written and on any row when a cost is entered for it. */
     costNow: v.optional(unitCost),
     /**
@@ -90,6 +95,13 @@ export const stockValuationTables = {
     method: stockCostMethod,
     /** Moving average only: −ln of the share of each unit still on hand after every average issue since stock was last empty. */
     averageLog: v.optional(v.number()),
+    /**
+     * Moving average only: what the stock from before the last supplier return (`movementId`) is worth with the return
+     * uncapped, as of `averageLog` value `at` (later issues shrink it the same way). Below zero when the return was
+     * capped at the stock's value. A cost entered later for a row from before the return moves this, and the value
+     * by what it moves `max(0, …)`, as re-running the history with that cost would. Gone when the item runs out.
+     */
+    averagePool: v.optional(v.object({ lin: v.number(), at: v.number(), movementId: v.id('stockMovements') })),
     /**
      * Deficits a capped receipt left for the scheduled fill, beside stock that will fill them (and any issued past
      * on-hand meanwhile): their units (negative) and value. Until the fill ends, the stock alone (`value − pending`)

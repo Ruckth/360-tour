@@ -41,8 +41,13 @@ type ValuesState = {
   _id?: Id<'stockValues'>;
   branchId: Id<'branches'>; variantId: Id<'productVariants'>;
   quantity: number; value: number; estimatedQty: number; missingQty: number; estimatedRows: number; missingRows: number;
-  lastCost?: UnitCost; method: CostMethod; averageLog?: number; pending?: Pending; revision: number;
+  lastCost?: UnitCost; method: CostMethod; averageLog?: number; averagePool?: AveragePool; pending?: Pending; revision: number;
 };
+/**
+ * Moving average: the stock from before the last supplier return, worth `lin` with the return uncapped (below zero
+ * when the stock's value capped it), as of `averageLog` value `at`. See `averagePool` in the schema.
+ */
+type AveragePool = { lin: number; at: number; movementId: Id<'stockMovements'> };
 /**
  * Inbound stock set aside for deficits waiting for the scheduled fill, oldest first: its units, value, cost, time and
  * the rows that hold it (the fill drains those first, as the uncapped inbound would have).
@@ -77,13 +82,15 @@ const SHARE_EPSILON = 1e-6;
 const negative = (value: number) => 0 - value;
 
 /** A row's units still blended into its item's moving-average value (see `averageUnits` in the schema). */
-function blendedUnits(row: Pick<LayerFields, 'averageUnits' | 'averageAt'>, values: ValuesState) {
+function blendedUnits(row: Pick<LayerFields, 'averageUnits' | 'averageAt'>, values: Pick<ValuesState, 'averageLog'>) {
   if (row.averageUnits === undefined) return undefined;
   return row.averageUnits * Math.exp((row.averageAt ?? 0) - (values.averageLog ?? 0));
 }
 
-const averageShare = (values: ValuesState, method: CostMethod, units: number) =>
-  method === 'average' && units > 0 ? { averageUnits: units, averageAt: values.averageLog ?? 0 } : {};
+/** A new row's share of a moving average, and the supplier return it came in after (its cost then moves linearly). */
+const averageShare = (values: ValuesState, method: CostMethod, units: number) => method === 'average' && units > 0
+  ? { averageUnits: units, averageAt: values.averageLog ?? 0, ...(values.averagePool ? { afterReturn: values.averagePool.movementId } : {}) }
+  : {};
 
 /**
  * Whether a row belongs on Needs a cost: a branch stock row whose cost isn't actual while its estimate still counts in
@@ -92,9 +99,17 @@ const averageShare = (values: ValuesState, method: CostMethod, units: number) =>
  * only where issues drained from, so they don't count. The share is below zero when more of its units went back (to
  * the supplier, at its own cost) than the average still held of it, and zero when a return took exactly its share.
  */
-function listedNow(row: Pick<LayerFields, 'scope' | 'cost' | 'remainingQty' | 'averageUnits' | 'averageAt'>, values: ValuesState) {
+function listedNow(row: Pick<LayerFields, 'scope' | 'cost' | 'remainingQty' | 'averageUnits' | 'averageAt'>, values: Pick<ValuesState, 'method' | 'averageLog'>) {
   if (row.scope !== 'branch' || row.cost === 'actual' || row.remainingQty < 0) return false;
   return values.method === 'average' ? Math.abs(blendedUnits(row, values) ?? 0) > SHARE_EPSILON : row.remainingQty > 0;
+}
+
+/**
+ * Whether a listed row's estimate still counts now. A moving-average share fades with every issue, but the `listed`
+ * flag only changes when the row is written: Needs a cost skips a share too small to move a satang.
+ */
+export function stillListed(row: Row, values: Pick<Doc<'stockValues'>, 'method' | 'averageLog'> | null) {
+  return !values || listedNow(row, values);
 }
 
 /** Adds (1) or removes (−1) a listed row's part of its item's counts. */
@@ -203,8 +218,8 @@ function freshValues(branchId: Id<'branches'>, variantId: Id<'productVariants'>,
 }
 
 function valuesOf(row: Doc<'stockValues'>): ValuesState {
-  const { _id, branchId, variantId, quantity, value, estimatedQty, missingQty, estimatedRows, missingRows, lastCost, method, averageLog, pending, revision } = row;
-  return { _id, branchId, variantId, quantity, value, estimatedQty, missingQty, estimatedRows, missingRows, lastCost, method, averageLog, pending, revision };
+  const { _id, branchId, variantId, quantity, value, estimatedQty, missingQty, estimatedRows, missingRows, lastCost, method, averageLog, averagePool, pending, revision } = row;
+  return { _id, branchId, variantId, quantity, value, estimatedQty, missingQty, estimatedRows, missingRows, lastCost, method, averageLog, averagePool, pending, revision };
 }
 
 async function writeValues(ctx: MutationCtx, values: ValuesState) {
@@ -422,11 +437,16 @@ async function unlistGone(store: Store, values: ValuesState, at: number) {
   return done;
 }
 
-/** Moving average: `quantity` units of the stock's `units` leave, and every unit's share shrinks with them. */
+/**
+ * Moving average: `quantity` units of the stock's `units` leave, and every unit's share shrinks with them. When the
+ * item runs out every share is gone, and with them the last supplier return's pool.
+ */
 function shrinkShares(values: ValuesState, quantity: number, units: number) {
   const log = values.averageLog ?? 0;
-  values.averageLog = quantity >= units ? log + EMPTIED : log - Math.log1p(-quantity / units);
-  return quantity >= units;
+  const emptied = quantity >= units;
+  values.averageLog = emptied ? log + EMPTIED : log - Math.log1p(-quantity / units);
+  if (emptied) values.averagePool = undefined;
+  return emptied;
 }
 
 /** The cost the next issued unit would get (FIFO: the oldest open row; average: the average), else the last known cost. */
@@ -466,6 +486,7 @@ async function followMethod(store: Store, values: ValuesState, method: CostMetho
   const heldCost: CostQuality = values.method !== 'average' ? 'actual'
     : values.missingRows > listedHere('missing') ? 'missing' : values.estimatedRows > listedHere('estimated') ? 'estimated' : 'actual';
   values.method = method;
+  values.averagePool = undefined;
   if (method === 'average') values.averageLog = (values.averageLog ?? 0) + EMPTIED;
   const groups = new Map<CostQuality, number>();
   let rowsValue = 0;
@@ -603,14 +624,17 @@ async function issue(store: Store, values: ValuesState, method: CostMethod, move
       } else {
         emptied = covered >= basis.quantity;
         if (original && rate) {
-          taken = emptied ? basis.value : Math.min(valueAt(rate, covered), basis.value);
+          const want = valueAt(rate, covered);
+          taken = emptied ? basis.value : Math.min(want, basis.value);
           cost = (first ?? original).cost;
           // Units returned at their own cost take their share of the average with them, nobody else's. More can go back
           // than the average still holds of the row (actual rows leave first): its share then turns negative, and its
           // estimate still counts, the other way.
           const units = blendedUnits(original, values) ?? 0;
           await setRow(store, values, original, { averageUnits: units - covered, averageAt: values.averageLog ?? 0 });
+          // The stock left from before this return, uncapped: costs entered later for it re-apply the cap (`revalueLayer`).
           if (emptied) shrinkShares(values, covered, basis.quantity);
+          else values.averagePool = { lin: basis.value - want, at: values.averageLog ?? 0, movementId: movement._id };
         } else {
           taken = averageIssue(basis, covered);
           cost = quality;
@@ -816,7 +840,11 @@ export async function valueStockMovement(ctx: MutationCtx, movement: ValuedMovem
  * from what they hold to the new price. Moving average: the item's value moves by the change per unit (over the row's
  * whole cost) × the row's units still blended into it, which is what re-running the history with the right cost would
  * leave on hand, even when the row's own units are already issued, and negative after a return took back more than
- * its share; issued units keep their cost and flag either way.
+ * its share; issued units keep their cost and flag either way. A row from before the last supplier return moves the
+ * value through that return's pool, so the return is capped as a re-run would cap it, whatever order costs come in.
+ * Two or more returns since the item last ran out are the limit: an earlier return's cap isn't redone, so the value
+ * can differ from a re-run by what that return took past the stock's value (then or with the entered costs), shrunk
+ * by later sales; it never goes below zero.
  */
 export async function revalueLayer(ctx: MutationCtx, args: {
   layerId: Id<'stockValuationLayers'>; branchId: Id<'branches'>; price: { unitCost: number; pack?: PurchasePack }; actor: string; reason: string;
@@ -846,9 +874,18 @@ export async function revalueLayer(ctx: MutationCtx, args: {
   const ownPriced = ledgerValue(purchaseValue(own.quantity, args.price).value);
   if (!ownPriced) stockError('INVALID_STOCK_COST', 'Enter a cost of zero or more.');
   let delta = units === undefined ? priced.value - was.value : Math.round(((ownPriced.value - own.value) * units) / own.quantity);
-  // Under average a supplier return at its own cost never takes more than the stock is worth (issue caps it at the
-  // basis). A re-run with this cost caps the same way, whether the row's own return took past its share (a negative
-  // share) or another receipt's return took more than a lower cost here would have left: never below zero.
+  // A supplier return under average takes its own cost but never more than the stock is worth. A re-run with this
+  // cost would cap the last return against the stock it had then: so a row from before that return moves the pool
+  // (that stock, uncapped) and the value by what it moves max(0, pool). Rows that came in after it move linearly.
+  const pool = units === undefined ? undefined : values.averagePool;
+  if (pool && row.afterReturn !== pool.movementId) {
+    const log = values.averageLog ?? 0;
+    const before = pool.lin * Math.exp(pool.at - log);
+    const after = before + delta;
+    delta = Math.round(Math.max(0, after)) - Math.round(Math.max(0, before));
+    values.averagePool = { ...pool, lin: after, at: log };
+  }
+  // A safety net for what the pool can't redo (an earlier return's cap, rounding): never below zero.
   if (units !== undefined) {
     const basis = averageBasis(values);
     if (basis.quantity > 0) delta = Math.max(delta, -basis.value);

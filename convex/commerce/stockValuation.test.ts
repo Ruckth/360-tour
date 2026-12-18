@@ -1194,6 +1194,69 @@ describe('moving average keeps an estimate on Needs a cost while it counts in th
     await invariants(fx);
   });
 
+  // After the return (2 left, worth 200; uncapped the stock from before it is worth 200), C comes in at 100 a unit.
+  it.each([
+    // Re-run: X's 1,600 (or 10,000) back is capped at the 1,500 (or 7,000) there was, then C: 7 worth 500.
+    ['S1', 5, 0, 200, -200, { quantity: 7, value: 500 }],
+    ['S1b', 5, 0, 1_000, -200, { quantity: 7, value: 500 }],
+    // C 8, then 5 of the 10 sold: re-run 2 worth 0, C makes 10 worth 800, half sold leaves 5 worth 400.
+    ['S1c', 8, 5, 200, -100, { quantity: 5, value: 400 }],
+  ] as const)('%s: a cost entered after a capped return caps it against the stock it had then, not the stock now', async (_name, c, sold, unitCost, revaluation, after) => {
+    const fx = await setup();
+    const row = await returnedPastShare(fx, { b: false, back: 8 });
+    await fx.receive(fx.beach, fx.shampoo, c, { unitCost: 100 });
+    if (sold) await fx.move(fx.beach, fx.shampoo, -sold, 'sale');
+    expect(await enter(fx, row._id, unitCost)).toMatchObject({ revaluation });
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject(after);
+    await invariants(fx);
+  });
+
+  it('S3: a row that came in after the return moves the value linearly, whichever cost comes first', async () => {
+    for (const order of ['x first', 'z first'] as const) {
+      const fx = await setup();
+      const x = await returnedPastShare(fx, { b: false, back: 8 });
+      // Z comes in at the average, 100 a unit: 7 worth 700.
+      const z = await fx.receive(fx.beach, fx.shampoo, 5);
+      const [zRow] = await fx.rows(z.movementId);
+      expect(zRow).toMatchObject({ value: 500, afterReturn: expect.any(String), listed: true });
+      // Re-run with X at 200 and Z at 300: X's 1,600 back is capped at 1,500, then Z: 7 worth 1,500.
+      const enterX = () => enter(fx, x._id, 200);
+      const enterZ = () => enter(fx, zRow._id, 300);
+      const moves = order === 'x first' ? [await enterX(), await enterZ()] : [await enterZ(), await enterX()];
+      expect(moves.map(move => move.revaluation)).toEqual(order === 'x first' ? [-200, 1_000] : [1_000, -200]);
+      expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 7, value: 1_500 });
+      await invariants(fx);
+    }
+  });
+
+  // Y 10 with no cost yet (missing, at 0), A 10 at 100, X 10 estimated at the average (500); 20 sold leave 10 worth
+  // 500, a third of each still blended in; 8 of X go back at 400. Uncapped, the stock from before the return is 100.
+  it.each([
+    // Re-run at 100 each: 3,000 for 30, 20 sold leave 1,000, X's 800 back leaves 2 worth 200, in either order.
+    ['S2', 100, ['x', 'y'], [-100, 200], 200],
+    ['S2', 100, ['y', 'x'], [333, -233], 200],
+    // Re-run at 1,000 each: 21,000 for 30, 20 sold leave 7,000, X's 8,000 back is capped: 2 worth 0, never 16.67 a unit.
+    ['S2b', 1_000, ['x', 'y'], [-100, 0], 0],
+    ['S2b', 1_000, ['y', 'x'], [3_333, -3_433], 0],
+  ] as const)('%s: costs entered in any order after a return give the re-run (at %i, %j)', async (_name, unitCost, order, revaluations, value) => {
+    const fx = await setup();
+    await fx.start('average');
+    const y = await fx.receive(fx.beach, fx.shampoo, 10);
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 100 });
+    const x = await fx.receive(fx.beach, fx.shampoo, 10);
+    await fx.move(fx.beach, fx.shampoo, -20, 'sale');
+    await fx.move(fx.beach, fx.shampoo, -8, 'supplier_return', { originalMovementId: x.movementId });
+    const [xRow] = await fx.rows(x.movementId);
+    const [yRow] = await fx.rows(y.movementId);
+    expect([xRow.value, yRow.value, yRow.cost]).toEqual([500, 0, 'missing']);
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 2, value: 100 });
+    const moved: number[] = [];
+    for (const which of order) moved.push((await enter(fx, which === 'x' ? xRow._id : yRow._id, unitCost)).revaluation);
+    expect(moved).toEqual(revaluations);
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 2, value });
+    await invariants(fx);
+  });
+
   it('m1: a supplier return of an estimate with a few units left leaves at its whole receipt\'s cost', async () => {
     const fx = await setup();
     await fx.start('average');
