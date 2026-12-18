@@ -43,7 +43,7 @@ export type AdminBranch = {
    */
   revoked: { from: string | null; to: string | null; discarded: boolean } | null;
   dismissRevoked: () => void;
-  /** A link named a branch this person can't open: the page shows the working branch instead, and says so once. */
+  /** A link named a branch this person can't open: the page it opened shows the working branch instead, and says so. */
   linkRefused: boolean;
   dismissLinkRefused: () => void;
   /** After a switch closed a record: the branch to go back to (offered on the page it landed on). */
@@ -107,7 +107,8 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
   // from the URL below. Taken once per link, so a later switch while the param is still in the URL stays put.
   const linkParam = scope === "branch" && !readOnly ? search.get(BRANCH_LINK_PARAM) : null;
   const [linkSeen, setLinkSeen] = useState<string | null>(null);
-  const [linkRefused, setLinkRefused] = useState(false);
+  // The page a refused link opened: the notice stays there, not on the pages after it.
+  const [linkRefused, setLinkRefused] = useState<{ page: string } | null>(null);
   let linkedId: AdminBranchId | null = null;
   if (linkParam !== linkSeen) {
     setLinkSeen(linkParam);
@@ -115,11 +116,13 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     if (linked) {
       linkedId = linked;
       setRemembered((prev) => ({ ...prev, session: linked }));
-      setLinkRefused(false);
+      setLinkRefused(null);
     } else if (linkParam) {
-      setLinkRefused(true);
+      setLinkRefused({ page: pathname });
     }
   }
+  // Once staff move on, the notice is done: coming Back to that page doesn't bring it again.
+  if (linkRefused && linkRefused.page !== pathname) setLinkRefused(null);
 
   const working = resolveWorkingBranch(branches, { current: linkedId ?? currentId, ...remembered });
   const resolvedId = working.kind === "selected" ? working.id : null;
@@ -249,7 +252,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
       if (href) router.replace(href, { ignoreBlocker: true });
       setCleanLater(later ? { page: pathname } : null);
       setRevoked(null);
-      setLinkRefused(false);
+      setLinkRefused(null);
       setCurrentId(id);
       setRemembered({ session: id, device: id });
       writeStorage(session, keys.session, id);
@@ -261,7 +264,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
   const select = useCallback(async (id: AdminBranchId) => (await switchTo(id)) !== false, [switchTo]);
 
   const dismissRevoked = useCallback(() => setRevoked(null), []);
-  const dismissLinkRefused = useCallback(() => setLinkRefused(false), []);
+  const dismissLinkRefused = useCallback(() => setLinkRefused(null), []);
   const returnBranch = previous && pathname === previous.landedOn ? previousBranch : undefined;
   const returnToPrevious = useCallback(async () => {
     const target = previous;
@@ -289,13 +292,13 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
       needsChoice: working.kind === "choose" && !readOnly && scope === "branch",
       revoked,
       dismissRevoked,
-      linkRefused: linkRefused && switchable && currentBranch !== null,
+      linkRefused: linkRefused?.page === pathname && switchable && currentBranch !== null,
       dismissLinkRefused,
       returnTo: returnBranch && switchable ? { name: returnBranch.name } : null,
       returnToPrevious,
       dismissReturn,
     }),
-    [branches, currentBranch, select, readOnly, scope, switchable, working.kind, revoked, dismissRevoked, linkRefused, dismissLinkRefused, returnBranch, returnToPrevious, dismissReturn],
+    [branches, currentBranch, select, readOnly, scope, switchable, working.kind, revoked, dismissRevoked, linkRefused, dismissLinkRefused, pathname, returnBranch, returnToPrevious, dismissReturn],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

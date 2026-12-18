@@ -667,3 +667,22 @@ it('says once that a digest link is for a branch this person may not open, and d
   await act(async () => button('Dismiss').click());
   expect(notice()).toBeUndefined();
 });
+
+it('keeps the refused-link notice on the page the link opened, not the pages after it', async () => {
+  inKohSamui();
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/stock/balances?view=low-stock&branch=branch_elsewhere'], 'Balances');
+  await settle(router);
+  const noticeShown = () => hasText("That link is for a branch you can't open");
+  expect(noticeShown()).toBe(true);
+
+  await act(async () => {
+    void router.navigate({ href: '/admin/staff/calendar' });
+  });
+  await settle(router);
+  expect(hasText('Staff calendar page')).toBe(true);
+  expect(noticeShown()).toBe(false);
+  // Back on the page it opened, it has been said.
+  expect(await step(router, 'back')).toBe('/admin/stock/balances?view=low-stock');
+  expect(noticeShown()).toBe(false);
+});

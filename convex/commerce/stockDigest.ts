@@ -20,6 +20,8 @@ const BRANCH_PAGE = 50;
 /** Spacing between branches' digests, so a morning of many branches stays inside the email provider's rate limit. */
 const BRANCH_SPACING_MS = 1_000;
 const delivery = v.union(v.literal('sent'), v.literal('skipped'), v.literal('failed'));
+/** How long a claimed digest waits before trying again while maintenance is on. */
+const MAINTENANCE_RETRY_MS = 15 * 60_000;
 
 /**
  * The 08:00 Asia/Bangkok run (crons.ts). Starts one digest per active branch for today's Bangkok day, a page of
@@ -65,6 +67,8 @@ export const collect = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    // Maintenance stops a digest that hasn't claimed its day yet; one that has waits in `send`.
+    if (maintenancePaused()) return null;
     const { branchId, day, now } = args;
     if (args.cursor === null && !(await digestWanted(ctx, branchId, day))) return null;
     const page = await readReorderAlerts(ctx, branchId, args.cursor, { low: args.low, out: args.out, request: args.request });
@@ -113,15 +117,24 @@ export const queued = internalQuery({
 /**
  * Sends a claimed digest once: one email to each of the branch's leads and buyers, with the purchasing link their
  * roles allow, and one message to the staff LINE unless its push quota is low. Whatever happens, the row ends `done`
- * or `failed` and is never sent again. During maintenance it sends nothing and the row stays queued.
+ * or `failed` and is never sent again. During maintenance it tries again every MAINTENANCE_RETRY_MS; a morning report
+ * still unsent when its Bangkok day is over is stale, and ends `failed` unsent.
  */
 export const send = internalAction({
   args: { digestId: v.id('stockDigests') },
   returns: v.null(),
   handler: async (ctx, { digestId }) => {
-    if (maintenancePaused()) return null;
+    if (maintenancePaused()) {
+      await ctx.scheduler.runAfter(MAINTENANCE_RETRY_MS, internal.commerce.stockDigest.send, { digestId });
+      return null;
+    }
     const digest: QueuedDigest | null = await ctx.runQuery(internal.commerce.stockDigest.queued, { digestId });
     if (!digest) return null;
+    if (digest.day !== resortTodayIso(Date.now())) {
+      console.warn(`Morning stock digest ${digestId} for ${digest.day} was still unsent when the day ended; not sending it`);
+      await ctx.runMutation(internal.commerce.stockDigest.finish, { digestId, status: 'failed' });
+      return null;
+    }
     let email: StaffDelivery | undefined;
     let line: StaffDelivery | undefined;
     let finished = false;

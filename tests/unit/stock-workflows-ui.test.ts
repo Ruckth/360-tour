@@ -1281,6 +1281,9 @@ describe("Stock UI components and workflow regressions", () => {
 
     it("opens a new purchase order for the same items when the buyer may order directly", async () => {
       await openLink({ buyer: true, directOrder: true });
+      // On the Orders tab, in the same write that drops the one-shot flags.
+      expect(mockNav.replace).toHaveBeenCalledTimes(1);
+      expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/purchasing?tab=orders", { onlyWhileOn: "/admin/stock/purchasing" });
       expect(document.body.textContent).toContain("Create purchase order · Koh Samui");
       expect(document.body.textContent).toContain("Spa Oil");
       expect(document.body.textContent).not.toContain("Request stock · Koh Samui");
@@ -1289,6 +1292,7 @@ describe("Stock UI components and workflow regressions", () => {
 
     it("says what to do instead of failing when they can't order either", async () => {
       await openLink({ buyer: true, directOrder: false });
+      expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/purchasing?tab=requests", { onlyWhileOn: "/admin/stock/purchasing" });
       expect(document.body.textContent).not.toContain("Create purchase order · Koh Samui");
       expect(document.body.textContent).not.toContain("Request stock · Koh Samui");
       expect(document.body.textContent).toContain(

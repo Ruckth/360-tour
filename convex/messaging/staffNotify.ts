@@ -35,6 +35,12 @@ export function staffLink(path: string) {
 type StaffEmail = { to: string; subject: string; html: string };
 const isBatch = (message: StaffEmail | readonly StaffEmail[]): message is readonly StaffEmail[] => Array.isArray(message);
 
+/** A Resend failure by kind and status only: its message can quote an address. */
+function failureKind(error: unknown) {
+  const { name, statusCode } = (error ?? {}) as { name?: unknown; statusCode?: unknown };
+  return `${typeof name === 'string' ? name : 'unknown error'}${typeof statusCode === 'number' ? ` (${statusCode})` : ''}`;
+}
+
 /**
  * Sends email from EMAIL_FROM (display name from Settings). A list goes as one Resend batch (the first
  * STAFF_EMAIL_MAX_RECIPIENTS), one message per address, so no one sees who else it went to and each can carry its own
@@ -60,7 +66,7 @@ export async function sendStaffEmail(
     if (!isBatch(message)) {
       const { error } = await resend.emails.send({ from: sender, ...message }, idempotencyKey ? { idempotencyKey } : undefined);
       if (!error) return 'sent';
-      console.error(`Failed to send ${label}:`, error);
+      console.error(`Failed to send ${label}: ${failureKind(error)}`);
       return 'failed';
     }
     const batch = message.slice(0, STAFF_EMAIL_MAX_RECIPIENTS);
@@ -69,7 +75,7 @@ export async function sendStaffEmail(
       ...(idempotencyKey ? { idempotencyKey } : {}), batchValidation: 'permissive',
     });
     if (error || !data) {
-      console.error(`Failed to send ${label}:`, error);
+      console.error(`Failed to send ${label}: ${failureKind(error)}`);
       return 'failed';
     }
     // Resend's reasons can quote the address: log only which messages failed.
@@ -77,7 +83,7 @@ export async function sendStaffEmail(
     if (refused.length) console.error(`${label}: ${refused.length} of ${batch.length} messages were refused (batch positions ${refused.join(', ')})`);
     return refused.length < batch.length ? 'sent' : 'failed';
   } catch (error) {
-    console.error(`Failed to send ${label}:`, error);
+    console.error(`Failed to send ${label}: ${failureKind(error)}`);
   }
   return 'failed';
 }

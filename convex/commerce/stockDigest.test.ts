@@ -416,21 +416,56 @@ it('sends to the rest when Resend refuses one address, and logs which without th
   error.mockRestore();
 });
 
-it('leaves a claimed digest queued during maintenance and sends it once maintenance ends', async () => {
+/** A day already claimed for the branch, waiting for its send: one low item, one lead. */
+const claimed = (f: Awaited<ReturnType<typeof stockedBranch>>) => f.t.run(ctx => ctx.db.insert('stockDigests', {
+  branchId: f.branchId, day: '2026-12-18', createdAt: MORNING, status: 'queued', recipients: [{ email: 'lead@example.com' }],
+  expired: { total: 0, capped: false, items: [] }, out: { total: 0, capped: false, items: [] }, expiring: { total: 0, capped: false, items: [] },
+  untracked: { total: 0, capped: false, items: [] }, requestVariantIds: [],
+  low: { total: 1, capped: false, items: [{ variantId: f.low, name: 'Sun cream · SPF 50', onHand: 2, reorderPoint: 5 }] },
+}));
+const scheduledSends = (f: Awaited<ReturnType<typeof stockedBranch>>) => f.t.run(async ctx =>
+  (await ctx.db.system.query('_scheduled_functions').collect()).filter(job => job.name === 'commerce/stockDigest:send' && job.state.kind === 'pending'));
+
+it('holds a claimed digest through maintenance and sends it on its own once maintenance ends', async () => {
   const f = await stockedBranch();
-  const digestId = await f.t.run(ctx => ctx.db.insert('stockDigests', {
-    branchId: f.branchId, day: '2026-12-18', createdAt: MORNING, status: 'queued', recipients: [{ email: 'lead@example.com' }],
-    expired: { total: 0, capped: false, items: [] }, out: { total: 0, capped: false, items: [] }, expiring: { total: 0, capped: false, items: [] },
-    untracked: { total: 0, capped: false, items: [] }, requestVariantIds: [],
-    low: { total: 1, capped: false, items: [{ variantId: f.low, name: 'Sun cream · SPF 50', onHand: 2, reorderPoint: 5 }] },
-  }));
+  const digestId = await claimed(f);
   vi.stubEnv('ARCH_RESET_PAUSED', '1');
   await f.t.action(digest.send, { digestId });
   expect((await f.digests()).map(row => row.status)).toEqual(['queued']);
   expect(sent).toEqual({ emails: [], line: [] });
+  // It tries again later by itself.
+  expect((await scheduledSends(f)).map(job => job.scheduledTime)).toEqual([MORNING + 15 * minute]);
+
   vi.stubEnv('ARCH_RESET_PAUSED', '');
-  await f.t.action(digest.send, { digestId });
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect((await f.digests()).map(row => [row.status, row.email, row.line])).toEqual([['done', 'sent', 'sent']]);
+  expect(sent.emails.map(email => email.to)).toEqual(['lead@example.com']);
+  expect(sent.line).toHaveLength(1);
+});
+
+it('drops a claimed digest that maintenance held past its Bangkok day, unsent', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const f = await stockedBranch();
+  const digestId = await claimed(f);
+  vi.stubEnv('ARCH_RESET_PAUSED', '1');
+  await f.t.action(digest.send, { digestId });
+  // Maintenance runs until after midnight in Bangkok.
+  vi.setSystemTime(Date.UTC(2026, 11, 18, 17, 30));
+  vi.stubEnv('ARCH_RESET_PAUSED', '');
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect((await f.digests()).map(row => [row.status, row.email, row.line])).toEqual([['failed', undefined, undefined]]);
+  expect(sent).toEqual({ emails: [], line: [] });
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('for 2026-12-18 was still unsent when the day ended'));
+  warn.mockRestore();
+});
+
+it('claims nothing while maintenance is on, even for a run that started before it', async () => {
+  const f = await stockedBranch();
+  await f.t.mutation(digest.start, {});
+  vi.stubEnv('ARCH_RESET_PAUSED', '1');
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await f.digests()).toEqual([]);
+  expect(sent).toEqual({ emails: [], line: [] });
 });
 
 it('logs, without addresses, when more leads and buyers have email than one digest goes to', async () => {
