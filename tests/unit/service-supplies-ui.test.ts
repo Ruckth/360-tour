@@ -59,7 +59,7 @@ it("explains inactive items, marks added ones and moves focus to the new quantit
   mocks.queries["services/admin:serviceSupplies"] = { revision: 1, lines: [line("old", "Old balm", false)] };
   mocks.pages["commerce/stock:supplyItems"] = [
     { variantId: "old", productName: "Old balm", label: "" },
-    { variantId: "oil", productName: "Massage oil", label: "Standard", sku: "OIL" },
+    { variantId: "oil", productName: "Massage oil", label: "Standard", sku: "OIL", stockUnit: "ml" },
   ];
   await render(createElement(Editor));
   expect(document.body.textContent).toContain("each time a visit is marked Completed, at the branch of its paid bill or else the primary branch");
@@ -73,6 +73,8 @@ it("explains inactive items, marks added ones and moves focus to the new quantit
   await act(async () => buttons().find(button => button.textContent?.startsWith("Massage oil"))!.click());
   await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
   expect(document.activeElement).toBe(quantity("oil"));
+  expect(quantity("oil").nextElementSibling?.textContent).toBe("ml");
+  expect(quantity("old").nextElementSibling?.textContent).toBe("units");
 
   await type(quantity("oil"), "1.5");
   expect(quantity("oil").getAttribute("aria-invalid")).toBe("true");
@@ -101,7 +103,7 @@ const sheet = (row: Doc<"appointments">) => createElement(AppointmentSheet, {
 
 it("lists the supplies a completed visit used, with any shortage", async () => {
   mocks.queries["services/admin:appointmentSupplies"] = [
-    { variantId: "oil", productName: "Massage oil", label: "Standard", postedQuantity: 10, shortage: { quantity: 20, unpostedQuantity: 10 } },
+    { variantId: "oil", productName: "Massage oil", label: "Standard", stockUnit: "ml", postedQuantity: 10, shortage: { quantity: 20, unpostedQuantity: 10 } },
     { variantId: "towel", productName: "Towel set", label: "", postedQuantity: 3, shortage: { quantity: 3, unpostedQuantity: 0 } },
     { variantId: "cream", productName: "Cream", label: "", postedQuantity: 0, shortage: { quantity: 2, unpostedQuantity: 2 } },
     { variantId: "stones", productName: "Hot stones", label: "", postedQuantity: 1, shortage: null },
@@ -109,10 +111,10 @@ it("lists the supplies a completed visit used, with any shortage", async () => {
   await render(sheet(appointment));
   const row = [...document.querySelectorAll("dt")].find(term => term.textContent === "Supplies used")!.nextElementSibling!;
   expect([...row.querySelectorAll("li")].map(item => item.textContent)).toEqual([
-    "Massage oil · Standard× 10Only 10 of 20 deducted: not enough free stock. Flagged for recount.",
-    "Towel set× 3Stock went below zero. Flagged for recount.",
-    "Cream× 0None of 2 deducted: not enough free stock. Flagged for recount.",
-    "Hot stones× 1",
+    "Massage oil · Standard10 mlOnly 10 of 20 ml deducted: not enough free stock. Flagged for recount.",
+    "Towel set3 unitsStock went below zero. Flagged for recount.",
+    "Cream0 unitsNone of 2 units deducted: not enough free stock. Flagged for recount.",
+    "Hot stones1 unit",
   ]);
 
   mocks.requested = [];

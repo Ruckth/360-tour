@@ -28,6 +28,7 @@ import { catalogueStatus, stockMovementKind, vatProfile } from './validators';
 import { canReadCheckoutOrder } from '../pos/model';
 import { readCommerceSettings } from './private/readSettings';
 import { readGoLiveChecks, startStockSelling } from './private/stockGoLive';
+import { supplyItem } from './private/serviceUse';
 import { refuseItemsInOpenCount } from './private/stockCount';
 
 const branchIdArg = { branchId: v.id('branches') };
@@ -174,9 +175,7 @@ export const supplyItems = adminQuery({
     const result = await activeStockVariants(ctx, stockSearchTerm(search), stockPage(paginationOpts));
     const items = await Promise.all(result.page.map(async variant => {
       const product = await stockRead(ctx, () => ctx.db.get(variant.productId));
-      return product?.status === 'active'
-        ? { variantId: variant._id, productName: product.name, label: variant.label, sku: variant.sku }
-        : null;
+      return product?.status === 'active' ? { variantId: variant._id, ...supplyItem(variant, product) } : null;
     }));
     return { ...result, page: items.filter(item => item !== null) };
   },

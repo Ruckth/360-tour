@@ -8,10 +8,10 @@ import { AppointmentAttendeeDialog } from "@/components/admin/AppointmentAttende
 import { canOpenResortDesk } from "./admin-access";
 import { useStaffAccess } from "./staff-access";
 import { AppointmentIntakeDetails } from "@/components/admin/AppointmentIntakeDetails";
+import { SuppliesUsedList } from "@/components/admin/ServiceSuppliesEditor";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
-import type { FunctionReturnType } from "convex/server";
 import {
   appointmentRevision,
   canBookAgain,
@@ -68,14 +68,6 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
       <dd className="min-w-0 break-words text-foreground">{children}</dd>
     </div>
   );
-}
-
-type Shortage = NonNullable<FunctionReturnType<typeof api.services.admin.appointmentSupplies>[number]["shortage"]>;
-
-function shortageNote(posted: number, { quantity, unpostedQuantity }: Shortage) {
-  return unpostedQuantity > 0
-    ? `${posted ? `Only ${posted}` : "None"} of ${quantity} deducted: not enough free stock. Flagged for recount.`
-    : "Stock went below zero. Flagged for recount.";
 }
 
 type StatusAction = "arrived" | "in_service" | "completed" | "no_show";
@@ -309,19 +301,7 @@ export function AppointmentSheet({
                   </Detail>
                   {addOns.length ? <Detail label="Total">{formatMoney(appointmentTotalPrice(appointment), appointment.currency)}</Detail> : null}
                   {suppliesUsed?.length ? (
-                    <Detail label="Supplies used">
-                      <ul className="grid gap-1.5">
-                        {suppliesUsed.map((line) => (
-                          <li key={line.variantId}>
-                            <span className="flex items-start justify-between gap-3">
-                              <span className="min-w-0">{[line.productName, line.label].filter(Boolean).join(" · ")}</span>
-                              <span className="shrink-0 tabular-nums">× {line.postedQuantity}</span>
-                            </span>
-                            {line.shortage ? <span className="block text-xs text-amber-700 dark:text-amber-300">{shortageNote(line.postedQuantity, line.shortage)}</span> : null}
-                          </li>
-                        ))}
-                      </ul>
-                    </Detail>
+                    <Detail label="Supplies used"><SuppliesUsedList lines={suppliesUsed} /></Detail>
                   ) : null}
                   {appointment.cancelledAt ? (
                     <Detail label="Cancelled">

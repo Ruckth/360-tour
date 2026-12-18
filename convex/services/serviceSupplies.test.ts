@@ -24,6 +24,7 @@ async function setup() {
     await addCountStaff(ctx, { email: 'ploy@example.com', tokenIdentifier: 'lead', role: 'cashier', roles: { lead: true }, branchIds: [branchId] });
     const categoryId = await ctx.db.insert('productCategories', { name: 'Spa', sort: 1 });
     const oil = await seedCountItem(ctx, branchId, categoryId, { name: 'Massage oil', sku: 'OIL-100', onHand: 50 });
+    await ctx.db.patch(oil, { stockUnit: 'ml' });
     const towel = await seedCountItem(ctx, branchId, categoryId, { name: 'Towel set', onHand: 2 });
     const archived = await seedCountItem(ctx, branchId, categoryId, { name: 'Old', status: 'archived' });
     return { oil, towel, archived };
@@ -72,7 +73,7 @@ it('saves the list with the service revision, validates it and limits access to 
   await expect(f.save([])).rejects.toThrow('changed');
   expect(await owner.query(query, { serviceId })).toMatchObject({ revision: 1, lines });
   const items = await owner.query(api.commerce.stock.supplyItems, { paginationOpts, search: 'oil-100' });
-  expect(items.page).toMatchObject([{ variantId: oil, productName: 'Massage oil' }]);
+  expect(items.page).toMatchObject([{ variantId: oil, productName: 'Massage oil', stockUnit: 'ml' }]);
   expect(items.page[0]).not.toHaveProperty('onHand');
   await f.save([], 1);
   expect(await owner.query(query, { serviceId })).toMatchObject({ revision: 2, lines: [] });
@@ -90,7 +91,7 @@ it('charges each item once at the primary branch and exposes the appointment in 
   expect((await f.level(f.towel))?.onHand).toBe(1);
   expect(await f.movements()).toHaveLength(2);
   expect(await f.owner.query(api.services.admin.appointmentSupplies, { appointmentId })).toMatchObject([
-    { variantId: f.oil, productName: 'Massage oil', postedQuantity: 20, shortage: null },
+    { variantId: f.oil, productName: 'Massage oil', stockUnit: 'ml', postedQuantity: 20, shortage: null },
     { variantId: f.towel, productName: 'Towel set', postedQuantity: 1, shortage: null },
   ]);
   const activity = await f.lead.query(api.commerce.stock.listActivity, { branchId: f.branchId, kind: 'service_use', paginationOpts });

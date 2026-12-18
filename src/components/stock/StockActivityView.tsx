@@ -28,6 +28,7 @@ import {
   MOVEMENT_KIND_META,
   PROBLEM_STATUS_META,
   sanitizeStockReturnTo,
+  serviceUseAppointment,
   STOCK_PAGE_SIZE,
   stockReturnLabel,
 } from "./stock-format";
@@ -49,11 +50,6 @@ function operationLabel(movement: { kind: StockMovementKind; sourceId?: string; 
   return sourceRef && sourceRef !== sourceId && !sourceRef.startsWith("[")
     ? sourceRef
     : MOVEMENT_KIND_META[movement.kind].label;
-}
-
-/** Service use and its reversal share the appointment, so the group links back to the visit. */
-function serviceUseAppointment(movement: { kind: StockMovementKind; sourceId?: string; reasonCode?: string }) {
-  return movement.kind === "service_use" || movement.reasonCode === "service_use" ? movement.sourceId : undefined;
 }
 
 function sourceHeading(rows: { kind: StockMovementKind; sourceId?: string; sourceRef?: string; reasonCode?: string }[]) {

@@ -6,13 +6,23 @@ import { readSellMode } from './stockAccess';
 import { stockAvailability, type StockScope } from './stockAvailability';
 import { readStockLevel, stockError, stockRead, writeStockMovement } from './stockLedger';
 
-export async function readSupplyItem(ctx: QueryCtx, variantId: Id<'productVariants'>) {
-  const variant = await stockRead(ctx, () => ctx.db.get(variantId));
-  const product = variant && await stockRead(ctx, () => ctx.db.get(variant.productId));
+/** How the supplies editor, picker and appointment sheet name an item and its unit. */
+export function supplyItem(variant: Doc<'productVariants'> | null, product: Doc<'products'> | null) {
   return {
     productName: product?.name ?? 'Unavailable item', label: variant?.label ?? '', sku: variant?.sku,
-    active: variant?.status === 'active' && product?.status === 'active',
+    ...(variant?.stockUnit ? { stockUnit: variant.stockUnit } : {}),
   };
+}
+
+async function readVariant(ctx: QueryCtx, variantId: Id<'productVariants'>) {
+  const variant = await stockRead(ctx, () => ctx.db.get(variantId));
+  const product = variant && await stockRead(ctx, () => ctx.db.get(variant.productId));
+  return { variant, product };
+}
+
+export async function readSupplyItem(ctx: QueryCtx, variantId: Id<'productVariants'>) {
+  const { variant, product } = await readVariant(ctx, variantId);
+  return { ...supplyItem(variant, product), active: variant?.status === 'active' && product?.status === 'active' };
 }
 
 // With nothing sellable there is no movement to carry the ledger's markRecount flag.
@@ -79,12 +89,12 @@ export async function recordServiceUse(ctx: MutationCtx, visit: ServiceVisit, li
 /** What a completed visit took and any shortage, for the appointment sheet. */
 export async function readServiceUse(ctx: QueryCtx, lines: ServiceUseLine[]) {
   return await Promise.all(lines.map(async ({ variantId, postedQuantity, exceptionId }) => {
-    const [{ productName, label }, exception] = await Promise.all([
-      readSupplyItem(ctx, variantId),
+    const [{ variant, product }, exception] = await Promise.all([
+      readVariant(ctx, variantId),
       exceptionId ? stockRead(ctx, () => ctx.db.get(exceptionId)) : null,
     ]);
     return {
-      variantId, productName, label, postedQuantity,
+      variantId, ...supplyItem(variant, product), postedQuantity,
       shortage: exception ? { quantity: exception.quantity, unpostedQuantity: exception.unpostedQuantity ?? 0 } : null,
     };
   }));

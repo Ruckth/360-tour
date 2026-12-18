@@ -9,15 +9,43 @@ import { EmptyState, SearchBox, SkeletonRows, useDebounced } from "@/components/
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { formatUnits, unitName } from "@/components/stock/purchase-pack";
+import { formatNumber } from "@/shared/format";
 
 type Item = FunctionReturnType<typeof api.commerce.stock.supplyItems>["page"][number];
 type Line = Item & { quantity: string; active: boolean };
+type UsedLine = FunctionReturnType<typeof api.services.admin.appointmentSupplies>[number];
 
 const PAGE_SIZE = 20;
 const QUANTITY_ERROR_ID = "sv-supplies-quantity-error";
 const quantityId = (variantId: string) => `sv-supply-${variantId}`;
 const validQuantity = (quantity: string) => Number.isSafeInteger(Number(quantity)) && Number(quantity) >= 1;
-const itemName = (item: Item) => [item.productName, item.label].filter(Boolean).join(" · ");
+const itemName = (item: Pick<Item, "productName" | "label">) => [item.productName, item.label].filter(Boolean).join(" · ");
+
+function shortageNote(line: UsedLine) {
+  if (!line.shortage) return null;
+  const { quantity, unpostedQuantity } = line.shortage;
+  return unpostedQuantity > 0
+    ? `${line.postedQuantity ? `Only ${formatNumber(line.postedQuantity)}` : "None"} of ${formatUnits(quantity, line, true)} deducted: not enough free stock. Flagged for recount.`
+    : "Stock went below zero. Flagged for recount.";
+}
+
+/** What a completed visit took from stock, with any shortage, for the appointment sheet. */
+export function SuppliesUsedList({ lines }: { lines: UsedLine[] }) {
+  return (
+    <ul className="grid gap-1.5">
+      {lines.map((line) => (
+        <li key={line.variantId}>
+          <span className="flex items-start justify-between gap-3">
+            <span className="min-w-0">{itemName(line)}</span>
+            <span className="shrink-0 tabular-nums">{formatUnits(line.postedQuantity, line, true)}</span>
+          </span>
+          {line.shortage ? <span className="block text-xs text-amber-700 dark:text-amber-300">{shortageNote(line)}</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function ItemText({ item }: { item: Item }) {
   const detail = [item.label, item.sku && `SKU ${item.sku}`].filter(Boolean).join(" · ");
@@ -118,6 +146,7 @@ export function ServiceSuppliesEditor({ supplies, disabled }: { supplies: Return
                   value={line.quantity} disabled={!line.active} aria-label={`Quantity for ${itemName(line)}`}
                   aria-invalid={!valid || undefined} aria-describedby={valid ? undefined : QUANTITY_ERROR_ID}
                   onChange={event => setDraft(lines.map(row => row === line ? { ...row, quantity: event.target.value } : row))} />
+                <span className="w-10 shrink-0 truncate text-xs text-muted-foreground">{unitName(line)}</span>
                 <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0" aria-label={`Remove ${itemName(line)}`}
                   onClick={() => setDraft(lines.filter(row => row !== line))}>
                   <Trash2 aria-hidden className="size-4" />

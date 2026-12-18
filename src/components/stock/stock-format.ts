@@ -292,6 +292,11 @@ export const MOVEMENT_KIND_META: Record<StockMovementKind, { label: string; tone
   lot_adjustment: { label: "Lot adjustment", tone: "warning" },
 };
 
+/** The visit behind a service use or its reversal (a correction with the same reason), for links back to the appointment. */
+export function serviceUseAppointment(movement: { kind: StockMovementKind; sourceId?: string; reasonCode?: string }) {
+  return movement.kind === "service_use" || movement.reasonCode === "service_use" ? movement.sourceId : undefined;
+}
+
 export const ADJUST_REMOVE_REASONS = [
   { code: "damaged", label: "Damaged" },
   { code: "expired", label: "Expired" },

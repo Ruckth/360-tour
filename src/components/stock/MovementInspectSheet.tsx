@@ -23,6 +23,7 @@ import {
   parseStockError,
   parseWholeQuantity,
   PROBLEM_STATUS_META,
+  serviceUseAppointment,
   stockLotHref,
 } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
@@ -49,6 +50,7 @@ export function MovementInspectSheet({
   onSuccess: (message: string) => void;
 }) {
   const detail = useQuery(api.commerce.stock.getMovement, { branchId, movementId });
+  const appointmentId = detail ? serviceUseAppointment(detail) : undefined;
   const operationDetail = useQuery(
     api.commerce.stock.getOperation,
     detail?.operationId
@@ -514,8 +516,8 @@ export function MovementInspectSheet({
                   Open sales receipt
                 </ButtonLink>
               ) : null}
-              {detail.sourceId && (detail.kind === "service_use" || detail.reasonCode === "service_use") ? (
-                <ButtonLink href={staffCalendarHref({ appointmentId: detail.sourceId })} variant="outline" size="sm">
+              {appointmentId ? (
+                <ButtonLink href={staffCalendarHref({ appointmentId })} variant="outline" size="sm">
                   <ExternalLink aria-hidden className="size-4" />
                   Open appointment
                 </ButtonLink>
