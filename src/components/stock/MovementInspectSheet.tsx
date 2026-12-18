@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDateTime } from "@/shared/format/dates";
+import { staffCalendarHref } from "@/lib/staff-links";
 import {
   CORRECTION_REASON_CHIPS,
   createOperationKey,
@@ -22,6 +23,7 @@ import {
   parseStockError,
   parseWholeQuantity,
   PROBLEM_STATUS_META,
+  serviceUseAppointment,
   stockLotHref,
 } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
@@ -48,6 +50,7 @@ export function MovementInspectSheet({
   onSuccess: (message: string) => void;
 }) {
   const detail = useQuery(api.commerce.stock.getMovement, { branchId, movementId });
+  const appointmentId = detail ? serviceUseAppointment(detail) : undefined;
   const operationDetail = useQuery(
     api.commerce.stock.getOperation,
     detail?.operationId
@@ -511,6 +514,12 @@ export function MovementInspectSheet({
                 <ButtonLink href={`/admin/receipt/${detail.orderId}`} variant="outline" size="sm">
                   <ExternalLink aria-hidden className="size-4" />
                   Open sales receipt
+                </ButtonLink>
+              ) : null}
+              {appointmentId ? (
+                <ButtonLink href={staffCalendarHref({ appointmentId })} variant="outline" size="sm">
+                  <ExternalLink aria-hidden className="size-4" />
+                  Open appointment
                 </ButtonLink>
               ) : null}
               {detail.receiptId ? (

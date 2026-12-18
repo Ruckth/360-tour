@@ -1121,6 +1121,7 @@
             "writtenOff": "Sorti du stock",
             "adjusted": "Ajusté",
             "correction": "Annulé",
+            "serviceUse": "Utilisé pour une prestation",
             "supplierReturn": "Renvoyé au fournisseur"
           },
           "reasons": {

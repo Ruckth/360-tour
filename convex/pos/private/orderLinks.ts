@@ -3,7 +3,8 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { formatReceiptNumber, orderTitle } from '../../shared/orderMath';
 
-import { sourceLineLinks } from './lineLinks';
+import { PRIMARY_BRANCH, readBranchByKey } from '../../branches/model';
+import { activeSourceLink, sourceLineLinks } from './lineLinks';
 import { paymentLocked } from './orderPaymentClaim';
 
 /**
@@ -56,6 +57,22 @@ function linkedWithStatus(ctx: ReadCtx, source: OrderSource, status: Doc<'orders
 
 /** A source charged on more rows than this (paid history included) is refused rather than half-checked. */
 const MAX_SOURCE_LINES = 500;
+
+/**
+ * The stock branch of the paid order charging an appointment: an active line link first, then charging
+ * lines newest first. Else the primary branch. A placeholder, draft, void or undone link never selects one.
+ */
+export async function appointmentStockBranch(ctx: ReadCtx, appointmentId: Id<'appointments'>) {
+	const source = { appointmentId };
+	const link = await activeSourceLink(ctx, source);
+	const orderIds = new Set(link ? [link.orderId] : []);
+	for (const line of await sourceLines(ctx, source).take(MAX_SOURCE_LINES)) orderIds.add(line.orderId);
+	for (const orderId of orderIds) {
+		const order = await ctx.db.get(orderId);
+		if (order?.status === 'paid' && order.stockBranchId) return order.stockBranchId;
+	}
+	return (await readBranchByKey(ctx, PRIMARY_BRANCH.key))?._id;
+}
 
 export async function openOrderCharging(ctx: ReadCtx, source: OrderSource, exceptOrderId?: Id<'orders'>) {
 	const seen = new Set<Id<'orders'>>();

@@ -181,6 +181,7 @@ const KINDS: Record<string, string> = {
   status_changed: "Status changed",
   version_added: "New version saved",
   sell_mode_changed: "Stock mode changed",
+  supplies: "Supplies used changed",
   unarchived: "Restored",
 };
 function object(value: unknown): Record<string, unknown> {

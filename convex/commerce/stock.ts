@@ -9,7 +9,7 @@ import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { internalMutation, staffMutation, staffQuery, type StaffActor, readStockGrant, readStockPolicy, stockGrantRoles } from '../auth/model';
+import { adminQuery, internalMutation, staffMutation, staffQuery, type StaffActor, readStockGrant, readStockPolicy, stockGrantRoles } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
 import { budgetPage } from '../lib/readBudget';
 import { isLowStock } from '../shared/commerce/stock';
@@ -28,6 +28,7 @@ import { catalogueStatus, stockMovementKind, vatProfile } from './validators';
 import { canReadCheckoutOrder } from '../pos/model';
 import { readCommerceSettings } from './private/readSettings';
 import { readGoLiveChecks, startStockSelling } from './private/stockGoLive';
+import { supplyItem } from './private/serviceUse';
 import { refuseItemsInOpenCount } from './private/stockCount';
 
 const branchIdArg = { branchId: v.id('branches') };
@@ -150,6 +151,36 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
   };
 }
 
+async function activeStockVariants(ctx: QueryCtx, term: string | undefined, options: ReturnType<typeof stockPage>) {
+  const match = term ? await findStockSku(ctx, term) : undefined;
+  const product = match?.status === 'active' ? await stockRead(ctx, () => ctx.db.get(match.productId)) : null;
+  if (match && product?.status === 'active') {
+    const page = options.cursor ? [] : [{ ...match, productName: product.name, productStatus: product.status }];
+    return { page, isDone: true, continueCursor: '' };
+  }
+  const result = budgetPage(ctx, term
+    ? await ctx.db.query('productVariants').withSearchIndex('search_stock', q =>
+      q.search('searchText', term).eq('status', 'active').eq('productStatus', 'active')).paginate(options)
+    : await ctx.db.query('productVariants').withIndex('by_active_product', q =>
+      // Legacy variants sort before the active prefix until search fields are backfilled.
+      q.eq('status', 'active').lte('productStatus', 'active')).paginate(options));
+  // An exact SKU on an inactive product can linger in the search index until its fields are refreshed.
+  return match ? { ...result, page: result.page.filter(variant => variant._id !== match._id) } : result;
+}
+
+// Service recipes are common to all branches. Editing one never grants access to branch balances.
+export const supplyItems = adminQuery({
+  args: { ...paged, search: v.optional(v.string()) },
+  handler: async (ctx, { search, paginationOpts }) => {
+    const result = await activeStockVariants(ctx, stockSearchTerm(search), stockPage(paginationOpts));
+    const items = await Promise.all(result.page.map(async variant => {
+      const product = await stockRead(ctx, () => ctx.db.get(variant.productId));
+      return product?.status === 'active' ? { variantId: variant._id, ...supplyItem(variant, product) } : null;
+    }));
+    return { ...result, page: items.filter(item => item !== null) };
+  },
+});
+
 export const listBalances = staffQuery({
   capability: 'checkout', scope: selected,
   args: { ...branchIdArg, ...paged, search: v.optional(v.string()), recountOnly: v.optional(v.boolean()), lowOnly: v.optional(v.boolean()), includeReorderPoint: v.optional(v.boolean()) },
@@ -183,27 +214,8 @@ export const listBalances = staffQuery({
       }));
       return { ...result, page: page.filter(row => row !== null) };
     }
-    let inactiveMatch: Id<'productVariants'> | undefined;
-    if (term) {
-      const match = await findStockSku(ctx, term);
-      if (match?.status === 'active') {
-        const product = await stockRead(ctx, () => ctx.db.get(match.productId));
-        if (product?.status === 'active') {
-          const page = options.cursor ? [] : [await stockBalanceRow(ctx, branchId, {
-            ...match, productName: product.name, productStatus: product.status,
-          }, { includeReorderPoint })];
-          return { page, isDone: true, continueCursor: '' };
-        }
-        inactiveMatch = match._id;
-      }
-    }
-    const result = budgetPage(ctx, term
-      ? await ctx.db.query('productVariants').withSearchIndex('search_stock', q =>
-        q.search('searchText', term).eq('status', 'active').eq('productStatus', 'active')).paginate(options)
-      : await ctx.db.query('productVariants').withIndex('by_active_product', q =>
-        // Legacy variants sort before the active prefix until search fields are backfilled.
-        q.eq('status', 'active').lte('productStatus', 'active')).paginate(options));
-    const page = await Promise.all(result.page.filter(variant => variant._id !== inactiveMatch).map(variant => stockBalanceRow(ctx, branchId, variant, { includeReorderPoint })));
+    const result = await activeStockVariants(ctx, term, options);
+    const page = await Promise.all(result.page.map(variant => stockBalanceRow(ctx, branchId, variant, { includeReorderPoint })));
     return { ...result, page: page.filter(row => row.status === 'active') };
   },
 });

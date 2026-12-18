@@ -8,6 +8,7 @@ import { AppointmentAttendeeDialog } from "@/components/admin/AppointmentAttende
 import { canOpenResortDesk } from "./admin-access";
 import { useStaffAccess } from "./staff-access";
 import { AppointmentIntakeDetails } from "@/components/admin/AppointmentIntakeDetails";
+import { SuppliesUsedList } from "@/components/admin/ServiceSuppliesEditor";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
@@ -142,6 +143,8 @@ export function AppointmentSheet({
   const staffName = (id: string) => staffById.get(id)?.name ?? "Former staff member";
   const addOns = appointment?.addOns ?? [];
   const catalogue = useQuery(api.services.addOns.listAddOns, appointment ? {} : "skip");
+  // Only a completed visit has taken supplies from stock.
+  const suppliesUsed = useQuery(api.services.admin.appointmentSupplies, appointment?.status === "completed" ? { appointmentId: appointment._id } : "skip");
   // Undefined while the add-ons load, so Change add-ons doesn't call a booked one "no longer offered".
   const offered = catalogue === undefined ? undefined : service ? addOnsForService(catalogue, service).map((addOn) => ({ id: addOn._id, name: addOn.name, minutes: addOn.durationMin, price: addOn.price })) : [];
   const lock = appointment ? addOnsLock(appointment, service, now, finance?.openOrderNumber) : null;
@@ -297,6 +300,9 @@ export function AppointmentSheet({
                     </span>
                   </Detail>
                   {addOns.length ? <Detail label="Total">{formatMoney(appointmentTotalPrice(appointment), appointment.currency)}</Detail> : null}
+                  {suppliesUsed?.length ? (
+                    <Detail label="Supplies used"><SuppliesUsedList lines={suppliesUsed} /></Detail>
+                  ) : null}
                   {appointment.cancelledAt ? (
                     <Detail label="Cancelled">
                       {staffDateTime(appointment.cancelledAt)}

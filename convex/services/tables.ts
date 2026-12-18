@@ -10,6 +10,17 @@ import { planChangeValidator } from '../shared/staffPay/plans';
 
 // Owned by services; assembled only by convex/schema.ts.
 export const servicesTables = {
+  serviceSupplies: defineTable({
+    serviceId: v.id('services'), variantId: v.id('productVariants'), quantity: v.number(),
+  }).index('by_serviceId', ['serviceId']),
+  appointmentSupplyUses: defineTable({
+    appointmentId: v.id('appointments'), revision: v.number(),
+    lines: v.array(v.object({
+      variantId: v.id('productVariants'), postedQuantity: v.number(),
+      movementId: v.optional(v.id('stockMovements')), exceptionId: v.optional(v.id('stockExceptions')),
+    })),
+  }).index('by_appointmentId', ['appointmentId']),
+
  appointmentFeeAttempts: defineTable({
   key: v.string(), actor: v.string(), fingerprint: v.string(), orderId: v.id('orders'), lineId: v.id('orderLines')
  }).index('by_key', ['key']),

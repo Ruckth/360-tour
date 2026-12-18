@@ -274,6 +274,7 @@ export const PROBLEM_STATUS_META: Record<StockProblemStatus, { label: string; to
 
 export const MOVEMENT_KIND_META: Record<StockMovementKind, { label: string; tone: Tone }> = {
   opening: { label: "Opening stock", tone: "info" },
+  service_use: { label: "Service use", tone: "neutral" },
   sale: { label: "Sale", tone: "neutral" },
   room_bill: { label: "Room bill", tone: "neutral" },
   taken_back: { label: "Taken back", tone: "info" },
@@ -290,6 +291,11 @@ export const MOVEMENT_KIND_META: Record<StockMovementKind, { label: string; tone
   transfer_short: { label: "Transfer shortage", tone: "danger" },
   lot_adjustment: { label: "Lot adjustment", tone: "warning" },
 };
+
+/** The visit behind a service use or its reversal (a correction with the same reason), for links back to the appointment. */
+export function serviceUseAppointment(movement: { kind: StockMovementKind; sourceId?: string; reasonCode?: string }) {
+  return movement.kind === "service_use" || movement.reasonCode === "service_use" ? movement.sourceId : undefined;
+}
 
 export const ADJUST_REMOVE_REASONS = [
   { code: "damaged", label: "Damaged" },

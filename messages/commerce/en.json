@@ -1121,6 +1121,7 @@
             "writtenOff": "Written off",
             "adjusted": "Adjusted",
             "correction": "Undone",
+            "serviceUse": "Service use",
             "supplierReturn": "Returned to the supplier"
           },
           "reasons": {

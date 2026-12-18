@@ -1121,6 +1121,7 @@
             "writtenOff": "报废",
             "adjusted": "调整",
             "correction": "撤销",
+            "serviceUse": "服务耗用",
             "supplierReturn": "退回供应商"
           },
           "reasons": {

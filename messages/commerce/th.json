@@ -1121,6 +1121,7 @@
             "writtenOff": "ตัดทิ้ง",
             "adjusted": "ปรับสต็อก",
             "correction": "ยกเลิกรายการ",
+            "serviceUse": "ใช้ในการให้บริการ",
             "supplierReturn": "คืนซัพพลายเออร์"
           },
           "reasons": {

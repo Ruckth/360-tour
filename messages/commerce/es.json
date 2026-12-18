@@ -1121,6 +1121,7 @@
             "writtenOff": "Dado de baja",
             "adjusted": "Ajustado",
             "correction": "Deshecho",
+            "serviceUse": "Uso en servicio",
             "supplierReturn": "Devuelto al proveedor"
           },
           "reasons": {

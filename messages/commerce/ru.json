@@ -1121,6 +1121,7 @@
             "writtenOff": "Списание",
             "adjusted": "Корректировка",
             "correction": "Отмена",
+            "serviceUse": "Расход на услугу",
             "supplierReturn": "Возврат поставщику"
           },
           "reasons": {

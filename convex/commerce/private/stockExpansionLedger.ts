@@ -106,6 +106,8 @@ async function legacyMovementAllocations(ctx: MutationCtx, args: StockMovementIn
   const legacyTransfer = args.kind === 'transfer_in' && movement.kind === 'transfer_out' &&
     args.sourceId !== undefined && args.sourceId === movement.sourceId;
   const legacyReturn = isPhysicalReturn(args.kind) && isSaleSource(movement.kind) && movement.branchId === args.branchId;
+  const legacyServiceReversal = args.kind === 'correction' && movement.kind === 'service_use' &&
+    movement.branchId === args.branchId && args.sourceId !== undefined && args.sourceId === movement.sourceId && args.delta === -movement.delta;
   const legacySupplierReversal = args.kind === 'correction' && movement.kind === 'supplier_return' &&
     movement.delta < 0 && movement.branchId === args.branchId && args.sourceId !== undefined &&
     args.sourceId === movement.sourceId && args.delta <= -movement.delta;
@@ -123,7 +125,7 @@ async function legacyMovementAllocations(ctx: MutationCtx, args: StockMovementIn
       ['correction', 'supplier_return'].includes(args.kind)) {
     return allocateStockLots(availability.lots, -args.delta, 0);
   }
-  if (args.delta <= 0 || (!legacyTransfer && !legacyReturn && !legacySupplierReversal)) return undefined;
+  if (args.delta <= 0 || (!legacyTransfer && !legacyReturn && !legacySupplierReversal && !legacyServiceReversal)) return undefined;
   // Pre-conversion movements have no physical lot evidence. A dedicated expired position
   // keeps the original return valid and the units out of sales until staff identify the lot.
   const lotId = await receiptLot(ctx, { ...args, lotReceipt: { code: legacyUnattributedLotCode, expiresAt: 1 } }, true);

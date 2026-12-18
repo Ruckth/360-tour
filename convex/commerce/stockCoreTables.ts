@@ -51,14 +51,13 @@ export const stockCoreTables = {
   }).index('by_branch_status_date', ['branchId', 'status', 'createdAt'])
     .index('by_movement_actor', ['movementId', 'actor'])
     .index('by_movementId_and_branchId_and_status', ['movementId', 'branchId', 'status']),
-  /**
-   * Stock that needs a person's follow-up. Batch 1 writes only `oversold`: a paid sale took more units
-   * than were sellable (Off or Warn, or money already taken). One row per order and item (`dedupeKey`).
-   */
+  /** Shortages on paid sales and completed treatments, one per item and source. */
   stockExceptions: defineTable({
-    branchId: v.id('branches'), variantId: v.id('productVariants'), kind: v.literal('oversold'),
-    orderId: v.id('orders'), attemptId: v.optional(v.id('paymentAttempts')),
+    branchId: v.id('branches'), variantId: v.id('productVariants'), kind: v.union(v.literal('oversold'), v.literal('service_shortage')),
+    appointmentId: v.optional(v.id('appointments')), orderId: v.optional(v.id('orders')), attemptId: v.optional(v.id('paymentAttempts')),
     quantity: v.number(), sellableSeen: v.number(), mode: stockSellMode,
+    /** Service supplies required but not deducted. Zero when the full use posted into negative stock. */
+    unpostedQuantity: v.optional(v.number()),
     /** The staff email that ticked "in hand" in Warn; absent when nobody was asked. */
     confirmedBy: v.optional(v.string()),
     status: v.union(v.literal('open'), v.literal('resolved')),

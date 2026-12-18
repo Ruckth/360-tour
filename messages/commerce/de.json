@@ -1121,6 +1121,7 @@
             "writtenOff": "Abgeschrieben",
             "adjusted": "Bestand korrigiert",
             "correction": "Rückgängig gemacht",
+            "serviceUse": "Für Behandlung verwendet",
             "supplierReturn": "An den Lieferanten zurück"
           },
           "reasons": {

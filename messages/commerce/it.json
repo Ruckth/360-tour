@@ -1121,6 +1121,7 @@
             "writtenOff": "Eliminato",
             "adjusted": "Rettificato",
             "correction": "Annullato",
+            "serviceUse": "Uso per servizio",
             "supplierReturn": "Reso al fornitore"
           },
           "reasons": {

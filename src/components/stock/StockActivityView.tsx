@@ -17,6 +17,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resortDateTime, resortMidnight } from "convex/shared/time";
 import { staffDateTime } from "@/shared/format/dates";
+import { staffCalendarHref } from "@/lib/staff-links";
+import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { MovementInspectSheet } from "./MovementInspectSheet";
@@ -26,6 +28,7 @@ import {
   MOVEMENT_KIND_META,
   PROBLEM_STATUS_META,
   sanitizeStockReturnTo,
+  serviceUseAppointment,
   STOCK_PAGE_SIZE,
   stockReturnLabel,
 } from "./stock-format";
@@ -47,6 +50,22 @@ function operationLabel(movement: { kind: StockMovementKind; sourceId?: string; 
   return sourceRef && sourceRef !== sourceId && !sourceRef.startsWith("[")
     ? sourceRef
     : MOVEMENT_KIND_META[movement.kind].label;
+}
+
+function sourceHeading(rows: { kind: StockMovementKind; sourceId?: string; sourceRef?: string; reasonCode?: string }[]) {
+  const first = rows[0];
+  const appointmentId = serviceUseAppointment(first);
+  if (!appointmentId && rows.length === 1) return null;
+  const count = rows.length > 1 ? ` · ${rows.length} movements` : null;
+  if (!appointmentId) return <>{operationLabel(first)}{count}</>;
+  return (
+    <>
+      <Link className="font-medium underline underline-offset-2" href={staffCalendarHref({ appointmentId })}>
+        {[MOVEMENT_KIND_META.service_use.label, first.sourceRef].filter(Boolean).join(" · ")}
+      </Link>
+      {count}
+    </>
+  );
 }
 
 export function StockActivityView() {
@@ -162,6 +181,8 @@ export function StockActivityView() {
     );
   }
 
+  const activityGroups = [...groups].map(([key, rows]) => ({ key, rows, heading: sourceHeading(rows) }));
+
   function openMovement(id: Id<"stockMovements">) {
     setActiveReportContext(null);
     setActiveMovementId(id);
@@ -275,9 +296,9 @@ export function StockActivityView() {
             ) : (
               <>
                 <div className="divide-y lg:hidden">
-                  {[...groups].map(([key, rows]) => (
+                  {activityGroups.map(({ key, rows, heading }) => (
                     <div key={key} className="divide-y">
-                      {rows.length > 1 ? <p className="bg-muted/40 px-3 py-1 text-xs">{operationLabel(rows[0])} · {rows.length} movements</p> : null}
+                      {heading ? <p className="bg-muted/40 px-3 py-1 text-xs">{heading}</p> : null}
                       {rows.map(row => (
                         <button key={row._id} type="button" className="grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left hover:bg-muted/40" onClick={() => openMovement(row._id)}>
                           <span className="truncate text-sm font-medium">{row.itemLabel}</span>
@@ -298,9 +319,9 @@ export function StockActivityView() {
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {[...groups].map(([key, rows]) => (
+                    {activityGroups.map(({ key, rows, heading }) => (
                       <Fragment key={key}>
-                        {rows.length > 1 ? <tr><th colSpan={6} className="bg-muted/40 px-3 py-1 text-xs font-medium">{operationLabel(rows[0])} · {rows.length} movements</th></tr> : null}
+                        {heading ? <tr><th colSpan={6} className="bg-muted/40 px-3 py-1 text-xs font-medium">{heading}</th></tr> : null}
                         {rows.map(row => (
                           <tr key={row._id} className="cursor-pointer hover:bg-muted/40" onClick={() => openMovement(row._id)}>
                             <td className="truncate whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{staffDateTime(row.createdAt)}</td>

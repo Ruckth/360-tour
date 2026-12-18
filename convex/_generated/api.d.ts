@@ -129,6 +129,7 @@ import type * as commerce_private_purchasingRequests from "../commerce/private/p
 import type * as commerce_private_purchasingSuppliers from "../commerce/private/purchasingSuppliers.js";
 import type * as commerce_private_readSettings from "../commerce/private/readSettings.js";
 import type * as commerce_private_saleSwitchRaise from "../commerce/private/saleSwitchRaise.js";
+import type * as commerce_private_serviceUse from "../commerce/private/serviceUse.js";
 import type * as commerce_private_settings from "../commerce/private/settings.js";
 import type * as commerce_private_stockAccess from "../commerce/private/stockAccess.js";
 import type * as commerce_private_stockAvailability from "../commerce/private/stockAvailability.js";
@@ -510,6 +511,7 @@ import type * as services_private_rosterHistory from "../services/private/roster
 import type * as services_private_serviceCatalog from "../services/private/serviceCatalog.js";
 import type * as services_private_serviceEdits from "../services/private/serviceEdits.js";
 import type * as services_private_serviceSlots from "../services/private/serviceSlots.js";
+import type * as services_private_serviceSupplies from "../services/private/serviceSupplies.js";
 import type * as services_private_staffLogin from "../services/private/staffLogin.js";
 import type * as services_private_stayAppointments from "../services/private/stayAppointments.js";
 import type * as services_private_visitReturnGuard from "../services/private/visitReturnGuard.js";
@@ -785,6 +787,7 @@ declare const fullApi: ApiFromModules<{
   "commerce/private/purchasingSuppliers": typeof commerce_private_purchasingSuppliers;
   "commerce/private/readSettings": typeof commerce_private_readSettings;
   "commerce/private/saleSwitchRaise": typeof commerce_private_saleSwitchRaise;
+  "commerce/private/serviceUse": typeof commerce_private_serviceUse;
   "commerce/private/settings": typeof commerce_private_settings;
   "commerce/private/stockAccess": typeof commerce_private_stockAccess;
   "commerce/private/stockAvailability": typeof commerce_private_stockAvailability;
@@ -1166,6 +1169,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/serviceCatalog": typeof services_private_serviceCatalog;
   "services/private/serviceEdits": typeof services_private_serviceEdits;
   "services/private/serviceSlots": typeof services_private_serviceSlots;
+  "services/private/serviceSupplies": typeof services_private_serviceSupplies;
   "services/private/staffLogin": typeof services_private_staffLogin;
   "services/private/stayAppointments": typeof services_private_stayAppointments;
   "services/private/visitReturnGuard": typeof services_private_visitReturnGuard;

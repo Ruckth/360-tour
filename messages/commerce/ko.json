@@ -1121,6 +1121,7 @@
             "writtenOff": "폐기",
             "adjusted": "조정",
             "correction": "취소",
+            "serviceUse": "서비스에 사용",
             "supplierReturn": "공급업체 반품"
           },
           "reasons": {

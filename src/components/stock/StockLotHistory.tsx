@@ -20,7 +20,7 @@ const KIND: Record<StockMovementKind, string> = {
   purchase_receipt: "received", direct_receipt: "received", opening: "opening", sale: "sold", room_bill: "roomBill",
   return: "returned", taken_back: "takenBack", transfer_in: "transferIn", transfer_out: "transferOut", transfer_short: "transferShort",
   count: "counted", write_off: "writtenOff", adjust: "adjusted", lot_adjustment: "adjusted", correction: "correction",
-  supplier_return: "supplierReturn",
+  supplier_return: "supplierReturn", service_use: "serviceUse",
 };
 const MOVEMENT_REASONS = new Set(["expired", "lost", "damaged", "found"]);
 

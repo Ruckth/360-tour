@@ -14,6 +14,7 @@ export type StockRoles = {
 export type StockMovementKind =
   | "opening"
   | "sale"
+  | "service_use"
   | "room_bill"
   | "taken_back"
   | "return"

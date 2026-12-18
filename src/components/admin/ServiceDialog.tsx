@@ -10,6 +10,7 @@ import { ServiceIntakeEditor } from "@/components/admin/IntakeProfileEditor";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { PhotoPickerButton } from "@/components/admin/PhotoPickerButton";
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
+import { ServiceSuppliesEditor, useServiceSupplies } from "@/components/admin/ServiceSuppliesEditor";
 import { ServiceOptionsEditor, useServiceOptions } from "@/components/admin/ServiceOptionsEditor";
 import { CategoryRenameWarning, ServiceAddOnsExcerpt } from "@/components/admin/ServiceAddOnsNotes";
 import { ServiceThumb } from "@/components/admin/ServicePhoto";
@@ -59,6 +60,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
   const [staffIds, setStaffIds] = useState(() => new Set(activeAssignments(service?.staffIds ?? [])));
   const selectedStaffIds = activeAssignments(staffIds);
   const options = useServiceOptions(service);
+  const supplies = useServiceSupplies(service?._id);
   const [name, setName] = useState(service?.name ?? "");
   const [category, setCategory] = useState(service?.category ?? "");
   const [description, setDescription] = useState(service?.description ?? "");
@@ -118,7 +120,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
     event.preventDefault();
     if (needsStaff || intakeDirty) return;
     const terms = options.payload(Number(bufferMin), addOnMin);
-    if (!terms) {
+    if (!terms || supplies.invalid) {
       event.currentTarget.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus();
       return;
     }
@@ -157,10 +159,12 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
     setError("");
     setNotice("");
     try {
+      // Like the other field groups, supplies go only when edited, so a save never overwrites a newer list.
+      const suppliesChange = supplies.payload ? { supplies: supplies.payload } : {};
       const save = (imageStorageId?: Id<"_storage"> | null) =>
         base
-          ? updateService({ serviceId: base._id, ...fields, ...(changed?.terms ? terms : {}), imageStorageId, expectedRevision: base.revision ?? 0 })
-          : createService({ ...values, ...terms, slug: slugify(values.name), currency, imageStorageId: imageStorageId ?? undefined });
+          ? updateService({ serviceId: base._id, ...suppliesChange, ...fields, ...(changed?.terms ? terms : {}), imageStorageId, expectedRevision: base.revision ?? 0 })
+          : createService({ ...values, ...suppliesChange, ...terms, slug: slugify(values.name), currency, imageStorageId: imageStorageId ?? undefined });
       await photo.save(save);
       onClose();
     } catch (err) {
@@ -287,6 +291,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
                 ))}
               </div>
             </fieldset>
+            <ServiceSuppliesEditor supplies={supplies} disabled={busy} />
             {service?.status === "active" && access.capabilities.manageTeam ? (
               <ServiceIntakeEditor serviceId={service._id} onDirtyChange={setIntakeDirty} />
             ) : null}
