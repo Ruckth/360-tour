@@ -38,7 +38,6 @@ import {
   createOperationKey,
   HOLD_STATUS_META,
   invoiceVariance,
-  purchaseQuantity,
   parseStockError,
   PROBLEM_STATUS_META,
   RECEIPT_KIND_META,
@@ -48,6 +47,7 @@ import {
   stockDetailHref,
   stockReturnLabel,
 } from "./stock-format";
+import { formatPackQuantity, formatUnitCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { OrderEditorSheet } from "./StockPurchasingHubView";
 
@@ -317,20 +317,20 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                       ) : null}
                     </td>
                     <td data-label="Accepted" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.accepted, line)}
+                      {formatPackQuantity(line.accepted, line)}
                     </td>
                     <td data-label="Rejected" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.rejected, line)}
+                      {formatPackQuantity(line.rejected, line)}
                     </td>
                     <td data-label="Corrected / Returned" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono text-xs tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.corrected, line)} / {purchaseQuantity(line.returned, line)}
+                      {formatPackQuantity(line.corrected, line)} / {formatPackQuantity(line.returned, line)}
                     </td>
                     <td data-label="Eligible" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono font-semibold tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.eligible, line)}
+                      {formatPackQuantity(line.eligible, line)}
                     </td>
                     {seeCost ? (
                       <td data-label="Unit cost" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                        {line.unitCost === undefined ? "—" : formatMoney(line.unitCost) + (line.pack ? ` / ${line.pack.label}` : "")}
+                        {line.unitCost === undefined ? "—" : formatUnitCost(line.unitCost, line)}
                       </td>
                     ) : null}
                     {seeCost ? (
@@ -842,7 +842,7 @@ function ReportReceiptLineProblemSheet({
         <>
           <SheetTitle>Report a problem · {receiptReference}</SheetTitle>
           <SheetDescription>
-            {line.item.productName} · {line.item.variantLabel} (accepted {purchaseQuantity(line.accepted, line)})
+            {line.item.productName} · {line.item.variantLabel} · Accepted {formatPackQuantity(line.accepted, line)}
           </SheetDescription>
         </>
       }

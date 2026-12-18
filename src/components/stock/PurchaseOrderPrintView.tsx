@@ -1,10 +1,10 @@
-import { purchaseQuantity } from "./stock-format";
 import { purchaseValue } from "convex/shared/commerce/stock";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { staffDateTime } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
+import { formatPackQuantity, formatTotalUnits, formatUnitCost, formatUnits } from "./purchase-pack";
 import type { StockItemSnapshot, StockSupplierSnapshot } from "./stock-types";
 
 export type PrintableOrderRevision = {
@@ -55,7 +55,8 @@ export function PurchaseOrderPrintDialog({
     const lineTotal = line.unitCost !== undefined ? purchaseValue(netQty, line).value : undefined;
     return { ...line, netQty, lineTotal };
   });
-  const totalUnits = activeLines.reduce((sum, line) => sum + line.netQty, 0);
+  // Blank when lines count in different units: a supplier cannot add ml to pieces.
+  const totalUnits = formatTotalUnits(activeLines.map((line) => [line.netQty, line]));
   const totalSatang = activeLines.reduce((sum, line) => sum + (line.lineTotal ?? 0), 0);
   const hasCosts = activeLines.some((line) => line.unitCost !== undefined);
   const hasTbc = activeLines.some((line) => line.unitCost === undefined && line.priceTbc);
@@ -130,7 +131,7 @@ export function PurchaseOrderPrintDialog({
                   <th scope="col" className="py-2 pr-3 font-medium">Item</th>
                   <th scope="col" className="py-2 pr-3 font-medium">SKU</th>
                   <th scope="col" className="py-2 pr-3 text-right font-medium">Qty</th>
-                  <th scope="col" className="py-2 pr-3 text-right font-medium">{activeLines.some(line => line.pack) ? "Price" : "Unit cost"}</th>
+                  <th scope="col" className="py-2 pr-3 text-right font-medium">Unit cost</th>
                   <th scope="col" className="py-2 text-right font-medium">Line total</th>
                 </tr>
               </thead>
@@ -143,15 +144,15 @@ export function PurchaseOrderPrintDialog({
                     </td>
                     <td className="py-2 pr-3 font-mono text-muted-foreground">{line.item.sku ?? "—"}</td>
                     <td className="py-2 pr-3 text-right tabular-nums text-foreground">
-                      {purchaseQuantity(line.netQty, line)}
+                      {formatPackQuantity(line.netQty, line)}
                       {line.cancelled > 0 ? (
                         <span className="block text-[11px] text-muted-foreground">
-                          ({line.ordered} − {line.cancelled} cancelled)
+                          ({formatUnits(line.ordered, line)} − {formatUnits(line.cancelled, line)} cancelled)
                         </span>
                       ) : null}
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums text-foreground">
-                      {line.unitCost === undefined && line.priceTbc ? "TBC" : line.unitCost === undefined ? "—" : formatMoney(line.unitCost) + (line.pack ? ` / ${line.pack.label}` : "")}
+                      {line.unitCost === undefined && line.priceTbc ? "TBC" : line.unitCost === undefined ? "—" : formatUnitCost(line.unitCost, line)}
                     </td>
                     <td className="py-2 text-right tabular-nums font-medium text-foreground">
                       {line.unitCost === undefined && line.priceTbc ? "TBC" : line.lineTotal === undefined ? "—" : formatMoney(line.lineTotal)}
@@ -162,7 +163,7 @@ export function PurchaseOrderPrintDialog({
               <tfoot>
                 <tr className="border-t-2 border-border font-semibold text-foreground">
                   <td colSpan={2} className="py-2.5 pr-3">Total</td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{totalUnits.toLocaleString("en-US")}</td>
+                  <td className="py-2.5 pr-3 text-right tabular-nums">{totalUnits}</td>
                   <td className="py-2.5 pr-3" />
                   <td className="py-2.5 text-right tabular-nums">
                     {hasCosts ? `${formatMoney(totalSatang)}${hasTbc ? " + TBC" : ""}` : hasTbc ? "TBC" : "—"}

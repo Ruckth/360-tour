@@ -546,8 +546,8 @@ describe("Stock UI components and workflow regressions", () => {
         lines: [{ variantId, pack, item, ordered: 1500, cancelled: 0, unitCost: 45000 }],
       },
     }))));
-    expect(document.body.textContent).toContain("3 Bottle (1,500 ml)");
-    expect(document.body.textContent).toContain("฿450 / Bottle");
+    expect(document.body.textContent).toContain("3 × Bottle (1,500 ml)");
+    expect(document.body.textContent).toContain("฿450 per Bottle");
     expect(document.body.textContent).toContain("฿1,350");
   });
 
@@ -563,9 +563,9 @@ describe("Stock UI components and workflow regressions", () => {
       branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", initialOrderId: "po_1" as Id<"purchaseOrders">,
       allowDirectReceipt: true, onClose: vi.fn(), onPosted: vi.fn(),
     }))));
-    expect(document.body.textContent).toContain("Due 3 Bottle (1,500 ml)");
+    expect(document.body.textContent).toContain("Due 3 × Bottle (1,500 ml)");
     const packs = document.querySelector<HTMLInputElement>("#po-acc-line")!;
-    const loose = document.querySelector<HTMLInputElement>("#po-acc-loose-line")!;
+    const loose = document.querySelector<HTMLInputElement>("#po-acc-line-loose")!;
     const submit = () => act(async () => { document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await act(async () => { setInputValue(packs, "3"); setInputValue(loose, "50"); });
     await submit();

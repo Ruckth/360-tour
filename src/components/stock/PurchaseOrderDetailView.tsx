@@ -34,7 +34,6 @@ import {
   holdAge,
   invoiceVariance,
   ORDER_STATUS_META,
-  purchaseDraft, purchaseQuantity,
   parseStockError,
   RECEIPT_KIND_META,
   sanitizeStockReturnTo,
@@ -43,6 +42,7 @@ import {
   stockReturnLabel,
 } from "./stock-format";
 import { AmendOrderSheet, CloseRemainderSheet, ReasonSheet } from "./PurchaseOrderSheets";
+import { formatPackQuantity, formatUnitCost, formatUnits, packDraft } from "./purchase-pack";
 
 import { OrderEditorSheet } from "./StockPurchasingHubView";
 
@@ -358,7 +358,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
               return (
                 <li key={orderLineId} className="grid gap-1">
                   <strong>{label}</strong>
-                  <span>Requested on this order {purchaseQuantity(line.ordered, line)} · Still available {purchaseQuantity(available, line)}</span>
+                  <span>Requested on this order {formatPackQuantity(line.ordered, line)} · Still available {formatPackQuantity(available, line)}</span>
                   <Button
                     type="button"
                     variant="outline"
@@ -464,43 +464,43 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                       </span>
                     </td>
                     <td data-label="Ordered" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.ordered - line.cancelled, line)}
+                      {formatPackQuantity(line.ordered - line.cancelled, line)}
                       {line.cancelled > 0 ? (
                         <span className="block text-[11px] text-muted-foreground">
-                          ({purchaseQuantity(line.cancelled, line)} cancelled)
+                          ({formatUnits(line.cancelled, line)} cancelled)
                         </span>
                       ) : null}
                     </td>
                     <td data-label="Accepted" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.accepted, line)}
+                      {formatPackQuantity(line.accepted, line)}
                       {line.corrected > 0 || line.returned > 0 ? (
                         <span className="block text-[11px] text-muted-foreground">
-                          {line.corrected > 0 ? `${line.corrected} corr` : ""}
+                          {line.corrected > 0 ? `${formatUnits(line.corrected, line)} corr` : ""}
                           {line.corrected > 0 && line.returned > 0 ? " · " : ""}
-                          {line.returned > 0 ? `${line.returned} ret` : ""}
+                          {line.returned > 0 ? `${formatUnits(line.returned, line)} ret` : ""}
                         </span>
                       ) : null}
                     </td>
                     <td data-label="Rejected on delivery" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.rejected ?? 0, line)}
+                      {formatPackQuantity(line.rejected ?? 0, line)}
                       {(line.rejected ?? 0) > 0 ? (
                         <span className="block text-[11px] text-muted-foreground">Still due unless closed · see Receipts</span>
                       ) : null}
                     </td>
                     <td data-label="Still due" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono font-semibold tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.due, line)}
+                      {formatPackQuantity(line.due, line)}
                     </td>
                     {permissions.seeCosts ? (
                       <>
                         <td data-label="Unit cost" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                          {line.unitCost !== undefined ? formatMoney(line.unitCost) + (line.pack ? ` / ${line.pack.label}` : "") : line.priceTbc ? "TBC" : <span className="text-destructive">Price missing</span>}
+                          {line.unitCost !== undefined ? formatUnitCost(line.unitCost, line) : line.priceTbc ? "TBC" : <span className="text-destructive">Price missing</span>}
                         </td>
                         <td data-label="Line value" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono text-xs tabular-nums lg:text-right")}>
                           <span className="block">
                             Received {line.acceptedValue !== undefined ? formatMoney(line.acceptedValue) : line.accepted > 0 ? "— (valuation pending)" : formatMoney(0)}
                           </span>
                           <span className="block text-muted-foreground">
-                            Outstanding {line.unitCost === undefined && line.due > 0 ? "unknown" : formatMoney(purchaseValue(line.due, line).value)}
+                            Outstanding {line.unitCost === undefined && line.due > 0 ? "unknown" : formatMoney(purchaseValue(Math.max(0, line.due), line).value)}
                           </span>
                         </td>
                       </>
@@ -620,7 +620,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
               variantLabel: line.item.variantLabel,
               sku: line.item.sku,
               requestLineId: line.requestLineId,
-              ...purchaseDraft(line.ordered, line),
+              ...packDraft(line.ordered, line),
               unitCostText: line.unitCost !== undefined ? (line.unitCost / 100).toString() : "",
               priceTbc: line.priceTbc,
             })),

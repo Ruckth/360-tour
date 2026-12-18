@@ -13,9 +13,7 @@ import { useConfirm } from "@/components/admin/ConfirmDialog";
 import {
   Callout,
   EditorSheet,
-  FieldError,
   NoticeBar,
-  NumberField,
   SheetForm,
   useNotice,
 } from "@/components/admin/marketing/MarketingBits";
@@ -34,17 +32,16 @@ import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch, type AppHref } from "@/platform/href";
 import { BranchStockAccessSheet } from "./BranchStockAccessSheet";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
-import { formatMoney } from "@/shared/format";
 import {
   createOperationKey,
   ORDER_STATUS_META,
-  purchaseDraft, purchaseQuantity,
   parseStockError,
-  parseWholeQuantity,
   REQUEST_STATUS_META,
   sanitizeStockReturnTo,
   stockReturnLabel,
 } from "./stock-format";
+import { PackQuantityField } from "./PackQuantityField";
+import { describePack, formatPackQuantity, formatUnitCost, formatUnits, packDraft, packTextChanged, parsePackQuantity, type PackText } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { OrderEditorSheet, RequestEditorSheet } from "./StockPurchasingHubView";
 
@@ -384,19 +381,19 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
                         {line.item.variantLabel}
                         {line.item.sku ? ` · ${line.item.sku}` : ""}
                       </span>
-                      <RequestStockContext context={line.context} />
+                      <RequestStockContext line={line} />
                     </td>
                     <td data-label="Requested" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.quantity, line)}
+                      {formatPackQuantity(line.quantity, line)}
                     </td>
                     <td data-label="Approved" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.approvedQuantity, line)}
+                      {formatPackQuantity(line.approvedQuantity, line)}
                     </td>
                     <td data-label="Committed" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.committedQuantity, line)}
+                      {formatPackQuantity(line.committedQuantity, line)}
                     </td>
                     <td data-label="Available" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono font-semibold tabular-nums lg:text-right")}>
-                      {purchaseQuantity(line.available, line)}
+                      {formatPackQuantity(line.available, line)}
                     </td>
                   </tr>
                 ))}
@@ -468,7 +465,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
               productName: line.item.productName,
               variantLabel: line.item.variantLabel,
               sku: line.item.sku,
-              ...purchaseDraft(line.quantity, line),
+              ...packDraft(line.quantity, line),
             })),
           }}
           // The sheet asks before it closes, and a save keeps the inputs: dropping ?edit=1 never asks again.
@@ -504,7 +501,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
                 requestLineId: line._id,
                 maxQuantity: line.available,
                 availableQuantity: line.available,
-                ...purchaseDraft(line.available, line),
+                ...packDraft(line.available, line),
                 unitCostText: "",
               })),
           }}
@@ -564,14 +561,19 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
   );
 }
 
-function RequestStockContext({ context }: { context: RequestLineRow["context"] }) {
+function RequestStockContext({ line: { context, item } }: { line: RequestLineRow }) {
+  // The last order may have used another pack (or none), so its price names what it priced.
+  const last = { pack: context.lastPack, item };
   return (
     <dl className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-      <div className="flex gap-1"><dt>On hand</dt><dd>{context.onHand}</dd></div>
-      <div className="flex gap-1"><dt>On order</dt><dd>{context.onOrder}</dd></div>
-      <div className="flex gap-1"><dt>Other open demand</dt><dd>{context.otherDemand}</dd></div>
+      <div className="flex gap-1"><dt>On hand</dt><dd>{formatUnits(context.onHand, { item })}</dd></div>
+      <div className="flex gap-1"><dt>On order</dt><dd>{formatUnits(context.onOrder, { item })}</dd></div>
+      <div className="flex gap-1"><dt>Other open demand</dt><dd>{formatUnits(context.otherDemand, { item })}</dd></div>
       {context.lastUnitCost !== undefined ? (
-        <div className="flex gap-1"><dt>{context.lastPack ? `Last price per ${context.lastPack.label} (${context.lastPack.size} units)` : "Last unit cost"}</dt><dd>{context.lastUnitCost == null ? "—" : formatMoney(context.lastUnitCost)}</dd></div>
+        <div className="flex gap-1">
+          <dt>Last unit cost</dt>
+          <dd>{context.lastUnitCost == null ? "—" : formatUnitCost(context.lastUnitCost, last)}{context.lastPack ? ` (${describePack(context.lastPack, last)})` : ""}</dd>
+        </div>
       ) : null}
     </dl>
   );
@@ -596,16 +598,19 @@ function ApproveRequestSheet({
   }) => Promise<{ id: string }>;
 }) {
   const [reviewedRevision, setReviewedRevision] = useState(request.revision);
-  const [initialQtys] = useState<Record<string, string>>(() =>
-    Object.fromEntries(lines.map((line) => [line._id, String(line.quantity)])),
+  const [initialQtys] = useState<Record<string, PackText>>(() =>
+    Object.fromEntries(lines.map((line): [string, PackText] => [line._id, packDraft(line.quantity, line)])),
   );
-  const [qtys, setQtys] = useState<Record<string, string>>(initialQtys);
+  const [qtys, setQtys] = useState<Record<string, PackText>>(initialQtys);
+  // A line that appears while the sheet is open starts at its requested quantity.
+  const savedQty = (line: RequestLineRow) => initialQtys[line._id] ?? packDraft(line.quantity, line);
+  const qtyText = (line: RequestLineRow) => qtys[line._id] ?? savedQty(line);
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [opKey, setOpKey] = useState(() => createOperationKey("pr-approve"));
 
-  const isDirty = lines.some((line) => (qtys[line._id] ?? "") !== (initialQtys[line._id] ?? ""));
+  const isDirty = lines.some((line) => packTextChanged(qtyText(line), savedQty(line)));
   const { requestClose } = useStockDirtyGuard(isDirty, onClose, saving);
   const isStale = request.revision !== reviewedRevision;
 
@@ -616,11 +621,7 @@ function ApproveRequestSheet({
     let firstInvalidId: string | undefined;
     const lineInputs: { lineId: Id<"purchaseRequestLines">; approvedQuantity: number }[] = [];
     for (const line of lines) {
-      const parsed = parseWholeQuantity(qtys[line._id] ?? "", {
-        allowZero: true,
-        max: line.quantity,
-        label: "Approved quantity",
-      });
+      const parsed = parsePackQuantity(qtyText(line), line, { allowZero: true, max: line.quantity, label: "Approved quantity" });
       if (!parsed.ok || parsed.value === undefined) {
         nextErrors[line._id] = parsed.ok ? "Enter approved quantity." : parsed.error;
         firstInvalidId ??= `appr-qty-${line._id}`;
@@ -681,10 +682,11 @@ function ApproveRequestSheet({
             description={`This request moved from revision ${reviewedRevision} to ${request.revision}. Your entered quantities are preserved — review the latest request before approving.`}
             actionLabel="Review updated request"
             onReview={() => {
-              setQtys((current) => Object.fromEntries(lines.map((line) => [
-                line._id,
-                current[line._id] !== initialQtys[line._id] ? current[line._id] : String(line.quantity),
-              ])));
+              // Keep what the approver changed; untouched lines follow the updated request.
+              setQtys((current) => Object.fromEntries(lines.map((line): [string, PackText] => {
+                const typed = current[line._id];
+                return [line._id, typed && packTextChanged(typed, savedQty(line)) ? typed : packDraft(line.quantity, line)];
+              })));
               setReviewedRevision(request.revision);
               setError("");
               setOpKey(createOperationKey("pr-approve"));
@@ -707,30 +709,28 @@ function ApproveRequestSheet({
                   <span className="font-medium text-foreground">
                     {line.item.productName} · {line.item.variantLabel}
                   </span>
-                  <span className="font-mono text-xs text-muted-foreground">Requested: {purchaseQuantity(line.quantity, line)}</span>
+                  <span className="font-mono text-xs text-muted-foreground">Requested: {formatPackQuantity(line.quantity, line)}</span>
                 </div>
-                <RequestStockContext context={line.context} />
-                <div className="grid gap-1 sm:max-w-xs">
-                  <Label htmlFor={inputId}>Approved quantity (0–{line.quantity}{line.pack ? ` ${line.item.stockUnit ?? "units"}` : ""})</Label>
-                  <NumberField
-                    id={inputId}
-                    value={qtys[line._id] ?? ""}
-                    aria-invalid={err ? true : undefined}
-                    aria-describedby={err ? `${inputId}-err` : undefined}
-                    onChange={(event) => {
-                      const val = event.target.value;
-                      setQtys((curr) => ({ ...curr, [line._id]: val }));
-                      setLineErrors((curr) => {
-                        if (!curr[line._id]) return curr;
-                        const next = { ...curr };
-                        delete next[line._id];
-                        return next;
-                      });
-                      setOpKey(createOperationKey("pr-approve"));
-                    }}
-                  />
-                  <FieldError id={`${inputId}-err`}>{err}</FieldError>
-                </div>
+                <RequestStockContext line={line} />
+                <PackQuantityField
+                  id={inputId}
+                  className="sm:max-w-xs"
+                  label={`Approved quantity (0–${formatUnits(line.quantity, line)})`}
+                  line={line}
+                  value={qtyText(line)}
+                  max={line.quantity}
+                  error={err}
+                  onChange={(patch) => {
+                    setQtys((curr) => ({ ...curr, [line._id]: { ...(curr[line._id] ?? savedQty(line)), ...patch } }));
+                    setLineErrors((curr) => {
+                      if (!curr[line._id]) return curr;
+                      const next = { ...curr };
+                      delete next[line._id];
+                      return next;
+                    });
+                    setOpKey(createOperationKey("pr-approve"));
+                  }}
+                />
               </li>
             );
           })}

@@ -112,7 +112,7 @@ describe("order receipt line builder", () => {
     lines: [{ _id: "ol_1", variantId: "variant_1", ordered: 12, cancelled: 0, accepted: 0, due: 12, item: { productName: "Sunscreen", variantLabel: "50 ml" } }],
   } as unknown as ReceiveOrderDetail;
   const inputs = (accepted: string, rejected = "", code?: "damaged") => ({
-    acceptedByLine: { ol_1: accepted }, rejectedByLine: { ol_1: rejected }, rejectReasonByLine: {}, rejectCodeByLine: { ol_1: code },
+    acceptedByLine: { ol_1: { quantityText: accepted } }, rejectedByLine: { ol_1: { quantityText: rejected } }, rejectReasonByLine: {}, rejectCodeByLine: { ol_1: code },
     selectedHoldByLine: {}, lotCodeByKey: {}, lotExpiryByKey: {}, trackedVariantIds: new Set<Id<"productVariants">>(), eligibleHoldsByLine: new Map(),
     expiredLotMessage: "Lot expired (translated)",
   });

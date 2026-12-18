@@ -17,7 +17,8 @@ import { cn } from "@/lib/utils";
 import { parseMoneyInput } from "@/lib/money-input";
 import { MAX_MONEY } from "convex/shared/money";
 import { useStockDirtyGuard } from "./StockFormGuard";
-import { CATALOGUE_STATUS_META, parseStockError, STOCK_MAX_LINES, STOCK_MAX_QUANTITY } from "./stock-format";
+import { describePack, formatUnits, parsePackFields, unitName } from "./purchase-pack";
+import { CATALOGUE_STATUS_META, parseStockError, STOCK_MAX_LINES } from "./stock-format";
 import { useTranslations } from "use-intl";
 import { RangePriceFields } from "@/components/pricing/RangePriceFields";
 import { formatMoney } from "@/shared/format";
@@ -160,7 +161,15 @@ function ProductEditorForm({
   }
 
   function updateVariant(index: number, patch: Partial<VariantDraft>) {
+    const key = variants[index]?.key;
     setVariants((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+    // Editing the row answers its error; saving checks it again.
+    setVariantErrors((current) => {
+      if (!key || !current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
   }
 
   function addVariant() {
@@ -221,16 +230,15 @@ function ProductEditorForm({
         firstInvalidId ??= `var-price-${row.key}`;
         continue;
       }
-      const label = row.packLabel?.trim();
-      const size = Number(row.packSize);
-      if ((label || row.packSize?.trim()) && (!label || !/^\d+$/.test(row.packSize?.trim() ?? "") || size < 2 || size > STOCK_MAX_QUANTITY)) {
-        nextVariantErrors[row.key] = "Enter a pack name and 2–1,000,000 whole stock units per pack, or clear both fields.";
-        firstInvalidId ??= `var-pack-${label ? "size" : "label"}-${row.key}`;
+      const pack = parsePackFields(row.packLabel ?? "", row.packSize ?? "");
+      if (!pack.ok) {
+        nextVariantErrors[row.key] = pack.error;
+        firstInvalidId ??= `var-pack-${pack.field}-${row.key}`;
         continue;
       }
       payloadVariants.push({
         stockUnit: row.stockUnit?.trim() || null,
-        purchasePack: label ? { label, size } : null,
+        purchasePack: pack.pack,
         ...(row.variantId ? { variantId: row.variantId } : {}),
         label: row.label.trim(),
         ...(row.sku.trim() ? { sku: row.sku.trim() } : {}),
@@ -518,29 +526,59 @@ function VariantEditorRows({
       </tr>
       <tr className={cn("block", collapsible && !expanded && "hidden", archived ? expanded && "sm:table-row" : "sm:table-row")}>
         <td colSpan={5} className="block py-2 sm:table-cell">
-          <div className="mb-3 grid gap-2 sm:grid-cols-3">
-            <div className="grid gap-1">
-              <Label htmlFor={`var-unit-${row.key}`}>Stock unit</Label>
-              <Input id={`var-unit-${row.key}`} maxLength={24} placeholder="e.g. ml" value={row.stockUnit ?? ""}
-                onChange={event => onChange({ stockUnit: event.target.value })} />
-            </div>
-            <div className="grid gap-1">
-              <Label htmlFor={`var-pack-label-${row.key}`}>Purchase pack</Label>
-              <Input id={`var-pack-label-${row.key}`} maxLength={40} placeholder="e.g. Bottle" value={row.packLabel ?? ""}
-                onChange={event => onChange({ packLabel: event.target.value })} />
-            </div>
-            <div className="grid gap-1">
-              <Label htmlFor={`var-pack-size-${row.key}`}>Units per pack</Label>
-              <NumberField id={`var-pack-size-${row.key}`} placeholder="e.g. 500" value={row.packSize ?? ""}
-                onChange={event => onChange({ packSize: event.target.value })} />
-            </div>
-            <p className="text-xs text-muted-foreground sm:col-span-3">Optional. Count and sell in stock units. Pack changes apply to new lines only.</p>
-          </div>
+          <PackFields row={row} error={error} onChange={onChange} />
           <RangePriceFields currency="THB" showPackageReferenceHint fixedAmount={parseMoneyInput(row.priceBaht)} value={row.rangedPrice}
             onChange={rangedPrice => onChange({ rangedPrice })} />
         </td>
       </tr>
-      {error ? <tr className="block sm:table-row"><td colSpan={5}><FieldError id={`var-err-${row.key}`}>{error}</FieldError></td></tr> : null}
+      {error && !isPackError(row, error) ? <tr className="block sm:table-row"><td colSpan={5}><FieldError id={`var-err-${row.key}`}>{error}</FieldError></td></tr> : null}
     </>
+  );
+}
+
+/** The save refused this row's pack fields; PackFields shows that error beside them. */
+function isPackError(row: VariantDraft, error: string) {
+  const pack = parsePackFields(row.packLabel ?? "", row.packSize ?? "");
+  return !pack.ok && pack.error === error;
+}
+
+/** "Count in [ml] · Buy as [Bottle] of [500] ml", with a live example of what one order adds to stock. */
+function PackFields({ row, error, onChange }: { row: VariantDraft; error: string | undefined; onChange: (patch: Partial<VariantDraft>) => void }) {
+  const unit = { stockUnit: row.stockUnit?.trim() || undefined };
+  const pack = parsePackFields(row.packLabel ?? "", row.packSize ?? "");
+  const invalid = !pack.ok && pack.error === error ? pack : undefined;
+  const hintId = `var-pack-hint-${row.key}`;
+  const errorId = `var-pack-err-${row.key}`;
+  const describedBy = invalid ? `${hintId} ${errorId}` : hintId;
+  const word = "font-normal text-muted-foreground";
+  return (
+    <fieldset className="mb-3 grid min-w-0 gap-2">
+      <legend className="mb-2 text-sm font-medium leading-none text-foreground">
+        Stock unit and purchase pack <span className="font-normal text-muted-foreground">(optional)</span>
+      </legend>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
+        <Label htmlFor={`var-unit-${row.key}`} className={word}>Count in</Label>
+        <Input id={`var-unit-${row.key}`} className="w-24" maxLength={24} placeholder="e.g. ml" value={row.stockUnit ?? ""}
+          aria-describedby={hintId} onChange={event => onChange({ stockUnit: event.target.value })} />
+        <span aria-hidden className="text-muted-foreground">·</span>
+        <Label htmlFor={`var-pack-label-${row.key}`} className={word}>Buy as</Label>
+        <Input id={`var-pack-label-${row.key}`} className="w-32" maxLength={40} placeholder="e.g. Bottle" value={row.packLabel ?? ""}
+          aria-invalid={invalid?.field === "label" ? true : undefined} aria-describedby={describedBy}
+          onChange={event => onChange({ packLabel: event.target.value })} />
+        <span aria-hidden className="text-muted-foreground">of</span>
+        <div className="w-24">
+          <NumberField id={`var-pack-size-${row.key}`} aria-label="Stock units per pack" placeholder="e.g. 500" value={row.packSize ?? ""}
+            aria-invalid={invalid?.field === "size" ? true : undefined} aria-describedby={describedBy}
+            onChange={event => onChange({ packSize: event.target.value })} />
+        </div>
+        <span className="text-muted-foreground">{unitName(unit)}</span>
+      </div>
+      <p id={hintId} className="text-xs text-muted-foreground">
+        {pack.ok && pack.pack
+          ? `${describePack(pack.pack, { ...unit, pack: pack.pack })}, so ordering 3 × ${pack.pack.label} adds ${formatUnits(3 * pack.pack.size, { ...unit, pack: pack.pack })} to stock. Counts and sales stay in ${unitName(unit)}. Pack changes apply to new purchase lines only.`
+          : `Counts and sales use ${unitName(unit)}. Add a pack when the supplier sells by the bottle or box.`}
+      </p>
+      <FieldError id={errorId}>{invalid ? error : undefined}</FieldError>
+    </fieldset>
   );
 }

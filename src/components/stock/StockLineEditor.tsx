@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
-import { purchaseQuantity, parsePurchaseQuantity, parseOptionalSatang, STOCK_MAX_LINES } from "./stock-format";
+import { PackQuantityField } from "./PackQuantityField";
+import { formatPackQuantity, formatTotalUnits, formatUnits, packOf, parsePackQuantity, unitCostLabel as priceLabel } from "./purchase-pack";
+import { parseOptionalSatang, STOCK_MAX_LINES } from "./stock-format";
 import type { StockLineDraft } from "./stock-types";
 
 export type StockLineFieldErrors = Record<
@@ -99,10 +101,8 @@ export function StockLineEditor({
           {lines.map((line, index) => {
             const err = lineErrors[line.variantId];
             const qtyId = `${idPrefix}-qty-${line.variantId}`;
-            const units = line.pack ? parsePurchaseQuantity(line) : undefined;
             const costId = `${idPrefix}-cost-${line.variantId}`;
-            const qtyErrorId = `${qtyId}-error`;
-            const costErrorId = `${costId}-error`;
+            const costErrorId = `${costId}-err`;
             return (
               <li
                 key={line.variantId}
@@ -123,12 +123,12 @@ export function StockLineEditor({
                     <p className="text-xs text-muted-foreground">
                       {line.variantLabel}
                       {line.sku ? ` · SKU ${line.sku}` : ""}
-                      {line.onHand !== undefined ? ` · On hand ${line.onHand}` : ""}
-                      {line.onOrder !== undefined && line.onOrder > 0 ? ` · On order ${line.onOrder}` : ""}
+                      {line.onHand !== undefined ? ` · On hand ${formatUnits(line.onHand, line)}` : ""}
+                      {line.onOrder !== undefined && line.onOrder > 0 ? ` · On order ${formatUnits(line.onOrder, line)}` : ""}
                     </p>
                     {line.availableQuantity !== undefined ? (
                       <p className="mt-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
-                        Available to allocate: {purchaseQuantity(line.availableQuantity, { pack: line.pack, item: line })}
+                        Available to allocate: {formatPackQuantity(line.availableQuantity, line)}
                       </p>
                     ) : null}
                   </div>
@@ -148,37 +148,22 @@ export function StockLineEditor({
                 </div>
 
                 <div className={cn("grid gap-3", showUnitCost ? "sm:grid-cols-2" : "sm:max-w-xs")}>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor={qtyId}>
-                      {line.pack ? `${line.pack.label} (${line.pack.size} ${line.stockUnit ?? "units"} each)` : quantityLabel + (line.stockUnit ? ` (${line.stockUnit})` : "")}
-                      {line.maxQuantity !== undefined ? ` (max ${line.maxQuantity}${line.pack ? " units" : ""})` : ""}
-                    </Label>
-                    <NumberField
-                      id={qtyId}
-                      value={line.quantityText}
-                      disabled={disabled}
-                      placeholder="0"
-                      aria-invalid={err?.quantity ? true : undefined}
-                      aria-describedby={[err?.quantity ? qtyErrorId : "", line.quantityHint ? `${qtyId}-hint` : ""].filter(Boolean).join(" ") || undefined}
-                      onChange={(event) => updateLine(index, { quantityText: event.target.value })}
-                    />
-                    {line.pack ? (
-                      <>
-                        <Label htmlFor={`${qtyId}-loose`}>Loose {line.stockUnit ?? "units"}</Label>
-                        <NumberField id={`${qtyId}-loose`} value={line.looseText ?? ""} placeholder="0" disabled={disabled}
-                          onChange={event => updateLine(index, { looseText: event.target.value })} />
-                        {units?.ok && units.value !== undefined && (
-                          <span className="text-xs text-muted-foreground">{units.value.toLocaleString("en-US")} {line.stockUnit ?? "units"} total</span>
-                        )}
-                      </>
-                    ) : null}
-                    {line.quantityHint ? <p id={`${qtyId}-hint`} className="text-xs text-muted-foreground">{line.quantityHint}</p> : null}
-                    <FieldError id={qtyErrorId}>{err?.quantity}</FieldError>
-                  </div>
+                  <PackQuantityField
+                    id={qtyId}
+                    label={quantityLabel + (line.maxQuantity !== undefined ? ` (max ${formatUnits(line.maxQuantity, line)})`
+                      : !packOf(line) && line.stockUnit ? ` (${line.stockUnit})` : "")}
+                    line={line}
+                    value={line}
+                    max={line.maxQuantity}
+                    disabled={disabled}
+                    error={err?.quantity}
+                    hint={line.quantityHint}
+                    onChange={(patch) => updateLine(index, patch)}
+                  />
 
                   {showUnitCost ? (
                     <div className="grid gap-1.5">
-                      <Label htmlFor={costId}>{line.pack ? `Price per ${line.pack.label} (THB)` : unitCostLabel}</Label>
+                      <Label htmlFor={costId}>{priceLabel(line, unitCostLabel)}</Label>
                       <NumberField
                         id={costId}
                         prefix="฿"
@@ -217,23 +202,27 @@ export function StockLineEditor({
 
 function LineCostSummary({ lines }: { lines: readonly StockLineDraft[] }) {
   let totalSatang = 0;
-  let totalUnits = 0;
   let hasAnyCost = false;
+  const quantities: [number, StockLineDraft][] = [];
   for (const line of lines) {
-    const qty = parsePurchaseQuantity(line);
+    const qty = parsePackQuantity(line, line, { max: line.maxQuantity });
     if (!qty.ok || !qty.value) continue;
-    totalUnits += qty.value;
+    quantities.push([qty.value, line]);
     const price = parseOptionalSatang(line.unitCostText ?? "");
     if (price.ok && price.value !== undefined) {
       hasAnyCost = true;
       totalSatang += purchaseValue(qty.value, { pack: line.pack, unitCost: price.value }).value;
     }
   }
+  // Items counted in different units (ml and pieces) have no meaningful sum.
+  const totalUnits = quantities.length ? formatTotalUnits(quantities) : "0";
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
-      <span className="text-muted-foreground">
-        Total units: <strong className="tabular-nums text-foreground">{totalUnits.toLocaleString("en-US")}</strong>
-      </span>
+      {totalUnits ? (
+        <span className="text-muted-foreground">
+          Total quantity: <strong className="tabular-nums text-foreground">{totalUnits}</strong>
+        </span>
+      ) : null}
       <span className="text-muted-foreground">
         Estimated total:{" "}
         <strong className="tabular-nums text-foreground">

@@ -110,7 +110,7 @@ export function reviewProductDraft(
       (a.packSize ?? "").trim() !== (b.packSize ?? "").trim() ||
       (a.stockUnit ?? "").trim() !== (b.stockUnit ?? "").trim();
     const describePack = (row: VariantDraft) => row.packLabel || row.packSize
-      ? `${row.packLabel || "Pack"} = ${row.packSize || "?"} ${row.stockUnit || "units"}`
+      ? `1 × ${row.packLabel || "Pack"} = ${row.packSize || "?"} ${row.stockUnit || "units"}`
       : row.stockUnit || "Units";
     const localPackChanged = packChanged(local, base);
     const remotePackChanged = packChanged(live, base);

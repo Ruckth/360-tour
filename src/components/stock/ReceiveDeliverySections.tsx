@@ -16,7 +16,9 @@ import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { purchaseQuantity, parsePurchaseQuantity, DIRECT_RECEIPT_REASON_CHIPS, lotExpiryCheck, overReceiptAllowance, REJECT_REASON_OPTIONS, type RejectReasonCodeValue } from "./stock-format";
+import { PackQuantityField } from "./PackQuantityField";
+import { formatPackQuantity, formatTotalUnits, formatUnits, parsePackQuantity, type PackText } from "./purchase-pack";
+import { DIRECT_RECEIPT_REASON_CHIPS, lotExpiryCheck, overReceiptAllowance, REJECT_REASON_OPTIONS, type RejectReasonCodeValue } from "./stock-format";
 import { formatMoney } from "@/shared/format";
 import type { StockLineDraft } from "./stock-types";
 import { StockStaleBanner } from "./StockFormGuard";
@@ -83,7 +85,7 @@ export function ReceivePurchaseOrderSection({
   orderDetail,
   reviewedOrder,
   isOrderStale,
-  acceptedByLine, looseAcceptedByLine, looseRejectedByLine,
+  acceptedByLine,
   rejectedByLine,
   rejectReasonByLine,
   rejectCodeByLine,
@@ -117,10 +119,8 @@ export function ReceivePurchaseOrderSection({
   orderDetail: ReceiveOrderDetail | undefined;
   reviewedOrder: { orderId: Id<"purchaseOrders">; issuedRevision: number; revision: number } | null;
   isOrderStale: boolean;
-  acceptedByLine: Record<string, string>;
-  looseAcceptedByLine: Record<string, string>;
-  looseRejectedByLine: Record<string, string>;
-  rejectedByLine: Record<string, string>;
+  acceptedByLine: Record<string, PackText>;
+  rejectedByLine: Record<string, PackText>;
   rejectReasonByLine: Record<string, string>;
   rejectCodeByLine: Record<string, RejectReasonCodeValue | undefined>;
   selectedHoldByLine: Record<string, Id<"purchaseHolds"> | "">;
@@ -132,8 +132,8 @@ export function ReceivePurchaseOrderSection({
   onSelectOrder: (orderId: Id<"purchaseOrders">) => void;
   onAcceptStaleOrder: () => void;
   onReceiveAllRemaining: () => void;
-  onAcceptedChange: (lineId: string, val: string, loose?: boolean) => void;
-  onRejectedChange: (lineId: string, val: string, loose?: boolean) => void;
+  onAcceptedChange: (lineId: string, patch: Partial<PackText>) => void;
+  onRejectedChange: (lineId: string, patch: Partial<PackText>) => void;
   onRejectReasonChange: (lineId: string, val: string) => void;
   onRejectCodeChange: (lineId: string, code: RejectReasonCodeValue) => void;
   onHoldChange: (lineId: string, holdId: Id<"purchaseHolds"> | "") => void;
@@ -242,7 +242,8 @@ export function ReceivePurchaseOrderSection({
           ) : null}
 
           <Callout tone="info" title={`${orderDetail.order.reference} · ${orderDetail.order.supplier.name}`}>
-            Branch: {branchName} · Rev {orderDetail.order.issuedRevision} · {orderDetail.order.dueUnits} units still due.
+            Branch: {branchName} · Rev {orderDetail.order.issuedRevision} · {formatTotalUnits(orderDetail.lines.map((line) => [Math.max(0, line.due), line]))
+              ?? `${orderDetail.lines.filter((line) => line.due > 0).length} lines`} still due.
           </Callout>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -265,8 +266,9 @@ export function ReceivePurchaseOrderSection({
               const holdRemaining = activeHold?.remaining;
               const tolerancePct = orderDetail.overReceiptTolerancePct;
               const allowance = overReceiptAllowance(line, tolerancePct);
-              const parsed = parsePurchaseQuantity({ quantityText: acceptedByLine[line._id] ?? "", pack: line.pack, looseText: looseAcceptedByLine[line._id] });
+              const parsed = parsePackQuantity(acceptedByLine[line._id] ?? { quantityText: "" }, line);
               const acceptedNow = parsed.ok ? parsed.value ?? 0 : 0;
+              const rejectedNow = parsePackQuantity(rejectedByLine[line._id] ?? { quantityText: "" }, line);
               const overage = Number.isSafeInteger(acceptedNow) && acceptedNow > line.due ? acceptedNow - line.due : 0;
               return (
                 <li
@@ -288,47 +290,30 @@ export function ReceivePurchaseOrderSection({
                       </p>
                     </div>
                     <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                      Ordered {purchaseQuantity(line.ordered - line.cancelled, line)} · Accepted {purchaseQuantity(line.accepted, line)} ·{" "}
-                      <strong className="text-foreground">Due {purchaseQuantity(line.due, line)}</strong>
+                      Ordered {formatPackQuantity(line.ordered - line.cancelled, line)} · Accepted {formatPackQuantity(line.accepted, line)} ·{" "}
+                      <strong className="text-foreground">Due {formatPackQuantity(line.due, line)}</strong>
                     </span>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="grid gap-1.5">
-                      <Label htmlFor={`po-acc-${line._id}`}>Accepted now{line.pack ? ` · ${line.pack.label} (${line.pack.size} ${line.item.stockUnit ?? "units"})` : ""}</Label>
-                      <NumberField
-                        id={`po-acc-${line._id}`}
-                        value={acceptedByLine[line._id] ?? ""}
-                        disabled={line.due <= 0}
-                        placeholder={line.pack ? "0" : line.due > 0 ? `0–${line.due + allowance}` : "0 due"}
-                        aria-invalid={lineErr?.accepted ? true : undefined}
-                        aria-describedby={lineErr?.accepted ? `po-acc-${line._id}-err` : undefined}
-                        onChange={(event) => onAcceptedChange(line._id, event.target.value)}
-                      />
-                      {line.pack && <>
-                        <Label htmlFor={`po-acc-loose-${line._id}`}>Accepted loose {line.item.stockUnit ?? "units"}</Label>
-                        <NumberField id={`po-acc-loose-${line._id}`} placeholder="0" value={looseAcceptedByLine[line._id] ?? ""}
-                          disabled={line.due <= 0} onChange={event => onAcceptedChange(line._id, event.target.value, true)} />
-                      </>}
-                      <FieldError id={`po-acc-${line._id}-err`}>{lineErr?.accepted}</FieldError>
-                    </div>
-                    <div className="grid gap-1.5">
-                      <Label htmlFor={`po-rej-${line._id}`}>Rejected (optional){line.pack ? ` · ${line.pack.label}` : ""}</Label>
-                      <NumberField
-                        id={`po-rej-${line._id}`}
-                        value={rejectedByLine[line._id] ?? ""}
-                        placeholder="0"
-                        aria-invalid={lineErr?.rejected ? true : undefined}
-                        aria-describedby={lineErr?.rejected ? `po-rej-${line._id}-err` : undefined}
-                        onChange={(event) => onRejectedChange(line._id, event.target.value)}
-                      />
-                      {line.pack && <>
-                        <Label htmlFor={`po-rej-loose-${line._id}`}>Rejected loose {line.item.stockUnit ?? "units"}</Label>
-                        <NumberField id={`po-rej-loose-${line._id}`} placeholder="0" value={looseRejectedByLine[line._id] ?? ""}
-                          onChange={event => onRejectedChange(line._id, event.target.value, true)} />
-                      </>}
-                      <FieldError id={`po-rej-${line._id}-err`}>{lineErr?.rejected}</FieldError>
-                    </div>
-                    {(Number(rejectedByLine[line._id]) > 0 || Number(looseRejectedByLine[line._id]) > 0) && <div className="grid gap-1.5 sm:col-span-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <PackQuantityField
+                      id={`po-acc-${line._id}`}
+                      label="Accepted now"
+                      line={line}
+                      value={acceptedByLine[line._id] ?? { quantityText: "" }}
+                      disabled={line.due <= 0}
+                      placeholder={line.due > 0 ? `0–${line.due + allowance}` : "0 due"}
+                      error={lineErr?.accepted}
+                      onChange={(patch) => onAcceptedChange(line._id, patch)}
+                    />
+                    <PackQuantityField
+                      id={`po-rej-${line._id}`}
+                      label="Rejected (optional)"
+                      line={line}
+                      value={rejectedByLine[line._id] ?? { quantityText: "" }}
+                      error={lineErr?.rejected}
+                      onChange={(patch) => onRejectedChange(line._id, patch)}
+                    />
+                    {rejectedNow.ok && (rejectedNow.value ?? 0) > 0 && <div className="grid gap-1.5 sm:col-span-2">
                       <div
                         role="radiogroup"
                         id={`po-rej-code-${line._id}`}
@@ -372,15 +357,15 @@ export function ReceivePurchaseOrderSection({
                   </div>
                   {overage > 0 ? (
                     overage <= allowance ? (
-                      <Callout tone="info" role="status" title={`${overage} over-delivered ${overage === 1 ? "unit" : "units"} within the ${tolerancePct}% tolerance`}>
-                        Posts {acceptedNow} against {line.due} due
+                      <Callout tone="info" role="status" title={`${formatUnits(overage, line, true)} over-delivered within the ${tolerancePct}% tolerance`}>
+                        Posts {formatPackQuantity(acceptedNow, line)} against {formatPackQuantity(line.due, line)} due
                         {line.unitCost !== undefined ? ` · extra value ${formatMoney(purchaseValue(acceptedNow, line).value - purchaseValue(line.due, line).value)}` : ""}. The order records an over-delivery.
                       </Callout>
                     ) : (
                       <Callout tone="warning" role="status" title="More than the order allows">
                         {allowance > 0
-                          ? `At most ${line.due + allowance} can be accepted (${line.due} due + ${allowance} tolerance). Hold the excess for the buyer below.`
-                          : `Only ${line.due} still due. Hold the excess for the buyer below.`}
+                          ? `At most ${formatUnits(line.due + allowance, line)} can be accepted (${formatUnits(line.due, line)} due + ${formatUnits(allowance, line)} tolerance). Hold the excess for the buyer below.`
+                          : `Only ${formatPackQuantity(line.due, line)} still due. Hold the excess for the buyer below.`}
                       </Callout>
                     )
                   ) : null}

@@ -275,15 +275,16 @@ export async function readItem(ctx: QueryCtx, variantId: Id<'productVariants'>):
   return { variant, product, item };
 }
 
+const samePack = (a?: PurchasePack, b?: PurchasePack) => a?.label === b?.label && a?.size === b?.size;
+
 /** Pack pricing is opt-in so a unit price from an older client can never become a pack price.
- * Existing drafts and request-backed lines retain their original conversion even after catalogue edits. */
+ * Existing drafts and request-backed lines (`source`) keep their original conversion even after catalogue edits. */
 export function purchaseSnapshot(read: ItemRead, pack?: PurchasePack, source?: { pack?: PurchasePack; item: ItemRead['item'] }) {
   const expected = source ? source.pack : read.variant.purchasePack;
-  if ((pack || source?.pack) && (pack?.label !== expected?.label || pack?.size !== expected?.size)) {
+  if ((pack || source?.pack) && !samePack(pack, expected)) {
     fail('STALE_PURCHASE_PACK', 'The purchase pack changed. Reload and review the quantity and price.');
   }
-  const item = source ? { ...read.item, stockUnit: source.item.stockUnit } : read.item;
-  return { item, ...(pack ? { pack } : {}) };
+  return { item: source ? { ...read.item, stockUnit: source.item.stockUnit } : read.item, ...(pack ? { pack } : {}) };
 }
 
 export function itemActive({ variant, product }: ItemRead) {
