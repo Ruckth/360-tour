@@ -1,61 +1,36 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ADMIN_STOCK_PAGES, adminStockPath } from "@/components/admin/admin-routes";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChoices } from "@/components/admin/branch/BranchScreens";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { OpenHoldBadge } from "./open-hold-count";
 import { StockModeChip } from "./StockModeChip";
 import { StockGoLiveEntry } from "./StockGoLive";
-import { cn } from "@/lib/utils";
-import Link from "@/platform/link";
 import { useSelectedLayoutSegment } from "@/platform/navigation";
+
+/** The Stock pages as links; on phones "Transfers & Lots" reads "Lots" (its full name stays for screen readers). */
+const STOCK_SECTIONS = ADMIN_STOCK_PAGES.map(({ id, label }) => ({
+  value: id,
+  href: adminStockPath(id),
+  label: id === "expansion"
+    ? <><span className="max-sm:sr-only sm:mr-1">Transfers &amp; </span>Lots</>
+    : id === "purchasing" ? <>{label}<OpenHoldBadge compact /></> : label,
+}));
 
 /** The local links are visible wherever the sidebar does not already show Stock pages. */
 export function StockSectionShell({ children }: { children: ReactNode }) {
   const segment = useSelectedLayoutSegment("/admin/stock");
   const { current: branch, branches } = useAdminBranch();
-  const strip = useRef<HTMLUListElement>(null);
-  // Scroll the strip (never the page) so the current page's link is in view.
-  useEffect(() => {
-    const list = strip.current;
-    const current = list?.querySelector('[aria-current="page"]');
-    if (!list || !current) return;
-    const row = list.getBoundingClientRect();
-    const item = current.getBoundingClientRect();
-    if (item.left < row.left) list.scrollLeft -= row.left - item.left;
-    else if (item.right > row.right) list.scrollLeft += item.right - row.right;
-  }, [segment]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-border xl:group-has-[[data-stock-pages]]/sidebar-wrapper:hidden">
-        <div className="mx-auto flex w-full max-w-7xl px-4 sm:px-6">
-          <nav aria-label="Stock pages" className="min-w-0 w-full">
-            {/* One row that scrolls sideways on phones: seven pages don't fit, and a second row would push the page down. */}
-            <ul ref={strip} className="flex max-w-full flex-nowrap gap-x-4 overflow-x-auto sm:gap-x-6">
-              {ADMIN_STOCK_PAGES.map(({ id, label }) => {
-                const current = segment === id;
-                return (
-                  // relative: the sr-only "Transfers &" is absolute; positioned here, the row clips it instead of widening the page.
-                  <li key={id} className="relative shrink-0">
-                    <Link
-                      href={adminStockPath(id)}
-                      aria-current={current ? "page" : undefined}
-                      className={cn(
-                        "inline-flex items-center justify-center whitespace-nowrap border-b-2 min-h-11 min-w-11 px-0.5 text-xs sm:px-1 sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        current
-                          ? "border-foreground text-foreground"
-                          : "border-transparent text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {id === "expansion" ? <><span className="max-sm:sr-only sm:mr-1">Transfers &amp; </span>Lots</> : label}
-                      {id === "purchasing" ? <OpenHoldBadge compact /> : null}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
+      <div className="xl:group-has-[[data-stock-pages]]/sidebar-wrapper:hidden">
+        <div className="mx-auto w-full max-w-7xl px-4 pt-2 sm:px-6">
+          {/* One row that scrolls sideways on phones, with an edge fade and More pages: seven pages don't fit, and a
+              second row would push the page down. Links stay 44 px tall with any pointer; each item is positioned so
+              the row clips the absolute sr-only "Transfers &" instead of widening the page. */}
+          <SegmentedTabs as="nav" label="Stock pages" tabs={STOCK_SECTIONS} value={segment} className="[&>li]:relative [&_a]:min-h-11 [&_a]:min-w-11" />
         </div>
       </div>
 

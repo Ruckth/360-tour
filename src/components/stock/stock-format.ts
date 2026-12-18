@@ -292,7 +292,6 @@ export const MOVEMENT_KIND_META: Record<StockMovementKind, { label: string; tone
   lot_adjustment: { label: "Lot adjustment", tone: "warning" },
 };
 
-/** The visit behind a service use or its reversal (a correction with the same reason), for links back to the appointment. */
 /** Where a movement came from: its document reference (a receipt or order number), else what kind of movement it is. */
 export function operationLabel(movement: { kind: StockMovementKind; sourceId?: string; sourceRef?: string }) {
   const { sourceId, sourceRef } = movement;
@@ -301,6 +300,7 @@ export function operationLabel(movement: { kind: StockMovementKind; sourceId?: s
     : MOVEMENT_KIND_META[movement.kind].label;
 }
 
+/** The visit behind a service use or its reversal (a correction with the same reason), for links back to the appointment. */
 export function serviceUseAppointment(movement: { kind: StockMovementKind; sourceId?: string; reasonCode?: string }) {
   return movement.kind === "service_use" || movement.reasonCode === "service_use" ? movement.sourceId : undefined;
 }

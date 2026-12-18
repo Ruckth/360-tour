@@ -12,7 +12,8 @@ export type PackLine = { pack?: PurchasePack; purchasePack?: PurchasePack; stock
 export type PackText = { quantityText: string; looseText?: string };
 
 export const packOf = (line: PackLine) => line.pack ?? line.purchasePack;
-const stockUnitOf = (line: PackLine) => line.stockUnit || line.item?.stockUnit || undefined;
+/** A stock unit's own name ("ml"), or undefined for items without one. */
+export const stockUnitOf = (line: PackLine) => line.stockUnit || line.item?.stockUnit || undefined;
 /** The stock unit, or "units" when the variant has none. */
 export const unitName = (line: PackLine) => stockUnitOf(line) ?? "units";
 

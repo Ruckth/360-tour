@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { CostMethod } from "convex/shared/commerce/stockCost";
 import { Lock } from "lucide-react";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useState } from "react";
 import { EmptyState, pluralize, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -15,7 +15,7 @@ import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatStrip } from "@/components/ui/stat";
 import { formatNumber } from "@/shared/format";
-import { formatResort } from "@/shared/format/dates";
+import { formatDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { formatPackQuantity, formatStockCost, formatUnits, formatValuationUnitCost } from "./purchase-pack";
 import { parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
@@ -27,18 +27,25 @@ type ItemRow = FunctionReturnType<typeof api.commerce.stockValuation.listItems>[
 type Flag = "all" | "needsCost" | "belowZero";
 type View = "items" | "needsCost";
 
-/** Totals count this many running totals at most (the server's limit), then say they are partial. */
-const TOTALS_LIMIT = 4000;
 const SEARCH_MAX = 100;
 
-/** The method's dates always carry their year ("18 Dec 2026"): they matter across years for the books. */
-const fullDate = (ms: number) => formatResort(ms, "d MMM yyyy");
+/**
+ * The method's dates always carry their year ("18 Dec 2026"): they matter across years for the books. In the
+ * reader's language (the Thai calendar in Thai); English keeps the admin's day-month-year.
+ */
+function useFullDate() {
+  const locale = useLocale();
+  return (ms: number) => formatDate(ms, locale === "en" ? {} : { locale });
+}
+
+/** A flag's units, or "used up" when its only rows are estimates already used up but still in the average. */
+const flagUnits = (quantity: number, row: ItemRow) => quantity > 0 ? formatUnits(quantity, row) : "used up";
 
 function CostFlags({ row }: { row: ItemRow }) {
   const flags = [
     row.quantity < 0 ? { label: "Below zero", tone: "bg-red-500/15 text-red-800 dark:text-red-300" } : null,
-    row.missingQty > 0 ? { label: `No cost · ${formatUnits(row.missingQty, row)}`, tone: "bg-amber-500/15 text-amber-800 dark:text-amber-300" } : null,
-    row.estimatedQty > 0 ? { label: `Estimated · ${formatUnits(row.estimatedQty, row)}`, tone: "bg-sky-500/15 text-sky-800 dark:text-sky-300" } : null,
+    row.missingRows > 0 ? { label: `No cost · ${flagUnits(row.missingQty, row)}`, tone: "bg-amber-500/15 text-amber-800 dark:text-amber-300" } : null,
+    row.estimatedRows > 0 ? { label: `Estimated · ${flagUnits(row.estimatedQty, row)}`, tone: "bg-sky-500/15 text-sky-800 dark:text-sky-300" } : null,
   ].filter((flag) => flag !== null);
   if (!flags.length) return null;
   return (
@@ -53,6 +60,7 @@ export function StockValuationView() {
   const { current: branch } = useAdminBranch();
   const overview = useQuery(api.commerce.stockValuation.overview, branch ? { branchId: branch.id } : "skip");
   const { notice, show, clear } = useNotice();
+  const fullDate = useFullDate();
 
   if (!branch) return null;
   if (overview === undefined) return <SkeletonRows label="Loading stock valuation" rows={4} />;
@@ -117,7 +125,7 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
               {pluralize(backfill.oversized, "item")} had a history the app couldn&apos;t replay, so their stock starts with no cost. Enter their cost
               under Needs a cost.
             </span>
-            {view !== "needsCost" ? <Button type="button" variant="outline" size="sm" onClick={() => setView("needsCost")}>Show Needs a cost</Button> : null}
+            {view !== "needsCost" ? <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => setView("needsCost")}>Show Needs a cost</Button> : null}
           </span>
         </Callout>
       ) : null}
@@ -157,8 +165,8 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
         {totals?.partial ? (
           <Callout tone="warning" title="Totals are incomplete">
             {everywhere
-              ? `There are more than ${formatNumber(TOTALS_LIMIT)} items across branches, so these totals count the first ${formatNumber(TOTALS_LIMIT)}. Choose one branch for its exact total.`
-              : `This branch has more than ${formatNumber(TOTALS_LIMIT)} items, so these totals count the first ${formatNumber(TOTALS_LIMIT)}.`}
+              ? `There are more than ${formatNumber(totals.limit)} items across branches, so these totals count the first ${formatNumber(totals.limit)}. Choose one branch for its exact total.`
+              : `This branch has more than ${formatNumber(totals.limit)} items, so these totals count the first ${formatNumber(totals.limit)}.`}
           </Callout>
         ) : null}
 
@@ -179,6 +187,7 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
 
 function MethodChange({ to, effectiveAt }: { to: CostMethod; effectiveAt: number }) {
   const t = useTranslations("Commerce.stock.valuation");
+  const fullDate = useFullDate();
   return <>Changes to {t(`methods.${to}`)} on {fullDate(effectiveAt)}.</>;
 }
 
@@ -204,7 +213,7 @@ function BackfillStopped({ variantsDone, isOwner, notify }: { variantsDone: numb
     <Callout tone="warning" title={t("title")}>
       <span className="grid justify-items-start gap-2">
         <span>{t("body", { count: variantsDone })}</span>
-        {isOwner ? <Button type="button" size="sm" disabled={busy} onClick={() => void onResume()}>{t("resume")}</Button> : null}
+        {isOwner ? <Button type="button" size="sm" className="max-sm:h-11" disabled={busy} onClick={() => void onResume()}>{t("resume")}</Button> : null}
       </span>
     </Callout>
   );
@@ -230,7 +239,7 @@ function ItemList({ scope, showBranch }: { scope: ValuationScope; showBranch: bo
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox value={search} onChange={setSearch} label="Search items by name or SKU" placeholder="Item or SKU" maxLength={SEARCH_MAX} className="sm:max-w-72" />
         <Select value={flag} onValueChange={(value) => setFlag(value as Flag)}>
-          <SelectTrigger aria-label="Filter by cost"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Filter by cost" className="max-sm:h-11"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All items</SelectItem>
             <SelectItem value="needsCost">Needs a cost</SelectItem>
@@ -242,7 +251,7 @@ function ItemList({ scope, showBranch }: { scope: ValuationScope; showBranch: bo
         {status === "LoadingFirstPage" ? (
           <SkeletonRows label="Loading valued items" rows={5} />
         ) : results.length === 0 ? (
-          <EmptyState compact action={filtered ? <Button type="button" variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button> : undefined}>
+          <EmptyState compact action={filtered ? <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={clearFilters}>Clear filters</Button> : undefined}>
             {status === "CanLoadMore" ? "No matches on this page. Load more to keep looking." : filtered ? "No items match." : "No valued stock yet."}
           </EmptyState>
         ) : (
@@ -277,7 +286,7 @@ function ItemList({ scope, showBranch }: { scope: ValuationScope; showBranch: bo
       </Card>
       {status === "CanLoadMore" ? (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>Load more items</Button>
+          <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>Load more items</Button>
         </div>
       ) : null}
     </div>

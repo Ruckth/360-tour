@@ -27,9 +27,8 @@ export function ValuationNotStarted({ isOwner, settingsRevision, onStarted }: {
         <p>{t("intro")}</p>
         <p>{t("oneMethod")}</p>
         <ul className="grid gap-1 text-muted-foreground">
-          {(["fifo", "average"] as const).map((method) => (
-            <li key={method}><span className="font-medium text-foreground">{t(`methods.${method}`)}.</span> {t(`methodHelp.${method}`)}</li>
-          ))}
+          {/* Each help text opens with its method's name, in the reader's language. */}
+          {(["fifo", "average"] as const).map((method) => <li key={method}>{t(`methodHelp.${method}`)}</li>)}
         </ul>
       </div>
       {isOwner ? (

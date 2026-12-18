@@ -14,7 +14,7 @@ import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { staffDate } from "@/shared/format/dates";
-import { formatPackQuantity, formatStockCost, formatValuationUnitCost, packOf, type PackLine } from "./purchase-pack";
+import { formatPackQuantity, formatStockCost, formatValuationUnitCost, packOf, stockUnitOf } from "./purchase-pack";
 import { operationLabel, parseOptionalSatang, parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 
 type NeedsCostRow = FunctionReturnType<typeof api.commerce.stockValuation.listNeedsCost>["page"][number];
@@ -29,9 +29,6 @@ function costRowSource(row: Pick<NeedsCostRow, "balance" | "kind" | "sourceId" |
   return operationLabel(row);
 }
 
-/** A stock unit's own name for price fields: "ml", or "unit" for items without one. */
-const unitWord = (line: PackLine) => line.stockUnit || line.item?.stockUnit || undefined;
-
 export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: ValuationScope; showBranch: boolean; onSaved: (message: string) => void }) {
   const { results, status, loadMore } = usePaginatedQuery(
     api.commerce.stockValuation.listNeedsCost, scope, { initialNumItems: STOCK_PAGE_SIZE },
@@ -41,13 +38,14 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
   return (
     <div {...tabPanelProps("valuation-view", "needsCost")} className="grid gap-3">
       <p className="text-sm text-muted-foreground">
-        Units still in stock with an estimated or missing cost. Enter what they cost; units already sold keep the cost they left at.
+        Units with an estimated or missing cost, and under moving average estimates already used up that still count in the
+        average. Enter what they cost; units already sold keep the cost they left at.
       </p>
       <Card className="overflow-hidden">
         {status === "LoadingFirstPage" ? (
           <SkeletonRows label="Loading costs to enter" rows={4} />
         ) : results.length === 0 ? (
-          <EmptyState compact>{status === "CanLoadMore" ? "Nothing on this page. Load more to keep looking." : "Every unit in stock has a cost."}</EmptyState>
+          <EmptyState compact>Every unit in stock has a cost.</EmptyState>
         ) : (
           <ul className="divide-y">
             {results.map((row) => (
@@ -59,7 +57,9 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
                     {[showBranch ? row.branchName : null, costRowSource(row), staffDate(row.createdAt)].filter(Boolean).join(" · ")}
                   </span>
                   <span className="text-xs">
-                    {formatPackQuantity(row.remainingQty, row)} · {row.cost === "missing" ? "No cost" : `Estimated ${formatStockCost(row.remainingValue)}`}
+                    {row.usedUp
+                      ? `Used up, still in the average · ${formatPackQuantity(row.unitCost.quantity, row)} came in ${row.cost === "missing" ? "with no cost" : `estimated at ${formatStockCost(row.unitCost.value)}`}`
+                      : `${formatPackQuantity(row.remainingQty, row)} · ${row.cost === "missing" ? "No cost" : `Estimated ${formatStockCost(row.remainingValue)}`}`}
                   </span>
                 </div>
                 <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => setActive(row)}>Enter cost</Button>
@@ -70,7 +70,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
       </Card>
       {status === "CanLoadMore" ? (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>Load more costs</Button>
+          <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>Load more costs</Button>
         </div>
       ) : null}
       {active ? <EnterCostSheet row={active} onClose={() => setActive(null)} onSaved={onSaved} /> : null}
@@ -81,7 +81,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
 function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose: () => void; onSaved: (message: string) => void }) {
   const enterCost = useMutation(api.commerce.stockValuation.enterCost);
   const pack = packOf(row);
-  const unit = unitWord(row);
+  const unit = stockUnitOf(row);
   const [per, setPer] = useState<"unit" | "pack">(pack ? "pack" : "unit");
   const [price, setPrice] = useState("");
   const [reason, setReason] = useState("");
@@ -89,13 +89,14 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
   const [error, setError] = useState("");
   const parsed = parseOptionalSatang(price);
   const perLabel = per === "pack" && pack ? pack.label : unit ?? "unit";
-  // The value the server will give these units: per unit, or per pack rounded half up as purchasing does.
-  const preview = parsed.ok && parsed.value !== undefined
+  // The value the server will give these units: per unit, or per pack rounded half up as purchasing does. A used-up
+  // row's units are gone, so its cost moves the average by its share instead: no preview for it.
+  const preview = !row.usedUp && parsed.ok && parsed.value !== undefined
     ? purchaseValue(row.remainingQty, { unitCost: parsed.value, pack: per === "pack" ? pack : undefined }).value
     : null;
   const inUse = row.cost === "missing"
     ? "No cost yet"
-    : `Cost in use: ${formatValuationUnitCost(row.remainingValue, row.remainingQty, row)} (estimated)`;
+    : `Cost in use: ${formatValuationUnitCost(row.unitCost.value, row.unitCost.quantity, row)} (estimated)`;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -110,8 +111,8 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
     setSaving(true);
     setError("");
     try {
-      const result = await enterCost({ branchId: row.branchId, layerId: row.layerId, unitCost: parsed.value, per, reason: reason.trim() });
-      onSaved(`Cost entered for ${formatPackQuantity(result.units, row)} of ${row.itemLabel}.`);
+      await enterCost({ branchId: row.branchId, layerId: row.layerId, unitCost: parsed.value, per, reason: reason.trim() });
+      onSaved(`Cost entered for ${formatPackQuantity(row.unitCost.quantity, row)} of ${row.itemLabel}.`);
       onClose();
     } catch (cause) {
       const { message, payload } = parseStockError(cause, "Could not save the cost. Try again.");
@@ -127,7 +128,9 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
       header={
         <>
           <SheetTitle>Enter cost</SheetTitle>
-          <SheetDescription>{row.itemLabel} · {formatPackQuantity(row.remainingQty, row)} in stock</SheetDescription>
+          <SheetDescription>
+            {row.itemLabel} · {row.usedUp ? `${formatPackQuantity(row.unitCost.quantity, row)}, used up` : `${formatPackQuantity(row.remainingQty, row)} in stock`}
+          </SheetDescription>
         </>
       }
     >
@@ -148,7 +151,10 @@ function EnterCostSheet({ row, onClose, onSaved }: { row: NeedsCostRow; onClose:
           <NumberField id="enter-cost-price" prefix="฿" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} />
         </div>
         <p className="text-sm text-muted-foreground">
-          Only units still in stock change value. Units that already left keep the cost they left at, marked {row.cost === "missing" ? "No cost" : "Estimated"}.
+          {row.usedUp
+            ? "These units are used up but their estimate is still part of the average, so the stock's value moves by their share."
+            : "Only units still in stock change value."}{" "}
+          Units that already left keep the cost they left at, marked {row.cost === "missing" ? "No cost" : "Estimated"}.
         </p>
         <ReasonField id="enter-cost-reason" value={reason} onChange={setReason} chips={COST_REASONS} maxLength={500} />
       </SheetForm>

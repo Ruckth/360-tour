@@ -510,7 +510,7 @@ export function MovementInspectSheet({
                 <div className="col-span-2">
                   <dt className="text-xs text-muted-foreground">Value</dt>
                   <dd className="mt-0.5 text-foreground">
-                    <span className="font-mono tabular-nums">{formatStockCost(Math.abs(valued.value))}</span> {valued.value < 0 ? "out" : "in"}
+                    <span className="font-mono tabular-nums">{formatStockCost(Math.abs(valued.value))}</span> {detail.delta < 0 ? "out" : "in"}
                     {[valued.cost === "missing" ? "No cost" : valued.cost === "estimated" ? "Estimated" : null, valued.inTransit ? "In transit" : null]
                       .filter(Boolean).map(note => <span key={note} className="text-muted-foreground"> · {note}</span>)}
                   </dd>

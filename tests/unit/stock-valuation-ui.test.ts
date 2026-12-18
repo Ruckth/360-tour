@@ -57,11 +57,11 @@ const mutation = (ref: FunctionReference<"mutation">) => {
 const overview = (over: Record<string, unknown> = {}) => ({
   canRead: true, isOwner: true, settingsRevision: 4, method: null, since: null, pendingChange: null, backfill: null, ...over,
 });
-const totals = (over: Record<string, unknown> = {}) => ({ value: 0, items: 0, needsCost: 0, belowZero: 0, inTransit: null, partial: false, ...over });
+const totals = (over: Record<string, unknown> = {}) => ({ value: 0, items: 0, needsCost: 0, belowZero: 0, inTransit: null, partial: false, limit: 4000, ...over });
 const needsCostRow = (over: Record<string, unknown> = {}) => ({
   layerId: "layer_1", branchId, branchName: "Beach shop", variantId: "variant_1", itemLabel: "Massage oil · 1 L", sku: "OIL-1",
   stockUnit: "ml", purchasePack: BOTTLE, balance: null, kind: "purchase_receipt", sourceId: "receipt_1", sourceRef: "GR-0001", createdAt: started,
-  remainingQty: 600, remainingValue: 27_000, cost: "estimated", ...over,
+  remainingQty: 600, remainingValue: 27_000, cost: "estimated", usedUp: false, unitCost: { value: 27_000, quantity: 600 }, ...over,
 });
 const started = Date.UTC(2026, 11, 18, 3);
 
@@ -118,6 +118,8 @@ describe("stock valuation view", () => {
     await render(createElement(StockValuationView));
     expect(text()).toContain("Ask your accountant which one your books use.");
     expect(text()).toContain("Each sale or service uses the cost of the oldest stock on the shelf");
+    // Each help text names its method itself: no "FIFO." or "Weighted average." before it.
+    expect([...document.querySelectorAll("li")].map((item) => item.textContent?.split(".")[0])).toEqual(["First in, first out", "Weighted average"]);
     expect(text()).toContain("The owner starts it.");
     expect(button("Start valuation…")).toBeUndefined();
 
@@ -162,7 +164,10 @@ describe("stock valuation view", () => {
     mock.queries.set(name(sv.totals), totals({ value: 142_000, items: 1, needsCost: 1, inTransit: { value: 13_500 } }));
     mock.paginated.set(name(sv.listItems), [{
       id: "values_1", branchId, branchName: "Beach shop", variantId: "variant_1", itemLabel: "Massage oil · 1 L", sku: "OIL-1",
-      stockUnit: "ml", purchasePack: BOTTLE, quantity: 3000, value: 142_000, estimatedQty: 1000, missingQty: 0,
+      stockUnit: "ml", purchasePack: BOTTLE, quantity: 3000, value: 142_000, estimatedQty: 1000, missingQty: 0, estimatedRows: 1, missingRows: 0,
+    }, {
+      id: "values_2", branchId, branchName: "Beach shop", variantId: "variant_2", itemLabel: "Shampoo", sku: "SHA-1",
+      stockUnit: "piece", quantity: 10, value: 2_000, estimatedQty: 0, missingQty: 0, estimatedRows: 1, missingRows: 0,
     }]);
     await render(createElement(StockValuationView));
     expect(text()).toContain("Locked: FIFO · since 18 Dec 2026 · existing stock valued");
@@ -172,6 +177,8 @@ describe("stock valuation view", () => {
     expect(text()).toContain("฿1,420.00");
     expect(text()).toContain("฿0.47 per ml · ฿473.33 per 1 L bottle");
     expect(text()).toContain("Estimated · 1,000 ml");
+    // An estimate already used up but still in the average flags its item too.
+    expect(text()).toContain("Estimated · used up");
     expect(text()).not.toContain("In transit");
     // On hand, then unit cost, then value.
     expect([...document.querySelectorAll("th")].map((cell) => cell.textContent)).toEqual(["Item", "On hand", "Unit cost", "Value", "Flags"]);
@@ -185,12 +192,12 @@ describe("stock valuation view", () => {
 
   it("says when totals are incomplete, for one branch and for all", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
-    mock.queries.set(name(sv.totals), totals({ partial: true }));
+    mock.queries.set(name(sv.totals), totals({ partial: true, limit: 2500 }));
     await render(createElement(StockValuationView));
     expect(text()).toContain("Totals are incomplete");
-    expect(text()).toContain("This branch has more than 4,000 items, so these totals count the first 4,000.");
+    expect(text()).toContain("This branch has more than 2,500 items, so these totals count the first 2,500.");
     await click(tab("All branches"));
-    expect(text()).toContain("There are more than 4,000 items across branches, so these totals count the first 4,000. Choose one branch for its exact total.");
+    expect(text()).toContain("There are more than 2,500 items across branches, so these totals count the first 2,500. Choose one branch for its exact total.");
   });
 
   it("searches names and SKUs after a pause, within 100 characters, and clears filters from an empty list", async () => {
@@ -265,7 +272,9 @@ describe("stock valuation view", () => {
   it("prices plain items per unit, and says when someone else entered the cost first", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
     mock.queries.set(name(sv.totals), totals());
-    mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ stockUnit: undefined, purchasePack: undefined, cost: "missing", remainingQty: 4, remainingValue: 0 })]);
+    mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({
+      stockUnit: undefined, purchasePack: undefined, cost: "missing", remainingQty: 4, remainingValue: 0, unitCost: { value: 0, quantity: 4 },
+    })]);
     await render(createElement(StockValuationView));
     await click(tab("Needs a cost"));
     await click(button("Enter cost")!);
@@ -277,6 +286,33 @@ describe("stock valuation view", () => {
     mutation(sv.enterCost).mockRejectedValue(Object.assign(new Error("refused"), { data: { code: "STOCK_COST_NOT_NEEDED", message: "This row no longer needs a cost. Reload the list." } }));
     await submit();
     expect(text()).toContain("This cost was already entered. The list has updated.");
+    mutation(sv.enterCost).mockRejectedValue(Object.assign(new Error("refused"), { data: { code: "STOCK_COST_LIST_CHANGED", message: "The list changed. Reload." } }));
+    await submit();
+    expect(text()).toContain("The list changed. Reload.");
+  });
+
+  it("lists an estimate already used up but still in the average, priced at what it came in at", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
+    mock.queries.set(name(sv.totals), totals({ value: 1_000, items: 1, needsCost: 1 }));
+    mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ remainingQty: 0, remainingValue: 0, usedUp: true, unitCost: { value: 45_000, quantity: 1000 } })]);
+    await render(createElement(StockValuationView));
+    await click(tab("Needs a cost"));
+    expect(text()).toContain("Used up, still in the average · 1 × 1 L bottle (1,000 ml) came in estimated at ฿450.00");
+    await click(button("Enter cost")!);
+    expect(text()).toContain("1 × 1 L bottle (1,000 ml), used up");
+    expect(text()).toContain("Cost in use: ฿0.45 per ml · ฿450.00 per 1 L bottle (estimated)");
+    expect(text()).toContain("the stock's value moves by their share");
+    await type(document.querySelector<HTMLInputElement>("#enter-cost-price")!, "500");
+    // Its units are gone, so there is no new value to preview.
+    expect(text()).not.toContain("New value");
+  });
+
+  it("dates the method in the reader's language", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
+    mock.queries.set(name(sv.totals), totals());
+    await act(async () => root.render(createElement(IntlProvider, { ...intl, locale: "th", messages: thai as typeof commerce }, createElement(StockValuationView))));
+    expect(text()).toContain("2569");
+    expect(text()).not.toContain("Dec 2026");
   });
 });
 
@@ -293,6 +329,10 @@ describe("movement inspect sheet", () => {
     expect(text()).toContain("฿485.00 out");
     expect(text()).not.toContain("-฿485.00");
     expect(text()).toContain("Estimated");
+    // A sale at no cost still went out.
+    mock.queries.set(name(sv.movementCost), { value: 0, cost: "missing", inTransit: false });
+    await render(createElement(MovementInspectSheet, { ...props, access: { read: true, lead: true, canReadCost: true } as Parameters<typeof MovementInspectSheet>[0]["access"] }));
+    expect(text()).toContain("฿0.00 out");
     mock.queryArgs = [];
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));

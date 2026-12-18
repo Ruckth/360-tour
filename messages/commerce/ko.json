@@ -1831,10 +1831,10 @@
             "accounts": "장부와 같은 방법"
           },
           "reasonRequired": "사유를 입력하세요. 예: 방법을 확인한 사람",
-          "submit": "{method} 방법으로 시작",
-          "confirmTitle": "회사 전체에 {method} 방법을 고정할까요?",
+          "submit": "{method}(으)로 시작",
+          "confirmTitle": "회사 전체에 {method}을(를) 고정할까요?",
           "confirmBody": "이후에는 앱에서 원가 계산 방법을 바꿀 수 없습니다. 나중에 바꾸려면 태국 국세청(Revenue Department)의 승인이 필요합니다.",
-          "confirmLabel": "{method} 방법 고정 후 시작",
+          "confirmLabel": "{method} 고정 후 시작",
           "started": "재고 평가를 시작했습니다({method}). 기존 재고를 평가하는 중입니다.",
           "failed": "재고 평가를 시작하지 못했습니다. 다시 시도하세요."
         },
