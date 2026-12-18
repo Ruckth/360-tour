@@ -134,9 +134,9 @@ export function methodAt(costing: CostingRules, at: number): CostMethod {
   return method;
 }
 
-/** The quality of an average: missing if any open units lack a cost, estimated if any are estimated. */
-export function averageQuality(open: { estimatedQty: number; missingQty: number }): CostQuality {
-  return open.missingQty > 0 ? 'missing' : open.estimatedQty > 0 ? 'estimated' : 'actual';
+/** The quality of an average: missing if anything in it lacks a cost, estimated if anything is estimated. */
+export function averageQuality(listed: { estimated: number; missing: number }): CostQuality {
+  return listed.missing > 0 ? 'missing' : listed.estimated > 0 ? 'estimated' : 'actual';
 }
 
 /** A known inbound value the ledger can carry: whole satang, zero or more. */

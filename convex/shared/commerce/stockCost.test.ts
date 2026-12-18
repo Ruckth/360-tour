@@ -78,10 +78,10 @@ describe('stock cost math', () => {
     expect(worstQuality('actual', 'estimated')).toBe('estimated');
     expect(worstQuality('missing', 'estimated')).toBe('missing');
     expect(worstQuality('actual', 'actual')).toBe('actual');
-    // An average is as good as its worst open units.
-    expect(averageQuality({ estimatedQty: 0, missingQty: 0 })).toBe('actual');
-    expect(averageQuality({ estimatedQty: 3, missingQty: 0 })).toBe('estimated');
-    expect(averageQuality({ estimatedQty: 3, missingQty: 1 })).toBe('missing');
+    // An average is as good as the worst cost still in it.
+    expect(averageQuality({ estimated: 0, missing: 0 })).toBe('actual');
+    expect(averageQuality({ estimated: 3, missing: 0 })).toBe('estimated');
+    expect(averageQuality({ estimated: 3, missing: 1 })).toBe('missing');
   });
 });
 

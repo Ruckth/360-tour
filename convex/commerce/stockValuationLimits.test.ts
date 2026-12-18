@@ -6,6 +6,7 @@ import { api } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
+import { writeStockMovement } from './private/stockLedger';
 import { resolveCommerceSettings } from './validators';
 
 /*
@@ -167,11 +168,11 @@ it('stops when a run fails, resumes one item per run, and sets aside an item tha
 });
 
 /** Valuation on, and `count` one-unit deficits per item at 100 a unit (what sales beyond on-hand leave). */
-async function deficits(fx: Awaited<ReturnType<typeof setup>>, count: number) {
+async function deficits(fx: Awaited<ReturnType<typeof setup>>, count: number, method: 'fifo' | 'average' = 'fifo') {
   await fx.t.run(async ctx => {
     const now = Date.now();
     const settings = (await ctx.db.query('commerceSettings').first())!;
-    await ctx.db.patch(settings._id, { stockCosting: { method: 'fifo', startedAt: now, startedBy: OWNER } });
+    await ctx.db.patch(settings._id, { stockCosting: { method, startedAt: now, startedBy: OWNER } });
     await ctx.db.insert('stockValuationBackfill', { state: 'done', throughCreationTime: now, variantsDone: fx.variantIds.length, oversizedCount: 0, startedAt: now, doneAt: now });
   });
   for (const variantId of fx.variantIds) {
@@ -180,12 +181,12 @@ async function deficits(fx: Awaited<ReturnType<typeof setup>>, count: number) {
       for (const [index, movementId] of movementIds.entries()) {
         await ctx.db.insert('stockValuationLayers', {
           scope: 'branch', branchId: fx.branchId, variantId, movementId, kind: 'sale', createdAt: index, quantity: -1, value: -100,
-          remainingQty: -1, remainingValue: -100, open: true, cost: 'estimated', source: 'deficit',
+          remainingQty: -1, remainingValue: -100, open: true, cost: 'estimated', source: 'deficit', listed: false,
         });
       }
       await ctx.db.insert('stockValues', {
-        branchId: fx.branchId, variantId, quantity: -count, value: -100 * count, estimatedQty: 0, missingQty: 0, needsCost: false,
-        lastCost: { value: 100, quantity: 1 }, method: 'fifo', revision: 1,
+        branchId: fx.branchId, variantId, quantity: -count, value: -100 * count, estimatedQty: 0, missingQty: 0, estimatedRows: 0, missingRows: 0, needsCost: false,
+        lastCost: { value: 100, quantity: 1 }, method, revision: 1,
       });
     });
   }
@@ -193,20 +194,103 @@ async function deficits(fx: Awaited<ReturnType<typeof setup>>, count: number) {
 
 const openDeficits = (fx: Awaited<ReturnType<typeof setup>>) => fx.t.run(async ctx =>
   (await ctx.db.query('stockValuationLayers').collect()).filter(row => row.open && row.remainingQty < 0).length);
+const layers = (fx: Awaited<ReturnType<typeof setup>>) => fx.t.run(ctx => ctx.db.query('stockValuationLayers').collect());
+const receiptsOf = (fx: Awaited<ReturnType<typeof setup>>) => fx.t.run(async ctx =>
+  (await ctx.db.query('stockMovements').collect()).filter(row => row.kind === 'direct_receipt'));
+/** A direct receipt of one line per item at `unitCost` a unit. */
+const receive = (fx: Awaited<ReturnType<typeof setup>>, accepted: number, unitCost: number, operationKey: string) =>
+  fx.owner.mutation(api.commerce.purchasing.receiveWithoutOrder, {
+    branchId: fx.branchId, reason: 'Delivery', operationKey, lines: fx.variantIds.map(variantId => ({ variantId, accepted, unitCost })),
+  });
 
 it.each([[1, 1_000], [50, 100]])('a receipt of %i lines filling %i deficits each fills 500 at once and the rest in scheduled runs', async (items, count) => {
   const fx = await setup(items);
   await deficits(fx, count);
-  await fx.owner.mutation(api.commerce.purchasing.receiveWithoutOrder, {
-    branchId: fx.branchId, reason: 'Delivery', operationKey: 'limits-receipt',
-    lines: fx.variantIds.map(variantId => ({ variantId, accepted: count, unitCost: 120 })),
-  });
+  await receive(fx, count, 120, 'limits-receipt');
   expect(await openDeficits(fx)).toBe(items * count - 500);
   await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await openDeficits(fx)).toBe(0);
   // Each deficit is corrected by 20 on its own sale, and nothing is left on hand: every item ends at zero.
   for (const variantId of fx.variantIds) expect(await fx.values(variantId)).toMatchObject({ quantity: 0, value: 0 });
-  const corrections = await fx.t.run(async ctx => (await ctx.db.query('stockValuationLayers').collect()).filter(row => row.source === 'correction'));
+  const corrections = (await layers(fx)).filter(row => row.source === 'correction');
   expect(corrections).toHaveLength(items * count);
   expect(new Set(corrections.map((row: Doc<'stockValuationLayers'>) => row.value))).toEqual(new Set([-20]));
+  // Scheduled or not, each correction is dated when its item's receipt made the cost known.
+  const receivedAt = new Map((await receiptsOf(fx)).map(row => [row.variantId, row.createdAt]));
+  expect(corrections.filter(row => row.createdAt !== receivedAt.get(row.variantId))).toEqual([]);
+});
+
+it.each(['fifo', 'average'] as const)('%s: a sale beside deficits still waiting for the fill takes the stock\'s own cost', async method => {
+  const fx = await setup(1);
+  const [variantId] = fx.variantIds;
+  await deficits(fx, 600, method);
+  // 1,000 at 120 fill 500 deficits at once; 100 wait for the scheduled fill beside 500 units worth 60,000.
+  await receive(fx, 1_000, 120, 'beside-receipt');
+  expect(await fx.values(variantId)).toMatchObject({ quantity: 400, value: 50_000, pending: { quantity: -100, value: -10_000 } });
+  const { movementId } = await fx.t.run(ctx => writeStockMovement(ctx, {
+    branchId: fx.branchId, variantId, delta: -200, kind: 'sale', actor: 'till', sourceKey: 'beside-sale',
+  }));
+  const sale = (await layers(fx)).filter(row => row.movementId === movementId);
+  expect(sale.map(row => [row.quantity, row.value])).toEqual([[-200, -24_000]]);
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await openDeficits(fx)).toBe(0);
+  const done = await fx.values(variantId);
+  expect(done).toMatchObject({ quantity: 200, value: 24_000 });
+  expect(done?.pending).toBeUndefined();
+  const corrections = (await layers(fx)).filter(row => row.source === 'correction');
+  expect([corrections.length, new Set(corrections.map(row => row.value))]).toEqual([600, new Set([-20])]);
+});
+
+it('a second receipt while deficits still wait fills nothing itself, so they fill oldest first from the first', async () => {
+  const fx = await setup(1);
+  const [variantId] = fx.variantIds;
+  await deficits(fx, 1_200);
+  await receive(fx, 1_000, 120, 'first-receipt');
+  await receive(fx, 100, 150, 'second-receipt');
+  expect(await openDeficits(fx)).toBe(700);
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  const rows = await layers(fx);
+  const deficitAt = new Map(rows.filter(row => row.source === 'deficit').map(row => [row._id, row.createdAt]));
+  const corrections = rows.filter(row => row.source === 'correction').sort((a, b) => deficitAt.get(a.linkedLayerId!)! - deficitAt.get(b.linkedLayerId!)!);
+  // The first 1,000 deficits take the first receipt's 120 (20 more each), the next 100 the second's 150; 100 still wait.
+  expect(corrections.map(row => row.value)).toEqual([...Array<number>(1_000).fill(-20), ...Array<number>(100).fill(-50)]);
+  const [first, second] = (await receiptsOf(fx)).sort((a, b) => a.createdAt - b.createdAt);
+  expect(corrections.slice(1_000).every(row => row.createdAt === second.createdAt)).toBe(true);
+  expect(corrections.slice(0, 1_000).every(row => row.createdAt === first.createdAt)).toBe(true);
+  expect(await openDeficits(fx)).toBe(100);
+  const done = await fx.values(variantId);
+  expect(done).toMatchObject({ quantity: -100, value: -10_000 });
+  expect(done?.pending).toBeUndefined();
+});
+
+it('stops a page before an item whose receipt lines would read past the budget, and values it in the next run', async () => {
+  const fx = await setup(3);
+  // 900 one-unit receipts per item, each with its own receipt line: the backfill reads every line for its cost.
+  await fx.t.run(async ctx => {
+    const receiptId = await ctx.db.insert('supplierReceipts', {
+      branchId: fx.branchId, reference: 'RCV-1', kind: 'direct', lineCount: 2_700, acceptedUnits: 2_700, rejectedUnits: 0, heldUnits: 0,
+      hasExceptions: false, actorKey: 'seed', actorLabel: 'Seed', createdAt: Date.now(), revision: 0,
+    });
+    for (const [index, variantId] of fx.variantIds.entries()) {
+      for (let unit = 0; unit < 900; unit++) {
+        const lineId = await ctx.db.insert('supplierReceiptLines', {
+          receiptId, branchId: fx.branchId, variantId, item: { productName: `Item ${index}`, variantLabel: `Item ${index}` },
+          accepted: 1, rejected: 0, corrected: 0, returned: 0, unitCost: 100 + index,
+        });
+        await ctx.db.insert('stockMovements', {
+          branchId: fx.branchId, variantId, delta: 1, before: unit, after: unit + 1, kind: 'direct_receipt',
+          sourceKey: `purchasing:receipt:${lineId}`, actor: 'seed', createdAt: Date.now() - 10_000 + unit,
+        });
+      }
+      await ctx.db.insert('stockLevels', { branchId: fx.branchId, productId: fx.productId, variantId, onHand: 900, revision: 900 });
+    }
+  });
+  await fx.start();
+  expect(await fx.progress()).toMatchObject({ state: 'done', variantsDone: 3, oversizedCount: 0 });
+  const runs = await fx.backfillRuns();
+  expect(runs.length).toBeGreaterThan(1);
+  expect(runs.every(state => state === 'success')).toBe(true);
+  for (const [index, variantId] of fx.variantIds.entries()) {
+    expect(await fx.values(variantId)).toMatchObject({ quantity: 900, value: 900 * (100 + index), needsCost: false });
+  }
 });

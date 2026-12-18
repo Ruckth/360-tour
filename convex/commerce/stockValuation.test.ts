@@ -182,10 +182,11 @@ async function snapshot(fx: Fixture) {
       rows: layers.map(row => JSON.stringify([
         row.scope, names.get(row.branchId), names.get(row.variantId), movement(row), row.kind, row.quantity, row.value,
         row.remainingQty, row.remainingValue, row.open, row.cost, row.source, row.linkedLayerId ? describe(byId.get(row.linkedLayerId)!) : null,
-        row.transferLineId ? lines.get(row.transferLineId) : null,
+        row.transferLineId ? lines.get(row.transferLineId) : null, row.listed, row.costNow ?? null,
       ])).sort(),
       values: (await ctx.db.query('stockValues').collect()).map(row => JSON.stringify([
-        names.get(row.branchId), names.get(row.variantId), row.quantity, row.value, row.estimatedQty, row.missingQty, row.needsCost, row.lastCost ?? null, row.method,
+        names.get(row.branchId), names.get(row.variantId), row.quantity, row.value, row.estimatedQty, row.missingQty, row.estimatedRows, row.missingRows,
+        row.needsCost, row.lastCost ?? null, row.method, row.pending ?? null,
       ])).sort(),
     };
   });
@@ -207,24 +208,34 @@ const sum = <T,>(rows: T[], pick: (row: T) => number) => rows.reduce((total, row
 
 /**
  * What must hold after every movement: per branch and item, the open rows hold the running total's units, which are
- * the on-hand; the estimated and missing counts (and needsCost) are the open stock rows of that cost; no open stock
- * row is worth less than zero; zero units are worth zero and units on hand zero or more; under FIFO the open rows are
- * the value; and the running total is every row's value. Closed rows hold nothing, and transit holds what it took.
+ * the on-hand; the listed rows (Needs a cost) are the stock rows whose cost isn't actual (every open one, and under
+ * average used-up ones while stock lasts), their counts and units are the item's, and needsCost says whether there
+ * are any; no open stock row is worth less than zero; zero units are worth zero and units on hand zero or more; under
+ * FIFO the open rows are the value; and the running total is every row's value. Closed rows hold nothing, transit
+ * holds what it took, and each transfer leg moves value without making or losing a satang.
  */
 async function invariants(fx: Fixture) {
-  const [layers, totals, levels] = await fx.t.run(async ctx => [
-    await ctx.db.query('stockValuationLayers').collect(), await ctx.db.query('stockValues').collect(), await ctx.db.query('stockLevels').collect(),
+  const [layers, totals, levels, movements] = await fx.t.run(async ctx => [
+    await ctx.db.query('stockValuationLayers').collect(), await ctx.db.query('stockValues').collect(),
+    await ctx.db.query('stockLevels').collect(), await ctx.db.query('stockMovements').collect(),
   ] as const);
   for (const total of totals) {
     const mine = layers.filter(row => row.scope === 'branch' && row.branchId === total.branchId && row.variantId === total.variantId);
     const open = mine.filter(row => row.open);
     const stock = open.filter(row => row.remainingQty > 0);
+    const listed = mine.filter(row => row.listed);
     const where = `${total.variantId} at ${total.branchId}`;
     expect(sum(open, row => row.remainingQty), where).toBe(total.quantity);
     expect(levels.find(row => row.branchId === total.branchId && row.variantId === total.variantId)?.onHand ?? 0, where).toBe(total.quantity);
-    expect(sum(stock.filter(row => row.cost === 'estimated'), row => row.remainingQty), where).toBe(total.estimatedQty);
-    expect(sum(stock.filter(row => row.cost === 'missing'), row => row.remainingQty), where).toBe(total.missingQty);
-    expect(total.needsCost, where).toBe(total.estimatedQty > 0 || total.missingQty > 0);
+    expect(listed.filter(row => row.cost === 'actual' || row.remainingQty < 0), where).toEqual([]);
+    expect(stock.filter(row => row.cost !== 'actual' && !row.listed), where).toEqual([]);
+    if (total.method === 'fifo' || total.quantity <= 0) expect(listed.filter(row => row.remainingQty === 0), where).toEqual([]);
+    for (const cost of ['estimated', 'missing'] as const) {
+      const ofCost = listed.filter(row => row.cost === cost);
+      expect([ofCost.length, sum(ofCost, row => row.remainingQty)], `${where} ${cost}`)
+        .toEqual(cost === 'estimated' ? [total.estimatedRows, total.estimatedQty] : [total.missingRows, total.missingQty]);
+    }
+    expect(total.needsCost, where).toBe(listed.length > 0);
     expect(stock.filter(row => row.remainingValue < 0), where).toEqual([]);
     if (total.quantity === 0) expect(total.value, where).toBe(0);
     if (total.quantity > 0) expect(total.value, where).toBeGreaterThanOrEqual(0);
@@ -234,6 +245,25 @@ async function invariants(fx: Fixture) {
   expect(layers.filter(row => !row.open && (row.remainingQty !== 0 || row.remainingValue !== 0))).toEqual([]);
   const transit = layers.filter(row => row.scope === 'transit');
   expect(sum(transit, row => row.value)).toBe(sum(transit.filter(row => row.open), row => row.remainingValue));
+  // Needs a cost pages exactly the listed rows of each branch.
+  for (const branchId of [fx.beach, fx.town]) {
+    const shown: string[] = [];
+    let cursor: string | null = null;
+    for (;;) {
+      const page: { page: { layerId: string }[]; isDone: boolean; continueCursor: string } =
+        await fx.owner.query(sv.listNeedsCost, { branchId, paginationOpts: { numItems: 25, cursor } });
+      shown.push(...page.page.map(row => row.layerId));
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    expect(shown.sort(), `Needs a cost at ${branchId}`).toEqual(layers.filter(row => row.listed && row.branchId === branchId).map(row => row._id as string).sort());
+  }
+  // A send puts into transit what left the branch (deficit part included); a receipt takes out what it brings in.
+  for (const leg of movements.filter(row => row.kind === 'transfer_out' || row.kind === 'transfer_in')) {
+    const own = layers.filter(row => row.movementId === leg._id && row.source !== 'correction' && row.source !== 'revaluation');
+    const moved = leg.kind === 'transfer_out' ? own : own.filter(row => row.source === 'transfer');
+    expect(sum(moved, row => row.value), `${leg.kind} ${leg._id}`).toBe(0);
+  }
 }
 
 /**
@@ -746,9 +776,9 @@ it('lists items with their flags and totals for the branch, and every branch for
   await fx.opening(fx.town, fx.mask, 6);
   await fx.move(fx.town, fx.shampoo, -2, 'sale');
   const page = { paginationOpts: { numItems: 10, cursor: null } };
-  expect(await fx.owner.query(sv.totals, { branchId: fx.town })).toEqual({ value: 0, items: 1, needsCost: 1, belowZero: 1, inTransit: null, partial: false });
+  expect(await fx.owner.query(sv.totals, { branchId: fx.town })).toEqual({ value: 0, items: 1, needsCost: 1, belowZero: 1, inTransit: null, partial: false, limit: 4000 });
   expect(await fx.owner.query(sv.totals, { branchId: fx.beach, allBranches: true })).toEqual({
-    value: 142_000, items: 2, needsCost: 1, belowZero: 1, inTransit: { value: 0 }, partial: false,
+    value: 142_000, items: 2, needsCost: 1, belowZero: 1, inTransit: { value: 0 }, partial: false, limit: 4000,
   });
   const town = await fx.owner.query(sv.listItems, { branchId: fx.town, ...page });
   expect(town.page.map(row => [row.sku, row.quantity, row.value, row.missingQty]).sort()).toEqual([['MASK-1', 6, 0, 6], ['SHA-1', -2, 0, 0]]);
@@ -932,6 +962,26 @@ describe.each(methods)('%s cost details', method => {
     expect(await fx.values(fx.town, fx.shampoo)).toMatchObject({ quantity: 8, value: 80_000, estimatedQty: fifo ? 3 : 8 });
   });
 
+  it('R6: a supplier return of a priced receipt whose row is used up leaves at the cost entered for it', async () => {
+    const fx = await setup();
+    await fx.start(method);
+    await fx.receive(fx.town, fx.oil, 100, { unitCost: 45_000, pack: BOTTLE });
+    await fx.move(fx.town, fx.oil, -100, 'service_use');
+    const tbc = await fx.receive(fx.town, fx.oil, 1000, { pack: BOTTLE });
+    await fx.move(fx.town, fx.oil, -400, 'service_use');
+    const [row] = await fx.rows(tbc.movementId);
+    await fx.owner.mutation(sv.enterCost, { branchId: fx.town, layerId: row._id, unitCost: 50_000, per: 'pack', reason: 'Invoice arrived' });
+    expect(await fx.values(fx.town, fx.oil)).toMatchObject({ quantity: 600, value: 30_000 });
+    await fx.receive(fx.town, fx.oil, 1000, { unitCost: 50_000, pack: BOTTLE });
+    await fx.move(fx.town, fx.oil, -600, 'service_use');
+    expect((await fx.rows(tbc.movementId))[0]).toMatchObject({ remainingQty: 0, costNow: { value: 30_000, quantity: 600 } });
+    // ฿500.00 a bottle is 10,000 for 200 ml, not the 9,000 its estimate of ฿450.00 a bottle came in at.
+    const out = await fx.move(fx.town, fx.oil, -200, 'supplier_return', { originalMovementId: tbc.movementId });
+    expect(await fx.cost(out)).toBe(-10_000);
+    expect(await fx.values(fx.town, fx.oil)).toMatchObject({ quantity: 800, value: 40_000 });
+    await invariants(fx);
+  });
+
   it('a supplier return whose receipt row is already used up leaves by the method, not as the original', async () => {
     const fx = await setup();
     await fx.start(method);
@@ -945,51 +995,226 @@ describe.each(methods)('%s cost details', method => {
   });
 });
 
-it('FIFO matches a plain queue of receipts and issues, deficits and their corrections included', async () => {
+it('keeps the last cost as the row\'s own unit cost, not one take\'s rounded value', async () => {
   const fx = await setup();
   await fx.start('fifo');
-  // The reference: lots of whole units at a whole unit cost, oldest first; units issued beyond them wait at the last
-  // unit cost taken or received (0 when none), and the next receipt corrects each issue by what they really cost.
-  const lots: { quantity: number; unit: number }[] = [];
-  const deficits: { id: Id<'stockMovements'>; quantity: number; unit: number }[] = [];
+  await fx.receive(fx.beach, fx.pads, 3, { unitCost: 10_000, pack: { label: 'Box of 3', size: 3 } });
+  const sale = await fx.move(fx.beach, fx.pads, -1, 'sale');
+  expect(await fx.cost(sale)).toBe(-3_333);
+  expect(await fx.values(fx.beach, fx.pads)).toMatchObject({ quantity: 2, value: 6_667, lastCost: { value: 10_000, quantity: 3 } });
+});
+
+it('refuses a cost for a row a method change merges, asking for a reload, and lists the merged row instead', async () => {
+  const fx = await setup();
+  await fx.start('fifo');
+  await fx.receive(fx.beach, fx.shampoo, 5, { unitCost: 10_000 });
+  const tbc = await fx.receive(fx.beach, fx.shampoo, 5);
+  const [row] = await fx.rows(tbc.movementId);
+  await switchMethod(fx, 'average');
+  expect(await code(fx.owner.mutation(sv.enterCost, { branchId: fx.beach, layerId: row._id, unitCost: 14_000, per: 'unit', reason: 'Invoice' })))
+    .toBe('STOCK_COST_LIST_CHANGED');
+  await fx.t.mutation(internal.commerce.stockValuation.mergeMethod, { cursor: null });
+  const needs = await fx.owner.query(sv.listNeedsCost, { branchId: fx.beach, paginationOpts: { numItems: 10, cursor: null } });
+  expect(needs.page.map(item => [item.balance, item.cost, item.remainingQty])).toEqual([['merge', 'estimated', 5]]);
+  await invariants(fx);
+});
+
+it('m2: Needs a cost reads listed rows only, so hundreds of deficits never push an item off the first page', async () => {
+  const fx = await setup();
+  await fx.start('fifo');
+  await fx.receive(fx.beach, fx.shampoo, 1, { unitCost: 100 });
+  for (let batch = 0; batch < 8; batch++) {
+    await fx.t.run(async ctx => {
+      for (let index = 0; index < 50; index++) {
+        await writeStockMovement(ctx, { branchId: fx.beach, variantId: fx.shampoo, delta: -1, kind: 'sale', actor: 'till', sourceKey: `deficit-${batch}-${index}`, allowNegative: true });
+      }
+    });
+  }
+  await fx.opening(fx.beach, fx.mask, 3);
+  expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: -399, needsCost: false });
+  for (const allBranches of [false, true]) {
+    const first = await fx.owner.query(sv.listNeedsCost, { branchId: fx.beach, allBranches, paginationOpts: { numItems: 5, cursor: null } });
+    expect(first).toMatchObject({ isDone: true, page: [expect.objectContaining({ sku: 'MASK-1', remainingQty: 3, cost: 'missing' })] });
+  }
+});
+
+describe('moving average keeps an estimate on Needs a cost while it counts in the value', () => {
+  const needs = (fx: Fixture) => fx.owner.query(sv.listNeedsCost, { branchId: fx.beach, paginationOpts: { numItems: 10, cursor: null } });
+
+  it('R1: a sale takes actual stock first, so the estimate stays in stock and its cost re-runs the average', async () => {
+    const fx = await setup();
+    await fx.start('average');
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 100 });
+    await fx.move(fx.beach, fx.shampoo, -10, 'sale');
+    const x = await fx.receive(fx.beach, fx.shampoo, 10);
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 100 });
+    const [row] = await fx.rows(x.movementId);
+    expect(row).toMatchObject({ value: 1_000, cost: 'estimated' });
+    await fx.move(fx.beach, fx.shampoo, -10, 'sale');
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 10, value: 1_000, needsCost: true, estimatedRows: 1, estimatedQty: 10 });
+    expect((await needs(fx)).page.map(item => [item.layerId, item.usedUp, item.remainingQty])).toEqual([[row._id, false, 10]]);
+    // Re-running the history with 300 a unit: 4,000 for 20 units, half sold, 2,000 left.
+    await fx.owner.mutation(sv.enterCost, { branchId: fx.beach, layerId: row._id, unitCost: 300, per: 'unit', reason: 'Invoice' });
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 10, value: 2_000, needsCost: false });
+    await invariants(fx);
+  });
+
+  it('R1: when estimates themselves are sold, a used-up one stays listed and correctable until the item runs out', async () => {
+    const fx = await setup();
+    await fx.start('average');
+    await fx.receive(fx.beach, fx.shampoo, 10, { unitCost: 100 });
+    await fx.move(fx.beach, fx.shampoo, -10, 'sale');
+    const x1 = await fx.receive(fx.beach, fx.shampoo, 10);
+    const x2 = await fx.receive(fx.beach, fx.shampoo, 10);
+    await fx.receive(fx.beach, fx.shampoo, 5, { unitCost: 100 });
+    // 15 sold: the 5 actual units, then the older estimate X1 whole.
+    await fx.move(fx.beach, fx.shampoo, -15, 'sale');
+    const [one] = await fx.rows(x1.movementId);
+    const [two] = await fx.rows(x2.movementId);
+    expect([one.remainingQty, one.open, one.listed, two.remainingQty, two.listed]).toEqual([0, false, true, 10, true]);
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 10, value: 1_000, estimatedRows: 2, estimatedQty: 10, needsCost: true });
+    expect((await needs(fx)).page.map(item => [item.layerId, item.usedUp, item.remainingQty, item.unitCost])).toEqual([
+      [one._id, true, 0, { value: 1_000, quantity: 10 }], [two._id, false, 10, { value: 1_000, quantity: 10 }],
+    ]);
+    await invariants(fx);
+    // X1 at 200 a unit is 1,000 more for its 10 units, of which 4 are still blended in (10 of 25, 15 sold): 400 more.
+    // Re-running the history: 3,500 for 25 units, 15 sold, 1,400 left.
+    expect(await fx.owner.mutation(sv.enterCost, { branchId: fx.beach, layerId: one._id, unitCost: 200, per: 'unit', reason: 'Invoice' }))
+      .toEqual({ revaluation: 400, units: 0 });
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 10, value: 1_400, estimatedRows: 1, estimatedQty: 10 });
+    await invariants(fx);
+    // Selling the rest empties the item: X2's estimate no longer counts anywhere, so it leaves the list.
+    await fx.move(fx.beach, fx.shampoo, -10, 'sale');
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 0, value: 0, estimatedRows: 0, needsCost: false });
+    expect((await needs(fx)).page).toEqual([]);
+    await invariants(fx);
+  });
+});
+
+const QUALITIES = ['actual', 'estimated', 'missing'] as const;
+type Quality = typeof QUALITIES[number];
+const worse = (a: Quality, b: Quality) => QUALITIES.indexOf(a) > QUALITIES.indexOf(b) ? a : b;
+
+it('moving average matches a plain running total of units and value, flagging issues while an estimate counts', async () => {
+  const fx = await setup();
+  await fx.start('average');
+  // The reference: Q units worth V. An issue of q takes q/Q of V rounded half up (all of V for the last unit), and is
+  // estimated while a receipt without a price has come in since the item last ran out. That receipt comes in at the
+  // average, or at the last actual cost when there is no stock.
+  let units = 0;
+  let value = 0;
+  let estimates = 0;
+  let last = { value: 0, quantity: 1 };
+  const share = (total: number, part: number, whole: number) => part === whole ? total : Math.floor((2 * total * part + whole) / (2 * whole));
+  let seed = 11;
+  const random = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+  let estimatedSales = 0;
+  let emptied = 0;
+  for (let step = 0; step < 70; step++) {
+    const quantity = 1 + random(12);
+    const kind = step === 0 ? 0 : units > 0 ? random(5) : random(2);
+    if (kind === 0) {
+      const unit = 100 + random(900);
+      await fx.receive(fx.beach, fx.mask, quantity, { unitCost: unit });
+      units += quantity;
+      value += quantity * unit;
+      last = { value: quantity * unit, quantity };
+    } else if (kind === 1) {
+      const estimate = units > 0 ? share(value, quantity, units) : share(last.value, quantity, last.quantity);
+      const { movementId } = await fx.receive(fx.beach, fx.mask, quantity);
+      expect((await fx.rows(movementId)).map(row => [row.value, row.cost]), `step ${step}`).toEqual([[estimate, 'estimated']]);
+      units += quantity;
+      value += estimate;
+      estimates++;
+    } else {
+      const taken = Math.min(quantity, units);
+      const cost = share(value, taken, units);
+      const flag: Quality = estimates ? 'estimated' : 'actual';
+      const id = await fx.move(fx.beach, fx.mask, -taken, 'sale');
+      expect(await fx.owner.query(sv.movementCost, { branchId: fx.beach, movementId: id }), `step ${step}`).toEqual({ value: -cost, cost: flag, inTransit: false });
+      units -= taken;
+      value -= cost;
+      if (flag === 'actual' && cost > 0) last = { value: cost, quantity: taken };
+      if (flag === 'estimated') estimatedSales++;
+      if (!units) {
+        estimates = 0;
+        emptied++;
+      }
+    }
+    expect(await fx.values(fx.beach, fx.mask), `step ${step}`).toMatchObject({ quantity: units, value, needsCost: estimates > 0 });
+  }
+  expect([estimatedSales > 3, emptied > 1]).toEqual([true, true]);
+  await invariants(fx);
+});
+
+it('FIFO matches a plain queue of receipts and issues, deficits, their corrections and estimates included', async () => {
+  const fx = await setup();
+  await fx.start('fifo');
+  // The reference: lots of whole units at a whole unit cost and a quality, oldest first. A receipt without a price
+  // comes in at the oldest lot's unit cost, else the last actual unit cost taken or received (missing at 0 when none).
+  // Units issued beyond the lots wait at that last actual unit cost, and the next receipt corrects each issue by what
+  // they really cost. A sale is as good as the worst cost it drew: its lots, its deficit while open, and its fills.
+  type Sale = { drew: Quality; deficit: Quality | null; fills: Quality };
+  const lots: { quantity: number; unit: number; cost: Quality }[] = [];
+  const deficits: { id: Id<'stockMovements'>; quantity: number; unit: number; sale: Sale }[] = [];
   const costs = new Map<Id<'stockMovements'>, number>();
+  const sales = new Map<Id<'stockMovements'>, Sale>();
   let last = 0;
   let seed = 7;
   const random = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
   for (let step = 0; step < 60; step++) {
     const quantity = 1 + random(12);
     if (random(2) === 0) {
-      const unit = 100 + random(900);
-      const { movementId } = await fx.receive(fx.beach, fx.mask, quantity, { unitCost: unit });
+      const priced = random(4) !== 0;
+      const unit = priced ? 100 + random(900) : lots.length ? lots[0].unit : last;
+      const cost: Quality = priced ? 'actual' : lots.length ? worse('estimated', lots[0].cost) : last ? 'estimated' : 'missing';
+      const { movementId } = await fx.receive(fx.beach, fx.mask, quantity, priced ? { unitCost: unit } : {});
       let left = quantity;
       while (left > 0 && deficits.length) {
         const deficit = deficits[0];
         const filled = Math.min(left, deficit.quantity);
         costs.set(deficit.id, costs.get(deficit.id)! - filled * (unit - deficit.unit));
+        deficit.sale.fills = worse(deficit.sale.fills, cost);
         deficit.quantity -= filled;
         left -= filled;
-        if (!deficit.quantity) deficits.shift();
+        if (!deficit.quantity) {
+          deficit.sale.deficit = null;
+          deficits.shift();
+        }
       }
-      if (left) lots.push({ quantity: left, unit });
+      if (left) lots.push({ quantity: left, unit, cost });
       costs.set(movementId, quantity * unit);
-      last = unit;
+      if (priced) last = unit;
     } else {
       const id = await fx.move(fx.beach, fx.mask, -quantity, 'sale');
+      const sale: Sale = { drew: 'actual', deficit: null, fills: 'actual' };
       let left = quantity;
       let value = 0;
       while (left > 0 && lots.length) {
         const lot = lots[0];
         const taken = Math.min(left, lot.quantity);
         value += taken * lot.unit;
-        last = lot.unit;
+        sale.drew = worse(sale.drew, lot.cost);
+        if (lot.cost === 'actual') last = lot.unit;
         lot.quantity -= taken;
         left -= taken;
         if (!lot.quantity) lots.shift();
       }
-      if (left) deficits.push({ id, quantity: left, unit: last });
+      if (left) {
+        sale.deficit = last ? 'estimated' : 'missing';
+        deficits.push({ id, quantity: left, unit: last, sale });
+      }
       costs.set(id, -(value + left * last));
+      sales.set(id, sale);
     }
-    for (const [id, value] of costs) expect(await fx.cost(id), `step ${step}`).toBe(value);
+    for (const [id, value] of costs) {
+      const sale = sales.get(id);
+      if (!sale) expect(await fx.cost(id), `step ${step}`).toBe(value);
+      else {
+        const shown = await fx.owner.query(sv.movementCost, { branchId: fx.beach, movementId: id });
+        expect(shown, `step ${step}`).toEqual({ value, cost: worse(worse(sale.drew, sale.deficit ?? 'actual'), sale.fills), inTransit: false });
+      }
+    }
     const onHand = sum(lots, lot => lot.quantity * lot.unit) - sum(deficits, deficit => deficit.quantity * deficit.unit);
     expect(await fx.values(fx.beach, fx.mask), `step ${step}`).toMatchObject({ value: onHand });
   }

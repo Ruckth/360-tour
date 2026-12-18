@@ -21,6 +21,8 @@ export const stockValuationTables = {
    * Balance rows restate what is on hand rather than record a movement: `seed` (an item the backfill could not replay
    * starts from its on-hand at no cost) and `merge` (open rows merged when the company method changes). They have no
    * `movementId`, take kind `opening` and the time they were written, and revaluations of them link only to the row.
+   * For B2's cost reports: rows of kind `opening` are opening stock movements and also these balance rows with their
+   * revaluations and corrections, so split them by `source` and `movementId`.
    */
   stockValuationLayers: defineTable({
     scope: v.union(v.literal('branch'), v.literal('transit')),
@@ -50,29 +52,46 @@ export const stockValuationTables = {
      */
     averageUnits: v.optional(v.number()),
     averageAt: v.optional(v.number()),
+    /** The row's unit cost now: set on balance rows when written and on any row when a cost is entered for it. */
+    costNow: v.optional(unitCost),
+    /**
+     * On Needs a cost: a stock row whose cost isn't actual while its estimate still counts in the value. FIFO: while
+     * it holds units. Moving average: while its share of the blended value lasts, which outlives its own units until
+     * the item runs out. Kept by the engine on every write (`listedNow`).
+     */
+    listed: v.boolean(),
   })
     .index('by_movementId', ['movementId'])
     .index('by_scope_and_branchId_and_variantId_and_open', ['scope', 'branchId', 'variantId', 'open'])
+    .index('by_scope_and_branchId_and_variantId_and_listed', ['scope', 'branchId', 'variantId', 'listed'])
     .index('by_branchId_and_kind_and_createdAt', ['branchId', 'kind', 'createdAt'])
     .index('by_transferLineId', ['transferLineId'])
-    // Needs a cost and transit totals: cost sorts actual < estimated < missing, so `cost > 'actual'` is one range.
-    .index('by_scope_and_open_and_cost', ['scope', 'open', 'cost'])
-    .index('by_scope_and_branchId_and_open_and_cost', ['scope', 'branchId', 'open', 'cost']),
+    .index('by_scope_and_open', ['scope', 'open'])
+    // Needs a cost, oldest first: every branch, or one.
+    .index('by_scope_and_listed', ['scope', 'listed'])
+    .index('by_scope_and_branchId_and_listed', ['scope', 'branchId', 'listed']),
 
   /**
    * The running total per branch and item, like ERPNext's per item-warehouse Bin. `quantity` always equals
-   * stockLevels.onHand. `estimatedQty` / `missingQty` count units in open inbound rows whose cost isn't actual.
+   * stockLevels.onHand. `estimatedRows` / `missingRows` count the item's listed rows of each cost (Needs a cost) and
+   * `estimatedQty` / `missingQty` the units they still hold; `needsCost` is whether any row is listed.
    * `method` is the method this item's rows follow: a changed company method merges them on the next touch.
    */
   stockValues: defineTable({
     branchId: v.id('branches'), variantId: v.id('productVariants'),
     quantity: v.number(), value: v.number(),
-    estimatedQty: v.number(), missingQty: v.number(), needsCost: v.boolean(),
+    estimatedQty: v.number(), missingQty: v.number(), estimatedRows: v.number(), missingRows: v.number(), needsCost: v.boolean(),
     /** The last known actual unit cost, for estimates when nothing is on hand. */
     lastCost: v.optional(unitCost),
     method: stockCostMethod,
     /** Moving average only: −ln of the share of each unit still on hand after every average issue since stock was last empty. */
     averageLog: v.optional(v.number()),
+    /**
+     * Deficits a capped receipt left for the scheduled fill, beside stock that will fill them (and any issued past
+     * on-hand meanwhile): their units (negative) and value. Until the fill ends, the stock alone (`value − pending`)
+     * is what an average issue takes from, and receipts don't fill deficits out of turn.
+     */
+    pending: v.optional(v.object({ quantity: v.number(), value: v.number() })),
     revision: v.number(),
   })
     .index('by_branchId_and_variantId', ['branchId', 'variantId'])

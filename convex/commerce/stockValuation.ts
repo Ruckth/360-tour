@@ -18,7 +18,7 @@ import { stockSearchTerm } from './private/stockCatalog';
 import { stockError, stockQuantity, stockRead, stockText } from './private/stockLedger';
 import { stockPage } from './private/stockOperations';
 import {
-  fillPendingDeficits, mergeForMethod, readStockValues, readValuationBackfill, receiptLineOf, revalueLayer,
+  fillPendingDeficits, mergeForMethod, readStockValues, readValuationBackfill, receiptLineOf, revalueLayer, rowCost,
 } from './private/stockValuation';
 import { backfillStopped, backfillValuationPage, resumeBackfill, startBackfill } from './private/stockValuationBackfill';
 
@@ -88,7 +88,7 @@ export const totals = staffQuery({
       ? ctx.db.query('stockValues').take(TOTALS_LIMIT + 1)
       : ctx.db.query('stockValues').withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId)).take(TOTALS_LIMIT + 1));
     const counted = rows.slice(0, TOTALS_LIMIT);
-    const transit = allBranches ? await stockRead(ctx, () => ctx.db.query('stockValuationLayers').withIndex('by_scope_and_open_and_cost', q =>
+    const transit = allBranches ? await stockRead(ctx, () => ctx.db.query('stockValuationLayers').withIndex('by_scope_and_open', q =>
       q.eq('scope', 'transit').eq('open', true)).take(TOTALS_LIMIT + 1)) : null;
     return {
       value: counted.reduce((sum, row) => sum + row.value, 0),
@@ -97,6 +97,7 @@ export const totals = staffQuery({
       belowZero: counted.filter(row => row.quantity < 0).length,
       inTransit: transit && { value: transit.slice(0, TOTALS_LIMIT).reduce((sum, row) => sum + row.remainingValue, 0) },
       partial: rows.length > TOTALS_LIMIT || (transit?.length ?? 0) > TOTALS_LIMIT,
+      limit: TOTALS_LIMIT,
     };
   },
 });
@@ -122,6 +123,7 @@ function itemRow(row: Doc<'stockValues'>, { variant, label }: VariantInfo, branc
     id: row._id, branchId: row.branchId, branchName: branchNames.get(row.branchId) ?? '', variantId: row.variantId,
     itemLabel: label, sku: variant?.sku, stockUnit: variant?.stockUnit, purchasePack: variant?.purchasePack,
     quantity: row.quantity, value: row.value, estimatedQty: row.estimatedQty, missingQty: row.missingQty,
+    estimatedRows: row.estimatedRows, missingRows: row.missingRows,
   };
 }
 
@@ -172,8 +174,10 @@ function rowMovement(ctx: QueryCtx, row: Doc<'stockValuationLayers'>) {
 }
 
 /**
- * Needs a cost: the open stock rows with an estimated or missing cost, oldest first, with where their units came from:
- * a movement, or a balance (`seed`: stock from before valuation the backfill couldn't replay; `merge`: a method change).
+ * Needs a cost: the listed rows, oldest first, with where their units came from: a movement, or a balance (`seed`:
+ * stock from before valuation the backfill couldn't replay; `merge`: a method change). Under moving average a row
+ * whose units are used up stays listed while the average still carries its estimate (`usedUp`); `unitCost` is the
+ * row's own estimate, for `unitCost.quantity` units.
  */
 export const listNeedsCost = staffQuery({
   capability: 'checkout', scope: selected,
@@ -182,14 +186,11 @@ export const listNeedsCost = staffQuery({
     const branchNames = await requireCostReader(ctx, ctx.staff, branchId, allBranches);
     const options = stockPage(paginationOpts);
     const result = budgetPage(ctx, allBranches
-      ? await ctx.db.query('stockValuationLayers').withIndex('by_scope_and_open_and_cost', q =>
-        q.eq('scope', 'branch').eq('open', true).gt('cost', 'actual')).paginate(options)
-      : await ctx.db.query('stockValuationLayers').withIndex('by_scope_and_branchId_and_open_and_cost', q =>
-        q.eq('scope', 'branch').eq('branchId', branchId).eq('open', true).gt('cost', 'actual')).paginate(options));
-    // Deficit rows (below zero) are open too; they get their cost from the next receipt, not from a person.
-    const rows = result.page.filter(row => row.remainingQty > 0);
+      ? await ctx.db.query('stockValuationLayers').withIndex('by_scope_and_listed', q => q.eq('scope', 'branch').eq('listed', true)).paginate(options)
+      : await ctx.db.query('stockValuationLayers').withIndex('by_scope_and_branchId_and_listed', q =>
+        q.eq('scope', 'branch').eq('branchId', branchId).eq('listed', true)).paginate(options));
     const variantOf = variantReader(ctx);
-    const page = await Promise.all(rows.map(async row => {
+    const page = await Promise.all(result.page.map(async row => {
       const [{ variant, label }, movement] = await Promise.all([variantOf(row.variantId), rowMovement(ctx, row)]);
       return {
         layerId: row._id, branchId: row.branchId, branchName: branchNames.get(row.branchId) ?? '', variantId: row.variantId,
@@ -197,6 +198,7 @@ export const listNeedsCost = staffQuery({
         balance: row.source === 'seed' || row.source === 'merge' ? row.source : null,
         kind: movement?.kind ?? row.kind, sourceId: movement?.sourceId, sourceRef: movement?.sourceRef, createdAt: row.createdAt,
         remainingQty: row.remainingQty, remainingValue: row.remainingValue, cost: row.cost,
+        usedUp: row.remainingQty === 0, unitCost: rowCost(row) ?? { value: 0, quantity: 0 },
       };
     }));
     return { ...result, page };
@@ -300,12 +302,15 @@ export const resume = staffMutation({
   },
 });
 
-/** Deficits an inbound left for later (past its fill budget): filled a batch per run until none can be. */
+/**
+ * What an inbound or an emptying left for later (past its budget): deficits to fill beside stock and rows to unlist,
+ * a batch per run until none are left. `at` dates the corrections: when the inbound made the cost known.
+ */
 export const fillDeficits = internalMutation({
-  args: { branchId: v.id('branches'), variantId: v.id('productVariants') },
+  args: { branchId: v.id('branches'), variantId: v.id('productVariants'), at: v.number() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if (await fillPendingDeficits(ctx, args.branchId, args.variantId)) {
+    if (await fillPendingDeficits(ctx, args.branchId, args.variantId, args.at)) {
       await ctx.scheduler.runAfter(0, internal.commerce.stockValuation.fillDeficits, args);
     }
     return null;
