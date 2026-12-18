@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { formatMoney } from "@/shared/format";
 import { staffDateTime } from "@/shared/format/dates";
 import { staffCalendarHref } from "@/lib/staff-links";
 import {
@@ -58,6 +59,8 @@ export function MovementInspectSheet({
       : "skip",
   );
   const lotEvidence = useQuery(api.commerce.stockExpansion.movementLots, { branchId, movementId });
+  // Stock valuation: the cost this movement moved, for the owner, buyers and stock leads (null before valuation starts).
+  const valued = useQuery(api.commerce.stockValuation.movementCost, access.canManageGrants || access.buyer || access.lead ? { branchId, movementId } : "skip");
   const {
     results: relatedMovements,
     status: sourceActivityStatus,
@@ -503,6 +506,16 @@ export function MovementInspectSheet({
                 <dt className="text-xs text-muted-foreground">SKU</dt>
                 <dd className="mt-0.5 font-mono text-foreground">{detail.sku ?? "—"}</dd>
               </div>
+              {valued ? (
+                <div className="col-span-2">
+                  <dt className="text-xs text-muted-foreground">Cost</dt>
+                  <dd className="mt-0.5 text-foreground">
+                    <span className="font-mono tabular-nums">{formatMoney(valued.value, "THB", { decimals: "always" })}</span>
+                    {[valued.cost === "missing" ? "No cost" : valued.cost === "estimated" ? "Estimated" : null, valued.inTransit ? "In transit" : null]
+                      .filter(Boolean).map(note => <span key={note} className="text-muted-foreground"> · {note}</span>)}
+                  </dd>
+                </div>
+              ) : null}
               <div className="col-span-2">
                 <dt className="text-xs text-muted-foreground">Reason</dt>
                 <dd className="mt-0.5 text-foreground">{detail.reason ?? detail.reasonCode ?? "—"}</dd>

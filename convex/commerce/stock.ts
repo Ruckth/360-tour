@@ -31,6 +31,7 @@ import { readCommerceSettings } from './private/readSettings';
 import { readGoLiveChecks, startStockSelling } from './private/stockGoLive';
 import { supplyItem } from './private/serviceUse';
 import { refuseItemsInOpenCount } from './private/stockCount';
+import { enteredValue } from './private/stockValuation';
 
 const branchIdArg = { branchId: v.id('branches') };
 const operationLine = v.object(stockOperationLine);
@@ -389,12 +390,15 @@ export const postOperation = staffMutation({
     const lines = [];
     for (const [index, line] of preview.lines.entries()) {
       const damagedStock = kind === 'adjust' && line.delta < 0 && ['damaged', 'expired', 'lost'].includes(header.reasonCode ?? '');
+      const unitCost = input.lines[index].unitCost;
+      const cost = enteredValue(unitCost, line.delta);
       const movement = await writeStockMovement(ctx, {
         ...header, variantId: line.variantId, delta: line.delta, kind: damagedStock ? 'write_off' : kind,
         sourceKey: `stock:${operationId}:${line.variantId}`,
         sourceId: operationId, sourceRef: operationId, clearRecount: kind === 'count', lotReceipt: input.lines[index].lotReceipt,
+        // Stock valuation: inbound units at the line's entered cost.
+        ...(cost ? { cost } : {}),
       });
-      const unitCost = input.lines[index].unitCost;
       lines.push({ ...line, movementId: movement.movementId, ...(unitCost !== undefined ? { unitCost } : {}) });
     }
     await ctx.db.patch(operationId, { lines });

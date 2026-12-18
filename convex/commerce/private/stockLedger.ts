@@ -6,6 +6,7 @@ import { sha256 } from '../../shared/displayTokens';
 import { readBinPositions } from './stockAvailability';
 import { addNewStockToOpenCount } from './stockCountLines';
 import { prepareStockExpansionMovement } from './stockExpansionLedger';
+import { valueStockMovement } from './stockValuation';
 
 export type StockMovementInput = {
   branchId: Id<'branches'>;
@@ -32,6 +33,10 @@ export type StockMovementInput = {
   lotAllocations?: { lotId: Id<'stockLots'>; quantity: number }[];
   lotReceipt?: { code: string; expiresAt: number };
   reservationId?: Id<'stockReservations'>;
+  /** Stock valuation: the satang value of an inbound movement the caller knows (a priced receipt, an entered cost). */
+  cost?: { value: number };
+  /** Stock valuation: the transfer line of a transfer leg (its source key already names it). */
+  transferLineId?: Id<'stockTransferLines'>;
 };
 
 export function stockError(code: string, message: string, data: Record<string, string | number> = {}): never {
@@ -113,6 +118,7 @@ async function movementFingerprint(input: StockMovementInput) {
     // Added only when set, so every movement written before the flag keeps its fingerprint.
     ...(input.verifiedCount ? ['verifiedCount'] : []),
   ]));
+  // The valuation `cost` and `transferLineId` stay out: the receipt, operation or transfer line fixes them.
 }
 
 /** Apply one ledger line and its balance atomically. Callers authorize source and branch before writing. */
@@ -144,6 +150,9 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
   const { branchId, variantId, delta, kind, sourceKey, actor } = input;
   if (knownStock && (knownStock.branchId !== branchId || knownStock.variantId !== variantId)) {
     stockError('STOCK_SOURCE_MISMATCH', 'The prepared stock belongs to a different branch or item.');
+  }
+  if (input.cost && (delta <= 0 || !Number.isSafeInteger(input.cost.value) || input.cost.value < 0)) {
+    stockError('INVALID_STOCK_COST', 'A stock value must be whole satang on an inbound movement.');
   }
   // A caller may reuse a balance it read in this same mutation, provided it has not written that row since.
   const [variant, stock] = await Promise.all([
@@ -178,16 +187,21 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
   }
 
   const actorLabel = stockActorLabel(actor, input.actorLabel);
+  const createdAt = input.createdAt ?? Date.now();
   reserveWrites(ctx, 1);
   const movementId = await ctx.db.insert('stockMovements', {
     branchId, variantId, delta, kind, sourceKey, actor, before, after, fingerprint,
-    createdAt: input.createdAt ?? Date.now(),
+    createdAt,
     actorLabel, actorSearch: normalizeStockFilter(actorLabel, 400, 'Staff member'),
     reason: input.reason, reasonCode: normalizeStockFilter(input.reasonCode, 60, 'Reason code'),
     sourceRef: input.sourceRef, sourceId: input.sourceId, originalMovementId: input.originalMovementId,
     itemLabel: variant.productName ? `${variant.productName} · ${variant.label}` : undefined, sku: variant.sku,
   });
   await finalizeExpansion?.(movementId);
+  // Cost layers for the same movement, in this transaction. Valuation not started: one settings read.
+  await valueStockMovement(ctx, { _id: movementId, branchId, variantId, delta, kind, createdAt, originalMovementId: input.originalMovementId }, variant, {
+    cost: input.cost, transferLineId: input.transferLineId,
+  });
   // Stock that arrives while a count round is open joins it as an uncounted line. With no round open: one indexed read.
   await addNewStockToOpenCount(ctx, {
     branchId, variantId, delta, kind, movementId, variant, level: { onHand: after }, lotEvidence: finalizeExpansion !== undefined,

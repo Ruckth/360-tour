@@ -1,0 +1,649 @@
+// @vitest-environment edge-runtime
+import { convexTest } from 'convex-test';
+import { ConvexError } from 'convex/values';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api, internal } from '../_generated/api';
+import type { Doc, Id } from '../_generated/dataModel';
+import schema from '../schema';
+import { readBudget } from '../lib/readBudget';
+import { resortLocalParts, resortMidnight, resortTodayIso } from '../shared/time';
+import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
+import { writeStockMovement, type StockMovementInput } from './private/stockLedger';
+import { resolveCommerceSettings } from './validators';
+
+/*
+ * B1 stock valuation: the memo's "Done when" cases T1–T13, in satang. Oil is counted in ml and bought in a
+ * "1 L bottle" (size 1000). Receipts, transfers, supplier returns, opening stock and the POS sale go through their
+ * real commands; sales, service use and returns are posted at the ledger with the arguments their callers pass.
+ */
+
+const modules = import.meta.glob('/convex/**/*.ts');
+const p = api.commerce.purchasing;
+const sv = api.commerce.stockValuation;
+const transfers = api.commerce.stockExpansion;
+const OWNER = 'valuation-owner@example.com';
+const BOTTLE = { label: '1 L bottle', size: 1000 };
+const methods = ['fifo', 'average'] as const;
+type Method = typeof methods[number];
+const all = { requester: true, approver: true, buyer: true, receiver: true, lead: true };
+const none = { requester: false, approver: false, buyer: false, receiver: false, lead: false };
+
+// Each test builds two branches and a catalogue; the first also loads every module.
+vi.setConfig({ testTimeout: 60_000 });
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+afterEach(() => { vi.useRealTimers(); });
+
+async function code(promise: Promise<unknown>) {
+  try { await promise; } catch (error) {
+    if (error instanceof ConvexError) return (error.data as { code: string }).code;
+    throw error;
+  }
+  throw new Error('Expected a ConvexError');
+}
+
+async function setup() {
+  const t = convexTest(schema, modules);
+  const owner = await asTestOwner(t, { email: OWNER, emailVerified: true, tokenIdentifier: 'valuation-owner' });
+  const ids = await t.run(async ctx => {
+    const beach = await seedTestBranch(ctx, 'beach-shop');
+    const town = await seedTestBranch(ctx, 'town-shop');
+    const ownerGrant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', OWNER)).unique())!;
+    const now = Date.now();
+    const grant = (email: string, role: 'manager' | 'cashier', branchIds: Id<'branches'>[]) => ctx.db.insert('staffGrants', {
+      email, role, tokenIdentifier: email.split('@')[0], branchIds, createdAt: now, updatedAt: now, updatedByEmail: OWNER,
+    });
+    const cashier = await grant('cashier@example.com', 'cashier', [beach]);
+    const lead = await grant('lead@example.com', 'manager', [beach, town]);
+    const receiver = await grant('receiver@example.com', 'manager', [beach]);
+    for (const [staffGrantId, branchId, roles] of [
+      [ownerGrant._id, beach, all], [ownerGrant._id, town, all], [lead, town, { ...none, lead: true }],
+      [receiver, beach, { ...none, receiver: true }], [cashier, beach, none],
+    ] as const) {
+      await ctx.db.insert('stockGrants', { staffGrantId, branchId, roles, revision: 1, changedBy: 'seed', changedAt: now });
+    }
+    for (const branchId of [beach, town]) {
+      await ctx.db.insert('stockBranchPolicies', { branchId, directOrder: true, directReceipt: true, revision: 1, changedBy: 'seed', changedAt: now });
+    }
+    const settings = resolveCommerceSettings(null);
+    await ctx.db.insert('commerceSettings', { key: 'default', ...settings, paymentsMode: 'attempts', saleSwitches: { ...settings.saleSwitches, products: 'everyone' } });
+    const categoryId = await ctx.db.insert('productCategories', { name: 'Spa', sort: 0 });
+    const productId = await ctx.db.insert('products', {
+      categoryId, name: 'Spa stock', status: 'active', vatProfile: 'standard', options: [], minPrice: 30000, maxPrice: 30000, variantCount: 5, sort: 0, revision: 0,
+    });
+    const variant = (label: string, sku: string, extra: Partial<Doc<'productVariants'>> = {}) => ctx.db.insert('productVariants', {
+      productId, optionValueIds: [], label, sku, normalizedSku: sku.toLowerCase(), productName: label, productStatus: 'active',
+      searchText: `${label} ${sku}`, price: 30000, status: 'active', revision: 0, ...extra,
+    });
+    return {
+      beach, town,
+      oil: await variant('Massage oil', 'OIL-1', { stockUnit: 'ml', purchasePack: BOTTLE }),
+      shampoo: await variant('Shampoo', 'SHA-1', { stockUnit: 'piece' }),
+      mask: await variant('Face mask', 'MASK-1', { stockUnit: 'piece' }),
+      pads: await variant('Cotton pads', 'PAD-1', { stockUnit: 'piece', purchasePack: { label: 'Box of 3', size: 3 } }),
+    };
+  });
+  const as = (name: string) => t.withIdentity({ email: `${name}@example.com`, emailVerified: true, tokenIdentifier: name });
+  let seq = 0;
+  const key = (prefix: string) => `${prefix}-key-${++seq}`;
+
+  /** A direct receipt: per pack when `pack` is given, else per base unit; no unitCost is a price still to confirm. */
+  async function receive(branchId: Id<'branches'>, variantId: Id<'productVariants'>, accepted: number, price: { unitCost?: number; pack?: typeof BOTTLE } = {}) {
+    const posted = await owner.mutation(p.receiveWithoutOrder, {
+      branchId, reason: 'Delivery', lines: [{ variantId, accepted, ...price }], operationKey: key('receipt'),
+    });
+    const receiptId = posted.id as Id<'supplierReceipts'>;
+    const line = (await t.run(ctx => ctx.db.query('supplierReceiptLines').withIndex('by_receiptId', q => q.eq('receiptId', receiptId)).first()))!;
+    return { receiptId, lineId: line._id, movementId: line.movementId! };
+  }
+  /** A ledger movement as its caller posts it (outbound at Warn may go below zero). */
+  async function move(branchId: Id<'branches'>, variantId: Id<'productVariants'>, delta: number, kind: StockMovementInput['kind'], extra: Partial<StockMovementInput> = {}) {
+    const { movementId } = await t.run(ctx => writeStockMovement(ctx, {
+      branchId, variantId, delta, kind, actor: 'test', sourceKey: key(kind), allowNegative: delta < 0, ...extra,
+    }));
+    return movementId;
+  }
+  async function opening(branchId: Id<'branches'>, variantId: Id<'productVariants'>, quantity: number, unitCost?: number) {
+    const operationId = await owner.mutation(api.commerce.stock.postOperation, {
+      branchId, kind: 'opening', operationKey: key('opening'),
+      lines: [{ variantId, quantity, expectedRevision: 0, ...(unitCost === undefined ? {} : { unitCost }) }],
+    });
+    return (await t.run(ctx => ctx.db.get(operationId)))!.lines[0].movementId!;
+  }
+  async function start(method: Method, reason = 'Accountant confirmed') {
+    const view = await owner.query(sv.overview, { branchId: ids.beach });
+    if (!view.canRead) throw new Error('The owner reads costs');
+    const result = await owner.mutation(sv.start, { method, reason, settingsRevision: view.settingsRevision, key: `start-${method}` });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    return result;
+  }
+  const values = (branchId: Id<'branches'>, variantId: Id<'productVariants'>) => t.run(ctx => ctx.db.query('stockValues')
+    .withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId).eq('variantId', variantId)).unique());
+  const rows = (movementId: Id<'stockMovements'>) => t.run(ctx => ctx.db.query('stockValuationLayers').withIndex('by_movementId', q => q.eq('movementId', movementId)).collect());
+  /** A movement's cost at its branch: the sum of its branch rows, later corrections included. */
+  const cost = async (movementId: Id<'stockMovements'>) => (await rows(movementId)).filter(row => row.scope === 'branch').reduce((sum, row) => sum + row.value, 0);
+  const openRows = (branchId: Id<'branches'>, variantId: Id<'productVariants'>) => t.run(ctx => ctx.db.query('stockValuationLayers')
+    .withIndex('by_scope_and_branchId_and_variantId_and_open', q => q.eq('scope', 'branch').eq('branchId', branchId).eq('variantId', variantId).eq('open', true)).collect());
+  const openTransit = () => t.run(async ctx => (await ctx.db.query('stockValuationLayers').collect()).filter(row => row.scope === 'transit' && row.open));
+  const companyValue = async () => {
+    const totals = await t.run(ctx => ctx.db.query('stockValues').collect());
+    return totals.reduce((sum, row) => sum + row.value, 0) + (await openTransit()).reduce((sum, row) => sum + row.remainingValue, 0);
+  };
+  return { t, owner, as, key, ...ids, receive, move, opening, start, values, rows, cost, openRows, openTransit, companyValue };
+}
+type Fixture = Awaited<ReturnType<typeof setup>>;
+
+/** T1's two oil receipts at Beach: 2000 ml at ฿450.00 a bottle, then 1000 ml at ฿520.00 a bottle. */
+async function twoOilReceipts(fx: Fixture) {
+  const r1 = await fx.receive(fx.beach, fx.oil, 2000, { unitCost: 45_000, pack: BOTTLE });
+  const r2 = await fx.receive(fx.beach, fx.oil, 1000, { unitCost: 52_000, pack: BOTTLE });
+  return { r1, r2 };
+}
+
+describe.each(methods)('%s', method => {
+  const fifo = method === 'fifo';
+
+  it('T1/T2: values two receipts at their pack costs and issues them by the method, ending at zero', async () => {
+    const fx = await setup();
+    await fx.start(method);
+    const { r1, r2 } = await twoOilReceipts(fx);
+    expect(await fx.cost(r1.movementId)).toBe(90_000);
+    expect(await fx.cost(r2.movementId)).toBe(52_000);
+    expect(await fx.values(fx.beach, fx.oil)).toMatchObject({ quantity: 3000, value: 142_000, needsCost: false, method });
+    const use = await fx.move(fx.beach, fx.oil, -1500, 'service_use');
+    expect(await fx.cost(use)).toBe(fifo ? -67_500 : -71_000);
+    expect(await fx.values(fx.beach, fx.oil)).toMatchObject({ quantity: 1500, value: fifo ? 74_500 : 71_000 });
+    if (fifo) {
+      expect((await fx.openRows(fx.beach, fx.oil)).map(row => [row.remainingQty, row.remainingValue])).toEqual([[500, 22_500], [1000, 52_000]]);
+    }
+    const sale = await fx.move(fx.beach, fx.oil, -1000, 'sale');
+    expect(await fx.cost(sale)).toBe(fifo ? -48_500 : -47_333);
+    const last = await fx.move(fx.beach, fx.oil, -500, 'sale');
+    expect(await fx.cost(last)).toBe(fifo ? -26_000 : -23_667);
+    expect(await fx.values(fx.beach, fx.oil)).toMatchObject({ quantity: 0, value: 0 });
+    expect(await fx.openRows(fx.beach, fx.oil)).toEqual([]);
+    // The inspect sheet reads the same sum.
+    expect(await fx.owner.query(sv.movementCost, { branchId: fx.beach, movementId: sale })).toEqual({ value: fifo ? -48_500 : -47_333, cost: 'actual', inTransit: false });
+  });
+
+  it('T4: a transfer carries its cost through transit, and the shortfall leaves as the transit loss', async () => {
+    const fx = await setup();
+    await fx.start(method);
+    await twoOilReceipts(fx);
+    await fx.move(fx.beach, fx.oil, -1500, 'service_use');
+    const before = await fx.companyValue();
+    const transferId = await fx.owner.mutation(transfers.createTransfer, {
+      originId: fx.beach, destinationId: fx.town, requestId: 'oil-to-town', lines: [{ variantId: fx.oil, quantity: 300 }],
+    });
+    await fx.owner.mutation(transfers.sendTransfer, { transferId, revision: 0 });
+    const line = (await fx.t.run(ctx => ctx.db.query('stockTransferLines').withIndex('by_transferId', q => q.eq('transferId', transferId)).first()))!;
+    expect(await fx.cost(line.dispatchMovementId!)).toBe(fifo ? -13_500 : -14_200);
+    expect((await fx.openTransit()).map(row => [row.remainingQty, row.remainingValue, row.branchId])).toEqual([[300, fifo ? 13_500 : 14_200, fx.beach]]);
+    expect(await fx.companyValue()).toBe(before);
+    const receipt = { transferId, requestId: 'town-receives', lines: [{ lineId: line._id, quantity: 250 }] };
+    await fx.owner.mutation(transfers.receiveTransfer, receipt);
+    const inbound = (await fx.t.run(ctx => ctx.db.query('stockMovements').withIndex('by_branch_and_date', q => q.eq('branchId', fx.town)).collect()))
+      .find(row => row.kind === 'transfer_in')!;
+    expect(await fx.cost(inbound._id)).toBe(fifo ? 11_250 : 11_833);
+    expect(await fx.values(fx.town, fx.oil)).toMatchObject({ quantity: 250, value: fifo ? 11_250 : 11_833 });
+    expect(await fx.companyValue()).toBe(before);
+    await fx.owner.mutation(transfers.closeTransferShort, { transferId, requestId: 'close-short', reason: 'Bottle leaked', reviewed: [{ lineId: line._id, quantity: 50 }] });
+    const short = (await fx.t.run(ctx => ctx.db.query('stockMovements').withIndex('by_branch_and_date', q => q.eq('branchId', fx.town)).collect()))
+      .find(row => row.kind === 'transfer_short')!;
+    const loss = (await fx.rows(short._id)).filter(row => row.scope === 'transit');
+    expect(loss.map(row => row.value)).toEqual([fifo ? -2_250 : -2_367]);
+    expect(await fx.openTransit()).toEqual([]);
+    expect(await fx.companyValue() - loss[0].value).toBe(before);
+    expect(await fx.owner.query(sv.movementCost, { branchId: fx.town, movementId: short._id })).toEqual({ value: loss[0].value, cost: 'actual', inTransit: true });
+  });
+
+  it('T5: a deficit is estimated at the last cost and corrected on its own issue when stock arrives', async () => {
+    const fx = await setup();
+    await fx.start(method);
+    await fx.receive(fx.town, fx.oil, 100, { unitCost: 50_000, pack: BOTTLE });
+    await fx.move(fx.town, fx.oil, -100, 'service_use');
+    const use = await fx.move(fx.town, fx.oil, -200, 'service_use');
+    const deficit = (await fx.rows(use))[0];
+    expect(deficit).toMatchObject({ quantity: -200, value: -10_000, remainingQty: -200, remainingValue: -10_000, cost: 'estimated', source: 'deficit', open: true });
+    expect(await fx.values(fx.town, fx.oil)).toMatchObject({ quantity: -200, value: -10_000 });
+    const receipt = await fx.receive(fx.town, fx.oil, 1000, { unitCost: 60_000, pack: BOTTLE });
+    const corrections = (await fx.rows(use)).filter(row => row.source === 'correction');
+    expect(corrections.map(row => [row.value, row.cost, row.kind])).toEqual([[-2_000, 'actual', 'service_use']]);
+    expect(await fx.cost(use)).toBe(-12_000);
+    expect((await fx.rows(receipt.movementId))).toEqual([expect.objectContaining({ quantity: 1000, value: 60_000, remainingQty: 800, remainingValue: 48_000 })]);
+    expect(await fx.values(fx.town, fx.oil)).toMatchObject({ quantity: 800, value: 48_000, needsCost: false });
+  });
+
+  it('T6: a return comes back at the sale\'s own cost, and returning everything nets the sale to zero', async () => {
+    const fx = await setup();
+    await fx.start(method);
+    await fx.receive(fx.beach, fx.shampoo, 5, { unitCost: 10_000 });
+    await fx.receive(fx.beach, fx.shampoo, 5, { unitCost: 14_000 });
+    const sale = await fx.move(fx.beach, fx.shampoo, -6, 'sale');
+    expect(await fx.cost(sale)).toBe(fifo ? -64_000 : -72_000);
+    const back = await fx.move(fx.beach, fx.shampoo, 3, 'return', { originalMovementId: sale });
+    expect(await fx.cost(back)).toBe(fifo ? 32_000 : 36_000);
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 7, value: fifo ? 88_000 : 84_000 });
+    const rest = await fx.move(fx.beach, fx.shampoo, 3, 'return', { originalMovementId: sale });
+    expect(await fx.cost(sale) + await fx.cost(back) + await fx.cost(rest)).toBe(0);
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 10, value: 120_000 });
+  });
+
+  it('T7: a supplier return leaves from its receipt\'s row at that receipt\'s cost', async () => {
+    const fx = await setup();
+    await fx.start(method);
+    const r1 = await fx.receive(fx.town, fx.shampoo, 10, { unitCost: 10_000 });
+    const r2 = await fx.receive(fx.town, fx.shampoo, 10, { unitCost: 14_000 });
+    await fx.owner.mutation(p.supplierReturn, { receiptLineId: r1.lineId, quantity: 4, outcome: 'credit_expected', reason: 'Damaged', operationKey: fx.key('return') });
+    const movement = (await fx.t.run(ctx => ctx.db.query('stockMovements').withIndex('by_originalMovementId', q => q.eq('originalMovementId', r1.movementId)).first()))!;
+    const [out] = await fx.rows(movement._id);
+    const [r1Row] = await fx.rows(r1.movementId);
+    expect(out).toMatchObject({ quantity: -4, value: -40_000, source: 'original', linkedLayerId: r1Row._id });
+    expect(await fx.values(fx.town, fx.shampoo)).toMatchObject({ quantity: 16, value: 200_000 });
+    if (fifo) {
+      const [r2Row] = await fx.rows(r2.movementId);
+      expect((await fx.openRows(fx.town, fx.shampoo)).map(row => [row._id, row.remainingQty, row.remainingValue]))
+        .toEqual([[r1Row._id, 6, 60_000], [r2Row._id, 10, 140_000]]);
+    }
+  });
+
+  it('T8: opening stock without a cost is missing until a person enters one', async () => {
+    const fx = await setup();
+    await fx.start(method);
+    const open = await fx.opening(fx.beach, fx.mask, 10);
+    expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: 10, value: 0, missingQty: 10, needsCost: true });
+    const needs = await fx.owner.query(sv.listNeedsCost, { branchId: fx.beach, paginationOpts: { numItems: 10, cursor: null } });
+    expect(needs.page).toEqual([expect.objectContaining({ itemLabel: 'Face mask · Face mask', kind: 'opening', remainingQty: 10, remainingValue: 0, cost: 'missing' })]);
+    const sale = await fx.move(fx.beach, fx.mask, -2, 'sale');
+    expect((await fx.rows(sale)).map(row => [row.value, row.cost])).toEqual([[0, 'missing']]);
+    const [row] = await fx.rows(open);
+    expect(await code(fx.owner.mutation(sv.enterCost, { branchId: fx.beach, layerId: row._id, unitCost: 10_000, per: 'pack', reason: 'Invoice found' }))).toBe('STOCK_PACK_UNKNOWN');
+    await expect(fx.owner.mutation(sv.enterCost, { branchId: fx.beach, layerId: row._id, unitCost: 10_000, per: 'unit', reason: 'Invoice found' }))
+      .resolves.toEqual({ revaluation: 80_000, units: 8 });
+    expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: 8, value: 80_000, missingQty: 0, needsCost: false });
+    expect((await fx.rows(sale)).map(item => [item.value, item.cost])).toEqual([[0, 'missing']]);
+    expect((await fx.rows(open)).find(item => item.source === 'revaluation')).toMatchObject({ value: 80_000, linkedLayerId: row._id, reason: 'Invoice found' });
+    expect(await code(fx.owner.mutation(sv.enterCost, { branchId: fx.beach, layerId: row._id, unitCost: 10_000, per: 'unit', reason: 'Again' }))).toBe('STOCK_COST_NOT_NEEDED');
+  });
+
+  it('T9: a receipt with its price to confirm is estimated at the last cost, then revalued per bottle', async () => {
+    const fx = await setup();
+    await fx.start(method);
+    await fx.receive(fx.town, fx.oil, 100, { unitCost: 45_000, pack: BOTTLE });
+    await fx.move(fx.town, fx.oil, -100, 'service_use');
+    const tbc = await fx.receive(fx.town, fx.oil, 1000, { pack: BOTTLE });
+    const [row] = await fx.rows(tbc.movementId);
+    expect(row).toMatchObject({ value: 45_000, cost: 'estimated', source: 'current' });
+    const use = await fx.move(fx.town, fx.oil, -400, 'service_use');
+    expect((await fx.rows(use)).map(item => [item.value, item.cost])).toEqual([[-18_000, 'estimated']]);
+    expect(await fx.owner.mutation(sv.enterCost, { branchId: fx.town, layerId: row._id, unitCost: 50_000, per: 'pack', reason: 'Invoice arrived' }))
+      .toEqual({ revaluation: 3_000, units: 600 });
+    expect(await fx.values(fx.town, fx.oil)).toMatchObject({ quantity: 600, value: 30_000, needsCost: false });
+  });
+
+  it('T13: retried receipts, sales and transfer receipts add no rows and change no totals', async () => {
+    const fx = await setup();
+    await fx.start(method);
+    const receipt = { branchId: fx.beach, reason: 'Delivery', lines: [{ variantId: fx.shampoo, accepted: 10, unitCost: 10_000 }], operationKey: 'retry-receipt' };
+    const first = await fx.owner.mutation(p.receiveWithoutOrder, receipt);
+    expect(await fx.owner.mutation(p.receiveWithoutOrder, receipt)).toEqual(first);
+    const sale = { branchId: fx.beach, variantId: fx.shampoo, delta: -2, kind: 'sale' as const, actor: 'till', sourceKey: 'retry-sale' };
+    const sold = await fx.t.run(ctx => writeStockMovement(ctx, sale));
+    expect(await fx.t.run(ctx => writeStockMovement(ctx, sale))).toEqual(sold);
+    const transferId = await fx.owner.mutation(transfers.createTransfer, {
+      originId: fx.beach, destinationId: fx.town, requestId: 'retry-transfer', lines: [{ variantId: fx.shampoo, quantity: 3 }],
+    });
+    await fx.owner.mutation(transfers.sendTransfer, { transferId, revision: 0 });
+    const line = (await fx.t.run(ctx => ctx.db.query('stockTransferLines').withIndex('by_transferId', q => q.eq('transferId', transferId)).first()))!;
+    const transferReceipt = { transferId, requestId: 'retry-receive', lines: [{ lineId: line._id, quantity: 3 }] };
+    const received = await fx.owner.mutation(transfers.receiveTransfer, transferReceipt);
+    const snapshot = () => fx.t.run(async ctx => ({
+      rows: (await ctx.db.query('stockValuationLayers').collect()).length,
+      values: (await ctx.db.query('stockValues').collect()).map(row => [row.branchId, row.quantity, row.value]),
+    }));
+    const before = await snapshot();
+    expect(await fx.owner.mutation(p.receiveWithoutOrder, receipt)).toEqual(first);
+    expect(await fx.t.run(ctx => writeStockMovement(ctx, sale))).toEqual(sold);
+    expect(await fx.owner.mutation(transfers.receiveTransfer, transferReceipt)).toBe(received);
+    expect(await snapshot()).toEqual(before);
+    expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 5, value: 50_000 });
+    expect(await fx.values(fx.town, fx.shampoo)).toMatchObject({ quantity: 3, value: 30_000 });
+  });
+
+  it('T10: after a random sequence of every movement kind, rows, balances and movement costs agree', async () => {
+    const fx = await setup();
+    await fx.start(method);
+    let seed = method === 'fifo' ? 17 : 29;
+    const random = (n: number) => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return seed % n; };
+    const sales: { id: Id<'stockMovements'>; branchId: Id<'branches'>; variantId: Id<'productVariants'>; left: number }[] = [];
+    const receipts: typeof sales = [];
+    const items = [fx.oil, fx.shampoo];
+    const onHand = async (branchId: Id<'branches'>, variantId: Id<'productVariants'>) => (await fx.t.run(ctx => ctx.db.query('stockLevels')
+      .withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique()))?.onHand ?? 0;
+    await fx.opening(fx.town, fx.shampoo, 4);
+    for (let step = 0; step < 36; step++) {
+      const branchId = random(3) === 0 ? fx.town : fx.beach;
+      const variantId = items[random(2)];
+      const quantity = 1 + random(40);
+      switch (random(12)) {
+        case 0: case 1: {
+          const posted = await fx.receive(branchId, variantId, quantity, random(4) === 0 ? {} : { unitCost: 1_000 + random(500) * 7 });
+          receipts.push({ id: posted.movementId, branchId, variantId, left: quantity });
+          break;
+        }
+        case 2: case 3: sales.push({ id: await fx.move(branchId, variantId, -quantity, 'sale'), branchId, variantId, left: quantity }); break;
+        case 4: await fx.move(branchId, variantId, -quantity, random(2) ? 'service_use' : 'write_off'); break;
+        case 5: await fx.move(branchId, variantId, random(2) ? quantity : -quantity, random(2) ? 'adjust' : 'count'); break;
+        case 6: {
+          const sale = sales.find(row => row.left > 0);
+          if (!sale) break;
+          const back = Math.min(sale.left, quantity);
+          sale.left -= back;
+          await fx.move(sale.branchId, sale.variantId, back, random(2) ? 'return' : 'taken_back', { originalMovementId: sale.id });
+          break;
+        }
+        case 7: {
+          const receipt = receipts.find(row => row.left > 0);
+          if (!receipt) break;
+          const out = Math.min(receipt.left, quantity);
+          receipt.left -= out;
+          await fx.move(receipt.branchId, receipt.variantId, -out, random(2) ? 'supplier_return' : 'correction', { originalMovementId: receipt.id });
+          break;
+        }
+        case 8: {
+          const sent = Math.min(quantity, await onHand(fx.beach, variantId));
+          if (sent <= 0) break;
+          const transferId = await fx.owner.mutation(transfers.createTransfer, {
+            originId: fx.beach, destinationId: fx.town, requestId: fx.key('transfer'), lines: [{ variantId, quantity: sent }],
+          });
+          await fx.owner.mutation(transfers.sendTransfer, { transferId, revision: 0 });
+          const line = (await fx.t.run(ctx => ctx.db.query('stockTransferLines').withIndex('by_transferId', q => q.eq('transferId', transferId)).first()))!;
+          const got = random(sent + 1);
+          if (got) await fx.owner.mutation(transfers.receiveTransfer, { transferId, requestId: fx.key('receive'), lines: [{ lineId: line._id, quantity: got }] });
+          if (got < sent && random(2)) {
+            await fx.owner.mutation(transfers.closeTransferShort, { transferId, requestId: fx.key('short'), reason: 'Short', reviewed: [{ lineId: line._id, quantity: sent - got }] });
+          }
+          break;
+        }
+        case 9: {
+          const needs = await fx.owner.query(sv.listNeedsCost, { branchId, paginationOpts: { numItems: 5, cursor: null } });
+          const row = needs.page[0];
+          if (row) await fx.owner.mutation(sv.enterCost, { branchId, layerId: row.layerId, unitCost: 1_234, per: 'unit', reason: 'Priced' });
+          break;
+        }
+        default: await fx.move(branchId, variantId, -quantity, 'sale');
+      }
+    }
+    const layers = await fx.t.run(ctx => ctx.db.query('stockValuationLayers').collect());
+    const totals = await fx.t.run(ctx => ctx.db.query('stockValues').collect());
+    for (const branchId of [fx.beach, fx.town]) {
+      for (const variantId of items) {
+        const total = totals.find(row => row.branchId === branchId && row.variantId === variantId);
+        const open = layers.filter(row => row.scope === 'branch' && row.open && row.branchId === branchId && row.variantId === variantId);
+        const quantity = total?.quantity ?? 0;
+        expect(open.reduce((sum, row) => sum + row.remainingQty, 0)).toBe(quantity);
+        expect(await onHand(branchId, variantId)).toBe(quantity);
+        if (quantity === 0) expect(total?.value ?? 0).toBe(0);
+        if (fifo) expect(open.reduce((sum, row) => sum + row.remainingValue, 0)).toBe(total?.value ?? 0);
+        // The running total is the sum of every row the item's movements wrote at the branch.
+        expect(layers.filter(row => row.scope === 'branch' && row.branchId === branchId && row.variantId === variantId)
+          .reduce((sum, row) => sum + row.value, 0)).toBe(total?.value ?? 0);
+      }
+    }
+    const transit = layers.filter(row => row.scope === 'transit');
+    expect(transit.reduce((sum, row) => sum + row.value, 0)).toBe(transit.filter(row => row.open).reduce((sum, row) => sum + row.remainingValue, 0));
+    expect(await fx.companyValue()).toBe(totals.reduce((sum, row) => sum + row.value, 0) + transit.filter(row => row.open).reduce((sum, row) => sum + row.remainingValue, 0));
+    for (const sale of sales.slice(0, 5)) {
+      const shown = await fx.owner.query(sv.movementCost, { branchId: sale.branchId, movementId: sale.id });
+      expect(shown?.value).toBe(await fx.cost(sale.id));
+    }
+  });
+});
+
+it('T3: pack rounding carries the order line\'s remainder, and the rows total the line\'s accepted value', async () => {
+  const fx = await setup();
+  await fx.start('fifo');
+  const pack = { label: 'Box of 3', size: 3 };
+  const supplierId = (await fx.owner.mutation(p.addSupplier, { branchId: fx.beach, name: 'Cotton Co', phone: '0800', operationKey: fx.key('supplier') })).id as Id<'suppliers'>;
+  const draft = await fx.owner.mutation(p.saveOrder, {
+    branchId: fx.beach, supplierId, lines: [{ variantId: fx.pads, quantity: 3, pack, unitCost: 10_000 }], operationKey: fx.key('order'),
+  });
+  const orderId = draft.id as Id<'purchaseOrders'>;
+  await fx.owner.mutation(p.issuePurchaseOrder, { orderId, expectedRevision: draft.revision!, operationKey: fx.key('issue') });
+  const values = [];
+  for (const accepted of [1, 2]) {
+    const detail = await fx.owner.query(p.order, { orderId });
+    const posted = await fx.owner.mutation(p.receivePurchaseOrder, {
+      orderId, expectedIssuedRevision: detail.order.issuedRevision, lines: [{ orderLineId: detail.lines[0]._id, accepted }], operationKey: fx.key('receive'),
+    });
+    const line = (await fx.t.run(ctx => ctx.db.query('supplierReceiptLines').withIndex('by_receiptId', q => q.eq('receiptId', posted.id as Id<'supplierReceipts'>)).first()))!;
+    values.push(await fx.cost(line.movementId!));
+  }
+  expect(values).toEqual([3_333, 6_667]);
+  expect((await fx.owner.query(p.order, { orderId })).lines[0].acceptedValue).toBe(10_000);
+  expect(await fx.values(fx.beach, fx.pads)).toMatchObject({ quantity: 3, value: 10_000 });
+});
+
+it('writes nothing for anyone who never starts valuation', async () => {
+  const fx = await setup();
+  await twoOilReceipts(fx);
+  await fx.move(fx.beach, fx.oil, -500, 'sale');
+  await fx.opening(fx.beach, fx.mask, 4, 1_000);
+  expect(await fx.t.run(ctx => ctx.db.query('stockValuationLayers').collect())).toEqual([]);
+  expect(await fx.t.run(ctx => ctx.db.query('stockValues').collect())).toEqual([]);
+  expect(await fx.owner.query(sv.overview, { branchId: fx.beach })).toMatchObject({ canRead: true, method: null, startedAt: null, backfill: null });
+});
+
+it('keeps the extra reads of a sale small once valuation runs', async () => {
+  const fx = await setup();
+  const sell = (sourceKey: string) => fx.t.run(async ctx => {
+    const budget = readBudget(ctx);
+    const before = { ranges: budget.ranges, documents: budget.documents };
+    await writeStockMovement(ctx, { branchId: fx.beach, variantId: fx.shampoo, delta: -1, kind: 'sale', actor: 'till', sourceKey });
+    return { ranges: budget.ranges - before.ranges, documents: budget.documents - before.documents };
+  });
+  for (let index = 0; index < 4; index++) await fx.receive(fx.beach, fx.shampoo, 5, { unitCost: 10_000 + index });
+  const off = await sell('sale-off');
+  await fx.start('fifo');
+  const on = await sell('sale-on');
+  // Progress, the item's running total, its open rows (one here) and nothing else.
+  expect(on.ranges - off.ranges).toBeLessThanOrEqual(3);
+  expect(on.documents - off.documents).toBeLessThanOrEqual(3);
+});
+
+it('T11: the backfill writes the same rows and totals as live valuation, and starts oversized items at a missing cost', async () => {
+  /** T1–T9's movements without the cost entries (they need valuation running), through their real commands. */
+  async function history(fx: Fixture) {
+    await twoOilReceipts(fx);
+    await fx.move(fx.beach, fx.oil, -1500, 'service_use');
+    const transferId = await fx.owner.mutation(transfers.createTransfer, {
+      originId: fx.beach, destinationId: fx.town, requestId: 'oil-to-town', lines: [{ variantId: fx.oil, quantity: 300 }],
+    });
+    await fx.owner.mutation(transfers.sendTransfer, { transferId, revision: 0 });
+    const line = (await fx.t.run(ctx => ctx.db.query('stockTransferLines').withIndex('by_transferId', q => q.eq('transferId', transferId)).first()))!;
+    await fx.owner.mutation(transfers.receiveTransfer, { transferId, requestId: 'town-receives', lines: [{ lineId: line._id, quantity: 250 }] });
+    await fx.owner.mutation(transfers.closeTransferShort, { transferId, requestId: 'close-short', reason: 'Leak', reviewed: [{ lineId: line._id, quantity: 50 }] });
+    await fx.move(fx.town, fx.oil, -400, 'service_use');
+    await fx.receive(fx.town, fx.oil, 1000, { unitCost: 60_000, pack: BOTTLE });
+    await fx.receive(fx.town, fx.oil, 500, { pack: BOTTLE });
+    await fx.receive(fx.beach, fx.shampoo, 5, { unitCost: 10_000 });
+    await fx.receive(fx.beach, fx.shampoo, 5, { unitCost: 14_000 });
+    const sale = await fx.move(fx.beach, fx.shampoo, -6, 'sale');
+    await fx.move(fx.beach, fx.shampoo, 3, 'return', { originalMovementId: sale });
+    const r1 = await fx.receive(fx.town, fx.shampoo, 10, { unitCost: 10_000 });
+    await fx.owner.mutation(p.supplierReturn, { receiptLineId: r1.lineId, quantity: 4, outcome: 'credit_expected', reason: 'Damaged', operationKey: fx.key('return') });
+    await fx.opening(fx.beach, fx.mask, 10);
+    await fx.opening(fx.town, fx.mask, 6, 9_000);
+    await fx.move(fx.beach, fx.mask, -2, 'sale');
+  }
+  /** Rows and totals with ids replaced by what they mean, so two databases compare. */
+  async function snapshot(fx: Fixture) {
+    return fx.t.run(async ctx => {
+      const names = new Map<string, string>([[fx.beach, 'beach'], [fx.town, 'town'], [fx.oil, 'oil'], [fx.shampoo, 'shampoo'], [fx.mask, 'mask'], [fx.pads, 'pads']]);
+      const movements = await ctx.db.query('stockMovements').collect();
+      const order = new Map(movements.map((row, index) => [row._id as string, index]));
+      const lines = new Map((await ctx.db.query('stockTransferLines').collect()).map((row, index) => [row._id as string, index]));
+      const layers = await ctx.db.query('stockValuationLayers').collect();
+      const byId = new Map(layers.map(row => [row._id as string, row]));
+      const describe = (row: Doc<'stockValuationLayers'>) => `${order.get(row.movementId)}:${row.scope}:${row.source}:${row.quantity}`;
+      return {
+        rows: layers.map(row => JSON.stringify([
+          row.scope, names.get(row.branchId), names.get(row.variantId), order.get(row.movementId), row.kind, row.quantity, row.value,
+          row.remainingQty, row.remainingValue, row.open, row.cost, row.source, row.linkedLayerId ? describe(byId.get(row.linkedLayerId)!) : null,
+          row.transferLineId ? lines.get(row.transferLineId) : null,
+        ])).sort(),
+        values: (await ctx.db.query('stockValues').collect()).map(row => JSON.stringify([
+          names.get(row.branchId), names.get(row.variantId), row.quantity, row.value, row.estimatedQty, row.missingQty, row.needsCost, row.lastCost ?? null, row.method,
+        ])).sort(),
+      };
+    });
+  }
+  for (const method of methods) {
+    const live = await setup();
+    await live.start(method);
+    await history(live);
+    const replayed = await setup();
+    await history(replayed);
+    await replayed.start(method);
+    expect(await replayed.t.run(ctx => ctx.db.query('stockValuationBackfill').first())).toMatchObject({ state: 'done', variantsDone: 4, oversized: [] });
+    const expected = await snapshot(live);
+    expect(expected.rows.length).toBeGreaterThan(20);
+    expect(await snapshot(replayed)).toEqual(expected);
+  }
+
+  // An item with more history than one backfill transaction holds starts from one missing row per branch.
+  const fx = await setup();
+  for (const delta of [5, 4, -2, 3]) await (delta > 0 ? fx.receive(fx.beach, fx.shampoo, delta, { unitCost: 10_000 }) : fx.move(fx.beach, fx.shampoo, delta, 'sale'));
+  await fx.receive(fx.beach, fx.oil, 10, { unitCost: 45_000, pack: BOTTLE });
+  // Older data whose balance doesn't match its movements starts the same way instead of stopping the backfill.
+  await fx.move(fx.town, fx.mask, 3, 'adjust');
+  await fx.t.run(async ctx => {
+    const level = (await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', fx.mask).eq('branchId', fx.town)).unique())!;
+    await ctx.db.patch(level._id, { onHand: 7 });
+  });
+  const view = await fx.owner.query(sv.overview, { branchId: fx.beach });
+  if (!view.canRead) throw new Error('The owner reads costs');
+  await fx.owner.mutation(sv.start, { method: 'fifo', reason: 'Accountant confirmed', settingsRevision: view.settingsRevision, key: 'oversized' });
+  await fx.t.mutation(internal.commerce.stockValuation.backfill, { maxMovements: 3 });
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await fx.t.run(ctx => ctx.db.query('stockValuationBackfill').first())).toMatchObject({ state: 'done', oversized: [fx.shampoo, fx.mask] });
+  expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 10, value: 0, missingQty: 10, needsCost: true });
+  expect(await fx.values(fx.town, fx.mask)).toMatchObject({ quantity: 7, value: 0, missingQty: 7, needsCost: true });
+  expect(await fx.values(fx.beach, fx.oil)).toMatchObject({ quantity: 10, value: 450, needsCost: false });
+  const needs = await fx.owner.query(sv.listNeedsCost, { branchId: fx.beach, paginationOpts: { numItems: 10, cursor: null } });
+  expect(needs.page.map(row => [row.sku, row.remainingQty, row.cost])).toEqual([['SHA-1', 10, 'missing']]);
+  const everywhere = await fx.owner.query(sv.listNeedsCost, { branchId: fx.beach, allBranches: true, paginationOpts: { numItems: 10, cursor: null } });
+  expect(everywhere.page.map(row => [row.branchName, row.sku, row.remainingQty]).sort()).toEqual([['beach-shop', 'SHA-1', 10], ['town-shop', 'MASK-1', 7]]);
+  expect(await fx.owner.query(sv.overview, { branchId: fx.beach })).toMatchObject({ backfill: { state: 'done', oversized: 2 } });
+});
+
+it('T12: only the owner starts valuation, the method locks, and only cost readers of the branch see costs', async () => {
+  const fx = await setup();
+  const view = await fx.owner.query(sv.overview, { branchId: fx.beach });
+  if (!view.canRead) throw new Error('The owner reads costs');
+  const startArgs = { method: 'fifo' as const, reason: 'Accountant confirmed', settingsRevision: view.settingsRevision, key: 'first-start' };
+  await expect(fx.as('lead').mutation(sv.start, startArgs)).rejects.toThrow();
+  const started = await fx.owner.mutation(sv.start, startArgs);
+  expect(started).toMatchObject({ method: 'fifo', startedAt: expect.any(Number) });
+  // The same start retried replays; any other start is refused.
+  expect(await fx.owner.mutation(sv.start, startArgs)).toEqual(started);
+  expect(await code(fx.owner.mutation(sv.start, { ...startArgs, method: 'average', key: 'second-start' }))).toBe('STOCK_COSTING_LOCKED');
+  expect(await code(fx.owner.mutation(sv.start, { ...startArgs, key: 'third-start' }))).toBe('STOCK_COSTING_LOCKED');
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await fx.owner.query(sv.overview, { branchId: fx.beach })).toMatchObject({ canRead: true, method: 'fifo', since: started.startedAt, backfill: { state: 'done' } });
+
+  // Cashiers and receivers see no costs; a stock lead only at their own branch; All branches is the owner's.
+  for (const name of ['cashier', 'receiver']) {
+    expect(await fx.as(name).query(sv.overview, { branchId: fx.beach })).toEqual({ canRead: false, isOwner: false });
+    expect(await code(fx.as(name).query(sv.totals, { branchId: fx.beach }))).toBe('STOCK_FORBIDDEN');
+  }
+  const lead = fx.as('lead');
+  await expect(lead.query(sv.totals, { branchId: fx.town })).resolves.toMatchObject({ value: 0, units: 0, inTransit: null });
+  expect(await code(lead.query(sv.totals, { branchId: fx.beach }))).toBe('STOCK_FORBIDDEN');
+  expect(await code(lead.query(sv.listItems, { branchId: fx.town, allBranches: true, paginationOpts: { numItems: 5, cursor: null } }))).toBe('STOCK_FORBIDDEN');
+  expect(await code(lead.query(sv.listNeedsCost, { branchId: fx.beach, paginationOpts: { numItems: 5, cursor: null } }))).toBe('STOCK_FORBIDDEN');
+
+  // The settings history shows the start with its reason.
+  const settingsId = (await fx.t.run(ctx => ctx.db.query('commerceSettings').first()))!._id;
+  const history = await fx.owner.query(api.commerce.history.staffPage, { target: { targetType: 'settings', targetId: settingsId }, paginationOpts: { numItems: 5, cursor: null } });
+  expect(history.page).toHaveLength(1);
+  expect(JSON.stringify(history.page[0])).toContain('Accountant confirmed');
+  // The adjustment audit keeps the method, when and by whom (not the change list itself).
+  const audit = await fx.t.run(ctx => ctx.db.query('commerceAdjustments').collect());
+  expect(audit.map(row => row.after)).toEqual([{ stockCosting: { method: 'fifo', startedAt: started.startedAt, startedBy: OWNER, changes: 0 } }]);
+});
+
+it('records an approved method change for the start of a month, then merges each item at the effective date', async () => {
+  const fx = await setup();
+  await fx.start('fifo');
+  await twoOilReceipts(fx);
+  const now = Date.now();
+  const today = resortLocalParts(now).date;
+  const [year, month] = today.split('-').map(Number);
+  const nextMonth = `${month === 12 ? year + 1 : year}-${String(month === 12 ? 1 : month + 1).padStart(2, '0')}-01`;
+  const change = { ownerEmail: OWNER, to: 'average' as const, effectiveAt: resortMidnight(nextMonth), approvalRef: 'RD-2026-001', reason: 'Approved by the Revenue Department' };
+  expect(await code(fx.t.mutation(internal.commerce.stockValuation.changeMethod, { ...change, effectiveAt: resortMidnight(resortTodayIso()) + 3_600_000 }))).toBe('INVALID_EFFECTIVE_DATE');
+  expect(await code(fx.t.mutation(internal.commerce.stockValuation.changeMethod, { ...change, ownerEmail: 'lead@example.com' }))).toBe('STOCK_FORBIDDEN');
+  await fx.t.mutation(internal.commerce.stockValuation.changeMethod, change);
+  expect(await code(fx.t.mutation(internal.commerce.stockValuation.changeMethod, { ...change, approvalRef: 'RD-2026-002' }))).toBe('STOCK_COSTING_CHANGE_PENDING');
+  expect(await fx.owner.query(sv.overview, { branchId: fx.beach })).toMatchObject({ method: 'fifo', pendingChange: { to: 'average', effectiveAt: change.effectiveAt } });
+
+  // The effective date arrives: the scheduled merge turns the item's open rows into one average row, value unchanged.
+  await fx.t.run(async ctx => {
+    const settings = (await ctx.db.query('commerceSettings').first())!;
+    await ctx.db.patch(settings._id, { stockCosting: { ...settings.stockCosting!, changes: settings.stockCosting!.changes!.map(item => ({ ...item, effectiveAt: now - 1 })) } });
+  });
+  await fx.t.mutation(internal.commerce.stockValuation.mergeMethod, { cursor: null });
+  expect(await fx.values(fx.beach, fx.oil)).toMatchObject({ quantity: 3000, value: 142_000, method: 'average' });
+  expect((await fx.openRows(fx.beach, fx.oil)).map(row => [row.source, row.remainingQty, row.remainingValue])).toEqual([['method', 3000, 142_000]]);
+  const use = await fx.move(fx.beach, fx.oil, -1500, 'service_use');
+  expect(await fx.cost(use)).toBe(-71_000);
+});
+
+it('values a real checkout sale once valuation runs, and a retried settle adds nothing', async () => {
+  const fx = await setup();
+  await fx.start('average');
+  await fx.receive(fx.beach, fx.shampoo, 4, { unitCost: 10_000 });
+  // Starting valuation saved the settings, so the till loads their current revision.
+  const loadedRevision = (await fx.t.run(ctx => ctx.db.query('commerceSettings').first()))!.revision;
+  const { tillId } = await fx.owner.mutation(api.commerce.paymentCutover.acknowledge, { deviceKey: 'valuation-payment-device-01', loadedMode: 'attempts', loadedRevision });
+  const load = { tillId, deviceKey: 'valuation-payment-device-01', loadedMode: 'attempts' as const, loadedRevision };
+  const { orderId } = await fx.owner.mutation(api.pos.retail.add, { branchId: fx.beach, variantId: fx.shampoo, quantity: 3, expectedPrice: 30000, clientKey: 'valuation-sale-line' });
+  const order = (await fx.t.run(ctx => ctx.db.get(orderId)))!;
+  const opened = await fx.owner.mutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt, {
+    orderId, tillId, tabKey: 'valuation-tab-position', load, clientKey: 'valuation-sale-payment', expectedRevision: order.revision, expectedDue: order.due,
+    businessDate: resortTodayIso(), customers: [], vouchers: [], legs: [{ key: 'card', method: 'card', amount: order.due }],
+  });
+  if (opened.status !== 'ready') throw new Error(JSON.stringify(opened));
+  const attempt = { attemptId: opened.attempt.attemptId, ownerRevision: opened.attempt.ownerRevision, tillId, tabKey: 'valuation-tab-position' };
+  await fx.owner.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, { ...attempt, load, legKey: 'card' });
+  await fx.owner.mutation(api.pos.commands.recordPaymentLeg.recordPaymentLeg, { ...attempt, legKey: 'card', outcome: 'taken' });
+  await expect(fx.owner.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, attempt)).resolves.toMatchObject({ status: 'settled', replayed: false });
+  const count = () => fx.t.run(async ctx => (await ctx.db.query('stockValuationLayers').collect()).length);
+  const rowsAfterSale = await count();
+  await expect(fx.owner.mutation(api.pos.commands.settleOrder.settlePaymentAttempt, attempt)).resolves.toMatchObject({ replayed: true });
+  expect(await count()).toBe(rowsAfterSale);
+  const sale = (await fx.t.run(ctx => ctx.db.query('stockMovements').withIndex('by_branch_and_date', q => q.eq('branchId', fx.beach)).collect())).find(row => row.kind === 'sale')!;
+  expect(await fx.cost(sale._id)).toBe(-30_000);
+  expect(await fx.values(fx.beach, fx.shampoo)).toMatchObject({ quantity: 1, value: 10_000 });
+});
+
+it('lists items with their flags and totals for the branch, and every branch for the owner', async () => {
+  const fx = await setup();
+  await fx.start('fifo');
+  await twoOilReceipts(fx);
+  await fx.opening(fx.town, fx.mask, 6);
+  await fx.move(fx.town, fx.shampoo, -2, 'sale');
+  const page = { paginationOpts: { numItems: 10, cursor: null } };
+  expect(await fx.owner.query(sv.totals, { branchId: fx.town })).toEqual({ value: 0, units: 4, needsCost: 1, belowZero: 1, inTransit: null, partial: false });
+  expect(await fx.owner.query(sv.totals, { branchId: fx.beach, allBranches: true })).toEqual({
+    value: 142_000, units: 3004, needsCost: 1, belowZero: 1, inTransit: { value: 0, units: 0 }, partial: false,
+  });
+  const town = await fx.owner.query(sv.listItems, { branchId: fx.town, ...page });
+  expect(town.page.map(row => [row.sku, row.quantity, row.value, row.missingQty]).sort()).toEqual([['MASK-1', 6, 0, 6], ['SHA-1', -2, 0, 0]]);
+  expect((await fx.owner.query(sv.listItems, { branchId: fx.town, flag: 'belowZero', ...page })).page.map(row => row.sku)).toEqual(['SHA-1']);
+  expect((await fx.owner.query(sv.listItems, { branchId: fx.town, flag: 'needsCost', ...page })).page.map(row => row.sku)).toEqual(['MASK-1']);
+  const everywhere = await fx.owner.query(sv.listItems, { branchId: fx.beach, allBranches: true, ...page });
+  expect(everywhere.page.map(row => [row.branchName, row.sku]).sort()).toEqual([['beach-shop', 'OIL-1'], ['town-shop', 'MASK-1'], ['town-shop', 'SHA-1']]);
+  const found = await fx.owner.query(sv.listItems, { branchId: fx.beach, search: 'oil', ...page });
+  expect(found.page).toEqual([expect.objectContaining({ sku: 'OIL-1', stockUnit: 'ml', purchasePack: BOTTLE, quantity: 3000, value: 142_000 })]);
+});

@@ -1,6 +1,7 @@
 import { v, type Infer } from 'convex/values';
 import { commerceTermsFields } from '../shared/commerce/validators';
 import { stockSellMode } from '../shared/commerce/stock';
+import { stockCostMethod } from '../shared/commerce/stockCost';
 
 export {
   adjustmentConsent, adjustmentEffect, adjustmentFields, adjustmentKind, adjustmentTarget, adjustmentTargets,
@@ -126,6 +127,19 @@ export const commerceSettingsFields = {
   stockGoLive: v.optional(v.object({
     at: v.number(), by: v.string(), key: v.string(), products: saleSwitch,
     startModes: v.array(v.object({ branchId: v.id('branches'), sellMode: stockSellMode })),
+  })),
+  /**
+   * Stock valuation (B1): the company's one cost method. It locks when the owner starts valuation (`startedAt`).
+   * A later change needs the Revenue Department's approval: an operator records it with its approval reference and
+   * a future period start, and it takes effect then (`changes`).
+   */
+  stockCosting: v.optional(v.object({
+    method: stockCostMethod,
+    startedAt: v.optional(v.number()), startedBy: v.optional(v.string()),
+    changes: v.optional(v.array(v.object({
+      from: stockCostMethod, to: stockCostMethod, effectiveAt: v.number(),
+      approvalRef: v.string(), reason: v.string(), by: v.string(), at: v.number(),
+    }))),
   })),
 };
 
