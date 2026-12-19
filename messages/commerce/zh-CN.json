@@ -1823,6 +1823,11 @@
           "losses": "损耗"
         }
       },
+      "costQuality": {
+        "missing": "无成本",
+        "estimated": "估算",
+        "showNeedsCost": "查看需要成本的商品"
+      },
       "margins": {
         "period": "期间",
         "periods": {
@@ -1831,6 +1836,8 @@
           "last3": "近 3 个月",
           "last12": "近 12 个月"
         },
+        "aboutReport": "关于毛利",
+        "toDate": "{date}（截至今天）",
         "intro": "仅本门店的零售：收银时售出的商品，不含服务、套餐和挂房账。收入为折扣后、不含增值税的金额。退货计入退货当月。",
         "introAll": "所有门店的零售（每件商品各门店合计）：收银时售出的商品，不含服务、套餐和挂房账。收入为折扣后、不含增值税的金额。退货计入退货当月。",
         "loading": "正在加载毛利",
@@ -1845,15 +1852,10 @@
         "marginPercent": "毛利率",
         "item": "商品",
         "unitsSold": "售出数量",
-        "rowSummary": "售出 {quantity} · 收入 {amount} · 成本 {total}",
-        "flags": {
-          "label": "提示",
-          "missing": "缺少成本",
-          "estimated": "估算成本"
-        },
+        "rowSummary": "售出 {quantity} · 收入 {revenue} · 成本 {cost}",
         "incomplete": {
           "title": "部分毛利尚未确定",
-          "body": "{count, plural, other {# 件商品}}有按估算成本或无成本记录的销售，因此显示的毛利并非最终数字。"
+          "body": "{count, plural, other {# 件商品}}按估算成本或在未记录成本的情况下售出。之后录入的成本只适用于现有库存，不追溯到以往销售。"
         },
         "filling": {
           "title": "正在补入以往销售",
@@ -1861,13 +1863,25 @@
         },
         "partial": {
           "title": "合计不完整",
-          "body": "此期间的销售行太多，无法一次合计，因此合计只计入了一部分。请选择更短的期间或单个门店。"
+          "months": "此期间按商品按月的合计超过 {max, number} 条，无法一次加总，因此这些合计只覆盖 {date}。请选择更短的期间。",
+          "month": "{date}的商品合计超过 {max, number} 条，无法一次加总，因此这些合计只计入其中一部分。",
+          "branch": "选择单个门店可加总更多。"
         },
         "empty": "此期间没有零售销售。",
-        "more": "显示收入最高的 {count, number} 件商品。另有 {n, plural, other {# 件商品}}已计入合计。"
+        "more": "显示收入最高的 {count, number} 件商品。另有 {n, plural, other {# 件商品}}已计入合计。",
+        "stalled": {
+          "title": "补入以往销售已停止",
+          "owner": "较早销售的毛利已停止补入，因此这些合计可能缺少部分销售。继续后将从停止处接着补入。",
+          "ask": "较早销售的毛利已停止补入，因此这些合计可能缺少部分销售。请店主在此页面继续。",
+          "resume": "继续",
+          "resumed": "已继续补入以往销售。",
+          "failed": "无法继续，请重试。"
+        },
+        "pickups": "不包括价格区间的取货（先付定金，取货时定价）。"
       },
       "losses": {
         "month": "月份",
+        "aboutReport": "关于损耗",
         "intro": "按原因列出报废、下调、盘亏和运输途中丢失的库存。找回的库存（盘盈或加回）单独显示，净损耗为损耗减去找回。销售、服务耗用和退给供应商不算损耗。",
         "loading": "正在加载损耗",
         "notStarted": "开始库存计价后即可查看损耗。",
@@ -1878,23 +1892,24 @@
         "foundInfo": "盘盈或加回库存的数量的价值。",
         "aboutFound": "关于找回的库存",
         "net": "净损耗",
+        "netGain": "净增加",
+        "netColumn": "净损耗（损耗 − 找回）",
         "movements": "变动",
         "reason": "原因",
-        "kind": "类型",
         "branch": "门店",
-        "flags": "提示",
         "noReason": "未填写原因",
         "lostInTransit": "运输途中丢失",
         "movementCount": "{count, plural, other {# 条变动}}",
-        "lostFound": "损耗 {amount} · 找回 {total}",
+        "lostFound": "损耗 {lost} · 找回 {found}",
         "incomplete": {
           "title": "部分金额尚未确定",
-          "body": "{count, plural, other {# 条变动}}按估算成本或无成本计价，因此显示的金额并非最终数字。"
+          "body": "{count, plural, other {# 条变动}}按估算成本或在未记录成本的情况下计价。之后为找回的库存录入成本，会在此更新其金额。"
         },
         "partial": {
           "title": "合计不完整",
           "branch": "{date}的库存变动超出单份报表可合计的数量，因此合计只覆盖当月的一部分。",
-          "all": "{date}各门店的库存变动超出单份报表可合计的数量，因此合计只覆盖当月的一部分。请选择单个门店查看其完整合计。"
+          "all": "{date}各门店的库存变动超出单份报表可合计的数量，因此合计只覆盖当月的一部分。请选择单个门店查看其完整合计。",
+          "some": "{date}各门店的库存变动超出单份报表可合计的数量，因此合计完整计入{branch}，其余只计入一部分。请选择单个门店查看其完整合计。"
         },
         "empty": "{date}没有库存损耗或找回。",
         "reconcile": "每一行都与按相同门店、月份、类型和原因筛选的“动态”记录一致。",
@@ -1917,7 +1932,8 @@
           "verified_count": "已核实盘点",
           "count_variance": "盘点差异",
           "verified_lot_count": "已核实批次盘点",
-          "correction": "更正"
+          "correction": "更正",
+          "opening_stock": "期初库存"
         }
       },
       "compare": {

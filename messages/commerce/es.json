@@ -1823,6 +1823,11 @@
           "losses": "Pérdidas"
         }
       },
+      "costQuality": {
+        "missing": "Sin costo",
+        "estimated": "Estimado",
+        "showNeedsCost": "Ver artículos sin costo"
+      },
       "margins": {
         "period": "Periodo",
         "periods": {
@@ -1831,6 +1836,8 @@
           "last3": "Últimos 3 meses",
           "last12": "Últimos 12 meses"
         },
+        "aboutReport": "Acerca de los márgenes",
+        "toDate": "{date}, hasta hoy",
         "intro": "Ventas minoristas de esta sucursal: productos vendidos en caja, no servicios, paquetes ni cargos a habitación. Los ingresos son después de descuentos y sin IVA. Las devoluciones cuentan en el mes en que se hicieron.",
         "introAll": "Ventas minoristas de todas las sucursales, sumando cada artículo: productos vendidos en caja, no servicios, paquetes ni cargos a habitación. Los ingresos son después de descuentos y sin IVA. Las devoluciones cuentan en el mes en que se hicieron.",
         "loading": "Cargando márgenes",
@@ -1845,15 +1852,10 @@
         "marginPercent": "Margen %",
         "item": "Artículo",
         "unitsSold": "Unidades vendidas",
-        "rowSummary": "{quantity} vendidas · ingresos {amount} · costo {total}",
-        "flags": {
-          "label": "Avisos",
-          "missing": "Sin costo",
-          "estimated": "Costo estimado"
-        },
+        "rowSummary": "{quantity} vendidas · ingresos {revenue} · costo {cost}",
         "incomplete": {
           "title": "Algunos márgenes no son definitivos",
-          "body": "{count, plural, one {# artículo tiene} other {# artículos tienen}} ventas con costo estimado o sin costo, así que el margen mostrado no es definitivo."
+          "body": "{count, plural, one {# artículo se vendió} other {# artículos se vendieron}} con costo estimado o sin costo registrado. Los costos introducidos después se aplican al stock disponible, no a las ventas pasadas."
         },
         "filling": {
           "title": "Añadiendo ventas anteriores",
@@ -1861,13 +1863,25 @@
         },
         "partial": {
           "title": "Los totales están incompletos",
-          "body": "Este periodo tiene demasiadas filas de ventas para sumarlas de una vez, así que los totales cuentan solo una parte. Elige un periodo más corto o una sucursal."
+          "months": "Este período tiene más de {max, number} totales por artículo y mes para sumar a la vez, así que estos totales cubren solo {date}. Elige un período más corto.",
+          "month": "{date} tiene más de {max, number} totales por artículo para sumar a la vez, así que estos totales cuentan solo una parte.",
+          "branch": "Elige una sucursal para sumar más."
         },
         "empty": "No hay ventas minoristas en este periodo.",
-        "more": "Se muestran los {count, number} artículos con más ingresos. {n, plural, one {# artículo más está incluido} other {# artículos más están incluidos}} en los totales."
+        "more": "Se muestran los {count, number} artículos con más ingresos. {n, plural, one {# artículo más está incluido} other {# artículos más están incluidos}} en los totales.",
+        "stalled": {
+          "title": "Se detuvo la incorporación de ventas anteriores",
+          "owner": "Los márgenes de ventas anteriores dejaron de completarse, así que estos totales pueden omitir algunas. Reanuda para continuar donde se detuvo.",
+          "ask": "Los márgenes de ventas anteriores dejaron de completarse, así que estos totales pueden omitir algunas. Pide al propietario que lo reanude aquí.",
+          "resume": "Reanudar",
+          "resumed": "Se reanudó la incorporación de ventas anteriores.",
+          "failed": "No se pudo reanudar. Inténtalo de nuevo."
+        },
+        "pickups": "No se incluyen las recogidas con precio por rango (primero un depósito, el precio se fija al recoger)."
       },
       "losses": {
         "month": "Mes",
+        "aboutReport": "Acerca de las pérdidas",
         "intro": "Inventario dado de baja, ajustado a la baja, faltante en el conteo o perdido en tránsito, por motivo. El inventario encontrado (sobrante en el conteo o devuelto) se muestra aparte, y la pérdida neta es lo perdido menos lo encontrado. Las ventas, el uso en servicios y las devoluciones a proveedores no son pérdidas.",
         "loading": "Cargando pérdidas",
         "notStarted": "Las pérdidas aparecen cuando se inicia la valoración.",
@@ -1878,23 +1892,24 @@
         "foundInfo": "Lo que valen las unidades sobrantes en el conteo o devueltas al inventario.",
         "aboutFound": "Sobre el inventario encontrado",
         "net": "Pérdida neta",
+        "netGain": "Ganancia neta",
+        "netColumn": "Pérdida neta (perdido − encontrado)",
         "movements": "Movimientos",
         "reason": "Motivo",
-        "kind": "Tipo",
         "branch": "Sucursal",
-        "flags": "Avisos",
         "noReason": "Sin motivo",
         "lostInTransit": "Perdido en tránsito",
         "movementCount": "{count, plural, one {# movimiento} other {# movimientos}}",
-        "lostFound": "Perdido {amount} · encontrado {total}",
+        "lostFound": "Perdido {lost} · encontrado {found}",
         "incomplete": {
           "title": "Algunos valores no son definitivos",
-          "body": "{count, plural, one {# movimiento se valoró} other {# movimientos se valoraron}} con costo estimado o sin costo, así que el valor mostrado no es definitivo."
+          "body": "{count, plural, one {# movimiento se valoró} other {# movimientos se valoraron}} con costo estimado o sin costo registrado. Un costo introducido después para stock encontrado actualiza aquí su valor."
         },
         "partial": {
           "title": "Los totales están incompletos",
           "branch": "En {date} hay más movimientos de inventario de los que un informe puede sumar, así que los totales cuentan solo parte del mes.",
-          "all": "En {date} hay más movimientos de inventario entre sucursales de los que un informe puede sumar, así que los totales cuentan solo parte del mes. Elige una sucursal para ver su total completo."
+          "all": "En {date} hay más movimientos de inventario entre sucursales de los que un informe puede sumar, así que los totales cuentan solo parte del mes. Elige una sucursal para ver su total completo.",
+          "some": "En {date} hay más movimientos de inventario entre sucursales de los que un informe puede sumar, así que los totales cuentan {branch} completo y solo parte del resto. Elige una sucursal para ver su total completo."
         },
         "empty": "No se perdió ni se encontró inventario en {date}.",
         "reconcile": "Cada fila coincide con Actividad filtrada por la misma sucursal, mes, tipo y motivo.",
@@ -1917,7 +1932,8 @@
           "verified_count": "Conteo verificado",
           "count_variance": "Diferencia de conteo",
           "verified_lot_count": "Conteo de lote verificado",
-          "correction": "Corrección"
+          "correction": "Corrección",
+          "opening_stock": "Stock inicial"
         }
       },
       "compare": {

@@ -1823,6 +1823,11 @@
           "losses": "Losses"
         }
       },
+      "costQuality": {
+        "missing": "No cost",
+        "estimated": "Estimated",
+        "showNeedsCost": "Show Needs a cost"
+      },
       "margins": {
         "period": "Period",
         "periods": {
@@ -1831,6 +1836,8 @@
           "last3": "Last 3 months",
           "last12": "Last 12 months"
         },
+        "aboutReport": "About margins",
+        "toDate": "{date}, through today",
         "intro": "Retail sales at this branch: products sold at checkout, not services, packages or room bills. Revenue is after discounts and excludes VAT. Returns count in the month they were made.",
         "introAll": "Retail sales at all branches, each item's branches added together: products sold at checkout, not services, packages or room bills. Revenue is after discounts and excludes VAT. Returns count in the month they were made.",
         "loading": "Loading margins",
@@ -1845,15 +1852,10 @@
         "marginPercent": "Margin %",
         "item": "Item",
         "unitsSold": "Units sold",
-        "rowSummary": "{quantity} sold · revenue {amount} · cost {total}",
-        "flags": {
-          "label": "Flags",
-          "missing": "Missing cost",
-          "estimated": "Estimated cost"
-        },
+        "rowSummary": "{quantity} sold · revenue {revenue} · cost {cost}",
         "incomplete": {
           "title": "Some margins aren't final",
-          "body": "{count, plural, one {# item has} other {# items have}} sales costed at an estimate or with no cost, so the margin shown isn't final."
+          "body": "{count, plural, one {# item was} other {# items were}} sold at an estimated cost, or with no cost recorded. Costs entered later apply to stock on hand, not to past sales."
         },
         "filling": {
           "title": "Adding past sales",
@@ -1861,13 +1863,25 @@
         },
         "partial": {
           "title": "Totals are incomplete",
-          "body": "This period has too many sales rows to total at once, so these totals count only part of it. Choose a shorter period or one branch."
+          "months": "This period has more than {max, number} item totals by month to add up at once, so these totals cover {date} only. Choose a shorter period.",
+          "month": "{date} has more than {max, number} item totals to add up at once, so these totals count only part of it.",
+          "branch": "Choose one branch to total more."
         },
         "empty": "No retail sales in this period.",
-        "more": "Showing the {count, number} items with the most revenue. {n, plural, one {# more item is} other {# more items are}} counted in the totals."
+        "more": "Showing the {count, number} items with the most revenue. {n, plural, one {# more item is} other {# more items are}} counted in the totals.",
+        "stalled": {
+          "title": "Adding past sales has stopped",
+          "owner": "Margins for earlier sales stopped filling in, so these totals may leave some out. Resume to carry on where it stopped.",
+          "ask": "Margins for earlier sales stopped filling in, so these totals may leave some out. Ask the owner to resume it here.",
+          "resume": "Resume",
+          "resumed": "Adding past sales again.",
+          "failed": "Couldn't resume. Try again."
+        },
+        "pickups": "Range-priced pickups (a deposit first, the price set at pickup) are not included."
       },
       "losses": {
         "month": "Month",
+        "aboutReport": "About losses",
         "intro": "Stock written off, adjusted down, counted short or lost in transit, by reason. Stock found (counted over or added back) is shown apart, and net loss is lost minus found. Sales, service use and supplier returns are not losses.",
         "loading": "Loading losses",
         "notStarted": "Losses appear once valuation has started.",
@@ -1878,23 +1892,24 @@
         "foundInfo": "What the units counted over or added back are worth.",
         "aboutFound": "About found stock",
         "net": "Net loss",
+        "netGain": "Net gain",
+        "netColumn": "Net loss (lost − found)",
         "movements": "Movements",
         "reason": "Reason",
-        "kind": "Type",
         "branch": "Branch",
-        "flags": "Flags",
         "noReason": "No reason given",
         "lostInTransit": "Lost in transit",
         "movementCount": "{count, plural, one {# movement} other {# movements}}",
-        "lostFound": "Lost {amount} · found {total}",
+        "lostFound": "Lost {lost} · found {found}",
         "incomplete": {
           "title": "Some values aren't final",
-          "body": "{count, plural, one {# movement was} other {# movements were}} costed at an estimate or with no cost, so the value shown isn't final."
+          "body": "{count, plural, one {# movement was} other {# movements were}} valued at an estimated cost, or with no cost recorded. A cost entered later for stock that was found updates its value here."
         },
         "partial": {
           "title": "Totals are incomplete",
           "branch": "{date} has more stock movements than one report can total, so these totals count only part of the month.",
-          "all": "{date} has more stock movements across branches than one report can total, so these totals count only part of the month. Choose one branch for its full total."
+          "all": "{date} has more stock movements across branches than one report can total, so these totals count only part of the month. Choose one branch for its full total.",
+          "some": "{date} has more stock movements across branches than one report can total, so these totals count {branch} in full and only part of the rest. Choose one branch for its full total."
         },
         "empty": "No stock was lost or found in {date}.",
         "reconcile": "Each row matches Activity filtered by the same branch, month, type and reason.",
@@ -1917,7 +1932,8 @@
           "verified_count": "Verified count",
           "count_variance": "Count variance",
           "verified_lot_count": "Verified lot count",
-          "correction": "Correction"
+          "correction": "Correction",
+          "opening_stock": "Opening stock"
         }
       },
       "compare": {

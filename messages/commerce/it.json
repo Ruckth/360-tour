@@ -1823,6 +1823,11 @@
           "losses": "Perdite"
         }
       },
+      "costQuality": {
+        "missing": "Senza costo",
+        "estimated": "Stimato",
+        "showNeedsCost": "Mostra costi da inserire"
+      },
       "margins": {
         "period": "Periodo",
         "periods": {
@@ -1831,6 +1836,8 @@
           "last3": "Ultimi 3 mesi",
           "last12": "Ultimi 12 mesi"
         },
+        "aboutReport": "Informazioni sui margini",
+        "toDate": "{date}, fino a oggi",
         "intro": "Vendite al dettaglio di questa filiale: prodotti venduti in cassa, esclusi servizi, pacchetti e addebiti in camera. I ricavi sono al netto degli sconti e IVA esclusa. I resi contano nel mese in cui sono stati fatti.",
         "introAll": "Vendite al dettaglio di tutte le filiali, sommate per articolo: prodotti venduti in cassa, esclusi servizi, pacchetti e addebiti in camera. I ricavi sono al netto degli sconti e IVA esclusa. I resi contano nel mese in cui sono stati fatti.",
         "loading": "Caricamento dei margini",
@@ -1845,15 +1852,10 @@
         "marginPercent": "Margine %",
         "item": "Articolo",
         "unitsSold": "Unità vendute",
-        "rowSummary": "{quantity} vendute · ricavi {amount} · costo {total}",
-        "flags": {
-          "label": "Avvisi",
-          "missing": "Costo mancante",
-          "estimated": "Costo stimato"
-        },
+        "rowSummary": "{quantity} vendute · ricavi {revenue} · costo {cost}",
         "incomplete": {
           "title": "Alcuni margini non sono definitivi",
-          "body": "{count, plural, one {# articolo ha} other {# articoli hanno}} vendite a costo stimato o senza costo, quindi il margine mostrato non è definitivo."
+          "body": "{count, plural, one {# articolo è stato venduto} other {# articoli sono stati venduti}} a costo stimato o senza costo registrato. I costi inseriti in seguito valgono per le giacenze, non per le vendite passate."
         },
         "filling": {
           "title": "Aggiunta delle vendite passate",
@@ -1861,13 +1863,25 @@
         },
         "partial": {
           "title": "I totali sono incompleti",
-          "body": "Questo periodo ha troppe righe di vendita da sommare in una volta, quindi i totali ne contano solo una parte. Scegli un periodo più breve o una filiale."
+          "months": "Questo periodo ha più di {max, number} totali per articolo e mese da sommare insieme, quindi questi totali coprono solo {date}. Scegli un periodo più breve.",
+          "month": "{date} ha più di {max, number} totali per articolo da sommare insieme, quindi questi totali ne contano solo una parte.",
+          "branch": "Scegli una filiale per sommarne di più."
         },
         "empty": "Nessuna vendita al dettaglio in questo periodo.",
-        "more": "Sono mostrati i {count, number} articoli con più ricavi. {n, plural, one {# altro articolo è incluso} other {Altri # articoli sono inclusi}} nei totali."
+        "more": "Sono mostrati i {count, number} articoli con più ricavi. {n, plural, one {# altro articolo è incluso} other {Altri # articoli sono inclusi}} nei totali.",
+        "stalled": {
+          "title": "L'aggiunta delle vendite passate si è fermata",
+          "owner": "I margini delle vendite precedenti non si completano più, quindi questi totali possono ometterne alcune. Riprendi per continuare da dove si è fermata.",
+          "ask": "I margini delle vendite precedenti non si completano più, quindi questi totali possono ometterne alcune. Chiedi al titolare di riprenderla qui.",
+          "resume": "Riprendi",
+          "resumed": "L'aggiunta delle vendite passate è ripresa.",
+          "failed": "Impossibile riprendere. Riprova."
+        },
+        "pickups": "I ritiri a prezzo variabile (prima un acconto, il prezzo fissato al ritiro) non sono inclusi."
       },
       "losses": {
         "month": "Mese",
+        "aboutReport": "Informazioni sulle perdite",
         "intro": "Merce eliminata, rettificata in diminuzione, mancante all'inventario o persa in transito, per motivo. La merce ritrovata (eccedenza all'inventario o rimessa in magazzino) è mostrata a parte, e la perdita netta è il perso meno il ritrovato. Vendite, uso nei servizi e resi ai fornitori non sono perdite.",
         "loading": "Caricamento delle perdite",
         "notStarted": "Le perdite compaiono quando la valorizzazione è avviata.",
@@ -1878,23 +1892,24 @@
         "foundInfo": "Quanto valgono le unità in eccedenza all'inventario o rimesse in magazzino.",
         "aboutFound": "Informazioni sulla merce ritrovata",
         "net": "Perdita netta",
+        "netGain": "Guadagno netto",
+        "netColumn": "Perdita netta (perso − ritrovato)",
         "movements": "Movimenti",
         "reason": "Motivo",
-        "kind": "Tipo",
         "branch": "Filiale",
-        "flags": "Avvisi",
         "noReason": "Nessun motivo indicato",
         "lostInTransit": "Perso in transito",
         "movementCount": "{count, plural, one {# movimento} other {# movimenti}}",
-        "lostFound": "Perso {amount} · ritrovato {total}",
+        "lostFound": "Perso {lost} · ritrovato {found}",
         "incomplete": {
           "title": "Alcuni valori non sono definitivi",
-          "body": "{count, plural, one {# movimento è stato valorizzato} other {# movimenti sono stati valorizzati}} a costo stimato o senza costo, quindi il valore mostrato non è definitivo."
+          "body": "{count, plural, one {# movimento è stato valorizzato} other {# movimenti sono stati valorizzati}} a costo stimato o senza costo registrato. Un costo inserito in seguito per merce ritrovata ne aggiorna qui il valore."
         },
         "partial": {
           "title": "I totali sono incompleti",
           "branch": "A {date} ci sono più movimenti di magazzino di quanti un report possa sommare, quindi i totali contano solo una parte del mese.",
-          "all": "A {date} ci sono più movimenti di magazzino tra le filiali di quanti un report possa sommare, quindi i totali contano solo una parte del mese. Scegli una filiale per il suo totale completo."
+          "all": "A {date} ci sono più movimenti di magazzino tra le filiali di quanti un report possa sommare, quindi i totali contano solo una parte del mese. Scegli una filiale per il suo totale completo.",
+          "some": "A {date} ci sono più movimenti di magazzino tra le filiali di quanti un report possa sommare, quindi i totali contano {branch} per intero e solo una parte del resto. Scegli una filiale per il suo totale completo."
         },
         "empty": "Nessuna merce persa o ritrovata a {date}.",
         "reconcile": "Ogni riga corrisponde ad Attività filtrata per la stessa filiale, lo stesso mese, lo stesso tipo e lo stesso motivo.",
@@ -1917,7 +1932,8 @@
           "verified_count": "Conteggio verificato",
           "count_variance": "Differenza di conteggio",
           "verified_lot_count": "Conteggio di lotto verificato",
-          "correction": "Correzione"
+          "correction": "Correzione",
+          "opening_stock": "Giacenza iniziale"
         }
       },
       "compare": {

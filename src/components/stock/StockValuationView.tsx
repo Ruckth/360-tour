@@ -17,10 +17,11 @@ import { StatStrip } from "@/components/ui/stat";
 import { formatNumber } from "@/shared/format";
 import { formatDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { CostQualityFlag } from "./CostQualityFlag";
 import { formatPackQuantity, formatStockCost, formatUnits, formatValuationUnitCost } from "./purchase-pack";
 import { parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import { StockLossesView } from "./StockLossesView";
-import { StockMarginsView } from "./StockMarginsView";
+import { StockMarginsView, type Period } from "./StockMarginsView";
 import { ValuationNeedsCost, type ValuationScope } from "./ValuationNeedsCost";
 import { ValuationNotStarted } from "./ValuationStart";
 
@@ -45,15 +46,12 @@ function useFullDate() {
 const flagUnits = (quantity: number, row: ItemRow) => quantity > 0 ? formatUnits(quantity, row) : "used up";
 
 function CostFlags({ row }: { row: ItemRow }) {
-  const flags = [
-    row.quantity < 0 ? { label: "Below zero", tone: "bg-red-500/15 text-red-800 dark:text-red-300" } : null,
-    row.missingRows > 0 ? { label: `No cost · ${flagUnits(row.missingQty, row)}`, tone: "bg-amber-500/15 text-amber-800 dark:text-amber-300" } : null,
-    row.estimatedRows > 0 ? { label: `Estimated · ${flagUnits(row.estimatedQty, row)}`, tone: "bg-sky-500/15 text-sky-800 dark:text-sky-300" } : null,
-  ].filter((flag) => flag !== null);
-  if (!flags.length) return null;
+  if (row.quantity >= 0 && !row.missingRows && !row.estimatedRows) return null;
   return (
     <span className="inline-flex flex-wrap gap-1">
-      {flags.map((flag) => <span key={flag.label} className={cn("rounded px-1.5 py-0.5 text-xs font-medium", flag.tone)}>{flag.label}</span>)}
+      {row.quantity < 0 ? <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-xs font-medium text-red-800 dark:text-red-300">Below zero</span> : null}
+      {row.missingRows > 0 ? <CostQualityFlag quality="missing" detail={flagUnits(row.missingQty, row)} /> : null}
+      {row.estimatedRows > 0 ? <CostQualityFlag quality="estimated" detail={flagUnits(row.estimatedQty, row)} /> : null}
     </span>
   );
 }
@@ -109,6 +107,10 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
   const [allBranches, setAllBranches] = useState(false);
   const [section, setSection] = useState<Section>("value");
   const [view, setView] = useState<View>("items");
+  // The reports' period and month stay put across tab and branch switches.
+  const [period, setPeriod] = useState<Period>("thisMonth");
+  const [lossMonth, setLossMonth] = useState<string | null>(null);
+  const showNeedsCost = () => { setSection("value"); setView("needsCost"); };
   const scope: ValuationScope = { branchId, ...(allBranches && overview.isOwner ? { allBranches: true } : {}) };
   const everywhere = Boolean(scope.allBranches);
   const totals = useQuery(api.commerce.stockValuation.totals, section === "value" ? scope : "skip");
@@ -131,7 +133,7 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
               under Needs a cost.
             </span>
             {section !== "value" || view !== "needsCost" ? (
-              <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => { setSection("value"); setView("needsCost"); }}>Show Needs a cost</Button>
+              <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={showNeedsCost}>Show Needs a cost</Button>
             ) : null}
           </span>
         </Callout>
@@ -161,8 +163,10 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
           onValueChange={setSection}
           tabs={[{ value: "value" as const, label: t("value") }, { value: "margins" as const, label: t("margins") }, { value: "losses" as const, label: t("losses") }]}
         />
-        {section === "margins" ? <StockMarginsView key={JSON.stringify(scope)} scope={scope} /> : null}
-        {section === "losses" ? <StockLossesView key={JSON.stringify(scope)} scope={scope} /> : null}
+        {section === "margins" ? (
+          <StockMarginsView scope={scope} period={period} onPeriodChange={setPeriod} onShowNeedsCost={showNeedsCost} isOwner={overview.isOwner} notify={notify} />
+        ) : null}
+        {section === "losses" ? <StockLossesView scope={scope} month={lossMonth} onMonthChange={setLossMonth} onShowNeedsCost={showNeedsCost} /> : null}
         {section === "value" ? (
           <div {...tabPanelProps("valuation-section", "value")} className="grid gap-4">
             <StatStrip
@@ -191,6 +195,7 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
             <SegmentedTabs
               id="valuation-view"
               label="Valuation views"
+              variant="pill"
               value={view}
               onValueChange={setView}
               tabs={[{ value: "items" as const, label: "Items" }, { value: "needsCost" as const, label: "Needs a cost" }]}
