@@ -105,6 +105,8 @@ Set these in the Convex production deployment:
 | `AI_API_BASE_URL` | No | Use `https://api.openai.com/v1` for direct OpenAI. |
 | `AI_SIMPLE_MODEL` | No | Use `gpt-6-luna` for ordinary concierge turns on direct OpenAI. |
 | `AI_COMPLEX_MODEL` | No | Use `gpt-6.2-sol` for complex concierge turns on direct OpenAI. |
+| `ASK_AI_ENABLED` | Optional (default off) | Turns on the Ask AI chat on the admin Ask AI page (`/admin/ask-ai`). Only `1` turns it on; unset or any other value keeps it off, which hides the chat box and refuses chat turns on the server. The Tasks menu and its cards work either way. Turn it on only after the eval passes against the model you will use (`bun run eval:staff-assistant` on a local backend, usage in `convex/maintenance/staffAssistantEval.ts`). Uses `AI_API_KEY` and `AI_API_BASE_URL`. |
+| `AI_STAFF_MODEL` | Optional | The model for the Ask AI chat. Unset uses `AI_SIMPLE_MODEL` (then the built-in default). Chat Completions models get a 600-token reply budget; Responses API models (`gpt-6.1-sol`, `gpt-6.2-sol`) get 4096, because their reasoning counts against it. Re-run the eval after changing it. |
 | `RESEND_API_KEY` | Yes for booking and alert email | Resend API key; verify the sending domain before launch. |
 | `EMAIL_FROM` | Yes for booking and alert email | Sender address at a verified Resend domain, for example `Auralis Cove <bookings@your-domain.com>`. |
 | `STRIPE_SECRET_KEY` | Yes for live payments | Stripe secret API key; keep in Convex, never in a public variable. |

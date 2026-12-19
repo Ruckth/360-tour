@@ -2207,7 +2207,8 @@
         "panes": "Sezioni di Chiedi all’IA",
         "pane": {
           "cards": "Schede",
-          "recent": "Modifiche recenti"
+          "recent": "Modifiche recenti",
+          "chat": "Chat"
         },
         "cardsLabel": "Schede di modifica",
         "loading": "Caricamento…",
@@ -2403,6 +2404,51 @@
       },
       "when": {
         "yesterday": "Ieri {time}"
+      },
+      "chat": {
+        "label": "Chiedi all’IA",
+        "you": "Tu",
+        "conversation": "Conversazione",
+        "inputLabel": "Messaggio per Chiedi all’IA",
+        "placeholder": "Chiedi con parole tue, ad es. «annulla quello»",
+        "send": "Invia",
+        "disclaimer": "L’IA può sbagliare. Nulla cambia finché non confermi, e puoi annullare.",
+        "typing": "Chiedi all’IA sta rispondendo…",
+        "empty": {
+          "title": "Cosa serve fare?",
+          "body": "Chiedi con parole tue o scegli un lavoro da Attività. L’IA prepara solo una scheda: nulla viene eseguito finché non confermi."
+        },
+        "starters": {
+          "label": "Idee per iniziare",
+          "resume_waiting_email": "Riprendi le email in attesa dopo la manutenzione",
+          "undo": "Annulla la mia ultima modifica"
+        },
+        "choicesLabel": "Risposte rapide",
+        "chats": "Chat",
+        "chatsTitle": "Le tue chat",
+        "chatsSubtitle": "Solo tu vedi le tue chat.",
+        "chatsEmpty": "Ancora nessuna chat.",
+        "newChat": "Nuova chat",
+        "untitled": "Nuova chat",
+        "replying": "Sta rispondendo…",
+        "newCard": "Nuova scheda: {title}",
+        "outside": {
+          "title": "Fuori da una chat",
+          "body": "Schede create fuori da una chat, ancora in attesa o in corso. Confermale o annullale qui."
+        },
+        "notices": {
+          "unavailable": "L’IA non è disponibile. Usa il menu Attività.",
+          "off": "La chat IA è disattivata. Usa il menu Attività.",
+          "noAccess": "Non hai più accesso a Chiedi all’IA, quindi non è stato preparato nulla.",
+          "cardReady": "La scheda è pronta. Controllala, poi conferma o annulla."
+        },
+        "reasons": {
+          "rate_limited": "Troppi messaggi in quest’ora. Riprova più tardi.",
+          "turn_pending": "Attendi la risposta al tuo ultimo messaggio.",
+          "invalid_message": "Scrivi un messaggio di massimo 2000 caratteri.",
+          "ask_ai_off": "La chat IA è disattivata. Usa il menu Attività.",
+          "not_found": "Questa chat non esiste più. Iniziane una nuova."
+        }
       }
     }
   }

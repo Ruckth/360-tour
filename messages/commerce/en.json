@@ -2207,7 +2207,8 @@
         "panes": "Ask AI sections",
         "pane": {
           "cards": "Cards",
-          "recent": "Recent changes"
+          "recent": "Recent changes",
+          "chat": "Chat"
         },
         "cardsLabel": "Change cards",
         "loading": "Loading…",
@@ -2403,6 +2404,51 @@
       },
       "when": {
         "yesterday": "Yesterday {time}"
+      },
+      "chat": {
+        "label": "Ask AI",
+        "you": "You",
+        "conversation": "Conversation",
+        "inputLabel": "Message to Ask AI",
+        "placeholder": "Ask in your own words, e.g. “undo that”",
+        "send": "Send",
+        "disclaimer": "AI can make mistakes. Nothing changes until you confirm, and you can undo it.",
+        "typing": "Ask AI is replying…",
+        "empty": {
+          "title": "What do you need done?",
+          "body": "Ask in your own words, or pick a job from Tasks. The AI only prepares a card: nothing runs until you confirm it."
+        },
+        "starters": {
+          "label": "Ideas to start with",
+          "resume_waiting_email": "Resume the emails waiting after maintenance",
+          "undo": "Undo my last change"
+        },
+        "choicesLabel": "Quick replies",
+        "chats": "Chats",
+        "chatsTitle": "Your chats",
+        "chatsSubtitle": "Only you can see your chats.",
+        "chatsEmpty": "No chats yet.",
+        "newChat": "New chat",
+        "untitled": "New chat",
+        "replying": "Replying…",
+        "newCard": "New card: {title}",
+        "outside": {
+          "title": "Not in a chat",
+          "body": "Cards made outside a chat that are still waiting or running. Confirm or cancel them here."
+        },
+        "notices": {
+          "unavailable": "AI is unavailable. Use the Tasks menu.",
+          "off": "The AI chat is turned off. Use the Tasks menu.",
+          "noAccess": "You no longer have access to Ask AI, so nothing was prepared.",
+          "cardReady": "The card is ready. Check it, then confirm or cancel."
+        },
+        "reasons": {
+          "rate_limited": "Too many messages this hour. Try again later.",
+          "turn_pending": "Wait for the reply to your last message.",
+          "invalid_message": "Write a message of up to 2,000 characters.",
+          "ask_ai_off": "The AI chat is turned off. Use the Tasks menu.",
+          "not_found": "This chat is gone. Start a new one."
+        }
       }
     }
   }

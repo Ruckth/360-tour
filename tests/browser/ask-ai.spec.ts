@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 /*
  * Ask AI · the page on in-memory changes (ask-ai-fixture.tsx): the phone layout, focus after a new card, the
- * Tasks sheet's Escape, and Confirm then Undo with the keyboard alone.
+ * Tasks sheet's Escape, and Confirm then Undo with the keyboard alone. With chat=1 the AI chat is on: its phone
+ * layout, tap targets, the composer above the tab bar, a reply with its card, quick replies and cards outside any chat.
  */
 const PHONE = { width: 390, height: 844 };
 
@@ -110,6 +111,91 @@ test.describe("phone", () => {
     expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
     expect(box.y + box.height).toBeLessThanOrEqual(PHONE.height);
     expect(await overflow(page)).toBe(0);
+  });
+});
+
+test.describe("chat on a phone", () => {
+  test.use({ viewport: PHONE });
+
+  /** Every visible control in `scope` shorter than 40 px (the dialog's own X is the shared component's, left out). */
+  const shortControls = (page: Page, scope = "main") => page.evaluate((selector) =>
+    [...document.querySelectorAll<HTMLElement>(`${selector} button:not([data-slot="dialog-close"]), ${selector} a, ${selector} textarea[name="message"]`)]
+      .filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height < 39.5)
+      .map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim()), scope);
+
+  /** How far the composer's bottom edge reaches past the top of the phone tab bar (0 or less: it sits above it). */
+  const composerOverTabBar = (page: Page) => page.evaluate(() => {
+    const composer = document.querySelector<HTMLTextAreaElement>("textarea[name=message]")!.closest("form")!.getBoundingClientRect();
+    const bar = document.querySelector("[data-fixture-tab-bar]")!.getBoundingClientRect();
+    return composer.bottom - bar.top;
+  });
+
+  for (const lang of ["en", "th"]) {
+    test(`a long chat fits 390 px, every control is at least 40 px, and the composer sits above the tab bar (${lang})`, async ({ page }) => {
+      await open(page, `?chat=1&scenario=conversation&lang=${lang}`);
+      await expect(page.locator("textarea[name=message]")).toBeVisible();
+      await expect(page.locator('[role="group"][data-state]')).toHaveCount(1);
+      expect(await overflow(page)).toBe(0);
+      const wide = await page.evaluate(() => [...document.querySelectorAll("main li, main [data-state], main form")]
+        .filter((el) => el.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).length);
+      expect(wide).toBe(0);
+      // The message box, Send, Tasks, the quick replies, Chats and New chat.
+      expect(await shortControls(page)).toEqual([]);
+      // The card sits right under the reply that names it.
+      const card = await page.evaluate(() => {
+        const items = [...document.querySelectorAll("main ol > li")];
+        const reply = items.findIndex((li) => li.textContent?.includes("37 waiting emails"));
+        return reply >= 0 && items[reply + 1]?.querySelector("[data-state]") !== null;
+      });
+      expect(card).toBe(true);
+      // Pinned above the tab bar while the page scrolls, at the top and at the end.
+      expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight)).toBe(true);
+      expect(await composerOverTabBar(page)).toBeLessThanOrEqual(0.5);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      expect(await composerOverTabBar(page)).toBeLessThanOrEqual(0.5);
+      // The Chats list: both chats, full-size rows, inside the screen.
+      await page.getByRole("button", { name: lang === "en" ? "Chats" : "รายการแชต" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.locator("li")).toHaveCount(2);
+      expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+      const box = (await dialog.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
+      expect(await overflow(page)).toBe(0);
+    });
+  }
+
+  test("a starter sends, the reply and its card arrive under it and are read out, and a quick reply keeps the keyboard in the box", async ({ page }) => {
+    await open(page, "?chat=1");
+    await expect(page.getByRole("button", { name: "Undo my last change" })).toBeVisible();
+    expect(await shortControls(page)).toEqual([]);
+    await page.getByRole("button", { name: "Resume the emails waiting after maintenance" }).click();
+    await expect(page.locator("textarea[name=message]")).toBeFocused();
+    await expect(page.locator('[role="status"][aria-label="Ask AI is replying…"]')).toBeVisible();
+    const card = page.getByRole("group", { name: "Resume waiting email", exact: true });
+    await expect(card).toBeVisible();
+    await expect(page.locator('[aria-live="polite"]')).toHaveText("Ask AI: I prepared a card to resume the waiting emails. Check it, then press Confirm. New card: Resume waiting email");
+    expect(await composerOverTabBar(page)).toBeLessThanOrEqual(0.5);
+
+    await page.locator("textarea[name=message]").fill("Change the aloe gel SKU to ALOE-NEW");
+    await page.keyboard.press("Enter");
+    const choice = page.getByRole("button", { name: "Aloe gel 500 ml" });
+    await expect(choice).toBeVisible();
+    expect(await shortControls(page)).toEqual([]);
+    await choice.click();
+    await expect(page.locator("textarea[name=message]")).toBeFocused();
+    await expect(page.locator("main ol > li").filter({ hasText: "Aloe gel 500 ml" })).toHaveCount(1);
+    expect(await overflow(page)).toBe(0);
+  });
+
+  test("cards made outside any chat stay reachable above the conversation while they wait or run", async ({ page }) => {
+    await open(page, "?chat=1&scenario=states");
+    const outside = page.getByRole("region", { name: "Not in a chat" });
+    await expect(outside).toBeVisible();
+    // Two waiting and one running, from the Tasks menu before the chat was on.
+    await expect(outside.locator("[data-state]")).toHaveCount(3);
+    expect(await overflow(page)).toBe(0);
+    expect(await shortControls(page)).toEqual([]);
   });
 });
 

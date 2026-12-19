@@ -8,12 +8,15 @@ import { reasonText, useCardFormat } from "@/lib/ask-ai/card-format";
 import { refusalOf } from "./ask-ai-errors";
 import { cn } from "@/lib/utils";
 import type { AskAiChange } from "./ask-ai-types";
+import { AskAiChat } from "./AskAiChat";
 import { cardStateOf } from "./card-state";
 import { ChangeCard } from "./ChangeCard";
+import { ChatThreads } from "./ChatThreads";
 import { TASK_FORMS } from "./forms/task-forms";
 import { RecentChanges } from "./RecentChanges";
 import { TasksMenu } from "./TasksMenu";
 import { useAskAiActions, useAskAiChange, useAskAiChanges, useAskAiTasks } from "./use-ask-ai";
+import { useAskAiChatActions, useAskAiChatEnabled, useAskAiThread, useAskAiThreads, type ChatThreadSummary } from "./use-ask-ai-chat";
 
 const DAY_MS = 86_400_000;
 type Pane = "cards" | "recent";
@@ -61,9 +64,27 @@ export function columnCards(changes: readonly AskAiChange[], now: number): AskAi
 }
 
 /**
+ * With the chat on, this owner's cards that are in no chat but still need a decision or are running (a Tasks-menu card
+ * made before the chat was switched on, or while the chat list was loading), oldest first, so they stay reachable.
+ * Other owners' cards have no buttons for this person; they stay in Recent changes.
+ */
+function cardsOutsideChats(changes: readonly AskAiChange[], now: number): AskAiChange[] {
+  return changes
+    .filter((change) => change.mine && !change.threadId && ["approval-requested", "running"].includes(cardStateOf(change, now)))
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** The chat to reopen when the page opens: the latest one, while it was active in the last day. */
+export function recentThreadId(threads: readonly ChatThreadSummary[], now: number): string | null {
+  const [latest] = threads;
+  return latest && latest.updatedAt >= now - DAY_MS ? latest.id : null;
+}
+
+/**
  * Ask AI (owners only): rare jobs that have no screen. Every change shows a server-built confirmation card first; nothing
- * runs until the same person presses Confirm, and each card says how to take it back. In this version the cards come
- * from the Tasks menu; the AI chat box turns on later.
+ * runs until the same person presses Confirm, and each card says how to take it back. Cards come from the chat (the AI
+ * can only prepare them) or from the Tasks menu. The chat shows only when ASK_AI_ENABLED=1; otherwise the page is the
+ * cards alone.
  */
 export function AskAiView() {
   const access = useStaffAccess();
@@ -86,7 +107,16 @@ function AskAiPage() {
   const { t } = useCardFormat();
   const [now, setNow] = useState(() => Date.now());
   const { changes, canLoadMore, loadingMore, loadMore } = useAskAiChanges(now);
-  useTick(now, setNow, soonestExpiry(changes, now));
+  // undefined until the server says whether the chat is on, so neither layout flashes first.
+  const chatStatus = useAskAiChatEnabled();
+  const chatOn = chatStatus === true;
+  const chat = useAskAiChatActions();
+  const threads = useAskAiThreads(chatOn);
+  // null: a new chat. Until the person picks one, the latest recent chat (undefined while the list loads).
+  const [threadChoice, setThreadChoice] = useState<{ id: string | null } | null>(null);
+  const threadId = !chatOn ? null : threadChoice ? threadChoice.id : threads && recentThreadId(threads, now);
+  const thread = useAskAiThread(threadId ?? null, now);
+  useTick(now, setNow, soonestExpiry([...(changes ?? []), ...(thread?.changes ?? [])], now));
   const tasks = useAskAiTasks();
   const actions = useAskAiActions();
   const [pane, setPane] = useState<Pane>("cards");
@@ -103,7 +133,9 @@ function AskAiPage() {
   useEffect(() => {
     menuOpen.current = menu.open;
   }, [menu.open]);
-  const cards = changes ? columnCards(changes, now) : undefined;
+  // With the chat on, the column is the chat; a change opened from Recent changes shows on its own.
+  const cards = changes ? (chatOn ? [] : columnCards(changes, now)) : undefined;
+  const outside = chatOn && changes ? cardsOutsideChats(changes, now) : [];
   const clearFocus = useCallback(() => setFocusId(null), []);
 
   function openMenu(editing: AskAiChange | null) {
@@ -138,8 +170,27 @@ function AskAiPage() {
     }
   }, [viewingId, pane]);
 
+  /**
+   * The open chat, or a new one, for a card from the Tasks menu or an undo while the chat is on. While the chat list
+   * is still loading it is none (null): the card is made outside any chat and shows under "Not in a chat".
+   */
+  async function chatThreadId() {
+    if (threadId === undefined) return null;
+    const id = threadId ?? (await chat.newThread());
+    setThreadChoice({ id });
+    return id;
+  }
+  function openThread(id: string | null) {
+    setThreadChoice({ id });
+    setViewingId(null);
+    setPane("cards");
+  }
+
   async function prepare(kind: string, args: unknown, editedFrom?: string) {
-    showCard(await actions.prepare(kind, args, editedFrom));
+    // With the chat on, the card goes into the open chat; an edit stays in the edited card's chat (the server finds it).
+    showCard(chatOn
+      ? await chat.prepareIn(editedFrom ? null : await chatThreadId(), kind, args, editedFrom)
+      : await actions.prepare(kind, args, editedFrom));
   }
   /**
    * A card prepared from the Tasks menu. The menu shows a refusal itself while it is open; if it was closed while the
@@ -157,7 +208,10 @@ function AskAiPage() {
     }
   }
   async function undo(change: AskAiChange) {
-    showCard(await actions.prepareUndo(change.id));
+    showCard(chatOn ? await chat.prepareUndoIn(await chatThreadId(), change.id) : await actions.prepareUndo(change.id));
+  }
+  async function sendMessage(text: string) {
+    setThreadChoice({ id: await chat.send(threadId ?? null, text) });
   }
   async function askAgain(change: AskAiChange) {
     if (change.undoOf) return undo({ ...change, id: change.undoOf });
@@ -186,10 +240,14 @@ function AskAiPage() {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">{t("page.subtitle")}</p>
         <StatusBadge tone="neutral" label={t("page.ownerOnly")} />
-        <Button type="button" variant="outline" size="sm" className="max-sm:h-10" onClick={() => openMenu(null)}>
-          <ListChecks aria-hidden className="size-4" />
-          {t("page.tasks")}
-        </Button>
+        {chatOn ? (
+          <ChatThreads threads={threads} currentId={threadId ?? null} now={now} onOpen={openThread} onNew={() => openThread(null)} />
+        ) : chatStatus === false ? (
+          <Button type="button" variant="outline" size="sm" className="max-sm:h-10" onClick={() => openMenu(null)}>
+            <ListChecks aria-hidden className="size-4" />
+            {t("page.tasks")}
+          </Button>
+        ) : null}
       </div>
 
       {pageError ? (
@@ -210,14 +268,36 @@ function AskAiPage() {
             onClick={() => setPane(value)}
             className={cn("text-muted-foreground max-sm:h-10", pane === value && "bg-background text-foreground shadow-sm hover:bg-background")}
           >
-            {t(`page.pane.${value}`)}
+            {t(value === "cards" && chatOn ? "page.pane.chat" : `page.pane.${value}`)}
           </Button>
         ))}
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
-        <section aria-label={t("page.cardsLabel")} className={cn("min-w-0", pane !== "cards" && "max-lg:hidden")}>
-          {cards === undefined ? (
+        <section aria-label={t(chatOn ? "page.pane.chat" : "page.cardsLabel")} className={cn("min-w-0", pane !== "cards" && "max-lg:hidden")}>
+          {chatOn && !viewingId ? (
+            <div className="grid gap-5">
+              {outside.length ? (
+                <section aria-labelledby="ask-ai-outside-title" className="grid gap-3">
+                  <div className="grid gap-0.5">
+                    <h2 id="ask-ai-outside-title" className="flex items-center gap-1.5 text-sm font-semibold"><ListChecks aria-hidden className="size-4 text-muted-foreground" />{t("chat.outside.title")}</h2>
+                    <p className="text-xs text-muted-foreground">{t("chat.outside.body")}</p>
+                  </div>
+                  <ol className="grid gap-4">
+                    {outside.map((change) => <li key={change.id} className="grid">{renderCard(change)}</li>)}
+                  </ol>
+                </section>
+              ) : null}
+              <AskAiChat
+                thread={threadId === undefined ? undefined : thread}
+                tasks={tasks}
+                now={now}
+                renderCard={renderCard}
+                onSend={sendMessage}
+                onOpenTasks={() => openMenu(null)}
+              />
+            </div>
+          ) : cards === undefined || chatStatus === undefined ? (
             <p role="status" className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Spinner aria-hidden className="size-4" />{t("page.loading")}</p>
           ) : cards.length === 0 && !viewingId ? (
             <div className="mx-auto grid max-w-md justify-items-center gap-2 px-4 py-10 text-center">

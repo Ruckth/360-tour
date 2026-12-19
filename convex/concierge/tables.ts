@@ -1,5 +1,6 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
+import { assistantNotice, pendingTurn } from '../shared/staffAssistant';
 import { staffTaskChangeFields } from './staffTasks/validators';
 
 // Owned by concierge; assembled only by convex/schema.ts.
@@ -55,7 +56,9 @@ export const conciergeTables = {
 	// Ask AI (owners' internal assistant). A thread belongs to the one person who started it.
 	staffAssistantThreads: defineTable({
 		tokenIdentifier: v.string(), email: v.string(), title: v.string(),
-		createdAt: v.number(), updatedAt: v.number()
+		createdAt: v.number(), updatedAt: v.number(),
+		// Set while a scheduled AI turn answers the staff message it names; the browser shows typing dots.
+		pendingTurn: v.optional(pendingTurn)
 	}).index('by_tokenIdentifier_and_updatedAt', ['tokenIdentifier', 'updatedAt']),
 
 	staffAssistantMessages: defineTable({
@@ -63,6 +66,10 @@ export const conciergeTables = {
 		role: v.union(v.literal('staff'), v.literal('assistant')),
 		text: v.string(),
 		changeId: v.optional(v.id('staffTaskChanges')),
+		// An assistant message the server words by key (AI unavailable, chat off, …); the browser translates it.
+		notice: v.optional(assistantNotice),
+		// Quick replies the AI offered with a question (which record, …); picking one sends it as the next message.
+		choices: v.optional(v.array(v.string())),
 		createdAt: v.number()
 	}).index('by_threadId_and_createdAt', ['threadId', 'createdAt']),
 
@@ -70,6 +77,8 @@ export const conciergeTables = {
 	staffTaskChanges: defineTable(staffTaskChangeFields)
 		// The shared history: every owner sees every Ask AI change from the last 30 days.
 		.index('by_createdAt', ['createdAt'])
+		// One person's own changes, newest first: the chat's list_recent_changes ("undo that").
+		.index('by_requesterTokenIdentifier_and_createdAt', ['requesterTokenIdentifier', 'createdAt'])
 		// One pending card per thread (threadId undefined: the person's cards from outside any thread).
 		.index('by_requesterTokenIdentifier_and_threadId_and_status', ['requesterTokenIdentifier', 'threadId', 'status'])
 		.index('by_threadId_and_createdAt', ['threadId', 'createdAt'])

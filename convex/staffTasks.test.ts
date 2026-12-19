@@ -110,6 +110,8 @@ let clock: ReturnType<typeof fixedClock>;
 beforeEach(() => {
   clock = fixedClock(vi);
   vi.stubEnv('EMAIL_CHANNEL_INBOUND_ENABLED', '1');
+  // The chat's card path (prepareForThread) only works with the chat switched on.
+  vi.stubEnv('ASK_AI_ENABLED', '1');
 });
 afterEach(() => { clock.restore(); vi.unstubAllEnvs(); });
 
@@ -148,6 +150,15 @@ const refusal = (code: string) => expect.objectContaining({ data: expect.objectC
 const newThread = (t: T, who: typeof OWNER) => t.run(ctx => ctx.db.insert('staffAssistantThreads', {
   tokenIdentifier: who.tokenIdentifier, email: who.email, title: 'Test', createdAt: Date.now(), updatedAt: Date.now(),
 }));
+/** A thread whose AI turn is running for `messageId` (the chat's card path refuses an older turn). */
+const newTurn = (t: T, who: typeof OWNER) => t.run(async ctx => {
+  const threadId = await ctx.db.insert('staffAssistantThreads', {
+    tokenIdentifier: who.tokenIdentifier, email: who.email, title: 'Test', createdAt: Date.now(), updatedAt: Date.now(),
+  });
+  const messageId = await ctx.db.insert('staffAssistantMessages', { threadId, role: 'staff', text: 'Test', createdAt: Date.now() });
+  await ctx.db.patch(threadId, { pendingTurn: { messageId, startedAt: Date.now() } });
+  return { threadId, messageId };
+});
 /** Turns an owner's grant into a manager's: they keep signing in, but lose owner-only and `settings` tasks. */
 const demoteToManager = (t: T, who: typeof OWNER) => t.run(async ctx => {
   const grant = await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', who.tokenIdentifier)).unique();
@@ -472,15 +483,15 @@ describe('Ask AI cards: limits, outcomes and the AI path', () => {
 
   it('prepares AI cards with the thread owner\'s live grant only', async () => {
     const { t, owner } = await setup();
-    const threadId = await newThread(t, OWNER);
-    const { changeId } = await t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, request: { kind: 'resume_waiting_email', args: {} } });
+    const { threadId, messageId } = await newTurn(t, OWNER);
+    const { changeId } = await t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, messageId, request: { kind: 'resume_waiting_email', args: {} } });
     expect(await change(t, changeId)).toMatchObject({ status: 'pending', source: 'assistant', threadId, requesterEmail: OWNER.email });
     expect(await owner.query(api.concierge.staffTasks.changes.recent, { paginationOpts: { numItems: 10, cursor: null } })).toMatchObject({ page: [{ _id: changeId, mine: true }] });
     await t.run(async ctx => {
       const grant = await ctx.db.query('staffGrants').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', OWNER.tokenIdentifier)).unique();
       await ctx.db.patch(grant!._id, { role: 'manager', branchIds: [await seedTestBranch(ctx)] });
     });
-    await expect(t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, request: { kind: 'resume_waiting_email', args: {} } })).rejects.toEqual(refusal('not_authorized'));
+    await expect(t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, messageId, request: { kind: 'resume_waiting_email', args: {} } })).rejects.toEqual(refusal('not_authorized'));
   });
 
   it('lists every owner\'s changes from the last 30 days, with who asked by name and `mine`', async () => {
@@ -535,7 +546,7 @@ describe('Ask AI cards: limits, outcomes and the AI path', () => {
 describe('Ask AI cards: engine guards', () => {
   it('lets the chat prepare only tasks offered to it that stay inside the resort', async () => {
     const { t, owner } = await setup();
-    const threadId = await newThread(t, OWNER);
+    const { threadId, messageId } = await newTurn(t, OWNER);
     await expect(engine(owner).prepare({ percent: 2000 }, { source: 'assistant', threadId })).rejects.toEqual(refusal('not_offered_to_ai'));
     await expect(engine(owner).prepare({ percent: 2000 }, { kind: 'set_discount_limit_open', source: 'assistant', threadId })).rejects.toEqual(refusal('not_offered_to_ai'));
     const { changeId } = await engine(owner).prepare({ percent: 2000 });
@@ -543,14 +554,14 @@ describe('Ask AI cards: engine guards', () => {
     await expect(engine(owner).undo(changeId, { source: 'assistant', threadId })).rejects.toEqual(refusal('not_offered_to_ai'));
     // The menu may still prepare both, and the chat the pilot.
     await expect(engine(owner).prepare({ percent: 2100 }, { kind: 'set_discount_limit_open' })).resolves.toMatchObject({ changeId: expect.any(String) });
-    await expect(t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, request: { kind: 'resume_waiting_email', args: {} } })).resolves.toMatchObject({ changeId: expect.any(String) });
+    await expect(t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, messageId, request: { kind: 'resume_waiting_email', args: {} } })).resolves.toMatchObject({ changeId: expect.any(String) });
   });
 
   it('refuses AI cards during maintenance with the access builders\' code', async () => {
     const { t } = await setup();
-    const threadId = await newThread(t, OWNER);
+    const { threadId, messageId } = await newTurn(t, OWNER);
     vi.stubEnv('ARCH_RESET_PAUSED', '1');
-    await expect(t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, request: { kind: 'resume_waiting_email', args: {} } })).rejects.toEqual(refusal('MAINTENANCE'));
+    await expect(t.mutation(internal.concierge.staffTasks.changes.prepareForThread, { threadId, messageId, request: { kind: 'resume_waiting_email', args: {} } })).rejects.toEqual(refusal('MAINTENANCE'));
   });
 
   it('rolls back a reversible task that finishes without its undo payload, at Confirm and in a continuation', async () => {

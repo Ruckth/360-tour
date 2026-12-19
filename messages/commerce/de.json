@@ -2207,7 +2207,8 @@
         "panes": "Bereiche von „KI fragen“",
         "pane": {
           "cards": "Karten",
-          "recent": "Letzte Änderungen"
+          "recent": "Letzte Änderungen",
+          "chat": "Chat"
         },
         "cardsLabel": "Änderungskarten",
         "loading": "Wird geladen…",
@@ -2403,6 +2404,51 @@
       },
       "when": {
         "yesterday": "Gestern {time}"
+      },
+      "chat": {
+        "label": "KI fragen",
+        "you": "Sie",
+        "conversation": "Unterhaltung",
+        "inputLabel": "Nachricht an „KI fragen“",
+        "placeholder": "Fragen Sie in eigenen Worten, z. B. „mach das rückgängig“",
+        "send": "Senden",
+        "disclaimer": "KI kann Fehler machen. Nichts ändert sich, bevor Sie bestätigen, und Sie können es rückgängig machen.",
+        "typing": "„KI fragen“ antwortet…",
+        "empty": {
+          "title": "Was soll erledigt werden?",
+          "body": "Fragen Sie in eigenen Worten oder wählen Sie eine Aufgabe unter „Aufgaben“. Die KI bereitet nur eine Karte vor: Nichts läuft, bevor Sie bestätigen."
+        },
+        "starters": {
+          "label": "Ideen zum Start",
+          "resume_waiting_email": "Setze die wartenden E-Mails nach der Wartung fort",
+          "undo": "Mach meine letzte Änderung rückgängig"
+        },
+        "choicesLabel": "Schnellantworten",
+        "chats": "Chats",
+        "chatsTitle": "Ihre Chats",
+        "chatsSubtitle": "Nur Sie sehen Ihre Chats.",
+        "chatsEmpty": "Noch keine Chats.",
+        "newChat": "Neuer Chat",
+        "untitled": "Neuer Chat",
+        "replying": "Antwortet…",
+        "newCard": "Neue Karte: {title}",
+        "outside": {
+          "title": "Nicht in einem Chat",
+          "body": "Karten, die außerhalb eines Chats erstellt wurden und noch warten oder laufen. Bestätigen oder verwerfen Sie sie hier."
+        },
+        "notices": {
+          "unavailable": "Die KI ist nicht verfügbar. Nutzen Sie das Aufgabenmenü.",
+          "off": "Der KI-Chat ist ausgeschaltet. Nutzen Sie das Aufgabenmenü.",
+          "noAccess": "Sie haben keinen Zugriff mehr auf „KI fragen“, daher wurde nichts vorbereitet.",
+          "cardReady": "Die Karte ist bereit. Prüfen Sie sie, dann bestätigen oder verwerfen Sie sie."
+        },
+        "reasons": {
+          "rate_limited": "Zu viele Nachrichten in dieser Stunde. Versuchen Sie es später erneut.",
+          "turn_pending": "Warten Sie auf die Antwort auf Ihre letzte Nachricht.",
+          "invalid_message": "Schreiben Sie eine Nachricht mit höchstens 2.000 Zeichen.",
+          "ask_ai_off": "Der KI-Chat ist ausgeschaltet. Nutzen Sie das Aufgabenmenü.",
+          "not_found": "Diesen Chat gibt es nicht mehr. Starten Sie einen neuen."
+        }
       }
     }
   }

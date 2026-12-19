@@ -40,7 +40,11 @@ vi.mock("convex/react", () => ({
   },
   useQuery: (reference: Parameters<typeof getFunctionName>[0], args: { changeId?: string } | "skip") => {
     mocks.reads(reference, args);
-    if (getFunctionName(reference).endsWith(":get")) return args === "skip" || !args.changeId ? undefined : mocks.convert(mocks.byId[args.changeId] ?? null);
+    const name = getFunctionName(reference);
+    if (name.endsWith(":get")) return args === "skip" || !args.changeId ? undefined : mocks.convert(mocks.byId[args.changeId] ?? null);
+    // The chat (tests/unit/ask-ai-chat.test.ts) is off here: these tests cover the cards on their own.
+    if (name.endsWith("staffAssistant:status")) return { chatEnabled: false };
+    if (name.includes("staffAssistant:")) return undefined;
     return mocks.tasks;
   },
   useMutation: (reference: Parameters<typeof getFunctionName>[0]) => {
@@ -246,7 +250,7 @@ describe("the clock", () => {
 describe("the server's change view", () => {
   it("maps onto the page's change: impact and typed value from the card, Undo from the shared rule", () => {
     const plain = change({ status: "confirmed", resolvedAt: NOW, undoable: true });
-    expect(toAskAiChange(serverView(plain), OWNER, NOW)).toEqual({ ...plain, impact: "normal" });
+    expect(toAskAiChange(serverView(plain), OWNER, NOW)).toEqual({ ...plain, impact: "normal", threadId: null });
     const high = change({ typed: { fieldKey: "sku", expected: "RD-1182" }, undo: { kind: "until", until: NOW + 86_400_000 } });
     const mapped = toAskAiChange(serverView(high), OWNER, NOW);
     expect(mapped.impact).toBe("high");
