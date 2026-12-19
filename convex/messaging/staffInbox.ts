@@ -126,8 +126,9 @@ export const inboundFailed = internalMutation({
     const error = args.error.slice(0, 300);
     if (args.retryable && row.attempts < MAX_FETCH_ATTEMPTS) {
       // Up to 50% jitter on the backoff, so rows that failed together (a 429 burst) don't retry together.
-      const backoff = Math.min(30 * 60_000, 15_000 * 4 ** (Math.max(1, row.attempts) - 1));
-      const delay = Math.round(backoff * (1 + Math.random() / 2));
+      // The 30-minute ceiling applies after the jitter.
+      const backoff = 15_000 * 4 ** (Math.max(1, row.attempts) - 1);
+      const delay = Math.min(30 * 60_000, Math.round(backoff * (1 + Math.random() / 2)));
       await ctx.db.patch(row._id, { nextAttemptAt: now + delay, leaseExpiresAt: undefined, error, updatedAt: now });
       await ctx.scheduler.runAfter(delay, internal.messaging.staffInbox.fetchEmail, { inboundId: row._id });
     } else {

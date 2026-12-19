@@ -135,6 +135,8 @@ export async function prepareChange(ctx: MutationCtx, actor: StaffActor, request
   if (task.impact === 'high') {
     const typedValue = args[task.typedField];
     if (typeof typedValue !== 'string' || typedForm(typedValue) === '') refuse('invalid_args', 'Fill in the value you will type to confirm.');
+    // Confirm takes at most MAX_TYPED characters, so a longer value could never be confirmed.
+    if (typedForm(typedValue).length > MAX_TYPED) refuse('invalid_args', 'Keep the value you will type to confirm to 200 characters or fewer.');
   }
   let threadId = request.threadId;
   if (request.editOf) {

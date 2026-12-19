@@ -499,26 +499,27 @@ describe('Ask AI cards: limits, outcomes and the AI path', () => {
     for (const row of page) expect(row).not.toHaveProperty('requesterEmail');
   });
 
-  it('keeps the 30-day range the first page set for every later page, and refuses a tampered cursor', async () => {
+  it('pages with plain cursors, drops rows older than 30 days, and ends where the window ends', async () => {
     const { owner } = await setup();
     const prepare = () => owner.mutation(api.concierge.staffTasks.changes.prepare, { request: { kind: 'resume_waiting_email', args: {} } });
-    const oldest = await prepare();
-    clock.advance(86_400_000);
-    const middle = await prepare();
-    const newest = await prepare();
-    const recent = (cursor: string | null) => owner.query(api.concierge.staffTasks.changes.recent, { paginationOpts: { numItems: 2, cursor } });
-    const first = await recent(null);
-    expect(first.page.map(row => row._id)).toEqual([newest.changeId, middle.changeId]);
-    // Page 2 loads after `oldest` has left a fresh 30-day window, but it is still inside the first page's.
-    clock.advance(UNDO_WINDOW_MS - 86_400_000 + 60 * 60_000);
-    expect((await recent(null)).page.map(row => row._id)).toEqual([newest.changeId, middle.changeId]);
-    const second = await recent(first.continueCursor);
-    expect(second.page.map(row => row._id)).toEqual([oldest.changeId]);
+    const old = await prepare();
+    clock.advance(UNDO_WINDOW_MS + 1);
+    const [a, b, c] = [await prepare(), await prepare(), await prepare()];
+    const recent = (paginationOpts: { numItems: number; cursor: string | null; endCursor?: string }) =>
+      owner.query(api.concierge.staffTasks.changes.recent, { paginationOpts });
+    const first = await recent({ numItems: 2, cursor: null });
+    expect(first.page.map(row => row._id)).toEqual([c.changeId, b.changeId]);
+    expect(first.isDone).toBe(false);
+    // A subscribed first page re-runs with the end cursor of its first run, at a later time, after writes.
+    clock.advance(60_000);
+    await owner.mutation(api.concierge.staffTasks.changes.cancel, { changeId: c.changeId });
+    const rerun = await recent({ numItems: 2, cursor: null, endCursor: first.continueCursor });
+    expect(rerun.page.map(row => [row._id, row.status])).toEqual([[c.changeId, 'cancelled'], [b.changeId, 'replaced']]);
+    // The second page reaches the row older than 30 days: it is left out and the list ends there.
+    const second = await recent({ numItems: 2, cursor: first.continueCursor });
+    expect(second.page.map(row => row._id)).toEqual([a.changeId]);
+    expect(second.page.map(row => row._id)).not.toContain(old.changeId);
     expect(second.isDone).toBe(true);
-    const [cutoff, rest] = [first.continueCursor.slice(0, first.continueCursor.indexOf(':')), first.continueCursor.slice(first.continueCursor.indexOf(':') + 1)];
-    expect(Number(cutoff)).toBeLessThan(Date.now());
-    await expect(recent(`${Date.now() + 60_000}:${rest}`)).rejects.toEqual(refusal('invalid_cursor'));
-    await expect(recent(rest)).rejects.toEqual(refusal('invalid_cursor'));
   });
 
   it('matches typed values exactly, ignoring outer and repeated spaces', () => {
@@ -570,6 +571,9 @@ describe('Ask AI cards: engine guards', () => {
     await expect(typed({ percent: 2500 })).rejects.toEqual(refusal('invalid_args'));
     await expect(typed({ percent: 2500, reference: '' })).rejects.toEqual(refusal('invalid_args'));
     await expect(typed({ percent: 2500, reference: ' \u3000 \t' })).rejects.toEqual(refusal('invalid_args'));
+    // Confirm accepts at most 200 typed characters, so a longer value could never be confirmed.
+    await expect(typed({ percent: 2500, reference: 'R'.repeat(201) })).rejects.toEqual(refusal('invalid_args'));
+    await expect(typed({ percent: 2500, reference: `  ${'R'.repeat(200)}  ` })).resolves.toMatchObject({ changeId: expect.any(String) });
     await expect(typed({ percent: 2500, reference: 'RD-1' })).resolves.toMatchObject({ card: { typedLabel: 'reference' } });
   });
 
