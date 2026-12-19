@@ -29,6 +29,19 @@ vi.mock('../shared/commerce/stockCost', async importOriginal => {
   };
 });
 
+// In production the lines a command posts together interleave at every read. Here the edge runtime resolves a digest
+// on a macrotask, which lets each line run to the end alone before the next starts. A microtask fingerprint (FNV-1a,
+// four lanes) lets them interleave as they would deployed.
+vi.mock('../shared/displayTokens', async importOriginal => {
+  const actual = await importOriginal<typeof import('../shared/displayTokens')>();
+  const fnv = (value: string, seed: number) => {
+    let hash = 0x811c9dc5 ^ seed;
+    for (let index = 0; index < value.length; index++) hash = Math.imul(hash ^ value.charCodeAt(index), 0x01000193);
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  };
+  return { ...actual, sha256: async (value: string) => [1, 2, 3, 4].map(seed => fnv(value, seed)).join('') };
+});
+
 const modules = import.meta.glob('/convex/**/*.ts');
 const sv = api.commerce.stockValuation;
 const OWNER = 'limits-owner@example.com';
@@ -261,6 +274,24 @@ it.each([[1, 1_000], [50, 100]])('a receipt of %i lines filling %i deficits each
   // Scheduled or not, each correction is dated when its item's receipt made the cost known.
   const receivedAt = new Map((await receiptsOf(fx)).map(row => [row.variantId, row.createdAt]));
   expect(corrections.filter(row => row.createdAt !== receivedAt.get(row.variantId))).toEqual([]);
+});
+
+// A receipt posts its lines under one Promise.all, so their reads interleave: each line must claim its fills before it
+// reads, or every line sees the whole budget. Posted together here, whatever order the runtime resolves reads in.
+it.each(['fifo', 'average'] as const)('%s: lines posted together share one fill budget, and the rest fill in scheduled runs', async method => {
+  const fx = await setup(2);
+  await deficits(fx, 400, method);
+  await fx.t.run(ctx => Promise.all(fx.variantIds.map((variantId, index) => writeStockMovement(ctx, {
+    branchId: fx.branchId, variantId, delta: 400, kind: 'direct_receipt', actor: 'receiver', sourceKey: `together-${index}`, cost: { value: 400 * 120 },
+  }))));
+  const corrections = (await layers(fx)).filter(row => row.source === 'correction');
+  expect(corrections.length).toBeGreaterThan(0);
+  expect(corrections.length).toBeLessThanOrEqual(500);
+  expect(await openDeficits(fx)).toBe(800 - corrections.length);
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await openDeficits(fx)).toBe(0);
+  for (const variantId of fx.variantIds) expect(await fx.values(variantId)).toMatchObject({ quantity: 0, value: 0 });
+  expect(new Set((await layers(fx)).filter(row => row.source === 'correction').map(row => row.value))).toEqual(new Set([-20]));
 });
 
 it.each(['fifo', 'average'] as const)('%s: a sale beside deficits still waiting for the fill takes the stock\'s own cost', async method => {

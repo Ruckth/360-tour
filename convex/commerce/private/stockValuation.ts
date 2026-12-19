@@ -359,7 +359,8 @@ export function memoryStore(ctx: MutationCtx, variantId: Id<'productVariants'>, 
   const reversals = new Map<Id<'stockMovements'>, Row[]>();
   const movementById = new Map(movements.map(movement => [movement._id, movement]));
   const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => map.set(key, [...map.get(key) ?? [], value]);
-  const listedAt = (branchId: Id<'branches'>) => [...listed].filter(row => row.branchId === branchId);
+  // Creation order, as the live index reads listed rows (a row listed again after a return keeps its place).
+  const listedAt = (branchId: Id<'branches'>) => rows.filter(row => listed.has(row) && row.branchId === branchId);
   return {
     async values(branchId) {
       if (!values.has(branchId)) values.set(branchId, freshValues(branchId, variantId, method));
@@ -417,24 +418,35 @@ export function memoryStore(ctx: MutationCtx, variantId: Id<'productVariants'>, 
 }
 
 /**
+ * Takes up to `want` of the call's fills before any read, and `settle` hands back what went unused. A command posts
+ * its lines together (a receipt's lines run under one Promise.all), so their reads interleave: a line that read the
+ * budget, awaited, then used it would let every line see the whole budget.
+ */
+function claimFills(store: Store, want: number) {
+  const claimed = Math.max(0, Math.min(want, store.fillsLeft()));
+  store.useFills(claimed);
+  return { claimed, settle: (used: number) => store.useFills(used - claimed) };
+}
+
+/**
  * Unlists rows whose estimate no longer counts (under moving average: every share, once the item runs out; after a
- * merge to FIFO: rows holding no units), within the call's budget; a scheduled run unlists the rest.
+ * merge to FIFO: rows holding no units), within the call's budget; a scheduled run unlists the rest. At most the
+ * item's listed rows can need it, so that is all it claims.
  */
 async function unlistGone(store: Store, values: ValuesState, at: number) {
-  const budget = store.fillsLeft();
-  const rows = await store.listedRows(values.branchId, Number.isFinite(budget) ? Math.max(0, budget) + 1 : Number.POSITIVE_INFINITY);
+  const fills = claimFills(store, values.estimatedRows + values.missingRows);
+  const rows = await store.listedRows(values.branchId, fills.claimed + 1);
   let done = 0;
   for (const row of rows) {
     if (listedNow(row, values)) continue;
-    if (done >= budget) {
+    if (done >= fills.claimed) {
       await store.deferFill(values.branchId, at);
       break;
     }
     await setRow(store, values, row, {});
     done++;
   }
-  store.useFills(done);
-  return done;
+  fills.settle(done);
 }
 
 /** How many of an item's oldest listed rows each moving-average issue rechecks for a faded share. */
@@ -447,15 +459,15 @@ const FADED_CHECK_ROWS = 4;
  * flagged with nothing left to enter on Needs a cost.
  */
 async function unlistFaded(store: Store, values: ValuesState) {
-  const budget = Math.min(FADED_CHECK_ROWS, store.fillsLeft());
-  if (budget <= 0 || values.estimatedRows + values.missingRows === 0) return;
+  const fills = claimFills(store, Math.min(FADED_CHECK_ROWS, values.estimatedRows + values.missingRows));
+  if (fills.claimed === 0) return;
   let done = 0;
-  for (const row of await store.listedRows(values.branchId, budget)) {
+  for (const row of await store.listedRows(values.branchId, fills.claimed)) {
     if (listedNow(row, values)) continue;
     await setRow(store, values, row, {});
     done++;
   }
-  store.useFills(done);
+  fills.settle(done);
 }
 
 /**
@@ -467,7 +479,6 @@ function shrinkShares(values: ValuesState, quantity: number, units: number) {
   const emptied = quantity >= units;
   values.averageLog = emptied ? log + EMPTIED : log - Math.log1p(-quantity / units);
   if (emptied) values.averagePool = undefined;
-  return emptied;
 }
 
 /** The cost the next issued unit would get (FIFO: the oldest open row; average: the average), else the last known cost. */
@@ -555,11 +566,12 @@ async function receive(store: Store, values: ValuesState, method: CostMethod, or
   const at = originTime(origin);
   if (values.pending) await store.deferFill(values.branchId, at);
   else if (values.quantity < 0) {
-    const allowed = Math.max(0, store.fillsLeft());
-    const found = await store.openRows(values.branchId, 'deficit', quantity, { limit: allowed + 1 });
-    const deficits = found.slice(0, allowed);
+    // Each deficit row holds at least one unit, so `quantity` units fill at most that many: the rest stays for other lines.
+    const fills = claimFills(store, quantity);
+    const found = await store.openRows(values.branchId, 'deficit', quantity, { limit: fills.claimed + 1 });
+    const deficits = found.slice(0, fills.claimed);
     const plan = fillDeficits(deficits, { quantity, value: pricing.value });
-    store.useFills(plan.fills.length);
+    fills.settle(plan.fills.length);
     let filled = { quantity: 0, estimate: 0 };
     for (const fill of plan.fills) {
       const deficit = deficits[fill.index];
@@ -1014,7 +1026,7 @@ export async function fillPendingDeficits(ctx: MutationCtx, branchId: Id<'branch
     for (const id of new Set(part.layerIds)) {
       const found = rowsById.get(id) ?? await store.row(id);
       const row = found && known(found);
-      if (row && row.scope === 'branch' && row.branchId === branchId && row.open && row.remainingQty > 0) own.push(known(row));
+      if (row && row.scope === 'branch' && row.branchId === branchId && row.open && row.remainingQty > 0) own.push(row);
     }
     let from = own;
     if (own.reduce((sum, row) => sum + row.remainingQty, 0) < part.quantity) {
