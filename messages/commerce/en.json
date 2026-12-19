@@ -2312,7 +2312,8 @@
           "keepCard": "Keep card",
           "confirmCancel": "Confirm cancel",
           "undo": "Undo",
-          "askAgain": "Ask again"
+          "askAgain": "Ask again",
+          "redo": "Redo"
         },
         "someoneElse": "another owner",
         "running": "It keeps going if you leave this page."
@@ -2339,7 +2340,8 @@
         "untilFirst": "Undo until {date} · Cannot be undone after it starts",
         "until": "Undo until {date}",
         "checkRecent": "Check Recent changes before trying again.",
-        "afterRun": "Undo is available when it finishes"
+        "afterRun": "Undo is available when it finishes",
+        "redo": "Puts the change back while nothing has changed since"
       },
       "irreversible": {
         "resume_waiting_email": "No undo needed: this only restarts waiting emails."
@@ -2366,7 +2368,8 @@
         "not_done": "This change did not run, so there is nothing to undo.",
         "unknown_task": "This task is not available.",
         "not_offered_to_ai": "The AI cannot prepare this task.",
-        "invalid_reason": "Keep the reason to 500 characters or fewer."
+        "invalid_reason": "Keep the reason to 500 characters or fewer.",
+        "not_authenticated": "Your session has ended. Sign in again."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."
@@ -2389,7 +2392,8 @@
           "stale": "Changed",
           "failed": "Failed",
           "working": "Working…",
-          "waiting": "Waiting for you"
+          "waiting": "Waiting for you",
+          "waitingOther": "Waiting"
         },
         "showUndo": "Show the undo"
       },

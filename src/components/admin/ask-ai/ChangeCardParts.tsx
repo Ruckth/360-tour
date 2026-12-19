@@ -198,7 +198,8 @@ export function undoLineFor(change: AskAiChange, state: CardState, format: CardF
   if (state === "running") {
     return change.undo.kind === "none" ? { Icon: Check, text: noUndoText(format, change.kind) } : { Icon: Undo2, text: t("undoLine.afterRun") };
   }
-  if (change.undoOf) return done ? null : { Icon: Undo2, text: t("undoLine.undoRecorded") };
+  // An undo card's own action is a redo: it puts the change back while nothing has changed since.
+  if (change.undoOf) return done ? (change.undoable ? { Icon: Undo2, text: t("undoLine.redo") } : null) : { Icon: Undo2, text: t("undoLine.undoRecorded") };
   if (change.undo.kind === "reverse") return { Icon: Undo2, text: t(done ? "undoLine.reverseDone" : "undoLine.reverse") };
   if (change.undo.kind === "until") {
     return { Icon: Clock, text: t(done ? "undoLine.until" : "undoLine.untilFirst", { date: formatInstant(change.undo.until, format) }) };

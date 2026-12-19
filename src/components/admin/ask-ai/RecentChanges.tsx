@@ -10,17 +10,17 @@ import type { AskAiChange } from "./ask-ai-types";
 import { cardStateOf } from "./card-state";
 import { TaskIcon } from "./task-meta";
 
-type RecentStatus = "done" | "undone" | "noUndo" | "cancelled" | "expired" | "stale" | "failed" | "working" | "waiting";
+type RecentStatus = "done" | "undone" | "noUndo" | "cancelled" | "expired" | "stale" | "failed" | "working" | "waiting" | "waitingOther";
 
 const TONES: Record<RecentStatus, Tone> = {
   done: "success", undone: "muted", noUndo: "neutral", cancelled: "muted", expired: "muted",
-  stale: "warning", failed: "danger", working: "info", waiting: "neutral",
+  stale: "warning", failed: "danger", working: "info", waiting: "neutral", waitingOther: "neutral",
 };
 
 /** The badge a change earns in the list. Undo cards are not listed: the change they undid reads "Undone". */
 export function recentStatus(change: AskAiChange, now: number): RecentStatus {
   switch (cardStateOf(change, now)) {
-    case "approval-requested": return "waiting";
+    case "approval-requested": return change.mine ? "waiting" : "waitingOther";
     case "running": return "working";
     case "output-available":
       // No undo, or its 30 days (or its own time limit) have passed.
@@ -76,7 +76,7 @@ export function RecentChanges({ changes, now, loading, canLoadMore, onLoadMore, 
       )}
       {canLoadMore ? (
         <div className="border-t border-border p-2.5">
-          <Button type="button" variant="ghost" size="sm" className="w-full" disabled={loading} onClick={onLoadMore}>{t("recent.loadMore")}</Button>
+          <Button type="button" variant="ghost" size="sm" className="w-full max-sm:h-10" disabled={loading} onClick={onLoadMore}>{t("recent.loadMore")}</Button>
         </div>
       ) : null}
     </section>
@@ -114,13 +114,13 @@ function RecentItem({ change, now, format, onUndo, onOpen }: {
         <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{formatWhen(change.createdAt, format, now)} · {who}</p>
         <div className="ms-auto flex flex-wrap items-center justify-end gap-1.5">
           {change.undoneBy ? (
-            <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-primary underline underline-offset-2" onClick={(event) => onOpen(change.undoneBy!, event.currentTarget)}>
+            <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-primary underline underline-offset-2 max-sm:-my-2 max-sm:h-10" onClick={(event) => onOpen(change.undoneBy!, event.currentTarget)}>
               {t("recent.showUndo")}
             </Button>
           ) : null}
           <StatusBadge tone={TONES[status]} label={t(`recent.status.${status}`)} />
           {status === "done" ? (
-            <Button type="button" variant="outline" size="sm" disabled={busy} aria-label={t("recent.undoLabel", { title })} onClick={() => void undo()}>
+            <Button type="button" variant="outline" size="sm" className="max-sm:h-10" disabled={busy} aria-label={t("recent.undoLabel", { title })} onClick={() => void undo()}>
               {busy ? <Spinner aria-hidden className="size-3.5 text-current" /> : <Undo2 aria-hidden className="size-3.5" />}
               {t("card.actions.undo")}
             </Button>

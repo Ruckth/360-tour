@@ -19,7 +19,7 @@ test.describe("phone", () => {
   for (const lang of ["en", "th"]) {
     test(`every card state fits 390 px without sideways scrolling (${lang})`, async ({ page }) => {
       await open(page, `?scenario=states&lang=${lang}`);
-      expect(await page.locator('[role="group"][data-state]').count()).toBe(12);
+      expect(await page.locator('[role="group"][data-state]').count()).toBe(13);
       expect(await overflow(page)).toBe(0);
       // Each card and its rows stay inside the screen.
       const wide = await page.evaluate(() => [...document.querySelectorAll("[data-state]")].filter((card) => card.getBoundingClientRect().right > document.documentElement.clientWidth).length);
@@ -33,10 +33,37 @@ test.describe("phone", () => {
     });
   }
 
-  test("buttons are at least 40 px tall on a phone", async ({ page }) => {
+  /** Every visible control on the page (or in the open sheet) shorter than 40 px. */
+  const shortControls = (page: Page, scope = "body") => page.evaluate((selector) =>
+    // The dialog's own X is the shared component's (44 px on any touch screen via pointer-coarse), so it is left out.
+    [...document.querySelectorAll<HTMLElement>(`${selector} button:not([data-slot="dialog-close"]), ${selector} a`)]
+      .filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height < 39.5)
+      .map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim()), scope);
+
+  test("every control is at least 40 px tall on a phone: cards, Recent changes, an opened change and the Tasks sheet", async ({ page }) => {
     await open(page, "?scenario=states");
-    const short = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-state] button, main > div > div button")].filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height < 39.5).map((el) => el.textContent?.trim()));
-    expect(short).toEqual([]);
+    expect(await shortControls(page, "main")).toEqual([]);
+    await page.getByRole("button", { name: "Recent changes" }).click();
+    expect(await shortControls(page, "main")).toEqual([]);
+    // "Show the undo" has a full touch target without making its row any taller than a plain one.
+    const heights = await page.evaluate(() => {
+      const row = (selector: string) => document.querySelector<HTMLElement>(selector)?.getBoundingClientRect().height ?? 0;
+      const plain = [...document.querySelectorAll<HTMLElement>("section[aria-labelledby='ask-ai-recent-title'] li")].find((li) => !li.querySelector("button") && li.textContent?.includes("Expired"));
+      return { undone: row("li[data-change='fx-undone']"), plain: plain?.getBoundingClientRect().height ?? 0 };
+    });
+    expect(heights.plain).toBeGreaterThan(0);
+    expect(Math.abs(heights.undone - heights.plain)).toBeLessThanOrEqual(2);
+    // "Show the undo" and its Back button.
+    await page.getByRole("button", { name: "Show the undo" }).click();
+    await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
+    expect(await shortControls(page, "main")).toEqual([]);
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page.getByRole("button", { name: "Show the undo" })).toBeFocused();
+    // The Tasks sheet: the list, then a task's form with its back arrow.
+    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    expect(await shortControls(page, "[role=dialog]")).toEqual([]);
+    await page.getByRole("button", { name: /Resume waiting email/ }).click();
+    expect(await shortControls(page, "[role=dialog]")).toEqual([]);
   });
 
   test("the Tasks menu is a bottom sheet that fits the screen", async ({ page }) => {

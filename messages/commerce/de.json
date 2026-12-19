@@ -2312,7 +2312,8 @@
           "keepCard": "Karte behalten",
           "confirmCancel": "Abbruch bestätigen",
           "undo": "Rückgängig",
-          "askAgain": "Neu anfragen"
+          "askAgain": "Neu anfragen",
+          "redo": "Wiederholen"
         },
         "someoneElse": "ein anderer Inhaber",
         "running": "Es läuft auch weiter, wenn diese Seite geschlossen wird."
@@ -2339,7 +2340,8 @@
         "untilFirst": "Rückgängig bis {date} · Nach dem Start nicht mehr möglich",
         "until": "Rückgängig bis {date}",
         "checkRecent": "Vor einem neuen Versuch bitte „Letzte Änderungen“ ansehen.",
-        "afterRun": "Rückgängig ist möglich, sobald es fertig ist"
+        "afterRun": "Rückgängig ist möglich, sobald es fertig ist",
+        "redo": "Stellt die Änderung wieder her, solange sich seitdem nichts geändert hat"
       },
       "irreversible": {
         "resume_waiting_email": "Kein Rückgängig nötig: Das startet nur wartende E-Mails neu."
@@ -2366,7 +2368,8 @@
         "not_done": "Diese Änderung wurde nicht ausgeführt, daher gibt es nichts rückgängig zu machen.",
         "unknown_task": "Diese Aufgabe ist nicht verfügbar.",
         "not_offered_to_ai": "Die KI kann diese Aufgabe nicht vorbereiten.",
-        "invalid_reason": "Der Grund darf höchstens 500 Zeichen lang sein."
+        "invalid_reason": "Der Grund darf höchstens 500 Zeichen lang sein.",
+        "not_authenticated": "Die Sitzung ist abgelaufen. Bitte erneut anmelden."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
@@ -2389,7 +2392,8 @@
           "stale": "Geändert",
           "failed": "Fehlgeschlagen",
           "working": "Läuft…",
-          "waiting": "Wartet auf Sie"
+          "waiting": "Wartet auf Sie",
+          "waitingOther": "Wartet"
         },
         "showUndo": "Rückgängig-Karte anzeigen"
       },
