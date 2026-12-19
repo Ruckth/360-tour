@@ -584,7 +584,9 @@
         "rulesChanged": "会計ルールを変更",
         "paymentsSwitched": "新しい支払い方式に切り替え",
         "checkoutPaused": "会計を一時停止",
-        "checkoutResumed": "会計を再開"
+        "checkoutResumed": "会計を再開",
+        "valuationStarted": "在庫評価を開始：{method}",
+        "valuationMethodChanged": "{date}から在庫評価の方法を{method}に変更"
       },
       "showStaff": "スタッフ表示",
       "close": "閉じる",
@@ -1821,6 +1823,138 @@
           "value": "評価額",
           "margins": "粗利",
           "losses": "ロス"
+        },
+        "title": "在庫評価",
+        "loading": "在庫評価を読み込み中",
+        "noAccess": {
+          "title": "原価を見る権限が必要です",
+          "body": "{branch}の在庫原価は、オーナー、仕入担当、在庫リーダーのみ閲覧できます。必要な場合はオーナーにお尋ねください。"
+        },
+        "backfill": {
+          "title": "既存在庫を評価中",
+          "body": "ここまでに{count, plural, other {#品目}}を評価しました。処理が進むにつれて合計が埋まっていきます。"
+        },
+        "oversized": {
+          "title": "原価なしで始まる品目があります",
+          "body": "{count, plural, other {#品目}}は、アプリが再計算できない履歴を持っていたため、在庫が原価なしで始まります。「原価が必要」で原価を入力してください。"
+        },
+        "pendingChange": {
+          "title": "方法の変更が承認されました",
+          "body": "{date}に{method}へ変更されます。"
+        },
+        "scope": {
+          "label": "店舗",
+          "all": "全店舗"
+        },
+        "stats": {
+          "value": "在庫評価額",
+          "valueInfo": "手持ちの在庫にかかった原価を、会社の方法で計算した金額です。",
+          "items": "在庫のある品目",
+          "inTransit": "輸送中",
+          "needsCost": "原価が必要な品目",
+          "needsCostInfo": "原価が見積りまたは未入力の在庫がある品目です。",
+          "belowZero": "マイナス在庫の品目",
+          "belowZeroInfo": "記録上の在庫より多く販売または使用された品目です。次の入荷から原価を引き継ぎます。",
+          "aboutValue": "在庫評価額について",
+          "aboutNeedsCost": "原価が必要な品目について",
+          "aboutBelowZero": "マイナス在庫の品目について"
+        },
+        "partial": {
+          "title": "合計が不完全です",
+          "all": "全店舗で{max, number}品目を超えているため、この合計は先頭の{max, number}品目分です。正確な合計を見るには店舗を1つ選んでください。",
+          "branch": "この店舗は{max, number}品目を超えているため、この合計は先頭の{max, number}品目分です。"
+        },
+        "views": {
+          "label": "評価の表示",
+          "items": "品目",
+          "needsCost": "原価が必要"
+        },
+        "items": {
+          "search": "品名またはSKUで品目を検索",
+          "searchPlaceholder": "品目またはSKU",
+          "filterLabel": "原価で絞り込む",
+          "filters": {
+            "all": "すべての品目",
+            "belowZero": "マイナス在庫"
+          },
+          "loading": "評価済みの品目を読み込み中",
+          "clear": "絞り込みを解除",
+          "loadMoreHint": "このページには該当がありません。続けて探すには、さらに読み込んでください。",
+          "noMatch": "該当する品目がありません。",
+          "none": "評価済みの在庫はまだありません。",
+          "loadMore": "品目をさらに読み込む",
+          "usedUp": "使用済み",
+          "columns": {
+            "item": "品目",
+            "branch": "店舗",
+            "onHand": "手持ち",
+            "unitCost": "単価原価",
+            "value": "評価額",
+            "flags": "フラグ"
+          }
+        },
+        "needsCost": {
+          "intro": "原価が見積りまたは未入力の在庫と、加重平均法で、すでに使い切った・返品した見積りのうち平均になお含まれるものです。実際の原価を入力してください。販売済みの在庫は、出庫時の原価のままです。",
+          "loading": "入力する原価を読み込み中",
+          "moreOnPage": "このページに入力するものはありません。続けて探すには、さらに読み込んでください。",
+          "allDone": "在庫のすべてに原価があります。",
+          "loadMore": "原価をさらに読み込む",
+          "enter": "原価を入力",
+          "usedUpMissing": "使用済み、平均には含まれたまま · {quantity}が原価なしで入庫",
+          "usedUpEstimated": "使用済み、平均には含まれたまま · {quantity}が見積り{cost}で入庫",
+          "returnedMissing": "仕入先に返品済み、平均には影響したまま · {quantity}が原価なしで入庫",
+          "returnedEstimated": "仕入先に返品済み、平均には影響したまま · {quantity}が見積り{cost}で入庫",
+          "someReturned": "一部を仕入先に返品済み、平均には影響したまま",
+          "seed": "評価開始前の在庫",
+          "merge": "方法の変更時に統合",
+          "sources": {
+            "opening": "開始在庫",
+            "service_use": "施術での使用",
+            "sale": "販売",
+            "room_bill": "客室付け",
+            "taken_back": "引き取り",
+            "return": "顧客返品",
+            "purchase_receipt": "発注の入荷",
+            "direct_receipt": "直接入荷",
+            "supplier_return": "仕入先への返品",
+            "transfer_out": "移動（出庫）",
+            "transfer_in": "移動（入庫）"
+          }
+        },
+        "sheet": {
+          "title": "原価を入力",
+          "describeUsedUp": "{item} · {quantity}、使用済み",
+          "describeReturned": "{item} · {quantity}、仕入先に返品済み",
+          "describeInStock": "{item} · 在庫{quantity}",
+          "describeInStockReturned": "{item} · 在庫{quantity}、一部は仕入先に返品済み",
+          "inUseMissing": "原価はまだありません",
+          "inUseEstimated": "使用中の原価：{cost}（見積り）",
+          "per": "価格の単位",
+          "unitOption": "単位",
+          "priceLabel": "{per}あたりの価格（THB）",
+          "newValue": "新しい評価額 {value}",
+          "submit": "原価を保存",
+          "cancel": "キャンセル",
+          "saving": "保存中",
+          "noteReturned": "この入荷の在庫は、平均に残っていた分を超えて、見積りの金額で仕入先に返品されています。そのため原価を入力すると、在庫評価額は逆の方向に動きます。",
+          "noteUsedUp": "この在庫は使い切っていますが、見積りがまだ平均に含まれているため、在庫評価額はその持ち分だけ変わります。",
+          "noteAveraged": "在庫評価額は、これらの在庫が平均に占める持ち分だけ変わります。手持ちの在庫の価値に置き換わるわけではありません。",
+          "noteInStock": "価値が変わるのは、まだ在庫にある分だけです。",
+          "noteLeft": "すでに出庫した分は、出庫時の原価のまま「{mark}」と表示されます。",
+          "reasons": {
+            "invoice": "仕入先の請求書が届いた",
+            "price": "仕入先が価格を確認した",
+            "opening": "開始在庫の原価が見つかった"
+          },
+          "priceRequired": "価格を入力してください。",
+          "reasonRequired": "原価の出どころを入力してください。",
+          "priceFormat": "小数点以下2桁までの有効なTHBの金額を入力してください。",
+          "priceMax": "金額は{max}を超えられません。",
+          "failed": "原価を保存できませんでした。もう一度お試しください。",
+          "alreadyEntered": "この原価はすでに入力されています。一覧を更新しました。",
+          "saved": "{item}の{quantity}分の原価を入力しました。",
+          "reasonChips": "よく使う理由",
+          "close": "閉じる"
         }
       },
       "costQuality": {
@@ -1985,6 +2119,10 @@
           "transferFrom": "{origin} から · 余剰 {spare}",
           "noSpare": "送信できる店舗のうち、発注点を超える在庫がある店舗はありません。"
         }
+      },
+      "words": {
+        "unit": "{count, plural, other {個}}",
+        "per": "{unit}あたり{price}"
       }
     },
     "calendar": {

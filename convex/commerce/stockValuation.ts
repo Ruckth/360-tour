@@ -35,9 +35,14 @@ const TOTALS_LIMIT = 4000;
 const SEARCH_LIMIT = 20;
 
 const stockCostingAudit: AuditValues = {
-  stockCosting: costing => ({
-    method: costing.method, startedAt: costing.startedAt ?? null, startedBy: costing.startedBy ?? null, changes: costing.changes?.length ?? 0,
-  }),
+  stockCosting: costing => {
+    const latest = costing.changes?.[costing.changes.length - 1];
+    // The latest approved change is kept so History can say which method it moved to and from when.
+    return {
+      method: costing.method, startedAt: costing.startedAt ?? null, startedBy: costing.startedBy ?? null, changes: costing.changes?.length ?? 0,
+      changeTo: latest?.to ?? null, changeEffectiveAt: latest?.effectiveAt ?? null,
+    };
+  },
 };
 
 /** What the Valuation view needs before any cost: who may do what, the method and the backfill's progress. */

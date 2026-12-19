@@ -584,7 +584,9 @@
         "rulesChanged": "Règles de caisse modifiées",
         "paymentsSwitched": "Passage aux nouveaux paiements",
         "checkoutPaused": "Caisse suspendue",
-        "checkoutResumed": "Caisse reprise"
+        "checkoutResumed": "Caisse reprise",
+        "valuationStarted": "Valorisation démarrée ({method})",
+        "valuationMethodChanged": "Méthode de valorisation changée pour {method} à partir du {date}"
       },
       "showStaff": "Vue équipe",
       "close": "Fermer",
@@ -1821,6 +1823,138 @@
           "value": "Valeur",
           "margins": "Marges",
           "losses": "Pertes"
+        },
+        "title": "Valorisation",
+        "loading": "Chargement de la valorisation du stock",
+        "noAccess": {
+          "title": "Accès aux coûts requis",
+          "body": "Les coûts du stock de {branch} sont réservés au propriétaire, aux acheteurs et aux responsables de stock. Demandez à un propriétaire si vous en avez besoin."
+        },
+        "backfill": {
+          "title": "Valorisation du stock existant",
+          "body": "{count, plural, one {# article valorisé} other {# articles valorisés}} pour l'instant. Les totaux se complètent au fil de l'avancement."
+        },
+        "oversized": {
+          "title": "Certains articles démarrent sans coût",
+          "body": "{count, plural, one {# article avait} other {# articles avaient}} un historique que l'application n'a pas pu rejouer : leur stock démarre donc sans coût. Saisissez leur coût dans Coûts à saisir."
+        },
+        "pendingChange": {
+          "title": "Changement de méthode approuvé",
+          "body": "Passe à {method} le {date}."
+        },
+        "scope": {
+          "label": "Succursales",
+          "all": "Toutes les succursales"
+        },
+        "stats": {
+          "value": "Valeur du stock",
+          "valueInfo": "Ce que coûtent les unités en stock, selon la méthode de l'entreprise.",
+          "items": "Articles en stock",
+          "inTransit": "En transit",
+          "needsCost": "Articles à coûter",
+          "needsCostInfo": "Articles dont certaines unités ont un coût estimé ou manquant.",
+          "belowZero": "Articles sous zéro",
+          "belowZeroInfo": "Articles dont plus d'unités ont été vendues ou utilisées que le stock n'en enregistre. Ils prennent leur coût à la prochaine livraison.",
+          "aboutValue": "À propos de la valeur du stock",
+          "aboutNeedsCost": "À propos des articles à coûter",
+          "aboutBelowZero": "À propos des articles sous zéro"
+        },
+        "partial": {
+          "title": "Les totaux sont incomplets",
+          "all": "Il y a plus de {max, number} articles sur l'ensemble des succursales : ces totaux comptent les {max, number} premiers. Choisissez une succursale pour son total exact.",
+          "branch": "Cette succursale compte plus de {max, number} articles : ces totaux comptent les {max, number} premiers."
+        },
+        "views": {
+          "label": "Vues de la valorisation",
+          "items": "Articles",
+          "needsCost": "Coûts à saisir"
+        },
+        "items": {
+          "search": "Rechercher des articles par nom ou SKU",
+          "searchPlaceholder": "Article ou SKU",
+          "filterLabel": "Filtrer par coût",
+          "filters": {
+            "all": "Tous les articles",
+            "belowZero": "Sous zéro"
+          },
+          "loading": "Chargement des articles valorisés",
+          "clear": "Effacer les filtres",
+          "loadMoreHint": "Aucun résultat sur cette page. Chargez-en plus pour continuer la recherche.",
+          "noMatch": "Aucun article ne correspond.",
+          "none": "Aucun stock valorisé pour l'instant.",
+          "loadMore": "Charger plus d'articles",
+          "usedUp": "épuisées",
+          "columns": {
+            "item": "Article",
+            "branch": "Succursale",
+            "onHand": "En stock",
+            "unitCost": "Coût unitaire",
+            "value": "Valeur",
+            "flags": "Indicateurs"
+          }
+        },
+        "needsCost": {
+          "intro": "Unités au coût estimé ou manquant et, avec le coût moyen pondéré, estimations déjà épuisées ou retournées qui comptent encore dans la moyenne. Saisissez ce qu'elles ont coûté ; les unités déjà vendues gardent le coût avec lequel elles sont sorties.",
+          "loading": "Chargement des coûts à saisir",
+          "moreOnPage": "Rien à saisir sur cette page. Chargez-en plus pour continuer la recherche.",
+          "allDone": "Chaque unité en stock a un coût.",
+          "loadMore": "Charger plus de coûts",
+          "enter": "Saisir le coût",
+          "usedUpMissing": "Épuisées, toujours dans la moyenne · {quantity} sont entrées sans coût",
+          "usedUpEstimated": "Épuisées, toujours dans la moyenne · {quantity} sont entrées, estimées à {cost}",
+          "returnedMissing": "Retournées au fournisseur, influencent toujours la moyenne · {quantity} sont entrées sans coût",
+          "returnedEstimated": "Retournées au fournisseur, influencent toujours la moyenne · {quantity} sont entrées, estimées à {cost}",
+          "someReturned": "Une partie retournée au fournisseur, influence toujours la moyenne",
+          "seed": "Stock d'avant la valorisation",
+          "merge": "Fusionné lors d'un changement de méthode",
+          "sources": {
+            "opening": "Stock d'ouverture",
+            "service_use": "Utilisation en soin",
+            "sale": "Vente",
+            "room_bill": "Note de chambre",
+            "taken_back": "Repris",
+            "return": "Retour client",
+            "purchase_receipt": "Réception de commande",
+            "direct_receipt": "Réception directe",
+            "supplier_return": "Retour fournisseur",
+            "transfer_out": "Transfert sortant",
+            "transfer_in": "Transfert entrant"
+          }
+        },
+        "sheet": {
+          "title": "Saisir le coût",
+          "describeUsedUp": "{item} · {quantity}, épuisées",
+          "describeReturned": "{item} · {quantity}, retournées au fournisseur",
+          "describeInStock": "{item} · {quantity} en stock",
+          "describeInStockReturned": "{item} · {quantity} en stock, une partie retournée au fournisseur",
+          "inUseMissing": "Pas encore de coût",
+          "inUseEstimated": "Coût utilisé : {cost} (estimé)",
+          "per": "Prix par",
+          "unitOption": "Unité",
+          "priceLabel": "Prix par {per} (THB)",
+          "newValue": "Nouvelle valeur {value}",
+          "submit": "Enregistrer le coût",
+          "cancel": "Annuler",
+          "saving": "Enregistrement",
+          "noteReturned": "Des unités de cette réception sont retournées au fournisseur à leur estimation, plus qu'il n'en restait dans la moyenne : saisir leur coût déplace donc la valeur du stock dans l'autre sens.",
+          "noteUsedUp": "Ces unités sont épuisées, mais leur estimation fait encore partie de la moyenne : la valeur du stock varie donc de leur part.",
+          "noteAveraged": "La valeur du stock varie de la part de ces unités dans la moyenne, et non de ce que vaudraient ses unités en stock.",
+          "noteInStock": "Seules les unités encore en stock changent de valeur.",
+          "noteLeft": "Les unités déjà sorties gardent le coût avec lequel elles sont sorties, marqué {mark}.",
+          "reasons": {
+            "invoice": "Facture du fournisseur reçue",
+            "price": "Prix confirmé par le fournisseur",
+            "opening": "Coût du stock d'ouverture retrouvé"
+          },
+          "priceRequired": "Saisissez le prix.",
+          "reasonRequired": "Indiquez d'où vient le coût.",
+          "priceFormat": "Saisissez un montant THB valide avec 2 décimales au maximum.",
+          "priceMax": "Le montant ne peut pas dépasser {max}.",
+          "failed": "Impossible d'enregistrer le coût. Réessayez.",
+          "alreadyEntered": "Ce coût a déjà été saisi. La liste a été mise à jour.",
+          "saved": "Coût saisi pour {quantity} de {item}.",
+          "reasonChips": "Motifs rapides",
+          "close": "Fermer"
         }
       },
       "costQuality": {
@@ -1985,6 +2119,10 @@
           "transferFrom": "Depuis {origin} · {spare} en trop",
           "noSpare": "Aucune succursale depuis laquelle vous pouvez envoyer n'a de stock au-dessus de son point de commande."
         }
+      },
+      "words": {
+        "unit": "{count, plural, one {unité} other {unités}}",
+        "per": "{price} par {unit}"
       }
     },
     "calendar": {

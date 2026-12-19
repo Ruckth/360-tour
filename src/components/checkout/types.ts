@@ -1,6 +1,7 @@
 import type { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { commerceRefusalCodes, editReasons, stockReasons } from "convex/shared/commerce/reasons";
+import type { CostMethod } from "convex/shared/commerce/stockCost";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 
 /** The checkout's shapes: the Convex functions' own, from convex/pos/ and convex/pos/customers.ts. */
@@ -378,6 +379,8 @@ type GuestFactArgs = {
   stockAdjusted: object; roomCharge: { room: string }; takenBack: object; published: object;
   /** Settings › Checkout rules (D20); staff only, never on a guest item. */
   rulesChanged: object; paymentsSwitched: object; checkoutPaused: object; checkoutResumed: object;
+  /** Stock › Valuation: started with a cost method, or moved to another from a date. */
+  valuationStarted: { method: CostMethod }; valuationMethodChanged: { method: CostMethod; date: number };
   /** A change the row's writer didn't describe in guest words. */
   updated: object;
 };

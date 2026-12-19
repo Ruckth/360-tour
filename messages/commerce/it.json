@@ -584,7 +584,9 @@
         "rulesChanged": "Regole di cassa modificate",
         "paymentsSwitched": "Passaggio ai nuovi pagamenti",
         "checkoutPaused": "Cassa sospesa",
-        "checkoutResumed": "Cassa ripresa"
+        "checkoutResumed": "Cassa ripresa",
+        "valuationStarted": "Valorizzazione avviata ({method})",
+        "valuationMethodChanged": "Metodo di valorizzazione cambiato in {method} dal {date}"
       },
       "showStaff": "Vista staff",
       "close": "Chiudi",
@@ -1821,6 +1823,138 @@
           "value": "Valore",
           "margins": "Margini",
           "losses": "Perdite"
+        },
+        "title": "Valorizzazione",
+        "loading": "Caricamento della valorizzazione del magazzino",
+        "noAccess": {
+          "title": "Serve l'accesso ai costi",
+          "body": "I costi di magazzino di {branch} sono riservati al titolare, agli addetti agli acquisti e ai responsabili di magazzino. Se ti servono, chiedi a un titolare."
+        },
+        "backfill": {
+          "title": "Valorizzazione del magazzino esistente",
+          "body": "{count, plural, one {# articolo valorizzato} other {# articoli valorizzati}} finora. I totali si completano man mano."
+        },
+        "oversized": {
+          "title": "Alcuni articoli partono senza costo",
+          "body": "{count, plural, one {# articolo aveva} other {# articoli avevano}} uno storico che l'app non ha potuto rielaborare, quindi il loro magazzino parte senza costo. Inserisci il costo in Costi da inserire."
+        },
+        "pendingChange": {
+          "title": "Cambio di metodo approvato",
+          "body": "Passa a {method} il {date}."
+        },
+        "scope": {
+          "label": "Filiali",
+          "all": "Tutte le filiali"
+        },
+        "stats": {
+          "value": "Valore del magazzino",
+          "valueInfo": "Quanto sono costate le unità disponibili, secondo il metodo dell'azienda.",
+          "items": "Articoli in magazzino",
+          "inTransit": "In transito",
+          "needsCost": "Articoli che richiedono un costo",
+          "needsCostInfo": "Articoli con unità il cui costo è stimato o mancante.",
+          "belowZero": "Articoli sotto zero",
+          "belowZeroInfo": "Articoli con più unità vendute o usate di quelle registrate in magazzino. Prendono il costo dalla prossima consegna.",
+          "aboutValue": "Informazioni sul valore del magazzino",
+          "aboutNeedsCost": "Informazioni sugli articoli che richiedono un costo",
+          "aboutBelowZero": "Informazioni sugli articoli sotto zero"
+        },
+        "partial": {
+          "title": "I totali sono incompleti",
+          "all": "Tra tutte le filiali ci sono più di {max, number} articoli, quindi questi totali contano i primi {max, number}. Scegli una filiale per il suo totale esatto.",
+          "branch": "Questa filiale ha più di {max, number} articoli, quindi questi totali contano i primi {max, number}."
+        },
+        "views": {
+          "label": "Viste della valorizzazione",
+          "items": "Articoli",
+          "needsCost": "Costi da inserire"
+        },
+        "items": {
+          "search": "Cerca articoli per nome o SKU",
+          "searchPlaceholder": "Articolo o SKU",
+          "filterLabel": "Filtra per costo",
+          "filters": {
+            "all": "Tutti gli articoli",
+            "belowZero": "Sotto zero"
+          },
+          "loading": "Caricamento degli articoli valorizzati",
+          "clear": "Cancella i filtri",
+          "loadMoreHint": "Nessun risultato in questa pagina. Carica altro per continuare a cercare.",
+          "noMatch": "Nessun articolo corrisponde.",
+          "none": "Ancora nessun magazzino valorizzato.",
+          "loadMore": "Carica altri articoli",
+          "usedUp": "esaurite",
+          "columns": {
+            "item": "Articolo",
+            "branch": "Filiale",
+            "onHand": "Disponibile",
+            "unitCost": "Costo unitario",
+            "value": "Valore",
+            "flags": "Segnalazioni"
+          }
+        },
+        "needsCost": {
+          "intro": "Unità con costo stimato o mancante e, con la media ponderata, stime già esaurite o rese che contano ancora nella media. Inserisci quanto sono costate; le unità già vendute mantengono il costo con cui sono uscite.",
+          "loading": "Caricamento dei costi da inserire",
+          "moreOnPage": "Niente da inserire in questa pagina. Carica altro per continuare a cercare.",
+          "allDone": "Ogni unità in magazzino ha un costo.",
+          "loadMore": "Carica altri costi",
+          "enter": "Inserisci costo",
+          "usedUpMissing": "Esaurite, ancora nella media · {quantity} sono entrate senza costo",
+          "usedUpEstimated": "Esaurite, ancora nella media · {quantity} sono entrate stimate a {cost}",
+          "returnedMissing": "Rese al fornitore, influiscono ancora sulla media · {quantity} sono entrate senza costo",
+          "returnedEstimated": "Rese al fornitore, influiscono ancora sulla media · {quantity} sono entrate stimate a {cost}",
+          "someReturned": "In parte resi al fornitore, influiscono ancora sulla media",
+          "seed": "Magazzino precedente alla valorizzazione",
+          "merge": "Unito a un cambio di metodo",
+          "sources": {
+            "opening": "Giacenza iniziale",
+            "service_use": "Uso nel servizio",
+            "sale": "Vendita",
+            "room_bill": "Conto camera",
+            "taken_back": "Ripreso",
+            "return": "Reso del cliente",
+            "purchase_receipt": "Ricezione ordine d'acquisto",
+            "direct_receipt": "Ricezione diretta",
+            "supplier_return": "Reso al fornitore",
+            "transfer_out": "Trasferimento in uscita",
+            "transfer_in": "Trasferimento in entrata"
+          }
+        },
+        "sheet": {
+          "title": "Inserisci costo",
+          "describeUsedUp": "{item} · {quantity}, esaurite",
+          "describeReturned": "{item} · {quantity}, rese al fornitore",
+          "describeInStock": "{item} · {quantity} in magazzino",
+          "describeInStockReturned": "{item} · {quantity} in magazzino, in parte rese al fornitore",
+          "inUseMissing": "Ancora nessun costo",
+          "inUseEstimated": "Costo in uso: {cost} (stimato)",
+          "per": "Prezzo per",
+          "unitOption": "Unità",
+          "priceLabel": "Prezzo per {per} (THB)",
+          "newValue": "Nuovo valore {value}",
+          "submit": "Salva costo",
+          "cancel": "Annulla",
+          "saving": "Salvataggio",
+          "noteReturned": "Unità di questa ricezione sono tornate al fornitore alla loro stima, più di quante ne restassero nella media, quindi inserire il costo sposta il valore del magazzino nel verso opposto.",
+          "noteUsedUp": "Queste unità sono esaurite, ma la loro stima fa ancora parte della media, quindi il valore del magazzino cambia della loro quota.",
+          "noteAveraged": "Il valore del magazzino cambia della quota di queste unità nella media, non di quanto varrebbero le unità in magazzino.",
+          "noteInStock": "Cambiano valore solo le unità ancora in magazzino.",
+          "noteLeft": "Le unità già uscite mantengono il costo con cui sono uscite, contrassegnato come {mark}.",
+          "reasons": {
+            "invoice": "È arrivata la fattura del fornitore",
+            "price": "Prezzo confermato dal fornitore",
+            "opening": "Trovato il costo della giacenza iniziale"
+          },
+          "priceRequired": "Inserisci il prezzo.",
+          "reasonRequired": "Indica da dove viene il costo.",
+          "priceFormat": "Inserisci un importo THB valido con al massimo 2 decimali.",
+          "priceMax": "L'importo non può superare {max}.",
+          "failed": "Impossibile salvare il costo. Riprova.",
+          "alreadyEntered": "Questo costo è già stato inserito. L'elenco è stato aggiornato.",
+          "saved": "Costo inserito per {quantity} di {item}.",
+          "reasonChips": "Motivi rapidi",
+          "close": "Chiudi"
         }
       },
       "costQuality": {
@@ -1985,6 +2119,10 @@
           "transferFrom": "Da {origin} · {spare} in eccesso",
           "noSpare": "Nessuna filiale da cui puoi inviare ha scorte sopra il punto di riordino."
         }
+      },
+      "words": {
+        "unit": "{count, plural, one {unità} other {unità}}",
+        "per": "{price} ogni {unit}"
       }
     },
     "calendar": {

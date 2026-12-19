@@ -735,9 +735,11 @@ it('T12: only the owner starts valuation, the method locks, and only cost reader
   const history = await fx.owner.query(api.commerce.history.staffPage, { target: { targetType: 'settings', targetId: settingsId }, paginationOpts: { numItems: 5, cursor: null } });
   expect(history.page).toHaveLength(1);
   expect(JSON.stringify(history.page[0])).toContain('Accountant confirmed');
+  // ... under its own label, not a generic update.
+  expect(history.page[0].fact).toEqual({ key: 'valuationStarted', args: { method: 'fifo' } });
   // The adjustment audit keeps the method, when and by whom (not the change list itself).
   const audit = await fx.t.run(ctx => ctx.db.query('commerceAdjustments').collect());
-  expect(audit.map(row => row.after)).toEqual([{ stockCosting: { method: 'fifo', startedAt: started.startedAt, startedBy: OWNER, changes: 0 } }]);
+  expect(audit.map(row => row.after)).toEqual([{ stockCosting: { method: 'fifo', startedAt: started.startedAt, startedBy: OWNER, changes: 0, changeTo: null, changeEffectiveAt: null } }]);
 });
 
 it('records an approved method change for the start of a month, then merges each item at the effective date', async () => {
@@ -753,6 +755,13 @@ it('records an approved method change for the start of a month, then merges each
   expect(await code(fx.t.mutation(internal.commerce.stockValuation.changeMethod, { ...change, ownerEmail: 'lead@example.com' }))).toBe('STOCK_FORBIDDEN');
   await fx.t.mutation(internal.commerce.stockValuation.changeMethod, change);
   expect(await code(fx.t.mutation(internal.commerce.stockValuation.changeMethod, { ...change, approvalRef: 'RD-2026-002' }))).toBe('STOCK_COSTING_CHANGE_PENDING');
+  // The settings history words the change by its method and date, the start before it.
+  const settingsId = (await fx.t.run(ctx => ctx.db.query('commerceSettings').first()))!._id;
+  const history = await fx.owner.query(api.commerce.history.staffPage, { target: { targetType: 'settings', targetId: settingsId }, paginationOpts: { numItems: 5, cursor: null } });
+  expect(history.page.map(entry => entry.fact)).toEqual([
+    { key: 'valuationMethodChanged', args: { method: 'average', date: change.effectiveAt } },
+    { key: 'valuationStarted', args: { method: 'fifo' } },
+  ]);
   expect(await fx.owner.query(sv.overview, { branchId: fx.beach })).toMatchObject({ method: 'fifo', pendingChange: { to: 'average', effectiveAt: change.effectiveAt } });
 
   // The effective date arrives: the scheduled merge turns the item's open rows into one average row, value unchanged.

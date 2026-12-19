@@ -132,9 +132,28 @@ function settingsChanges(row: Doc<'commerceAdjustments'>): SettingsChange[] {
   return changes;
 }
 
-/** Switching payments, pausing or resuming checkout, or a change to the rules (D20). */
+const costMethod = (value: unknown) => value === 'fifo' || value === 'average' ? value : null;
+
+/**
+ * Starting stock valuation, or moving it to another cost method: the method it started with, or the one the change
+ * moves to and the date it takes effect. A row that doesn't say (an older audit) reads as a plain update.
+ */
+function valuationFact(row: Doc<'commerceAdjustments'>): HistoryFact {
+  const before = record(record(row.before).stockCosting), after = record(record(row.after).stockCosting);
+  if (!Object.keys(before).length) {
+    const method = costMethod(after.method);
+    return method ? { key: 'valuationStarted', args: { method } } : UPDATED;
+  }
+  const method = costMethod(after.changeTo);
+  return method && typeof after.changeEffectiveAt === 'number'
+    ? { key: 'valuationMethodChanged', args: { method, date: after.changeEffectiveAt } }
+    : UPDATED;
+}
+
+/** Switching payments, pausing or resuming checkout, a change to the rules (D20), or stock valuation starting or changing method. */
 function settingsFact(row: Doc<'commerceAdjustments'>): HistoryFact {
   const after = record(row.after);
+  if ('stockCosting' in after) return valuationFact(row);
   if (after.paymentsMode === 'attempts') return { key: 'paymentsSwitched' };
   // The first pause also records when the cutover started (cutoverStartedAt): bookkeeping, not a separate change.
   if ('cutover' in after && Object.keys(after).every(field => field === 'cutover' || field === 'cutoverStartedAt')) {

@@ -239,6 +239,7 @@ export function EditorSheet({
   open,
   onClose,
   wide = false,
+  closeLabel,
   header,
   children,
   onOpenAutoFocus,
@@ -247,6 +248,8 @@ export function EditorSheet({
   open: boolean;
   onClose: () => void;
   wide?: boolean;
+  /** The × button's words for a screen reader (default "Close"). */
+  closeLabel?: string;
   header: ReactNode;
   children: ReactNode;
   onOpenAutoFocus?: (event: Event) => void;
@@ -257,6 +260,7 @@ export function EditorSheet({
       <SheetContent
         side="right"
         header={header}
+        closeLabel={closeLabel}
         headerClassName="border-b border-border px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6"
         onOpenAutoFocus={onOpenAutoFocus}
         onCloseAutoFocus={onCloseAutoFocus}
@@ -315,6 +319,8 @@ export function SheetForm({
   compact = false,
   footerSummary,
   submitDisabled = false,
+  cancelLabel,
+  savingLabel = "Saving",
   children,
 }: {
   onSubmit: (event: FormEvent) => void;
@@ -327,6 +333,10 @@ export function SheetForm({
   footerSummary?: ReactNode;
   /** Keep the submit button disabled (e.g. until something changed). */
   submitDisabled?: boolean;
+  /** The cancel button's words (default "Cancel", or "Close" when read-only), for a sheet in another language. */
+  cancelLabel?: string;
+  /** What the submit button's spinner says while saving. */
+  savingLabel?: string;
   children: ReactNode;
 }) {
   return (
@@ -344,10 +354,10 @@ export function SheetForm({
           {footerSummary ? <div className="min-w-0 text-xs text-muted-foreground">{footerSummary}</div> : <span />}
           <div className="flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-none">
             <Button type="button" variant="outline" onClick={onCancel} className="flex-1 sm:flex-none">
-              {readOnly ? "Close" : "Cancel"}
+              {cancelLabel ?? (readOnly ? "Close" : "Cancel")}
             </Button>
             {!readOnly ? <Button type="submit" disabled={saving || submitDisabled} className="flex-1 sm:flex-none">
-              {saving ? <Spinner label="Saving" className="text-current" /> : null}
+              {saving ? <Spinner label={savingLabel} className="text-current" /> : null}
               {submitLabel}
             </Button> : null}
           </div>
