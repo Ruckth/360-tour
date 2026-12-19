@@ -14,7 +14,7 @@ import { Card } from "@/components/ui/card";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { cn } from "@/lib/utils";
 import { unsafeHref } from "@/platform/href";
-import { usePageSearchParams, useRouter } from "@/platform/navigation";
+import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
 import { CreateTransferSheet } from "./CreateTransferSheet";
 import { formatUnits } from "./purchase-pack";
 import { StockCompareCellSheet } from "./StockCompareCellSheet";
@@ -28,6 +28,8 @@ const COMPARE_PAGE_SIZE = 20;
 const AUTO_FILL_ITEMS = 10;
 /** Pages in a row that may come back with nothing new before the list stops looking by itself. */
 const AUTO_EMPTY_PAGES = 3;
+/** Pages a Low or Out list (or a search) loads by itself in all, whatever they hold: each stays subscribed. */
+const AUTO_TOTAL_PAGES = 5;
 type Filter = "all" | "low" | "out";
 
 /** The Balances tab for All branches. */
@@ -65,10 +67,15 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
   const filterParam = searchParams.get("filter");
   const filter: Filter = filterParam === "low" || filterParam === "out" ? filterParam : "all";
   const urlSearch = filter === "all" ? searchParams.get("q") ?? "" : "";
-  // What staff type shows at once; the URL follows. A change that came from the URL (Back, a link) takes over the box.
-  const [box, setBox] = useState({ search: urlSearch, url: urlSearch });
-  if (box.url !== urlSearch) setBox({ search: urlSearch, url: urlSearch });
-  const search = box.search;
+  // What staff type shows at once; each edit replaces this entry's URL, which commits a moment later and never feeds back
+  // (a commit that lands between two keystrokes would otherwise put the older text back). The URL's search takes over when
+  // staff move to another history entry (Back, Forward, a link), and until staff type here.
+  const settledEntry = useSettledEntry();
+  const [box, setBox] = useState(() => ({ search: urlSearch, entry: settledEntry, typed: false }));
+  if (settledEntry !== null && (settledEntry !== box.entry || (!box.typed && box.search !== urlSearch))) {
+    setBox({ search: urlSearch, entry: settledEntry, typed: false });
+  }
+  const search = filter === "all" ? box.search : "";
   const debounced = useDebounced(search.trim(), 200);
   const [opened, setOpened] = useState<{ row: CompareRow; branchId: Id<"branches"> } | null>(null);
   const [transfer, setTransfer] = useState<{ row: CompareRow; originId: Id<"branches">; destinationId: Id<"branches"> } | null>(null);
@@ -82,16 +89,19 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
   // A Low or Out page can come back with nothing in it while later pages still have items. The list keeps looking until
   // it has some, but each subscribed page costs reads on every stock change: after a few pages in a row with nothing new
   // it stops and offers "Keep looking".
-  const [lookups, setLookups] = useState({ filter, status, size: 0, empty: 0 });
-  if (lookups.filter !== filter) setLookups({ filter, status, size: 0, empty: 0 });
+  // A list that finds one item every few pages never has three empty pages in a row, so the pages it loads in all are capped too.
+  const [lookups, setLookups] = useState({ filter, status, size: 0, empty: 0, pages: 0 });
+  if (lookups.filter !== filter) setLookups({ filter, status, size: 0, empty: 0, pages: 0 });
   else if (lookups.status !== status || lookups.size !== results.length) {
     // A page landed (LoadingMore to CanLoadMore) with nothing new in it, or the list grew.
     const grew = results.length > lookups.size;
-    const emptyPage = !grew && lookups.status === "LoadingMore" && status === "CanLoadMore";
-    setLookups({ filter, status, size: results.length, empty: grew ? 0 : lookups.empty + (emptyPage ? 1 : 0) });
+    const landed = lookups.status === "LoadingMore" && status === "CanLoadMore";
+    setLookups({
+      filter, status, size: results.length, empty: grew ? 0 : lookups.empty + (landed ? 1 : 0), pages: lookups.pages + (landed ? 1 : 0),
+    });
   }
   const searching = filter !== "all" && status === "CanLoadMore" && results.length < AUTO_FILL_ITEMS;
-  const stalled = searching && lookups.empty >= AUTO_EMPTY_PAGES;
+  const stalled = searching && (lookups.empty >= AUTO_EMPTY_PAGES || lookups.pages >= AUTO_TOTAL_PAGES);
   useEffect(() => {
     if (searching && !stalled) loadMore(COMPARE_PAGE_SIZE);
   }, [searching, stalled, results.length, status, loadMore]);
@@ -111,13 +121,26 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
   }
 
   function changeSearch(next: string) {
-    setBox({ search: next, url: next });
+    setBox((current) => ({ ...current, search: next, typed: true }));
     replaceParams("all", next);
   }
 
+  function changeFilter(next: Filter) {
+    setBox((current) => ({ ...current, search: "", typed: true }));
+    replaceParams(next, "");
+  }
+
+  // A link with both a filter and a search: the filter list ignores the search, so the URL drops it to say what the screen shows.
+  const ignoredSearch = filter !== "all" && searchParams.has("q");
+  useEffect(() => {
+    if (settledEntry !== null && ignoredSearch) replaceParams(filter, "");
+    // replaceParams only reads what these already say.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settledEntry, ignoredSearch, filter]);
+
   /** Lets the list look again: with the stall cleared, the effect above asks for the next page. */
   function keepLooking() {
-    setLookups((current) => ({ ...current, empty: 0 }));
+    setLookups((current) => ({ ...current, empty: 0, pages: 0 }));
   }
 
   function startTransfer(row: CompareRow, originId: Id<"branches">) {
@@ -137,7 +160,7 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
         <SegmentedTabs
           label={t("filtersLabel")}
           value={filter}
-          onValueChange={(next) => replaceParams(next, "")}
+          onValueChange={changeFilter}
           tabs={[
             { value: "all", label: t("filters.all") },
             { value: "low", label: t("filters.low") },

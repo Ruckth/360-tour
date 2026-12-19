@@ -329,7 +329,10 @@ it('does not list an item with a reorder point that was never stocked at the bra
   expect(all.cells.find(cell => cell.branchId === f.beach)).toMatchObject({ hasBalance: false, reorderPoint: 5, alert: null });
 });
 
-it('stays inside the read budget at the column cap, a full page and a full transit list', async () => {
+/** Branches an owner lists but holds no stock role at, added to the budget test. */
+const NO_ROLE_BRANCHES = 50;
+
+it('stays inside the read budget at the column cap, a full page, a full transit list and many branches without a role', async () => {
   const f = await setup();
   await f.t.run(async ctx => {
     const grant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'owner@example.com')).unique())!;
@@ -337,6 +340,8 @@ it('stays inside the read budget at the column cap, a full page and a full trans
       const branchId = await seedTestBranch(ctx, `extra-${String(n).padStart(2, '0')}`);
       await ctx.db.insert('stockGrants', { staffGrantId: grant._id, branchId, roles: roles({ receiver: true }), revision: 1, changedBy: 'seed', changedAt: 1 });
     }
+    // Many more branches the owner lists but holds no stock role at: each costs one grant read, none is shown.
+    for (let n = 0; n < NO_ROLE_BRANCHES; n++) await seedTestBranch(ctx, `norole-${String(n).padStart(2, '0')}`);
   });
   const variants: Id<'productVariants'>[] = [];
   for (let n = 0; n < COMPARE_PAGE_MAX; n++) variants.push(await item(f, `Item ${String(n).padStart(2, '0')}`, `SKU-${n}`));

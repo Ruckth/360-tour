@@ -15,9 +15,10 @@ import "@/app.css";
  *   cannotSend   the viewer may not raise transfers (no Request a transfer shortcut)
  *   theme=dark   the dark theme
  *   filter=low|out  open on the Low or out / Out of stock list (the page's URL carries it, as in Balances)
+ *   commitDelay=<ms>  a URL change lands that long after it is asked for, as the router's does
  */
-enableLiveNavigation();
 const params = new URLSearchParams(location.search);
+enableLiveNavigation({ commitDelayMs: Number(params.get("commitDelay") ?? 0) });
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 const canSendFrom = !params.has("cannotSend");
 

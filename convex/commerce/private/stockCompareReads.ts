@@ -124,8 +124,9 @@ async function lowStockVariants(ctx: QueryCtx, branches: CompareBranch[], option
     .withIndex('by_branchId_and_variantId', q => q.eq('branchId', branch.branchId))), ['variantId']).distinct(['variantId']);
   const result = budgetPage(ctx, await points.paginate(options));
   // `distinct` over the merged streams opens one range per branch for each item it returns; budgetPage counted one.
+  // A page that ends inside the stream opens one more per branch to look past its last item: counted too, so this errs high.
   const budget = readBudget(ctx);
-  for (let n = 0; n < result.page.length * branches.length; n++) budget.range();
+  for (let n = 0; n < (result.page.length + 1) * branches.length; n++) budget.range();
   budget.assert();
   const variants = await Promise.all(result.page.map(point => stockRead(ctx, () => ctx.db.get(point.variantId))));
   return { ...result, page: variants.filter(variant => variant !== null) };

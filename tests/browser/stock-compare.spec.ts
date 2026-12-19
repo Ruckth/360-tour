@@ -112,6 +112,27 @@ test("the filter and the search stay in the page's URL", async ({ page }) => {
   await expect(page.getByRole("rowheader")).toHaveCount(1);
 });
 
+test("the search box keeps every keystroke while the URL commits late", async ({ page }) => {
+  await open(page, "?commitDelay=400");
+  const searchbox = page.getByRole("searchbox", { name: "Search all branches by name or SKU" });
+  // Keys 120 ms apart, with each URL change landing 400 ms after it was asked for: the URL is behind the box for the whole word.
+  await searchbox.pressSequentially("robe", { delay: 120 });
+  await expect(searchbox).toHaveValue("robe");
+  await page.waitForTimeout(1200);
+  await expect(searchbox).toHaveValue("robe");
+  await expect(page.locator("body")).toHaveAttribute("data-navigation", /q=robe/);
+  // Cleared and retyped, with the commits still late.
+  await searchbox.fill("");
+  await searchbox.pressSequentially("al", { delay: 120 });
+  await page.waitForTimeout(1200);
+  await expect(searchbox).toHaveValue("al");
+});
+
+test("a link with a filter and a search keeps only the filter in the URL", async ({ page }) => {
+  await open(page, "?filter=low&q=robe");
+  await expect(page.locator("body")).toHaveAttribute("data-navigation", /^(?!.*q=robe).*filter=low/);
+});
+
 test("in the dark theme the pinned column covers the branches that scroll under it", async ({ page }) => {
   await open(page, "?theme=dark");
   expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(true);
