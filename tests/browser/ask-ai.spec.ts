@@ -7,9 +7,14 @@ import { expect, test, type Page } from "@playwright/test";
 const PHONE = { width: 390, height: 844 };
 
 async function open(page: Page, query = "") {
+  // Resort midday, so "today", "Yesterday 23:48" and the other date forms never depend on when the suite runs.
+  await page.clock.setFixedTime(new Date("2026-12-19T05:00:00Z"));
   await page.goto(`/tests/browser/ask-ai.html${query}`);
   await page.locator("[data-fixture-ready]").waitFor();
 }
+
+// The resort's own zone, whatever TZ the machine runs the suite in ("today" and "Yesterday" are read in the browser's zone).
+test.use({ timezoneId: "Asia/Bangkok" });
 
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -65,6 +70,35 @@ test.describe("phone", () => {
     await page.getByRole("button", { name: /Resume waiting email/ }).click();
     expect(await shortControls(page, "[role=dialog]")).toEqual([]);
   });
+
+  for (const [lang, width] of [["en", 390], ["th", 390], ["en", 320], ["th", 320]] as const) {
+    test(`Recent changes rows with the longest dates and a long owner name keep every control on one line (${lang}, ${width} px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page, `?scenario=long&lang=${lang}`);
+      await page.getByRole("button", { name: lang === "en" ? "Recent changes" : "การเปลี่ยนแปลงล่าสุด" }).click();
+      const rows = page.locator("section[aria-labelledby='ask-ai-recent-title'] li");
+      expect(await rows.count()).toBeGreaterThanOrEqual(5);
+      const report = await page.evaluate(() => {
+        const list = document.querySelector("section[aria-labelledby='ask-ai-recent-title']")!;
+        const problems: string[] = [];
+        for (const li of list.querySelectorAll<HTMLElement>("li")) {
+          const box = li.getBoundingClientRect();
+          for (const el of li.querySelectorAll<HTMLElement>("button, span.rounded-full")) {
+            const r = el.getBoundingClientRect();
+            const label = el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";
+            // One line: no taller than a 40 px control (a badge: its own one-line height).
+            if (el.tagName === "BUTTON" && (r.height < 39.5 || r.height > 44)) problems.push(`${label} is ${Math.round(r.height)} px tall`);
+            if (el.tagName !== "BUTTON" && r.height > 28) problems.push(`${label} wrapped (${Math.round(r.height)} px)`);
+            if (r.right > box.right + 0.5 || r.left < box.left - 0.5) problems.push(`${label} leaves its row`);
+          }
+        }
+        return problems;
+      });
+      expect(report).toEqual([]);
+      expect(await overflow(page)).toBe(0);
+      await expect(page.getByText(lang === "en" ? "Yesterday 23:48" : "เมื่อวาน 23:48").first()).toBeVisible();
+    });
+  }
 
   test("the Tasks menu is a bottom sheet that fits the screen", async ({ page }) => {
     await open(page);
