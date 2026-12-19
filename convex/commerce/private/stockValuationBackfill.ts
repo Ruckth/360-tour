@@ -106,9 +106,7 @@ const total = (rows: Row[], pick: (row: Row) => number) => rows.reduce((sum, row
  * - every row without an actual cost whose estimate still counts is listed, open or not (under FIFO, every such stock
  *   row; under moving average a row is listed by its share of the value, so an estimate can hold units off the list,
  *   and be listed with none, its units used up or returned to the supplier past its share);
- * - no open stock row is worth less than zero. A customer return takes what is left of its sale's cost, which a
- *   deficit fill can lower after an earlier return of that sale took the estimate, so it can come in below zero (#300);
- *   such an item starts from its on-hand rather than carry that row;
+ * - no open stock row is worth less than zero (a row below zero would give the next issue a cost below zero);
  * - under FIFO the open rows are the value.
  */
 export function replayMatches(store: MemoryStore, levels: Doc<'stockLevels'>[], method: CostMethod) {

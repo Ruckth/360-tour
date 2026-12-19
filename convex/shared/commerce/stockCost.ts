@@ -133,15 +133,17 @@ export function fillDeficits(deficits: OpenAmount[], inbound: { quantity: number
 
 /**
  * A reversal at the original movement's own cost: `quantity` of `original` (its units and the value they carried,
- * both positive), after `prior` units and value already came back. The last reversal takes exactly what is left,
- * so a full return nets the original to zero.
+ * both positive), after `prior` units and value already came back. Each reversal takes its share of what is left, so
+ * the last takes exactly what is left and a full return nets the original to zero; while the original's value stays
+ * put, no share of a value of zero or more goes below zero.
  */
 export function originalCostShare(
   original: { quantity: number; value: number }, prior: { quantity: number; value: number }, quantity: number,
 ): number {
   if (original.quantity <= 0) return 0;
-  if (prior.quantity + quantity >= original.quantity) return original.value - prior.value;
-  return proportionalValue(original.value, quantity, original.quantity);
+  const left = { quantity: original.quantity - prior.quantity, value: original.value - prior.value };
+  if (quantity >= left.quantity) return left.value;
+  return proportionalValue(left.value, quantity, left.quantity);
 }
 
 /** The company's cost setting as the rules need it: the started method and each approved change. */
