@@ -1,4 +1,4 @@
-import { ListChecks, Lock, Sparkles } from "lucide-react";
+import { ArrowLeft, ListChecks, Lock, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -11,7 +11,7 @@ import { ChangeCard } from "./ChangeCard";
 import { TASK_FORMS } from "./forms/task-forms";
 import { RecentChanges } from "./RecentChanges";
 import { TasksMenu } from "./TasksMenu";
-import { useAskAiActions, useAskAiChanges, useAskAiTasks } from "./use-ask-ai";
+import { useAskAiActions, useAskAiChange, useAskAiChanges, useAskAiTasks } from "./use-ask-ai";
 
 const DAY_MS = 86_400_000;
 type Pane = "cards" | "recent";
@@ -67,6 +67,8 @@ function AskAiPage() {
   const [pane, setPane] = useState<Pane>("cards");
   const [menu, setMenu] = useState<{ open: boolean; editing: AskAiChange | null }>({ open: false, editing: null });
   const [focusId, setFocusId] = useState<string | null>(null);
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const viewing = useAskAiChange(viewingId);
   const cards = changes ? columnCards(changes, now) : undefined;
   const clearFocus = useCallback(() => setFocusId(null), []);
 
@@ -74,6 +76,12 @@ function AskAiPage() {
   function showCard(id: string) {
     setPane("cards");
     setFocusId(id);
+  }
+
+  /** Shows one change (the undo of an undone change) on top of the cards, whatever its age. */
+  function openChange(id: string) {
+    setViewingId(id);
+    setPane("cards");
   }
 
   async function prepare(kind: string, args: unknown, editedFrom?: string) {
@@ -84,7 +92,23 @@ function AskAiPage() {
   }
   async function askAgain(change: AskAiChange) {
     if (change.undoOf) return undo({ ...change, id: change.undoOf });
-    return prepare(change.kind, change.args);
+    return prepare(change.kind, change.args ?? TASK_FORMS[change.kind]?.empty);
+  }
+
+  function renderCard(change: AskAiChange) {
+    return (
+      <ChangeCard
+        change={change}
+        now={now}
+        autoFocus={focusId === change.id}
+        onFocused={clearFocus}
+        onConfirm={(typed) => actions.confirm(change.id, typed)}
+        onCancel={(reason) => actions.cancel(change.id, reason)}
+        onUndo={() => undo(change)}
+        onEdit={change.kind in TASK_FORMS ? () => setMenu({ open: true, editing: change }) : undefined}
+        onAskAgain={() => askAgain(change)}
+      />
+    );
   }
 
   return (
@@ -118,7 +142,7 @@ function AskAiPage() {
         <section aria-label={t("page.cardsLabel")} className={cn("min-w-0", pane !== "cards" && "max-lg:hidden")}>
           {cards === undefined ? (
             <p role="status" className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Spinner aria-hidden className="size-4" />{t("page.loading")}</p>
-          ) : cards.length === 0 ? (
+          ) : cards.length === 0 && !viewingId ? (
             <div className="mx-auto grid max-w-md justify-items-center gap-2 px-4 py-10 text-center">
               <span aria-hidden className="grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground"><Sparkles className="size-6" /></span>
               <h2 className="text-lg font-semibold">{t("page.empty.title")}</h2>
@@ -130,22 +154,21 @@ function AskAiPage() {
             </div>
           ) : (
             <ol className="grid gap-5">
-              {cards.map((change) => (
+              {viewingId ? (
+                <li className="grid gap-1.5">
+                  <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => setViewingId(null)}>
+                    <ArrowLeft aria-hidden className="size-4 rtl:rotate-180" />
+                    {t("tasks.back")}
+                  </Button>
+                  {viewing ? renderCard(viewing) : viewing === undefined ? <Spinner aria-label={t("page.loading")} className="size-4" /> : null}
+                </li>
+              ) : null}
+              {cards.filter((change) => change.id !== viewingId).map((change) => (
                 <li key={change.id} className="grid gap-1.5">
                   {change.source === "menu" && !change.undoOf ? (
                     <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><ListChecks aria-hidden className="size-3.5" />{t("page.fromMenu")}</p>
                   ) : null}
-                  <ChangeCard
-                    change={change}
-                    now={now}
-                    autoFocus={focusId === change.id}
-                    onFocused={clearFocus}
-                    onConfirm={(typed) => actions.confirm(change.id, typed)}
-                    onCancel={(reason) => actions.cancel(change.id, reason)}
-                    onUndo={() => undo(change)}
-                    onEdit={change.kind in TASK_FORMS ? () => setMenu({ open: true, editing: change }) : undefined}
-                    onAskAgain={() => askAgain(change)}
-                  />
+                  {renderCard(change)}
                 </li>
               ))}
             </ol>
@@ -153,7 +176,7 @@ function AskAiPage() {
         </section>
 
         <div className={cn("min-w-0 lg:sticky lg:top-4", pane !== "recent" && "max-lg:hidden")}>
-          <RecentChanges changes={changes} now={now} loading={loadingMore} canLoadMore={canLoadMore} onLoadMore={loadMore} onUndo={undo} />
+          <RecentChanges changes={changes} now={now} loading={loadingMore} canLoadMore={canLoadMore} onLoadMore={loadMore} onUndo={undo} onOpen={openChange} />
         </div>
       </div>
 

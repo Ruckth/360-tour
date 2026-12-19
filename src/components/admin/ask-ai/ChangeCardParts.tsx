@@ -1,15 +1,14 @@
-import { Check, CircleCheck, Clock, ExternalLink, Undo2, X, type LucideIcon } from "lucide-react";
+import { Check, CircleCheck, Clock, Undo2, X, type LucideIcon } from "lucide-react";
 import { forwardRef, type ReactNode } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
 import { Callout } from "@/components/admin/marketing/MarketingBits";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ButtonLink } from "@/components/ui/button";
-import { formatCardValue, formatWhen, reasonText, taskText, type CardFormat } from "@/lib/ask-ai/card-format";
+import { formatInstant, formatWhen, reasonText, taskText, type CardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import type { AskAiChange, AskAiRefusal } from "./ask-ai-types";
-import { NEVER_RAN, minutesLeft, type CardState } from "./card-state";
+import { minutesLeft, neverRan, type CardState } from "./card-state";
 import { TaskIcon } from "./task-meta";
 
 /*
@@ -26,7 +25,6 @@ const BADGES: Record<CardState, { tone: Tone; label: string }> = {
   expired: { tone: "muted", label: "expired" },
   replaced: { tone: "muted", label: "replaced" },
   stale: { tone: "warning", label: "changed" },
-  refused: { tone: "warning", label: "refused" },
   undone: { tone: "muted", label: "undone" },
 };
 
@@ -109,19 +107,6 @@ export function CardCancelReason({ id, value, onChange, disabled, format, inputR
   );
 }
 
-/** Work done in batches, e.g. "Resumed 13 of 37". */
-export function CardProgress({ progress, format }: { progress: NonNullable<AskAiChange["progress"]>; format: CardFormat }) {
-  const percent = progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0;
-  return (
-    <div className="grid gap-1 px-3 pb-2.5">
-      <div role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} aria-label={format.t("card.progress", progress)} className="h-1.5 overflow-hidden rounded-full bg-muted">
-        <div className="h-full bg-primary transition-[width]" style={{ width: `${percent}%` }} />
-      </div>
-      <p className="text-xs text-muted-foreground">{format.t("card.progress", progress)}</p>
-    </div>
-  );
-}
-
 /**
  * The state's message above the footer. It is the focus target when a decision this person made ends the card in a
  * refusal, so a screen reader hears why nothing ran.
@@ -147,13 +132,9 @@ export const CardBanner = forwardRef<HTMLDivElement, {
     case "output-denied":
       if (change.cancelReason) text = t("banners.cancelReason", { reason: change.cancelReason });
       break;
-    case "refused":
-      tone = "danger"; alert = true;
-      text = reasonText(format, change.refusal?.reasonKey);
-      break;
     case "output-error":
       tone = "danger"; alert = true;
-      text = <>{t("banners.failed")}{change.refusal ? <span className="block opacity-80">{reasonText(format, change.refusal.reasonKey)}</span> : null}</>;
+      text = <>{t(change.claimedAt === null ? "banners.failed" : "banners.failedPartial")}{change.refusal ? <span className="block opacity-80">{reasonText(format, change.refusal.reasonKey)}</span> : null}</>;
       break;
     default:
       break;
@@ -203,9 +184,11 @@ export function CardUndoLine({ change, state, format, refused }: { change: AskAi
   let Icon: LucideIcon = Undo2;
   let text: string | null;
   const done = state === "output-available";
-  if (NEVER_RAN.has(state)) {
+  if (neverRan(change, state)) {
     Icon = X;
     text = t("undoLine.nothingRun");
+  } else if (state === "output-error") {
+    return null;
   } else if (state === "undone") {
     text = t("undoLine.undone");
   } else if (refused) {
@@ -216,11 +199,11 @@ export function CardUndoLine({ change, state, format, refused }: { change: AskAi
     text = t(done ? "undoLine.reverseDone" : "undoLine.reverse");
   } else if (change.undo.kind === "until") {
     Icon = Clock;
-    text = t(done ? "undoLine.until" : "undoLine.untilFirst", { date: formatCardValue({ type: "instant", at: change.undo.until }, format) });
+    text = t(done ? "undoLine.until" : "undoLine.untilFirst", { date: formatInstant(change.undo.until, format) });
   } else {
     Icon = Check;
     text = done
-      ? (format.has(`irreversible.${change.undo.reasonKey}`) ? t(`irreversible.${change.undo.reasonKey}`) : t("irreversible.default"))
+      ? (format.has(`irreversible.${change.kind}`) ? t(`irreversible.${change.kind}`) : t("irreversible.default"))
       : t("undoLine.none");
   }
   if (!text) return null;
@@ -229,14 +212,5 @@ export function CardUndoLine({ change, state, format, refused }: { change: AskAi
       <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span className="[overflow-wrap:anywhere]">{text}</span>
     </p>
-  );
-}
-
-export function CardOpenRecord({ href, label }: { href: NonNullable<AskAiRefusal["openRecord"]>; label: string }) {
-  return (
-    <ButtonLink href={href} variant="outline" size="sm">
-      <ExternalLink aria-hidden className="size-3.5" />
-      {label}
-    </ButtonLink>
   );
 }

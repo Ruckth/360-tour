@@ -2227,20 +2227,19 @@
         "prepare": "Karte erstellen",
         "editing": "Bearbeiten · {title}",
         "tagCan": "Rückgängig möglich",
-        "tagUntil": "Rückgängig bis zum Start",
         "tagNone": "Kein Rückgängig nötig",
         "tagOwner": "Inhaber"
       },
       "taskInfo": {
-        "resumeWaitingEmail": {
-          "title": "Wartende E-Mails fortsetzen",
-          "description": "Nach der Wartung wartende eingehende E-Mails neu starten.",
-          "domain": "Posteingang"
-        },
         "unknown": {
           "title": "Aufgabe",
           "description": "Eine Aufgabe, die diese Seite noch nicht kennt.",
           "domain": "KI fragen"
+        },
+        "resume_waiting_email": {
+          "title": "Wartende E-Mails fortsetzen",
+          "description": "Nach der Wartung wartende eingehende E-Mails neu starten.",
+          "domain": "Posteingang"
         }
       },
       "forms": {
@@ -2256,8 +2255,10 @@
       },
       "rows": {
         "unknown": "Einzelheit",
-        "waiting": "Wartend",
-        "inbound": "E-Mail-Eingang"
+        "inboundEmail": "E-Mail-Eingang",
+        "waitingEmails": "Wartende E-Mails",
+        "maintenance": "Wartung",
+        "resumedEmails": "Fortgesetzte E-Mails"
       },
       "values": {
         "none": "keine",
@@ -2265,16 +2266,9 @@
           "fifo": "FIFO",
           "average": "Gewichteter Durchschnitt"
         },
-        "count": {
-          "items": "{count, plural, one {# Eintrag} other {# Einträge}}",
-          "inboundEmail": "{count, plural, one {# eingehende E-Mail} other {# eingehende E-Mails}}"
-        },
-        "countCapped": {
-          "items": "{count}+ Einträge",
-          "inboundEmail": "{count}+ eingehende E-Mails"
-        },
-        "choice": {
-          "inboundOn": "An · Wartung aus"
+        "state": {
+          "on": "An",
+          "off": "Aus"
         }
       },
       "typedFields": {
@@ -2290,7 +2284,6 @@
         "expired": "Abgelaufen",
         "replaced": "Ersetzt",
         "changed": "Geändert",
-        "refused": "Nicht erlaubt",
         "failed": "Fehlgeschlagen"
       },
       "card": {
@@ -2308,8 +2301,6 @@
         "typedMatches": "Stimmt überein. Bestätigen ist aktiv.",
         "cancelReasonLabel": "Grund (optional)",
         "cancelReasonPlaceholder": "z. B. falsche Variante",
-        "progress": "{done} von {total} erledigt",
-        "zone": "Alle Zeiten: Bangkok",
         "actions": {
           "edit": "Bearbeiten",
           "cancel": "Abbrechen",
@@ -2318,8 +2309,7 @@
           "keepCard": "Karte behalten",
           "confirmCancel": "Abbruch bestätigen",
           "undo": "Rückgängig",
-          "askAgain": "Neu anfragen",
-          "openRecord": "Eintrag öffnen"
+          "askAgain": "Neu anfragen"
         }
       },
       "receipt": {
@@ -2332,7 +2322,8 @@
         "expired": "Diese Karte ist um {time} abgelaufen. Es wurde nichts ausgeführt.",
         "replaced": "Durch eine neuere Karte ersetzt. Es wurde nichts ausgeführt.",
         "cancelReason": "Grund: {reason}",
-        "failed": "Etwas ist schiefgegangen. Es wurde nichts ausgeführt."
+        "failed": "Etwas ist schiefgegangen. Es wurde nichts ausgeführt.",
+        "failedPartial": "Das wurde vor dem Abschluss gestoppt. Ein Teil wurde möglicherweise ausgeführt. Vor einem neuen Versuch bitte prüfen."
       },
       "undoLine": {
         "nothingRun": "Es wurde nichts ausgeführt",
@@ -2346,17 +2337,19 @@
       },
       "irreversible": {
         "default": "Das lässt sich nicht rückgängig machen.",
-        "resumeEmail": "Kein Rückgängig nötig: Das startet nur wartende E-Mails neu."
+        "resume_waiting_email": "Kein Rückgängig nötig: Das startet nur wartende E-Mails neu."
       },
       "reasons": {
         "default": "Nichts wurde geändert. Versuchen Sie es erneut.",
-        "notOwner": "Das können nur Inhaber.",
-        "inboundOff": "Der E-Mail-Eingang ist aus, also gibt es nichts fortzusetzen.",
-        "maintenance": "Die Wartung ist an. Schalten Sie sie zuerst aus.",
-        "changedSince": "Jemand hat dies nach dem Erstellen der Karte geändert. Öffnen Sie den Eintrag und korrigieren Sie ihn von Hand.",
-        "windowPassed": "Die 30 Tage zum Rückgängigmachen sind vorbei.",
-        "alreadyUndone": "Das wurde schon rückgängig gemacht.",
-        "rateLimited": "Gerade zu viele Karten. Warten Sie kurz und versuchen Sie es erneut."
+        "not_authorized": "Das können nur Inhaber.",
+        "inbound_off": "Der E-Mail-Eingang ist aus, also gibt es nichts fortzusetzen.",
+        "maintenance_on": "Die Wartung ist an. Schalten Sie sie zuerst aus.",
+        "changed_since": "Jemand hat dies nach dem Erstellen der Karte geändert. Öffnen Sie den Eintrag und korrigieren Sie ihn von Hand.",
+        "window_passed": "Die 30 Tage zum Rückgängigmachen sind vorbei.",
+        "already_undone": "Das wurde schon rückgängig gemacht.",
+        "rate_limited": "Gerade zu viele Karten. Warten Sie kurz und versuchen Sie es erneut.",
+        "not_asker": "Nur die Person, die diese Änderung angefragt hat, kann sie bestätigen.",
+        "typed_mismatch": "Das stimmt nicht überein. Bitte genau so eingeben, wie es auf der Karte steht."
       },
       "errors": {
         "generic": "Das hat nicht geklappt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
@@ -2374,15 +2367,14 @@
           "done": "Erledigt",
           "undone": "Rückgängig gemacht",
           "noUndo": "Kein Rückgängig",
-          "changedSince": "Seitdem geändert",
           "cancelled": "Abgebrochen",
           "expired": "Abgelaufen",
           "stale": "Geändert",
-          "refused": "Nicht erlaubt",
           "failed": "Fehlgeschlagen",
           "working": "Läuft…",
           "waiting": "Wartet auf Sie"
-        }
+        },
+        "showUndo": "Rückgängig-Karte anzeigen"
       }
     }
   }

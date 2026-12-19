@@ -2227,20 +2227,19 @@
         "prepare": "生成卡片",
         "editing": "编辑 · {title}",
         "tagCan": "可撤销",
-        "tagUntil": "开始前可撤销",
         "tagNone": "无需撤销",
         "tagOwner": "所有者"
       },
       "taskInfo": {
-        "resumeWaitingEmail": {
-          "title": "恢复等待中的邮件",
-          "description": "维护结束后，重新处理等待中的收件邮件。",
-          "domain": "收件箱"
-        },
         "unknown": {
           "title": "任务",
           "description": "此页面尚不认识的任务。",
           "domain": "问 AI"
+        },
+        "resume_waiting_email": {
+          "title": "恢复等待中的邮件",
+          "description": "维护结束后，重新处理等待中的收件邮件。",
+          "domain": "收件箱"
         }
       },
       "forms": {
@@ -2256,8 +2255,10 @@
       },
       "rows": {
         "unknown": "详情",
-        "waiting": "等待中",
-        "inbound": "收件邮件"
+        "inboundEmail": "收件邮件",
+        "waitingEmails": "等待中的邮件",
+        "maintenance": "维护",
+        "resumedEmails": "已恢复的邮件"
       },
       "values": {
         "none": "无",
@@ -2265,16 +2266,9 @@
           "fifo": "先进先出（FIFO）",
           "average": "加权平均"
         },
-        "count": {
-          "items": "{count, plural, other {# 项}}",
-          "inboundEmail": "{count, plural, other {# 封收件邮件}}"
-        },
-        "countCapped": {
-          "items": "超过 {count} 项",
-          "inboundEmail": "超过 {count} 封收件邮件"
-        },
-        "choice": {
-          "inboundOn": "已开启 · 维护已关闭"
+        "state": {
+          "on": "开",
+          "off": "关"
         }
       },
       "typedFields": {
@@ -2290,7 +2284,6 @@
         "expired": "已过期",
         "replaced": "已替换",
         "changed": "已变更",
-        "refused": "无权限",
         "failed": "失败"
       },
       "card": {
@@ -2308,8 +2301,6 @@
         "typedMatches": "一致。可以确认。",
         "cancelReasonLabel": "原因（可选）",
         "cancelReasonPlaceholder": "例如：选错了规格",
-        "progress": "已完成 {done}/{total}",
-        "zone": "所有时间均为曼谷时间",
         "actions": {
           "edit": "编辑",
           "cancel": "取消",
@@ -2318,8 +2309,7 @@
           "keepCard": "保留卡片",
           "confirmCancel": "确认取消",
           "undo": "撤销",
-          "askAgain": "重新请求",
-          "openRecord": "打开记录"
+          "askAgain": "重新请求"
         }
       },
       "receipt": {
@@ -2332,7 +2322,8 @@
         "expired": "此卡片已于 {time} 过期。未执行任何操作。",
         "replaced": "已被更新的卡片替换。未执行任何操作。",
         "cancelReason": "原因：{reason}",
-        "failed": "出了点问题。未执行任何操作。"
+        "failed": "出了点问题。未执行任何操作。",
+        "failedPartial": "在完成前已停止，可能已执行了一部分。请先检查再重试。"
       },
       "undoLine": {
         "nothingRun": "未执行任何操作",
@@ -2346,17 +2337,19 @@
       },
       "irreversible": {
         "default": "此操作无法撤销。",
-        "resumeEmail": "无需撤销：这只会重新处理等待中的邮件。"
+        "resume_waiting_email": "无需撤销：这只会重新处理等待中的邮件。"
       },
       "reasons": {
         "default": "未做任何更改。请重试。",
-        "notOwner": "只有所有者可以执行。",
-        "inboundOff": "收件邮件已关闭，没有可恢复的内容。",
-        "maintenance": "维护已开启。请先将其关闭。",
-        "changedSince": "卡片生成后有人改动了此内容。请打开记录手动修正。",
-        "windowPassed": "已超过 30 天的撤销期限。",
-        "alreadyUndone": "此更改已被撤销。",
-        "rateLimited": "当前卡片过多。请稍等片刻后重试。"
+        "not_authorized": "只有所有者可以执行。",
+        "inbound_off": "收件邮件已关闭，没有可恢复的内容。",
+        "maintenance_on": "维护已开启。请先将其关闭。",
+        "changed_since": "卡片生成后有人改动了此内容。请打开记录手动修正。",
+        "window_passed": "已超过 30 天的撤销期限。",
+        "already_undone": "此更改已被撤销。",
+        "rate_limited": "当前卡片过多。请稍等片刻后重试。",
+        "not_asker": "只有发起此更改的人才能确认。",
+        "typed_mismatch": "内容不一致。请按卡片上显示的内容原样输入。"
       },
       "errors": {
         "generic": "无法完成。请检查网络连接后重试。"
@@ -2374,15 +2367,14 @@
           "done": "已完成",
           "undone": "已撤销",
           "noUndo": "无法撤销",
-          "changedSince": "之后已变更",
           "cancelled": "已取消",
           "expired": "已过期",
           "stale": "已变更",
-          "refused": "无权限",
           "failed": "失败",
           "working": "进行中…",
           "waiting": "等你确认"
-        }
+        },
+        "showUndo": "查看撤销记录"
       }
     }
   }

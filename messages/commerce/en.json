@@ -2227,20 +2227,19 @@
         "prepare": "Prepare card",
         "editing": "Edit · {title}",
         "tagCan": "Can undo",
-        "tagUntil": "Undo until it starts",
         "tagNone": "No undo needed",
         "tagOwner": "Owner"
       },
       "taskInfo": {
-        "resumeWaitingEmail": {
-          "title": "Resume waiting email",
-          "description": "After maintenance, restart inbound emails that are waiting.",
-          "domain": "Inbox"
-        },
         "unknown": {
           "title": "Task",
           "description": "A task this page does not know yet.",
           "domain": "Ask AI"
+        },
+        "resume_waiting_email": {
+          "title": "Resume waiting email",
+          "description": "After maintenance, restart inbound emails that are waiting.",
+          "domain": "Inbox"
         }
       },
       "forms": {
@@ -2256,8 +2255,10 @@
       },
       "rows": {
         "unknown": "Detail",
-        "waiting": "Waiting",
-        "inbound": "Inbound email"
+        "inboundEmail": "Inbound email",
+        "waitingEmails": "Waiting emails",
+        "maintenance": "Maintenance",
+        "resumedEmails": "Emails resumed"
       },
       "values": {
         "none": "none",
@@ -2265,16 +2266,9 @@
           "fifo": "FIFO",
           "average": "Weighted average"
         },
-        "count": {
-          "items": "{count, plural, one {# item} other {# items}}",
-          "inboundEmail": "{count, plural, one {# inbound email} other {# inbound emails}}"
-        },
-        "countCapped": {
-          "items": "{count}+ items",
-          "inboundEmail": "{count}+ inbound emails"
-        },
-        "choice": {
-          "inboundOn": "On · maintenance off"
+        "state": {
+          "on": "On",
+          "off": "Off"
         }
       },
       "typedFields": {
@@ -2290,7 +2284,6 @@
         "expired": "Expired",
         "replaced": "Replaced",
         "changed": "Changed",
-        "refused": "Not allowed",
         "failed": "Failed"
       },
       "card": {
@@ -2308,8 +2301,6 @@
         "typedMatches": "Matches. Confirm is on.",
         "cancelReasonLabel": "Reason (optional)",
         "cancelReasonPlaceholder": "e.g. wrong variant",
-        "progress": "{done} of {total} done",
-        "zone": "All times: Bangkok",
         "actions": {
           "edit": "Edit",
           "cancel": "Cancel",
@@ -2318,8 +2309,7 @@
           "keepCard": "Keep card",
           "confirmCancel": "Confirm cancel",
           "undo": "Undo",
-          "askAgain": "Ask again",
-          "openRecord": "Open record"
+          "askAgain": "Ask again"
         }
       },
       "receipt": {
@@ -2332,7 +2322,8 @@
         "expired": "This card expired at {time}. Nothing was run.",
         "replaced": "Replaced by a newer card. Nothing was run.",
         "cancelReason": "Reason: {reason}",
-        "failed": "Something went wrong. Nothing was run."
+        "failed": "Something went wrong. Nothing was run.",
+        "failedPartial": "This stopped before it finished. Part of it may have run. Check before trying again."
       },
       "undoLine": {
         "nothingRun": "Nothing was run",
@@ -2346,17 +2337,19 @@
       },
       "irreversible": {
         "default": "This cannot be undone.",
-        "resumeEmail": "No undo needed: this only restarts waiting emails."
+        "resume_waiting_email": "No undo needed: this only restarts waiting emails."
       },
       "reasons": {
         "default": "Nothing was changed. Try again.",
-        "notOwner": "Only owners can do this.",
-        "inboundOff": "Inbound email is switched off, so there is nothing to resume.",
-        "maintenance": "Maintenance is on. Turn it off first.",
-        "changedSince": "Someone changed this after the card was made. Open the record to fix it by hand.",
-        "windowPassed": "The 30-day undo window has passed.",
-        "alreadyUndone": "This was already undone.",
-        "rateLimited": "Too many cards just now. Wait a little and try again."
+        "not_authorized": "Only owners can do this.",
+        "inbound_off": "Inbound email is switched off, so there is nothing to resume.",
+        "maintenance_on": "Maintenance is on. Turn it off first.",
+        "changed_since": "Someone changed this after the card was made. Open the record to fix it by hand.",
+        "window_passed": "The 30-day undo window has passed.",
+        "already_undone": "This was already undone.",
+        "rate_limited": "Too many cards just now. Wait a little and try again.",
+        "not_asker": "Only the person who asked for this change can confirm it.",
+        "typed_mismatch": "That does not match. Type it exactly as shown on the card."
       },
       "errors": {
         "generic": "Could not do that. Check your connection and try again."
@@ -2374,15 +2367,14 @@
           "done": "Done",
           "undone": "Undone",
           "noUndo": "No undo",
-          "changedSince": "Changed since",
           "cancelled": "Cancelled",
           "expired": "Expired",
           "stale": "Changed",
-          "refused": "Not allowed",
           "failed": "Failed",
           "working": "Working…",
           "waiting": "Waiting for you"
-        }
+        },
+        "showUndo": "Show the undo"
       }
     }
   }

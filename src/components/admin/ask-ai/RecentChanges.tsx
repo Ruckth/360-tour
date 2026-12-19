@@ -7,31 +7,30 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatWhen, reasonText, taskText, useCardFormat, type CardFormat } from "@/lib/ask-ai/card-format";
 import { refusalOf } from "./ask-ai-errors";
 import type { AskAiChange } from "./ask-ai-types";
+import { cardStateOf } from "./card-state";
 import { TaskIcon } from "./task-meta";
 
-type RecentStatus = "done" | "undone" | "noUndo" | "changedSince" | "cancelled" | "expired" | "stale" | "refused" | "failed" | "working" | "waiting";
+type RecentStatus = "done" | "undone" | "noUndo" | "cancelled" | "expired" | "stale" | "failed" | "working" | "waiting";
 
 const TONES: Record<RecentStatus, Tone> = {
-  done: "success", undone: "muted", noUndo: "neutral", changedSince: "warning", cancelled: "muted", expired: "muted",
-  stale: "warning", refused: "warning", failed: "danger", working: "info", waiting: "neutral",
+  done: "success", undone: "muted", noUndo: "neutral", cancelled: "muted", expired: "muted",
+  stale: "warning", failed: "danger", working: "info", waiting: "neutral",
 };
 
 /** The badge a change earns in the list. Undo cards are not listed: the change they undid reads "Undone". */
-export function recentStatus(change: AskAiChange): RecentStatus {
-  switch (change.status) {
-    case "pending": return "waiting";
+export function recentStatus(change: AskAiChange, now: number): RecentStatus {
+  switch (cardStateOf(change, now)) {
+    case "approval-requested": return "waiting";
     case "running": return "working";
-    case "confirmed":
-      if (change.undoneBy) return "undone";
-      if (change.undoable) return "done";
-      if (change.undo.kind === "none") return "noUndo";
-      return change.undoRefusal ? "changedSince" : "done";
-    case "cancelled": return "cancelled";
+    case "output-available":
+      // No undo, or its 30 days (or its own time limit) have passed.
+      return change.undoable ? "done" : "noUndo";
+    case "undone": return "undone";
+    case "output-denied": return "cancelled";
+    case "replaced": return "cancelled";
     case "expired": return "expired";
     case "stale": return "stale";
-    case "refused": return "refused";
-    case "failed": return "failed";
-    case "replaced": return "cancelled";
+    case "output-error": return "failed";
   }
 }
 
@@ -44,13 +43,15 @@ export function listedChanges(changes: readonly AskAiChange[]): AskAiChange[] {
  * The last 30 days of Ask AI and Tasks-menu changes, newest first, each with its status and, while it can still be
  * undone, an Undo button that prepares the undo card.
  */
-export function RecentChanges({ changes, now, loading, canLoadMore, onLoadMore, onUndo }: {
+export function RecentChanges({ changes, now, loading, canLoadMore, onLoadMore, onUndo, onOpen }: {
   changes: readonly AskAiChange[] | undefined;
   now: number;
   loading: boolean;
   canLoadMore: boolean;
   onLoadMore: () => void;
   onUndo: (change: AskAiChange) => Promise<void>;
+  /** Opens one change in a card above the list (the undo of an undone change). */
+  onOpen: (changeId: string) => void;
 }) {
   const format = useCardFormat();
   const { t } = format;
@@ -70,7 +71,7 @@ export function RecentChanges({ changes, now, loading, canLoadMore, onLoadMore, 
         <p className="px-4 py-6 text-sm text-muted-foreground">{t("recent.empty")}</p>
       ) : (
         <ul className="grid gap-2 p-2.5">
-          {items.map((change) => <RecentItem key={change.id} change={change} now={now} format={format} onUndo={onUndo} />)}
+          {items.map((change) => <RecentItem key={change.id} change={change} now={now} format={format} onUndo={onUndo} onOpen={onOpen} />)}
         </ul>
       )}
       {canLoadMore ? (
@@ -82,11 +83,13 @@ export function RecentChanges({ changes, now, loading, canLoadMore, onLoadMore, 
   );
 }
 
-function RecentItem({ change, now, format, onUndo }: { change: AskAiChange; now: number; format: CardFormat; onUndo: (change: AskAiChange) => Promise<void> }) {
+function RecentItem({ change, now, format, onUndo, onOpen }: {
+  change: AskAiChange; now: number; format: CardFormat; onUndo: (change: AskAiChange) => Promise<void>; onOpen: (changeId: string) => void;
+}) {
   const { t } = format;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const status = recentStatus(change);
+  const status = recentStatus(change, now);
   const title = taskText(format, change.kind, "title");
   const who = change.mine ? t("recent.byYou") : t("recent.byOther", { name: change.requesterName });
   async function undo() {
@@ -111,7 +114,7 @@ function RecentItem({ change, now, format, onUndo }: { change: AskAiChange; now:
         <p className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{formatWhen(change.createdAt, format, now)} · {who}</p>
         <div className="ms-auto flex items-center gap-1.5">
           <StatusBadge tone={TONES[status]} label={t(`recent.status.${status}`)} />
-          {change.status === "confirmed" && change.undoable ? (
+          {status === "done" ? (
             <Button type="button" variant="outline" size="sm" disabled={busy} aria-label={t("recent.undoLabel", { title })} onClick={() => void undo()}>
               {busy ? <Spinner aria-hidden className="size-3.5 text-current" /> : <Undo2 aria-hidden className="size-3.5" />}
               {t("card.actions.undo")}
@@ -119,6 +122,11 @@ function RecentItem({ change, now, format, onUndo }: { change: AskAiChange; now:
           ) : null}
         </div>
       </div>
+      {change.undoneBy ? (
+        <Button type="button" variant="ghost" size="sm" className="justify-self-start text-xs" onClick={() => onOpen(change.undoneBy!)}>
+          {t("recent.showUndo")}
+        </Button>
+      ) : null}
       {error ? <p role="alert" className="text-xs font-medium text-destructive">{error}</p> : null}
     </li>
   );

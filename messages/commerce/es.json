@@ -2227,20 +2227,19 @@
         "prepare": "Preparar tarjeta",
         "editing": "Editar · {title}",
         "tagCan": "Se puede deshacer",
-        "tagUntil": "Se deshace hasta que empiece",
         "tagNone": "No hace falta deshacer",
         "tagOwner": "Propietario"
       },
       "taskInfo": {
-        "resumeWaitingEmail": {
-          "title": "Reanudar correos en espera",
-          "description": "Tras el mantenimiento, reinicia los correos entrantes que están en espera.",
-          "domain": "Bandeja de entrada"
-        },
         "unknown": {
           "title": "Tarea",
           "description": "Una tarea que esta página aún no conoce.",
           "domain": "Preguntar a la IA"
+        },
+        "resume_waiting_email": {
+          "title": "Reanudar correos en espera",
+          "description": "Tras el mantenimiento, reinicia los correos entrantes que están en espera.",
+          "domain": "Bandeja de entrada"
         }
       },
       "forms": {
@@ -2256,8 +2255,10 @@
       },
       "rows": {
         "unknown": "Detalle",
-        "waiting": "En espera",
-        "inbound": "Correo entrante"
+        "inboundEmail": "Correo entrante",
+        "waitingEmails": "Correos en espera",
+        "maintenance": "Mantenimiento",
+        "resumedEmails": "Correos reanudados"
       },
       "values": {
         "none": "ninguno",
@@ -2265,16 +2266,9 @@
           "fifo": "FIFO",
           "average": "Promedio ponderado"
         },
-        "count": {
-          "items": "{count, plural, one {# elemento} other {# elementos}}",
-          "inboundEmail": "{count, plural, one {# correo entrante} other {# correos entrantes}}"
-        },
-        "countCapped": {
-          "items": "Más de {count} elementos",
-          "inboundEmail": "Más de {count} correos entrantes"
-        },
-        "choice": {
-          "inboundOn": "Activado · mantenimiento desactivado"
+        "state": {
+          "on": "Activado",
+          "off": "Desactivado"
         }
       },
       "typedFields": {
@@ -2290,7 +2284,6 @@
         "expired": "Caducada",
         "replaced": "Sustituida",
         "changed": "Cambió",
-        "refused": "No permitido",
         "failed": "Falló"
       },
       "card": {
@@ -2308,8 +2301,6 @@
         "typedMatches": "Coincide. Confirmar está activo.",
         "cancelReasonLabel": "Motivo (opcional)",
         "cancelReasonPlaceholder": "p. ej., variante equivocada",
-        "progress": "{done} de {total} hechos",
-        "zone": "Todas las horas: Bangkok",
         "actions": {
           "edit": "Editar",
           "cancel": "Cancelar",
@@ -2318,8 +2309,7 @@
           "keepCard": "Mantener tarjeta",
           "confirmCancel": "Confirmar cancelación",
           "undo": "Deshacer",
-          "askAgain": "Pedir de nuevo",
-          "openRecord": "Abrir registro"
+          "askAgain": "Pedir de nuevo"
         }
       },
       "receipt": {
@@ -2332,7 +2322,8 @@
         "expired": "Esta tarjeta caducó a las {time}. No se ejecutó nada.",
         "replaced": "Sustituida por una tarjeta más reciente. No se ejecutó nada.",
         "cancelReason": "Motivo: {reason}",
-        "failed": "Algo salió mal. No se ejecutó nada."
+        "failed": "Algo salió mal. No se ejecutó nada.",
+        "failedPartial": "Se detuvo antes de terminar. Es posible que una parte se haya ejecutado. Revísalo antes de intentarlo de nuevo."
       },
       "undoLine": {
         "nothingRun": "No se ejecutó nada",
@@ -2346,17 +2337,19 @@
       },
       "irreversible": {
         "default": "Esto no se puede deshacer.",
-        "resumeEmail": "No hace falta deshacer: solo reinicia correos en espera."
+        "resume_waiting_email": "No hace falta deshacer: solo reinicia correos en espera."
       },
       "reasons": {
         "default": "No se cambió nada. Inténtalo de nuevo.",
-        "notOwner": "Solo los propietarios pueden hacerlo.",
-        "inboundOff": "El correo entrante está desactivado, así que no hay nada que reanudar.",
-        "maintenance": "El mantenimiento está activado. Desactívalo primero.",
-        "changedSince": "Alguien cambió esto después de crear la tarjeta. Abre el registro y corrígelo a mano.",
-        "windowPassed": "Pasaron los 30 días para deshacer.",
-        "alreadyUndone": "Esto ya se deshizo.",
-        "rateLimited": "Demasiadas tarjetas ahora mismo. Espera un poco e inténtalo de nuevo."
+        "not_authorized": "Solo los propietarios pueden hacerlo.",
+        "inbound_off": "El correo entrante está desactivado, así que no hay nada que reanudar.",
+        "maintenance_on": "El mantenimiento está activado. Desactívalo primero.",
+        "changed_since": "Alguien cambió esto después de crear la tarjeta. Abre el registro y corrígelo a mano.",
+        "window_passed": "Pasaron los 30 días para deshacer.",
+        "already_undone": "Esto ya se deshizo.",
+        "rate_limited": "Demasiadas tarjetas ahora mismo. Espera un poco e inténtalo de nuevo.",
+        "not_asker": "Solo quien pidió este cambio puede confirmarlo.",
+        "typed_mismatch": "No coincide. Escríbelo exactamente como aparece en la tarjeta."
       },
       "errors": {
         "generic": "No se pudo hacer. Revisa la conexión e inténtalo de nuevo."
@@ -2374,15 +2367,14 @@
           "done": "Hecho",
           "undone": "Deshecho",
           "noUndo": "Sin deshacer",
-          "changedSince": "Cambió después",
           "cancelled": "Cancelado",
           "expired": "Caducada",
           "stale": "Cambió",
-          "refused": "No permitido",
           "failed": "Falló",
           "working": "En curso…",
           "waiting": "Esperando tu confirmación"
-        }
+        },
+        "showUndo": "Ver la reversión"
       }
     }
   }

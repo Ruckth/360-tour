@@ -2227,20 +2227,19 @@
         "prepare": "Prepara scheda",
         "editing": "Modifica · {title}",
         "tagCan": "Annullabile",
-        "tagUntil": "Annullabile fino all’inizio",
         "tagNone": "Nessun annullamento necessario",
         "tagOwner": "Titolare"
       },
       "taskInfo": {
-        "resumeWaitingEmail": {
-          "title": "Riprendi le email in attesa",
-          "description": "Dopo la manutenzione, riavvia le email in entrata in attesa.",
-          "domain": "Posta in arrivo"
-        },
         "unknown": {
           "title": "Attività",
           "description": "Un’attività che questa pagina non conosce ancora.",
           "domain": "Chiedi all’IA"
+        },
+        "resume_waiting_email": {
+          "title": "Riprendi le email in attesa",
+          "description": "Dopo la manutenzione, riavvia le email in entrata in attesa.",
+          "domain": "Posta in arrivo"
         }
       },
       "forms": {
@@ -2256,8 +2255,10 @@
       },
       "rows": {
         "unknown": "Dettaglio",
-        "waiting": "In attesa",
-        "inbound": "Email in entrata"
+        "inboundEmail": "Email in entrata",
+        "waitingEmails": "Email in attesa",
+        "maintenance": "Manutenzione",
+        "resumedEmails": "Email riprese"
       },
       "values": {
         "none": "nessuno",
@@ -2265,16 +2266,9 @@
           "fifo": "FIFO",
           "average": "Media ponderata"
         },
-        "count": {
-          "items": "{count, plural, one {# elemento} other {# elementi}}",
-          "inboundEmail": "{count, plural, one {# email in entrata} other {# email in entrata}}"
-        },
-        "countCapped": {
-          "items": "Più di {count} elementi",
-          "inboundEmail": "Più di {count} email in entrata"
-        },
-        "choice": {
-          "inboundOn": "Attiva · manutenzione disattivata"
+        "state": {
+          "on": "Attivo",
+          "off": "Disattivato"
         }
       },
       "typedFields": {
@@ -2290,7 +2284,6 @@
         "expired": "Scaduta",
         "replaced": "Sostituita",
         "changed": "Modificato",
-        "refused": "Non consentito",
         "failed": "Non riuscito"
       },
       "card": {
@@ -2308,8 +2301,6 @@
         "typedMatches": "Corrisponde. Conferma è attivo.",
         "cancelReasonLabel": "Motivo (facoltativo)",
         "cancelReasonPlaceholder": "es. variante sbagliata",
-        "progress": "{done} di {total} fatti",
-        "zone": "Tutti gli orari: Bangkok",
         "actions": {
           "edit": "Modifica",
           "cancel": "Annulla scheda",
@@ -2318,8 +2309,7 @@
           "keepCard": "Tieni la scheda",
           "confirmCancel": "Conferma annullamento scheda",
           "undo": "Annulla modifica",
-          "askAgain": "Chiedi di nuovo",
-          "openRecord": "Apri scheda record"
+          "askAgain": "Chiedi di nuovo"
         }
       },
       "receipt": {
@@ -2332,7 +2322,8 @@
         "expired": "Questa scheda è scaduta alle {time}. Non è stato eseguito nulla.",
         "replaced": "Sostituita da una scheda più recente. Non è stato eseguito nulla.",
         "cancelReason": "Motivo: {reason}",
-        "failed": "Qualcosa è andato storto. Non è stato eseguito nulla."
+        "failed": "Qualcosa è andato storto. Non è stato eseguito nulla.",
+        "failedPartial": "Si è interrotto prima della fine. Una parte potrebbe essere stata eseguita. Controlla prima di riprovare."
       },
       "undoLine": {
         "nothingRun": "Non è stato eseguito nulla",
@@ -2346,17 +2337,19 @@
       },
       "irreversible": {
         "default": "Non si può annullare.",
-        "resumeEmail": "Nessun annullamento necessario: riavvia solo le email in attesa."
+        "resume_waiting_email": "Nessun annullamento necessario: riavvia solo le email in attesa."
       },
       "reasons": {
         "default": "Non è stato modificato nulla. Riprova.",
-        "notOwner": "Solo i titolari possono farlo.",
-        "inboundOff": "La posta in entrata è disattivata, quindi non c’è nulla da riprendere.",
-        "maintenance": "La manutenzione è attiva. Disattivala prima.",
-        "changedSince": "Qualcuno ha modificato questo elemento dopo la creazione della scheda. Apri il record e correggilo a mano.",
-        "windowPassed": "Sono passati i 30 giorni per annullare.",
-        "alreadyUndone": "È già stato annullato.",
-        "rateLimited": "Troppe schede in questo momento. Attendi un po’ e riprova."
+        "not_authorized": "Solo i titolari possono farlo.",
+        "inbound_off": "La posta in entrata è disattivata, quindi non c’è nulla da riprendere.",
+        "maintenance_on": "La manutenzione è attiva. Disattivala prima.",
+        "changed_since": "Qualcuno ha modificato questo elemento dopo la creazione della scheda. Apri il record e correggilo a mano.",
+        "window_passed": "Sono passati i 30 giorni per annullare.",
+        "already_undone": "È già stato annullato.",
+        "rate_limited": "Troppe schede in questo momento. Attendi un po’ e riprova.",
+        "not_asker": "Solo chi ha richiesto questa modifica può confermarla.",
+        "typed_mismatch": "Non corrisponde. Digitalo esattamente come appare sulla scheda."
       },
       "errors": {
         "generic": "Non è stato possibile. Controlla la connessione e riprova."
@@ -2374,15 +2367,14 @@
           "done": "Fatto",
           "undone": "Annullato",
           "noUndo": "Non annullabile",
-          "changedSince": "Modificato dopo",
           "cancelled": "Annullata",
           "expired": "Scaduta",
           "stale": "Modificato",
-          "refused": "Non consentito",
           "failed": "Non riuscito",
           "working": "In corso…",
           "waiting": "In attesa di te"
-        }
+        },
+        "showUndo": "Mostra l’annullamento"
       }
     }
   }

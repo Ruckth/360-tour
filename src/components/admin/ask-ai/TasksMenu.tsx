@@ -13,7 +13,6 @@ import { TaskIcon } from "./task-meta";
 
 const UNDO_TAGS: Record<AskAiTask["undo"], { tone: Tone; key: string }> = {
   reverse: { tone: "success", key: "tagCan" },
-  until: { tone: "warning", key: "tagUntil" },
   none: { tone: "neutral", key: "tagNone" },
 };
 
