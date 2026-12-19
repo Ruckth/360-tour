@@ -19,6 +19,7 @@ import { WorstCostFlag } from "./CostQualityFlag";
 import { formatPackQuantity, formatStockCost } from "./purchase-pack";
 import { COUNT_COLUMN, MONEY_COLUMN, REPORT_LIST, REPORT_TABLE } from "./report-table";
 import { parseStockError } from "./stock-format";
+import { useStockWords } from "./stock-words";
 import type { ValuationScope } from "./ValuationNeedsCost";
 
 type Margins = Extract<FunctionReturnType<typeof api.commerce.stockMargins.margins>, { started: true }>;
@@ -85,6 +86,7 @@ function MarginsReport({ data, months, everywhere, onShowNeedsCost, isOwner, not
 }) {
   const t = useTranslations("Commerce.stock.margins");
   const flags = useTranslations("Commerce.stock.costQuality");
+  const words = useStockWords();
   const locale = useLocale();
   const { totals } = data;
   const partial = data.covered
@@ -122,7 +124,7 @@ function MarginsReport({ data, months, everywhere, onShowNeedsCost, isOwner, not
                   <span className="text-sm font-medium wrap-anywhere">{row.itemLabel}</span>
                   <span className={cn("text-right text-sm font-semibold", signed(row.margin))}>{formatStockCost(row.margin)}</span>
                   <span className="text-xs text-muted-foreground wrap-anywhere">
-                    {t("rowSummary", { quantity: formatPackQuantity(row.units, row), revenue: formatStockCost(row.revenue), cost: formatStockCost(row.cost) })}
+                    {t("rowSummary", { quantity: formatPackQuantity(row.units, row, false, words), revenue: formatStockCost(row.revenue), cost: formatStockCost(row.cost) })}
                   </span>
                   <span className={cn("text-right text-xs", signed(row.margin))}>{formatMarginPercent(row.marginBp)}</span>
                   {row.incomplete ? <span className="col-span-2"><WorstCostFlag row={row} /></span> : null}
@@ -148,7 +150,7 @@ function MarginsReport({ data, months, everywhere, onShowNeedsCost, isOwner, not
                       {row.sku ? <span className="block font-mono text-xs text-muted-foreground wrap-anywhere">{row.sku}</span> : null}
                       {row.incomplete ? <span className="mt-1 block"><WorstCostFlag row={row} /></span> : null}
                     </td>
-                    <td className="px-3 py-2 text-xs"><span className="line-clamp-2 wrap-anywhere">{formatPackQuantity(row.units, row)}</span></td>
+                    <td className="px-3 py-2 text-xs"><span className="line-clamp-2 wrap-anywhere">{formatPackQuantity(row.units, row, false, words)}</span></td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">{formatStockCost(row.revenue)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">{formatStockCost(row.cost)}</td>
                     <td className={cn("whitespace-nowrap px-3 py-2 text-right font-semibold", signed(row.margin))}>{formatStockCost(row.margin)}</td>

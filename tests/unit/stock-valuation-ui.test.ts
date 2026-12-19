@@ -416,6 +416,19 @@ describe("stock valuation view", () => {
     expect(lastCall(name(sm.margins))).toEqual({ branchId, allBranches: true, from: month, to: month });
   });
 
+  it("words a packed item with no unit of its own in Thai on a margins row, with no English left", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { state: "done", variantsDone: 3, oversized: 0, stopped: false } }));
+    mock.queries.set(name(sv.totals), totals());
+    mock.queries.set(name(sm.margins), marginReport({
+      rows: [margin({ itemLabel: "ถุงมือ", sku: "BOX-1", stockUnit: undefined, purchasePack: { label: "กล่อง", size: 3 }, units: 7 })],
+    }));
+    await renderThai(createElement(StockValuationView));
+    await click(tab("กำไรขั้นต้น"));
+    expect(text()).toContain("2 × กล่อง + 1 หน่วย (7 หน่วย)");
+    expect(text()).not.toContain("units");
+    expect(englishLeft()).toEqual([]);
+  });
+
   it("asks margins for the chosen period, keeps it across tabs, and opens Needs a cost from an incomplete margin", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { state: "done", variantsDone: 3, oversized: 0, stopped: false } }));
     mock.queries.set(name(sv.totals), totals());
