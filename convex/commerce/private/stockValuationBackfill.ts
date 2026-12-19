@@ -103,12 +103,12 @@ const total = (rows: Row[], pick: (row: Row) => number) => rows.reduce((sum, row
  *   is a row of its own (an inbound, an issue, a deficit, a fill's correction), and a replay writes no balance rows;
  * - zero units are worth zero, and units on hand are worth zero or more;
  * - the estimated and missing counts (rows and units) are the listed rows of that cost;
- * - every open row without an actual cost whose estimate still counts is listed (under FIFO, every such stock row;
- *   under moving average a row is listed by its share of the value, so an estimate can hold units off the list, and
- *   be listed with none);
- * - an open stock row is worth less than zero only if it came in that way: a customer return takes what is left of
- *   its sale's cost, which a deficit fill can lower after an earlier return took the estimate. A row that came in at
- *   zero or more never drains below zero;
+ * - every row without an actual cost whose estimate still counts is listed, open or not (under FIFO, every such stock
+ *   row; under moving average a row is listed by its share of the value, so an estimate can hold units off the list,
+ *   and be listed with none, its units used up or returned to the supplier past its share);
+ * - no open stock row is worth less than zero. A customer return takes what is left of its sale's cost, which a
+ *   deficit fill can lower after an earlier return of that sale took the estimate, so it can come in below zero (#300);
+ *   such an item starts from its on-hand rather than carry that row;
  * - under FIFO the open rows are the value.
  */
 export function replayMatches(store: MemoryStore, levels: Doc<'stockLevels'>[], method: CostMethod) {
@@ -130,8 +130,8 @@ export function replayMatches(store: MemoryStore, levels: Doc<'stockLevels'>[], 
       && total(listedOf('missing'), row => row.remainingQty) === (values?.missingQty ?? 0)
       && listedOf('estimated').length === (values?.estimatedRows ?? 0)
       && listedOf('missing').length === (values?.missingRows ?? 0)
-      && open.every(row => row.cost === 'actual' || row.listed || !stillListed(row, values ?? null))
-      && stock.every(row => row.remainingValue >= 0 || row.value < 0)
+      && written.every(row => row.cost === 'actual' || row.listed || !stillListed(row, values ?? null))
+      && stock.every(row => row.remainingValue >= 0)
       && (method !== 'fifo' || total(open, row => row.remainingValue) === value);
     if (!ok) return false;
   }

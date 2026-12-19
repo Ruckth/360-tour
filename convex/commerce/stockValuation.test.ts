@@ -707,10 +707,12 @@ it('T11: the backfill writes the same rows and totals as live valuation, and sta
 });
 
 describe('the backfill checks its replay before it writes', () => {
-  it.each(methods)('%s: replays a customer return that came back worth less than zero, as live valuation values it', async method => {
+  it.each(methods)('%s: sets aside an item whose customer return came back worth less than zero (the #300 known gap)', async method => {
     /**
      * Sale B's return of 2 comes back at B's estimate (795 a unit) and fills the older sale A's deficit. The receipt at
      * 100 then fills B's own deficit, so B cost 300 in all, and its last unit comes back at what is left: 300 − 1,590.
+     * Live valuation carries that row; the backfill won't, and starts the item from its on-hand at no cost. Known gap
+     * (#300): once a customer return cancels its own sale's open deficit first, this item is valued from its history.
      */
     async function history(fx: Fixture) {
       await fx.receive(fx.beach, fx.mask, 1, { unitCost: 795 });
@@ -730,37 +732,55 @@ describe('the backfill checks its replay before it writes', () => {
     const replayed = await setup();
     await history(replayed);
     await replayed.start(method);
-    expect(await replayed.t.run(ctx => ctx.db.query('stockValuationBackfill').first())).toMatchObject({ state: 'done', oversizedCount: 0 });
-    expect(await snapshot(replayed)).toEqual(await snapshot(live));
+    expect(await replayed.t.run(ctx => ctx.db.query('stockValuationBackfill').first())).toMatchObject({ state: 'done', oversizedCount: 1 });
+    expect((await replayed.t.run(ctx => ctx.db.query('stockValuationOversized').collect())).map(row => [row.variantId, row.reason]))
+      .toEqual([[replayed.mask, 'mismatch']]);
+    expect(await replayed.values(replayed.beach, replayed.mask)).toMatchObject({ quantity: 6, value: 0, missingQty: 6, needsCost: true });
   });
 
   it('sets an item aside when its rows do not add up to its total, or an estimate that counts is off the list', async () => {
     const fx = await setup();
-    // Before valuation starts the ledger writes no cost rows: the item's history is replayed here as the backfill does.
-    const priced = await fx.move(fx.beach, fx.mask, 4, 'direct_receipt');
-    await fx.move(fx.beach, fx.mask, 2, 'direct_receipt');
-    await fx.move(fx.beach, fx.mask, -1, 'sale');
-    const verdicts = await fx.t.run(async ctx => {
-      const movements = await ctx.db.query('stockMovements').withIndex('by_variantId_and_createdAt', q => q.eq('variantId', fx.mask)).collect();
-      const levels = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', fx.mask)).collect();
-      const replay = async () => {
-        const store = memoryStore(ctx, fx.mask, 'average', movements);
-        for (const movement of movements) await valueMovement(store, 'average', movement, movement._id === priced ? { cost: { value: 4_000 } } : {});
-        return { store, values: await store.values(fx.beach) };
+    // Before valuation starts the ledger writes no cost rows: each item's history is replayed here as the backfill does.
+    const priced = new Set<Id<'stockMovements'>>();
+    for (const variantId of [fx.mask, fx.shampoo]) {
+      priced.add(await fx.move(fx.beach, variantId, 4, 'direct_receipt'));
+      const unpriced = await fx.move(fx.beach, variantId, 2, 'direct_receipt');
+      await fx.move(fx.beach, variantId, -1, 'sale');
+      // The shampoo's unpriced receipt then goes back to the supplier: its row closes with a share of 2 × 5/6 − 2.
+      if (variantId === fx.shampoo) await fx.move(fx.beach, variantId, -2, 'supplier_return', { originalMovementId: unpriced });
+    }
+    const results = await fx.t.run(async ctx => {
+      const replay = async (variantId: Id<'productVariants'>) => {
+        const movements = await ctx.db.query('stockMovements').withIndex('by_variantId_and_createdAt', q => q.eq('variantId', variantId)).collect();
+        const levels = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId)).collect();
+        const store = memoryStore(ctx, variantId, 'average', movements);
+        for (const movement of movements) await valueMovement(store, 'average', movement, priced.has(movement._id) ? { cost: { value: 4_000 } } : {});
+        return { store, values: await store.values(fx.beach), matches: () => replayMatches(store, levels, 'average') };
       };
-      const clean = await replay();
+      const verdicts: boolean[] = [];
+      verdicts.push((await replay(fx.mask)).matches());
       // A total moved without a row of its own: under moving average no other check sees it.
-      const unrecorded = await replay();
+      const unrecorded = await replay(fx.mask);
       unrecorded.values.value += 1;
+      verdicts.push(unrecorded.matches());
       // The unpriced receipt's estimate still has its share of the average, but is taken off the list (and its counts).
-      const unlisted = await replay();
+      const unlisted = await replay(fx.mask);
       const [estimate] = unlisted.store.allListed(fx.beach);
       await unlisted.store.patch(estimate, { listed: false });
       unlisted.values.estimatedRows -= 1;
       unlisted.values.estimatedQty -= estimate.remainingQty;
-      return [clean, unrecorded, unlisted].map(({ store }) => replayMatches(store, levels, 'average'));
+      verdicts.push(unlisted.matches());
+      // The same for a row that is closed (its units went back to the supplier) while its share still counts.
+      verdicts.push((await replay(fx.shampoo)).matches());
+      const returned = await replay(fx.shampoo);
+      const [closed] = returned.store.allListed(fx.beach);
+      await returned.store.patch(closed, { listed: false });
+      returned.values.estimatedRows -= 1;
+      verdicts.push(returned.matches());
+      return { verdicts, closed: [closed.open, closed.remainingQty, closed.cost, closed.averageUnits] };
     });
-    expect(verdicts).toEqual([true, false, false]);
+    expect(results.closed).toEqual([false, 0, 'estimated', expect.closeTo(-1 / 3, 6)]);
+    expect(results.verdicts).toEqual([true, false, false, true, false]);
   });
 });
 
