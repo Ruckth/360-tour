@@ -296,6 +296,39 @@ it('shows estimated and missing costs as incomplete, never as actual, and the ma
   expect(report.totals).toMatchObject({ incompleteItems: 1, estimated: 0, missing: 1 });
 });
 
+it.each(methods)('%s: a sale partly into a deficit and its full return net to zero cost and margin, and a later delivery changes neither', async method => {
+  const fx = await setup();
+  await fx.start(method);
+  // One shampoo at ฿100.00 and three sold: two go below zero at an estimate of the last cost.
+  await fx.receive(fx.beach, fx.shampoo, 1, 10_000);
+  const sold = await fx.receipt([{ variantId: fx.shampoo, units: 3, paid: PAID }]);
+  const returned = await fx.t.run(async (ctx: MutationCtx) => {
+    const returnId = await ctx.db.insert('orderReturns', {
+      orderId: sold.orderId, key: 'return-all', fingerprint: 'return-all', parts: [{ kind: 'line', lineId: sold.lineIds[0], units: 3, disposition: 'sellable' }],
+      effectsApplied: [], claims: [], voucherCredits: [], status: 'completed', operator: 'cashier', tillId: 'desk-a', operatorRevision: 1,
+      reason: 'Guest return', createdAt: Date.now(), completedAt: Date.now(),
+    });
+    const { movementId } = await writeStockMovement(ctx, {
+      branchId: fx.beach, variantId: fx.shampoo, delta: 3, kind: 'return', actor: 'cashier', sourceKey: `return:${returnId}:${fx.shampoo}`,
+      sourceId: returnId, originalMovementId: sold.movementId,
+    });
+    await ctx.db.patch(returnId, { effectsApplied: [{ kind: 'stock', movementId }] });
+    const line = (await ctx.db.get(sold.lineIds[0]))!;
+    const snap = line.saleSnapshot!;
+    await ctx.db.patch(line._id, { saleSnapshot: { ...snap, contents: [{ ...snap.contents[0], returnedUnits: 3, returnedAmount: PAID }] } });
+    return movementId;
+  });
+  // The two below zero cancel their own deficit at its estimate; the third comes back at the ฿100.00 it left at.
+  expect([await fx.saleCost(sold.movementId), await fx.saleCost(returned)]).toEqual([30_000, -30_000]);
+  await fx.refresh(sold.orderId);
+  expect((await fx.started()).totals).toMatchObject({ revenue: 0, cost: 0, margin: 0 });
+  // Nothing is left below zero for a delivery to fill, so it corrects no cost of the sale.
+  await fx.receive(fx.beach, fx.shampoo, 5, 12_000);
+  expect([await fx.saleCost(sold.movementId), await fx.saleCost(returned)]).toEqual([30_000, -30_000]);
+  await fx.refresh(sold.orderId);
+  expect((await fx.started()).totals).toMatchObject({ revenue: 0, cost: 0, margin: 0 });
+});
+
 it('keeps an item whose month nets to nothing when a cost in it isn\'t known: sold at no cost and all of it back damaged', async () => {
   const fx = await setup();
   await fx.start('fifo');

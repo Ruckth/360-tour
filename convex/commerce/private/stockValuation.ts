@@ -64,7 +64,7 @@ type Origin = { movement: ValuedMovement } | { at: number };
 const RECEIPT_KINDS = new Set<Kind>(['purchase_receipt', 'direct_receipt']);
 /** Units that turn up (a count or lot surplus, found units) come in at the current cost, Odoo's standard_price. */
 const FOUND_KINDS = new Set<Kind>(['adjust', 'count', 'lot_adjustment']);
-/** Inbound movements that undo an outbound one: they come back at the original's own cost. */
+/** Inbound movements that undo an outbound one: they come back at the original's own cost (`reverseOutbound`). */
 const REVERSAL_IN_KINDS = new Set<Kind>(['return', 'taken_back', 'correction']);
 /** Outbound movements that undo an inbound one: they leave from the original's row first. */
 const REVERSAL_OUT_KINDS = new Set<Kind>(['correction', 'supplier_return']);
@@ -734,24 +734,97 @@ async function issue(store: Store, values: ValuesState, method: CostMethod, move
   return { value: taken + estimate, cost: cost ?? 'actual', parts };
 }
 
-/** An outbound reversal's original inbound row at the same branch, if the movement undoes one. */
+/**
+ * An outbound reversal's original inbound row at the same branch, if the movement undoes one. A reversal of an outbound
+ * movement writes the units that cancelled that movement's deficit first and the rest after, so undoing it leaves from
+ * the rest (the units that went into stock) first.
+ */
 async function reversedInbound(store: Store, movement: ValuedMovement) {
   if (!REVERSAL_OUT_KINDS.has(movement.kind) || !movement.originalMovementId) return null;
   const original = await store.movement(movement.originalMovementId);
   if (!original || original.delta <= 0 || original.variantId !== movement.variantId) return null;
-  const rows = await store.movementRows(original._id);
-  return rows.find(row => row.scope === 'branch' && row.quantity > 0 && row.branchId === movement.branchId) ?? null;
+  const rows = (await store.movementRows(original._id)).filter(row => row.scope === 'branch' && row.quantity > 0 && row.branchId === movement.branchId);
+  return (REVERSAL_IN_KINDS.has(original.kind) ? rows[rows.length - 1] : rows[0]) ?? null;
 }
 
-/** An inbound reversal at the original outbound's own cost: its rows' value ÷ its units, the last take exact. */
-async function atOriginalCost(store: Store, original: Movement, quantity: number): Promise<Pricing | null> {
-  const rows = (await store.movementRows(original._id)).filter(row => row.scope === 'branch');
-  if (!rows.length) return null;
+/**
+ * An inbound reversal of an outbound movement (a customer return, units taken back, a corrected use) reverses that
+ * movement at its own current cost, standard practice. Units still in its deficit never left: they cancel it at the
+ * deficit's own estimate, with no correction, and fill no other deficit. While deficits wait for the scheduled fill,
+ * the units of it the stock set aside will fill are filled first, as the uncapped inbound would have filled them. The
+ * rest come back at their share of what is left of the movement's cost after its earlier reversals (`rest`, priced to
+ * go in like any inbound). Once the movement has no units in deficit its cost stays put, so no share goes below zero.
+ * Null when no row values the original.
+ */
+async function reverseOutbound(store: Store, values: ValuesState, method: CostMethod, movement: ValuedMovement, original: Movement, quantity: number) {
   const prior = (await store.reversalRows(original._id)).reduce(
     (sum, row) => ({ quantity: sum.quantity + row.quantity, value: sum.value + row.value }), { quantity: 0, value: 0 });
-  const value = originalCostShare({ quantity: -original.delta, value: negative(rows.reduce((sum, row) => sum + row.value, 0)) }, prior, quantity);
-  const cost = rows.reduce<CostQuality>((worst, row) => worstQuality(worst, row.cost), 'actual');
-  return { value, cost, source: 'original', linkedLayerId: rows[0]._id };
+  const rowsOf = async () => (await store.movementRows(original._id)).filter(row => row.scope === 'branch');
+  let rows = await rowsOf();
+  if (!rows.length) return null;
+  const deficit = rows.find(row => row.source === 'deficit' && row.open && row.remainingQty < 0 && row.branchId === values.branchId);
+  const back = { quantity: 0, value: 0 };
+  const filled = Boolean(deficit && values.pending && await fillCovered(store, values, method, deficit));
+  if (deficit) back.quantity = Math.min(quantity, Math.max(0, -deficit.remainingQty));
+  if (deficit && back.quantity > 0) {
+    const estimate = proportionalValue(deficit.remainingValue, back.quantity, -deficit.remainingQty);
+    const remainingQty = deficit.remainingQty + back.quantity;
+    // Cancelled units settle at their estimate, which stays in the movement's value (this reversal offsets it): the
+    // deficit closes at that estimate's quality, as a fill closes at the quality of what filled it.
+    const filledCost = worstQuality(deficit.filledCost ?? 'actual', deficit.cost);
+    await setRow(store, values, deficit, {
+      remainingQty, remainingValue: deficit.remainingValue - estimate, open: remainingQty !== 0, filledCost,
+      ...(remainingQty === 0 ? { cost: filledCost } : {}),
+    });
+    back.value = negative(estimate);
+    await addRow(store, values, rowFor({ movement }, values, {
+      quantity: back.quantity, value: back.value, cost: deficit.cost, source: 'original', linkedLayerId: deficit._id,
+    }));
+    values.quantity += back.quantity;
+    values.value += back.value;
+    if (values.pending) values.pending = { ...values.pending, quantity: values.pending.quantity + back.quantity, value: values.pending.value + back.value };
+  }
+  const rest = quantity - back.quantity;
+  if (rest === 0) return { rest: null };
+  // The fill wrote a correction on the original: read its rows again, as they are now.
+  if (filled) rows = await rowsOf();
+  const own = { quantity: -original.delta, value: negative(rows.reduce((sum, row) => sum + row.value, 0)) };
+  const value = originalCostShare(own, { quantity: prior.quantity + back.quantity, value: prior.value + back.value }, rest);
+  // What is left holds no estimate of a settled deficit (it came back, or its fills' corrections replaced it).
+  const cost = rows.filter(row => row.source !== 'deficit' || row.open)
+    .reduce<CostQuality>((worst, row) => worstQuality(worst, row.cost), 'actual');
+  return { rest: { quantity: rest, pricing: { value, cost, source: 'original' as const, linkedLayerId: rows[0]._id } } };
+}
+
+/**
+ * While deficits wait for the scheduled fill, the stock set aside fills them oldest first. This fills the units of
+ * `deficit` that stock will fill (those past the older waiting deficits' units) now, from those same set-aside units,
+ * as the uncapped inbound would have before a reversal came. Returns whether it filled any.
+ */
+async function fillCovered(store: Store, values: ValuesState, method: CostMethod, deficit: Row) {
+  const reserved = reservedTotal(values).quantity;
+  if (!values.pending || reserved <= 0) return false;
+  const older = await store.openRows(values.branchId, 'deficit', reserved);
+  const index = older.findIndex(row => row._id === deficit._id);
+  if (index < 0) return false;
+  const ahead = older.slice(0, index).reduce((sum, row) => sum - row.remainingQty, 0);
+  const part = takeReserved(values.pending, Math.min(-deficit.remainingQty, reserved - ahead), ahead);
+  if (part.quantity === 0) return false;
+  store.useFills(1);
+  await fillFromReserved(store, values, method, deficit, part, stockRows(store, values, method, part.quantity));
+  return true;
+}
+
+/** A movement's inbound units and their prices: a reversal of an outbound one first settles that movement's deficit. */
+async function inboundParts(store: Store, values: ValuesState, method: CostMethod, movement: ValuedMovement, quantity: number, hint: ValuationHint) {
+  if (!hint.cost && REVERSAL_IN_KINDS.has(movement.kind) && movement.originalMovementId) {
+    const original = await store.movement(movement.originalMovementId);
+    if (original && original.delta < 0 && original.variantId === movement.variantId) {
+      const reversed = await reverseOutbound(store, values, method, movement, original, quantity);
+      if (reversed) return reversed.rest ? [reversed.rest] : [];
+    }
+  }
+  return [{ quantity, pricing: await inboundPrice(store, values, method, movement, quantity, hint) }];
 }
 
 async function inboundPrice(store: Store, values: ValuesState, method: CostMethod, movement: ValuedMovement, quantity: number, hint: ValuationHint): Promise<Pricing> {
@@ -759,13 +832,6 @@ async function inboundPrice(store: Store, values: ValuesState, method: CostMetho
   if (hint.cost) return { value: hint.cost.value, cost: 'actual', source: RECEIPT_KINDS.has(kind) ? 'receipt' : 'entered' };
   // Opening stock without a cost is missing until a person enters one.
   if (kind === 'opening') return { value: 0, cost: 'missing', source: 'entered' };
-  if (REVERSAL_IN_KINDS.has(kind) && movement.originalMovementId) {
-    const original = await store.movement(movement.originalMovementId);
-    if (original && original.delta < 0) {
-      const back = await atOriginalCost(store, original, quantity);
-      if (back) return back;
-    }
-  }
   const current = await currentCost(store, values, method);
   if (!current) return { value: 0, cost: 'missing', source: 'current' };
   // A receipt without a price (or anything without its own cost) is an estimate until the cost is entered.
@@ -817,7 +883,7 @@ export async function valueMovement(store: Store, method: CostMethod, movement: 
   if (delta > 0) {
     const parts = kind === 'transfer_in'
       ? await fromTransit(store, values, method, movement, delta, hint.transferLineId)
-      : [{ quantity: delta, pricing: await inboundPrice(store, values, method, movement, delta, hint) }];
+      : await inboundParts(store, values, method, movement, delta, hint);
     for (const part of parts) await receive(store, values, method, { movement }, part.quantity, part.pricing);
   } else {
     const issued = await issue(store, values, method, movement, -delta, await reversedInbound(store, movement));
@@ -992,37 +1058,112 @@ function reserve(pending: Pending, part: Reserved) {
   };
 }
 
-/**
- * Takes up to `quantity` units of the set-aside stock, oldest first: their value (each part's last unit exact), worst
- * cost, latest time and the rows that hold them.
- */
-function takeReserved(pending: Pending, quantity: number) {
+/** Takes up to `quantity` units off the front of the set-aside stock, part by part (each part's last unit exact). */
+function takeParts(pending: Pending, quantity: number) {
+  const parts: Reserved[] = [];
   let left = quantity;
-  let value = 0;
-  let cost: CostQuality = 'actual';
-  let at = 0;
-  const layerIds: Id<'stockValuationLayers'>[] = [];
   while (left > 0 && pending.reserved.length) {
     const part = pending.reserved[0];
     const units = Math.min(left, part.quantity);
-    const share = proportionalValue(part.value, units, part.quantity);
-    value += share;
-    cost = worstQuality(cost, part.cost);
-    at = Math.max(at, part.at);
-    layerIds.push(...part.layerIds);
+    const value = proportionalValue(part.value, units, part.quantity);
+    parts.push({ ...part, quantity: units, value });
     left -= units;
     if (units === part.quantity) pending.reserved.shift();
-    else pending.reserved[0] = { ...part, quantity: part.quantity - units, value: part.value - share };
+    else pending.reserved[0] = { ...part, quantity: part.quantity - units, value: part.value - value };
   }
-  return { quantity: quantity - left, value, cost, at, layerIds };
+  return parts;
+}
+
+/**
+ * Takes up to `quantity` units of the set-aside stock, oldest first, past the first `skip` units (which stay, for the
+ * older deficits they will fill): their value (each part's last unit exact), worst cost, latest time and the rows that
+ * hold them.
+ */
+function takeReserved(pending: Pending, quantity: number, skip = 0) {
+  const kept = takeParts(pending, skip);
+  const parts = takeParts(pending, quantity);
+  pending.reserved.unshift(...kept);
+  // A part split around the take is one more part: past the most, the newest folds into the one before.
+  if (pending.reserved.length > RESERVED_PARTS_MAX) reserve(pending, pending.reserved.pop()!);
+  return {
+    quantity: parts.reduce((sum, part) => sum + part.quantity, 0),
+    value: parts.reduce((sum, part) => sum + part.value, 0),
+    cost: parts.reduce<CostQuality>((worst, part) => worstQuality(worst, part.cost), 'actual'),
+    at: parts.reduce((latest, part) => Math.max(latest, part.at), 0),
+    layerIds: parts.flatMap(part => part.layerIds),
+  };
+}
+
+type StockRows = { row(id: Id<'stockValuationLayers'>): Promise<Row | null>; others(): Promise<Row[]> };
+
+/**
+ * The stock rows fills from set-aside stock drain, one object per row, so a row drained for one deficit shows what it
+ * has left to the next: by id, and other open stock covering `need` (FIFO oldest first; average actual rows first).
+ */
+function stockRows(store: Store, values: ValuesState, method: CostMethod, need: number): StockRows {
+  const byId = new Map<Id<'stockValuationLayers'>, Row>();
+  const known = (row: Row) => byId.get(row._id) ?? (byId.set(row._id, row), row);
+  let others: Row[] | null = null;
+  return {
+    async row(id) {
+      const found = byId.get(id) ?? await store.row(id);
+      return found ? known(found) : null;
+    },
+    async others() {
+      others ??= (await store.openRows(values.branchId, 'stock', need, { actualFirst: method === 'average' })).map(known);
+      return others;
+    },
+  };
+}
+
+/**
+ * Fills a waiting deficit from stock set aside for it, as the uncapped inbound would have: from the rows that set the
+ * units aside first (the inbound filled from its own units), then other stock, when something else took those units
+ * meanwhile; at that inbound's own cost under moving average (FIFO takes the rows' own costs, oldest first), with a
+ * correction on the original issue dated when the cost became known (the inbound's time, or the issue's own if later).
+ */
+async function fillFromReserved(store: Store, values: ValuesState, method: CostMethod, deficit: Row, part: ReturnType<typeof takeReserved>, rows: StockRows) {
+  const own: Row[] = [];
+  for (const id of new Set(part.layerIds)) {
+    const row = await rows.row(id);
+    if (row && row.scope === 'branch' && row.branchId === values.branchId && row.open && row.remainingQty > 0) own.push(row);
+  }
+  let from = own;
+  if (own.reduce((sum, row) => sum + row.remainingQty, 0) < part.quantity) {
+    from = [...own, ...(await rows.others()).filter(row => !own.includes(row))];
+  }
+  const plan = drainPlan(from, part.quantity);
+  if (plan.quantity !== part.quantity) console.error('Stock valuation rows do not hold the stock set aside for deficits', values.variantId, values.branchId);
+  let cost: CostQuality = method === 'average' ? part.cost : 'actual';
+  for (const take of plan.takes) {
+    const row = from[take.index];
+    if (method === 'fifo') cost = worstQuality(cost, row.cost);
+    const remainingQty = row.remainingQty - take.quantity;
+    await setRow(store, values, row, { remainingQty, remainingValue: row.remainingValue - take.value, open: remainingQty !== 0 });
+  }
+  const value = method === 'average' ? part.value : plan.value;
+  const estimate = proportionalValue(deficit.remainingValue, part.quantity, -deficit.remainingQty);
+  const correction = 0 - value - estimate;
+  const remainingQty = deficit.remainingQty + part.quantity;
+  const filledCost = worstQuality(deficit.filledCost ?? 'actual', cost);
+  await setRow(store, values, deficit, {
+    remainingQty, remainingValue: deficit.remainingValue - estimate, open: remainingQty !== 0, filledCost,
+    ...(remainingQty === 0 ? { cost: filledCost } : {}),
+  });
+  await addRow(store, values, {
+    scope: 'branch', branchId: values.branchId, variantId: values.variantId, ...(deficit.movementId ? { movementId: deficit.movementId } : {}),
+    kind: deficit.kind, createdAt: Math.max(part.at, deficit.createdAt), quantity: 0, value: correction, remainingQty: 0, remainingValue: 0,
+    open: false, cost, source: 'correction', linkedLayerId: deficit._id,
+  });
+  values.value += correction;
+  values.pending!.quantity += part.quantity;
+  values.pending!.value -= estimate;
 }
 
 /**
  * The scheduled run after an inbound or an emptying went past its budget: unlist rows whose estimate is gone, then
- * fill the waiting deficits, oldest first, from the stock set aside for them, as the uncapped inbound would have: at
- * that inbound's own cost under moving average (FIFO takes the rows' own costs, oldest first), with a correction on
- * each original issue dated when the cost became known (the inbound's time, or the issue's own if later). Returns
- * whether it used its whole budget (so more may remain).
+ * fill the waiting deficits, oldest first, from the stock set aside for them (`fillFromReserved`). Returns whether it
+ * used its whole budget (so more may remain).
  */
 export async function fillPendingDeficits(ctx: MutationCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>, at: number) {
   const gate = await valuationGate(ctx);
@@ -1037,53 +1178,12 @@ export async function fillPendingDeficits(ctx: MutationCtx, branchId: Id<'branch
   const available = pending ? reservedTotal(values).quantity : 0;
   const deficits = available > 0 ? await store.openRows(branchId, 'deficit', available, { limit: Math.max(0, store.fillsLeft()) }) : [];
   const owed = deficits.reduce((sum, row) => sum - row.remainingQty, 0);
-  // One object per row, so a row drained for one deficit shows what it has left to the next.
-  const rowsById = new Map<Id<'stockValuationLayers'>, Row>();
-  const known = (row: Row) => rowsById.get(row._id) ?? (rowsById.set(row._id, row), row);
-  let others: Row[] | null = null;
+  const rows = stockRows(store, values, method, Math.min(owed, available));
   let filledRows = 0;
   for (const deficit of pending ? deficits : []) {
     const part = takeReserved(pending!, -deficit.remainingQty);
     if (part.quantity === 0) break;
-    // The rows that set the units aside go first, as the uncapped inbound would have filled from its own units; then
-    // other stock (FIFO oldest first; average actual rows first), when something else took those units meanwhile.
-    const own: Row[] = [];
-    for (const id of new Set(part.layerIds)) {
-      const found = rowsById.get(id) ?? await store.row(id);
-      const row = found && known(found);
-      if (row && row.scope === 'branch' && row.branchId === branchId && row.open && row.remainingQty > 0) own.push(row);
-    }
-    let from = own;
-    if (own.reduce((sum, row) => sum + row.remainingQty, 0) < part.quantity) {
-      others ??= (await store.openRows(branchId, 'stock', Math.min(owed, available), { actualFirst: method === 'average' })).map(known);
-      from = [...own, ...others.filter(row => !own.includes(row))];
-    }
-    const plan = drainPlan(from, part.quantity);
-    if (plan.quantity !== part.quantity) console.error('Stock valuation rows do not hold the stock set aside for deficits', variantId, branchId);
-    let cost: CostQuality = method === 'average' ? part.cost : 'actual';
-    for (const take of plan.takes) {
-      const row = from[take.index];
-      if (method === 'fifo') cost = worstQuality(cost, row.cost);
-      const remainingQty = row.remainingQty - take.quantity;
-      await setRow(store, values, row, { remainingQty, remainingValue: row.remainingValue - take.value, open: remainingQty !== 0 });
-    }
-    const value = method === 'average' ? part.value : plan.value;
-    const estimate = proportionalValue(deficit.remainingValue, part.quantity, -deficit.remainingQty);
-    const correction = 0 - value - estimate;
-    const remainingQty = deficit.remainingQty + part.quantity;
-    const filledCost = worstQuality(deficit.filledCost ?? 'actual', cost);
-    await setRow(store, values, deficit, {
-      remainingQty, remainingValue: deficit.remainingValue - estimate, open: remainingQty !== 0, filledCost,
-      ...(remainingQty === 0 ? { cost: filledCost } : {}),
-    });
-    await addRow(store, values, {
-      scope: 'branch', branchId, variantId, ...(deficit.movementId ? { movementId: deficit.movementId } : {}), kind: deficit.kind,
-      createdAt: Math.max(part.at, deficit.createdAt), quantity: 0, value: correction, remainingQty: 0, remainingValue: 0, open: false, cost,
-      source: 'correction', linkedLayerId: deficit._id,
-    });
-    values.value += correction;
-    pending!.quantity += part.quantity;
-    pending!.value -= estimate;
+    await fillFromReserved(store, values, method, deficit, part, rows);
     filledRows++;
   }
   store.useFills(filledRows);

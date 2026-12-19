@@ -706,13 +706,76 @@ it('T11: the backfill writes the same rows and totals as live valuation, and sta
   expect(await fx.owner.query(sv.overview, { branchId: fx.beach })).toMatchObject({ backfill: { state: 'done', oversized: 2 } });
 });
 
+describe('a customer return reverses its own sale at that sale\'s own current cost', () => {
+  it.each(methods)('%s: units still in the sale\'s deficit cancel it at its estimate, so a later fill re-costs only units that left', async method => {
+    const fx = await setup();
+    await fx.start(method);
+    await fx.receive(fx.beach, fx.mask, 1, { unitCost: 795 });
+    await fx.move(fx.beach, fx.mask, -1, 'sale');
+    const saleA = await fx.move(fx.beach, fx.mask, -3, 'sale');
+    const saleB = await fx.move(fx.beach, fx.mask, -3, 'sale');
+    // Two of B's units never left: they cancel its deficit at B's own estimate (795 a unit), with no correction, and
+    // fill nothing of A's.
+    const first = await fx.move(fx.beach, fx.mask, 2, 'return', { originalMovementId: saleB });
+    expect((await fx.rows(first)).map(row => [row.source, row.cost, row.quantity, row.value, row.remainingQty])).toEqual([['original', 'estimated', 2, 1_590, 0]]);
+    expect((await fx.rows(saleB)).map(row => [row.source, row.remainingQty, row.remainingValue, row.open])).toEqual([['deficit', -1, -795, true]]);
+    expect((await fx.rows(saleA)).map(row => [row.source, row.remainingQty, row.open])).toEqual([['deficit', -3, true]]);
+    expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: -4, value: -3_180 });
+    // 4 at 100 fill A's 3 and B's last unit: A costs 300, B 1,690 (the 1,590 that came back and its last unit's 100).
+    await fx.receive(fx.beach, fx.mask, 4, { unitCost: 100 });
+    expect([await fx.cost(saleA), await fx.cost(saleB)]).toEqual([-300, -1_690]);
+    expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: 0, value: 0 });
+    // B's last unit comes back at what is left of its cost: 1,690 − 1,590 (before, 300 − 1,590: worth −1,290).
+    const last = await fx.move(fx.beach, fx.mask, 1, 'return', { originalMovementId: saleB });
+    expect((await fx.rows(last)).map(row => [row.source, row.cost, row.quantity, row.value, row.remainingQty, row.remainingValue]))
+      .toEqual([['original', 'actual', 1, 100, 1, 100]]);
+    expect(await fx.cost(saleB) + await fx.cost(first) + await fx.cost(last)).toBe(0);
+    expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: 1, value: 100, needsCost: false });
+  });
+
+  it.each(methods)('%s: after the deficit cancels, the rest come back at their share of what is left, never below zero', async method => {
+    const fx = await setup();
+    await fx.start(method);
+    await fx.receive(fx.beach, fx.mask, 1, { unitCost: 795 });
+    await fx.move(fx.beach, fx.mask, -1, 'sale');
+    await fx.receive(fx.beach, fx.mask, 2, { unitCost: 0 });
+    // 2 leave from stock at 0, 3 into a deficit at 795 a unit.
+    const sale = await fx.move(fx.beach, fx.mask, -5, 'sale');
+    expect(await fx.cost(sale)).toBe(-2_385);
+    // 3 of the 4 cancel the deficit; the fourth is one of the 2 that left at 0 (before, 4 of 5 at 2,385 came back at
+    // 1,908 and filled the deficit at that, so the last unit came back at 1,431 − 1,908: worth −477).
+    const back = await fx.move(fx.beach, fx.mask, 4, 'return', { originalMovementId: sale });
+    expect((await fx.rows(back)).map(row => [row.source, row.cost, row.quantity, row.value])).toEqual([['original', 'estimated', 3, 2_385], ['original', 'actual', 1, 0]]);
+    expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: 1, value: 0 });
+    await fx.move(fx.beach, fx.mask, -1, 'sale');
+    const last = await fx.move(fx.beach, fx.mask, 1, 'return', { originalMovementId: sale });
+    expect((await fx.rows(last)).map(row => [row.source, row.cost, row.value])).toEqual([['original', 'actual', 0]]);
+    expect(await fx.cost(sale) + await fx.cost(back) + await fx.cost(last)).toBe(0);
+    expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: 1, value: 0 });
+  });
+
+  it.each(methods)('%s: undoing such a return leaves from what it put into stock, not from the units that cancelled the deficit', async method => {
+    const fx = await setup();
+    await fx.start(method);
+    await fx.receive(fx.beach, fx.mask, 1, { unitCost: 795 });
+    await fx.move(fx.beach, fx.mask, -1, 'sale');
+    await fx.receive(fx.beach, fx.mask, 2, { unitCost: 0 });
+    const sale = await fx.move(fx.beach, fx.mask, -5, 'sale');
+    const back = await fx.move(fx.beach, fx.mask, 4, 'return', { originalMovementId: sale });
+    await fx.receive(fx.beach, fx.mask, 1, { unitCost: 500 });
+    // The unit that went into stock came back at 0: undoing one unit takes it at that, not at the 795 estimate.
+    const undo = await fx.move(fx.beach, fx.mask, -1, 'correction', { originalMovementId: back });
+    expect(await fx.cost(undo)).toBe(0);
+    expect(await fx.values(fx.beach, fx.mask)).toMatchObject({ quantity: 1, value: 500 });
+  });
+});
+
 describe('the backfill checks its replay before it writes', () => {
-  it.each(methods)('%s: sets aside an item whose customer return came back worth less than zero (the #300 known gap)', async method => {
+  it.each(methods)('%s: values an item from its history after a customer return cancelled its sale\'s deficit, as live valuation did', async method => {
     /**
-     * Sale B's return of 2 comes back at B's estimate (795 a unit) and fills the older sale A's deficit. The receipt at
-     * 100 then fills B's own deficit, so B cost 300 in all, and its last unit comes back at what is left: 300 − 1,590.
-     * Live valuation carries that row; the backfill won't, and starts the item from its on-hand at no cost. Known gap
-     * (#300): once a customer return cancels its own sale's open deficit first, this item is valued from its history.
+     * Sale B's return of 2 cancels its own deficit at B's estimate. The receipt at 100 then fills the older sale A's
+     * deficit and B's last unit, and B's last unit comes back at what is left of B's cost: 100. Before a return cancelled
+     * its sale's deficit, that unit came back at 300 − 1,590, and the backfill set the item aside rather than carry it.
      */
     async function history(fx: Fixture) {
       await fx.receive(fx.beach, fx.mask, 1, { unitCost: 795 });
@@ -727,15 +790,13 @@ describe('the backfill checks its replay before it writes', () => {
     const live = await setup();
     await live.start(method);
     const lastReturn = await history(live);
-    expect((await live.rows(lastReturn)).map(row => [row.source, row.cost, row.remainingQty, row.remainingValue])).toEqual([['original', 'actual', 1, -1_290]]);
-    expect(await live.values(live.beach, live.mask)).toMatchObject({ quantity: 6, value: 3_710 });
+    expect((await live.rows(lastReturn)).map(row => [row.source, row.cost, row.remainingQty, row.remainingValue])).toEqual([['original', 'actual', 1, 100]]);
+    expect(await live.values(live.beach, live.mask)).toMatchObject({ quantity: 6, value: 5_100 });
     const replayed = await setup();
     await history(replayed);
     await replayed.start(method);
-    expect(await replayed.t.run(ctx => ctx.db.query('stockValuationBackfill').first())).toMatchObject({ state: 'done', oversizedCount: 1 });
-    expect((await replayed.t.run(ctx => ctx.db.query('stockValuationOversized').collect())).map(row => [row.variantId, row.reason]))
-      .toEqual([[replayed.mask, 'mismatch']]);
-    expect(await replayed.values(replayed.beach, replayed.mask)).toMatchObject({ quantity: 6, value: 0, missingQty: 6, needsCost: true });
+    expect(await replayed.t.run(ctx => ctx.db.query('stockValuationBackfill').first())).toMatchObject({ state: 'done', oversizedCount: 0 });
+    expect(await snapshot(replayed)).toEqual(await snapshot(live));
   });
 
   it('sets an item aside when its rows do not add up to its total, or an estimate that counts is off the list', async () => {

@@ -355,6 +355,33 @@ it.each(['fifo', 'average'] as const)('%s: a second receipt while deficits still
   expect(done?.pending).toBeUndefined();
 });
 
+it.each(['fifo', 'average'] as const)('%s: a customer return while its sale\'s deficit waits for the fill gets what the uncapped fill would have left', async method => {
+  const fx = await setup(1);
+  const [variantId] = fx.variantIds;
+  await deficits(fx, 500, method);
+  const post = (delta: number, kind: 'sale' | 'return' | 'direct_receipt', sourceKey: string, extra: { originalMovementId?: Id<'stockMovements'>; cost?: { value: number } } = {}) =>
+    fx.t.run(async ctx => (await writeStockMovement(ctx, { branchId: fx.branchId, variantId, delta, kind, actor: 'till', sourceKey, allowNegative: delta < 0, ...extra })).movementId);
+  const rowsOf = async (movementId: Id<'stockMovements'>) => (await layers(fx)).filter(row => row.movementId === movementId);
+  // The sale's 3 units go into a deficit at 100 each behind 500 others. 501 at 10 fill the 500 at once and set 1 aside
+  // for it; 1 at 70 sets another aside while the fill waits. So 2 of its 3 units have stock waiting for them.
+  const sale = await post(-3, 'sale', 'waiting-sale');
+  await post(501, 'direct_receipt', 'waiting-first', { cost: { value: 5_010 } });
+  await post(1, 'direct_receipt', 'waiting-second', { cost: { value: 70 } });
+  expect(await fx.values(variantId)).toMatchObject({ quantity: -1, pending: { quantity: -3, value: -300 } });
+  // Uncapped, the receipts would have filled 2 of its units (at 10 and 70) before the return: the return cancels the
+  // third at its estimate, and its other unit comes back at its share of the 80 those 2 cost.
+  const back = await post(2, 'return', 'waiting-return', { originalMovementId: sale });
+  expect((await rowsOf(sale)).map(row => [row.source, row.value, row.remainingQty])).toEqual([['deficit', -300, 0], ['correction', 120, 0]]);
+  expect((await rowsOf(back)).map(row => [row.source, row.cost, row.quantity, row.value, row.remainingQty])).toEqual([
+    ['original', 'estimated', 1, 100, 0], ['original', 'actual', 1, 40, 1],
+  ]);
+  await fx.t.finishAllScheduledFunctions(vi.runAllTimers);
+  const done = await fx.values(variantId);
+  expect(done).toMatchObject({ quantity: 1, value: 40 });
+  expect(done?.pending).toBeUndefined();
+  expect(await openDeficits(fx)).toBe(0);
+});
+
 it('average: an estimate set aside whole fills the deficits from its own units, so it leaves the list and later sales are actual', async () => {
   const fx = await setup(1);
   const [variantId] = fx.variantIds;

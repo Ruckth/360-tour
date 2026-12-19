@@ -70,8 +70,12 @@ describe('stock cost math', () => {
     const odd = { quantity: 3, value: 100 };
     const first = originalCostShare(odd, { quantity: 0, value: 0 }, 1);
     const second = originalCostShare(odd, { quantity: 1, value: first }, 1);
+    expect([first, second]).toEqual([33, 34]);
     expect(first + second + originalCostShare(odd, { quantity: 2, value: first + second }, 1)).toBe(100);
     expect(originalCostShare({ quantity: 0, value: 0 }, { quantity: 0, value: 0 }, 1)).toBe(0);
+    // Each takes its share of what is left: units that came back dearer leave less for the rest, never below zero.
+    expect(originalCostShare({ quantity: 5, value: 2_385 }, { quantity: 3, value: 2_385 }, 1)).toBe(0);
+    expect(originalCostShare({ quantity: 3, value: 1_690 }, { quantity: 2, value: 1_590 }, 1)).toBe(100);
   });
 
   it('orders cost quality from actual to missing', () => {
