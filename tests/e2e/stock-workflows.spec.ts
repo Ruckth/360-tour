@@ -9,6 +9,26 @@ const stock = api.commerce.stock;
 const purchasing = api.commerce.purchasing;
 const firstPage = { cursor: null, numItems: 25 };
 
+const isStalePolicy = (error: unknown) => (error as { data?: { code?: unknown } } | null)?.data?.code === 'STALE_STOCK_POLICY';
+
+/**
+ * Turns on direct ordering and receiving in the branch. Specs run in parallel as the same owner on one
+ * branch, so this writes only when something is off: a write by one spec re-runs every Stock query
+ * another spec's page holds, and two writes from the same revision make one of them fail as stale.
+ */
+async function allowDirectPurchasing(owner: Awaited<ReturnType<typeof signedInBackend>>, branchId: Id<'branches'>) {
+  for (let attempt = 1; ; attempt++) {
+    const policy = await owner.query(stock.branchPolicy, { branchId });
+    if (policy?.directOrder && policy.directReceipt) return;
+    try {
+      await owner.mutation(stock.setBranchPolicy, { branchId, directOrder: true, directReceipt: true, expectedRevision: policy?.revision ?? 0 });
+      return;
+    } catch (error) {
+      if (attempt >= 3 || !isStalePolicy(error)) throw error;
+    }
+  }
+}
+
 async function setupStockOwner(page: import('@playwright/test').Page) {
   const owner = await signedInBackend(page);
   const branch = (await owner.query(api.branches.branches.list)).find(b => b.key === 'koh-samui');
@@ -17,8 +37,7 @@ async function setupStockOwner(page: import('@playwright/test').Page) {
   const access = await owner.query(api.auth.staffAccess.myAccess);
   if (!access.email) throw new Error('The integration owner must be signed in.');
   await grantAllStockRoles(owner, branchId, access.email);
-  const policy = await owner.query(stock.branchPolicy, { branchId });
-  await owner.mutation(stock.setBranchPolicy, { branchId, directOrder: true, directReceipt: true, expectedRevision: policy?.revision ?? 0 });
+  await allowDirectPurchasing(owner, branchId);
   await page.evaluate(({ storageKey, branchId }) => sessionStorage.setItem(storageKey, branchId), {
     storageKey: branchStorageKeys(access.email).session, branchId,
   });
@@ -403,7 +422,15 @@ test.describe('Stock touch layouts', () => {
       variants: [{ label: 'Travel size', sku: token, price: 12000, status: 'active' }],
     });
     await page.goto('/admin/stock/products');
-    await page.getByRole('searchbox', { name: 'Search products by name or SKU' }).fill(token);
+    // The list shows the unfiltered first page, which may already hold the new product, until the
+    // search term settles (a debounce) and the list reloads. A row opened before then is thrown away
+    // with the old list. Search for a term nothing matches first: its empty message proves the
+    // filter has been applied, so the list cannot reload again once the real term is typed.
+    const search = page.getByRole('searchbox', { name: 'Search products by name or SKU' });
+    const unmatched = crypto.randomUUID().slice(0, 8);
+    await search.fill(unmatched);
+    await expect(page.getByText(`No active products match “${unmatched}”.`)).toBeVisible();
+    await search.fill(token);
     const product = page.getByRole('row').filter({ hasText: name });
     const menu = product.getByRole('button', { name: `Actions for ${name}` });
 
