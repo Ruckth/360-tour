@@ -20,9 +20,8 @@ import {
   type StockPermission,
 } from './private/stockAccess';
 import { loosensSellMode, STOCK_MODE_REASON_MAX, stockSellMode } from '../shared/commerce/stock';
-import { readIncomingUnits, readReorderPoint } from './private/stockCompareReads';
 import { activeStockVariants, findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
-import { normalizeStockFilter, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
+import { normalizeStockFilter, readIncomingUnits, readReorderPoint, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
 import { stockOperationInputKind, stockOperationLine, stockReportedStatus } from './stockValidators';
 import { PURCHASING_MAX_QUANTITY } from './purchasingTables';

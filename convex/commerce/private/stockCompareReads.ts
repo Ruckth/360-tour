@@ -3,12 +3,12 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { listBranchesForAccess } from '../../branches/model';
-import { budgetPage } from '../../lib/readBudget';
+import { budgetPage, readBudget } from '../../lib/readBudget';
 import schema from '../../schema';
-import { reorderAlert } from '../../shared/commerce/stock';
-import { readStockAccess } from './stockAccess';
+import { balanceAlert } from '../../shared/commerce/stock';
+import { holdsStockRole, readStaffGrantId, readStockAccess } from './stockAccess';
 import { activeStockVariants } from './stockCatalog';
-import { readStockLevel, stockRead } from './stockLedger';
+import { readIncomingUnits, readReorderPoint, readStockLevel, stockError, stockRead } from './stockLedger';
 import type { stockPage } from './stockOperations';
 import { transferLines } from './stockTransfers';
 
@@ -22,32 +22,25 @@ import { transferLines } from './stockTransfers';
 /** Columns in the grid. A viewer with more readable branches sees the first ones by name, and is told. */
 export const COMPARE_BRANCH_LIMIT = 12;
 /** In-transit transfers read per branch. Past this the branch's incoming reports it is not complete. */
-export const COMPARE_TRANSIT_LIMIT = 40;
+export const COMPARE_TRANSIT_LIMIT = 30;
+/** Items per page: each reads a cell at up to COMPARE_BRANCH_LIMIT branches. */
+export const COMPARE_PAGE_MAX = 20;
 
 export type CompareFilter = 'all' | 'low' | 'out';
-
-/** Units on open purchase orders still due to the branch, as Balances' On order column reads them. */
-export async function readIncomingUnits(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>) {
-  return (await stockRead(ctx, () => ctx.db.query('stockIncoming').withIndex('by_branch_variant', q =>
-    q.eq('branchId', branchId).eq('variantId', variantId)).unique()))?.quantity ?? 0;
-}
-
-export function readReorderPoint(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>) {
-  return stockRead(ctx, () => ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
-    q.eq('branchId', branchId).eq('variantId', variantId)).unique());
-}
 
 /**
  * The branches the viewer reads, by name. `canSendFrom`: the viewer may raise a transfer out of it (a Requester there,
  * and the branch is open). `active`: it can receive one.
  */
 export async function compareBranches(ctx: QueryCtx, actor: StaffActor) {
-  const listed = await listBranchesForAccess(ctx, actor);
-  const checked = await Promise.all(listed.map(async branch => ({ branch, access: await readStockAccess(ctx, actor, branch._id) })));
-  const readable = checked.filter(({ access }) => access.read)
-    .sort((a, b) => a.branch.name.localeCompare(b.branch.name) || (a.branch._id < b.branch._id ? -1 : 1));
+  const listed = (await listBranchesForAccess(ctx, actor)).sort((a, b) => a.name.localeCompare(b.name) || (a._id < b._id ? -1 : 1));
+  // The cheap check first (one grant read each); the full access (branch and policy reads) only for the branches that stay.
+  const staffGrantId = await readStaffGrantId(ctx, actor);
+  const holds = await Promise.all(listed.map(branch => holdsStockRole(ctx, staffGrantId, branch._id)));
+  const readable = listed.filter((_, index) => holds[index]);
+  const kept = await Promise.all(readable.slice(0, COMPARE_BRANCH_LIMIT).map(async branch => ({ branch, access: await readStockAccess(ctx, actor, branch._id) })));
   return {
-    branches: readable.slice(0, COMPARE_BRANCH_LIMIT).map(({ branch, access }) => ({
+    branches: kept.filter(({ access }) => access.read).map(({ branch, access }) => ({
       branchId: branch._id, name: branch.name, active: branch.state === 'active',
       canSendFrom: access.requester && branch.state === 'active',
     })),
@@ -80,7 +73,7 @@ async function compareCell(ctx: QueryCtx, branchId: Id<'branches'>, variantId: I
     ...(transit.complete ? {} : { transitMore: true as const }),
     hasBalance: balance !== null, needsRecount: balance?.needsRecount ?? false,
     ...(reorderPoint === undefined ? {} : { reorderPoint }),
-    alert: reorderPoint === undefined ? null : reorderAlert(onHand, reorderPoint),
+    alert: balanceAlert({ hasBalance: balance !== null, onHand, reorderPoint }),
   };
 }
 
@@ -106,6 +99,7 @@ async function compareRow(ctx: QueryCtx, variant: Doc<'productVariants'>, branch
 export async function compareBalances(
   ctx: QueryCtx, actor: StaffActor, options: ReturnType<typeof stockPage>, term: string | undefined, filter: CompareFilter,
 ) {
+  if (options.numItems > COMPARE_PAGE_MAX) stockError('INVALID_STOCK_QUANTITY', `Compare branches pages at most ${COMPARE_PAGE_MAX} items.`);
   const { branches } = await compareBranches(ctx, actor);
   // Nothing to compare with fewer than two readable branches: say nothing about the one there is.
   if (branches.length < 2) return { page: [], isDone: true, continueCursor: '' };
@@ -120,12 +114,19 @@ export async function compareBalances(
   return { page: rows.flatMap(row => row && wanted(row) ? [row] : []), isDone: source.isDone, continueCursor: source.continueCursor };
 }
 
-/** Items with a reorder point at any of the branches, each once, in item order. */
+/**
+ * Items with a reorder point row at any of the branches, each once, in item order. A cleared point keeps its row with no
+ * quantity, so rows are not filtered here: a filter below `distinct` would let a page that reads only such rows jump its cursor
+ * past an item another branch has a real point on. The page's own check (`wanted`) drops items with no alert.
+ */
 async function lowStockVariants(ctx: QueryCtx, branches: CompareBranch[], options: ReturnType<typeof stockPage>) {
   const points = mergedStream(branches.map(branch => stream(ctx.db, schema).query('stockReorderPoints')
-    .withIndex('by_branchId_and_variantId', q => q.eq('branchId', branch.branchId))
-    .filterWith(async point => point.quantity !== undefined)), ['variantId']).distinct(['variantId']);
+    .withIndex('by_branchId_and_variantId', q => q.eq('branchId', branch.branchId))), ['variantId']).distinct(['variantId']);
   const result = budgetPage(ctx, await points.paginate(options));
+  // `distinct` over the merged streams opens one range per branch for each item it returns; budgetPage counted one.
+  const budget = readBudget(ctx);
+  for (let n = 0; n < result.page.length * branches.length; n++) budget.range();
+  budget.assert();
   const variants = await Promise.all(result.page.map(point => stockRead(ctx, () => ctx.db.get(point.variantId))));
   return { ...result, page: variants.filter(variant => variant !== null) };
 }

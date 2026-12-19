@@ -8,9 +8,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { unsafeHref } from "@/platform/href";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { formatUnits } from "./purchase-pack";
-import { cellIncoming, cellStatuses, transferOrigins, type CellStatus, type CompareBranch, type CompareRow } from "./stock-compare";
-
-const STATUS_TONE = { negative: "danger", out: "danger", low: "warning", recount: "warning" } as const satisfies Record<CellStatus, "danger" | "warning">;
+import { cellIncoming, cellStatuses, STATUS_TONE, transferOrigins, type CompareBranch, type CompareRow } from "./stock-compare";
 
 /**
  * One item at one branch, opened from a cell of the All branches grid: its units there, a link to the item in that branch's
@@ -92,10 +90,11 @@ export function StockCompareCellSheet({
                       key={origin.branchId}
                       type="button"
                       variant="outline"
-                      className="min-h-11"
+                      // A long branch name wraps instead of running past the sheet.
+                      className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-left"
                       onClick={() => onRequestTransfer(origin.branchId)}
                     >
-                      <ArrowRightLeft aria-hidden className="size-4" />
+                      <ArrowRightLeft aria-hidden className="size-4 shrink-0" />
                       {t("sheet.transferFrom", { origin: origin.name, spare: formatUnits(origin.spare, row) })}
                     </Button>
                   ))}

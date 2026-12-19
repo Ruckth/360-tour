@@ -1831,12 +1831,12 @@
         "searchPlaceholder": "Artikelname oder SKU suchen…",
         "itemHeading": "Artikel & SKU",
         "incoming": "+{count} unterwegs",
-        "incomingMore": "+{count} unterwegs oder mehr",
+        "incomingMore": "+{count}+ unterwegs",
         "status": {
           "negative": "Negativ",
           "out": "Leer",
           "low": "Niedrig",
-          "recount": "Nachzählen"
+          "recount": "Nachzählung nötig"
         },
         "cellLabel": "{product} in {branch}: {onHand} auf Lager, {incoming} unterwegs. Artikel öffnen.",
         "loading": "Alle Filialen werden geladen",
@@ -1844,11 +1844,13 @@
         "emptySearch": "Kein aktiver Artikel passt zu „{search}“.",
         "emptyLow": "In Ihren Filialen liegt kein Artikel auf oder unter dem Meldebestand.",
         "emptyOut": "In Ihren Filialen ist kein Artikel mit Meldebestand ausverkauft.",
+        "emptyMore": "Bisher nichts unter den geprüften Artikeln.",
         "clearSearch": "Suche löschen",
+        "keepLooking": "Weitersuchen",
         "loadMore": "Weitere Artikel laden",
         "capped": "{count} Filialen in alphabetischer Reihenfolge. Weitere Filialen, die Sie sehen dürfen, werden nicht angezeigt.",
         "transitMore": "Einige Filialen haben viele Umlagerungen unterwegs, daher kann die Menge unterwegs höher sein als angezeigt.",
-        "unavailable": "Alle Filialen setzt eine Lagerrolle in mindestens zwei Filialen voraus.",
+        "unavailable": "„Alle Filialen“ erscheint nur, wenn Sie in mindestens zwei Filialen eine Lagerrolle haben.",
         "backToCatalog": "Zurück zum Katalog",
         "sheet": {
           "at": "In {branch}",

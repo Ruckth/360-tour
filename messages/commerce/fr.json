@@ -1831,12 +1831,12 @@
         "searchPlaceholder": "Rechercher un nom d'article ou un SKU…",
         "itemHeading": "Article et SKU",
         "incoming": "+{count} attendus",
-        "incomingMore": "+{count} attendus ou plus",
+        "incomingMore": "+{count}+ attendus",
         "status": {
           "negative": "Négatif",
           "out": "Épuisé",
           "low": "Bas",
-          "recount": "À recompter"
+          "recount": "Recomptage requis"
         },
         "cellLabel": "{product} à {branch} : {onHand} en stock, {incoming} attendus. Ouvrir l'article.",
         "loading": "Chargement de toutes les succursales",
@@ -1844,11 +1844,13 @@
         "emptySearch": "Aucun article actif ne correspond à « {search} ».",
         "emptyLow": "Aucun article n'est au point de commande ou en dessous dans vos succursales.",
         "emptyOut": "Aucun article avec un point de commande n'est en rupture dans vos succursales.",
+        "emptyMore": "Rien pour l'instant parmi les articles vérifiés.",
         "clearSearch": "Effacer la recherche",
+        "keepLooking": "Continuer la recherche",
         "loadMore": "Charger plus d'articles",
         "capped": "{count} succursales affichées par ordre alphabétique. Les autres succursales que vous pouvez consulter ne sont pas affichées.",
         "transitMore": "Certaines succursales ont beaucoup de transferts en transit : les unités attendues peuvent être plus nombreuses que ce qui est affiché.",
-        "unavailable": "Toutes les succursales demande un rôle de stock dans au moins deux succursales.",
+        "unavailable": "Toutes les succursales n'apparaît que si vous avez un rôle de stock dans au moins deux succursales.",
         "backToCatalog": "Retour au catalogue",
         "sheet": {
           "at": "À {branch}",

@@ -1831,12 +1831,12 @@
         "searchPlaceholder": "Search item name or SKU…",
         "itemHeading": "Item & SKU",
         "incoming": "+{count} incoming",
-        "incomingMore": "+{count} incoming or more",
+        "incomingMore": "+{count}+ incoming",
         "status": {
           "negative": "Negative",
           "out": "Out",
           "low": "Low",
-          "recount": "Recount"
+          "recount": "Needs recount"
         },
         "cellLabel": "{product} at {branch}: {onHand} on hand, {incoming} incoming. Open item.",
         "loading": "Loading all branches",
@@ -1844,11 +1844,13 @@
         "emptySearch": "No active items match “{search}”.",
         "emptyLow": "No items are at or below their reorder point at your branches.",
         "emptyOut": "No items with a reorder point are out of stock at your branches.",
+        "emptyMore": "Nothing yet among the items checked so far.",
         "clearSearch": "Clear search",
+        "keepLooking": "Keep looking",
         "loadMore": "Load more items",
         "capped": "Showing {count} branches in name order. Other branches you can read are not shown.",
         "transitMore": "Some branches have many transfers in transit, so their incoming units may be higher than shown.",
-        "unavailable": "All branches needs a stock role at two or more branches.",
+        "unavailable": "All branches shows only when you have a stock role at two or more branches.",
         "backToCatalog": "Back to catalog",
         "sheet": {
           "at": "At {branch}",

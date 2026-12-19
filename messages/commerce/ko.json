@@ -1831,12 +1831,12 @@
         "searchPlaceholder": "품목 이름 또는 SKU 검색…",
         "itemHeading": "품목 및 SKU",
         "incoming": "+{count} 입고 예정",
-        "incomingMore": "+{count} 이상 입고 예정",
+        "incomingMore": "+{count}+ 입고 예정",
         "status": {
           "negative": "마이너스",
           "out": "없음",
           "low": "부족",
-          "recount": "재확인"
+          "recount": "재실사 필요"
         },
         "cellLabel": "{product}, {branch}: 보유 {onHand}, 입고 예정 {incoming}. 품목 열기.",
         "loading": "전체 지점 불러오는 중",
@@ -1844,11 +1844,13 @@
         "emptySearch": "“{search}”와(과) 일치하는 활성 품목이 없습니다.",
         "emptyLow": "내 지점에 재주문점 이하인 품목이 없습니다.",
         "emptyOut": "내 지점에 재주문점이 있는 품절 품목이 없습니다.",
+        "emptyMore": "지금까지 확인한 품목에는 해당이 없습니다.",
         "clearSearch": "검색어 지우기",
+        "keepLooking": "계속 찾기",
         "loadMore": "품목 더 불러오기",
         "capped": "이름순으로 {count}개 지점을 표시합니다. 볼 수 있는 다른 지점은 표시되지 않습니다.",
         "transitMore": "운송 중인 이동이 많은 지점이 있어 입고 예정 수량이 표시된 것보다 많을 수 있습니다.",
-        "unavailable": "전체 지점은 두 곳 이상의 지점에서 재고 권한이 필요합니다.",
+        "unavailable": "전체 지점은 두 곳 이상의 지점에서 재고 권한이 있을 때만 표시됩니다.",
         "backToCatalog": "카탈로그로 돌아가기",
         "sheet": {
           "at": "{branch}",

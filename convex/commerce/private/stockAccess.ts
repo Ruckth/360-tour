@@ -17,10 +17,24 @@ export const emptyStockRoles: StockRoles = {
   requester: false, approver: false, buyer: false, receiver: false, lead: false,
 };
 
+/** The actor's staff grant, which every per-branch stock grant hangs off. */
+export async function readStaffGrantId(ctx: QueryCtx, actor: StaffActor) {
+  return actor.grantId ?? (await ctx.db.query('staffGrants')
+    .withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', actor.tokenIdentifier)).unique())?._id;
+}
+
+/**
+ * Whether the stock grant gives any stock role at the branch: the `read` of readStockAccess, from the grant alone. For
+ * filtering many branches before the full access (branch and policy reads) is built for the few that stay.
+ */
+export async function holdsStockRole(ctx: QueryCtx, staffGrantId: Id<'staffGrants'> | undefined, branchId: Id<'branches'>) {
+  const grant = staffGrantId ? await stockRead(ctx, () => readStockGrant(ctx, branchId, staffGrantId)) : null;
+  return Object.values(grant?.roles ?? emptyStockRoles).some(Boolean);
+}
+
 export async function readStockAccess(ctx: QueryCtx, actor: StaffActor, branchId: Id<'branches'>) {
   const branch = await requireBranchAccess(ctx, actor, branchId);
-  const staffGrantId = actor.grantId ?? (await ctx.db.query('staffGrants')
-    .withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', actor.tokenIdentifier)).unique())?._id;
+  const staffGrantId = await readStaffGrantId(ctx, actor);
   const [grant, policy] = await Promise.all([
     staffGrantId ? readStockGrant(ctx, branchId, staffGrantId) : null,
     stockRead(ctx, () => readStockPolicy(ctx, branchId)),

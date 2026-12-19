@@ -5,14 +5,17 @@ import { api } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
-import { COMPARE_BRANCH_LIMIT, COMPARE_TRANSIT_LIMIT } from './private/stockCompareReads';
+import { requireStaff } from '../auth/model';
+import { READ_BUDGET_RANGES, readBudget } from '../lib/readBudget';
+import { COMPARE_BRANCH_LIMIT, COMPARE_PAGE_MAX, COMPARE_TRANSIT_LIMIT, compareBalances } from './private/stockCompareReads';
+import { stockPage } from './private/stockOperations';
 import { writeStockMovement } from './private/stockLedger';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const compare = api.commerce.stockCompare;
 const stock = api.commerce.stock;
 const transfers = api.commerce.stockExpansion;
-const first = { numItems: 25, cursor: null };
+const first = { numItems: COMPARE_PAGE_MAX, cursor: null };
 
 type Roles = { requester?: boolean; approver?: boolean; buyer?: boolean; receiver?: boolean; lead?: boolean };
 const roles = (granted: Roles) => ({ requester: false, approver: false, buyer: false, receiver: false, lead: false, ...granted });
@@ -164,7 +167,7 @@ it('names the branches a viewer may send from', async () => {
   expect(listed).toMatchObject([{ name: 'beach', canSendFrom: false, active: false }, { name: 'hills' }]);
 });
 
-it('pages stably by item and reads a bounded number of branches', async () => {
+it('pages stably by item and caps the page size', async () => {
   const f = await setup();
   const variants: Id<'productVariants'>[] = [];
   for (let n = 0; n < 7; n++) variants.push(await item(f, `Item ${n}`, `SKU-${n}`));
@@ -187,7 +190,7 @@ it('pages stably by item and reads a bounded number of branches', async () => {
   expect(new Set(once).size).toBe(7);
   expect([...once].sort()).toEqual([...variants].sort());
   expect(await walk()).toEqual(once);
-  await expect(who.query(compare.balances, { paginationOpts: { numItems: 26, cursor: null } })).rejects.toThrow();
+  await expect(who.query(compare.balances, { paginationOpts: { numItems: COMPARE_PAGE_MAX + 1, cursor: null } })).rejects.toThrow();
 });
 
 it('searches by name and SKU', async () => {
@@ -279,4 +282,91 @@ it('caps the columns and says so', async () => {
   const aloe = await item(f, 'Aloe gel', 'ALOE-1');
   const { page } = await f.owner.query(compare.balances, { paginationOpts: first });
   expect(page.find(row => row.variantId === aloe)!.cells).toHaveLength(COMPARE_BRANCH_LIMIT);
+});
+
+it('pages Low across branches whose cleared reorder points sit before another real one', async () => {
+  const f = await setup();
+  const items: Id<'productVariants'>[] = [];
+  for (let n = 0; n < 3; n++) items.push(await item(f, `Item ${n}`, `SKU-${n}`));
+  for (const variantId of items) {
+    await onHand(f, f.beach, variantId, 8);
+    // A point set and then cleared keeps its row, with no quantity.
+    await f.owner.mutation(stock.setReorderPoint, { branchId: f.beach, variantId, quantity: 5, expectedRevision: 0 });
+    await f.owner.mutation(stock.setReorderPoint, { branchId: f.beach, variantId, quantity: null, expectedRevision: 1 });
+  }
+  await onHand(f, f.hills, items[2], 1);
+  await f.owner.mutation(stock.setReorderPoint, { branchId: f.hills, variantId: items[2], quantity: 3, expectedRevision: 0 });
+  const who = await viewer(f, 'two', ['beach', 'hills'], { beach: { receiver: true }, hills: { receiver: true } });
+
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  for (let guard = 0; guard < 10; guard++) {
+    const result: Awaited<ReturnType<typeof who.query<typeof compare.balances>>> = await who.query(compare.balances, { paginationOpts: { numItems: 2, cursor }, filter: 'low' });
+    seen.push(...result.page.map(row => row.variantId));
+    if (result.isDone) break;
+    cursor = result.continueCursor;
+  }
+  expect(seen).toEqual([items[2]]);
+});
+
+it('does not list an item with a reorder point that was never stocked at the branch', async () => {
+  const f = await setup();
+  const fresh = await item(f, 'Fresh item', 'FRESH-1');
+  const stocked = await item(f, 'Stocked item', 'STOCKED-1');
+  await onHand(f, f.hills, fresh, 9);
+  await onHand(f, f.beach, stocked, 1);
+  await f.owner.mutation(stock.setReorderPoint, { branchId: f.beach, variantId: fresh, quantity: 5, expectedRevision: 0 });
+  await f.owner.mutation(stock.setReorderPoint, { branchId: f.beach, variantId: stocked, quantity: 5, expectedRevision: 0 });
+  const who = await viewer(f, 'two', ['beach', 'hills'], { beach: { receiver: true }, hills: { receiver: true } });
+
+  for (const filter of ['low', 'out'] as const) {
+    const names = (await who.query(compare.balances, { paginationOpts: first, filter })).page.map(row => row.productName);
+    expect(names, filter).toEqual(filter === 'low' ? ['Stocked item'] : []);
+  }
+  // Balances' Low stock view leaves it out too, and its cell carries no alert.
+  expect((await who.query(stock.listBalances, { branchId: f.beach, paginationOpts: first, lowOnly: true })).page.map(row => row.productName)).toEqual(['Stocked item']);
+  const all = (await who.query(compare.balances, { paginationOpts: first })).page.find(row => row.variantId === fresh)!;
+  expect(all.cells.find(cell => cell.branchId === f.beach)).toMatchObject({ hasBalance: false, reorderPoint: 5, alert: null });
+});
+
+it('stays inside the read budget at the column cap, a full page and a full transit list', async () => {
+  const f = await setup();
+  await f.t.run(async ctx => {
+    const grant = (await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'owner@example.com')).unique())!;
+    for (let n = 0; n < COMPARE_BRANCH_LIMIT - 3; n++) {
+      const branchId = await seedTestBranch(ctx, `extra-${String(n).padStart(2, '0')}`);
+      await ctx.db.insert('stockGrants', { staffGrantId: grant._id, branchId, roles: roles({ receiver: true }), revision: 1, changedBy: 'seed', changedAt: 1 });
+    }
+  });
+  const variants: Id<'productVariants'>[] = [];
+  for (let n = 0; n < COMPARE_PAGE_MAX; n++) variants.push(await item(f, `Item ${String(n).padStart(2, '0')}`, `SKU-${n}`));
+  const { branches } = await f.owner.query(compare.branches, {});
+  expect(branches).toHaveLength(COMPARE_BRANCH_LIMIT);
+  await f.t.run(async ctx => {
+    for (const { branchId } of branches) {
+      for (const variantId of variants) {
+        await ctx.db.insert('stockReorderPoints', { branchId, variantId, quantity: 5, revision: 1, changedBy: 'seed', changedAt: 1 });
+        await writeStockMovement(ctx, { branchId, variantId, delta: 3, kind: 'opening', sourceKey: `cap:${branchId}:${variantId}`, actor: 'seed' });
+      }
+      // One more in transit than a read counts, each carrying a line.
+      for (let i = 0; i <= COMPARE_TRANSIT_LIMIT; i++) {
+        const id = await ctx.db.insert('stockTransfers', {
+          originId: f.beach, destinationId: branchId, sourceKey: `cap:${branchId}:${i}`, state: 'inTransit', createdBy: 'seed', createdAt: i,
+        });
+        await ctx.db.insert('stockTransferLines', { transferId: id, variantId: variants[0], quantity: 1, received: 0, allocations: [], receivedLots: [] });
+      }
+    }
+  });
+
+  const owner = f.owner;
+  for (const filter of ['all', 'low'] as const) {
+    const ranges = await owner.run(async ctx => {
+      const actor = await requireStaff(ctx, 'checkout', 'selectedBranch');
+      const result = await compareBalances(ctx, actor, stockPage({ numItems: COMPARE_PAGE_MAX, cursor: null }), undefined, filter);
+      expect(result.page.length, filter).toBeGreaterThan(0);
+      return readBudget(ctx).ranges;
+    });
+    // Leave a quarter of the budget for the rest of a busy transaction.
+    expect(ranges, filter).toBeLessThan(READ_BUDGET_RANGES * 0.75);
+  }
 });

@@ -115,6 +115,8 @@ export function StockBalancesView() {
     else params.delete("view");
     if (nextView === "catalog" && nextSearch) params.set("q", nextSearch);
     else params.delete("q");
+    // All branches keeps its own filter in the URL; no other view reads it.
+    params.delete("filter");
     return params;
   }
 
@@ -396,7 +398,8 @@ export function StockBalancesView() {
           <h2 className="font-serif text-xl font-semibold text-foreground">Balances</h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* These act on the working branch, so they stay out of the view that compares every branch. */}
+        <div className={cn("flex flex-wrap items-center gap-2", view === COMPARE_VIEW && "hidden")}>
           {access.receiver ? (
             <Button
               type="button"
@@ -439,7 +442,7 @@ export function StockBalancesView() {
         </Callout>
       ) : (
         <>
-          {access.read ? (
+          {access.read && view !== COMPARE_VIEW ? (
             <LotsBoundary resetKey={branch.id}>
               <ExpiredLotsSection branchId={branch.id} onReview={() => setExpiredReviewBranch(branch.id)} />
             </LotsBoundary>
@@ -565,7 +568,6 @@ export function StockBalancesView() {
           {view === COMPARE_VIEW ? (
             <StockCompareSection compare={compare} onBackToCatalog={() => replaceFilters("catalog")} />
           ) : (
-          <>
           <Card className="@container/balances overflow-hidden">
             {(access.receiver || access.lead) && selectedTrackedRows.length > 0 && !allSelectedNeverStocked ? (
               <div className="border-b border-border bg-muted/20 px-4 py-3">
@@ -676,16 +678,15 @@ export function StockBalancesView() {
               </table>
             )}
           </Card>
+          )}
 
-          {status === "CanLoadMore" ? (
+          {status === "CanLoadMore" && view !== COMPARE_VIEW ? (
             <div className="flex justify-center">
               <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
                 Load more items
               </Button>
             </div>
           ) : null}
-          </>
-          )}
         </>
       )}
 

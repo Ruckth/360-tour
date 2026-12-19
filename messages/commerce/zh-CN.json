@@ -1831,7 +1831,7 @@
         "searchPlaceholder": "搜索商品名称或 SKU…",
         "itemHeading": "商品和 SKU",
         "incoming": "+{count} 在途",
-        "incomingMore": "+{count} 或更多在途",
+        "incomingMore": "+{count}+ 在途",
         "status": {
           "negative": "负数",
           "out": "缺货",
@@ -1844,11 +1844,13 @@
         "emptySearch": "没有与“{search}”匹配的在售商品。",
         "emptyLow": "你的门店里没有商品达到或低于再订货点。",
         "emptyOut": "你的门店里没有设有再订货点的缺货商品。",
+        "emptyMore": "到目前已检查的商品中还没有结果。",
         "clearSearch": "清除搜索",
+        "keepLooking": "继续查找",
         "loadMore": "加载更多商品",
         "capped": "按名称顺序显示 {count} 家门店。你有权查看的其他门店未显示。",
         "transitMore": "部分门店有大量调拨在途，因此在途数量可能比显示的更多。",
-        "unavailable": "“所有门店”需要在两家或更多门店拥有库存角色。",
+        "unavailable": "只有在两家或更多门店拥有库存角色时，才会显示“所有门店”。",
         "backToCatalog": "返回商品目录",
         "sheet": {
           "at": "{branch}",

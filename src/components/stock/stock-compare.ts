@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { isLowStock } from "convex/shared/commerce/stock";
+import { balanceStatus } from "convex/shared/commerce/stock";
 
 export type CompareRow = FunctionReturnType<typeof api.commerce.stockCompare.balances>["page"][number];
 export type CompareCell = CompareRow["cells"][number];
@@ -12,15 +12,13 @@ export const cellIncoming = (cell: Pick<CompareCell, "onOrder" | "inTransit">) =
 
 export type CellStatus = "negative" | "out" | "low" | "recount";
 
-/** The badges Balances shows for the same balance: Negative, Out, Low (against its reorder point) and Needs recount. */
+/** Badge tones, shared by the grid and the cell sheet. */
+export const STATUS_TONE = { negative: "danger", out: "danger", low: "warning", recount: "warning" } as const satisfies Record<CellStatus, "danger" | "warning">;
+
+/** The badges Balances shows for the same balance: Needs recount, then Negative, Out or Low (against its reorder point). Nothing for an item never stocked there. */
 export function cellStatuses(cell: Pick<CompareCell, "hasBalance" | "onHand" | "needsRecount" | "reorderPoint">): CellStatus[] {
-  const statuses: CellStatus[] = [];
-  if (cell.needsRecount) statuses.push("recount");
-  if (!cell.hasBalance) return statuses;
-  if (cell.onHand < 0) statuses.push("negative");
-  else if (cell.onHand === 0) statuses.push("out");
-  else if (isLowStock(cell.onHand, cell.reorderPoint)) statuses.push("low");
-  return statuses;
+  const level = balanceStatus(cell);
+  return [...(cell.needsRecount ? ["recount" as const] : []), ...(level ? [level] : [])];
 }
 
 /** What a branch can give up: what is on hand above its own reorder point. */

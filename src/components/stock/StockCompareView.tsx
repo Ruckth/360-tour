@@ -2,7 +2,7 @@ import { usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslations } from "use-intl";
 import { STOCK_BALANCES_PATH, transferHref } from "convex/shared/commerce/stockLinks";
@@ -14,18 +14,21 @@ import { Card } from "@/components/ui/card";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { cn } from "@/lib/utils";
 import { unsafeHref } from "@/platform/href";
-import { useRouter } from "@/platform/navigation";
+import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { CreateTransferSheet } from "./CreateTransferSheet";
 import { formatUnits } from "./purchase-pack";
 import { StockCompareCellSheet } from "./StockCompareCellSheet";
 import {
-  cellIncoming, cellSpare, cellStatuses, suggestedTransferQuantity, type CellStatus, type CompareBranch, type CompareCell, type CompareRow,
+  cellIncoming, cellSpare, cellStatuses, STATUS_TONE, suggestedTransferQuantity, type CompareBranch, type CompareCell, type CompareRow,
 } from "./stock-compare";
 
-/** Smaller than the other Balances lists: each item reads a cell at every branch. */
+/** Smaller than the other Balances lists (the server allows 20): each item reads a cell at every branch. */
 const COMPARE_PAGE_SIZE = 20;
+/** A Low or Out list fills itself up to this many items before it waits for staff. */
+const AUTO_FILL_ITEMS = 10;
+/** Pages in a row that may come back with nothing new before the list stops looking by itself. */
+const AUTO_EMPTY_PAGES = 3;
 type Filter = "all" | "low" | "out";
-const STATUS_TONE = { negative: "danger", out: "danger", low: "warning", recount: "warning" } as const satisfies Record<CellStatus, "danger" | "warning">;
 
 /** The Balances tab for All branches. */
 export function CompareTabLabel() {
@@ -53,14 +56,21 @@ export function StockCompareSection({ compare, onBackToCatalog }: { compare: Com
 /**
  * Stock › Balances › All branches: one row per item, one column per branch the viewer reads, each cell the units on hand and
  * incoming (open orders plus transfers in transit). The item column stays pinned while the branches scroll sideways. No money.
+ * The filter and the search live in the page's URL, so Back from an item returns to the same list.
  */
 export function StockCompareView({ branches, capped }: { branches: readonly CompareBranch[]; capped: boolean }) {
   const t = useTranslations("Commerce.stock.compare");
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>("all");
-  const [search, setSearch] = useState("");
+  const searchParams = usePageSearchParams();
+  const filterParam = searchParams.get("filter");
+  const filter: Filter = filterParam === "low" || filterParam === "out" ? filterParam : "all";
+  const urlSearch = filter === "all" ? searchParams.get("q") ?? "" : "";
+  // What staff type shows at once; the URL follows. A change that came from the URL (Back, a link) takes over the box.
+  const [box, setBox] = useState({ search: urlSearch, url: urlSearch });
+  if (box.url !== urlSearch) setBox({ search: urlSearch, url: urlSearch });
+  const search = box.search;
   const debounced = useDebounced(search.trim(), 200);
-  const [opened, setOpened] = useState<{ variantId: Id<"productVariants">; branchId: Id<"branches"> } | null>(null);
+  const [opened, setOpened] = useState<{ row: CompareRow; branchId: Id<"branches"> } | null>(null);
   const [transfer, setTransfer] = useState<{ row: CompareRow; originId: Id<"branches">; destinationId: Id<"branches"> } | null>(null);
 
   const { results, status, loadMore } = usePaginatedQuery(
@@ -68,23 +78,50 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
     filter === "all" ? (debounced ? { search: debounced } : {}) : { filter },
     { initialNumItems: COMPARE_PAGE_SIZE },
   );
-  // A Low or Out page can come back with nothing in it while later pages still have items: keep going until something shows.
+
+  // A Low or Out page can come back with nothing in it while later pages still have items. The list keeps looking until
+  // it has some, but each subscribed page costs reads on every stock change: after a few pages in a row with nothing new
+  // it stops and offers "Keep looking".
+  const [lookups, setLookups] = useState({ filter, status, size: 0, empty: 0 });
+  if (lookups.filter !== filter) setLookups({ filter, status, size: 0, empty: 0 });
+  else if (lookups.status !== status || lookups.size !== results.length) {
+    // A page landed (LoadingMore to CanLoadMore) with nothing new in it, or the list grew.
+    const grew = results.length > lookups.size;
+    const emptyPage = !grew && lookups.status === "LoadingMore" && status === "CanLoadMore";
+    setLookups({ filter, status, size: results.length, empty: grew ? 0 : lookups.empty + (emptyPage ? 1 : 0) });
+  }
+  const searching = filter !== "all" && status === "CanLoadMore" && results.length < AUTO_FILL_ITEMS;
+  const stalled = searching && lookups.empty >= AUTO_EMPTY_PAGES;
   useEffect(() => {
-    if (filter !== "all" && results.length === 0 && status === "CanLoadMore") loadMore(COMPARE_PAGE_SIZE);
-  }, [filter, results.length, status, loadMore]);
+    if (searching && !stalled) loadMore(COMPARE_PAGE_SIZE);
+  }, [searching, stalled, results.length, status, loadMore]);
 
-  const openRow = opened ? results.find((row) => row.variantId === opened.variantId) : undefined;
+  // The row the sheet shows follows the live list; when the list moves on (the item leaves the filter), the sheet keeps its last row.
+  const openRow = opened ? results.find((row) => row.variantId === opened.row.variantId) ?? opened.row : undefined;
   const transitMore = results.some((row) => row.cells.some((cell) => cell.transitMore));
-  const loading = status === "LoadingFirstPage" || (filter !== "all" && results.length === 0 && status === "CanLoadMore");
+  const loading = status === "LoadingFirstPage" || (searching && !stalled && results.length === 0);
 
-  function changeFilter(next: Filter) {
-    setFilter(next);
-    if (next !== "all") setSearch("");
+  function replaceParams(nextFilter: Filter, nextSearch: string) {
+    const params = new URLSearchParams(searchParams);
+    if (nextFilter === "all") params.delete("filter");
+    else params.set("filter", nextFilter);
+    if (nextFilter === "all" && nextSearch) params.set("q", nextSearch);
+    else params.delete("q");
+    router.replace(unsafeHref(params.size ? `${STOCK_BALANCES_PATH}?${params}` : STOCK_BALANCES_PATH), { scroll: false, onlyWhileOn: STOCK_BALANCES_PATH });
+  }
+
+  function changeSearch(next: string) {
+    setBox({ search: next, url: next });
+    replaceParams("all", next);
+  }
+
+  /** Lets the list look again: with the stall cleared, the effect above asks for the next page. */
+  function keepLooking() {
+    setLookups((current) => ({ ...current, empty: 0 }));
   }
 
   function startTransfer(row: CompareRow, originId: Id<"branches">) {
-    const destination = opened?.branchId;
-    if (destination) setTransfer({ row, originId, destinationId: destination });
+    if (opened) setTransfer({ row, originId, destinationId: opened.branchId });
   }
 
   const transferDestination = transfer ? branches.find((branch) => branch.branchId === transfer.destinationId) : undefined;
@@ -100,7 +137,7 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
         <SegmentedTabs
           label={t("filtersLabel")}
           value={filter}
-          onValueChange={changeFilter}
+          onValueChange={(next) => replaceParams(next, "")}
           tabs={[
             { value: "all", label: t("filters.all") },
             { value: "low", label: t("filters.low") },
@@ -108,7 +145,7 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
           ]}
         />
         {filter === "all" ? (
-          <SearchBox value={search} onChange={setSearch} label={t("searchLabel")} placeholder={t("searchPlaceholder")} />
+          <SearchBox value={search} onChange={changeSearch} label={t("searchLabel")} placeholder={t("searchPlaceholder")} />
         ) : (
           <p className="text-xs text-muted-foreground">{t("reorderNote")}</p>
         )}
@@ -123,9 +160,13 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
         ) : results.length === 0 ? (
           <EmptyState
             compact
-            action={filter === "all" && search ? <Button type="button" variant="outline" size="sm" onClick={() => setSearch("")}>{t("clearSearch")}</Button> : undefined}
+            action={
+              stalled ? <Button type="button" variant="outline" size="sm" onClick={keepLooking}>{t("keepLooking")}</Button>
+              : filter === "all" && search ? <Button type="button" variant="outline" size="sm" onClick={() => changeSearch("")}>{t("clearSearch")}</Button>
+              : undefined
+            }
           >
-            {filter === "low" ? t("emptyLow") : filter === "out" ? t("emptyOut") : debounced ? t("emptySearch", { search: debounced }) : t("empty")}
+            {stalled ? t("emptyMore") : filter === "low" ? t("emptyLow") : filter === "out" ? t("emptyOut") : debounced ? t("emptySearch", { search: debounced }) : t("empty")}
           </EmptyState>
         ) : (
           <div className="overflow-x-auto" data-testid="compare-scroll">
@@ -145,7 +186,7 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
               </thead>
               <tbody>
                 {results.map((row) => (
-                  <tr key={row.variantId} className="group">
+                  <tr key={row.variantId}>
                     <th
                       scope="row"
                       className="sticky left-0 z-10 w-36 min-w-36 border-b border-r border-border bg-card px-3 py-2 text-left align-top font-normal sm:w-64 sm:min-w-64"
@@ -165,7 +206,7 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
                               row={row}
                               cell={cell}
                               branchName={branch.name}
-                              onOpen={() => setOpened({ variantId: row.variantId, branchId: branch.branchId })}
+                              onOpen={() => setOpened({ row, branchId: branch.branchId })}
                             />
                           ) : null}
                         </td>
@@ -222,6 +263,7 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
 
 function CompareCellButton({ row, cell, branchName, onOpen }: { row: CompareRow; cell: CompareCell; branchName: string; onOpen: () => void }) {
   const t = useTranslations("Commerce.stock.compare");
+  const statusId = useId();
   const incoming = cellIncoming(cell);
   const statuses = cellStatuses(cell);
   return (
@@ -229,6 +271,8 @@ function CompareCellButton({ row, cell, branchName, onOpen }: { row: CompareRow;
       type="button"
       onClick={onOpen}
       aria-label={t("cellLabel", { product: `${row.productName} · ${row.label}`, branch: branchName, onHand: formatUnits(cell.onHand, row), incoming: formatUnits(incoming, row) })}
+      // The label replaces the button's contents for a screen reader, so the status badges are read as its description.
+      aria-describedby={statuses.length ? statusId : undefined}
       className="grid min-h-14 w-full content-start justify-items-end gap-0.5 px-3 py-2 text-right hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
       <span
@@ -244,7 +288,11 @@ function CompareCellButton({ row, cell, branchName, onOpen }: { row: CompareRow;
           {t(cell.transitMore ? "incomingMore" : "incoming", { count: formatUnits(incoming, row) })}
         </span>
       ) : null}
-      {statuses.map((status) => <StatusBadge key={status} tone={STATUS_TONE[status]} label={t(`status.${status}`)} />)}
+      {statuses.length ? (
+        <span id={statusId} className="flex flex-wrap justify-end gap-1">
+          {statuses.map((status) => <StatusBadge key={status} tone={STATUS_TONE[status]} label={t(`status.${status}`)} />)}
+        </span>
+      ) : null}
     </button>
   );
 }

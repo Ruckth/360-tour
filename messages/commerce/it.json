@@ -1831,7 +1831,7 @@
         "searchPlaceholder": "Cerca nome articolo o SKU…",
         "itemHeading": "Articolo e SKU",
         "incoming": "+{count} in arrivo",
-        "incomingMore": "+{count} in arrivo o più",
+        "incomingMore": "+{count}+ in arrivo",
         "status": {
           "negative": "Negativo",
           "out": "Esaurito",
@@ -1844,11 +1844,13 @@
         "emptySearch": "Nessun articolo attivo corrisponde a “{search}”.",
         "emptyLow": "Nessun articolo è al punto di riordino o sotto nelle tue filiali.",
         "emptyOut": "Nessun articolo con punto di riordino è esaurito nelle tue filiali.",
+        "emptyMore": "Per ora niente tra gli articoli controllati.",
         "clearSearch": "Cancella ricerca",
+        "keepLooking": "Continua a cercare",
         "loadMore": "Carica altri articoli",
         "capped": "Mostrate {count} filiali in ordine di nome. Le altre filiali che puoi vedere non sono mostrate.",
         "transitMore": "Alcune filiali hanno molti trasferimenti in transito, quindi le unità in arrivo possono essere più di quelle mostrate.",
-        "unavailable": "Tutte le filiali richiede un ruolo di magazzino in almeno due filiali.",
+        "unavailable": "Tutte le filiali compare solo se hai un ruolo di magazzino in almeno due filiali.",
         "backToCatalog": "Torna al catalogo",
         "sheet": {
           "at": "A {branch}",

@@ -7,13 +7,16 @@ import type { CompareBranch, CompareRow } from "@/components/stock/stock-compare
 import en from "../../messages/en.json";
 import commerce from "../../messages/commerce/en.json";
 import { registerFixtureFunctions } from "./convex-mock";
+import { enableLiveNavigation } from "./navigation-mock";
 import "@/app.css";
 
 /*
  * Stock › Balances › All branches on fixture data: four branches, so the grid scrolls sideways on a phone. Query parameters:
  *   cannotSend   the viewer may not raise transfers (no Request a transfer shortcut)
  *   theme=dark   the dark theme
+ *   filter=low|out  open on the Low or out / Out of stock list (the page's URL carries it, as in Balances)
  */
+enableLiveNavigation();
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 const canSendFrom = !params.has("cannotSend");
@@ -49,7 +52,10 @@ const rows = [
 
 registerFixtureFunctions({
   queries: {
-    "commerce/stockCompare:balances": () => rows,
+    "commerce/stockCompare:balances": (args) => {
+      const { filter } = args as { filter?: "low" | "out" };
+      return filter ? rows.filter((row) => row.cells.some((cell) => filter === "low" ? cell.alert !== null : cell.alert === "out")) : rows;
+    },
   },
 });
 

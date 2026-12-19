@@ -1,4 +1,5 @@
 import type { Id } from "convex/_generated/dataModel";
+import { balanceAlert, balanceStatus } from "convex/shared/commerce/stock";
 import { COMPARE_VIEW, itemAtBranchHref, STOCK_BALANCES_PATH, transferHref } from "convex/shared/commerce/stockLinks";
 import { describe, expect, it } from "vitest";
 import {
@@ -23,6 +24,7 @@ describe("compare branches cells", () => {
     expect(cellStatuses(cell("a", { onHand: 4, reorderPoint: 3 }))).toEqual([]);
     expect(cellStatuses(cell("a", { onHand: 3 }))).toEqual([]);
     expect(cellStatuses(cell("a", { onHand: 0, hasBalance: false }))).toEqual([]);
+    expect(cellStatuses(cell("a", { onHand: 0, hasBalance: false, reorderPoint: 5 }))).toEqual([]);
     expect(cellStatuses(cell("a", { onHand: 5, needsRecount: true }))).toEqual(["recount"]);
   });
 
@@ -31,6 +33,22 @@ describe("compare branches cells", () => {
     expect(cellSpare({ onHand: 9 })).toBe(9);
     expect(cellSpare({ onHand: 2, reorderPoint: 4 })).toBe(0);
     expect(cellSpare({ onHand: -3 })).toBe(0);
+  });
+});
+
+describe("balance status", () => {
+  it("reads nothing for an item never stocked, even with a reorder point", () => {
+    expect(balanceStatus({ hasBalance: false, onHand: 0, reorderPoint: 5 })).toBeNull();
+    expect(balanceAlert({ hasBalance: false, onHand: 0, reorderPoint: 5 })).toBeNull();
+  });
+
+  it("alerts only with a reorder point, the same way reorderAlert does", () => {
+    expect(balanceAlert({ hasBalance: true, onHand: 0, reorderPoint: 5 })).toBe("out");
+    expect(balanceAlert({ hasBalance: true, onHand: -2, reorderPoint: 5 })).toBe("out");
+    expect(balanceAlert({ hasBalance: true, onHand: 5, reorderPoint: 5 })).toBe("low");
+    expect(balanceAlert({ hasBalance: true, onHand: 6, reorderPoint: 5 })).toBeNull();
+    expect(balanceAlert({ hasBalance: true, onHand: 0 })).toBeNull();
+    expect(balanceStatus({ hasBalance: true, onHand: 0 })).toBe("out");
   });
 });
 

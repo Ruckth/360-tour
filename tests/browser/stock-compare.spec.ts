@@ -2,9 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 
 /*
  * Stock › Balances › All branches on a phone: the item column stays pinned while the branches scroll sideways, the page itself
- * doesn't scroll sideways, a cell opens its item at that branch with the transfer shortcut (only for people who may send),
+ * doesn't scroll sideways, the filters stay in the URL, a cell opens its item at that branch with the transfer shortcut (only for people who may send),
  * and nothing on screen is money.
  */
+
+/** The smallest comfortable touch target, less half a pixel of rounding. */
+const TOUCH_TARGET_PX = 44;
+const ROUNDING_PX = 0.5;
 
 test.use({ viewport: { width: 380, height: 780 }, hasTouch: true, isMobile: true });
 
@@ -52,7 +56,10 @@ test("a cell opens the item at that branch and offers a transfer from a branch w
   // Koh Samui has 14 against a reorder point of 4: 10 spare. Long Beach has 8 and no point. Night market has none.
   const requests = sheet.getByRole("button", { name: /^From / });
   await expect(requests).toHaveText(["From Koh Samui · 10 spare", "From Long Beach Resort and Spa branch with a very long name · 8 spare"]);
-  expect((await requests.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))).every((height) => height >= 43.5)).toBe(true);
+  expect((await requests.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))).every((height) => height >= TOUCH_TARGET_PX - ROUNDING_PX)).toBe(true);
+  // The long branch name wraps inside the sheet: nothing runs past its edge.
+  expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth), "the sheet scrolls sideways").toBeLessThanOrEqual(0);
+  expect(await requests.evaluateAll((els, edge) => els.every((el) => el.getBoundingClientRect().right <= edge + 1), (await box(sheet)).x + (await box(sheet)).width)).toBe(true);
 
   await sheet.getByRole("button", { name: /^From Koh Samui/ }).click();
   await expect(page.getByText("Sending from Koh Samui.", { exact: false })).toBeVisible();
@@ -73,18 +80,49 @@ test("nobody who may not send sees the transfer shortcut", async ({ page }) => {
 test("shows no money, and says when in-transit transfers are past what is counted", async ({ page }) => {
   await open(page);
   await expect(page.getByText("Some branches have many transfers in transit", { exact: false })).toBeVisible();
-  await expect(page.getByText("+40 incoming or more")).toBeVisible();
+  await expect(page.getByText("+40+ incoming")).toBeVisible();
   const grid = await page.locator("body").innerText();
   expect(grid).not.toMatch(/฿|THB|baht/i);
   await page.getByRole("button", { name: /^Spa robe · White \/ M at Hilltop/ }).click();
-  await expect(page.getByRole("dialog").getByText("Recount", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Needs recount", { exact: true })).toBeVisible();
   expect(await page.locator("body").innerText()).not.toMatch(/฿|THB|baht/i);
 });
 
 test("every cell is a 44 px touch target", async ({ page }) => {
   await open(page);
-  const small = await page.locator("[data-testid=compare-scroll] button").evaluateAll((els) => els
+  const small = await page.locator("[data-testid=compare-scroll] button").evaluateAll((els, limit) => els
     .map((el) => el.getBoundingClientRect())
-    .filter((rect) => rect.width < 43.5 || rect.height < 43.5).length);
+    .filter((rect) => rect.width < limit || rect.height < limit).length, TOUCH_TARGET_PX - ROUNDING_PX);
   expect(small).toBe(0);
+});
+
+test("the filter and the search stay in the page's URL", async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole("rowheader")).toHaveCount(3);
+  await page.getByRole("tab", { name: "Low or out" }).click();
+  await expect(page.getByRole("rowheader")).toHaveCount(1);
+  await expect(page.getByRole("rowheader", { name: /Aloe gel/ })).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-navigation", /filter=low/);
+  await page.getByRole("tab", { name: "All items" }).click();
+  await page.getByRole("searchbox", { name: "Search all branches by name or SKU" }).fill("robe");
+  await expect(page.locator("body")).toHaveAttribute("data-navigation", /q=robe/);
+  // Back from an item opens the page again on its URL: the filter is still chosen.
+  await open(page, "?filter=out");
+  await expect(page.getByRole("tab", { name: "Out of stock" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("rowheader")).toHaveCount(1);
+});
+
+test("in the dark theme the pinned column covers the branches that scroll under it", async ({ page }) => {
+  await open(page, "?theme=dark");
+  expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(true);
+  const scroller = page.getByTestId("compare-scroll");
+  await scroller.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  const itemCell = page.getByRole("rowheader", { name: /Aloe gel/ });
+  await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
+  for (const cell of [itemCell, page.getByRole("columnheader", { name: "Item & SKU" })]) {
+    expect(await cell.evaluate((el) => getComputedStyle(el).backgroundColor), "the pinned column is see-through").toMatch(/^(rgb\(|oklch\(|lab\(|color\()(?!.*\/)/);
+  }
+  // Whatever is at the pinned column's middle is the column itself, not a branch cell scrolled beneath.
+  const { x, y, width, height } = await box(itemCell);
+  expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("th")?.getAttribute("scope"), [x + width / 2, y + height / 2])).toBe("row");
 });

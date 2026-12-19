@@ -59,6 +59,17 @@ export function readStockLevel(ctx: QueryCtx, branchId: Id<'branches'>, variantI
     q.eq('variantId', variantId).eq('branchId', branchId)).unique());
 }
 
+/** Units on open purchase orders still due to the branch, as Balances' On order column reads them. */
+export async function readIncomingUnits(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>) {
+  return (await stockRead(ctx, () => ctx.db.query('stockIncoming').withIndex('by_branch_variant', q =>
+    q.eq('branchId', branchId).eq('variantId', variantId)).unique()))?.quantity ?? 0;
+}
+
+export function readReorderPoint(ctx: QueryCtx, branchId: Id<'branches'>, variantId: Id<'productVariants'>) {
+  return stockRead(ctx, () => ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q =>
+    q.eq('branchId', branchId).eq('variantId', variantId)).unique());
+}
+
 export function normalizeStockFilter(value: string | undefined, max: number, label: string) {
   return stockText(value?.normalize('NFKC').toLowerCase(), label, max);
 }
