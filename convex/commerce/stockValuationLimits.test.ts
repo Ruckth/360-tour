@@ -294,6 +294,18 @@ it.each(['fifo', 'average'] as const)('%s: lines posted together share one fill 
   expect(new Set((await layers(fx)).filter(row => row.source === 'correction').map(row => row.value))).toEqual(new Set([-20]));
 });
 
+it('a line claims no more fills than its item is short, so a 50-line delivery to items 1 short fills every line at once', async () => {
+  const fx = await setup(50);
+  await deficits(fx, 1);
+  await receive(fx, 100, 120, 'short-by-one');
+  expect(await openDeficits(fx)).toBe(0);
+  for (const variantId of fx.variantIds) {
+    const values = await fx.values(variantId);
+    expect(values).toMatchObject({ quantity: 99, value: 99 * 120 });
+    expect(values?.pending).toBeUndefined();
+  }
+});
+
 it.each(['fifo', 'average'] as const)('%s: a sale beside deficits still waiting for the fill takes the stock\'s own cost', async method => {
   const fx = await setup(1);
   const [variantId] = fx.variantIds;

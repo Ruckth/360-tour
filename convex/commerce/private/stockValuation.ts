@@ -566,8 +566,9 @@ async function receive(store: Store, values: ValuesState, method: CostMethod, or
   const at = originTime(origin);
   if (values.pending) await store.deferFill(values.branchId, at);
   else if (values.quantity < 0) {
-    // Each deficit row holds at least one unit, so `quantity` units fill at most that many: the rest stays for other lines.
-    const fills = claimFills(store, quantity);
+    // Each deficit row holds at least one unit, so this fills at most the receipt's units or the item's shortfall,
+    // whichever is less: the rest of the budget stays for other lines.
+    const fills = claimFills(store, Math.min(quantity, -values.quantity));
     const found = await store.openRows(values.branchId, 'deficit', quantity, { limit: fills.claimed + 1 });
     const deficits = found.slice(0, fills.claimed);
     const plan = fillDeficits(deficits, { quantity, value: pricing.value });
